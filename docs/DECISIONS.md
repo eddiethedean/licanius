@@ -17,6 +17,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-011 | pending 0.5+ | Variable-width/nested type semantics and bounded algorithm choices; scoped later rule model. |
 | ADR-012 | pending 0.1 | PyPI Trusted Publishing, release matrix and protected environment setup. |
 | ADR-013 | accepted (direction) | Normalize familiar Python annotations to deterministic canonical Licanius types at schema compilation, phased by type availability. |
+| ADR-014 | accepted (direction) | Phased usability helpers for explanations, estimates, reports, individual rows, external names, schema comparison and typed FastAPI declarations. |
 
 No license or publishing setup is assumed. Deferred decisions are gates only at their target phase; do useful implementation work independently.
 
@@ -26,3 +27,10 @@ No license or publishing setup is assumed. Deferred decisions are gates only at 
 - Decision: use fixed canonical defaults rather than producer-dependent inference or coercing input; `float` maps to Float64, `int` to signed Int64, `bool` to Bool, and string/binary/collection/date annotations follow their respective introduction phases. See [the mapping table](CONTRACT.md#python-annotation-mappings) for exact defaults and explicit representation requirements.
 - Consequence: regular annotations are convenient but remain strict; unsupported aliases, representations and ambiguous parameterized types raise schema errors. Explicit descriptors still control physical width/storage.
 - Evidence: pending; each alias requires canonical-schema and validation parity, invalid-input and boundary tests in its release phase. Owner preference: support Python types as schema annotations.
+
+### ADR-014 — 2026-11-30: validation usability helpers
+
+- Context: users need to diagnose schema failures, estimate workspace before large calls, inspect errors, debug individual records, match source field names, compare schemas across releases and retain type hints in HTTP handlers.
+- Decision: plan metadata-only explanations, workspace estimates and report helpers in 0.1; single-row validation and explicit external names in 0.2; worker-aware estimates and opt-in exact grouped error counts in 0.3; schema diffs and typed FastAPI declarations in 0.8. See the [proposed contract](CONTRACT.md#user-facing-validation-helpers) and phase acceptance gates.
+- Consequence: these features reuse the canonical compiled schema, reservation planner and native validation semantics. Extra output/counters have bounded costs. Schema comparisons expose uncertainty and the TypedDict adapter must maintain a single source of field declarations.
+- Evidence: pending phase-specific correctness, memory, interoperability, static typing and benchmark gates.
