@@ -22,13 +22,14 @@ All universal gates are mandatory. A failed, missing or unknown mandatory test i
 
 Scope:
 - Define declarative Python schema compilation and native model for UInt8, UInt64, Float64; required and nullable fields, inclusive bounds and finite floats. Choose public API and error codes before implementation; see proposed [contract](docs/CONTRACT.md).
+- Normalize supported Python type annotations to canonical Licanius descriptors at schema compilation (`float` → `Float64` initially). Explicit widths remain available; aliases never cast or infer input representations. Introduce other Python aliases when their canonical types ship; see [annotation mappings](docs/CONTRACT.md#python-annotation-mappings).
 - Exact ordered names and Arrow physical types; never coerce. Accept conforming CPU Arrow array/stream capsules for record batches and tables. Chunked tables must be correct, with global row numbers; unsupported root struct shapes, encodings, producers and types reject. Direct Polars is a supported producer only after the conformance tests pass.
 - Scalar Rust checks, deterministic ordered error prefix, exact count and explicit budget. No parallelism yet; keep scalar reference permanently.
 - Define Python/native separation, typed immutable compiled schema, fail-safe error classes. Document copying at producer boundary vs no copying within consumer.
 - Decide project license, Python/package/platform support, Rust MSRV and ownership/publication setup; publish 0.1.0 only after those decisions.
 
 Phase gates:
-- **1A:** complete scalar oracle for all three types; boundaries (integer min/max, signedness mismatch, strict float, NaN/±inf), nullability, empty data, slices, multi-batch counts, schema mismatch, unsupported type, budget exact/one-byte-short.
+- **1A:** complete scalar oracle for all three types; boundaries (integer min/max, signedness mismatch, strict float, NaN/±inf), nullability, empty data, slices, multi-batch counts, schema mismatch, unsupported type, budget exact/one-byte-short. Prove `float` alias parity with `Float64`, including ranges, nullable annotations and physical-type rejection.
 - **1B:** address identity for supported primitive buffers and validity bitmap; producer release called once on successful import, rejection, early failure and exception; no retention after call. Native FFI invariants reviewed.
 - **1C:** on three-column layouts, cap 100: bounded managed workspace target ≤ 64 KiB with single worker for 100K–5M rows; 5M valid and 1M invalid measured with PyArrow compute and native Polars baselines. No promised speed multiplier yet; report limitations.
 - **1D:** install wheels on Linux x86_64, macOS arm64, Windows x86_64 with CPython 3.11 and 3.12; test sdist build, version consistency and PyPI publishing dry-run. Additional platform claims require actual execution. All U gates pass.
@@ -39,12 +40,13 @@ Depends on 0.1.0. Outcome: a reusable validator for common numeric data and stre
 
 Scope:
 - UInt8/16/32/64, Int8/16/32/64, Float32/64, Bool; exact Arrow physical types. Define Float32 Python representability and bounds, bool-vs-int distinction and finite semantics.
+- Enable built-in `int` → `Int64` and `bool` → `Bool` annotations, with fixed default width/signedness and exact Python value types. Explicit descriptors select other widths and unsigned types.
 - Exact Python dictionaries and one-pass iterable input; no model reconstruction, coercion or guaranteed free-threaded execution. Missing, extra and wrong types reported under explicit row rules; no dictionary key coercion.
 - RecordBatchReader and one-pass stream ingestion, chunk offsets, global report counts, graceful exception/cleanup. Unbounded calls rely on the caller providing a terminating source. Optional `max_batches` for Arrow readers and `max_rows` for Python iterables enforce consumption limits with an explicit limit-exceeded exception and no partial success; see [the contract](docs/CONTRACT.md#02-streaming-limits).
 - Cached compiled schemas; Arrow and row semantics share policy, not necessarily internal loops.
 
 Phase gates:
-- **2A:** independent reference tests for extrema, each width, Float32 representability and nullable/bool behavior; mixed-width 11-type schemas, 16+ fields; exact Python objects and one-pass iterator ownership.
+- **2A:** independent reference tests for extrema, each width, Float32 representability and nullable/bool behavior; mixed-width 11-type schemas, 16+ fields; exact Python objects and one-pass iterator ownership. Test `int`/`bool`/`float` alias parity, Int64 overflow, bool/int non-substitution, `Annotated` constraints, optional unions, and mismatched Arrow physical types.
 - **2B:** all fault/early-stop stream tests, batch partitions, empty batches, chunk/slice parity and global counts. Test zero, below/exact/over-limit finite inputs and endless sources with limits, including empty batches and producer errors on the end-of-stream probe. Verify exactly-once release and no partial success on limit failure. Budgets bound library-controlled workspace, with no unbounded queue.
 - **2C:** cap 100 fixed schema workspace ≤ 64 KiB single-threaded Arrow; row path bounded by schema/report not N, documented exact capacities. Run 500K Python dict comparisons to Pydantic/msgspec per-row and bulk; verify strict guard differences, GC and retained output.
 - **2D:** all U gates pass, with API and support matrix updated.
@@ -84,8 +86,9 @@ Phase gates:
 
 Depends on 0.4.0.
 - Arrow UTF-8 / LargeUTF-8, binary / large binary, length and compatible content rules; define byte vs character length and strict UTF-8 policy. No copying value payloads internally. Only bounded per-value algorithms; avoid unchecked offsets.
+- Enable `str` → UTF-8 and `bytes` → binary annotations; larger physical offset widths remain explicit. Support typed `list[T]` annotations only for the supported list shapes, recursively normalizing supported element types.
 - Introduce explicitly supported list/struct shapes with child nullability, path/order and parent-null semantics. Keep recursion and diagnostic path memory bounded. Regex support only if bounded complexity/semantics and explicit limits are proven.
-- Gate **5A:** empty, zero-length, malformed conforming-offset fixtures, sliced/chunked buffers, null parents, nested paths, offset widths, depth constraints; differential oracle and ownership tests.
+- Gate **5A:** empty, zero-length, malformed conforming-offset fixtures, sliced/chunked buffers, null parents, nested paths, offset widths, depth constraints; differential oracle and ownership tests. Prove canonical descriptor parity for `str`, `bytes` and supported `list[T]` annotations, including rejection of unsupported generic shapes and large-offset substitutions.
 - Gate **5B:** budgets account path depth/metadata and algorithm scratch; no expanded string/list dataset or unbounded per-value allocation. At least three string length distributions and nested shapes measured vs applicable baselines with bytes and rows/s.
 - Gate **5C:** all U gates pass, document exact supported rules and reject others.
 
@@ -93,6 +96,7 @@ Depends on 0.4.0.
 
 Depends on 0.5.0.
 - Exact Arrow dates/timestamps/durations and Decimal128 first; units, timezones, precision/scale are explicit; no implicit timezone or unit changes; overflow and unsupported conversions error.
+- Enable Python `datetime.date` → Date32 when supported; parameterized temporal/decimal annotations must declare the unit, timezone, or precision/scale as applicable rather than guessing from input.
 - Membership/enum, multiple rule composition and optional regex only after bounded complexity design; immutable prepared rule storage and separate accounting for compile-time size.
 - Gate **6A:** oracle on timezone/offset metadata, negative epochs, leap/date edges, decimal precision/scale/extrema, null and exact membership behavior; coordinate multiple failures under deterministic rule attribution.
 - Gate **6B:** benchmark temporal/decimal/membership workloads (cardinality, mixed invalid, bounds); report compile and validation separately. Budgets and maximum rule sizes verified.
