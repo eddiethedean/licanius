@@ -15,6 +15,10 @@ Every production behavior needs a test before release. The proof of concept's 72
 | Later types | Offset ranges, parent/child nulls and paths, Unicode, decimal precision/scale, temporal types, cross-field null logic and scoped counts. |
 | Packaging | Build locked source, install actual wheel into clean env, smoke all public examples, declared Python/OS/arch matrix. |
 | Performance | Repeated fresh-process matched semantic comparisons and RSS; separate cold vs warmed calls, memory and diagnostics. |
+| Schema preflight and helpers (0.1+) | Bounded explanatory structural mismatches, alias expected/actual details, no value scan or stream consumption, reservation estimate/execution agreement, unknown estimates, budget exception bytes, summary and raising helper. |
+| Row helpers and external names (0.2) | One-row parity, explicit column/key mapping, compile-time duplicate/collision rejection, source-name error details, unchanged input identity and schema order. |
+| Failure summaries (0.3) | Exact counts by field/code, count reconciliation at all caps including zero, deterministic worker reduction, bounds/overflow and enabled/disabled cost. |
+| Schema evolution and typed integrations (0.8) | Directional diffs for supported rule changes and unknown cases, alias equivalence, nested/cross-field changes, TypedDict static checker and OpenAPI/runtime parity, invalid request/response and no reconstruction. |
 
 ## Method
 
