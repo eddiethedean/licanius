@@ -46,3 +46,9 @@ Per-row Pydantic/msgspec discard reconstructed objects; bulk 500K Pydantic used 
 | Experimental platform limited | real OS/CPU matrix and packaging gates, no x86 execution claim from cross-build | all |
 
 The owner retains the original prototype, raw JSON/CSV benchmark runs and build manifests separately. This ledger summarizes them for clean-room planning; new public claims require fresh reproductions from this repository and the released wheel hashes. Future independently measured findings belong in dated evidence records, not retrospective edits to research numbers.
+
+## 2026-11-30 — v0.4 FastAPI prototype experiment
+
+The separate Licanius v0.4 proof of concept used a batch-level Pydantic v2 core-schema adapter to validate exact Python lists of dictionaries in Rust, then let FastAPI/Pydantic serialize the original objects. In 72 independent in-process ASGI request samples (macOS ARM64, CPython 3.11, FastAPI 0.141.1, Pydantic 2.13.4), a valid 500K-row response was 86.98 ms / 248.5 MiB peak RSS for the prototype, 796.19 ms / 495.2 MiB for Pydantic BaseModel, and 228.40 ms / 348.3 MiB for Pydantic TypedDict. The matched input latencies were 162.35, 786.09 and 299.99 ms respectively. The prototype's 85 Python tests passed; native workspace for the four-field example with cap 100 was 2,404 B, excluding the HTTP/JSON layers.
+
+This motivates an optional FastAPI integration in 0.8.0. The timings excluded sockets/network and did not include a msgspec HTTP baseline or concurrent load. They are historical research, not release claims or evidence that gate 8D is satisfied. The new gate requires actual HTTP server/client measurements and fresh correctness and performance evidence.
