@@ -1,11 +1,12 @@
 # Release evidence: 0.x.0
 
-Status: **PENDING**. Copy for each actual release candidate. Never change a pending gate to pass without evidence.
+Status: **PENDING**. Copy for each actual release candidate and complete outside the frozen candidate tree, as described in [RELEASING.md](../RELEASING.md). Attach the approved evidence to the GitHub release and retain its hash separately. Never change a pending gate to pass without evidence.
 
 - Release / phase:
-- Exact commit SHA:
-- Proposed tag:
-- Review/maintainer approval:
+- Frozen candidate commit SHA (full SHA, source of all built artifacts):
+- Proposed tag (must resolve to that SHA):
+- Review/maintainer approval of candidate SHA and artifact hashes:
+- Location of approved evidence and separate SHA-256 record:
 - Build toolchain and dependency lock:
 - Target support matrix (platform, arch, interpreter, actual execution):
 - Artifact filenames and SHA-256:
@@ -28,8 +29,12 @@ Status: **PENDING**. Copy for each actual release candidate. Never change a pend
 | U9 Publication approval | pending | |
 | Phase-specific gate IDs (expand all) | pending | |
 
-## Publication verification (after approved gates)
+## Publication verification (separate record after approval)
 
+Preserve the approved gate record unchanged. Complete this section in a separate verification record linked to the original evidence.
+
+- Approved evidence link and SHA-256:
+- Verified tag target SHA:
 - Public PyPI project/version and clean-install command/result:
 - GitHub release/tag link:
 - Published artifact hash verification:

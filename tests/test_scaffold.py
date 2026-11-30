@@ -1,12 +1,16 @@
+from importlib import import_module
 from importlib.metadata import version
-
-import licanius
+from pathlib import Path
+import tomllib
 
 
 def test_native_extension_imports():
-    assert licanius.SCAFFOLD is True
+    import_module("licanius")
+    import_module("licanius._native")
 
 
-def test_scaffold_is_not_a_release():
-    assert version("licanius") == "0.0.0.dev0"
-    assert not hasattr(licanius, "ValidationModel")
+def test_installed_version_matches_project():
+    project_file = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    with project_file.open("rb") as file:
+        project_version = tomllib.load(file)["project"]["version"]
+    assert version("licanius") == project_version

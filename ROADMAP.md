@@ -40,12 +40,12 @@ Depends on 0.1.0. Outcome: a reusable validator for common numeric data and stre
 Scope:
 - UInt8/16/32/64, Int8/16/32/64, Float32/64, Bool; exact Arrow physical types. Define Float32 Python representability and bounds, bool-vs-int distinction and finite semantics.
 - Exact Python dictionaries and one-pass iterable input; no model reconstruction, coercion or guaranteed free-threaded execution. Missing, extra and wrong types reported under explicit row rules; no dictionary key coercion.
-- RecordBatchReader and finite one-pass stream ingestion, chunk offsets, global report counts, graceful exception/cleanup. Define reader consumption in API and reject unsupported/infinite input unless user limits it.
+- RecordBatchReader and one-pass stream ingestion, chunk offsets, global report counts, graceful exception/cleanup. Unbounded calls rely on the caller providing a terminating source. Optional `max_batches` for Arrow readers and `max_rows` for Python iterables enforce consumption limits with an explicit limit-exceeded exception and no partial success; see [the contract](docs/CONTRACT.md#02-streaming-limits).
 - Cached compiled schemas; Arrow and row semantics share policy, not necessarily internal loops.
 
 Phase gates:
 - **2A:** independent reference tests for extrema, each width, Float32 representability and nullable/bool behavior; mixed-width 11-type schemas, 16+ fields; exact Python objects and one-pass iterator ownership.
-- **2B:** all fault/early-stop stream tests, batch partitions, empty batches, chunk/slice parity and global counts. Budgets bound library-controlled workspace, with no unbounded queue.
+- **2B:** all fault/early-stop stream tests, batch partitions, empty batches, chunk/slice parity and global counts. Test zero, below/exact/over-limit finite inputs and endless sources with limits, including empty batches and producer errors on the end-of-stream probe. Verify exactly-once release and no partial success on limit failure. Budgets bound library-controlled workspace, with no unbounded queue.
 - **2C:** cap 100 fixed schema workspace ≤ 64 KiB single-threaded Arrow; row path bounded by schema/report not N, documented exact capacities. Run 500K Python dict comparisons to Pydantic/msgspec per-row and bulk; verify strict guard differences, GC and retained output.
 - **2D:** all U gates pass, with API and support matrix updated.
 

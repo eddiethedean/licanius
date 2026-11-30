@@ -35,6 +35,13 @@ Illustrative only. Final names/defaults are gate 1A decisions. `Nullable()` or a
 
 Python rows (0.2): only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies. Decide deterministic row-shape coding and counting before 0.2. Encoded storage (0.4): explicit physical descriptor, key and referenced logical values, correct logical rows and null semantics. A future nested or cross-field error model requires scoped counts and stable ordering (0.5–0.7); reserve extension points without prematurely implementing them.
 
+## 0.2 streaming limits
+
+- A full-input report requires observing end of input. Without a limit, the caller is responsible for supplying a terminating reader or iterable. The engine cannot determine in advance whether a generic source is infinite.
+- Optional `max_batches` limits the number of Arrow batches validated, including empty batches. Optional `max_rows` limits the number of Python iterable rows validated. Each accepts `None` (no limit) or a nonnegative integer; invalid options are rejected before consumption. The limits are separate from the managed memory budget and error-detail cap.
+- When the limit is reached, make at most one additional pull to distinguish exact-limit exhaustion from excess input. If that pull observes end of input, return the complete report. If it returns an additional item, do not validate it; release any acquired Arrow batch exactly once and raise a distinct limit-exceeded exception (proposed name `LimitExceededError`). This applies even to an extra empty batch and to a zero limit. No partial validation report is returned as success. Document that the probe may consume one extra item.
+- A producer error during that probe remains a producer error. Follow the source's ownership and cleanup policy when exiting; never drain the remaining input to enforce the limit. Limits bound validated items and pull counts, not wall-clock time; an individual producer pull may block.
+
 ## Non-goals
 
 Parsing, repair, model materialization, automatic conversion, framework-level quality monitoring, storage/query engine, global process RAM limit, accepting arbitrary native pointers, guaranteeing perfect behavior from nonconforming native libraries.
