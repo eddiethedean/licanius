@@ -16,5 +16,13 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-010 | pending 0.4 | Large-report global quota strategy and encoded storage cache accounting. |
 | ADR-011 | pending 0.5+ | Variable-width/nested type semantics and bounded algorithm choices; scoped later rule model. |
 | ADR-012 | pending 0.1 | PyPI Trusted Publishing, release matrix and protected environment setup. |
+| ADR-013 | accepted (direction) | Normalize familiar Python annotations to deterministic canonical Licanius types at schema compilation, phased by type availability. |
 
 No license or publishing setup is assumed. Deferred decisions are gates only at their target phase; do useful implementation work independently.
+
+### ADR-013 — 2026-11-30: Python annotation aliases
+
+- Context: users should be able to write ordinary Python annotations in declarative validation schemas while retaining precise physical descriptors where required.
+- Decision: use fixed canonical defaults rather than producer-dependent inference or coercing input; `float` maps to Float64, `int` to signed Int64, `bool` to Bool, and string/binary/collection/date annotations follow their respective introduction phases. See [the mapping table](CONTRACT.md#python-annotation-mappings) for exact defaults and explicit representation requirements.
+- Consequence: regular annotations are convenient but remain strict; unsupported aliases, representations and ambiguous parameterized types raise schema errors. Explicit descriptors still control physical width/storage.
+- Evidence: pending; each alias requires canonical-schema and validation parity, invalid-input and boundary tests in its release phase. Owner preference: support Python types as schema annotations.
