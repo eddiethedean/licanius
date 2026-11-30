@@ -1,0 +1,25 @@
+# Testing and verification plan
+
+Every production behavior needs a test before release. The proof of concept's 72 tests were evidence for research, not gate credit here.
+
+| Suite | Minimum coverage |
+|---|---|
+| Scalar reference | Independent straightforward oracle; no reuse of optimized kernels. Every defined boundary, finite/null, exact type and rule shape. |
+| Schema errors | Missing/extra/duplicate/order/type/width, contradictory/nonrepresentable ranges, unsupported descriptors, empty schema/input policy. |
+| Arrow interoperability | Table, RecordBatch, multi-chunk, slices/offsets, null bit offsets, zero rows, stream consumption; named producer/version matrix. |
+| Ownership | Allocated fixtures and observable release callbacks; exactly once success, reject, exception or early stop; original buffers unchanged and readable when producer owns them; consumer does not leak. |
+| Diagnostics | Caps 0,1,100, large, exact count, ordering, truncation, global rows across batches, all-invalid, sparse last row, randomized mixed. |
+| Managed budget | Exact fit, one byte too small, zero/negative/overflow options, fallible reservations, fixed shape row-count invariance, concurrent-call independence. |
+| Parallel/SIMD | Requested 1/2/4/8, repeatability, scalar parity, vector boundaries and tail, bitmap offset 0–63; run on actual CPU before advertising backend. |
+| Encodings | Logical flat oracle, run clipping and repeated failure weight, dictionary unreferenced values, null key/value, safe malformed indices/metadata. |
+| Later types | Offset ranges, parent/child nulls and paths, Unicode, decimal precision/scale, temporal types, cross-field null logic and scoped counts. |
+| Packaging | Build locked source, install actual wheel into clean env, smoke all public examples, declared Python/OS/arch matrix. |
+| Performance | Repeated fresh-process matched semantic comparisons and RSS; separate cold vs warmed calls, memory and diagnostics. |
+
+## Method
+
+Unit tests in the Python-independent core, integration tests against installed wheels, and differential/property tests with a deliberately simple oracle not sharing hot-loop logic. Record seeds when random tests fail and retain reproductions. For streams, generate multiple partition/chunk/slice permutations of the same data. Test producer errors with conforming buffers and rejected metadata; do not dereference arbitrary invalid locations. Use sanitizer/Miri/fuzzing where supported by the boundary being tested; document what cannot be tested in each environment.
+
+CI checks are not identical to publication tests: scaffold CI verifies formatting, core test/import and skeleton metadata only; each phase adds its own suites. Dedicated performance machines execute performance/stress gates; CI runner timings are advisory. Cross compiling alone is not runtime verification. All release evidence contains run URL/commit, matrix status, exact commands, seeds, hashes and unresolved failures. No passing on skipped required targets.
+
+Support launch target: CPython 3.11/3.12 on Linux x86_64, macOS arm64, Windows x86_64. Additional Python/arch support after evidence (e.g. Linux arm64, macOS x86_64, 3.13/3.14 and free-threaded builds). Native wheels may be required; do not promise ABI3 or a platform without validating it. The owner can revise the explicit matrix before a release, recording why and documenting support accurately.

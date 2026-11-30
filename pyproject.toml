@@ -1,0 +1,19 @@
+[build-system]
+requires = ["maturin==1.14.1"]
+build-backend = "maturin"
+
+[project]
+name = "licanius"
+version = "0.0.0.dev0"
+description = "Rust-first data validation — development scaffold, not a validator"
+requires-python = ">=3.11"
+readme = "README.md"
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/eddiethedean/licanius"
+
+[tool.maturin]
+manifest-path = "crates/licanius-python/Cargo.toml"
+python-source = "python"
+module-name = "licanius._native"

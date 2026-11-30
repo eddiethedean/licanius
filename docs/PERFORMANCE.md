@@ -1,0 +1,42 @@
+# Performance and benchmark plan
+
+Primary objective: validate large, already-loaded inputs without doubling RAM. Secondary: improve throughput while preserving full counts and bounded deterministic diagnostics. Performance claims apply only to the exact measured workloads, versions and reporting contracts.
+
+## Canonical workloads
+
+| Group | Layout / source | Sizes and scenarios |
+|---|---|---|
+| Primitive | UInt64 id [1,1e9], UInt8 age [18,120], Float64 salary [0,1e9]; required, finite | 10K,100K,1M,5M,20M valid; sparse, all-invalid, mixed null, NaN/inf; 100M stress |
+| Signed | Int64 id, Int16 age, Float64 salary; same rules | 100K,1M,5M valid and 100K/1M invalid; pandas/GX and DuckDB/Soda |
+| Wide | UInt64 age instead of UInt8; separate group | FrameLaw compatibility; 100K/1M/5M |
+| Python | Existing exact dicts with same three constraints, wider 16-field variant | 100K/500K valid and 100K all-invalid; row vs bulk |
+| Expanded | 11 fixed width types; 1/4/8 workers and cap 0/100 | 1M/5M; valid/all-invalid |
+| Bitmaps | UInt64 with null fractions 0.1%,12.5%,50%,90%, random/nonzero offsets | 5M; sparse 10M/last-row failure |
+| Large report | 1M invalid, cap 100K; 100 rows, cap 1M | ordered global count and samples, workspace cap |
+| Encoded | 20M run-end logical rows / 1000 runs; dictionary 5M vs flat | valid/mixed invalid and null; physical bytes |
+| Future | strings/binary/nested/temporal/decimal/cross-field | representative lengths/cardinalities, nulls, scope-specific errors |
+
+Declare all shapes, range rules, data generation/seeds, input physical/logical bytes, caps and requested/effective threads. Workload IDs are stable. Correctness oracle checks results before timing and each timed call checks comparable acceptance/count, not only successful execution.
+
+## Baselines and comparability
+
+- PyArrow compute: native expressions, exact masks and count; no ordered detail. Polars expressions: native predicates/count and schema guard; not a standalone framework.
+- Pandera (Polars backend), Patito, FrameLaw: exact schema/ranges, own report modes. FrameLaw previously rejected UInt8; use separately prepared UInt64 age comparison if still unsupported. Do not substitute silently.
+- Pydantic and msgspec: existing Python dicts, exact strict type guards where semantics differ, per-row discard vs bulk retaining reconstructed models; fail-fast bulk invalid case is not all-row diagnostic comparison.
+- Great Expectations: ephemeral pandas, prepared expectations, fresh batch each call, default execution; Soda Core/DuckDB: local registered Arrow, schema/missing/range checks, contract parse/verification, no cloud. Signed baseline matches rules and types, not representation. Explicitly report framework differences and do not compare broad feature parity.
+
+When competitors change, pin versions and test each invalid rule, null, NaN/inf and exact boundary. Record unsupported cases and reasons rather than dropping them. All nine peers are planned where applicable; no artificial forced conversion within the timer unless a separate end-to-end ingestion case explicitly includes it.
+
+## Measurement protocol
+
+- Release profile (portable build, opt-level 3, fat LTO or measured alternative), toolchain and wheel hash. No simultaneous benchmark processes. Report CPU, RAM, OS, Python, dependency versions, power/load and configuration. Build variants separate; no isolated optimization claims from multiple simultaneous changes.
+- Initialize/commit input pages, import/setup and compile schema before timing for validation-only case. Separately measure cold start, compile, conversion/export if relevant. Timed public calls include report extraction/construction and producer export overhead inside the call. Warm-up separately recorded; at least 3 fresh processes with ≥5 timed repetitions each for release gates, report median, spread (min/max and p90 if enough samples), raw per-call timing. Tiny intervals need batching/calibration without changing semantics.
+- Externally sample process RSS at ~1 ms (baseline, peak, delta, OS high-water), distinguish input footprint and total peak. Cross-platform units explicit; may miss transient allocations and count remapped input pages. Zero observed increase ≠ zero allocation. Do not use RSS as hard budget or claim exact allocation from it; include allocator instrumentation where useful.
+- Track native managed bytes and category breakdown, report cap, borrowed input size and output costs separately. At fixed schema/cap/workers, managed capacity should not grow with rows for advertised bounded rules. Explicit budget-boundary tests on every release.
+- Ratios use paired median competitor/native times; do not divide zero RSS deltas. Use work-equivalent inputs/semantics, retain exact timing and confidence caveats. State benchmark is synthetic. Record regressions, not just best cases.
+
+## Regression and gate policy
+
+Correctness and memory constraints outrank speed. Compare to prior phase release on the same machine/config and rehearse before claiming final evidence. For hot workloads, a repeatable >15% median regression triggers investigation; define repeats, run again under low load, and document cause or owner-approved tradeoff and affected workloads. Set targets in ROADMAP (especially 0.3); never claim an unrealized target as measured or waive a failed correctness/memory gate. No fixed RSS ceiling from noisy short sampling; use measurable workspace ceilings and review RSS trend and outliers. Performance claims for current release require fresh measurements on that release's actual artifacts; historical results are hypotheses/evidence for planning only.
+
+Save per-case JSON/CSV, command, lockfiles, hardware metadata, exact rule semantics, reports, build hash and commit in immutable release evidence. Large artifacts may be attached to a release/CI artifact with SHA-256 and an index; never commit generated datasets. The harness in this clean repo begins unimplemented; see [research baseline](RESEARCH.md).

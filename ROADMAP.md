@@ -1,0 +1,134 @@
+# Licanius release roadmap
+
+State: **unreleased**. This plan starts at 0.1.0, not the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
+
+## Universal gates U1–U9 (every phase)
+
+- **U1 — scope:** all mandatory phase acceptance bullets satisfied; changed public contract, supported and unsupported layouts, dependency and platform support documented. No silent enlargement of scope.
+- **U2 — correctness:** all inherited and new tests pass on the declared support matrix; independent reference oracle, negative cases and deterministic randomized seeds are recorded. Unsupported input fails explicitly.
+- **U3 — ownership:** no data modification, implicit conversion, output reconstruction or escape of borrowed buffers. Lifetime/release-count tests pass; review unsafe Rust invariants when affected. Arrow export allocation is outside the engine's zero-copy promise and must be reported.
+- **U4 — memory:** reserve explicitly accounted workspace before handing off input whenever possible; reject too-small budgets with a stable exception, no partial success. Show managed bytes on at least 100K/1M/5M rows at a fixed schema/cap/worker configuration, and sampled RSS plus baseline and peak. No dataset-proportional scratch for rules advertised as bounded. Document any exception and scope, never report managed workspace as RSS.
+- **U5 — diagnostics:** exact failure count and deterministic capped order independent of supported batching/threading. Test cap 0, 1, typical 100 and a cap greater than errors; structural failures are distinct from cell/row failures. No input values in default diagnostics.
+- **U6 — performance:** execute the phase benchmark suite using a release build and independent semantic oracle. Record distributions, pinned environments, raw outputs, and all regressions/unsupported comparisons. See [performance policy](docs/PERFORMANCE.md); target failures require correction or an explicitly documented, approved tradeoff, not silently lowering the gate.
+- **U7 — packaging:** source build, actual installed wheels on the declared OS/arch/Python matrix, imports and public examples pass. Record hashes, dependency lock and toolchain. No host-specific flags in portable wheels. Unpublished functionality is not advertised.
+- **U8 — documentation:** complete the release evidence record, changelog, API examples, migration notes when applicable, and known limitations. Owner approval is recorded for any accepted tradeoff.
+- **U9 — publication:** authorized maintainer approves the exact release commit and artifacts; the release procedure in [RELEASING.md](docs/RELEASING.md) must be satisfied. No publication from an unreviewed development branch.
+
+All universal gates are mandatory. A failed, missing or unknown mandatory test is not a pass. A phase may be rescheduled by explicitly revising this plan, not by marking gates passed without evidence.
+
+## 0.1.0 — strict primitive validation
+
+**Outcome:** a small trustworthy validator for already-loaded Arrow-compatible data.
+
+Scope:
+- Define declarative Python schema compilation and native model for UInt8, UInt64, Float64; required and nullable fields, inclusive bounds and finite floats. Choose public API and error codes before implementation; see proposed [contract](docs/CONTRACT.md).
+- Exact ordered names and Arrow physical types; never coerce. Accept conforming CPU Arrow array/stream capsules for record batches and tables. Chunked tables must be correct, with global row numbers; unsupported root struct shapes, encodings, producers and types reject. Direct Polars is a supported producer only after the conformance tests pass.
+- Scalar Rust checks, deterministic ordered error prefix, exact count and explicit budget. No parallelism yet; keep scalar reference permanently.
+- Define Python/native separation, typed immutable compiled schema, fail-safe error classes. Document copying at producer boundary vs no copying within consumer.
+- Decide project license, Python/package/platform support, Rust MSRV and ownership/publication setup; publish 0.1.0 only after those decisions.
+
+Phase gates:
+- **1A:** complete scalar oracle for all three types; boundaries (integer min/max, signedness mismatch, strict float, NaN/±inf), nullability, empty data, slices, multi-batch counts, schema mismatch, unsupported type, budget exact/one-byte-short.
+- **1B:** address identity for supported primitive buffers and validity bitmap; producer release called once on successful import, rejection, early failure and exception; no retention after call. Native FFI invariants reviewed.
+- **1C:** on three-column layouts, cap 100: bounded managed workspace target ≤ 64 KiB with single worker for 100K–5M rows; 5M valid and 1M invalid measured with PyArrow compute and native Polars baselines. No promised speed multiplier yet; report limitations.
+- **1D:** install wheels on Linux x86_64, macOS arm64, Windows x86_64 with CPython 3.11 and 3.12; test sdist build, version consistency and PyPI publishing dry-run. Additional platform claims require actual execution. All U gates pass.
+
+## 0.2.0 — type-complete fixed-width and strict Python rows
+
+Depends on 0.1.0. Outcome: a reusable validator for common numeric data and streaming sources.
+
+Scope:
+- UInt8/16/32/64, Int8/16/32/64, Float32/64, Bool; exact Arrow physical types. Define Float32 Python representability and bounds, bool-vs-int distinction and finite semantics.
+- Exact Python dictionaries and one-pass iterable input; no model reconstruction, coercion or guaranteed free-threaded execution. Missing, extra and wrong types reported under explicit row rules; no dictionary key coercion.
+- RecordBatchReader and finite one-pass stream ingestion, chunk offsets, global report counts, graceful exception/cleanup. Define reader consumption in API and reject unsupported/infinite input unless user limits it.
+- Cached compiled schemas; Arrow and row semantics share policy, not necessarily internal loops.
+
+Phase gates:
+- **2A:** independent reference tests for extrema, each width, Float32 representability and nullable/bool behavior; mixed-width 11-type schemas, 16+ fields; exact Python objects and one-pass iterator ownership.
+- **2B:** all fault/early-stop stream tests, batch partitions, empty batches, chunk/slice parity and global counts. Budgets bound library-controlled workspace, with no unbounded queue.
+- **2C:** cap 100 fixed schema workspace ≤ 64 KiB single-threaded Arrow; row path bounded by schema/report not N, documented exact capacities. Run 500K Python dict comparisons to Pydantic/msgspec per-row and bulk; verify strict guard differences, GC and retained output.
+- **2D:** all U gates pass, with API and support matrix updated.
+
+## 0.3.0 — measured native parallelism and fused numeric kernels
+
+Depends on 0.2.0. Outcome: competitive throughput without a dataset-sized mask.
+
+Scope:
+- Fused type-specialized null/range/finite checks; native parallel partitioning, adaptive work estimates and serial threshold.
+- Offset-aware bitmap words, all-valid/all-null/sparse/mixed paths and tile-based diagnostic collection; avoid allocating expanded masks. Integer bound specialization and wrapping-safe comparisons with independently proven equivalent edge behavior.
+- Portable scalar fallback; runtime-selected SIMD only on proven supported instruction sets. ARM NEON and x86 AVX2 are targets, AVX-512 optional only with hardware parity and measured benefit. Never require the developer's host CPU flags in a public wheel.
+- Explicit requested worker maximum and effective worker reporting; GIL released only on safely owned native buffers. Persistent pool reuse is opt-in, with bounded retention/fork documentation if evidence supports it.
+
+Phase gates:
+- **3A:** byte-for-byte diagnostic/count parity against scalar across 1/2/4/8 requested workers, repeated runs, partition changes, bitmap offsets 0–63, sparse/dense/null/NaN cases, SIMD vector boundaries and tails. Test fallback and every advertised backend on real hardware.
+- **3B:** no N-proportional scratch on ordinary numeric path; cap 100 and ≤8 workers, three columns target ≤ 128 KiB managed. 100M rows stress test (or documented dedicated suitable runner) and large/small workspaces; exact budget boundaries.
+- **3C:** run at least 3 fresh-process repeats for 5M valid and 1M all-invalid, plus nullable/sparse/100M and 10K latency. Target 2× faster than matching PyArrow compute or Polars expression baseline on selected 5M valid representative workload and ≥1.5× improvement against 0.2.0 scalar on at least one parallel target. No >15% repeatable regression on established primary workloads without documented approved tradeoff; record ceiling/memory bandwidth and overhead.
+- **3D:** all U gates pass; release wheels portable, SIMD backend and effective worker count reproducible.
+
+## 0.4.0 — encoded Arrow and large error budgets
+
+Depends on 0.3.0. Outcome: validate physical compression directly and collect globally bounded reports.
+
+Scope:
+- Explicit storage descriptors for run-end and dictionary encodings, logical rows preserved. Run-end weighted counts, slice clipping; dictionary checks referenced values only, null keys and null values separately, malformed indices rejected safely. No decode or silent storage interchange.
+- Use bounded cache for dictionary outcomes; measure cost vs flat path, no assumed speed advantage.
+- Global report quota/prefix allocation for large max_errors. Exact count then deterministic bounded fill or equivalent safe algorithm; small-cap strategy selected from evidence. Account output-construction costs separately.
+
+Phase gates:
+- **4A:** encoded-vs-flat oracle for logical count and prefix, multiple index widths, nonzero slices, unreferenced invalid dictionary entries, nulls, empty/run-boundary and malformed safe fixtures.
+- **4B:** report capacity scales O(K + W + F + bounded cache) for adaptive large-cap strategy, not O(K×W). 1M all-invalid / 100K cap and 100 rows / 1M cap test budget boundaries and exact prefix at 1/4/8 workers. No expansion proportional to logical rows. Document Python report allocations separately.
+- **4C:** 20M logical run-end rows with 1K runs, flat equivalent; show algorithmic skip and physical bytes; 5M dictionary/flat measured even if slower. Repeat on two hardware families before claiming SIMD portability.
+- **4D:** all U gates pass; storage descriptors remain opt-in and unsupported encodings explicit.
+
+## 0.5.0 — variable-width and nested foundations
+
+Depends on 0.4.0.
+- Arrow UTF-8 / LargeUTF-8, binary / large binary, length and compatible content rules; define byte vs character length and strict UTF-8 policy. No copying value payloads internally. Only bounded per-value algorithms; avoid unchecked offsets.
+- Introduce explicitly supported list/struct shapes with child nullability, path/order and parent-null semantics. Keep recursion and diagnostic path memory bounded. Regex support only if bounded complexity/semantics and explicit limits are proven.
+- Gate **5A:** empty, zero-length, malformed conforming-offset fixtures, sliced/chunked buffers, null parents, nested paths, offset widths, depth constraints; differential oracle and ownership tests.
+- Gate **5B:** budgets account path depth/metadata and algorithm scratch; no expanded string/list dataset or unbounded per-value allocation. At least three string length distributions and nested shapes measured vs applicable baselines with bytes and rows/s.
+- Gate **5C:** all U gates pass, document exact supported rules and reject others.
+
+## 0.6.0 — temporal, decimal and richer scalar constraints
+
+Depends on 0.5.0.
+- Exact Arrow dates/timestamps/durations and Decimal128 first; units, timezones, precision/scale are explicit; no implicit timezone or unit changes; overflow and unsupported conversions error.
+- Membership/enum, multiple rule composition and optional regex only after bounded complexity design; immutable prepared rule storage and separate accounting for compile-time size.
+- Gate **6A:** oracle on timezone/offset metadata, negative epochs, leap/date edges, decimal precision/scale/extrema, null and exact membership behavior; coordinate multiple failures under deterministic rule attribution.
+- Gate **6B:** benchmark temporal/decimal/membership workloads (cardinality, mixed invalid, bounds); report compile and validation separately. Budgets and maximum rule sizes verified.
+- Gate **6C:** all U gates pass; unsupported calendar/locale semantics clearly stated.
+
+## 0.7.0 — cross-field and dataset-level rules
+
+Depends on 0.6.0.
+- Typed cross-field comparisons, combined predicates and bounded aggregate checks; distinguish cell, row and dataset failures in report. Explicit null propagation, count semantics and deterministic ordering.
+- Uniqueness/global referential integrity are opt-in only with honest memory behavior: a bounded exact algorithm if applicable, or explicit user-controlled external storage/workspace strategy. No approximate success disguised as exact; defer unsupported global checks.
+- Gate **7A:** independent oracle across batch/partition boundaries, null logic, cross-type rejection, counters and overflow; cap/order for mixed scopes; no implicit reconstruction.
+- Gate **7B:** each rule documented with complexity and budget accounting, dataset-wide non-streamable constraints reject when not supportable within budget. Match aggregates to applicable SQL/Polars baselines.
+- Gate **7C:** all U gates pass; record potential API changes and migration.
+
+## 0.8.0 — ecosystem and operations
+
+Depends on 0.7.0.
+- Verify named producer compatibility against real versions (PyArrow, Polars, pandas only on explicit supported Arrow paths; NumPy/PEP 3118 as a separate adapter if justified). No guaranteed zero-copy for producers that allocate while exporting.
+- Stream integration, documented diagnostics adapters, optional type hints, ergonomic schema and report serialization. Safe pool lifecycle and interfaces for concurrent independent calls; no global budget promise.
+- Gate **8A:** real producer version/OS matrix, consumer lifetime, repeated/concurrent calls, cancellation/interrupt and report serialization parity; unsupported devices or layouts fail explicitly.
+- Gate **8B:** reproduce nine-competitor matrix where applicable (PyArrow compute, Polars, Pandera, FrameLaw, Patito, Pydantic, msgspec, Great Expectations, Soda), both valid and invalid, reporting differences and total/input-ready RSS. Test small and large real-shaped synthetic data.
+- Gate **8C:** all U gates pass. Docs and examples cover supported producers; optional dependencies isolated.
+
+## 0.9.0 — release-candidate hardening
+
+Depends on 0.8.0. Freeze candidate 1.0 contract, not a promise to stabilize all scope.
+- API review and migration paths, portability and reproducible builds, dependency audit, fuzz/property/sanitizer coverage for parser/FFI safe invariants, long-run stress and leak tests. Document security trust boundaries and supported interpreter/platform matrix.
+- Gate **9A:** all inherited tests on declared support matrix; native scalar parity and advertised SIMD hardware; ≥10K fixed-seed generated valid batches across layouts, ≥1K repeated import/release cycles with exactly-once lifetime assertions and no measured monotonic managed growth; 100M stress and large reports if applicable.
+- Gate **9B:** dedicated performance machine reruns primary matrix against previous phase and rivals; no unresolved correctness defects or release-blocking regressions; RSS method/uncertainty and managed limits reported. Revalidate public speed/memory claims on newest certified binary.
+- Gate **9C:** signed-off API support, license, release process dry-run, independent review of unsafe boundary and distribution; documentation complete, no open release blockers.
+- Gate **9D:** all U gates pass; publish 0.9.0. 1.0 requires a separate stability decision, not an automatic timer.
+
+## Explicitly deferred / research queue
+
+GPU, persistent validation attestations or trusted statistics skipping, distributed execution, automatic repair/coercion, schema inference, monitoring/dashboards, custom Python callbacks in hot native paths, comprehensive free-threaded CPython support, and every Arrow type/encoding are not implicit commitments. New scope needs an ADR, revised phase gate and reproducible evidence.
+
+## Next work
+
+0.1 first: finalize contract and decisions; independent reference oracle; primitive scalar tests; owned FFI import; compiled schema; report/budget accounting; package CI and publication evidence. Do not port the proof of concept wholesale or mark any gate complete based on past measurements.
