@@ -26,6 +26,7 @@ Scope:
 - Exact ordered names and Arrow physical types; never coerce. Accept conforming CPU Arrow array/stream capsules for record batches and tables. Chunked tables must be correct, with global row numbers; unsupported root struct shapes, encodings, producers and types reject. Direct Polars is a supported producer only after the conformance tests pass.
 - Scalar Rust checks, deterministic ordered error prefix, exact count and explicit budget. No parallelism yet; keep scalar reference permanently.
 - Define Python/native separation, typed immutable compiled schema, fail-safe error classes. Document copying at producer boundary vs no copying within consumer.
+- Make schema mismatches actionable: explain expected and actual physical types, Python alias normalization, missing/extra/order mismatches, and valid explicit descriptor alternatives. Provide a metadata-only schema check (`check_schema`) with bounded deterministic details. Add a schema workspace estimate with an itemized native reservation and required bytes on budget failure when computable before consumption. Provide readable report summaries and `raise_for_errors()`.
 - Decide project license, Python/package/platform support, Rust MSRV and ownership/publication setup; publish 0.1.0 only after those decisions.
 
 Phase gates:
@@ -33,6 +34,7 @@ Phase gates:
 - **1B:** address identity for supported primitive buffers and validity bitmap; producer release called once on successful import, rejection, early failure and exception; no retention after call. Native FFI invariants reviewed.
 - **1C:** on three-column layouts, cap 100: bounded managed workspace target ≤ 64 KiB with single worker for 100K–5M rows; 5M valid and 1M invalid measured with PyArrow compute and native Polars baselines. No promised speed multiplier yet; report limitations.
 - **1D:** install wheels on Linux x86_64, macOS arm64, Windows x86_64 with CPython 3.11 and 3.12; test sdist build, version consistency and PyPI publishing dry-run. Additional platform claims require actual execution. All U gates pass.
+- **1E:** metadata-only checks identify schema mismatches without scanning rows or consuming one-pass sources; verify deterministic capped explanations and alias hints. Estimated reservations match actual reservations for supported known configurations; test unknown estimates and budget exception details. Report summary and raising helper preserve exact counts, truncation, and default value privacy.
 
 ## 0.2.0 — type-complete fixed-width and strict Python rows
 
@@ -44,12 +46,14 @@ Scope:
 - Exact Python dictionaries and one-pass iterable input; no model reconstruction, coercion or guaranteed free-threaded execution. Missing, extra and wrong types reported under explicit row rules; no dictionary key coercion.
 - RecordBatchReader and one-pass stream ingestion, chunk offsets, global report counts, graceful exception/cleanup. Unbounded calls rely on the caller providing a terminating source. Optional `max_batches` for Arrow readers and `max_rows` for Python iterables enforce consumption limits with an explicit limit-exceeded exception and no partial success; see [the contract](docs/CONTRACT.md#02-streaming-limits).
 - Cached compiled schemas; Arrow and row semantics share policy, not necessarily internal loops.
+- Provide `validate_row(row)` for strict one-record checks and explicit `Column("external name")` metadata for mapping Python field names to existing Arrow columns or Python dictionary keys without renaming data. Extend workspace estimates and mismatch explanations to the new type set and row path.
 
 Phase gates:
 - **2A:** independent reference tests for extrema, each width, Float32 representability and nullable/bool behavior; mixed-width 11-type schemas, 16+ fields; exact Python objects and one-pass iterator ownership. Test `int`/`bool`/`float` alias parity, Int64 overflow, bool/int non-substitution, `Annotated` constraints, optional unions, and mismatched Arrow physical types.
 - **2B:** all fault/early-stop stream tests, batch partitions, empty batches, chunk/slice parity and global counts. Test zero, below/exact/over-limit finite inputs and endless sources with limits, including empty batches and producer errors on the end-of-stream probe. Verify exactly-once release and no partial success on limit failure. Budgets bound library-controlled workspace, with no unbounded queue.
 - **2C:** cap 100 fixed schema workspace ≤ 64 KiB single-threaded Arrow; row path bounded by schema/report not N, documented exact capacities. Run 500K Python dict comparisons to Pydantic/msgspec per-row and bulk; verify strict guard differences, GC and retained output.
 - **2D:** all U gates pass, with API and support matrix updated.
+- **2E:** single-row validation matches a one-row batch, including invalid shape/value cases and budgets. External-name mappings reject collisions at compile time and preserve source names, exact field policies, original data identity, and deterministic diagnostic order.
 
 ## 0.3.0 — measured native parallelism and fused numeric kernels
 
@@ -60,12 +64,14 @@ Scope:
 - Offset-aware bitmap words, all-valid/all-null/sparse/mixed paths and tile-based diagnostic collection; avoid allocating expanded masks. Integer bound specialization and wrapping-safe comparisons with independently proven equivalent edge behavior.
 - Portable scalar fallback; runtime-selected SIMD only on proven supported instruction sets. ARM NEON and x86 AVX2 are targets, AVX-512 optional only with hardware parity and measured benefit. Never require the developer's host CPU flags in a public wheel.
 - Explicit requested worker maximum and effective worker reporting; GIL released only on safely owned native buffers. Persistent pool reuse is opt-in, with bounded retention/fork documentation if evidence supports it.
+- Extend workspace estimation to requested/effective workers and scheduling assumptions. Offer opt-in exact failure-count breakdowns by field and error code independent of the sampled detail cap, with explicit schema/rule/worker-sized memory accounting.
 
 Phase gates:
 - **3A:** byte-for-byte diagnostic/count parity against scalar across 1/2/4/8 requested workers, repeated runs, partition changes, bitmap offsets 0–63, sparse/dense/null/NaN cases, SIMD vector boundaries and tails. Test fallback and every advertised backend on real hardware.
 - **3B:** no N-proportional scratch on ordinary numeric path; cap 100 and ≤8 workers, three columns target ≤ 128 KiB managed. 100M rows stress test (or documented dedicated suitable runner) and large/small workspaces; exact budget boundaries.
 - **3C:** run at least 3 fresh-process repeats for 5M valid and 1M all-invalid, plus nullable/sparse/100M and 10K latency. Target 2× faster than matching PyArrow compute or Polars expression baseline on selected 5M valid representative workload and ≥1.5× improvement against 0.2.0 scalar on at least one parallel target. No >15% repeatable regression on established primary workloads without documented approved tradeoff; record ceiling/memory bandwidth and overhead.
 - **3D:** all U gates pass; release wheels portable, SIMD backend and effective worker count reproducible.
+- **3E:** estimate bounds cover supported worker configurations and explain input-dependent uncertainty. Opt-in aggregate counts match the independent oracle at every worker count and cap, including cap zero; verify deterministic presentation, checked overflow, budget boundaries, and overhead with summaries enabled and disabled.
 
 ## 0.4.0 — encoded Arrow and large error budgets
 
@@ -117,10 +123,12 @@ Depends on 0.7.0.
 - Verify named producer compatibility against real versions (PyArrow, Polars, pandas only on explicit supported Arrow paths; NumPy/PEP 3118 as a separate adapter if justified). No guaranteed zero-copy for producers that allocate while exporting.
 - Stream integration, documented diagnostics adapters, optional type hints, ergonomic schema and report serialization. Safe pool lifecycle and interfaces for concurrent independent calls; no global budget promise.
 - Optional FastAPI integration (proposed `licanius[fastapi]`): declarative bulk request and response annotations such as `ValidatedList[OutModel]`, preserving validated Python objects without coercion or per-row model construction. Define OpenAPI schemas, strict request/response error mapping, bounded diagnostics without raw payloads, supported JSON shapes and separate HTTP size/concurrency limits. Reject undeclared response fields rather than silently filtering them; disclose parsing and serialization dependencies and costs.
+- Add schema version comparison (`OldModel.diff(NewModel)`) for changes in canonical fields, source names, physical types, nullability, rules and nested structure. Identify demonstrably breaking changes and uncertain compatibility; report both directions where knowable. Provide a TypedDict-based FastAPI schema adapter so supported constraints, strict validation, return types, key autocomplete and OpenAPI derive from one typed declaration.
 - Gate **8A:** real producer version/OS matrix, consumer lifetime, repeated/concurrent calls, cancellation/interrupt and report serialization parity; unsupported devices or layouts fail explicitly.
 - Gate **8B:** reproduce nine-competitor matrix where applicable (PyArrow compute, Polars, Pandera, FrameLaw, Patito, Pydantic, msgspec, Great Expectations, Soda), both valid and invalid, reporting differences and total/input-ready RSS. Test small and large real-shaped synthetic data.
 - Gate **8C:** all U gates pass. Docs and examples cover supported producers; optional dependencies isolated.
 - Gate **8D:** FastAPI integration passes end-to-end request and response correctness, OpenAPI, no reconstruction, extra-field rejection, bounded HTTP errors, supported version matrix, and optional dependency isolation. Run real HTTP (ASGI server over loopback sockets) POST and GET benchmarks against strict Pydantic `list[BaseModel]`, Pydantic `list[TypedDict]`, and msgspec typed JSON decoding / strict output validation plus encoding. Measure small and large datasets, valid and invalid cases, isolated and concurrent requests, latency/throughput, server RSS and managed workspace; validate equivalent response contents and rejection semantics and disclose error-reporting differences. See [the HTTP benchmark protocol](docs/PERFORMANCE.md#fastapi-http-benchmarks-08). Retain raw evidence; in-process ASGI prototype timings are not a substitute and no speedup is assumed.
+- Gate **8E:** schema diffs are deterministic, recognize normalized equivalent annotations, classify known compatibility changes correctly and label unproven cases unknown; test nested and cross-field rules. Verify TypedDict adapter input/output, declared keys and constraints, OpenAPI parity, identity, static inference of field/key types using mypy or Pyright, and benchmark the typed adapter on the same HTTP workloads as 8D.
 
 ## 0.9.0 — release-candidate hardening
 
