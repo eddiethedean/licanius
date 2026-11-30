@@ -21,6 +21,8 @@ Python report adapter
 
 The core crate is Python-independent. Initially implement a minimal safe scalar oracle and typed array views in Rust. Keep Python bindings isolated; the Python package should not depend on PyArrow or Polars at runtime solely for Arrow ingestion. Arrow Rust crates are introduced in the 0.1 implementation ADR; prefer narrow dependencies and pin a mutually compatible version set. Rayon only enters when parallelism is implemented; do not preload a permanent global pool.
 
+The Python schema compiler normalizes supported familiar Python annotations to canonical Licanius descriptors before passing them to Rust. Alias normalization happens once at compilation, preserves constraints and nullability, and is independent of the input producer. Native planning and execution use the same descriptors and kernels as explicit types, with no alias-specific hot loops or inferred casts. The phased mapping is defined in [the validation contract](CONTRACT.md#python-annotation-mappings).
+
 ## Planned modules
 
 | Location | Responsibility |
