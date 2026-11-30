@@ -27,7 +27,7 @@ Licanius is a planned Rust-first Python library for strict, high-throughput, mem
 | 0.5.0 | Strings, binary and nested validation foundations |
 | 0.6.0 | Temporal, decimal and richer constraints |
 | 0.7.0 | Cross-field and bounded dataset-level rules |
-| 0.8.0 | Ecosystem integration and operational ergonomics |
+| 0.8.0 | Ecosystem integration, optional FastAPI bulk request/response validation, and operational ergonomics |
 | 0.9.0 | Compatibility, portability and release-candidate hardening |
 
 See [ROADMAP.md](ROADMAP.md) for the exact requirements and gates. A phase is not released until its new and inherited gates pass; dates are intentionally not promised.
