@@ -20,6 +20,36 @@ assert report.valid == (report.error_count == 0)
 
 Illustrative only. Final names/defaults are gate 1A decisions. `Nullable()` or an explicitly supported optional type permits a null, never a missing field. Proposed later: `validate_rows`, `workers`, `Encoded`. Avoid calling a constructor that validates and reconstructs data; compile schema once, validate an existing object.
 
+## Python annotation mappings
+
+Users may mix familiar Python types and explicit Licanius descriptors within a `ValidationModel`. The compiler normalizes supported aliases into the same canonical descriptor as the explicit annotation before applying rules, compiling schemas or selecting kernels. The mapping is deterministic, independent of the input, platform, value range or producer. The following defaults are planned; each alias becomes available only when its underlying type ships.
+
+| Python annotation | Canonical Licanius type / Arrow physical type | Phase |
+|---|---|---|
+| `float` | `Float64` / float64 | 0.1 |
+| `int` | `Int64` / int64 (signed, fixed 64-bit) | 0.2 |
+| `bool` | `Bool` / boolean | 0.2 |
+| `str` | UTF-8 / utf8 (32-bit offsets) | 0.5 |
+| `bytes` | Binary / binary (32-bit offsets) | 0.5 |
+| `list[T]` | Supported standard list of recursively normalized `T` (32-bit offsets) | 0.5 |
+| `datetime.date` | Date32 / date32 | 0.6 |
+
+The canonical descriptor names for later types are finalized in their introduction phase. Use explicit descriptors for alternative integer widths/signedness, Float32, large-offset strings/binary/lists, and representation-specific types. Python `int` is not arbitrary precision in this schema: values outside the signed 64-bit domain fail. `float` does not accept integer values as floats; `bool` never substitutes for `int`. Aliases do not authorize Arrow casts, decoding, inference, object reconstruction, or coercion of values/subclasses. Strict Python value rules apply wherever the row path supports the canonical type. Bare `list`, arbitrary `dict`/`Any`/unions, user-defined types, and ambiguous `datetime.datetime`, `datetime.timedelta` or `decimal.Decimal` annotations without required representation parameters fail at schema compilation until explicitly supported. Parameterized type names/metadata are defined when those features ship.
+
+`Annotated[float, Range(0, 100)]` is identical to `Annotated[Float64, Range(0, 100)]`; supported `T | None` / `Optional[T]` or `Nullable()` preserves required-field nullability. Compiler tests must verify equivalent descriptors, report/count/managed-budget behavior, and rejection for each alias and its explicit counterpart. Unsupported aliases fail explicitly before consuming input.
+
+Illustrative future schema (requires 0.5):
+
+```python
+class Employee(ValidationModel):
+    id: UInt64               # explicit unsigned 64-bit
+    age: Annotated[int, Range(18, 120)]  # signed Int64
+    salary: float            # Float64
+    name: str                # UTF-8
+    active: bool             # Bool
+    tags: list[str]          # standard list of UTF-8
+```
+
 ## 0.1 semantics
 
 - Exact Arrow names, order, width/signedness and physical type; duplicates, extra/missing fields or unexpected storage reject. Schema nullability governs values; required fields must contain no null. Distinguish metadata-nullable but no observed nulls from actual null slots; decide and document exact structural metadata policy (proposed: allow declaration nullable if no actual prohibited nulls).
