@@ -1,9 +1,16 @@
-name: Scaffold CI
+name: CI
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      upload_artifacts:
+        description: Upload tested wheels for a calling release workflow
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -34,3 +41,11 @@ jobs:
         run: python -m pip install dist/*.whl
       - name: Python scaffold tests
         run: python -m pytest -q
+      - name: Upload tested wheel
+        if: ${{ inputs.upload_artifacts }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os }}-py${{ matrix.python }}
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 7
