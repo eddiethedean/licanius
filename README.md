@@ -6,7 +6,7 @@ Licanius is a Rust-first Python library for strict, memory-bounded validation. T
 
 ## Status
 
-**Unreleased 0.1 implementation.** The repository contains a working strict Arrow validator for `UInt8`, `UInt64` and `Float64`, nullable fields, numeric bounds, schema checks, bounded reports and a managed workspace estimate. CI has built and tested the eight wheel targets. Windows ARM64 has package/API smoke support; Arrow producer validation is not claimed there in 0.1. The local package remains `0.0.0.dev0`; no production release has been published. Candidate artifact verification and maintainer publishing setup remain open. See the [phase status](docs/phases/0.1.md). Earlier proof-of-concept results are research only; the new implementation is tested and measured independently in this repository.
+**Unreleased 0.1.0 candidate.** The repository contains a working strict Arrow validator for `UInt8`, `UInt64` and `Float64`, nullable fields, numeric bounds, schema checks, bounded reports and a managed workspace estimate. CI has built and tested the eight wheel targets. Windows ARM64 has package/API smoke support; Arrow producer validation is not claimed there in 0.1. The package metadata is set to `0.1.0`; no production release has been published. Candidate artifact verification and maintainer publishing setup remain open. See the [phase status](docs/phases/0.1.md). Earlier proof-of-concept results are research only; the new implementation is tested and measured independently in this repository.
 
 ## Project principles
 
