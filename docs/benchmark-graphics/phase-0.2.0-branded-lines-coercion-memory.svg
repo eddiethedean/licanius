@@ -1,0 +1,1144 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="734.4pt" height="884.16pt" viewBox="0 0 734.4 884.16" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="phase-0.2.0-branded-lines-coercion-memory-figure_1">
+  <g id="phase-0.2.0-branded-lines-coercion-memory-patch_1">
+   <path d="M 0 884.16
+L 734.4 884.16
+L 734.4 0
+L 0 0
+z
+" style="fill: #0b1726"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-patch_2">
+   <path d="M 41.8608 145.21248
+L 244.0656 145.21248
+Q 252.8784 145.21248 252.8784 134.60256
+L 252.8784 100.83744
+Q 252.8784 90.22752 244.0656 90.22752
+L 41.8608 90.22752
+Q 33.048 90.22752 33.048 100.83744
+L 33.048 134.60256
+Q 33.048 145.21248 41.8608 145.21248
+z
+" style="fill: #142a3c; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-patch_3">
+   <path d="M 266.0976 145.21248
+L 468.3024 145.21248
+Q 477.1152 145.21248 477.1152 134.60256
+L 477.1152 100.83744
+Q 477.1152 90.22752 468.3024 90.22752
+L 266.0976 90.22752
+Q 257.2848 90.22752 257.2848 100.83744
+L 257.2848 134.60256
+Q 257.2848 145.21248 266.0976 145.21248
+z
+" style="fill: #142a3c; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-patch_4">
+   <path d="M 490.3344 145.21248
+L 692.5392 145.21248
+Q 701.352 145.21248 701.352 134.60256
+L 701.352 100.83744
+Q 701.352 90.22752 692.5392 90.22752
+L 490.3344 90.22752
+Q 481.5216 90.22752 481.5216 100.83744
+L 481.5216 134.60256
+Q 481.5216 145.21248 490.3344 145.21248
+z
+" style="fill: #142a3c; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-axes_1">
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_5">
+    <path d="M 88.128 367.92
+L 690.336 367.92
+L 690.336 210.96
+L 88.128 210.96
+z
+" style="fill: #112337"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-matplotlib.axis_1">
+    <g id="phase-0.2.0-branded-lines-coercion-memory-xtick_1">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_1">
+      <path d="M 150.260571 367.92
+L 150.260571 210.96
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_2"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_1">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="150.260571" y="381.137773" transform="rotate(-0 150.260571 381.137773)">100K</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-xtick_2">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_3">
+      <path d="M 628.203429 367.92
+L 628.203429 210.96
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_4"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_2">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="628.203429" y="381.137773" transform="rotate(-0 628.203429 381.137773)">500K</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-text_3">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="389.232" y="398.018437" transform="rotate(-0 389.232 398.018437)">Rows validated</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-matplotlib.axis_2">
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_1">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_5">
+      <path d="M 88.128 358.016601
+L 690.336 358.016601
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_6"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_4">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="361.625488" transform="rotate(-0 82.128 361.625488)">0.1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_2">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_7">
+      <path d="M 88.128 317.678974
+L 690.336 317.678974
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_8"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_5">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="321.287861" transform="rotate(-0 82.128 321.287861)">1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_3">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_9">
+      <path d="M 88.128 277.341346
+L 690.336 277.341346
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_10"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_6">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="280.950233" transform="rotate(-0 82.128 280.950233)">10</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_4">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_11">
+      <path d="M 88.128 237.003719
+L 690.336 237.003719
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_12"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_7">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="240.612605" transform="rotate(-0 82.128 240.612605)">100</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_5">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_13"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_6">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_14"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_7">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_15"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_8">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_16"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_9">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_17"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_10">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_18"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_11">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_19"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_12">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_20"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_13">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_21"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_14">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_22"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_15">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_23"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_16">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_24"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_17">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_25"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_18">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_26"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_19">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_27"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_20">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_28"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_21">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_29"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_22">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_30"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_23">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_31"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_24">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_32"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_25">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_33"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_26">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_34"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_27">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_35"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_28">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_36"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_29">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_37"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_30">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_38"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_31">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_39"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_32">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_40"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_33">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_41"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_34">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_42"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_35">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_43"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-text_8">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="57.592531" y="289.44" transform="rotate(-90 57.592531 289.44)">RSS increase (MiB) · log</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_6">
+    <path d="M 88.128 367.92
+L 88.128 210.96
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_7">
+    <path d="M 690.336 367.92
+L 690.336 210.96
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_8">
+    <path d="M 88.128 367.92
+L 690.336 367.92
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_9">
+    <path d="M 88.128 210.96
+L 690.336 210.96
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-0-msgspec_output" data-engine="msgspec_output">
+    <path d="M 150.260571 284.430769
+L 628.203429 255.918856
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)" style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-coercion-memory-m8be3f32d86" d="M -1 3
+L 1 3
+L 1 1
+L 3 1
+L 3 -1
+L 1 -1
+L 1 -3
+L -1 -3
+L -1 -1
+L -3 -1
+L -3 1
+L -1 1
+z
+" style="stroke: #112337; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-m8be3f32d86" x="150.260571" y="284.430769" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-m8be3f32d86" x="628.203429" y="255.918856" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-0-msgspec_report" data-engine="msgspec_report">
+    <path d="M 150.260571 325.057964
+L 628.203429 325.480114
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)" style="fill: none; stroke-dasharray: 7.03,3.04; stroke-dashoffset: 0; stroke: #e8caa8; stroke-width: 1.9; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-coercion-memory-mcb90c5fdb2" d="M -0 3
+L 3 -3
+L -3 -3
+z
+" style="stroke: #112337; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mcb90c5fdb2" x="150.260571" y="325.057964" style="fill: #e8caa8; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mcb90c5fdb2" x="628.203429" y="325.480114" style="fill: #e8caa8; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-0-pydantic_output" data-engine="pydantic_output">
+    <path d="M 150.260571 249.646321
+L 628.203429 221.177668
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)" style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-coercion-memory-mbbb2396bf2" d="M -0 4.242641
+L 4.242641 0
+L 0 -4.242641
+L -4.242641 -0
+z
+" style="stroke: #112337; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mbbb2396bf2" x="150.260571" y="249.646321" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mbbb2396bf2" x="628.203429" y="221.177668" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-0-pydantic_report" data-engine="pydantic_report">
+    <path d="M 150.260571 340.902599
+L 628.203429 332.161067
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)" style="fill: none; stroke-dasharray: 7.03,3.04; stroke-dashoffset: 0; stroke: #b3c2ed; stroke-width: 1.9; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-coercion-memory-m25c6c8e6c2" d="M 0 -3
+L -3 3
+L 3 3
+z
+" style="stroke: #112337; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-m25c6c8e6c2" x="150.260571" y="340.902599" style="fill: #b3c2ed; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-m25c6c8e6c2" x="628.203429" y="332.161067" style="fill: #b3c2ed; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-0-licanius_output" data-engine="licanius_output">
+    <path d="M 150.260571 334.861542
+L 628.203429 356.446739
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)" style="fill: none; stroke-dasharray: 11.1,4.8; stroke-dashoffset: 0; stroke: #61abc5; stroke-width: 3; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-coercion-memory-mce273812cd" d="M -3.75 3.75
+L 3.75 3.75
+L 3.75 -3.75
+L -3.75 -3.75
+z
+" style="stroke: #112337; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mce273812cd" x="150.260571" y="334.861542" style="fill: #61abc5; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mce273812cd" x="628.203429" y="356.446739" style="fill: #61abc5; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-0-licanius_report" data-engine="licanius_report">
+    <path d="M 150.260571 354.107481
+L 628.203429 356.446739
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-coercion-memory-me250652f9f" d="M 0 3.75
+C 0.994512 3.75 1.948425 3.354876 2.65165 2.65165
+C 3.354876 1.948425 3.75 0.994512 3.75 0
+C 3.75 -0.994512 3.354876 -1.948425 2.65165 -2.65165
+C 1.948425 -3.354876 0.994512 -3.75 0 -3.75
+C -0.994512 -3.75 -1.948425 -3.354876 -2.65165 -2.65165
+C -3.354876 -1.948425 -3.75 -0.994512 -3.75 0
+C -3.75 0.994512 -3.354876 1.948425 -2.65165 2.65165
+C -1.948425 3.354876 -0.994512 3.75 0 3.75
+z
+" style="stroke: #112337"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-me250652f9f" x="150.260571" y="354.107481" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-me250652f9f" x="628.203429" y="356.446739" style="fill: #4ee5d2; stroke: #112337"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-text_9">
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="88.128" y="200.96" transform="rotate(-0 88.128 200.96)">0% of rows string-converted</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-hover-0-0" data-hover-id="phase-0.2.0-branded-lines-coercion-memory-hover-0-0" tabindex="0" role="img" aria-label="0% of rows string-converted · 100K rows
+Licanius report-only: 0.125 MiB
+Licanius dict output: 0.375 MiB
+Pydantic per-row discard: 0.266 MiB
+Pydantic model list: 48.594 MiB
+msgspec per-row discard: 0.656 MiB
+msgspec Struct list: 6.672 MiB"><title>0% of rows string-converted · 100K rows
+Licanius report-only: 0.125 MiB
+Licanius dict output: 0.375 MiB
+Pydantic per-row discard: 0.266 MiB
+Pydantic model list: 48.594 MiB
+msgspec per-row discard: 0.656 MiB
+msgspec Struct list: 6.672 MiB</title>
+    <path d="M 88.128 367.92
+L 389.232 367.92
+L 389.232 210.96
+L 88.128 210.96
+L 88.128 367.92
+z
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-hover-0-1" data-hover-id="phase-0.2.0-branded-lines-coercion-memory-hover-0-1" tabindex="0" role="img" aria-label="0% of rows string-converted · 500K rows
+Licanius report-only: 0.109 MiB
+Licanius dict output: 0.109 MiB
+Pydantic per-row discard: 0.438 MiB
+Pydantic model list: 246.797 MiB
+msgspec per-row discard: 0.641 MiB
+msgspec Struct list: 33.969 MiB"><title>0% of rows string-converted · 500K rows
+Licanius report-only: 0.109 MiB
+Licanius dict output: 0.109 MiB
+Pydantic per-row discard: 0.438 MiB
+Pydantic model list: 246.797 MiB
+msgspec per-row discard: 0.641 MiB
+msgspec Struct list: 33.969 MiB</title>
+    <path d="M 389.232 367.92
+L 690.336 367.92
+L 690.336 210.96
+L 389.232 210.96
+L 389.232 367.92
+z
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pe561f4e936)" style="fill: none; opacity: 0"/>
+   </g>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-axes_2">
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_10">
+    <path d="M 88.128 581.04
+L 690.336 581.04
+L 690.336 424.08
+L 88.128 424.08
+z
+" style="fill: #112337"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-matplotlib.axis_3">
+    <g id="phase-0.2.0-branded-lines-coercion-memory-xtick_3">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_44">
+      <path d="M 150.260571 581.04
+L 150.260571 424.08
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_45"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_10">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="150.260571" y="594.257773" transform="rotate(-0 150.260571 594.257773)">100K</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-xtick_4">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_46">
+      <path d="M 628.203429 581.04
+L 628.203429 424.08
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_47"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_11">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="628.203429" y="594.257773" transform="rotate(-0 628.203429 594.257773)">500K</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-text_12">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="389.232" y="611.138438" transform="rotate(-0 389.232 611.138438)">Rows validated</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-matplotlib.axis_4">
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_36">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_48">
+      <path d="M 88.128 571.136601
+L 690.336 571.136601
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_49"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_13">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="574.745488" transform="rotate(-0 82.128 574.745488)">0.1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_37">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_50">
+      <path d="M 88.128 530.798974
+L 690.336 530.798974
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_51"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_14">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="534.407861" transform="rotate(-0 82.128 534.407861)">1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_38">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_52">
+      <path d="M 88.128 490.461346
+L 690.336 490.461346
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_53"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_15">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="494.070233" transform="rotate(-0 82.128 494.070233)">10</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_39">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_54">
+      <path d="M 88.128 450.123719
+L 690.336 450.123719
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_55"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_16">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="453.732605" transform="rotate(-0 82.128 453.732605)">100</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_40">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_56"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_41">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_57"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_42">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_58"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_43">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_59"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_44">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_60"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_45">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_61"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_46">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_62"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_47">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_63"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_48">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_64"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_49">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_65"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_50">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_66"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_51">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_67"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_52">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_68"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_53">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_69"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_54">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_70"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_55">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_71"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_56">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_72"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_57">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_73"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_58">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_74"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_59">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_75"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_60">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_76"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_61">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_77"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_62">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_78"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_63">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_79"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_64">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_80"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_65">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_81"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_66">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_82"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_67">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_83"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_68">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_84"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_69">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_85"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_70">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_86"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-text_17">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="57.592531" y="502.56" transform="rotate(-90 57.592531 502.56)">RSS increase (MiB) · log</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_11">
+    <path d="M 88.128 581.04
+L 88.128 424.08
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_12">
+    <path d="M 690.336 581.04
+L 690.336 424.08
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_13">
+    <path d="M 88.128 581.04
+L 690.336 581.04
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_14">
+    <path d="M 88.128 424.08
+L 690.336 424.08
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-1-msgspec_output" data-engine="msgspec_output">
+    <path d="M 150.260571 496.322988
+L 628.203429 467.430817
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)" style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-m8be3f32d86" x="150.260571" y="496.322988" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-m8be3f32d86" x="628.203429" y="467.430817" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-1-msgspec_report" data-engine="msgspec_report">
+    <path d="M 150.260571 555.084646
+L 628.203429 555.084646
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)" style="fill: none; stroke-dasharray: 7.03,3.04; stroke-dashoffset: 0; stroke: #e8caa8; stroke-width: 1.9; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mcb90c5fdb2" x="150.260571" y="555.084646" style="fill: #e8caa8; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mcb90c5fdb2" x="628.203429" y="555.084646" style="fill: #e8caa8; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-1-pydantic_output" data-engine="pydantic_output">
+    <path d="M 150.260571 462.57027
+L 628.203429 434.091482
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)" style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mbbb2396bf2" x="150.260571" y="462.57027" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mbbb2396bf2" x="628.203429" y="434.091482" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-1-pydantic_report" data-engine="pydantic_report">
+    <path d="M 150.260571 536.969318
+L 628.203429 553.021274
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)" style="fill: none; stroke-dasharray: 7.03,3.04; stroke-dashoffset: 0; stroke: #b3c2ed; stroke-width: 1.9; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-m25c6c8e6c2" x="150.260571" y="536.969318" style="fill: #b3c2ed; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-m25c6c8e6c2" x="628.203429" y="553.021274" style="fill: #b3c2ed; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-1-licanius_output" data-engine="licanius_output">
+    <path d="M 150.260571 509.983172
+L 628.203429 481.622328
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)" style="fill: none; stroke-dasharray: 11.1,4.8; stroke-dashoffset: 0; stroke: #61abc5; stroke-width: 3; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mce273812cd" x="150.260571" y="509.983172" style="fill: #61abc5; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mce273812cd" x="628.203429" y="481.622328" style="fill: #61abc5; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-1-licanius_report" data-engine="licanius_report">
+    <path d="M 150.260571 572.267214
+L 628.203429 544.072422
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-me250652f9f" x="150.260571" y="572.267214" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-me250652f9f" x="628.203429" y="544.072422" style="fill: #4ee5d2; stroke: #112337"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-text_18">
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="88.128" y="414.08" transform="rotate(-0 88.128 414.08)">10% of rows string-converted</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-hover-1-0" data-hover-id="phase-0.2.0-branded-lines-coercion-memory-hover-1-0" tabindex="0" role="img" aria-label="10% of rows string-converted · 100K rows
+Licanius report-only: 0.094 MiB
+Licanius dict output: 3.281 MiB
+Pydantic per-row discard: 0.703 MiB
+Pydantic model list: 49.141 MiB
+msgspec per-row discard: 0.250 MiB
+msgspec Struct list: 7.156 MiB"><title>10% of rows string-converted · 100K rows
+Licanius report-only: 0.094 MiB
+Licanius dict output: 3.281 MiB
+Pydantic per-row discard: 0.703 MiB
+Pydantic model list: 49.141 MiB
+msgspec per-row discard: 0.250 MiB
+msgspec Struct list: 7.156 MiB</title>
+    <path d="M 88.128 581.04
+L 389.232 581.04
+L 389.232 424.08
+L 88.128 424.08
+L 88.128 581.04
+z
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-hover-1-1" data-hover-id="phase-0.2.0-branded-lines-coercion-memory-hover-1-1" tabindex="0" role="img" aria-label="10% of rows string-converted · 500K rows
+Licanius report-only: 0.469 MiB
+Licanius dict output: 16.562 MiB
+Pydantic per-row discard: 0.281 MiB
+Pydantic model list: 249.719 MiB
+msgspec per-row discard: 0.250 MiB
+msgspec Struct list: 37.234 MiB"><title>10% of rows string-converted · 500K rows
+Licanius report-only: 0.469 MiB
+Licanius dict output: 16.562 MiB
+Pydantic per-row discard: 0.281 MiB
+Pydantic model list: 249.719 MiB
+msgspec per-row discard: 0.250 MiB
+msgspec Struct list: 37.234 MiB</title>
+    <path d="M 389.232 581.04
+L 690.336 581.04
+L 690.336 424.08
+L 389.232 424.08
+L 389.232 581.04
+z
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb)" style="fill: none; opacity: 0"/>
+   </g>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-axes_3">
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_15">
+    <path d="M 88.128 794.16
+L 690.336 794.16
+L 690.336 637.2
+L 88.128 637.2
+z
+" style="fill: #112337"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-matplotlib.axis_5">
+    <g id="phase-0.2.0-branded-lines-coercion-memory-xtick_5">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_87">
+      <path d="M 150.260571 794.16
+L 150.260571 637.2
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_88"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_19">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="150.260571" y="807.377773" transform="rotate(-0 150.260571 807.377773)">100K</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-xtick_6">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_89">
+      <path d="M 628.203429 794.16
+L 628.203429 637.2
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_90"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_20">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="628.203429" y="807.377773" transform="rotate(-0 628.203429 807.377773)">500K</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-text_21">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="389.232" y="824.258438" transform="rotate(-0 389.232 824.258438)">Rows validated</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-matplotlib.axis_6">
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_71">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_91">
+      <path d="M 88.128 784.256601
+L 690.336 784.256601
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_92"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_22">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="787.865488" transform="rotate(-0 82.128 787.865488)">0.1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_72">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_93">
+      <path d="M 88.128 743.918974
+L 690.336 743.918974
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_94"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_23">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="747.527861" transform="rotate(-0 82.128 747.527861)">1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_73">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_95">
+      <path d="M 88.128 703.581346
+L 690.336 703.581346
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_96"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_24">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="707.190233" transform="rotate(-0 82.128 707.190233)">10</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_74">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_97">
+      <path d="M 88.128 663.243719
+L 690.336 663.243719
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_98"/>
+     <g id="phase-0.2.0-branded-lines-coercion-memory-text_25">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="666.852605" transform="rotate(-0 82.128 666.852605)">100</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_75">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_99"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_76">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_100"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_77">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_101"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_78">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_102"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_79">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_103"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_80">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_104"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_81">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_105"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_82">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_106"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_83">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_107"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_84">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_108"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_85">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_109"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_86">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_110"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_87">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_111"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_88">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_112"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_89">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_113"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_90">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_114"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_91">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_115"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_92">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_116"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_93">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_117"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_94">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_118"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_95">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_119"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_96">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_120"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_97">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_121"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_98">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_122"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_99">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_123"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_100">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_124"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_101">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_125"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_102">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_126"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_103">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_127"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_104">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_128"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-ytick_105">
+     <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_129"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-coercion-memory-text_26">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="57.592531" y="715.68" transform="rotate(-90 57.592531 715.68)">RSS increase (MiB) · log</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_16">
+    <path d="M 88.128 794.16
+L 88.128 637.2
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_17">
+    <path d="M 690.336 794.16
+L 690.336 637.2
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_18">
+    <path d="M 88.128 794.16
+L 690.336 794.16
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-patch_19">
+    <path d="M 88.128 637.2
+L 690.336 637.2
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-2-msgspec_output" data-engine="msgspec_output">
+    <path d="M 150.260571 698.964099
+L 628.203429 670.828291
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)" style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-m8be3f32d86" x="150.260571" y="698.964099" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-m8be3f32d86" x="628.203429" y="670.828291" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-2-msgspec_report" data-engine="msgspec_report">
+    <path d="M 150.260571 767.142599
+L 628.203429 753.518452
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)" style="fill: none; stroke-dasharray: 7.03,3.04; stroke-dashoffset: 0; stroke: #e8caa8; stroke-width: 1.9; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mcb90c5fdb2" x="150.260571" y="767.142599" style="fill: #e8caa8; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mcb90c5fdb2" x="628.203429" y="753.518452" style="fill: #e8caa8; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-2-pydantic_output" data-engine="pydantic_output">
+    <path d="M 150.260571 673.786686
+L 628.203429 645.433716
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)" style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mbbb2396bf2" x="150.260571" y="673.786686" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mbbb2396bf2" x="628.203429" y="645.433716" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-2-pydantic_report" data-engine="pydantic_report">
+    <path d="M 150.260571 750.885747
+L 628.203429 768.204646
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)" style="fill: none; stroke-dasharray: 7.03,3.04; stroke-dashoffset: 0; stroke: #b3c2ed; stroke-width: 1.9; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-m25c6c8e6c2" x="150.260571" y="750.885747" style="fill: #b3c2ed; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-m25c6c8e6c2" x="628.203429" y="768.204646" style="fill: #b3c2ed; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-2-licanius_output" data-engine="licanius_output">
+    <path d="M 150.260571 687.311768
+L 628.203429 659.067303
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)" style="fill: none; stroke-dasharray: 11.1,4.8; stroke-dashoffset: 0; stroke: #61abc5; stroke-width: 3; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mce273812cd" x="150.260571" y="687.311768" style="fill: #61abc5; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mce273812cd" x="628.203429" y="659.067303" style="fill: #61abc5; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-series-2-licanius_report" data-engine="licanius_report">
+    <path d="M 150.260571 759.699321
+L 628.203429 782.686739
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)">
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-me250652f9f" x="150.260571" y="759.699321" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-me250652f9f" x="628.203429" y="782.686739" style="fill: #4ee5d2; stroke: #112337"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-text_27">
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="88.128" y="627.2" transform="rotate(-0 88.128 627.2)">100% of rows string-converted</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-hover-2-0" data-hover-id="phase-0.2.0-branded-lines-coercion-memory-hover-2-0" tabindex="0" role="img" aria-label="100% of rows string-converted · 100K rows
+Licanius report-only: 0.406 MiB
+Licanius dict output: 25.312 MiB
+Pydantic per-row discard: 0.672 MiB
+Pydantic model list: 54.781 MiB
+msgspec per-row discard: 0.266 MiB
+msgspec Struct list: 13.016 MiB"><title>100% of rows string-converted · 100K rows
+Licanius report-only: 0.406 MiB
+Licanius dict output: 25.312 MiB
+Pydantic per-row discard: 0.672 MiB
+Pydantic model list: 54.781 MiB
+msgspec per-row discard: 0.266 MiB
+msgspec Struct list: 13.016 MiB</title>
+    <path d="M 88.128 794.16
+L 389.232 794.16
+L 389.232 637.2
+L 88.128 637.2
+L 88.128 794.16
+z
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-hover-2-1" data-hover-id="phase-0.2.0-branded-lines-coercion-memory-hover-2-1" tabindex="0" role="img" aria-label="100% of rows string-converted · 500K rows
+Licanius report-only: 0.109 MiB
+Licanius dict output: 126.922 MiB
+Pydantic per-row discard: 0.250 MiB
+Pydantic model list: 276.391 MiB
+msgspec per-row discard: 0.578 MiB
+msgspec Struct list: 64.859 MiB"><title>100% of rows string-converted · 500K rows
+Licanius report-only: 0.109 MiB
+Licanius dict output: 126.922 MiB
+Pydantic per-row discard: 0.250 MiB
+Pydantic model list: 276.391 MiB
+msgspec per-row discard: 0.578 MiB
+msgspec Struct list: 64.859 MiB</title>
+    <path d="M 389.232 794.16
+L 690.336 794.16
+L 690.336 637.2
+L 389.232 637.2
+L 389.232 794.16
+z
+" clip-path="url(#phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9)" style="fill: none; opacity: 0"/>
+   </g>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-text_28">
+   <text style="font-weight: 700; font-size: 8.5px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #4ee5d2" x="35.2512" y="19.488008" transform="rotate(-0 35.2512 19.488008)">●  LICANIUS  /  PERFORMANCE LAB</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-text_29">
+   <text style="font-weight: 700; font-size: 8.3px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="696.2112" y="19.436055" transform="rotate(-0 696.2112 19.436055)">0.2.0  •  MEASURED EVIDENCE</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-text_30">
+   <text style="font-weight: 700; font-size: 22px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="35.2512" y="49.836563" transform="rotate(-0 35.2512 49.836563)">Optional coercion memory</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-text_31">
+   <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #b5c6d7" x="35.2512" y="81.758438" transform="rotate(-0 35.2512 81.758438)">100K → 500K rows · matched string-conversion rates</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-text_32">
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #4ee5d2" x="45.5328" y="116.795312" transform="rotate(-0 45.5328 116.795312)">32,364 B</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-text_33">
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #b5c6d7" x="45.5328" y="133.326281" transform="rotate(-0 45.5328 133.326281)">Report-only managed workspace</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-text_34">
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="269.7696" y="116.795312" transform="rotate(-0 269.7696 116.795312)">32,428 B</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-text_35">
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #b5c6d7" x="269.7696" y="133.326281" transform="rotate(-0 269.7696 133.326281)">Output staging managed workspace</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-text_36">
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="494.0064" y="116.796094" transform="rotate(-0 494.0064 116.796094)">126.922 MiB</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-text_37">
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #b5c6d7" x="494.0064" y="133.326281" transform="rotate(-0 494.0064 133.326281)">Dict output sampled RSS · 500K / 100%</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-text_38">
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans'; fill: #b5c6d7" transform="translate(35.2512 837.322594)">Managed native workspace: 32,364 B report-only and 32,428 B output staging at every measured size/rate. The chart shows</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans'; fill: #b5c6d7" transform="translate(35.2512 848.257594)">separately sampled process RSS, including requested retained output; it is not the managed budget. Apple M4 Pro Mac mini</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans'; fill: #b5c6d7" transform="translate(35.2512 859.192594)">(Mac16,11) · 3 fresh timing processes per point; separate first-call RSS samples. Lines connect measured points only; no</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans'; fill: #b5c6d7" transform="translate(35.2512 870.912281)">additional sizes were tested in this chart.</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-coercion-memory-legend_1">
+   <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_130">
+    <path d="M 36.688 158.569578
+L 48.063 158.569578
+L 59.438 158.569578
+" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-me250652f9f" x="48.063" y="158.569578" style="fill: #4ee5d2; stroke: #112337"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-text_39">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="64.443" y="161.754578" transform="rotate(-0 64.443 161.754578)">Licanius report-only</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_131">
+    <path d="M 36.688 172.220289
+L 48.063 172.220289
+L 59.438 172.220289
+" style="fill: none; stroke-dasharray: 11.1,4.8; stroke-dashoffset: 0; stroke: #61abc5; stroke-width: 3; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mce273812cd" x="48.063" y="172.220289" style="fill: #61abc5; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-text_40">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="64.443" y="175.405289" transform="rotate(-0 64.443 175.405289)">Licanius dict output</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_132">
+    <path d="M 167.096687 158.569578
+L 178.471687 158.569578
+L 189.846687 158.569578
+" style="fill: none; stroke-dasharray: 7.03,3.04; stroke-dashoffset: 0; stroke: #b3c2ed; stroke-width: 1.9; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-m25c6c8e6c2" x="178.471687" y="158.569578" style="fill: #b3c2ed; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-text_41">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="194.851687" y="161.754578" transform="rotate(-0 194.851687 161.754578)">Pydantic per-row discard</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_133">
+    <path d="M 167.096687 172.220289
+L 178.471687 172.220289
+L 189.846687 172.220289
+" style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mbbb2396bf2" x="178.471687" y="172.220289" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-text_42">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="194.851687" y="175.405289" transform="rotate(-0 194.851687 175.405289)">Pydantic model list</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_134">
+    <path d="M 319.368125 158.569578
+L 330.743125 158.569578
+L 342.118125 158.569578
+" style="fill: none; stroke-dasharray: 7.03,3.04; stroke-dashoffset: 0; stroke: #e8caa8; stroke-width: 1.9; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-mcb90c5fdb2" x="330.743125" y="158.569578" style="fill: #e8caa8; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-text_43">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="347.123125" y="161.754578" transform="rotate(-0 347.123125 161.754578)">msgspec per-row discard</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-line2d_135">
+    <path d="M 319.368125 172.220289
+L 330.743125 172.220289
+L 342.118125 172.220289
+" style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-coercion-memory-m8be3f32d86" x="330.743125" y="172.220289" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-coercion-memory-text_44">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="347.123125" y="175.405289" transform="rotate(-0 347.123125 175.405289)">msgspec Struct list</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="phase-0.2.0-branded-lines-coercion-memory-pe561f4e936">
+   <rect x="88.128" y="210.96" width="602.208" height="156.96"/>
+  </clipPath>
+  <clipPath id="phase-0.2.0-branded-lines-coercion-memory-p77826fcfcb">
+   <rect x="88.128" y="424.08" width="602.208" height="156.96"/>
+  </clipPath>
+  <clipPath id="phase-0.2.0-branded-lines-coercion-memory-pb5dc4695c9">
+   <rect x="88.128" y="637.2" width="602.208" height="156.96"/>
+  </clipPath>
+ </defs>
+</svg>
