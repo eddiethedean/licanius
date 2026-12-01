@@ -1,0 +1,90 @@
+site_name: Licanius
+site_description: Fast data validation with predictable memory for Python.
+site_url: !ENV READTHEDOCS_CANONICAL_URL
+repo_url: https://github.com/eddiethedean/licanius
+repo_name: eddiethedean/licanius
+edit_uri: ""
+
+docs_dir: .docs-source
+site_dir: site
+strict: true
+
+theme:
+  name: material
+  font: false
+  palette:
+    - scheme: default
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: teal
+      accent: teal
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      slugify: !!python/object/apply:pymdownx.slugs.slugify {kwds: {case: lower}}
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences
+
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
+
+not_in_nav: |
+  /docs/releases/**/index.md
+  /docs/releases/TEMPLATE.md
+
+nav:
+  - Home and quick start: README.md
+  - User guide:
+      - Validation contract and API: docs/CONTRACT.md
+      - Benchmarks and interactive charts: docs/BENCHMARKS.md
+      - Performance and memory methodology: docs/PERFORMANCE.md
+  - Project:
+      - Roadmap: ROADMAP.md
+      - Changelog: CHANGELOG.md
+      - Release evidence:
+          - Phase 0.2.0: docs/releases/0.2.0.md
+          - Optimization research: docs/releases/optimization-research/README.md
+  - Development:
+      - Contributing: CONTRIBUTING.md
+      - Architecture: docs/ARCHITECTURE.md
+      - Testing: docs/TESTING.md
+      - Optimization inventory: docs/OPTIMIZATIONS.md
+      - Design decisions: docs/DECISIONS.md
+      - Dependencies: docs/DEPENDENCIES.md
+      - Third-party notices: LICENSES/THIRD-PARTY-NOTICES.md
+      - Research: docs/RESEARCH.md
+      - Benchmark reproduction: benchmarks/README.md
+      - Releasing: docs/RELEASING.md
+      - Documentation: docs/DOCUMENTATION.md
+      - Phase plans:
+          - Phase 0.1: docs/phases/0.1.md
+          - Phase 0.2: docs/phases/0.2.md
