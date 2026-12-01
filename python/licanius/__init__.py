@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import math
 import sys
 import types
@@ -397,7 +398,14 @@ class ValidationModel:
             raise SchemaError("ValidationModel itself has no fields")
         if cls.__bases__ != (ValidationModel,):
             raise SchemaError("phase 0.1 permits direct ValidationModel subclasses only")
-        declared = cls.__dict__.get("__annotations__", {})
+        # Python 3.14 stores annotations lazily (PEP 649), so they may not
+        # appear as a literal entry in cls.__dict__.  inspect.get_annotations
+        # reads both the eager and deferred representations without inheriting
+        # annotations from a base class.
+        try:
+            declared = inspect.get_annotations(cls, eval_str=False)
+        except (NameError, TypeError, SyntaxError) as error:
+            raise SchemaError(f"could not inspect schema annotations: {error}") from error
         if not declared:
             raise SchemaError("a ValidationModel must declare at least one field")
         try:
