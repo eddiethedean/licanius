@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.2.0
+## 0.2.0 — 2026-12-01
+
+- Published [Licanius 0.2.0 on PyPI](https://pypi.org/project/licanius/0.2.0/) from [`v0.2.0`](https://github.com/eddiethedean/licanius/releases/tag/v0.2.0). All 21 required release CI jobs passed, and all nine distribution hashes and the installed macOS ARM64 wheel were independently verified. See the [release record](docs/releases/0.2.0.md).
+- Expanded the benchmark guide to nine competitors, including matched varied-value, sparse-invalid workloads and interactive speed and memory comparisons.
 
 - Harden schema compilation, Arrow ownership and producer error handling, budget preflight, exact coercion boundaries, bounded Unicode-key lookup, and synchronized immutable schema caching.
 

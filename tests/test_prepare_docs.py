@@ -49,11 +49,22 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
                  "docs/API.md", "docs/guide/SCHEMAS.md", "docs/guide/ARROW.md",
                  "docs/guide/ROWS.md", "docs/guide/COERCION.md", "docs/guide/RESOURCES.md",
                  "docs/benchmark-graphics/phase-0.2.0-branded-lines-explorer.html",
-                 "docs/releases/0.2.0-final-peer-matrix.json", "benchmarks/README.md"):
+                 "docs/releases/0.2.0-final-peer-matrix.json",
+                 "docs/releases/0.2.0-release-manifest.json",
+                 "docs/releases/0.2.0-pypi-verification.json", "benchmarks/README.md"):
         assert (destination / path).is_file()
     assert (destination / "docs/releases/0.2.0-linux-environment/index.md").is_file()
     evidence = (destination / "docs/releases/0.2.0.md").read_text(encoding="utf-8")
     assert "0.2.0-linux-environment/index.md" in evidence
+    assert "published and independently verified" in evidence
+    manifest = json.loads((destination / "docs/releases/0.2.0-release-manifest.json").read_text(encoding="utf-8"))
+    verification = json.loads((destination / "docs/releases/0.2.0-pypi-verification.json").read_text(encoding="utf-8"))
+    assert len(manifest["files"]) == 9 and manifest["version"] == verification["version"] == "0.2.0"
+    assert manifest["commit"] == verification["commit"]
+    assert manifest["files"] == verification["published_artifact_hashes"]
+    assert verification["all_hashes_match_ci_manifest"]
+    assert verification["required_ci_jobs_passed"] == 21
+    assert verification["independently_retrieved_wheel"]["python_tests_passed"] == 295
     notices = (destination / "LICENSES/THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")
     assert "](third_party/" in notices
     assert "](LICENSES/third_party/" not in notices

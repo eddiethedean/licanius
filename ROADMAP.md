@@ -1,6 +1,6 @@
 # Licanius release roadmap
 
-Feature baseline: **0.2.0**. Phases 0.1 and 0.2 are implemented; 0.3 through 0.15 describe future gated work. See the [0.2.0 API reference](docs/API.md) for supported functionality and the [0.2.0 release record](docs/releases/0.2.0.md) for the actual gate and publication evidence. The 15 planned feature releases run from 0.1.0 through 0.15.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
+Published feature baseline: **[0.2.0](https://pypi.org/project/licanius/0.2.0/)** (2026-12-01). Phases 0.1 and 0.2 have been published; 0.3 is the next planned feature release and 0.3 through 0.15 describe future gated work. See the [0.2.0 API reference](docs/API.md) for supported functionality and the [0.2.0 release record](docs/releases/0.2.0.md) for the actual gate and publication evidence. The 15 planned feature releases run from 0.1.0 through 0.15.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
 
 ## Universal gates U1–U9 (every phase)
 

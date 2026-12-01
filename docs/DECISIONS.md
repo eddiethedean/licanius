@@ -15,7 +15,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-009 | pending 0.3 | Choose parallel/SIMD dispatch/pool policy by scalar parity and measured threshold; fallback required. |
 | ADR-010 | pending 0.4 | Large-report global quota strategy and encoded storage cache accounting. |
 | ADR-011 | pending 0.5+ | Variable-width/nested type semantics and bounded algorithm choices; scoped later rule model. |
-| ADR-012 | release configuration verified; final publication gated (ADR-026) | Project-scoped PyPI API token (`PYPI_API_TOKEN`), approved candidate manifest, release matrix and protected tag/maintainer approval setup. |
+| ADR-012 | release configuration verified; 0.2.0 published (ADR-026) | Project-scoped PyPI API token (`PYPI_API_TOKEN`), approved candidate manifest, release matrix and protected tag/maintainer approval setup. |
 | ADR-013 | accepted (direction) | Normalize familiar Python annotations to deterministic canonical Licanius types at schema compilation, phased by type availability. |
 | ADR-014 | accepted (direction) | Phased usability helpers for explanations, estimates, reports, individual rows, external names, schema comparison and typed FastAPI declarations (timing refined by ADR-017). |
 | ADR-015 | accepted (direction) | Strict default with explicit, memory-aware optional coercion and phased native text ingestion (timing refined by ADR-017). |
@@ -28,17 +28,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-022 | accepted | MIT license for Licanius-authored code; third-party licenses remain separate and are bundled from the locked dependency graph. |
 | ADR-023 | accepted for 0.1 | Windows ARM64 is a package/API target; Arrow ingestion is outside the 0.1 support claim until a producer is verified there. |
 | ADR-024 | accepted (planning) | Explicit prototype optimization inventory and earlier typed serial/row foundations in 0.2, followed by measured kernel/parallel, encoded/report, text and HTTP improvements. |
-| ADR-025 | implemented in 0.2 candidate | Phase 0.2 API, row/error contract, strict dyadic divisibility, bounded coercion and portable serial execution. See the release record for evidence. |
+| ADR-025 | released in 0.2.0 | Phase 0.2 API, row/error contract, strict dyadic divisibility, bounded coercion and portable serial execution. See the release record for evidence. |
 | ADR-026 | accepted | Shared non-publishing candidate CI/release rehearsal, protected owner-only release tag creation, and separate isolated benchmark job. |
 
-The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the exact release tag and publication remain gated. Deferred decisions remain gates only at their target phase.
+The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
 
 ### ADR-026 — 2026-12-01: candidate rehearsal and protected release tags
 
 - Context: ordinary CI previously built/tested all wheel targets but did not assemble a full distribution bundle or build/test the source archive until the release tag. The maintainer requested a complete 0.2 release readiness audit and evidence collection.
 - Decision: run source-archive rebuild, exact wheel/sdist root-README and version checks, and immutable bundle assembly in reusable PR CI and tag CI. On tags, publish the verified bundle from the same successful workflow run only after matching-version, main ancestry, and authorized tagger checks. No secret is exposed to PR jobs. Trigger the isolated 0.2 performance job on demand with the `release-benchmarks` PR label; preserve raw measurements, environment and exact wheel hashes.
 - Consequences: PR checks now produce the same nine-file manifest as release checks; a pre-tag manifest represents the tested PR merge commit, not the future tag. The GitHub-hosted benchmark VM is isolated from other repository jobs but its underlying physical CPU is not guaranteed exclusive. Cancel superseded PR CI runs to avoid duplicate runner queues. The active repository ruleset restricts `v*` tag creation to the owner (the workflow's default maintainer); update the ruleset and `RELEASE_MAINTAINERS` together when extending authorization.
-- Evidence: [candidate CI and release record](releases/0.2.0.md), [published artifact configuration](RELEASING.md), and [active GitHub ruleset](https://github.com/eddiethedean/licanius/rules/28511381). Maintainer tag/publishing and post-PyPI verification remain separate steps after pre-tag gates.
+- Evidence: [candidate CI and release record](releases/0.2.0.md), [published artifact configuration](RELEASING.md), and [active GitHub ruleset](https://github.com/eddiethedean/licanius/rules/28511381). Maintainer tag/publishing and post-PyPI verification are separate from pre-tag gates; all completed for 0.2.0 as recorded in the release record.
 
 ### ADR-025 — 2026-12-01: phase 0.2 implementation baseline
 
