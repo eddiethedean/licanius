@@ -1,10 +1,11 @@
 """Initial fixed-width Arrow coverage for phase 0.2."""
 
 import pyarrow as pa
+import pytest
 
 from licanius import (
     Bool, Float32, Float64, Int8, Int16, Int32, Int64,
-    UInt8, UInt16, UInt32, UInt64, ValidationModel,
+    LimitExceededError, UInt8, UInt16, UInt32, UInt64, ValidationModel,
 )
 
 
@@ -43,3 +44,15 @@ def test_signed_bounds_preserve_int64_extrema():
     schema = Signed.compile()
     report = schema.validate_many(pa.table({"value": pa.array([-(1 << 63), (1 << 63) - 1], type=pa.int64())}))
     assert report.valid
+
+
+def test_arrow_batch_limit_probes_once_and_rejects_extra_batch():
+    class Single(ValidationModel):
+        value: UInt64
+
+    schema = Single.compile()
+    batch = pa.record_batch([pa.array([1], type=pa.uint64())], names=["value"])
+    reader = pa.RecordBatchReader.from_batches(batch.schema, [batch])
+    assert schema.validate_many(reader, max_batches=1).valid
+    with pytest.raises(LimitExceededError):
+        schema.validate_many(pa.table({"value": pa.array([1], type=pa.uint64())}), max_batches=0)

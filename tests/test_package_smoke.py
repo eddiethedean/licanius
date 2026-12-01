@@ -64,3 +64,39 @@ def test_column_mapping_compiles_and_rejects_duplicate_external_names():
 
     with pytest.raises(SchemaError):
         Collision.compile()
+
+
+def test_python_rows_strict_validation_and_limits():
+    from licanius import LimitExceededError
+
+    class Row(ValidationModel):
+        count: int
+        active: bool
+
+    schema = Row.compile()
+    good = {"count": 2, "active": True}
+    report = schema.validate_row(good)
+    assert report.valid and report.rows_examined == 1
+    invalid = schema.validate_rows([{"count": True, "active": 1}, {}], max_errors=10)
+    assert invalid.error_count == 4
+    assert [issue.code for issue in invalid.errors] == ["type_mismatch", "type_mismatch", "missing_field", "missing_field"]
+    assert schema.validate_rows(iter([good]), max_rows=1).valid
+    with pytest.raises(LimitExceededError):
+        schema.validate_rows(iter([good, good]), max_rows=1)
+
+
+def test_optional_row_coercion_returns_copy_on_write_output():
+    class Row(ValidationModel):
+        count: int
+        enabled: bool
+        ratio: float
+
+    schema = Row.compile()
+    unchanged = [{"count": 1, "enabled": True, "ratio": 1.5}]
+    report, output = schema.coerce_rows(unchanged)
+    assert report.valid and output is unchanged
+    source = [{"count": "2", "enabled": "true", "ratio": "0.5"}]
+    report, output = schema.coerce_rows(source)
+    assert report.valid
+    assert output == [{"count": 2, "enabled": True, "ratio": 0.5}]
+    assert output is not source and source[0]["count"] == "2"

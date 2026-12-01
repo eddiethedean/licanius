@@ -20,13 +20,16 @@ create_exception!(_native, NativeUnsupportedInputError, PyException);
 create_exception!(_native, NativeSchemaMismatchError, PyException);
 create_exception!(_native, NativeProducerError, PyException);
 create_exception!(_native, NativeCountOverflowError, PyException);
+create_exception!(_native, NativeLimitExceededError, PyException);
 
 type BoundDeclaration = Option<(String, bool)>;
 type NativeFieldDeclaration = (String, String, bool, BoundDeclaration, BoundDeclaration);
+type NativeFieldDescriptor = (String, String, bool, BoundDeclaration, BoundDeclaration);
 
 struct StreamValidationContext<'a> {
     schema: &'a CompiledSchema,
     max_errors: usize,
+    max_batches: Option<usize>,
     plan: WorkspacePlan,
     schema_plan: SchemaPlan,
     schema_issues: Vec<licanius_core::SchemaIssue>,
@@ -62,6 +65,32 @@ impl NativeSchema {
         Ok(Self { schema })
     }
 
+    fn field_descriptors(&self) -> Vec<NativeFieldDescriptor> {
+        self.schema
+            .fields
+            .iter()
+            .map(|field| {
+                let encode = |bound: Option<NumericBound>| {
+                    bound.map(|bound| {
+                        let value = match bound.value {
+                            BoundValue::Integer(v) => v.to_string(),
+                            BoundValue::Signed(v) => v.to_string(),
+                            BoundValue::Float(v) => v.to_string(),
+                        };
+                        (value, bound.inclusive)
+                    })
+                };
+                (
+                    field.name.clone(),
+                    format!("{:?}", field.primitive),
+                    field.nullable,
+                    encode(field.lower),
+                    encode(field.upper),
+                )
+            })
+            .collect()
+    }
+
     fn estimate_workspace(&self, max_errors: usize) -> PyResult<Py<PyDict>> {
         validate_count(max_errors)?;
         let plan = WorkspacePlan::for_schema(&self.schema, max_errors)
@@ -78,13 +107,14 @@ impl NativeSchema {
         })
     }
 
-    #[pyo3(signature = (source, *, max_errors=100, memory_budget=64 * 1024 * 1024))]
+    #[pyo3(signature = (source, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_batches=None))]
     fn validate_many(
         &self,
         py: Python<'_>,
         source: &Bound<'_, PyAny>,
         max_errors: usize,
         memory_budget: usize,
+        max_batches: Option<usize>,
     ) -> PyResult<Py<PyDict>> {
         validate_count(max_errors)?;
         let plan = WorkspacePlan::for_schema(&self.schema, max_errors)
@@ -126,6 +156,7 @@ impl NativeSchema {
                     StreamValidationContext {
                         schema: &self.schema,
                         max_errors,
+                        max_batches,
                         plan,
                         schema_plan,
                         schema_issues,
@@ -151,6 +182,11 @@ impl NativeSchema {
                         .map_err(NativeMemoryBudgetError::new_err)?;
                         if report.issue_count > 0 {
                             return Err(schema_mismatch(py, report));
+                        }
+                        if max_batches == Some(0) {
+                            return Err(NativeLimitExceededError::new_err(
+                                "max_batches exceeded (0)",
+                            ));
                         }
                         let batch = import_array(py, &array_capsule, &ffi_schema)?;
                         accumulator
@@ -274,6 +310,7 @@ fn validate_stream(
     let StreamValidationContext {
         schema,
         max_errors,
+        max_batches,
         plan,
         schema_plan,
         schema_issues,
@@ -298,11 +335,30 @@ fn validate_stream(
     if report.issue_count > 0 {
         return Err(schema_mismatch(py, report));
     }
-    for batch in &mut reader {
+    let mut batches = 0usize;
+    loop {
+        if max_batches.is_some_and(|limit| batches >= limit) {
+            match reader.next() {
+                None => break,
+                Some(Ok(_extra)) => {
+                    return Err(NativeLimitExceededError::new_err(format!(
+                        "max_batches exceeded ({})",
+                        max_batches.unwrap_or_default()
+                    )));
+                }
+                Some(Err(error)) => return Err(NativeProducerError::new_err(error.to_string())),
+            }
+        }
+        let Some(batch) = reader.next() else {
+            break;
+        };
         let batch = batch.map_err(|e| NativeProducerError::new_err(e.to_string()))?;
         accumulator
             .add_batch(schema, &batch)
             .map_err(map_core_error)?;
+        batches = batches
+            .checked_add(1)
+            .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
     }
     let report = accumulator.finish(plan).map_err(map_core_error)?;
     validation_report_to_dict(
@@ -523,6 +579,10 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add(
         "NativeCountOverflowError",
         module.py().get_type::<NativeCountOverflowError>(),
+    )?;
+    module.add(
+        "NativeLimitExceededError",
+        module.py().get_type::<NativeLimitExceededError>(),
     )?;
     module.add("SAMPLE_BYTES", licanius_core::SAMPLE_BYTES)?;
     module.add("REPORT_FIXED_BYTES", licanius_core::REPORT_FIXED_BYTES)?;

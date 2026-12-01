@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import inspect
 import math
+import re
+import struct
 import sys
 import types
 import typing
@@ -24,6 +26,15 @@ class SchemaError(LicaniusError, ValueError):
 
 class InvalidOptionError(LicaniusError, ValueError):
     """A validation cap or managed workspace budget is invalid."""
+
+
+class LimitExceededError(LicaniusError):
+    """An iterable contains more items than the caller's explicit limit."""
+
+    def __init__(self, limit_name: str, limit: int):
+        self.limit_name = limit_name
+        self.limit = limit
+        super().__init__(f"{limit_name} exceeded ({limit})")
 
 
 class UnsupportedInputError(LicaniusError):
@@ -87,8 +98,8 @@ class ValidationError(LicaniusError):
 @dataclass(frozen=True, slots=True)
 class ValidationIssue:
     row: int
-    field_index: int
-    field: str
+    field_index: int | None
+    field: str | None
     code: str
 
 
@@ -213,6 +224,97 @@ def _option_int(name: str, value: object) -> int:
     return value
 
 
+def _bounded_display(text: str, limit: int = 256) -> str:
+    encoded = text.encode("utf-8")
+    if len(encoded) <= limit:
+        return text
+    suffix = "…".encode("utf-8")
+    return encoded[: limit - len(suffix)].decode("utf-8", "ignore") + "…"
+
+
+def _coerce_python_value(kind: str, value: object) -> object:
+    if type(value) is float and kind.startswith(("UInt", "Int")) and math.isfinite(value) and value.is_integer():
+        return int(value)
+    if type(value) is int and kind.startswith("Float"):
+        converted = float(value)
+        return converted if int(converted) == value else value
+    if type(value) is int and kind == "Bool" and value in (0, 1):
+        return value == 1
+    if type(value) is not str:
+        return value
+    token = value.strip(" \t\n\r\v\f")
+    if len(value) > 128 or not token or not token.isascii():
+        return value
+    try:
+        if kind.startswith(("UInt", "Int")):
+            if not token.lstrip("+-").isdigit():
+                return value
+            return int(token, 10)
+        if kind.startswith("Float"):
+            if re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", token) is None:
+                return value
+            return float(token)
+        if kind == "Bool":
+            if token.lower() in ("true", "false"):
+                return token.lower() == "true"
+            if token in ("0", "1"):
+                return token == "1"
+    except (ValueError, OverflowError):
+        return value
+    return value
+
+
+def _check_python_value(kind: str, value: object, nullable: bool, lower: object, upper: object, coerce: bool) -> str | None:
+    if value is None:
+        return None if nullable else "null_not_allowed"
+    original = value
+    if coerce:
+        value = _coerce_python_value(kind, value)
+    if kind == "Bool":
+        if type(value) is not bool:
+            return "invalid_token" if coerce and type(original) is str else "type_mismatch"
+        return None
+    if kind.startswith(("UInt", "Int")):
+        if type(value) is float and coerce and math.isfinite(value) and value.is_integer():
+            value = int(value)
+        if type(value) is not int:
+            return "invalid_token" if coerce and type(original) is str else "type_mismatch"
+        bits = int(kind[3:] if kind.startswith("UInt") else kind[3:])
+        lo, hi = (0, (1 << bits) - 1) if kind.startswith("UInt") else (-(1 << (bits - 1)), (1 << (bits - 1)) - 1)
+        if not lo <= value <= hi:
+            return "out_of_range"
+        actual: int | float = value
+    else:
+        if type(value) is int and coerce:
+            converted = float(value)
+            if int(converted) != value:
+                return "precision_loss"
+            value = converted
+        if type(value) is not float:
+            return "invalid_token" if coerce and type(original) is str else "type_mismatch"
+        if not math.isfinite(value):
+            return "non_finite"
+        if kind == "Float32":
+            try:
+                as_f32 = struct.unpack("!f", struct.pack("!f", value))[0]
+            except OverflowError:
+                return "out_of_range"
+            if as_f32 != value or (value == 0.0 and math.copysign(1.0, as_f32) != math.copysign(1.0, value)):
+                return "precision_loss"
+        actual = value
+    for bound, is_lower, inclusive in ((lower, True, None), (upper, False, None)):
+        if bound is None:
+            continue
+        endpoint, inclusive = bound
+        try:
+            endpoint_value = float(endpoint) if kind.startswith("Float") else int(endpoint)
+        except ValueError:
+            continue
+        if (actual < endpoint_value or (actual == endpoint_value and not inclusive)) if is_lower else (actual > endpoint_value or (actual == endpoint_value and not inclusive)):
+            return "lower_bound" if is_lower else "upper_bound"
+    return None
+
+
 def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
     return ValidationReport(
         rows_examined=data["rows_examined"],
@@ -245,6 +347,9 @@ def _schema_report_from_native(data: dict[str, typing.Any]) -> SchemaReport:
 
 
 def _translate_native_error(error: BaseException) -> LicaniusError:
+    if isinstance(error, _native.NativeLimitExceededError):
+        match = re.search(r"max_batches exceeded \((\d+)\)", str(error))
+        return LimitExceededError("max_batches", int(match.group(1)) if match else 0)
     if isinstance(error, _native.NativeMemoryBudgetError):
         return MemoryBudgetError(
             getattr(error, "required_bytes", None),
@@ -315,16 +420,121 @@ class CompiledSchema:
         *,
         max_errors: int = 100,
         memory_budget: int = 64 * 1024**2,
+        max_batches: int | None = None,
     ) -> ValidationReport:
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
+        if max_batches is not None:
+            max_batches = _option_int("max_batches", max_batches)
         try:
             data = self._native_schema.validate_many(
-                source, max_errors=cap, memory_budget=budget
+                source, max_errors=cap, memory_budget=budget, max_batches=max_batches
             )
         except BaseException as error:
             raise _translate_native_error(error) from error
         return _report_from_native(data)
+
+    def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False) -> ValidationReport:
+        report = self.validate_rows([row], max_errors=max_errors, memory_budget=memory_budget, max_rows=1, coerce=coerce)
+        return report
+
+    def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, coerce: bool = False) -> ValidationReport:
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        if max_rows is not None:
+            max_rows = _option_int("max_rows", max_rows)
+        if type(coerce) is not bool:
+            raise InvalidOptionError("coerce must be an exact bool")
+        fields = self._native_schema.field_descriptors()
+        required = 256 + len(fields) * 64 + cap * 48
+        if required > budget:
+            raise MemoryBudgetError(required, budget)
+        if type(rows) in (str, bytes, dict):
+            raise UnsupportedInputError("rows must be an iterable of exact dictionaries")
+        try:
+            iterator = iter(rows)
+        except TypeError as error:
+            raise UnsupportedInputError("rows must be iterable") from error
+        samples: list[ValidationIssue] = []
+        error_count = 0
+        examined = 0
+        external_index = {descriptor[0]: index for index, descriptor in enumerate(fields)}
+
+        def emit(row_number: int, index: int | None, name: str | None, code: str) -> None:
+            nonlocal error_count
+            error_count += 1
+            if error_count > (1 << 64) - 1:
+                raise CountOverflowError("validation error count overflow")
+            if len(samples) < cap:
+                samples.append(ValidationIssue(row_number, index, _bounded_display(name) if name is not None else None, code))
+
+        while max_rows is None or examined < max_rows:
+            try:
+                row = next(iterator)
+            except StopIteration:
+                break
+            except Exception as error:
+                raise ProducerError("row producer failed") from error
+            if type(row) is not dict:
+                emit(examined, None, None, "invalid_row")
+            else:
+                missing = object()
+                present: list[object] = [missing] * len(fields)
+                for key, value in row.items():
+                    if type(key) is str:
+                        field_index = external_index.get(key)
+                        if field_index is not None:
+                            present[field_index] = value
+                for index, descriptor in enumerate(fields):
+                    name, kind, nullable, lower, upper = descriptor
+                    value = present[index]
+                    if value is missing:
+                        emit(examined, index, name, "missing_field")
+                        continue
+                    code = _check_python_value(kind, value, nullable, lower, upper, coerce)
+                    if code:
+                        emit(examined, index, name, code)
+                for key in row:
+                    if type(key) is not str:
+                        emit(examined, None, None, "invalid_key")
+                    elif key not in external_index:
+                        emit(examined, None, key, "extra_field")
+            examined += 1
+        if max_rows is not None and examined == max_rows:
+            try:
+                next(iterator)
+            except StopIteration:
+                pass
+            except Exception as error:
+                raise ProducerError("row producer failed while checking max_rows") from error
+            else:
+                raise LimitExceededError("max_rows", max_rows)
+        return ValidationReport(examined, error_count, tuple(samples), error_count == 0, error_count > len(samples), required, (("row_report", 256), ("schema_slots", len(fields) * 64), ("sample_records", cap * 48)))
+
+    def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None) -> tuple[ValidationReport, list[dict[str, object]] | None]:
+        if type(rows) is not list:
+            raise UnsupportedInputError("coerce_rows requires an exact list of dictionaries")
+        # Validate first, then construct output only after the complete input passes.
+        report = self.validate_rows(rows, max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, coerce=True)
+        if not report.valid:
+            return report, None
+        normalized: list[dict[str, object]] | None = None
+        for row_index, row in enumerate(rows):
+            if type(row) is not dict:
+                return report, None
+            mapped: dict[str, object] | None = None
+            for name, kind, nullable, lower, upper in self._native_schema.field_descriptors():
+                old = row[name]
+                value = _coerce_python_value(kind, old)
+                if type(value) is not type(old) or value is not old and value != old:
+                    if normalized is None:
+                        normalized = list(rows[:row_index])
+                    if mapped is None:
+                        mapped = dict(row)
+                    mapped[name] = value
+            if normalized is not None:
+                normalized.append(mapped if mapped is not None else row)
+        return report, rows if normalized is None else normalized
 
 
 def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
@@ -507,5 +717,5 @@ __all__ = [
     "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat", "ValidationReport",
     "ValidationIssue", "SchemaReport", "SchemaIssue", "WorkspaceEstimate", "LicaniusError",
     "SchemaError", "InvalidOptionError", "UnsupportedInputError", "SchemaMismatchError",
-    "MemoryBudgetError", "CountOverflowError", "ProducerError", "ValidationError",
+    "MemoryBudgetError", "CountOverflowError", "ProducerError", "ValidationError", "LimitExceededError",
 ]
