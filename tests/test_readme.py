@@ -98,10 +98,10 @@ def test_readme_benchmark_claims_match_versioned_evidence():
         assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
         assert png.with_suffix(".svg").is_file()
 
-    # The complete guide retains all five charts even though the README
+    # The complete guide retains all nine charts even though the README
     # highlights only the two Arrow charts.
     guide_charts = re.findall(r"!\[([^\]]+)\]\((benchmark-graphics/[^)]+\.png)\)", benchmarks)
-    assert len(guide_charts) == 5
+    assert len(guide_charts) == 9
     for alt, asset in guide_charts:
         assert alt
         path = root / "docs" / asset
@@ -126,16 +126,53 @@ def test_interactive_chart_values_cover_every_measured_peer_case():
     payload = re.search(r'<script type="application/json" id="chart-data">(.*?)</script>', explorer, re.S)
     assert payload is not None
     points = json.loads(payload.group(1))
-    assert len(points) == 25
+    assert len(points) == 55
     assert len({p["id"] for p in points}) == len(points)
     expected = {}
     for case, engine in {(r["scenario"], r["engine"]) for r in raw["timing_runs"]}:
+        if engine == "licanius_01":
+            continue
         records = [r for r in raw["timing_runs"] if (r["scenario"], r["engine"]) == (case, engine)]
         expected["ms", case, engine] = statistics.median(r["median_ns"] for r in records) / 1e6
         if engine == "licanius_02" and case in ("A-100K-valid", "A-1M-valid", "A-5M-valid"):
             expected["B", case, engine] = records[0]["managed_bytes"]
     for r in raw["rss_runs"]:
+        if r["engine"] == "licanius_01":
+            continue
         expected["MiB", r["scenario"], r["engine"]] = r["rss_external_delta_bytes"] / 2**20
+    expanded = json.loads((root / "docs/releases/0.2.0-expanded-peer-matrix.json").read_text())
+    guide = (root / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
+    names = {"pandera": "Pandera", "patito": "Patito", "framelaw": "FrameLaw", "gx": "Great Expectations", "soda": "Soda"}
+    groups = (("polars", "pandera", "licanius_polars"), ("patito", "patito", "licanius_polars"),
+              ("polars", "framelaw", "licanius_wide"), ("gx", "gx", "licanius_signed"),
+              ("soda", "soda", "licanius_signed"))
+    sizes = {100_000: "100K", 1_000_000: "1M", 5_000_000: "5M"}
+    for suite, peer, baseline in groups:
+        evidence = expanded[suite]
+        assert evidence["metadata"]["processes"] == 3
+        assert {m["passed"] for m in evidence["smoke"]} == {13}
+        for method in (peer, baseline):
+            label = "licanius_expanded" if method == baseline else peer
+            for rows, scenario in ((100_000, "valid"), (1_000_000, "valid"),
+                                   (5_000_000, "valid"), (1_000_000, "sparse_invalid")):
+                case = f"E-{peer}-{sizes[rows]}-{scenario}"
+                times = [r for r in evidence["timing_runs"] if (r["method"], r["rows"], r["scenario"]) == (method, rows, scenario)]
+                rss = [r for r in evidence["rss_runs"] if (r["method"], r["rows"], r["scenario"]) == (method, rows, scenario)]
+                assert len(times) == 3 and len(rss) == 1
+                for record in times + rss:
+                    assert record["status"] == "ok" and record["valid"] == (scenario == "valid")
+                    if record["error_cells"] is not None:
+                        assert record["error_cells"] == (30_000 if scenario == "sparse_invalid" else 0)
+                expected["ms", case, label] = statistics.median(round(r["median_seconds"] * 1e9) for r in times) / 1e6
+                expected["MiB", case, label] = rss[0]["sampled_extra_rss_bytes"] / 2**20
+        def formatted(label, rows, scenario):
+            case = f"E-{peer}-{sizes[rows]}-{scenario}"
+            return f"{expected['ms', case, label]:.3f} ms / {expected['MiB', case, label]:.3f} MiB"
+
+        values = [names[peer], *(formatted(label, rows, scenario)
+                               for rows, scenario in ((5_000_000, "valid"), (1_000_000, "sparse_invalid"))
+                               for label in ("licanius_expanded", peer))]
+        assert "| " + " | ".join(values) + " |" in guide
     actual = {}
     for point in points:
         assert f'data-hover-id="{point["id"]}"' in explorer
@@ -144,7 +181,7 @@ def test_interactive_chart_values_cover_every_measured_peer_case():
             assert key not in actual
             actual[key] = entry["value"]
     assert actual == expected
-    assert len(actual) == 123
+    assert len(actual) == 196
     assert '<script src=' not in explorer
 
 
@@ -168,7 +205,7 @@ def test_branded_benchmark_charts_expose_measured_highlights_and_controls():
     rss = next(r for r in evidence["rss_runs"] if r["scenario"] == "A-5M-valid" and r["engine"] == "licanius_02")
     assert f"{rss['rss_external_delta_bytes'] / 2**20:.3f} MiB" in memory
     charts = list(graphics.glob("phase-0.2.0-branded-lines-*.svg"))
-    assert len(charts) == 5
+    assert len(charts) == 9
     ids = set()
     for chart in charts:
         nodes = list(ET.parse(chart).iter())
@@ -182,7 +219,9 @@ def test_branded_benchmark_charts_expose_measured_highlights_and_controls():
     assert "candidate" not in runtime.lower()
     assert "candidate" not in memory.lower()
     assert "candidate" not in explorer.lower()
-    for family in ("all", "licanius", "arrow-peers", "pydantic", "msgspec"):
+    assert "Licanius 0.1.0" not in explorer
+    assert 'data-engine="licanius_01"' not in explorer
+    for family in ("all", "licanius", "arrow-peers", "pydantic", "msgspec", "dataframe", "quality"):
         assert f'data-focus="{family}"' in explorer
-    assert explorer.count('data-export="') == 5
-    assert explorer.count("<details>") == 5
+    assert explorer.count('data-export="') == 9
+    assert explorer.count("<details>") == 9

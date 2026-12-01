@@ -139,10 +139,31 @@ python benchmarks/phase02_review_followup.py \
   --rounds 5 --repetitions 7 --output docs/releases/0.2.0-review-followup.json
 ```
 
-To refresh the 0.2.0 build's complete peer charts, first run `run_phase_02.py` against the actual published 0.1 wheel and hardened 0.2 release-profile wheel (three fresh timing processes per case, two warmups, five calls, separate first-call RSS samples). Then:
+To refresh the 0.2.0 build's complete peer charts, first run `run_phase_02.py` against the actual published 0.1 wheel and hardened 0.2 release-profile wheel (three fresh timing processes per case, two warmups, five calls, separate first-call RSS samples). Then render the original and expanded comparisons together:
 
 ```bash
-python benchmarks/plot_phase_02_lines.py docs/releases/0.2.0-final-peer-matrix.json docs/benchmark-graphics --prefix phase-0.2.0-branded-lines
+python benchmarks/plot_phase_02_lines.py docs/releases/0.2.0-final-peer-matrix.json docs/benchmark-graphics --prefix phase-0.2.0-branded-lines --expanded docs/releases/0.2.0-expanded-peer-matrix.json
 ```
 
-The README pins the two highlighted chart images to the asset commit; the documentation guide serves all five and the interactive explorer. Do not overwrite the earlier evidence or claim results apply to a different binary.
+The README pins the two highlighted chart images to the asset commit; the documentation guide serves all nine and the interactive explorer. The older 0.1 timings remain in the raw evidence and methodology, but the active charts focus on the current version and competing implementations. Do not overwrite the earlier evidence or claim results apply to a different binary.
+
+### Expanded comparison (separate optional environments)
+
+Install the exact locally built release-profile Licanius 0.2.0 wheel in each environment and add the listed benchmark-only packages (Python 3.11; versions recorded in the raw evidence). Use separate environments because the data-quality stacks have different dependencies. No optional packages are required by Licanius itself.
+
+| Suite | Additional packages |
+|---|---|
+| `polars` | `numpy==2.4.3 pyarrow==23.0.1 polars==1.39.3 psutil==7.2.2 pandera[polars]==0.36.0 framelaw==0.6.0` |
+| `patito` | `numpy==2.4.3 pyarrow==23.0.1 polars==1.39.3 psutil==7.2.2 patito==0.8.6` |
+| `gx` | `numpy==2.4.3 pyarrow==23.0.1 pandas==2.3.3 psutil==7.2.2 great-expectations==1.25.0` |
+| `soda` | `numpy==2.4.3 pyarrow==23.0.1 psutil==7.2.2 duckdb==1.5.1 soda-core==4.32.0 soda-duckdb==4.32.0` |
+
+For each suite, run serially (use the corresponding environment's interpreter):
+
+```bash
+python benchmarks/run_expanded_peers.py --suite polars --wheel /path/to/licanius-0.2.0.whl --out polars.json
+# Repeat for patito, gx and soda with their own output files.
+python -c 'import json; from pathlib import Path; names=("polars","patito","gx","soda"); print(json.dumps({n:json.loads(Path(n+".json").read_text()) for n in names},indent=2,sort_keys=True))' > docs/releases/0.2.0-expanded-peer-matrix.json
+```
+
+Each suite compares one or more frameworks on their supported representation with an independently timed Licanius baseline. All valid fixtures contain varied ages and salaries; the 1M invalid fixture corrupts three fields in every hundredth row. Thirteen boundary/null/nonfinite probes run before the benchmark. The default protocol is three fresh timing processes, two warmups, five calls, and a separate first-call RSS process per case (0.5 ms external sampling). Use the same hardware and report output/error-contract differences rather than pooling cross-layout ratios.

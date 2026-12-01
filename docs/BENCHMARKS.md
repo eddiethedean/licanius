@@ -4,13 +4,13 @@ Licanius is designed to validate existing data quickly with predictable managed 
 
 [Open the interactive benchmark explorer →](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html){ .md-button .md-button--primary }
 
-Hover, tap, or use the keyboard to compare exact measured values by size. Highlight individual implementation families, expand the numerical tables, or download each chart’s exact data as CSV. The tables below contain the same measurements.
+Hover, tap, or use the keyboard to compare exact measured values by size. Highlight individual implementation families, expand the numerical tables, or download each chart’s exact data as CSV. The tables below summarize the same measurements. The explorer also includes every plotted size and scenario.
 
 ## Measurement context
 
-All results below come from the same local, hardened release-profile 0.2.0 pre-publication benchmark run against the actual 0.1.0 wheel downloaded from PyPI: Apple M4 Pro Mac mini, 24 GiB RAM, macOS 26.7.3, CPython 3.11.14, one configured worker. Timings are medians of three fresh process medians, with two warmups and five calls each. Input creation and schema compilation are outside the timer. Each RSS figure is a separate first-call sample with external 0.5 ms polling. An earlier independent [Linux VM run](releases/0.2.0-linux-peer-matrix.json) also measured the pre-hardening manylinux wheel; the figures below are specifically from the Mac.
+The original Arrow and Python-row results below come from a local, hardened release-profile 0.2.0 pre-publication benchmark run against the actual 0.1.0 wheel downloaded from PyPI: Apple M4 Pro Mac mini, 24 GiB RAM, macOS 26.7.3, CPython 3.11.14, one configured worker. Timings are medians of three fresh process medians, with two warmups and five calls each. Input creation and schema compilation are outside the timer. Each RSS figure is a separate first-call sample with external 0.5 ms polling. An earlier independent [Linux VM run](releases/0.2.0-linux-peer-matrix.json) also measured the pre-hardening manylinux wheel; the figures below are specifically from the Mac.
 
-The headline facts are computed from the raw peer matrix. The static charts connect measured row counts only, using clearly labeled logarithmic axes where the ranges differ substantially. For mouse-hover comparisons and exact values by size, [open the interactive benchmark explorer](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html). The static graphics and numerical tables are readable without JavaScript; the project README highlights the Arrow speed and memory results.
+Expanded DataFrame and data-quality comparisons use separate matched runs on the same host, as described below. The headline facts are computed from their corresponding raw peer matrices. The static charts connect measured row counts only, using clearly labeled logarithmic axes where the ranges differ substantially. For mouse-hover comparisons and exact values by size, [open the interactive benchmark explorer](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html). The static graphics and numerical tables are readable without JavaScript; the project README highlights the Arrow speed and memory results.
 
 ## Arrow runtime
 
@@ -41,7 +41,7 @@ Licanius used exactly **56,224 bytes** of managed native workspace for the fixed
 | msgspec: per-row Struct discard | 15.736 ms | 0.234 MiB | 78.641 ms | 0.641 MiB |
 | msgspec: retained Struct list | 4.856 ms | 6.828 MiB | 25.400 ms | 34.016 MiB |
 
-Returned representations differ. Licanius checks the existing records; the peer methods construct models or Structs. Per-row discard checks acceptance but does not recreate Licanius's complete invalid-error reporting; its sampled RSS can be lower than the bounded report path. Retained model lists incur substantially more process memory on these inputs.
+Only the prepared, correctly typed valid records are timed in this panel; strict acceptance rules may differ on other Python values (such as integer inputs for float fields). Returned representations differ. Licanius checks the existing records; the peer methods construct models or Structs. Per-row discard checks acceptance but does not recreate Licanius's complete invalid-error reporting; its sampled RSS can be lower than the bounded report path. Retained model lists incur substantially more process memory on these inputs.
 
 ## Optional coercion
 
@@ -58,9 +58,47 @@ Returned representations differ. Licanius checks the existing records; the peer 
 
 ![Sampled RSS line graphs from 100K to 500K rows for report-only coercion and retained normalized output](benchmark-graphics/phase-0.2.0-branded-lines-coercion-memory.png)
 
-The measured 0.2.0 build reserved 32,364 managed bytes for report-only coercion and 32,428 bytes for output staging, regardless of conversion rate. Retained normalized dictionaries allocate additional Python memory. msgspec remains faster at producing retained Structs on the measured coercion workloads; the outputs and diagnostic duties differ.
+The compared string inputs are deliberately in the shared accepted grammar; other strings and type-conversion rules may differ across libraries. The measured 0.2.0 build reserved 32,364 managed bytes for report-only coercion and 32,428 bytes for output staging, regardless of conversion rate. Retained normalized dictionaries allocate additional Python memory. msgspec remains faster at producing retained Structs on the measured coercion workloads; the outputs and diagnostic duties differ.
 
 **Reproduce these results:** [raw peer data](releases/0.2.0-final-peer-matrix.json) (186 timing process runs, 58 RSS samples) · [staged optimization results](releases/phase-0.2-gap-followup.json) · [methodology and artifact hashes](PERFORMANCE.md) · [benchmark runner](../benchmarks/run_phase_02.py).
+
+## Expanded comparisons: DataFrame and data-quality frameworks
+
+Five additional frameworks are measured with their native execution paths on the same Mac, using a locally built 0.2.0 wheel with the same native source as the original results. The [expanded raw evidence](releases/0.2.0-expanded-peer-matrix.json) includes 120 fresh timing processes, 40 separately sampled first-call RSS processes, and 13 boundary/range/null/nonfinite smoke checks per implementation and suite. Timings use three fresh process medians, two warmups and five timed calls. A separate process makes one call for RSS with external 0.5 ms polling. Polars and DuckDB are configured for one worker; pandas uses its normal execution. No backend installation, download, database connection creation, schema definition or input conversion is included in timing.
+
+Unlike the original fixed-value Arrow microbenchmark, these inputs have unique sequential IDs, ages varying from 18 to 80 and salaries varying from 25,000 to 200,000. At each size all three numeric columns must be non-null, have exact physical types and satisfy the same inclusive ranges. The 1M sparse-invalid case corrupts all three fields of every 100th row (30,000 bad cells). Solid lines cover valid input; hollow markers represent that separate invalid case. These are prepared in-memory synthetic workloads, not end-to-end file ingestion, API requests, data pipelines or production deployment timings.
+
+### DataFrame schema validators
+
+![DataFrame validation runtime across matched Pandera, Patito and FrameLaw workloads](benchmark-graphics/phase-0.2.0-branded-lines-dataframe-runtime.png)
+
+![DataFrame validation sampled process RSS increases](benchmark-graphics/phase-0.2.0-branded-lines-dataframe-memory.png)
+
+- **Pandera 0.36.0 and Patito 0.8.6:** exact prepared Polars frames (`UInt64`, `UInt8`, `Float64`), declared non-null range constraints, with their public schema/model validation calls. Pandera uses `lazy=True` to collect failures; Patito uses its public DataFrame validation API with no missing or extra columns. Both measure acceptance/rejection and their own diagnostics, not Licanius's error-report contract.
+- **FrameLaw 0.6.0:** same value ranges, but the age column is `UInt64` instead of `UInt8` because the installed FrameLaw version does not support the narrow layout. Both FrameLaw and Licanius receive this wider prepared Polars frame. The FrameLaw adapter checks exact column order and types as part of validation.
+
+### Data-quality frameworks
+
+![Great Expectations and Soda validation workflow runtimes](benchmark-graphics/phase-0.2.0-branded-lines-quality-runtime.png)
+
+![Great Expectations and Soda sampled process RSS increases](benchmark-graphics/phase-0.2.0-branded-lines-quality-memory.png)
+
+- **Great Expectations 1.25.0:** an ephemeral pandas data source, NumPy-backed signed `Int64`, `Int16`, `Float64` columns, and an expectation suite checking ordered column names, types, missing values and ranges. The timed operation obtains a batch and validates the suite with BASIC reporting. Licanius receives the equivalent signed Arrow data and returns its bounded report.
+- **Soda Core 4.32.0 / DuckDB 1.5.1:** open-source local contract verification against an in-memory DuckDB view over the same signed Arrow data, with schema, missing and invalid-range checks. Connection/registration are prepared; contract verification and its result are timed. Cloud publication is disabled. This is not a benchmark of remote database or cloud monitoring.
+
+These frameworks perform broader validation/reporting workflows; their result semantics are different. Licanius returns exact counts and at most 100 ordered details; data-quality frameworks return expectation or contract-level results, and schema frameworks may materialize failure information. **Do not interpret ratios as interchangeable service or pipeline speedups.** No claim is made that Licanius implements profiling, monitoring, expectation management or SQL pushdown.
+
+### Paired results at representative sizes
+
+Each cell is runtime / sampled RSS increase, not total RAM. Each Licanius value was measured independently for its corresponding comparison (do not pool results across layouts). Exact values for every size are in the interactive explorer and raw JSON.
+
+| Peer | 5M valid: Licanius | 5M valid: peer | 1M 1% invalid: Licanius | 1M 1% invalid: peer |
+|---|---:|---:|---:|---:|
+| Pandera | 1.749 ms / 0.812 MiB | 3.951 ms / 12.062 MiB | 0.417 ms / 0.734 MiB | 3.568 ms / 26.969 MiB |
+| Patito | 1.743 ms / 0.766 MiB | 2.834 ms / 5.438 MiB | 0.416 ms / 0.938 MiB | 0.921 ms / 5.438 MiB |
+| FrameLaw | 1.659 ms / 0.812 MiB | 28.522 ms / 79.609 MiB | 0.396 ms / 0.844 MiB | 6.539 ms / 17.750 MiB |
+| Great Expectations | 1.791 ms / 0.953 MiB | 1003.088 ms / 249.312 MiB | 0.409 ms / 1.047 MiB | 216.930 ms / 51.891 MiB |
+| Soda | 1.772 ms / 1.125 MiB | 51.972 ms / 5.703 MiB | 0.409 ms / 1.156 MiB | 21.572 ms / 6.062 MiB |
 
 ## Evidence and reproduction
 
