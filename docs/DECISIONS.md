@@ -10,7 +10,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-004 | accepted (direction) | Use Arrow C Data/Stream PyCapsules for compatible CPU inputs; zero-copy only as supported, explicit producer trust boundary. |
 | ADR-005 | accepted (direction) | Exact counts, deterministic bounded prefix, managed workspace vs RSS separation. |
 | ADR-006 | pending 0.1 | Owner selects project license, copyright attribution, package ownership and repository release permissions. |
-| ADR-007 | pending 0.1 | Confirm initial supported Python/OS/architecture matrix, minimum Rust/Python versions and exact Arrow dependency family. |
+| ADR-007 | pending 0.1 | Confirm initial supported Python/OS/architecture matrix (expanded by ADR-020), minimum Rust/Python versions and exact Arrow dependency family. |
 | ADR-008 | pending 0.1 (baseline refined by ADR-019) | Verify public schema API/error codes/defaults, structural vs value semantics and memory categories against initial implementation. |
 | ADR-009 | pending 0.3 | Choose parallel/SIMD dispatch/pool policy by scalar parity and measured threshold; fallback required. |
 | ADR-010 | pending 0.4 | Large-report global quota strategy and encoded storage cache accounting. |
@@ -23,6 +23,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-017 | accepted | Fifteen sequential pre-1.0 release phases; preserve early coercion and FastAPI milestones, split later independent deliverables and redistribute gates. |
 | ADR-018 | accepted (direction) | Reusable nested model declarations and nested parity gates in 0.7–0.9; typed nested references in 0.12; later advanced shapes scoped separately. |
 | ADR-019 | accepted (implementation baseline) | 0.1 work packages, API/defaults, strict Arrow metadata and ownership, bounded diagnostics and release evidence; ADR-006/007/008/012 remain pending verification or owner action. |
+| ADR-020 | accepted (direction) | Match Skarmory's eight release wheel targets and use CPython 3.11 stable ABI; verify exact artifacts and actual runtimes. |
 
 No license or publishing setup is assumed. Deferred decisions are gates only at their target phase; do useful implementation work independently.
 
@@ -96,4 +97,12 @@ Gate identifiers applicable after this planning revision are those in the curren
 - Context: the first phase already had a bounded strict Arrow scope and six release gates but needed a work sequence, public contract defaults, fixed mismatch/report semantics, precise protocol selection and an explicit baseline benchmark.
 - Decision: adopt the [0.1 implementation plan](phases/0.1.md) as the work breakdown and implementation baseline. Use compile(), validate_many(), check_schema(), estimate_workspace() and report.raise_for_errors(); default cap 100 and managed budget 64 MiB. Exact declared types/ordered names; source nullable metadata flags do not override required value rules. Single-worker scalar checks, no requested conversion or fallback, finite CPU streams to exhaustion, stable primary errors and row-major cap. Schema-only metadata checks use separate export; exact counts and bounded error rendering. Keep producer/lifetime and allocation distinctions explicit.
 - Consequences: phase 0.1 retains its original scope and 1A–1F/U1–U9 gates. P01–P07 are reviewable internal increments. Dependency versions, stable exception mapping, concrete managed layout size and support evidence are finalized during implementation. Owner license/ownership and protected release/token decisions remain required before publication; no implementation or approval is claimed. Later phases and their gates remain unchanged.
-- Evidence: pending. The implementation plan defines the required proof including independent oracle, ownership, six installed wheels, source archive, benchmark/RSS evidence and approved release artifact hashes.
+- Evidence: pending. The implementation plan defines the required proof including independent oracle, ownership, installed wheels (expanded to eight by ADR-020), source archive, benchmark/RSS evidence and approved release artifact hashes.
+
+
+### ADR-020 — 2026-11-30: portable release wheel matrix and stable ABI
+
+- Context: the owner requested the same platform coverage and Python 3.11+ wheel strategy as [Skarmory's release workflow](https://github.com/eddiethedean/skarmory/blob/main/.github/workflows/release.yml).
+- Decision: build eight platform-specific cp311-abi3 wheels, one each for glibc Linux and musl Linux x86_64/aarch64, macOS x86_64/arm64 and Windows x86_64/ARM64. Use the same portable libc floors and native Intel macOS runner. Enable pyo3/abi3-py311 for source and wheel builds. Verify each target by exact wheel tag and actual installation on matching hardware or Alpine on matching hardware, using Python 3.11/3.14 where available and Windows ARM64 3.14. Regular CI also covers CPython 3.11–3.14. Keep the approved candidate manifest and tag release workflow.
+- Consequence: 1D and subsequent universal packaging gates require all eight wheel files plus one tested sdist, with an exact target manifest; ABI3 compatibility does not substitute for runtime evidence. PyO3 APIs must work under the stable ABI and future optimization decisions must measure the effects of any limited-API tradeoffs. No additional version or producer support is claimed without execution.
+- Evidence: pending clean-project gate 1D and cross-platform CI; record successful runs and installed artifact hashes.

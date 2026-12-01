@@ -1,15 +1,29 @@
 import pytest
 
-from scripts.release_artifacts import parse_approval, prepare, sha256, verify
+from scripts.release_artifacts import (
+    RELEASE_TARGETS, check_wheel, distribution_hashes, parse_approval, prepare, sha256, verify,
+)
+
+
+WHEEL_PLATFORMS = {
+    "manylinux-x86_64": "manylinux_2_17_x86_64.manylinux2014_x86_64",
+    "manylinux-aarch64": "manylinux_2_28_aarch64",
+    "musllinux-x86_64": "musllinux_1_2_x86_64",
+    "musllinux-aarch64": "musllinux_1_2_aarch64",
+    "macos-x86_64": "macosx_10_12_x86_64",
+    "macos-aarch64": "macosx_11_0_arm64",
+    "windows-x86_64": "win_amd64",
+    "windows-arm64": "win_arm64",
+}
 
 
 @pytest.fixture
 def candidate(tmp_path):
     source = tmp_path / "tested"
-    for index in range(6):
-        directory = source / f"dist-{index}"
+    for index, (target, platform) in enumerate(WHEEL_PLATFORMS.items()):
+        directory = source / f"dist-{target}"
         directory.mkdir(parents=True)
-        (directory / f"licanius-0.1.0-wheel{index}.whl").write_bytes(bytes([index]))
+        (directory / f"licanius-0.1.0-cp311-abi3-{platform}.whl").write_bytes(bytes([index]))
     directory = source / "dist-sdist"
     directory.mkdir()
     (directory / "licanius-0.1.0.tar.gz").write_bytes(b"source")
@@ -84,3 +98,27 @@ def test_release_tag(tmp_path, monkeypatch):
     git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-qm", "later")
     with pytest.raises(ValueError, match="checked-out"):
         tag_approval("v0.1.0")
+
+
+@pytest.mark.parametrize("target, platform", WHEEL_PLATFORMS.items())
+def test_matching_stable_abi_wheel(tmp_path, target, platform):
+    assert WHEEL_PLATFORMS.keys() == RELEASE_TARGETS.keys()
+    wheel = tmp_path / f"licanius-0.0.0.dev0-cp311-abi3-{platform}.whl"
+    wheel.touch()
+    check_wheel(tmp_path, "0.0.0.dev0", target)
+
+
+@pytest.mark.parametrize("tag", [
+    "cp312-cp312-win_arm64",
+    "cp312-abi3-win_arm64",
+    "cp311-abi3-macosx_10_13_x86_64",
+    "cp311-abi3-linux_aarch64",
+])
+def test_wrong_abi_or_duplicate_target_rejected(candidate, tag):
+    bundle, _ = candidate
+    dist = bundle / "dist"
+    (dist / "licanius-0.1.0-cp311-abi3-win_arm64.whl").unlink()
+    # Preserve the file count while replacing ARM64 with the wrong ABI or platform.
+    (dist / f"licanius-0.1.0-{tag}.whl").touch()
+    with pytest.raises(ValueError):
+        distribution_hashes(dist, "0.1.0")

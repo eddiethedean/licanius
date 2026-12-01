@@ -17,3 +17,4 @@ Repository = "https://github.com/eddiethedean/licanius"
 manifest-path = "crates/licanius-python/Cargo.toml"
 python-source = "python"
 module-name = "licanius._native"
+features = ["pyo3/abi3-py311"]

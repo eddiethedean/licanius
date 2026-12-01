@@ -28,15 +28,46 @@ def release_version():
     return python
 
 
+RELEASE_TARGETS = {
+    "manylinux-x86_64": r"manylinux_2_17_x86_64|manylinux2014_x86_64",
+    "manylinux-aarch64": r"manylinux_2_28_aarch64",
+    "musllinux-x86_64": r"musllinux_1_2_x86_64",
+    "musllinux-aarch64": r"musllinux_1_2_aarch64",
+    "macos-x86_64": r"macosx_\d+_\d+_x86_64",
+    "macos-aarch64": r"macosx_\d+_\d+_arm64",
+    "windows-x86_64": r"win_amd64",
+    "windows-arm64": r"win_arm64",
+}
+
+
+def wheel_target(path, version):
+    prefix = f"licanius-{version}-cp311-abi3-"
+    if not path.name.startswith(prefix) or path.suffix != ".whl":
+        raise ValueError(f"Expected a matching CPython 3.11 stable-ABI wheel: {path.name}")
+    platform_tags = path.name[len(prefix):-4].split(".")
+    for target, pattern in RELEASE_TARGETS.items():
+        if all(re.fullmatch(pattern, tag) for tag in platform_tags):
+            return target
+    raise ValueError(f"Unexpected wheel platform: {path.name}")
+
+
+def check_wheel(directory, version, target):
+    wheels = list(directory.glob("*.whl"))
+    if len(wheels) != 1 or wheel_target(wheels[0], version) != target:
+        raise ValueError(f"Expected exactly one matching stable-ABI wheel for {target}")
+
+
 def distribution_hashes(directory, version):
     paths = sorted(directory.iterdir())
-    prefix = f"licanius-{version}-"
-    wheels = [p for p in paths if p.name.startswith(prefix) and p.suffix == ".whl"]
+    wheels = [p for p in paths if p.suffix == ".whl"]
     sources = [p for p in paths if p.name == f"licanius-{version}.tar.gz"]
-    if len(wheels) != 6 or len(sources) != 1 or len(paths) != 7:
-        raise ValueError("Expected exactly six matrix wheels and one matching sdist")
+    if len(wheels) != len(RELEASE_TARGETS) or len(sources) != 1 or len(paths) != len(RELEASE_TARGETS) + 1:
+        raise ValueError(f"Expected exactly {len(RELEASE_TARGETS)} matrix wheels and one matching sdist")
     if any(not p.is_file() or p.is_symlink() for p in paths):
         raise ValueError("Expected regular distribution files")
+    targets = {wheel_target(path, version) for path in wheels}
+    if targets != RELEASE_TARGETS.keys():
+        raise ValueError("Expected exactly one stable-ABI wheel for every release platform")
     return {p.name: sha256(p) for p in paths}
 
 
@@ -96,6 +127,9 @@ def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("version")
+    wheel_parser = sub.add_parser("check-wheel")
+    wheel_parser.add_argument("directory", type=Path)
+    wheel_parser.add_argument("target", choices=RELEASE_TARGETS)
     prepare_parser = sub.add_parser("prepare")
     prepare_parser.add_argument("source", type=Path)
     prepare_parser.add_argument("bundle", type=Path)
@@ -107,6 +141,9 @@ def main():
     args = parser.parse_args()
     if args.command == "version":
         print(release_version())
+    elif args.command == "check-wheel":
+        version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+        check_wheel(args.directory, version, args.target)
     elif args.command == "prepare":
         prepare(args.source, args.bundle, commit_sha(), release_version())
         print(sha256(args.bundle / "manifest.json"))

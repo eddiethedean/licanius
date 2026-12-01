@@ -40,7 +40,7 @@ See [ROADMAP.md](ROADMAP.md) for the exact requirements and gates across all 15 
 
 ## Local scaffold
 
-Requires Rust 1.96.0 and CPython 3.11+ (initial development reference: 3.11).
+Requires Rust 1.96.0 and CPython 3.11+ (initial development reference: 3.11). Planned release wheels use the CPython 3.11 stable ABI across [eight Linux, macOS and Windows targets](docs/RELEASING.md#python-wheel-targets), including x86_64 and ARM64 and both glibc and musl Linux.
 
 ```bash
 python3.11 -m venv .venv

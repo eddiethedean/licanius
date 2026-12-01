@@ -12,7 +12,7 @@ Status: **PENDING**. Copy for each actual release candidate and complete outside
 - Successful candidate workflow run ID / URL / frozen SHA:
 - Approved candidate manifest SHA-256 and retained bundle location:
 - Artifact filenames and SHA-256:
-- CI/build/test URLs (including installed sdist and six exact candidate wheels):
+- CI/build/test URLs (including installed sdist and eight exact candidate cp311-abi3 wheels, including min/latest runtime execution):
 - Raw benchmark artifact URLs and hashes:
 - Known limitations and migration:
 - Approved performance tradeoffs (if any; link decision and evidence):

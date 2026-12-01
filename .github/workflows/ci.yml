@@ -7,7 +7,7 @@ on:
   workflow_call:
     inputs:
       upload_artifacts:
-        description: Upload tested wheels for a calling release workflow
+        description: Upload the eight tested stable-ABI release wheels for a calling workflow
         required: false
         type: boolean
         default: false
@@ -18,8 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
-        python: ["3.11", "3.12"]
+        os: [ubuntu-24.04, macos-15, windows-2022]
+        python: ["3.11", "3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -35,17 +35,137 @@ jobs:
       - name: Workspace tests
         run: cargo test --workspace --locked
       - name: Build wheel
-        run: maturin build --release --locked --out dist
+        run: maturin build --release --locked --interpreter python --out dist
       - name: Install built wheel
         shell: bash
         run: python -m pip install dist/*.whl
       - name: Python scaffold tests
         run: python -m pytest -q
-      - name: Upload tested wheel
+
+  release-wheel:
+    name: Wheel (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: manylinux-x86_64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            architecture: x64
+            python: "3.11"
+            compatibility: manylinux_2_17
+          - name: manylinux-aarch64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            architecture: arm64
+            python: "3.11"
+            compatibility: manylinux_2_28
+          - name: musllinux-x86_64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            architecture: x64
+            python: "3.11"
+            compatibility: musllinux_1_2
+          - name: musllinux-aarch64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            architecture: arm64
+            python: "3.11"
+            compatibility: musllinux_1_2
+          - name: macos-x86_64
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+            architecture: x64
+            python: "3.11"
+            compatibility: ""
+          - name: macos-aarch64
+            runner: macos-15
+            target: aarch64-apple-darwin
+            architecture: arm64
+            python: "3.11"
+            compatibility: ""
+          - name: windows-x86_64
+            runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            architecture: x64
+            python: "3.11"
+            compatibility: ""
+          - name: windows-arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            architecture: arm64
+            python: "3.14"
+            compatibility: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: ${{ matrix.architecture }}
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
+        with:
+          toolchain: "1.96.0"
+          targets: ${{ matrix.target }}
+      - name: Install build and test tools
+        shell: bash
+        run: |
+          python -m pip install -r requirements-dev.txt
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            python -m pip install 'ziglang==0.15.2' 'patchelf==0.17.2.4'
+          fi
+      - name: Build portable CPython 3.11+ wheel
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          COMPATIBILITY: ${{ matrix.compatibility }}
+        run: |
+          args=()
+          if [[ -n "$COMPATIBILITY" ]]; then
+            args+=(--zig --compatibility "$COMPATIBILITY")
+          else
+            args+=(--interpreter python)
+          fi
+          maturin build --release --locked --target "$TARGET" --out dist "${args[@]}"
+      - name: Verify wheel platform and stable ABI
+        run: python scripts/release_artifacts.py check-wheel dist ${{ matrix.name }}
+      - name: Install and test on the build interpreter
+        if: ${{ !startsWith(matrix.name, 'musllinux-') }}
+        shell: bash
+        run: |
+          python -m pip install --no-deps dist/*.whl
+          python -m pytest -q
+      - name: Set up CPython 3.14 for the same wheel
+        if: ${{ !startsWith(matrix.name, 'musllinux-') && matrix.python != '3.14' }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          architecture: ${{ matrix.architecture }}
+      - name: Install and test the exact wheel on CPython 3.14
+        if: ${{ !startsWith(matrix.name, 'musllinux-') && matrix.python != '3.14' }}
+        shell: bash
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pip install --no-deps dist/*.whl
+          python -m pytest -q
+      - name: Test the exact wheel on musl
+        if: ${{ startsWith(matrix.name, 'musllinux-') }}
+        shell: bash
+        run: |
+          for image in python:3.11-alpine3.22 python:3.14-alpine; do
+            docker run --rm --mount "type=bind,source=$PWD,target=/project,readonly" -w /project "$image" sh -ec '
+              apk add --no-cache git
+              python -m pip install "$(grep "^pytest==" requirements-dev.txt)"
+              python -m pip install --no-deps dist/*.whl
+              python -m pytest -q -p no:cacheprovider
+            '
+          done
+      - name: Upload tested release wheel
         if: ${{ inputs.upload_artifacts }}
         uses: actions/upload-artifact@v4
         with:
-          name: dist-${{ matrix.os }}-py${{ matrix.python }}
+          name: dist-${{ matrix.name }}
           path: dist/*.whl
           if-no-files-found: error
           retention-days: 7
