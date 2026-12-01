@@ -35,7 +35,7 @@ def test_readme_benchmark_claims_match_versioned_evidence():
     root = Path(__file__).resolve().parents[1]
     readme = (root / "README.md").read_text(encoding="utf-8")
     benchmarks = (root / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
-    evidence = json.loads((root / "docs/releases/0.2.0-local-preflight.json").read_text(encoding="utf-8"))
+    evidence = json.loads((root / "docs/releases/0.2.0-final-peer-matrix.json").read_text(encoding="utf-8"))
 
     def timing(case, engine):
         return statistics.median(
@@ -93,7 +93,7 @@ def test_readme_benchmark_claims_match_versioned_evidence():
     images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)
     assert len(images) == 2
     for alt, sha, asset in images:
-        assert alt and len(sha) == 40 and asset.startswith("docs/benchmark-graphics/phase-0.2.0-lines-")
+        assert alt and len(sha) == 40 and asset.startswith("docs/benchmark-graphics/phase-0.2.0-final-lines-")
         png = root / asset
         assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
         assert png.with_suffix(".svg").is_file()
@@ -108,7 +108,7 @@ def test_readme_benchmark_claims_match_versioned_evidence():
         assert path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
         assert path.with_suffix(".svg").is_file()
 
-    coercion_svg = (root / "docs/benchmark-graphics/phase-0.2.0-lines-coercion-memory.svg").read_text(encoding="utf-8")
+    coercion_svg = (root / "docs/benchmark-graphics/phase-0.2.0-final-lines-coercion-memory.svg").read_text(encoding="utf-8")
     values = {
         r["engine"]: r["managed_bytes"] for r in evidence["timing_runs"]
         if r["scenario"] == "C-100K-0" and r["engine"] in ("licanius_report", "licanius_output")
@@ -121,8 +121,8 @@ def test_interactive_chart_values_cover_every_measured_peer_case():
     import statistics
 
     root = Path(__file__).resolve().parents[1]
-    raw = json.loads((root / "docs/releases/0.2.0-local-preflight.json").read_text(encoding="utf-8"))
-    explorer = (root / "docs/benchmark-graphics/phase-0.2.0-lines-explorer.html").read_text(encoding="utf-8")
+    raw = json.loads((root / "docs/releases/0.2.0-final-peer-matrix.json").read_text(encoding="utf-8"))
+    explorer = (root / "docs/benchmark-graphics/phase-0.2.0-final-lines-explorer.html").read_text(encoding="utf-8")
     payload = re.search(r'<script type="application/json" id="chart-data">(.*?)</script>', explorer, re.S)
     assert payload is not None
     points = json.loads(payload.group(1))

@@ -1,6 +1,6 @@
 # Performance and benchmark plan
 
-For the measured 0.2.0 comparison charts, see [Benchmark results](BENCHMARKS.md). This document records measurement policy, historical results and the benchmark plans for upcoming phases; later workload descriptions are targets, not claims of implemented support.
+For the measured 0.2.0 comparison charts, see [Benchmark results](BENCHMARKS.md) and the [final hardened local peer matrix](releases/0.2.0-final-peer-matrix.json). This document records measurement policy, historical results and the benchmark plans for upcoming phases; later workload descriptions are targets, not claims of implemented support.
 
 Primary objective: validate large inputs with bounded native workspace. Preserve strict validation as the default and measure explicit coercion/normalization and raw text ingestion as separate workloads. Improve throughput while preserving full counts and bounded deterministic diagnostics. Performance claims apply only to the exact measured workloads, versions and reporting contracts.
 

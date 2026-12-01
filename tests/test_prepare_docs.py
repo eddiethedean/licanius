@@ -26,10 +26,10 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Arrow validation](docs/guide/ARROW.md)" in home
     assert "[memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
     assert "[Documentation](README.md)" in home
-    assert "[interactive explorer](docs/benchmark-graphics/phase-0.2.0-lines-explorer.html)" in home
+    assert "[interactive explorer](docs/benchmark-graphics/phase-0.2.0-final-lines-explorer.html)" in home
     assert "https://licanius.readthedocs.io/en/latest/" not in home
     frontmatter = json.loads(home.split("---", 2)[1])
-    raw = json.loads((ROOT / "docs/releases/0.2.0-local-preflight.json").read_text(encoding="utf-8"))
+    raw = json.loads((ROOT / "docs/releases/0.2.0-final-peer-matrix.json").read_text(encoding="utf-8"))
 
     def median_ms(scenario, engine):
         return statistics.median(r["median_ns"] for r in raw["timing_runs"]
@@ -44,12 +44,12 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     ]
     assert (destination / "docs/assets/licanius.css").is_file()
     assert (destination / "docs/assets/licanius-mark.svg").is_file()
-    assert "](docs/benchmark-graphics/phase-0.2.0-lines-arrow-runtime.png)" in home
+    assert "](docs/benchmark-graphics/phase-0.2.0-final-lines-arrow-runtime.png)" in home
     for path in ("ROADMAP.md", "CHANGELOG.md", "docs/CONTRACT.md",
                  "docs/API.md", "docs/guide/SCHEMAS.md", "docs/guide/ARROW.md",
                  "docs/guide/ROWS.md", "docs/guide/COERCION.md", "docs/guide/RESOURCES.md",
-                 "docs/benchmark-graphics/phase-0.2.0-lines-explorer.html",
-                 "docs/releases/0.2.0-local-preflight.json", "benchmarks/README.md"):
+                 "docs/benchmark-graphics/phase-0.2.0-final-lines-explorer.html",
+                 "docs/releases/0.2.0-final-peer-matrix.json", "benchmarks/README.md"):
         assert (destination / path).is_file()
     assert (destination / "docs/releases/0.2.0-linux-environment/index.md").is_file()
     evidence = (destination / "docs/releases/0.2.0.md").read_text(encoding="utf-8")

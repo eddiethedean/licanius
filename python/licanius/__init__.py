@@ -7,6 +7,7 @@ import math
 import re
 import sys
 import struct
+import threading
 import types
 import typing
 import weakref
@@ -38,7 +39,7 @@ class LimitExceededError(LicaniusError):
 
 
 class UnsupportedInputError(LicaniusError):
-    """An input does not expose a supported CPU Arrow representation."""
+    """An input does not expose a supported Arrow or Python-row representation."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,7 +85,7 @@ class CountOverflowError(LicaniusError, OverflowError):
 
 
 class ProducerError(LicaniusError):
-    """An Arrow exporter or stream callback failed."""
+    """An Arrow exporter, stream callback, or Python row producer failed."""
 
 
 class ValidationError(LicaniusError):
@@ -283,6 +284,16 @@ def _schema_report_from_native(data: dict[str, typing.Any]) -> SchemaReport:
     )
 
 
+def _bounded_error_text(error: BaseException) -> str:
+    # Native producer messages may be supplied by an external callback. Keep
+    # the public exception bounded; the original error remains its cause.
+    text = str(error)
+    prefix = text[:1024].encode("utf-8", errors="replace")
+    if len(text) <= 1024 and len(prefix) <= 1024:
+        return prefix.decode("utf-8")
+    return prefix[:1021].decode("utf-8", errors="ignore") + "…"
+
+
 def _translate_native_error(error: BaseException) -> LicaniusError:
     if isinstance(error, _native.NativeLimitExceededError):
         match = re.search(r"(max_batches|max_rows) exceeded \((\d+)\)", str(error))
@@ -293,14 +304,14 @@ def _translate_native_error(error: BaseException) -> LicaniusError:
             getattr(error, "budget_bytes", 0),
         )
     if isinstance(error, _native.NativeUnsupportedInputError):
-        return UnsupportedInputError(str(error))
+        return UnsupportedInputError(_bounded_error_text(error))
     if isinstance(error, _native.NativeSchemaMismatchError):
         report_data = getattr(error, "report", None)
         if report_data is not None:
             return SchemaMismatchError(_schema_report_from_native(report_data))
-        return UnsupportedInputError(str(error))
+        return UnsupportedInputError(_bounded_error_text(error))
     if isinstance(error, _native.NativeProducerError):
-        return ProducerError(str(error))
+        return ProducerError(_bounded_error_text(error))
     if isinstance(error, _native.NativeCountOverflowError):
         return CountOverflowError(str(error))
     if isinstance(error, _native.NativeInvalidOptionError):
@@ -314,11 +325,16 @@ class CompiledSchema:
     __slots__ = ("_native_schema", "fields", "model_name")
 
     def __init__(self, native_schema: _native.NativeSchema, fields: tuple[str, ...], model_name: str):
+        if hasattr(self, "_native_schema"):
+            raise AttributeError("CompiledSchema instances are immutable")
         object.__setattr__(self, "_native_schema", native_schema)
         object.__setattr__(self, "fields", fields)
         object.__setattr__(self, "model_name", model_name)
 
     def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError("CompiledSchema instances are immutable")
+
+    def __delattr__(self, name: str) -> None:
         raise AttributeError("CompiledSchema instances are immutable")
 
     def estimate_workspace(self, *, max_errors: int = 100, mode: str = "arrow") -> WorkspaceEstimate:
@@ -481,7 +497,7 @@ def _int_endpoint(value: object, primitive: type[object], name: str) -> int:
     return value
 
 
-def _float_endpoint(value: object, name: str) -> float:
+def _float_endpoint(value: object, name: str, primitive: type[object]) -> float:
     if type(value) is float:
         result = value
     elif type(value) is int:
@@ -495,6 +511,13 @@ def _float_endpoint(value: object, name: str) -> float:
         raise SchemaError(f"{name} bounds require an exact Python int or float")
     if not math.isfinite(result):
         raise SchemaError(f"{name} bound must be finite")
+    if primitive is Float32:
+        try:
+            narrowed = struct.unpack("!f", struct.pack("!f", result))[0]
+        except OverflowError as error:
+            raise SchemaError(f"{name} bound is outside the Float32 domain") from error
+        if narrowed != result:
+            raise SchemaError(f"{name} bound is not exactly representable as Float32")
     return result
 
 
@@ -519,13 +542,17 @@ def _compile_field(name: str, annotation: object) -> tuple[str, bool, tuple[str,
 
     def add_lower(value: object, inclusive: bool) -> None:
         nonlocal lower
-        endpoint: object = _float_endpoint(value, name) if primitive in (Float32, Float64) else _int_endpoint(value, primitive, name)
+        if primitive is Bool:
+            raise SchemaError(f"Bool field {name!r} does not support numeric comparison bounds")
+        endpoint: object = _float_endpoint(value, name, primitive) if primitive in (Float32, Float64) else _int_endpoint(value, primitive, name)
         if lower is None or endpoint > lower[0] or (endpoint == lower[0] and not inclusive):
             lower = (endpoint, inclusive)
 
     def add_upper(value: object, inclusive: bool) -> None:
         nonlocal upper
-        endpoint: object = _float_endpoint(value, name) if primitive in (Float32, Float64) else _int_endpoint(value, primitive, name)
+        if primitive is Bool:
+            raise SchemaError(f"Bool field {name!r} does not support numeric comparison bounds")
+        endpoint: object = _float_endpoint(value, name, primitive) if primitive in (Float32, Float64) else _int_endpoint(value, primitive, name)
         if upper is None or endpoint < upper[0] or (endpoint == upper[0] and not inclusive):
             upper = (endpoint, inclusive)
 
@@ -535,14 +562,7 @@ def _compile_field(name: str, annotation: object) -> tuple[str, bool, tuple[str,
                 raise SchemaError(f"Bool field {name!r} supports only exact Eq(bool) and Ne(bool)")
             endpoint: object = value
         elif primitive in (Float32, Float64):
-            endpoint = _float_endpoint(value, name)
-            if primitive is Float32:
-                try:
-                    narrowed = struct.unpack("!f", struct.pack("!f", endpoint))[0]
-                except OverflowError as error:
-                    raise SchemaError(f"{kind} value is outside the Float32 domain for {name!r}") from error
-                if narrowed != endpoint or (endpoint == 0.0 and math.copysign(1.0, narrowed) != math.copysign(1.0, endpoint)):
-                    raise SchemaError(f"{kind} value is not exactly representable as Float32 for {name!r}")
+            endpoint = _float_endpoint(value, name, primitive)
         else:
             endpoint = _int_endpoint(value, primitive, name)
         if kind == "multiple_of" and endpoint <= 0:
@@ -619,6 +639,14 @@ class ValidationModel:
         cached = _SCHEMA_CACHE.get(cls)
         if cached is not None:
             return cached
+        with _SCHEMA_CACHE_LOCK:
+            cached = _SCHEMA_CACHE.get(cls)
+            if cached is not None:
+                return cached
+            return cls._compile_uncached()
+
+    @classmethod
+    def _compile_uncached(cls) -> CompiledSchema:
         if cls is ValidationModel:
             raise SchemaError("ValidationModel itself has no fields")
         if cls.__bases__ != (ValidationModel,):
@@ -664,7 +692,9 @@ class ValidationModel:
             raise SchemaError("a ValidationModel must declare at least one supported field")
         try:
             native = _native.NativeSchema(fields)
-        except BaseException as error:
+        except MemoryError:
+            raise
+        except Exception as error:
             raise SchemaError(str(error)) from error
         external_names = [item[0] for item in fields]
         if len(set(external_names)) != len(external_names):
@@ -676,9 +706,11 @@ class ValidationModel:
     @classmethod
     def clear_schema_cache(cls) -> None:
         """Forget this model's compiled snapshot; existing snapshots remain usable."""
-        _SCHEMA_CACHE.pop(cls, None)
+        with _SCHEMA_CACHE_LOCK:
+            _SCHEMA_CACHE.pop(cls, None)
 
 
+_SCHEMA_CACHE_LOCK = threading.RLock()
 _SCHEMA_CACHE: weakref.WeakKeyDictionary[type[ValidationModel], CompiledSchema] = weakref.WeakKeyDictionary()
 
 

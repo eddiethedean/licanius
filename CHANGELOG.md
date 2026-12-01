@@ -2,6 +2,8 @@
 
 ## 0.2.0
 
+- Harden schema compilation, Arrow ownership and producer error handling, budget preflight, exact coercion boundaries, bounded Unicode-key lookup, and synchronized immutable schema caching.
+
 - Add all eleven fixed-width numeric and Boolean types, built-in type aliases, equality, inequality and exact divisibility constraints, nullable declarations and external column names.
 - Add compiled schema caching, one-record and iterable dictionary validation, explicit row/batch limits, deterministic row-shape errors, and mode-specific workspace estimates.
 - Add opt-in numeric/boolean coercion for existing Python records, report-only validation, and copy-on-write normalized output. Strict validation remains the default; source records are not mutated.

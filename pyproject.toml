@@ -14,6 +14,9 @@ dependencies = []
 
 [project.urls]
 Repository = "https://github.com/eddiethedean/licanius"
+Documentation = "https://licanius.readthedocs.io/en/latest/"
+Changelog = "https://licanius.readthedocs.io/en/latest/CHANGELOG/"
+Issues = "https://github.com/eddiethedean/licanius/issues"
 
 [tool.maturin]
 manifest-path = "crates/licanius-python/Cargo.toml"
