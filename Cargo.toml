@@ -3,12 +3,12 @@ members = ["crates/licanius-core", "crates/licanius-python"]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.96"
 repository = "https://github.com/eddiethedean/licanius"
 license = "MIT"
-description = "Rust-first strict validation for compatible Arrow data"
+description = "Rust-first validation for Arrow data and Python records"
 publish = false
 
 [profile.release]

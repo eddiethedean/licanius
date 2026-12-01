@@ -103,6 +103,7 @@ def test_wheel_rejects_incomplete_license_bundle(tmp_path):
 def _license_tree(project):
     (project / "LICENSES/third_party").mkdir(parents=True)
     (project / "LICENSE").write_text("project license\n")
+    (project / "README.md").write_text("# Project\n", encoding="utf-8")
     (project / "LICENSES/THIRD-PARTY-NOTICES.md").write_text("third-party notices\n")
     (project / "LICENSES/third_party/dependency.txt").write_text("dependency license\n")
     return project
@@ -115,10 +116,11 @@ def _metadata(project, version):
         "Name: licanius",
         f"Version: {version}",
         "License-Expression: MIT",
+        "Description-Content-Type: text/markdown; charset=UTF-8",
         *(f"License-File: {path}" for path in files),
         "",
     ]
-    return "\n".join(headers)
+    return "\n".join(headers) + "\n" + (project / "README.md").read_text()
 
 
 def _write_wheel(path, version, project, omit=None):
@@ -135,6 +137,7 @@ def _write_sdist(path, version, project, omit=None):
         pkg_info = project / "PKG-INFO"
         pkg_info.write_text(_metadata(project, version))
         archive.add(pkg_info, arcname=prefix + "PKG-INFO")
+        archive.add(project / "README.md", arcname=prefix + "README.md")
         for relative in expected_license_files(project) - ({omit} if omit else set()):
             archive.add(project / relative, arcname=prefix + relative)
 
@@ -169,3 +172,22 @@ def test_wrong_abi_or_duplicate_target_rejected(candidate, tag):
     (dist / f"licanius-0.1.0-{tag}.whl").touch()
     with pytest.raises(ValueError):
         distribution_hashes(dist, "0.1.0")
+
+def test_wheel_rejects_stale_readme(tmp_path):
+    project = _license_tree(tmp_path / "project")
+    directory = tmp_path / "dist"
+    directory.mkdir()
+    wheel = directory / "licanius-0.2.0-cp311-abi3-win_amd64.whl"
+    _write_wheel(wheel, "0.2.0", project)
+    (project / "README.md").write_text("# Changed\n")
+    with pytest.raises(ValueError, match="root README"):
+        check_wheel(directory, "0.2.0", "windows-x86_64", project)
+
+
+def test_sdist_rejects_stale_readme(tmp_path):
+    project = _license_tree(tmp_path / "project")
+    source = tmp_path / "licanius-0.2.0.tar.gz"
+    _write_sdist(source, "0.2.0", project)
+    (project / "README.md").write_text("# Changed\n")
+    with pytest.raises(ValueError, match="root README"):
+        check_sdist(source, "0.2.0", project)

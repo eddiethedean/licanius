@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — release candidate
+
+- Add all eleven fixed-width numeric and Boolean types, built-in type aliases, equality, inequality and exact divisibility constraints, nullable declarations and external column names.
+- Add compiled schema caching, one-record and iterable dictionary validation, explicit row/batch limits, deterministic row-shape errors, and mode-specific workspace estimates.
+- Add opt-in numeric/boolean coercion for existing Python records, report-only validation, and copy-on-write normalized output. Strict validation remains the default; source records are not mutated.
+- Windows ARM64 supports Python row validation; Arrow ingestion remains unverified there.
 
 - Use compact native validation sample tuples, a matching-schema fast path, adaptive wide-key identity lookup, and safe alternating/mixed validity word reductions.
 

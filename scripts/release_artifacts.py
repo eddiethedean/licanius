@@ -83,7 +83,20 @@ def _check_license_metadata(metadata, expected):
         raise ValueError("Distribution license metadata differs from the declared license bundle")
 
 
-def check_wheel_license_bundle(path, project_root=Path.cwd()):
+def _check_project_metadata(metadata, project_root, version):
+    from email.parser import Parser
+
+    headers, separator, description = metadata.replace("\r\n", "\n").partition("\n\n")
+    parsed = Parser().parsestr(headers)
+    if parsed.get("Name") != "licanius" or parsed.get("Version") != version:
+        raise ValueError("Distribution name or version differs from the project")
+    readme = (Path(project_root) / "README.md").read_text(encoding="utf-8")
+    content_type = parsed.get("Description-Content-Type", "").split(";")[0].strip()
+    if content_type != "text/markdown" or not separator or description.strip() != readme.strip():
+        raise ValueError("Distribution description must be the root README in Markdown")
+
+
+def check_wheel_license_bundle(path, project_root=Path.cwd(), *, version=None):
     expected = expected_license_files(project_root)
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
@@ -91,7 +104,10 @@ def check_wheel_license_bundle(path, project_root=Path.cwd()):
         if len(metadata_paths) != 1:
             raise ValueError("Wheel must contain exactly one metadata file")
         metadata_path = metadata_paths[0]
-        _check_license_metadata(archive.read(metadata_path).decode("utf-8"), expected)
+        metadata = archive.read(metadata_path).decode("utf-8")
+        _check_license_metadata(metadata, expected)
+        if version is not None:
+            _check_project_metadata(metadata, project_root, version)
         license_prefix = metadata_path.rsplit("/", 1)[0] + "/licenses/"
         present = {
             name[len(license_prefix):]
@@ -117,6 +133,10 @@ def check_sdist(path, version, project_root=Path.cwd()):
             raise ValueError("Source archive is missing PKG-INFO")
         metadata = archive.extractfile(pkg_info).read().decode("utf-8")
         _check_license_metadata(metadata, expected)
+        _check_project_metadata(metadata, project_root, version)
+        readme = archive.extractfile(prefix + "README.md")
+        if readme is None or readme.read().decode("utf-8").replace("\r\n", "\n") != (Path(project_root) / "README.md").read_text(encoding="utf-8"):
+            raise ValueError("Source archive does not contain the root README")
         present = {
             member.name[len(prefix):]
             for member in members
@@ -133,7 +153,7 @@ def check_wheel(directory, version, target, project_root=Path.cwd()):
     wheels = list(directory.glob("*.whl"))
     if len(wheels) != 1 or wheel_target(wheels[0], version) != target:
         raise ValueError(f"Expected exactly one matching stable-ABI wheel for {target}")
-    check_wheel_license_bundle(wheels[0], project_root)
+    check_wheel_license_bundle(wheels[0], project_root, version=version)
 
 
 def distribution_hashes(directory, version):
