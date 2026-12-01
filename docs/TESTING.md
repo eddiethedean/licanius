@@ -42,7 +42,9 @@ The [0.1 implementation plan](phases/0.1.md#6-verification-matrix) maps 1A–1F 
 
 ## Phase 0.2 execution
 
-Follow the [0.2 verification matrix](phases/0.2.md#7-verification-and-release-checklist) for gates 2A–2H, including row-shape diagnostics, numeric bit/error oracle, cache invalidation, bounded tokens and copy-on-write output, and the [0.2 performance protocol](PERFORMANCE.md#phase-02-performance-and-memory-gates). Separate dependency-free Python row tests from Arrow producer fixtures so row support is actually tested on all eight wheel targets, including native Windows ARM64 CPython 3.14. Preserve the existing Arrow support limitation there until tested with a conforming producer.
+The `feature/phase-0.2` source checkpoint passed 192 Python tests after building the release extension locally, 10 Rust core tests, one extension-crate Rust test, `cargo fmt --all -- --check`, and Clippy with warnings denied. Re-run these checks on the exact pushed commit and retain the CI run URL; the local result does not establish cross-platform conformance. The phase checklist is in [0.2 verification](phases/0.2.md#7-verification-and-release-checklist), and the [performance protocol](PERFORMANCE.md#phase-02-performance-and-memory-gates) records the candidate benchmark coverage and gaps.
+
+Keep Python row fixtures independent of Arrow producer fixtures so row support runs on all eight wheel targets, including native Windows ARM64 CPython 3.14. Preserve the existing Arrow support limitation there until a conforming producer passes. The checked local suite includes width boundary and oracle cases, numeric rule behavior, nullable values, exact dict/key handling, limits and probe exceptions, text grammar and conversion boundaries, copy-on-write identity, workspace estimates and the README examples. The broader platform, ownership, shape, width/key-order, benchmark and artifact matrix in the phase plan remains required; a local test count alone does not close those gates.
 
 ## Method
 

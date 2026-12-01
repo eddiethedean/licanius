@@ -109,6 +109,35 @@ The [0.2 implementation plan](phases/0.2.md#6-portable-execution-ownership-and-m
 
 The [0.2 README checklist](phases/0.2.md#8-readme-and-benchmark-graphics-mandatory-release-deliverable) is a release gate. Generate four versioned chart families directly from retained raw evidence: Arrow time (A-primitive), Arrow memory (A-memory plus matched RSS), strict Python row time/RSS (R-typed), and coercion time/memory (C-conversion and R-memory). Use like-workload panels, clearly differentiate report-only from retained outputs, and disclose comparison gaps. Include chart-generation commands and files, preserve existing 0.1 assets, and use version-specific release-tag image URLs in the root/PyPI README. No graphic may extrapolate unmeasured improvements. Check readability, exact numeric agreement with the raw data, and rendering on both GitHub and PyPI.
 
+### Local Phase 0.2 candidate evidence (advisory)
+
+The [retained raw run](releases/phase-0.2-local-candidate.json) is local candidate evidence, not a release gate pass. Its SHA-256 is `954546e7f33b61d57959bb15885b37a2600e305edcbbe9f9ae35c22bd2646523`. It contains 117 timing process runs (three fresh processes per scenario/engine, two warmups and five calls) and 27 separate RSS runs (one fresh process, no warmup, one call, externally sampled at 0.5 ms). Timings report the median of the three process medians. The host was an Apple M4 Pro Mac mini (Mac16,11, 12 cores, 24 GiB), macOS 26.7.3, CPython 3.11.14; Rust 1.96.0, maturin 1.14.1, PyArrow 23.0.1, Polars 1.39.3, Pydantic 2.13.4 and msgspec 0.20.0. The two Licanius artifacts were CPython 3.11 stable-ABI macOS ARM64 wheels. The 0.1 wheel hash is `c7dd7eebe6251397e8ff0c73fc9c4bf2a33f3d07ef678d8e67293fa06ad6e309`; the candidate wheel hash is `7a055f7dcfd6739cf627fe23ea288f605af914f648887073d2419e2c87693356`. Both report package metadata version 0.1.0; the candidate came from source commit `a7647486b40bed1a957538eeed6cbaf98babf384` and is not a 0.2 release artifact.
+
+Arrow calls validated a prepared three-column Arrow Table with a 100-detail cap. The 1M-invalid workload fails three cells per row (3M invalid cells total). PyArrow and Polars return exact counts but do not retain Licanius's bounded ordered details.
+
+| Workload | Licanius 0.1.0 | Phase 0.2 candidate | PyArrow compute | Polars expressions |
+|---|---:|---:|---:|---:|
+| 100K valid | 1.175 ms | 1.004 ms | 0.522 ms | 0.688 ms |
+| 1M valid | 11.601 ms | 9.284 ms | 3.991 ms | 2.668 ms |
+| 1M invalid, 3M failed cells | 12.232 ms | 12.315 ms | 4.027 ms | 2.564 ms |
+| 5M valid | 56.397 ms | 46.326 ms | 33.495 ms | 19.325 ms |
+
+At 100K, 1M and 5M rows the candidate reported exactly 56,224 managed bytes for the matching three-field schema and cap. On 5M valid rows, external sampled RSS increase was 1.125 MiB for 0.1, 0.828 MiB for the candidate, 43.844 MiB for PyArrow and 44.859 MiB for Polars. RSS is neither the managed workspace budget nor an allocation count; the sampler may miss brief peaks and the peer paths create temporary expression results.
+
+For 100K valid Python rows, strict Licanius report-only validation took 8.563 ms and its separate first-call RSS delta was 0.078 MiB. Pydantic took 83.111 ms and 49.469 MiB when returning a model list, or 66.047 ms and 0.172 MiB when constructing and discarding one row model at a time. msgspec took 5.281 ms and 6.844 MiB when returning a Struct list, or 16.495 ms and 0.172 MiB with per-row discard. The output forms differ: Licanius returns a bounded report, batch peers return retained objects, and discard paths check acceptance without measuring equivalent invalid-error reports.
+
+For coercion, each 100K-row case has four numeric/boolean fields; the indicated percentage of rows has all four values represented as strings. `report` means Licanius returns only its bounded report and peers validate a row at a time then discard its object. `output` means Licanius returns canonical dictionaries, while Pydantic and msgspec return their model/Struct lists.
+
+| String-converted rows | Licanius report | Licanius dict output | Pydantic report | Pydantic model list | msgspec report | msgspec Struct list |
+|---|---:|---:|---:|---:|---:|---:|
+| 0% | 8.553 ms | 8.946 ms | 69.128 ms | 82.817 ms | 16.518 ms | 5.293 ms |
+| 10% | 9.144 ms | 10.570 ms | 68.276 ms | 83.251 ms | 16.914 ms | 5.643 ms |
+| 100% | 13.325 ms | 22.319 ms | 73.246 ms | 93.632 ms | 20.574 ms | 8.743 ms |
+
+Licanius report-only/output managed workspaces were 56,160/56,224 bytes for each conversion rate. For the 100% case, separate first-call RSS deltas were 0.047 MiB for report-only Licanius, 25.125 MiB for canonical-dictionary output, 54.688 MiB for Pydantic's model list and 13.078 MiB for msgspec's Struct list. At 0%, Licanius output reuses the original list by identity. These samples are single process observations, not repeated RSS distributions.
+
+The [benchmark scripts](../benchmarks/README.md) document the commands and chart rendering. This run does not meet the plan's full 500K-row, wide-schema, key-order, combined-rule or staged-ablation matrix and was not conducted on an isolated performance host. It is useful local evidence, not dedicated-host certification or a claim that Licanius beats all competitors.
+
 ## Phase 0.3 performance target
 
 The [prototype optimization inventory](OPTIMIZATIONS.md) records the matched 0.1-vs-v0.6 benchmark and additional cap-zero, empty-table and portable-kernel ablations. Gate 2H introduces and measures a portable typed serial path before the 0.3 parallel and SIMD work; use the 0.1 wheel as an additional frozen baseline and retain the independent scalar oracle. Gate 3G measures individual kernel/scheduler deltas, cap-zero vs sampled reports, bitmap distributions, small/chunked input, cold/warm pools, and touched-byte throughput against a matched streaming reduction at each worker setting. Optional PGO/native tuning must have distinct artifact hashes and independent train/measurement sets; portable public wheels remain the baseline. The fixed 3C targets below are unchanged. Do not infer a speedup contribution from a combined build or compiler instruction alone.

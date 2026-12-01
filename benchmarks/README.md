@@ -25,3 +25,42 @@ done
 ```
 
 Repeat the Licanius sampler for `P-1M-invalid` and `P-sparse-null` to verify the independently checked bounded diagnostic prefixes as part of memory sampling. The measurements remain local advisory evidence because desktop background work was not fully isolated; they do not close the dedicated-host release gate.
+
+## Phase 0.2 candidate comparison
+
+The Phase 0.2 runner compares release-profile Licanius wheels with PyArrow, Polars, Pydantic and msgspec. Pin its Python dependencies with `python -m pip install -r requirements-benchmark.txt`. The runner checks results outside timed regions and stores each process result, artifact hash, environment, configuration and separate RSS sample in JSON. It does not claim equivalent output semantics where one implementation returns a bounded report and another returns model objects.
+
+For a fresh local reproduction on the same OS/architecture:
+
+1. Create a worktree at the frozen 0.1.0 source commit and build that wheel. Build the Phase 0.2 candidate from the commit under test. Both wheels should use the same release toolchain and interpreter target.
+2. Install the two wheels into separate target directories, without dependencies. Keep the benchmark dependencies in the active virtual environment.
+3. Run the matrix with three processes, two warmups and five timed calls. The RSS cases are launched separately with zero warmups and one call, while a parent process samples RSS every 0.5 ms.
+
+Example for a macOS ARM64 checkout (replace the candidate revision and temporary paths as appropriate):
+
+```bash
+git worktree add /private/tmp/licanius-phase02-v01 4944385c137b25579567bb6c5a46fab919194107
+(cd /private/tmp/licanius-phase02-v01 && maturin build --release --locked --out /private/tmp/licanius-phase02-v01-dist)
+maturin build --release --locked --out /private/tmp/licanius-phase02-current-dist
+python -m pip install --no-deps --target /private/tmp/licanius-phase02-v01-site /private/tmp/licanius-phase02-v01-dist/*.whl
+python -m pip install --no-deps --target /private/tmp/licanius-phase02-current-site /private/tmp/licanius-phase02-current-dist/*.whl
+python benchmarks/run_phase_02.py \
+  --current-site /private/tmp/licanius-phase02-current-site \
+  --v01-site /private/tmp/licanius-phase02-v01-site \
+  --current-wheel /private/tmp/licanius-phase02-current-dist/licanius-0.1.0-cp311-abi3-macosx_11_0_arm64.whl \
+  --v01-wheel /private/tmp/licanius-phase02-v01-dist/licanius-0.1.0-cp311-abi3-macosx_11_0_arm64.whl \
+  --processes 3 --warmups 2 --repetitions 5 --rss-interval-ms 0.5 \
+  --output docs/releases/phase-0.2-local-candidate.json
+```
+
+Use the actual wheel filenames emitted by `maturin` on each platform. The runner pins Polars to one thread and PyArrow compute to one thread; record the host and whether other desktop work was active. Its current matrix is a focused local candidate run. The full width, key-order, rule-combination, 500K-row and staged-ablation workloads in the [phase plan](../docs/phases/0.2.md#7-verification-and-release-checklist) remain required release evidence.
+
+Render the five Phase 0.2 candidate graphics directly from the retained JSON (Matplotlib is pinned above):
+
+```bash
+python benchmarks/plot_phase_02.py \
+  docs/releases/phase-0.2-local-candidate.json \
+  docs/benchmark-graphics
+```
+
+The generated assets are `phase-0.2-candidate-arrow-runtime`, `phase-0.2-candidate-arrow-memory`, `phase-0.2-candidate-python-rows`, `phase-0.2-candidate-coercion-runtime` and `phase-0.2-candidate-coercion-memory`, each in SVG and PNG. Managed workspace is reported separately from sampled RSS. RSS cases include prepared inputs and imported runtimes in their baseline; the external sampler can miss short peaks.
