@@ -1,6 +1,6 @@
 # Licanius release roadmap
 
-State: **0.1.0 tagged and release workflow successful; 0.2.0 planned**. The 15 planned feature releases run from 0.1.0 through 0.15.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
+State: **0.1.0 published; 0.2.0 versioned release candidate**. See the [0.2.0 release record](docs/releases/0.2.0.md) for gate evidence and remaining publication steps. The 15 planned feature releases run from 0.1.0 through 0.15.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
 
 ## Universal gates U1–U9 (every phase)
 

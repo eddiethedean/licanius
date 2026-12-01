@@ -217,6 +217,40 @@ The [staged production follow-up](releases/phase-0.2-gap-followup.json) used 364
 
 Wide empty Arrow improved 72.6% in paired median latency and wide 10K improved 44.6%. Dense-invalid improved 4.8% with cap 100 while cap zero is essentially unchanged. Fragmented 50% nulls improved 20.3% and beat the POC by 16.5%; clustered null and 90% cases did not regress materially. Shared reversed wide keys improved 39.7%, while runtime-created keys were effectively unchanged. Small empty and 10K calls remain slower than POC by roughly one microsecond; they did not consistently improve. The full isolated-host and release artifact gates remain open; no universal speed claim.
 
+### Versioned 0.2.0 pre-tag evidence (2026-12-01)
+
+A release-profile 0.2.0 wheel (SHA-256 `3340f79ee62fc74d1f6d548a1f050ba6a7f4ee304f542d81147270f35dcc7deb`, source `2bc4307e82b147b06bb8e61b88d1d7158d744668`) was compared with the actual published 0.1.0 macOS ARM64 wheel (SHA-256 `7477325d71272434740a0a9e2ecdfc8fa87f47357229c4b8d60dae97a0738030`), Pydantic, msgspec, PyArrow and Polars on the M4 Pro Mac mini. The raw [0.2.0 preflight record](releases/0.2.0-local-preflight.json) contains 186 timed fresh-process records and 58 separate first-call RSS records, including all 500K strict-row and string-conversion rates. The native code and package metadata were committed before the wheel build; uncommitted additions to test files during the run did not alter the artifact. This physical-host run was not exclusively isolated from desktop activity.
+
+| Workload | Licanius 0.2.0 candidate | Comparison |
+|---|---:|---|
+| 5M valid Arrow | 1.814 ms | published 0.1.0: 55.659 ms; PyArrow: 37.652 ms; Polars: 22.544 ms |
+| 1M dense invalid Arrow | 0.377 ms | 0.1.0: 12.176 ms; PyArrow: 4.042 ms; Polars: 2.633 ms |
+| 500K strict Python rows | 23.942 ms | Pydantic discard/retained: 330.336 / 605.178 ms; msgspec discard/retained: 84.391 / 25.913 ms |
+| 500K, 100% string coercion | 45.998 ms report; 82.164 ms dict output | Pydantic discard/retained: 353.247 / 655.892 ms; msgspec discard/retained: 99.724 / 43.949 ms |
+
+The native Arrow estimate remains 56,224 B at 100K, 1M and 5M rows, and the four-field row modes reserve 32,364 B strict/report-only and 32,428 B output. At 5M Arrow rows, sampled RSS increases were 2.094 MiB (0.2.0), 1.797 MiB (0.1.0), 43.812 MiB (PyArrow), and 44.859 MiB (Polars). At 500K strict Python rows: 0.484 MiB for Licanius report, 0.547/246.797 MiB for Pydantic discard/retained, and 0.266/34.359 MiB for msgspec discard/retained. Per-row discard can have smaller sampled RSS than Licanius; retained model output is substantially larger in this workload. Neither RSS nor retained Python output is charged to the managed native budget. msgspec retained Struct coercion is faster than explicit normalized dict output; it is a different representation and does not provide ordered bounded diagnostics. These differences are preserved in the charts and README rather than claiming universal wins.
+
+The [supplemental matrix](releases/0.2.0-supplemental-matrix.json) uses the tested CI macOS ARM64 wheel and records 183 timing and 27 external RSS samples. Actual generator and list workloads include late and dense failures; invalid Pydantic/msgspec comparisons separately label their reporting contracts (msgspec bulk rejection can fail fast). For shared-row prepared lists, exact managed estimates remain fixed across 100K, 1M and 5M records:
+
+| Rows | Strict managed bytes | Coerce report bytes | Coerce output bytes | Strict RSS increase | Coerce report RSS increase | Coerce output RSS increase |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100K | 32,364 | 32,364 | 32,428 | 0.375 MiB | 0.406 MiB | 21.750 MiB |
+| 1M | 32,364 | 32,364 | 32,428 | 0.125 MiB | 0.344 MiB | 224.328 MiB |
+| 5M | 32,364 | 32,364 | 32,428 | 0.328 MiB | 0.094 MiB | 1,114.469 MiB |
+
+RSS columns are medians of three independent first-call samples, not native capacity or total memory. Shared source rows are a deliberately different input strategy from the unique-record peer matrix; the explicit output constructs separate normalized dictionaries. Every measured budget passed at exact fit and rejected one byte short. This evidence includes real output memory growth, not a claim of zero-copy normalization.
+
+The complete [macOS extended matrix](releases/0.2.0-macos-extended-matrix.json) adds 732 timing and 21 RSS process records from the CI-built ARM64 wheel. 20 of 21 primitive/cap cases improved against the published 0.1.0 wheel; the empty cap-zero call was about 5.0% slower, below the 15% investigation threshold. For cap 100 on matching layouts, required Arrow scratch is fixed within each width: 1 field 56,160 B; 3 fields 56,224 B; 11 fields 56,480 B; 16 fields 56,640 B. All cases passed exact-fit and one-byte-short budget checks and independent expected counts and ordered prefixes. New rule combinations are more expensive than specialized bounds-only scans:
+
+| 1M rows × 11 types | Range only | Eq/Ne | MultipleOf | Combined |
+|---|---:|---:|---:|---:|
+| Arrow, sliced/chunked | 1.193 ms | 8.994 ms | 12.597 ms | 17.106 ms |
+| Python records | 118.329 ms | 156.844 ms | 156.129 ms | 169.627 ms |
+
+The checks are intentionally different, so this is rule cost, not a same-semantics regression. At 500K rows, ordered/shuffled 4-field dictionaries measured 23.135/25.462 ms; 16 fields measured 78.316/105.791 ms. The cached 16-field compile was 0.75 µs vs cold 66.5 µs. The seed, layout, cap, per-process results and all wider memory categories are retained. This is additional physical-host evidence, not an exclusive-host claim.
+
+The optional PR benchmark job uses the exact manylinux wheel from the tested distribution bundle on a separate identified, ephemeral runner VM. This isolates the job from other repository jobs, not necessarily from shared physical hardware. See the [release evidence record](releases/0.2.0.md) for the runner environment, extended matrix, and any failures or remaining requirements.
+
 ## Phase 0.3 performance target
 
 The [prototype optimization inventory](OPTIMIZATIONS.md) records the matched 0.1-vs-v0.6 benchmark and additional cap-zero, empty-table and portable-kernel ablations. Gate 2H introduces and measures a portable typed serial path before the 0.3 parallel and SIMD work; use the 0.1 wheel as an additional frozen baseline and retain the independent scalar oracle. Gate 3G measures individual kernel/scheduler deltas, cap-zero vs sampled reports, bitmap distributions, small/chunked input, cold/warm pools, and touched-byte throughput against a matched streaming reduction at each worker setting. Optional PGO/native tuning must have distinct artifact hashes and independent train/measurement sets; portable public wheels remain the baseline. The fixed 3C targets below are unchanged. Do not infer a speedup contribution from a combined build or compiler instruction alone.

@@ -4,8 +4,8 @@ Licanius uses one release path: merge a finished version to `main`, push its ver
 
 ## Release steps
 
-1. Finish the phase and its required checks. Update the changelog and set the same final `0.x.0` version in `pyproject.toml`, `Cargo.toml`, and `Cargo.lock`. Merge to `main` after CI passes.
-2. Once per repository, create the PyPI project and add a project-scoped token as the GitHub Actions secret `PYPI_API_TOKEN`. Set the Actions variable `RELEASE_MAINTAINERS` to a comma-separated list of GitHub usernames allowed to publish by tagging; if unset, only the repository owner is allowed. Protect `v*` tags so only release maintainers can create them.
+1. Finish the phase and its required checks. Update the changelog and set the same final `0.x.0` version in `pyproject.toml`, `Cargo.toml`, and `Cargo.lock`. In PR CI, verify all tested wheel targets, the source-archive rebuild, and the assembled nine-file distribution bundle. For Phase 0.2 candidate evidence, the optional `release-benchmarks` PR label runs the benchmark suite on its own ephemeral Ubuntu runner, independently of the build/test jobs. No PR job can publish to PyPI. Merge to `main` only after gates and CI pass.
+2. Once per repository, create the PyPI project and add a project-scoped token as the GitHub Actions secret `PYPI_API_TOKEN`. Set the Actions variable `RELEASE_MAINTAINERS` to a comma-separated list of GitHub usernames allowed to publish by tagging; if unset, only the repository owner is allowed. Protect `v*` tags so only release maintainers can create them. The active [Maintainer release tags ruleset](https://github.com/eddiethedean/licanius/rules/28511381) limits creation to the owner, matching the default workflow allowlist; if maintainers are added, update both this ruleset and the variable.
 3. From the release commit, create and push the matching tag:
 
    ```sh
@@ -37,8 +37,8 @@ Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.1
 
 Linux wheels use Zig for portable libc compatibility. Musl wheels are installed and tested in matching-architecture Alpine containers; other wheels are tested on native runners. The matrix tests CPython 3.11 and 3.14 on each supported runner where available. Windows ARM64 builds the stable-ABI wheel and smoke-tests it with native CPython 3.14.
 
-Windows ARM64 is a package/API target only in 0.1. The pinned PyArrow test producer has no Windows ARM64 wheel, so Arrow ingestion on that platform is not supported or claimed. See [ADR-023](DECISIONS.md) and the [0.1 phase plan](phases/0.1.md).
+Windows ARM64 is a package/API target in 0.1 and a Python-row validation target in 0.2. The 0.2 dependency-free row suite runs on native CPython 3.14. The pinned PyArrow test producer has no Windows ARM64 wheel, so Arrow ingestion on that platform is not supported or claimed. See [ADR-023](DECISIONS.md) and the [0.1 phase plan](phases/0.1.md).
 
 ## Current status
 
-The `v0.1.0` tag points to [`4944385`](https://github.com/eddiethedean/licanius/commit/4944385c137b25579567bb6c5a46fab919194107). The [tag release workflow](https://github.com/eddiethedean/licanius/actions/runs/46683468393) passed all 19 jobs (maintainer validation, 16 CI checks, source distribution and PyPI publishing), including all eight wheel targets. The workflow reported successful PyPI publication; independent PyPI metadata retrieval and clean installation were not verified in the release session. Dedicated-host performance and memory evidence remains an open 0.1 gate. The next planned release is [0.2.0](phases/0.2.md); its gates are open.
+The `v0.1.0` tag points to [`4944385`](https://github.com/eddiethedean/licanius/commit/4944385c137b25579567bb6c5a46fab919194107). The [tag release workflow](https://github.com/eddiethedean/licanius/actions/runs/46683468393) passed all 19 jobs (maintainer validation, 16 CI checks, source distribution and PyPI publishing), including all eight wheel targets. The workflow reported successful PyPI publication; independent PyPI metadata retrieval and clean installation were not verified in the release session. Dedicated-host performance and memory evidence remains an open 0.1 gate. The [0.2.0 release candidate](phases/0.2.md) is in PR #1; see its [release readiness record](releases/0.2.0.md) for the current pre-tag and publication status.

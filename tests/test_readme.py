@@ -22,3 +22,77 @@ def test_readme_python_examples(capsys):
     assert namespace["report"].managed_bytes == arrow_required
     assert namespace["row_report"].managed_bytes == row_required
     assert outputs[3] == [str(arrow_required), str(row_required)]
+
+
+def test_readme_benchmark_claims_match_versioned_evidence():
+    import json
+    import statistics
+
+    root = Path(__file__).resolve().parents[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    evidence = json.loads((root / "docs/releases/0.2.0-local-preflight.json").read_text(encoding="utf-8"))
+
+    def timing(case, engine):
+        return statistics.median(
+            r["median_ns"] for r in evidence["timing_runs"]
+            if r["scenario"] == case and r["engine"] == engine
+        ) / 1e6
+
+    def rss(case, engine):
+        records = [r for r in evidence["rss_runs"] if r["scenario"] == case and r["engine"] == engine]
+        assert len(records) == 1
+        return records[0]["rss_external_delta_bytes"] / 2**20
+
+    arrow_engines = ("licanius_01", "licanius_02", "pyarrow", "polars")
+    for label, case in (
+        ("100K valid rows", "A-100K-valid"), ("1M valid rows", "A-1M-valid"),
+        ("1M invalid rows (3M failed cells)", "A-1M-invalid"), ("5M valid rows", "A-5M-valid")
+    ):
+        cells = [f"{timing(case, engine):.3f} ms" for engine in arrow_engines]
+        cells[1] = f"**{cells[1]}**"
+        assert "| " + " | ".join((label, *cells)) + " |" in readme
+
+    row_engines = (
+        ("Licanius: bounded report", "licanius_rows"),
+        ("Pydantic: per-row model discard", "pydantic_discard"),
+        ("Pydantic: retained model list", "pydantic_batch"),
+        ("msgspec: per-row Struct discard", "msgspec_discard"),
+        ("msgspec: retained Struct list", "msgspec_batch"),
+    )
+    for label, engine in row_engines:
+        cells = [label]
+        for size in ("100K", "500K"):
+            case = f"R-{size}-valid"
+            elapsed = f"{timing(case, engine):.3f} ms"
+            cells.extend([f"**{elapsed}**" if engine == "licanius_rows" else elapsed,
+                          f"{rss(case, engine):.3f} MiB"])
+        assert "| " + " | ".join(cells) + " |" in readme
+
+    for size in ("100K", "500K"):
+        for rate in (0, 10, 100):
+            case = f"C-{size}-{rate}"
+            engines = ("licanius_report", "licanius_output", "pydantic_report",
+                       "pydantic_output", "msgspec_report", "msgspec_output")
+            cells = [f"{size} / {rate}%", *(f"{timing(case, e):.3f} ms" for e in engines)]
+            assert "| " + " | ".join(cells) + " |" in readme
+
+    for engine in ("pyarrow", "polars"):
+        ratio = timing("A-5M-valid", engine) / timing("A-5M-valid", "licanius_02")
+        assert f"**{ratio:.1f}× faster" in readme
+
+    prefix = "https://raw.githubusercontent.com/eddiethedean/licanius/"
+    images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)
+    assert len(images) == 5
+    for alt, sha, asset in images:
+        assert alt and len(sha) == 40 and asset.startswith("docs/benchmark-graphics/phase-0.2.0-preflight-")
+        png = root / asset
+        assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+        assert png.with_suffix(".svg").is_file()
+
+    coercion_svg = (root / "docs/benchmark-graphics/phase-0.2.0-preflight-coercion-memory.svg").read_text(encoding="utf-8")
+    values = {
+        r["engine"]: r["managed_bytes"] for r in evidence["timing_runs"]
+        if r["scenario"] == "C-100K-0" and r["engine"] in ("licanius_report", "licanius_output")
+    }
+    for value in values.values():
+        assert f"{value:,} B" in coercion_svg

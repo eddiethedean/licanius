@@ -1,6 +1,6 @@
 # Validation contract
 
-Status: the documented 0.1 API below is implemented on main and covered by installed-wheel tests. The 0.1.0 tag release workflow succeeded; see [phase 0.1](phases/0.1.md) for evidence limitations. The [0.2 implementation plan](phases/0.2.md) defines the next planned API, row diagnostics, scalar conversion, numeric rules and workspace modes. Later sections explicitly marked by phase remain plans. Changes after release require migration notes.
+Status: the documented 0.1 API below is implemented on main and covered by installed-wheel tests. The 0.1.0 tag release workflow succeeded; see [phase 0.1](phases/0.1.md) for evidence limitations. The [0.2 implementation plan](phases/0.2.md) defines the implemented 0.2.0 candidate API, row diagnostics, scalar conversion, numeric rules and workspace modes; see its [release record](releases/0.2.0.md). Later sections explicitly marked by phase remain plans. Changes after release require migration notes.
 
 ## API shape
 
