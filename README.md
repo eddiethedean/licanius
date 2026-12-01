@@ -1,41 +1,57 @@
 # Licanius
 
-**Low-allocation validation for Arrow tables and Python records.**
+**Fast data validation. Predictable memory. Native Rust performance for Python.**
 
-Licanius is a Rust-powered Python library for checking fixed-width numeric and boolean data without building a second dataset. Reuse one declarative schema to validate compatible Arrow arrays or exact Python dictionaries. Reports retain bounded diagnostic details while counting every issue.
+Licanius validates existing Arrow data and Python records without building a second dataset. Define a schema with Python annotations, compile it once, and receive a bounded validation report with exact failure counts.
 
-> **Phase 0.2 is in development.** The Python-row and coercion APIs shown below are unreleased changes in this branch. PyPI 0.1.0 includes strict Arrow validation only; these features will be available in the 0.2.0 release after its gates pass.
+**CPython 3.11+** · **Written in Rust** · **No Python runtime dependencies** · **MIT licensed**
 
-![Phase 0.2 candidate Arrow memory evidence: 56,224 managed bytes at 100K, 1M and 5M rows](https://raw.githubusercontent.com/eddiethedean/licanius/v0.2.0/docs/benchmark-graphics/phase-0.2-candidate-arrow-memory.svg)
+[PyPI](https://pypi.org/project/licanius/) · [API contract](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/CONTRACT.md) · [Benchmarks](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/PERFORMANCE.md) · [Roadmap](https://github.com/eddiethedean/licanius/blob/main/ROADMAP.md)
 
-The 0.2 candidate validates five million fixed-width Arrow rows in **1.915 ms** with the same **56,224 bytes of managed Rust workspace** from 100,000 to five million rows. One separate process sampled the RSS increase at 0.891 MiB for Licanius, 43.750 MiB for PyArrow compute and 44.906 MiB for Polars expressions. These are local synthetic measurements with distinct output obligations and one RSS sample per engine; see [the full benchmark notes](#phase-02-candidate-performance-and-memory).
+## Performance and memory at a glance
 
-[Documentation](https://github.com/eddiethedean/licanius/blob/v0.2.0/docs/CONTRACT.md) · [Benchmarks](https://github.com/eddiethedean/licanius/blob/v0.2.0/docs/PERFORMANCE.md) · [Roadmap](https://github.com/eddiethedean/licanius/blob/v0.2.0/ROADMAP.md) · [GitHub](https://github.com/eddiethedean/licanius)
+| **1.915 ms** | **56,224 bytes** | **4.789 ms** |
+|:---:|:---:|:---:|
+| Validate 5M Arrow rows | Managed workspace for 100K–5M Arrow rows | Validate 100K Python records |
+
+![Arrow validation runtime comparison for Licanius 0.1, the 0.2 candidate, PyArrow compute, and Polars expressions](https://raw.githubusercontent.com/eddiethedean/licanius/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/benchmark-graphics/phase-0.2-candidate-arrow-runtime.png)
+
+On the measured five-million-row, three-column Arrow workload, Licanius was **17.7× faster than PyArrow compute** and **9.7× faster than native Polars expressions**. It retains up to 100 ordered error details; the expression baselines return exact counts without ordered details.
+
+> This guide covers the 0.2 API. Performance figures are local, synthetic measurements of a release-profile 0.2 candidate, not a certification of the published distribution. See [benchmark details](#benchmark-details) for the complete workloads, limitations, and raw results. If you use 0.1, refer to its [versioned documentation](https://github.com/eddiethedean/licanius/tree/v0.1.0).
 
 ## Why Licanius?
 
-- **Validate data where it lives.** The Arrow path reads compatible CPU Arrow values and validity buffers through Arrow's C Data and C Stream interfaces without copying or mutating those buffers. Producers may still allocate during export.
-- **Validate Python rows in one native pass.** The row path accepts exact dictionaries with exact string keys, produces bounded diagnostics, and does not reconstruct input rows.
-- **Keep native workspace predictable.** Set a per-call workspace budget and choose how many error details to retain. For a fixed schema and cap, managed workspace does not grow with row count.
-- **Count every issue.** Error details are bounded, but the report keeps exact counts and deterministic ordering.
-- **Use familiar declarations.** Define fixed-width fields, Python type aliases, nullable fields and numeric rules with annotations; compile the schema once.
-- **Opt in to text conversion.** Coercion is explicit, uses a fixed ASCII grammar, and leaves the input unchanged. Normalized output is allocated only when requested.
+| Capability | What you get |
+|---|---|
+| **Zero-copy Arrow ingestion** | Read compatible CPU Arrow value and validity buffers through the C Data and C Stream interfaces. Licanius does not reconstruct arrays or mutate input; producers may allocate during export. |
+| **Native Python row validation** | Validate exact dictionaries in one Rust pass with a reusable compiled schema. Accept an iterable to process rows without collecting them first. |
+| **Bounded diagnostics** | Count every failure while retaining only the first `max_errors` details in deterministic order. |
+| **Explicit memory budget** | Estimate and limit managed native workspace per validation call; capacity is independent of row count for a fixed schema and error cap. |
+| **Strict by default** | Enforce exact physical types, numeric bounds, nullability, and shape without implicit casts. |
+| **Optional coercion** | Validate numeric and boolean strings without producing copies, or explicitly request normalized dictionaries with copy-on-write output. |
 
-## Installation
+Use Licanius when checking large, already-prepared datasets matters more than constructing individual model objects. It's useful for ingestion checks, data pipelines, numerical tables, streaming batches, and validating Python records before expensive downstream work.
+
+## Install
 
 ```bash
-python -m pip install licanius
+python -m pip install "licanius>=0.2.0"
 ```
 
-Requires CPython 3.11 or newer. Licanius has no Python runtime dependencies. To create or work with Arrow data, install PyArrow too:
+To work with Arrow data, install PyArrow too. It is optional and is not a Licanius runtime dependency.
 
 ```bash
 python -m pip install pyarrow
 ```
 
-The current PyPI 0.1.0 package does not yet contain the Phase 0.2 APIs described below. Install this branch or wait for the 0.2.0 release to use Python-row validation and coercion.
+To try the 0.2 development source before a published build is available, follow the [source installation instructions](#development).
 
-## Quick start: Arrow
+## Quick start
+
+### Validate Arrow tables
+
+Declare a schema with fixed-width types that correspond to Arrow's physical representation. The `Annotated` rules specify constraints on each value.
 
 ```python
 from typing import Annotated
@@ -70,11 +86,11 @@ for error in report.errors:
 # 1 age lower_bound
 ```
 
-The second row fails the minimum age rule. The third row's null salary is valid because the field is nullable. Row indices are zero-based.
+Row indices are zero-based. The second row fails the age rule; the third row's null salary is valid. The original Arrow data remains unchanged.
 
-## Validate Python records
+### Validate Python records
 
-A row schema can use fixed-width descriptors or Python aliases. `int` means `Int64`, `float` means `Float64`, and `bool` means `Bool`. Row validation is strict by default and requires exact built-in dictionaries with exact string keys.
+The same model works with exact Python dictionaries, including iterables of dictionaries. There is no need to convert them to Arrow first.
 
 ```python
 from typing import Annotated
@@ -101,15 +117,17 @@ assert report.errors[0].code == "lower_bound"
 row_report = schema.validate_row({"id": 3, "age": 41, "salary": None})
 assert row_report.valid
 
-print(report.valid)
-print(row_report.valid)
+print(report.valid)      # False
+print(row_report.valid)  # True
 ```
 
-`validate_rows()` also accepts iterables and consumes them one item at a time. An explicit `max_rows` bounds consumption and performs at most one unvalidated probe to detect excess. Invalid rows, missing fields, extra keys and invalid key types have distinct diagnostic codes. The input and its rows must not be mutated while validation is running.
+Built-in `int`, `float`, and `bool` are aliases for `Int64`, `Float64`, and `Bool`. The explicit fixed-width types let you enforce storage domains such as `UInt8`'s 0–255 range.
 
-## Optional coercion and normalized output
+### Optional coercion
 
-Coercion is never implicit. With `coerce=True`, report-only validation accepts supported exact source values and bounded ASCII numeric or boolean strings. `coerce_rows()` is the separate API for returning canonical dictionaries; it reuses the original list when nothing changes and uses copy-on-write when conversion is needed.
+Use `coerce=True` to check convertible text values without reconstructing the input. Request `coerce_rows()` only if you need normalized Python dictionaries.
+
+Continuing with the compiled `Employee` schema:
 
 ```python
 text_records = [
@@ -135,11 +153,13 @@ print(strict_text_report.valid)
 print(normalized[0]["id"] == 4)
 ```
 
-Text tokens are limited to 128 characters before trimming; only ASCII digits, signs, decimal points and exponents are accepted for numbers. Boolean strings are `true`/`false` (case-insensitive) or `0`/`1`. Unicode digits, underscores, `nan`, `inf`, textual null and embedded whitespace are rejected. Output objects are ordinary Python allocations and are not included in the native workspace budget.
+`coerce_rows()` requires an exact list. It returns the original list by identity when no conversions are necessary; otherwise it creates a list that reuses unchanged rows and copies only changed dictionaries. Invalid input returns a report and `None`, never partial normalized output.
 
-## Memory budget and diagnostics
+Coercion is limited to specified numeric/boolean conversions and an ASCII text grammar. Numeric-object conversions must be lossless; floating-point text is parsed to rounded binary64 before target-type checks. Text tokens are limited to 128 characters before trimming; negative/overflowing unsigned values, nonfinite numbers, Unicode digits, underscores, and invalid precision are rejected. See the [coercion contract](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/phases/0.2.md#5-optional-coercion) for the complete conversion matrix.
 
-Estimate the workspace for a matching schema before validating. Arrow is the default estimate mode; Python rows have separate strict, coercing report-only and output-staging modes.
+## Control validation memory and diagnostics
+
+Every validation call accepts `max_errors` and `memory_budget` in bytes. Smaller caps reduce retained diagnostics without sacrificing the exact failure count. Estimate native workspace for each mode before consuming the input.
 
 ```python
 arrow_estimate = schema.estimate_workspace(max_errors=100)
@@ -163,101 +183,107 @@ print(report.managed_bytes)
 print(row_report.managed_bytes)
 ```
 
-Use `mode="rows_coerce"` for coercing report-only validation or `mode="rows_output"` for `coerce_rows()`. These estimates cover native managed workspace, not Python output size or process RSS. Known insufficient budgets raise `MemoryBudgetError` before input export or iteration. The default budget is 64 MiB and the default diagnostic cap is 100. Set `max_errors=0` to count without retaining error samples.
+The default cap is 100 and the default budget is 64 MiB. Set `max_errors=0` for count-only validation. Insufficient managed workspace fails before input export or iteration.
 
-**Managed workspace and RSS are different.** The native budget covers capacity controlled by Licanius during the call. It excludes source buffers and Python objects, producer or dependency allocations, compiled schemas, Python reports, explicit normalized output, allocator overhead and total process RSS. RSS is sampled process memory and can miss short peaks.
+**Managed workspace is not total process memory.** It covers the native capacity controlled by Licanius during validation. Source data, producer allocations, compiled schemas, Python objects and reports, explicit normalized output, and allocator overhead are outside that budget. RSS is sampled process memory; it may miss brief peaks.
 
-For finite Arrow streams, pass a `pyarrow.RecordBatchReader` to `validate_many()`. For Python iterables, use `max_rows` to limit consumption. Limits fail explicitly and never return a partial successful report.
+### API at a glance
 
-## Types and numeric rules
-
-| Annotation | Physical Arrow type | Exact Python value |
-|---|---|---|
-| `UInt8`, `UInt16`, `UInt32`, `UInt64` | Unsigned 8/16/32/64-bit integer | `int` in the declared range |
-| `Int8`, `Int16`, `Int32`, `Int64` | Signed 8/16/32/64-bit integer | `int` in the declared range |
-| `Float32`, `Float64` | 32/64-bit float | Finite `float`; Float32 must be exactly representable |
-| `Bool` | Arrow boolean | Exact `bool` |
-| `int`, `float`, `bool` | `Int64`, `Float64`, `Bool` aliases | Exact matching built-in type |
-
-| Rule | Meaning |
+| Method | Purpose |
 |---|---|
-| `Gt(x)` / `Ge(x)` | Greater than / greater than or equal to `x` |
-| `Lt(x)` / `Le(x)` | Less than / less than or equal to `x` |
-| `Range(lo, hi)` | Inclusive lower and upper bounds |
-| `Min(x)` / `Max(x)` | Inclusive minimum / maximum |
-| `Eq(x)` / `Ne(x)` | Equal to / not equal to `x` |
-| `MultipleOf(x)` | Exact divisibility by a positive value |
-| `T | None`, `Optional[T]`, `Nullable()` | Permit null for a present field |
-| `PositiveFloat`, `NonNegativeFloat` | Finite float greater than zero / at least zero |
-| `NegativeFloat`, `NonPositiveFloat` | Finite float less than zero / at most zero |
+| `Model.compile()` | Compile and cache a schema; reuse it for many calls. |
+| `schema.validate_many(source)` | Strict Arrow validation; `max_batches` optionally limits stream consumption. |
+| `schema.validate_row(record)` | Validate a single exact dictionary. |
+| `schema.validate_rows(records, coerce=False)` | Validate Python dictionaries or an iterable; use `max_rows` to bound consumption. |
+| `schema.coerce_rows(records)` | Return `(report, normalized)` for an exact list. |
+| `schema.check_schema(metadata)` | Check Arrow names, order, and physical types without scanning values. |
+| `schema.estimate_workspace(mode=...)` | Estimate native scratch: `arrow`, `rows`, `rows_coerce`, or `rows_output`. |
+| `report.raise_for_errors()` | Raise `ValidationError` using the existing report; no rescan. |
 
-Apply rules with `Annotated`, for example `Annotated[UInt8, Range(18, 120)]`. Compatible bounds are combined; contradictory declarations fail when the schema is compiled. For floating `MultipleOf`, divisibility is exact on represented binary values: `0.5` is a multiple of `0.25`, but `0.3` is not a multiple of `0.1`. Fields are required unless declared nullable; a present null does not make a missing field valid.
+Validation returns a frozen `ValidationReport` containing `valid`, `rows_examined`, `error_count`, `errors`, `truncated`, `managed_bytes`, and itemized `capacities`. A failing cell contributes one primary code; malformed records, missing fields, and unexpected keys are counted separately. Errors identify positions and rules without including input values. Structural mismatches, unsupported inputs, producer failures, and exceeded limits raise explicit exceptions.
 
-## Schema checks and error reporting
+## Types and constraints
 
-`schema.check_schema(table.schema)` checks Arrow names, field order and physical types without reading values. Arrow metadata nullability does not replace model nullability; actual data is checked against the declaration.
+| Annotation | Arrow physical type | Python value |
+|---|---|---|
+| `UInt8`, `UInt16`, `UInt32`, `UInt64` | Unsigned integer, 8/16/32/64-bit | Exact `int` in domain |
+| `Int8`, `Int16`, `Int32`, `Int64` | Signed integer, 8/16/32/64-bit | Exact `int` in domain |
+| `Float32`, `Float64` | Floating-point, 32/64-bit | Finite exact `float`; Float32 must be representable |
+| `Bool` | Bit-packed Boolean | Exact `bool` |
+| `int`, `float`, `bool` | Aliases for `Int64`, `Float64`, `Bool` | Exact matching built-in type |
 
-Validation returns a frozen report with `valid`, `rows_examined`, exact `error_count`, bounded ordered `errors`, `truncated`, `managed_bytes` and itemized `capacities`. A failing cell contributes one primary code. Python-row shape issues include `invalid_row`, `missing_field`, `extra_field` and `invalid_key`; scalar rules report codes such as `type_mismatch`, `out_of_range`, `precision_loss`, `lower_bound`, `upper_bound` and `not_multiple_of`. Error details never include input values.
+| Constraint | Meaning |
+|---|---|
+| `Gt(x)`, `Ge(x)`, `Lt(x)`, `Le(x)` | Exclusive and inclusive bounds |
+| `Range(lo, hi)`, `Min(x)`, `Max(x)` | Inclusive ranges and bounds |
+| `Eq(x)`, `Ne(x)`, `MultipleOf(x)` | Equality, inequality, and exact divisibility |
+| `T \| None`, `Optional[T]`, `Nullable()` | Permit a present null value |
+| `Column("Source Name")` | Map an annotation to an external Arrow column or dictionary key |
+| `PositiveInt`, `NonNegativeInt`, `NegativeInt`, `NonPositiveInt` | Common signed integer constraints |
+| `PositiveFloat`, `NonNegativeFloat`, `NegativeFloat`, `NonPositiveFloat` | Common finite floating-point constraints |
 
-Schema mismatches, unsupported inputs, producer failures, invalid limits and insufficient workspace raise explicit exceptions instead of returning a partial report. Call `report.raise_for_errors()` when an exception is preferred; it raises with the existing report attached and does not rescan the input.
+Apply constraints with `Annotated`, for example `Annotated[UInt8, Range(18, 120)]`. Contradictory declarations fail at compilation. Every declared field is required; a nullable field permits `None` but may not be omitted. Floating `MultipleOf` uses exact represented binary values: `0.5` is a multiple of `0.25`, while `0.3` is not a multiple of `0.1`.
 
-## Phase 0.2 candidate performance and memory
+## Benchmark details
 
-These are local release-profile measurements of the optimized Phase 0.2 candidate, not published-release certification. The candidate wheel still has package metadata version `0.1.0`; it was built from source commit `a8c24339848149eee2696e04d088997a52452b49` and has SHA-256 `4beae5bf18219328c322354735a487053ed0faccb4c585b1e0d486511d2d6260`. The physical host was an Apple M4 Pro Mac mini with 24 GiB RAM, running macOS 26.7.3 and CPython 3.11.14. Timings use three fresh processes, two warmups and five calls per process; each RSS result is one separate first-call process with external 0.5 ms sampling.
+All results below come from the same local, release-profile 0.2 candidate run: Apple M4 Pro Mac mini, 24 GiB RAM, macOS 26.7.3, CPython 3.11.14, one configured worker. Timings are medians of three fresh process medians, with two warmups and five calls each. Input creation and schema compilation are outside the timer. Each RSS figure is a separate first-call sample with external 0.5 ms polling.
 
-### Arrow validation
+### Arrow: speed without proportional workspace
 
-![Arrow runtime comparison for Licanius 0.1, the Phase 0.2 candidate, PyArrow compute and Polars expressions on four prepared workloads](https://raw.githubusercontent.com/eddiethedean/licanius/v0.2.0/docs/benchmark-graphics/phase-0.2-candidate-arrow-runtime.svg)
-
-| Prepared Arrow workload | 0.1.0 | 0.2 candidate | PyArrow compute | Polars expressions |
+| Prepared Arrow workload | Licanius 0.1 | Licanius 0.2 candidate | PyArrow compute | Polars expressions |
 |---|---:|---:|---:|---:|
-| 100K valid rows | 1.197 ms | 0.042 ms | 0.442 ms | 0.680 ms |
-| 1M valid rows | 11.256 ms | 0.385 ms | 3.885 ms | 3.493 ms |
-| 1M invalid rows, 3M failed cells | 11.530 ms | 0.415 ms | 3.778 ms | 2.489 ms |
-| 5M valid rows | 56.064 ms | 1.915 ms | 33.929 ms | 18.597 ms |
+| 100K valid rows | 1.197 ms | **0.042 ms** | 0.442 ms | 0.680 ms |
+| 1M valid rows | 11.256 ms | **0.385 ms** | 3.885 ms | 3.493 ms |
+| 1M invalid rows (3M failed cells) | 11.530 ms | **0.415 ms** | 3.778 ms | 2.489 ms |
+| 5M valid rows | 56.064 ms | **1.915 ms** | 33.929 ms | 18.597 ms |
 
-The optimized candidate is faster than the 0.1 wheel and both native expression baselines on these four workloads. For 5M valid rows, the measured median is **17.7× faster than PyArrow compute and 9.7× faster than Polars expressions**. Licanius retains up to 100 ordered details; PyArrow and Polars return exact counts without those samples, so diagnostic obligations differ.
+![Managed workspace and separately sampled process RSS for five million valid Arrow rows](https://raw.githubusercontent.com/eddiethedean/licanius/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/benchmark-graphics/phase-0.2-candidate-arrow-memory.png)
 
-![Managed workspace and separately sampled RSS for the Arrow validation workload](https://raw.githubusercontent.com/eddiethedean/licanius/v0.2.0/docs/benchmark-graphics/phase-0.2-candidate-arrow-memory.svg)
+Licanius used exactly **56,224 bytes** of managed native workspace for the fixed three-column schema at 100K, 1M, and 5M rows with `max_errors=100`. The separate 5M-row RSS increases were **0.891 MiB** for Licanius, 43.750 MiB for PyArrow, and 44.906 MiB for Polars. The expression baselines allocate temporary results; these single process samples vary and cannot establish allocation counts or a global memory limit.
 
-For the three-column, 100-error-cap workload, the candidate reserved 56,224 managed bytes at 100K, 1M and 5M rows. In the separate 5M valid-row RSS sample, increase was 0.891 MiB for the candidate, 1.000 MiB for 0.1, 43.750 MiB for PyArrow and 44.906 MiB for Polars. RSS is not the managed-memory budget; one sample per case can vary and may miss short peaks, and peer RSS includes temporary expression results.
+### Python records: avoid model reconstruction
 
-### Python rows and optional coercion
+![Strict validation time and sampled RSS for 100K Python records](https://raw.githubusercontent.com/eddiethedean/licanius/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/benchmark-graphics/phase-0.2-candidate-python-rows.png)
 
-![Runtime and sampled RSS comparison for strict validation of 100K Python records](https://raw.githubusercontent.com/eddiethedean/licanius/v0.2.0/docs/benchmark-graphics/phase-0.2-candidate-python-rows.svg)
+| 100K valid Python records | Runtime | Sampled RSS increase |
+|---|---:|---:|
+| Licanius: bounded report | **4.789 ms** | **0.062 MiB** |
+| Pydantic: per-row model discard | 66.460 ms | 0.188 MiB |
+| Pydantic: retained model list | 79.901 ms | 49.438 MiB |
+| msgspec: per-row Struct discard | 17.150 ms | 0.156 MiB |
+| msgspec: retained Struct list | 5.210 ms | 6.516 MiB |
 
-For 100K valid strict rows, Licanius report-only took 4.789 ms. Pydantic took 79.901 ms when returning a list of models and 66.460 ms when constructing and discarding one model at a time. msgspec took 5.210 ms when returning a Struct list and 17.150 ms when constructing and discarding per row. These outputs differ: Licanius returns a bounded report without rebuilding rows, while batch peers return model/Struct objects. The discard comparisons check acceptance but do not benchmark equivalent invalid-error reports. Single-process RSS increases were 0.062 MiB for Licanius, 49.438 MiB for Pydantic’s model list, 6.516 MiB for msgspec’s Struct list, 0.188 MiB for Pydantic discard and 0.156 MiB for msgspec discard.
+Returned representations differ. Licanius checks the existing records; the peer methods construct models or Structs. Per-row discard checks acceptance but does not recreate Licanius's complete invalid-error reporting.
 
-![Runtime comparison of report-only coercion and retained normalized output at three string-conversion rates](https://raw.githubusercontent.com/eddiethedean/licanius/v0.2.0/docs/benchmark-graphics/phase-0.2-candidate-coercion-runtime.svg)
+### Optional coercion: choose whether to keep normalized output
 
-At 100K rows, `report` means Licanius returns a bounded report; Pydantic and msgspec validate one row at a time and discard the returned object. `output` means normalized dictionaries, BaseModels or Structs respectively. The indicated percent of rows has all four fields represented as strings. msgspec remains faster for retained Struct output on the string-conversion cases; representations and full diagnostic obligations differ.
+![Coercion runtime at 0%, 10%, and 100% string-converted rows](https://raw.githubusercontent.com/eddiethedean/licanius/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/benchmark-graphics/phase-0.2-candidate-coercion-runtime.png)
 
-| String-converted rows | Licanius report | Licanius dict output | Pydantic report | Pydantic model list | msgspec report | msgspec Struct list |
+| String-converted rows (100K) | Licanius report | Licanius dict output | Pydantic discard | Pydantic model list | msgspec discard | msgspec Struct list |
 |---|---:|---:|---:|---:|---:|---:|
 | 0% | 5.262 ms | 5.776 ms | 67.937 ms | 79.058 ms | 16.670 ms | 5.176 ms |
 | 10% | 5.765 ms | 7.025 ms | 68.157 ms | 79.402 ms | 16.949 ms | 5.567 ms |
 | 100% | 9.139 ms | 15.830 ms | 72.547 ms | 86.508 ms | 19.918 ms | 8.580 ms |
 
-![Separately sampled RSS increase for coercion report-only and retained outputs](https://raw.githubusercontent.com/eddiethedean/licanius/v0.2.0/docs/benchmark-graphics/phase-0.2-candidate-coercion-memory.svg)
+![Sampled RSS increase for report-only coercion and retained normalized output](https://raw.githubusercontent.com/eddiethedean/licanius/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/benchmark-graphics/phase-0.2-candidate-coercion-memory.png)
 
-Licanius managed workspace measured 32,364 bytes for report-only coercion and 32,428 bytes for output staging in all three conversion cases. That excludes Python output objects. At 100% conversion, sampled RSS increase was 0.062 MiB for report-only Licanius, 25.328 MiB for a list of canonical dictionaries, 54.562 MiB for Pydantic models, and 12.656 MiB for msgspec Structs. With 0% converted rows, `coerce_rows()` reuses the source list by identity. These are separate single-process first-call RSS samples, not allocation totals.
+The candidate reserved 32,364 managed bytes for report-only coercion and 32,428 bytes for output staging, regardless of conversion rate. Retained normalized dictionaries allocate additional Python memory. msgspec remains faster at producing retained Structs on the measured coercion workloads; the outputs and diagnostic duties differ.
 
-The [raw benchmark evidence](https://github.com/eddiethedean/licanius/blob/v0.2.0/docs/releases/phase-0.2-local-candidate.json) contains 117 timing process runs and 27 separate RSS runs. The [staged optimization follow-up](https://github.com/eddiethedean/licanius/blob/v0.2.0/docs/releases/phase-0.2-gap-followup.json), [same-ABI prototype comparison](https://github.com/eddiethedean/licanius/blob/v0.2.0/docs/releases/phase-0.2-same-abi-comparison.json), and [reproduction guide](https://github.com/eddiethedean/licanius/blob/v0.2.0/benchmarks/README.md) include additional results and build commands. These are synthetic desktop workloads, not isolated-host release certification or a general claim of superiority.
+**Reproduce these results:** [raw peer data](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/releases/phase-0.2-local-candidate.json) (117 timing process runs, 27 RSS samples) · [staged optimization results](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/releases/phase-0.2-gap-followup.json) · [methodology and artifact hashes](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/PERFORMANCE.md) · [benchmark runner](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/benchmarks/README.md).
 
 ## Compatibility and scope
 
-- Arrow input: compatible flat CPU Arrow tables, record batches and finite streams with the fixed-width types above. PyArrow tables and streams are tested on supported producers.
-- Python rows: exact built-in dictionaries and string keys, validated as rows or an iterable of rows; optional bounded coercion is explicit.
-- Python: CPython 3.11+ stable ABI; release wheels target Linux (glibc and musl), macOS, and Windows on x86-64 and ARM64. Windows ARM64 has package/API smoke coverage, but Arrow ingestion remains unsupported there until a conforming producer is tested.
-- Phase 0.2 does not add nested models, strings as declared fields, direct Polars ingestion, parallel validation, raw JSON/CSV parsing or FastAPI integration. Those are later roadmap work.
+- CPython 3.11+ stable ABI. Wheels target Linux (glibc/musl), macOS, and Windows on x86-64 and ARM64.
+- Windows ARM64 has package and Python-row smoke coverage; Arrow producer support is not yet established on that platform.
+- Compatible flat CPU Arrow tables, record batches and finite streams are supported. Direct Polars input is not yet supported; the benchmark uses native Polars expressions on prepared data.
+- Python records must be exact built-in dictionaries with exact string keys. Do not mutate source data during validation.
+- Nested models, declared text fields, raw JSON/CSV ingestion, parallel workers, and FastAPI integration are later roadmap features.
 
-See the [validation contract](https://github.com/eddiethedean/licanius/blob/v0.2.0/docs/CONTRACT.md) and [platform support matrix](https://github.com/eddiethedean/licanius/blob/v0.2.0/docs/RELEASING.md#python-wheel-targets) for details.
+See the [validation contract](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/CONTRACT.md), [platform matrix](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/RELEASING.md#python-wheel-targets), and [roadmap](https://github.com/eddiethedean/licanius/blob/main/ROADMAP.md) for more detail.
 
-## Roadmap and contributing
+## Development
 
-The [roadmap](https://github.com/eddiethedean/licanius/blob/v0.2.0/ROADMAP.md) covers parallel numeric validation, strings and regex, nested models, native JSON/CSV ingestion and optional FastAPI integration. Planned features are not part of the supported API until implemented and documented.
-
-To develop from source, install Rust and CPython, create a virtual environment, and run:
+From a checkout containing the desired source version, use an active virtual environment and the Rust toolchain:
 
 ```bash
 python -m pip install -r requirements-dev.txt
@@ -266,8 +292,8 @@ python -m pytest -q
 cargo test --workspace --locked
 ```
 
-See [CONTRIBUTING.md](https://github.com/eddiethedean/licanius/blob/v0.2.0/CONTRIBUTING.md) for development guidelines.
+[Contributing guidelines](https://github.com/eddiethedean/licanius/blob/main/CONTRIBUTING.md) · [Issue tracker](https://github.com/eddiethedean/licanius/issues)
 
 ## License
 
-Licanius is licensed under the [MIT License](https://github.com/eddiethedean/licanius/blob/v0.2.0/LICENSE). Bundled Rust dependency licenses and notices are documented in the [third-party notices](https://github.com/eddiethedean/licanius/blob/v0.2.0/LICENSES/THIRD-PARTY-NOTICES.md).
+[MIT License](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/LICENSE) · [Third-party notices](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/LICENSES/THIRD-PARTY-NOTICES.md)

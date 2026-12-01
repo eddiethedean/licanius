@@ -107,7 +107,7 @@ The [0.2 implementation plan](phases/0.2.md#6-portable-execution-ownership-and-m
 
 ### Phase 0.2 published graphics
 
-The [0.2 README checklist](phases/0.2.md#8-readme-and-benchmark-graphics-mandatory-release-deliverable) is a release gate. Generate four versioned chart families directly from retained raw evidence: Arrow time (A-primitive), Arrow memory (A-memory plus matched RSS), strict Python row time/RSS (R-typed), and coercion time/memory (C-conversion and R-memory). Use like-workload panels, clearly differentiate report-only from retained outputs, and disclose comparison gaps. Include chart-generation commands and files, preserve existing 0.1 assets, and use version-specific release-tag image URLs in the root/PyPI README. No graphic may extrapolate unmeasured improvements. Check readability, exact numeric agreement with the raw data, and rendering on both GitHub and PyPI.
+The [0.2 README checklist](phases/0.2.md#8-readme-and-benchmark-graphics-mandatory-release-deliverable) is a release gate. Generate four versioned chart families directly from retained raw evidence: Arrow time (A-primitive), Arrow memory (A-memory plus matched RSS), strict Python row time/RSS (R-typed), and coercion time/memory (C-conversion and R-memory). Use like-workload panels, clearly differentiate report-only from retained outputs, and disclose comparison gaps. Include chart-generation commands and files, preserve existing 0.1 assets, and use immutable commit or version-specific release-tag image URLs in the root/PyPI README. No graphic may extrapolate unmeasured improvements. Check readability, exact numeric agreement with the raw data, and rendering on both GitHub and PyPI.
 
 ### Local optimized Phase 0.2 candidate evidence (advisory)
 
