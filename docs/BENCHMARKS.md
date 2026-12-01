@@ -1,6 +1,6 @@
 # Benchmark results
 
-Licanius is designed to validate existing data quickly with predictable managed native workspace. These measured results are specific to the 0.2.0 benchmark build, workloads and reporting contracts, not a claim about every competitor or dataset. The charts below use the fresh hardened-candidate peer matrix; the earlier [paired regression check](releases/0.2.0-review-followup.json) and [original peer data](releases/0.2.0-local-preflight.json) remain available.
+Licanius is designed to validate existing data quickly with predictable managed native workspace. These measured results are specific to the 0.2.0 benchmark build, workloads and reporting contracts, not a claim about every competitor or dataset. The charts below use the final 0.2.0 peer benchmark matrix; the earlier [paired regression check](releases/0.2.0-review-followup.json) and [original peer data](releases/0.2.0-local-preflight.json) remain available.
 
 [Open the interactive benchmark explorer →](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html){ .md-button .md-button--primary }
 

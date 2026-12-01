@@ -178,6 +178,10 @@ def test_branded_benchmark_charts_expose_measured_highlights_and_controls():
                 assert node.attrib["id"] not in ids
                 ids.add(node.attrib["id"])
     explorer = (graphics / "phase-0.2.0-branded-lines-explorer.html").read_text()
+    assert "Licanius 0.2.0" in runtime
+    assert "candidate" not in runtime.lower()
+    assert "candidate" not in memory.lower()
+    assert "candidate" not in explorer.lower()
     for family in ("all", "licanius", "arrow-peers", "pydantic", "msgspec"):
         assert f'data-focus="{family}"' in explorer
     assert explorer.count('data-export="') == 5

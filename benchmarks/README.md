@@ -139,7 +139,7 @@ python benchmarks/phase02_review_followup.py \
   --rounds 5 --repetitions 7 --output docs/releases/0.2.0-review-followup.json
 ```
 
-To refresh the hardened candidate's complete peer charts, first run `run_phase_02.py` against the actual published 0.1 wheel and hardened 0.2 release-profile wheel (three fresh timing processes per case, two warmups, five calls, separate first-call RSS samples). Then:
+To refresh the 0.2.0 build's complete peer charts, first run `run_phase_02.py` against the actual published 0.1 wheel and hardened 0.2 release-profile wheel (three fresh timing processes per case, two warmups, five calls, separate first-call RSS samples). Then:
 
 ```bash
 python benchmarks/plot_phase_02_lines.py docs/releases/0.2.0-final-peer-matrix.json docs/benchmark-graphics --prefix phase-0.2.0-branded-lines
