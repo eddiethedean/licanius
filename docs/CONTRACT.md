@@ -31,14 +31,14 @@ Users may mix familiar Python types and explicit Licanius descriptors within a `
 | `bool` | `Bool` / boolean | 0.2 |
 | `str` | UTF-8 / utf8 (32-bit offsets) | 0.5 |
 | `bytes` | Binary / binary (32-bit offsets) | 0.5 |
-| `list[T]` | Supported standard list of recursively normalized `T` (32-bit offsets) | 0.5 |
-| `datetime.date` | Date32 / date32 | 0.6 |
+| `list[T]` | Supported standard list of recursively normalized `T` (32-bit offsets) | 0.7 |
+| `datetime.date` | Date32 / date32 | 0.11 |
 
 The canonical descriptor names for later types are finalized in their introduction phase. Use explicit descriptors for alternative integer widths/signedness, Float32, large-offset strings/binary/lists, and representation-specific types. Python `int` is not arbitrary precision in this schema: values outside the signed 64-bit domain fail. In strict mode, `float` does not accept integer values as floats; `bool` never substitutes for `int`. Explicit opt-in coercion follows the later conversion contract. Aliases do not authorize Arrow casts, decoding, inference, object reconstruction, or coercion of values/subclasses. Strict Python value rules apply wherever the row path supports the canonical type. Bare `list`, arbitrary `dict`/`Any`/unions, user-defined types, and ambiguous `datetime.datetime`, `datetime.timedelta` or `decimal.Decimal` annotations without required representation parameters fail at schema compilation until explicitly supported. Parameterized type names/metadata are defined when those features ship.
 
 `Annotated[float, Range(0, 100)]` is identical to `Annotated[Float64, Range(0, 100)]`; supported `T | None` / `Optional[T]` or `Nullable()` preserves required-field nullability. Compiler tests must verify equivalent descriptors, report/count/managed-budget behavior, and rejection for each alias and its explicit counterpart. Unsupported aliases fail explicitly before consuming input.
 
-Illustrative future schema (requires 0.5):
+Illustrative future schema (requires 0.7):
 
 ```python
 class Employee(ValidationModel):
@@ -61,12 +61,14 @@ Public names are proposed and will be finalized with the corresponding release g
 | 0.1 | `PositiveFloat`, `NonNegativeFloat`, `NegativeFloat`, `NonPositiveFloat` | Canonical Float64 plus the corresponding zero comparison. Finite policy still applies. |
 | 0.2 | `Eq(x)`, `Ne(x)`, `MultipleOf(x)` | Exact numeric equality/inequality and documented divisibility; available on supported fixed-width numeric types. |
 | 0.2 | `PositiveInt`, `NonNegativeInt`, `NegativeInt`, `NonPositiveInt` | Canonical signed Int64 plus the corresponding zero comparison. |
-| 0.5 | `MinLength(n)`, `MaxLength(n)`, `ExactLength(n)` | Inclusive lower/upper length or exact length, for supported strings, binary values and lists. |
+| 0.5 | `MinLength(n)`, `MaxLength(n)`, `ExactLength(n)` | Inclusive lower/upper length or exact length for strings and binary values. |
+| 0.7 | List length constraints | Extend min/max/exact length to supported lists. |
 | 0.5 | `StartsWith(s)`, `EndsWith(s)`, `Contains(s)`, `Pattern(p)` | Explicit string content constraints and bounded compiled regular expressions. |
 | 0.5 | `NonEmptyStr`, `NotBlank()` | UTF-8 with at least one code point; an explicit whitespace-only rejection rule, respectively. |
-| 0.6 | `OneOf(...)`, enum declarations | Exact membership in a finite declared set with immutable prepared rules. |
-| 0.6 | `Email()`, `Url()`, `Uuid()` | Documented, bounded offline string format checks. |
-| 0.7 | Field comparisons and aggregate/uniqueness rules | Explicit cross-field, row and dataset constraints under the scoped report and memory policy. |
+| 0.5 | `OneOf(...)`, enum declarations | Exact membership in a finite declared set with immutable prepared rules. |
+| 0.5 | `Email()`, `Url()`, `Uuid()` | Documented, bounded offline string format checks. |
+| 0.12 | Field comparisons and compound predicates | Explicit cross-field and row constraints with scoped counts and ordering. |
+| 0.13 | Aggregate, uniqueness and dataset rules | Dataset-scoped constraints under the explicit memory policy. |
 
 - Numeric comparison parameters must be representable in the canonical type and valid for the rule. Exclusive endpoints are handled exactly (including signed zero, integer extrema and adjacent floats) without overflowing/narrowing bounds or introducing a hidden tolerance. `MultipleOf` requires a finite, strictly positive divisor; integer modulus semantics are exact. A floating-point divisibility policy must explicitly define its interpretation of represented values and any opt-in tolerance before release 0.2, including cases such as `0.3` and `0.1`; do not silently approximate. Decimal divisibility uses the declared fixed-point representation.
 - Length limits are nonnegative integers. String length counts Unicode code points, binary length counts bytes, and list length counts elements, including nullable elements. Provide separately named byte-length constraints for strings. No implicit Unicode normalization, whitespace stripping, or grapheme-cluster interpretation. Supported parent-null behavior follows field nullability; present empty values are distinct from null. `NonEmptyStr` allows whitespace-only text; `NotBlank()` uses a documented whitespace definition.
@@ -74,7 +76,7 @@ Public names are proposed and will be finalized with the corresponding release g
 - Membership and enum rules compare exact canonical values under the existing null/type rules. Format checks validate syntax according to documented version/variant policies; they do not perform DNS, HTTP requests, email delivery checks, normalization or parsing to a different type. Extents such as accepted URL schemes/UUID spellings/email syntax are documented before release. Unsupported representations fail explicitly.
 - Reusable aliases compose canonical types with constraints exactly like `Annotated`, preserve the physical width and user-specified additional constraints, and incur no per-row alias dispatch. Alias normalization and all applicable constraints have identical acceptance and diagnostics to the explicit schema.
 
-Illustrative future schema (requires 0.6):
+Illustrative future schema (requires 0.7):
 
 ```python
 class Employee(ValidationModel):
@@ -109,7 +111,7 @@ Strict validation is the default on every input path. Coercion is a separate, ex
 - Nullability, missing/extra fields, exact key type and bounds remain enforced. Empty strings or the text `null` are not null by default. The input is untouched and ordinary strings are not normalized implicitly. Use existing deterministic error taxonomy for type/range/nonfinite/precision/null, with checked count and bounded detail for failed conversions.
 - Managed budget covers native validation scratch and diagnostics. Explicit converted output (Python rows/scalars, Arrow buffers or serialized bytes), external producer/parser allocations and process RSS are accounted separately. Provide explicit output size/row limits where supported and document any output sizing uncertainty. No input mutation or partially successful normalized result.
 
-### Numeric conversion conformance matrix (0.2; extended in 0.5)
+### Numeric conversion conformance matrix (0.2; extended in 0.6 and 0.10)
 
 Freeze expected target values (including float bits) or stable error codes for every supported parser, including the following mandatory cases. Strict mode rejects mismatched token/value kinds. Raw JSON integer tokens must retain their full decimal integer magnitude until target conversion; decoding them through binary64 first is invalid. JSON fractional/exponent number tokens follow the documented binary64 numeric conversion policy; exact decimal integer text is a distinct source. A caller-decoded Python float carries only its represented binary value.
 
@@ -126,22 +128,24 @@ Freeze expected target values (including float bits) or stable error codes for e
 | Float text `"-0.0"` → Float64 | Preserve negative zero |
 | Float text `"1e-9999"` → Float64 | Correctly rounded positive zero; negative underflow produces negative zero |
 
-Float-target decimal strings use correctly rounded float-text parsing per the declared floating grammar; exact integer-to-float rules apply when the input is an integer. Distinguish intentional rounding in text-to-float conversion from lossless numeric conversion. Extend to every integer width/sign, null, overflow, invalid grammar, smallest normal/subnormal values, signed zero and exact Float32 boundaries; test Python numeric and string forms in 0.2 and raw JSON/CSV and Arrow text in 0.5. Record source-kind differences explicitly; never assert parity for inputs whose represented values or kinds differ.
+Float-target decimal strings use correctly rounded float-text parsing per the declared floating grammar; exact integer-to-float rules apply when the input is an integer. Distinguish intentional rounding in text-to-float conversion from lossless numeric conversion. Extend to every integer width/sign, null, overflow, invalid grammar, smallest normal/subnormal values, signed zero and exact Float32 boundaries; test Python numeric and string forms in 0.2 and raw JSON/CSV in 0.6 and Arrow text in 0.10. Record source-kind differences explicitly; never assert parity for inputs whose represented values or kinds differ.
 
-### 0.3 text coercion optimization
+### 0.6 text coercion optimization
 
 - Compile target-specific scalar parser and field lookup once, then reuse them across rows. Native-width integer parsing/boxing with full-token lexical fallback preserves error precedence. Schema-order lookup must verify every key and fall back for reordered keys. Construct changed rows once using verified keys without invoking arbitrary input callbacks.
 - Optional per-call text/cache mode (`cache=True`) stores bounded token contents, parsed scalars and optionally immutable boxed values keyed by field and exact token. Reserve capacity against managed budget before use, with an uncached fallback when insufficient or low hit-rate. No retained user values after the call; no unbounded interning or cache. Keep caching off by default until repeatable release evidence supports enabling it. Measure correctly rounded float alternatives against the scalar reference; no lossy fast math.
 
-### 0.5 raw text and Arrow string adapters
+### 0.6 raw JSON and CSV adapters
 
 - Raw JSON and CSV adapters accept caller-owned bytes with explicit record/token/depth limits. JSON validation remains strict unless `coerce=True`; `coerce_json` explicitly requests canonical rows. CSV fields are text and calling `validate_csv`/`coerce_csv` explicitly selects text conversion. Report-only adapters avoid intermediate Python row trees; output adapters produce canonical rows once and return no partial output on invalid input. JSON must validate the entire input, distinguish actual number/string/bool/null tokens, reject duplicate/extra keys and document escaped strings and malformed syntax. CSV defines supported dialect, header mapping/order, quoting/blank lines, UTF-8, ragged row and explicit `empty_is_null` policy; the default treats empty text as text, not null. Reusable bounded record buffers; report separate parser scratch and source bytes. Any supported streaming mode declares limits and batch output/partial delivery semantics.
+### 0.10 Arrow string adapters
+
 - Arrow text coercion explicitly validates the declared text source representation against scalar target rules, using existing string offsets/values, null bitmaps and supported native worker/budget policies. Strict `validate_many` still requires matching physical types. An explicit Arrow normalization API may emit new typed buffers or batches; invalid tokens never silently become null, and converted output is not claimed zero-copy. Support dictionary/repeated text efficiently only with logical-count/error-prefix parity.
 
-### 0.6 and 0.8 extensions
+### 0.8–0.9 FastAPI and 0.11 scalar extensions
 
-- Temporal and decimal text parsers in 0.6 use explicit supported representations, timezone/units and target precision/scale; define any requested rounding policy. They share scalar semantics with available text sources.
-- FastAPI in 0.8 supports explicit per-batch coercion and canonical output schemas, direct raw JSON request handling and fused validation/coercion/JSON response serialization. Keep strict-mode row identity where applicable. Validate complete non-streaming responses before sending; never leak invalid partial response data. Bounded diagnostics, request/response limits, output buffering and optional dependencies are documented. The ordinary decoded-object model adapter validates the Python object it receives and cannot recover duplicate JSON keys erased by an upstream decoder. Duplicate-key rejection is guaranteed on the raw-body route (or when an explicitly documented duplicate-aware decoder is installed). Request-size enforcement belongs to the receiving layer, before full body buffering or decoding: count received bytes across chunks, reject immediately at the configured limit, and apply it even without Content-Length. The normal adapter requires this receiving-layer integration for a hard request byte limit. Test both route contracts, including chunked requests. Streaming responses are distinct when earlier data can already have been sent.
+- Temporal and decimal text parsers in 0.11 use explicit supported representations, timezone/units and target precision/scale; define any requested rounding policy. They share scalar semantics with available text sources.
+- FastAPI in 0.8 supports explicit per-batch coercion and canonical output schemas. Direct raw JSON request handling and fused validation/coercion/JSON response serialization follow in 0.9. Keep strict-mode row identity where applicable. Validate complete non-streaming responses before sending; never leak invalid partial response data. Bounded diagnostics, request/response limits, output buffering and optional dependencies are documented. The ordinary decoded-object model adapter validates the Python object it receives and cannot recover duplicate JSON keys erased by an upstream decoder. Duplicate-key rejection is guaranteed on the 0.9 raw-body route (or when an explicitly documented duplicate-aware decoder is installed). Request-size enforcement belongs to the receiving layer, before full body buffering or decoding: count received bytes across chunks, reject immediately at the configured limit, and apply it even without Content-Length. The normal adapter requires this receiving-layer integration for a hard request byte limit. Test both route contracts, including chunked requests. Streaming responses are distinct when earlier data can already have been sent.
 
 ## User-facing validation helpers
 
@@ -163,14 +167,16 @@ API names below are proposed and finalized in their respective phases.
 
 - An opt-in report mode provides exact counts grouped by field and stable error code. These are independent of the retained error detail cap, including cap zero; group totals reconcile with the existing count and primary-error policy. Use bounded schema/rule-sized counters with checked worker reduction, deterministic field/code order and explicit workspace reservation. No input values, unbounded user-derived grouping keys, or per-failure allocation. Extend later types with explicit grouped-path and failure-scope semantics.
 
-### Schema evolution and typed FastAPI declarations (0.8)
+### Schema evolution (0.14)
 
 - `OldModel.diff(NewModel)` compares compiled canonical schema metadata without inspecting input data. Include added/removed/reordered fields, source-name/type/nullability/bounds and other rule changes, nested paths and cross-field rules. Explain directional acceptance impact where provable (for example, a narrowed range rejects some previously accepted values). Distinguish equivalent, breaking, compatible/widening and unknown cases according to documented comparison semantics. Do not promise compatibility for rules whose implications cannot be determined.
+### Typed FastAPI declarations (0.8)
+
 - Support a TypedDict-based declaration or adapter for the optional FastAPI integration that preserves the user's row type through bulk request and response annotations. The same declared keys, Python field types and supported Licanius constraints drive compiled validation and OpenAPI. Define explicit physical-width metadata where necessary and reject unsupported TypedDict shapes, optional-key semantics or annotations clearly. Verify editor/static checker inference, strict-mode no-reconstruction behavior, and canonical output under explicit coercion. Avoid maintaining parallel runtime and static schema declarations.
 
 ## Later explicit extensions
 
-Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. Decide deterministic row-shape coding and counting before 0.2. Encoded storage (0.4): explicit physical descriptor, key and referenced logical values, correct logical rows and null semantics. A future nested or cross-field error model requires scoped counts and stable ordering (0.5–0.7); reserve extension points without prematurely implementing them.
+Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. Decide deterministic row-shape coding and counting before 0.2. Encoded storage (0.4): explicit physical descriptor, key and referenced logical values, correct logical rows and null semantics. Nested validation (0.7) and later cross-field (0.12) and dataset rules (0.13) require scoped counts and stable ordering; reserve extension points without prematurely implementing them.
 
 ## 0.2 streaming limits
 

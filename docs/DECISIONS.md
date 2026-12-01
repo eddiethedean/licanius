@@ -17,9 +17,10 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-011 | pending 0.5+ | Variable-width/nested type semantics and bounded algorithm choices; scoped later rule model. |
 | ADR-012 | pending 0.1 | Project-scoped PyPI API token (`PYPI_API_TOKEN`), approved candidate manifest, release matrix and protected tag/maintainer approval setup. |
 | ADR-013 | accepted (direction) | Normalize familiar Python annotations to deterministic canonical Licanius types at schema compilation, phased by type availability. |
-| ADR-014 | accepted (direction) | Phased usability helpers for explanations, estimates, reports, individual rows, external names, schema comparison and typed FastAPI declarations. |
-| ADR-015 | accepted (direction) | Strict default with explicit, memory-aware optional coercion and phased native text ingestion. |
-| ADR-016 | accepted (direction) | Familiar declarative numeric, length, content, format and reusable type constraints with explicit semantics and phased gates. |
+| ADR-014 | accepted (direction) | Phased usability helpers for explanations, estimates, reports, individual rows, external names, schema comparison and typed FastAPI declarations (timing refined by ADR-017). |
+| ADR-015 | accepted (direction) | Strict default with explicit, memory-aware optional coercion and phased native text ingestion (timing refined by ADR-017). |
+| ADR-016 | accepted (direction) | Familiar declarative numeric, length, content, format and reusable type constraints with explicit semantics and phased gates (timing refined by ADR-017). |
+| ADR-017 | accepted | Fifteen sequential pre-1.0 release phases; preserve early coercion and FastAPI milestones, split later independent deliverables and redistribute gates. |
 
 No license or publishing setup is assumed. Deferred decisions are gates only at their target phase; do useful implementation work independently.
 
@@ -33,20 +34,48 @@ No license or publishing setup is assumed. Deferred decisions are gates only at 
 ### ADR-014 — 2026-11-30: validation usability helpers
 
 - Context: users need to diagnose schema failures, estimate workspace before large calls, inspect errors, debug individual records, match source field names, compare schemas across releases and retain type hints in HTTP handlers.
-- Decision: plan metadata-only explanations, workspace estimates and report helpers in 0.1; single-row validation and explicit external names in 0.2; worker-aware estimates and opt-in exact grouped error counts in 0.3; schema diffs and typed FastAPI declarations in 0.8. See the [proposed contract](CONTRACT.md#user-facing-validation-helpers) and phase acceptance gates.
+- Decision: plan metadata-only explanations, workspace estimates and report helpers in 0.1; single-row validation and explicit external names in 0.2; worker-aware estimates and opt-in exact grouped error counts in 0.3; typed FastAPI declarations in 0.8 and schema diffs in 0.14 (as revised by ADR-017). See the [proposed contract](CONTRACT.md#user-facing-validation-helpers) and phase acceptance gates.
 - Consequence: these features reuse the canonical compiled schema, reservation planner and native validation semantics. Extra output/counters have bounded costs. Schema comparisons expose uncertainty and the TypedDict adapter must maintain a single source of field declarations.
 - Evidence: pending phase-specific correctness, memory, interoperability, static typing and benchmark gates.
 
 ### ADR-015 — 2026-11-30: optional coercion and text ingestion
 
 - Context: user input and JSON/CSV fields commonly arrive as strings. The v0.5/v0.6 experiments showed that coercibility checks can avoid rebuilding data, and direct native text ingestion can reduce intermediate allocations. The owner wants basic coercion available early.
-- Decision: opt-in fixed-width Python row coercion and explicit normalized output at 0.2, measured parser/cache/copy optimizations at 0.3, native JSON/CSV and Arrow text adapters at 0.5, temporal/decimal parsing at 0.6, and direct/fused FastAPI integration at 0.8. Strict validation remains the default and source data stays immutable. Cache is opt-in pending evidence. See [coercion contract](CONTRACT.md#optional-coercion).
+- Decision: opt-in fixed-width Python row coercion and explicit normalized output at 0.2, measured parser/cache/copy optimizations and native JSON/CSV at 0.6, FastAPI integration at 0.8 and direct/fused routes at 0.9, Arrow text adapters at 0.10, and temporal/decimal parsing at 0.11 (as revised by ADR-017). Strict validation remains the default and source data stays immutable. Cache is opt-in pending evidence. See [coercion contract](CONTRACT.md#optional-coercion).
 - Consequence: conversion semantics, native managed scratch, materialized output memory, parser limits and source-specific grammar must be explicit. The validation report and normalized output are separate public results. Evidence must compare equivalent accepted values and output representations and disclose losses or unsupported conversions.
 - Evidence: pending clean-project phase gates; the [prototype research](RESEARCH.md) informs design but does not certify a release.
 
 ### ADR-016 — 2026-11-30: basic validation constraints
 
 - Context: the public schema API should cover familiar Python/Pydantic-style field constraints as well as bulk validation.
-- Decision: make inclusive/exclusive bounds and Float64 aliases explicit at 0.1; add equality/divisibility and signed integer aliases at 0.2; length, text contents, nonempty/nonblank and bounded regex rules at 0.5; membership/enum and offline common format checks at 0.6. See the [constraint catalog](CONTRACT.md#basic-constraints-and-reusable-types). Compound constraints compile together where compatible.
+- Decision: make inclusive/exclusive bounds and Float64 aliases explicit at 0.1; add equality/divisibility and signed integer aliases at 0.2; length, text contents, nonempty/nonblank, bounded regex, membership/enum and offline common format checks at 0.5; list length constraints at 0.7 (as revised by ADR-017). See the [constraint catalog](CONTRACT.md#basic-constraints-and-reusable-types). Compound constraints compile together where compatible.
 - Consequence: exact target values and defined Unicode units, regex semantics, format variants and numeric divisibility rules are part of the contract. Aliases expand into canonical types and constraints; unsupported rules and contradictory bounds fail explicitly. No implicit normalization or network lookups.
-- Evidence: pending phase-specific oracle, edge-case, memory and performance tests in gates 1F, 2G, 5E and 6E.
+- Evidence: pending phase-specific oracle, edge-case, memory and performance tests in gates 1F, 2G, 5E, 5F and 7A (as revised by ADR-017).
+
+
+### ADR-017 — 2026-11-30: split the roadmap into fifteen releases
+
+- Context: the original nine-phase roadmap grew after prototype experiments, feature requests and the owner's review. The 0.5 and 0.8 phases in particular contained several separately releasable capabilities. No production release or gate certification has occurred.
+- Alternatives: keep the original nine larger phases, or split later releases along independently testable feature boundaries.
+- Decision (owner approved): adopt fifteen sequential feature releases, 0.1.0 through 0.15.0. Preserve 0.2 basic optional coercion and 0.8 optional FastAPI integration. Separate numeric optimization from text optimization, strings from nesting, initial HTTP integration from fused routes, raw text from Arrow conversion, and cross-field rules from dataset rules. The updated [roadmap](../ROADMAP.md) is authoritative. 1.0 requires its own stability approval.
+- Consequences: retain strict default semantics, memory/ownership/error requirements and all nine universal gates at every phase. Previously specified evidence is allocated to the phase introducing the behavior. Each new release requires its own tests and measurements; no prototype results or prior planned gate status carry forward. Earlier live API and compatibility commitments remain subject to inherited gate checks. The release workflow accepts multi-digit minor versions without changes.
+- Gate crosswalk from the nine-phase plan (all still pending):
+
+| Previous gates | Current gates | Scope |
+|---|---|---|
+| 1A–1F, 2A–2G, 3A–3E, 4A–4D | unchanged | Initial validation, coercion, numeric performance, encoded Arrow |
+| 3F | 6A | Text coercion optimization |
+| 5A–5C | 5A–5C, 7A–7C | Variable width and nested types |
+| 5D | 6B–6C, 10A–10B | Raw JSON/CSV and Arrow text evidence |
+| 5E | 5E, 7A–7B | Scalar text constraints and list length |
+| 6A–6B | 11A–11B, 5F, 5B | Temporal/decimal and scalar membership |
+| 6C–6D | 11D, 11C | Temporal/decimal release and conversion |
+| 6E | 5F, 11A–11B | Membership, formats and temporal/decimal constraints |
+| 7A–7C | 12A–12C, 13A–13C | Cross-field and dataset rules |
+| 8A–8C | 14A–14B, 14D; 8G | Ecosystem, competitor matrix and release scope |
+| 8D | 8D | Initial FastAPI actual HTTP evidence |
+| 8E | 8E, 14C | TypedDict and schema diffs |
+| 8F | 9E–9F, 8D | Fused/raw HTTP routes and initial coercion |
+| 9A–9D | 15A–15D | Compatibility and hardening |
+
+Gate identifiers applicable after this planning revision are those in the current roadmap. Historical prototype versions and measurement results are unchanged.

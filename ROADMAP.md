@@ -1,6 +1,6 @@
 # Licanius release roadmap
 
-State: **unreleased**. This plan starts at 0.1.0, not the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
+State: **unreleased**. The 15 planned feature releases run from 0.1.0 through 0.15.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
 
 ## Universal gates U1–U9 (every phase)
 
@@ -14,7 +14,7 @@ State: **unreleased**. This plan starts at 0.1.0, not the prototype's version nu
 - **U8 — documentation:** complete the release evidence record, changelog, API examples, migration notes when applicable, and known limitations. Owner approval is recorded for any accepted tradeoff.
 - **U9 — publication:** authorized maintainer approves the exact release commit and artifacts; the release procedure in [RELEASING.md](docs/RELEASING.md) must be satisfied. No publication from an unreviewed development branch.
 
-All universal gates are mandatory. A failed, missing or unknown mandatory test is not a pass. A phase may be rescheduled by explicitly revising this plan, not by marking gates passed without evidence.
+All universal gates are mandatory. A failed, missing or unknown mandatory test is not a pass. A phase may be rescheduled by explicitly revising this plan, not by marking gates passed without evidence. ADR-017 records the pre-release redistribution of earlier gate IDs; no prior gate evidence is grandfathered.
 
 ## 0.1.0 — strict primitive validation
 
@@ -70,7 +70,6 @@ Scope:
 - Portable scalar fallback; runtime-selected SIMD only on proven supported instruction sets. ARM NEON and x86 AVX2 are targets, AVX-512 optional only with hardware parity and measured benefit. Never require the developer's host CPU flags in a public wheel.
 - Explicit requested worker maximum and effective worker reporting; GIL released only on safely owned native buffers. Persistent pool reuse is opt-in, with bounded retention/fork documentation if evidence supports it.
 - Extend workspace estimation to requested/effective workers and scheduling assumptions. Offer opt-in exact failure-count breakdowns by field and error code independent of the sampled detail cap, with explicit schema/rule/worker-sized memory accounting.
-- Optimize the text coercion path using native-width integer parsing and boxing, schema-order lookup with verified fallback, changed-row construction from checked keys, and an optional adaptive bounded per-field text/immutable-value cache. Benchmark standard vs alternative correctly rounded parsers, SIMD and profile-guided optimization (PGO) only where evidence warrants them; measure cache hit-rate, bypass and budget fallback. Keep cache off by default unless evidence supports changing that default.
 
 Phase gates:
 - **3A:** byte-for-byte diagnostic/count parity against scalar across 1/2/4/8 requested workers, repeated runs, partition changes, bitmap offsets 0–63, sparse/dense/null/NaN cases, SIMD vector boundaries and tails. Test fallback and every advertised backend on real hardware.
@@ -78,7 +77,6 @@ Phase gates:
 - **3C:** run at least 3 fresh-process repeats for 5M valid and 1M all-invalid, plus nullable/sparse/100M and 10K latency. Target 2× lower median latency than the preregistered PyArrow compute baseline on the 5M valid UInt64/UInt8/Float64 Arrow workload (P-5M-valid, one requested Licanius worker, cap 100, exact count), and ≥1.5× lower median latency than 0.2.0 scalar on the same workload with four requested workers. Report the matching Polars comparison too, under the fixed protocol in [PERFORMANCE.md](docs/PERFORMANCE.md#phase-03-performance-target). No >15% repeatable regression on established primary workloads without documented approved tradeoff; record ceiling/memory bandwidth and overhead.
 - **3D:** all U gates pass; release wheels portable, SIMD backend and effective worker count reproducible.
 - **3E:** estimate bounds cover supported worker configurations and explain input-dependent uncertainty. Opt-in aggregate counts match the independent oracle at every worker count and cap, including cap zero; verify deterministic presentation, checked overflow, budget boundaries, and overhead with summaries enabled and disabled.
-- **3F:** compare each coercion optimization and final combinations against 0.2 release, including single-row user input, 100K/500K/1M sparse/dense text conversions, repeated and high-cardinality tokens, and failure/overflow cases. Verify identical reports/normalized values, deterministic fallback, fixed cache capacity and actual budget accounting. Keep only proven optimizations with documented tradeoffs and apply U6 regression policy.
 
 ## 0.4.0 — encoded Arrow and large error budgets
 
@@ -95,65 +93,120 @@ Phase gates:
 - **4C:** 20M logical run-end rows with 1K runs, flat equivalent; show algorithmic skip and physical bytes; 5M dictionary/flat measured even if slower. Repeat on two hardware families before claiming SIMD portability.
 - **4D:** all U gates pass; storage descriptors remain opt-in and unsupported encodings explicit.
 
-## 0.5.0 — variable-width and nested foundations
+## 0.5.0 — strings, binary and scalar constraints
 
-Depends on 0.4.0.
-- Arrow UTF-8 / LargeUTF-8, binary / large binary, and explicit `MinLength`, `MaxLength`, `ExactLength` constraints. String length counts Unicode code points by default, binary length counts bytes, collection length counts elements; expose explicit byte-length checks for strings. Add `StartsWith`, `EndsWith`, `Contains`, `NonEmptyStr` and an explicit nonblank rule. No copying value payloads internally. Only bounded per-value algorithms; avoid unchecked offsets.
-- Enable `str` → UTF-8 and `bytes` → binary annotations; larger physical offset widths remain explicit. Support typed `list[T]` annotations only for the supported list shapes, recursively normalizing supported element types.
-- Introduce explicitly supported list/struct shapes with child nullability, path/order and parent-null semantics; support min/max/exact list length. Keep recursion and diagnostic path memory bounded. Add a compiled `Pattern` regex constraint with explicit match/search semantics, supported syntax and bounded complexity; reject unsupported regex constructs, excessive patterns or limits at compilation.
-- Add native raw JSON and CSV primitive row adapters for explicit validation/coercion and optional normalized output (`validate_json`, `coerce_json`, `validate_csv`, `coerce_csv` or equivalent). Share scalar parsers with Python rows and avoid intermediate Python string/row trees; bound record/token/depth scratch and distinguish parser/input/output memory. JSON preserves token types and rejects duplicate/undeclared keys under a documented policy. CSV uses reusable decoded-record buffers, explicit header/dialect/empty-null policy and UTF-8 checks. Start with caller-owned bytes; define separately supported streaming/batch APIs and output atomicity.
-- Add opt-in Arrow UTF-8/large UTF-8 text coercibility checks against supported scalar target descriptors using borrowed string buffers and native workers, with bounded cache/partitioning where useful. Explicit normalization may create typed Arrow arrays/batches only on request; enforce exact failures and distinguish conversion output from zero-copy validation. Extend raw text adapters to newly supported nested or variable-width shapes only after their own correctness and memory gates.
-- Gate **5A:** empty, zero-length, malformed conforming-offset fixtures, sliced/chunked buffers, null parents, nested paths, offset widths, depth constraints; differential oracle and ownership tests. Prove canonical descriptor parity for `str`, `bytes` and supported `list[T]` annotations, including rejection of unsupported generic shapes and large-offset substitutions.
-- Gate **5B:** budgets account path depth/metadata and algorithm scratch; no expanded string/list dataset or unbounded per-value allocation. At least three string length distributions and nested shapes measured vs applicable baselines with bytes and rows/s.
-- Gate **5C:** all U gates pass, document exact supported rules and reject others.
-- Gate **5D:** raw JSON/CSV and Arrow text paths agree with the independent scalar oracle for supported equivalent inputs; exercise the 0.2 numeric conversion matrix, preserving raw integer lexemes and documenting source-specific representational limits. Cover malformed/trailing JSON, duplicate keys, escapes, UTF-8, nesting/record limits, header/shape mismatch, quotes/quoted newlines, blank/null policy, Arrow offset/null/chunk/slice/parallel parity, exact counts/order and budget/ownership. Compare 100K/500K/1M text-heavy ingestion to Python parse + Licanius, PyArrow/Polars CSV and typed Pydantic/msgspec JSON where equivalent, separating report-only, streamed and retained normalized outputs. Measure native scratch/parser overhead/output, peak RSS, input bytes and bytes/s.
-- Gate **5E:** length/content/pattern constraints match independent reference checks on Unicode code points vs bytes, combining marks, empty/blank/null strings, prefix/suffix/substring, exact boundaries, supported regex syntax and adversarial long inputs; verify list-length and parent/child null rules. Test byte-length aliases, nonempty aliases, invalid/contradictory rule compilation, bounded regex workspace and fused compatible rules.
+Depends on 0.4.0. Outcome: validate common text and binary fields in Arrow and Python rows with familiar declarative rules.
 
-## 0.6.0 — temporal, decimal and richer scalar constraints
+- Arrow UTF-8 / LargeUTF-8, binary / large binary, and exact Python str/bytes row values; `str` → UTF-8 and `bytes` → binary annotations, with alternative physical offset widths explicit. No copying value payloads internally; validate offsets and use bounded per-value algorithms.
+- Add `MinLength`, `MaxLength`, `ExactLength`, string byte-length rules, `StartsWith`, `EndsWith`, `Contains`, `NonEmptyStr`, and explicit nonblank rule. String length counts Unicode code points by default; binary length counts bytes.
+- Add compiled `Pattern` with explicit match/search semantics, supported syntax and bounded complexity; reject unsupported constructs, excessive patterns or limits at compilation.
+- Add allowed-value membership (`OneOf`), enum constraints for supported scalar types, and common string-format validators (`Email`, `Url`, `Uuid` or equivalent), using defined offline syntax and bounded algorithms. Immutable prepared rule storage and separate compile-time accounting; extend constraint composition where supported.
+- Gate **5A:** independent oracle for empty/zero-length values, safely allocated malformed offset fixtures, slices/chunks, nulls and both offset widths; ownership and exact Python row types; canonical descriptor parity for str/bytes, unsupported annotations and large-offset substitutions.
+- Gate **5B:** account metadata, prepared pattern/member storage and algorithm scratch; no expanded string/binary dataset or unbounded per-value allocation. Measure at least three string length distributions, membership cardinalities, valid/boundary/mixed-invalid cases and applicable baselines in bytes/s and rows/s; report compile and validation separately.
+- Gate **5C:** all U gates pass; document supported types/rules and reject others.
+- Gate **5E:** length/content/pattern oracle on Unicode code points vs bytes, combining marks, empty/blank/null strings, prefix/suffix/substring, exact boundaries and adversarial long inputs. Test byte-length aliases, nonempty aliases, contradictory rules, bounded regex workspace and fused compatible rules.
+- Gate **5F:** membership/enum and format syntax match independent references, including invalid/empty/null/Unicode and boundaries; duplicate/unsupported allowed values, explicit format variants, no network access or normalization, maximum rule sizes and bounded compile/runtime resources, deterministic attribution.
 
-Depends on 0.5.0.
-- Exact Arrow dates/timestamps/durations and Decimal128 first; units, timezones, precision/scale are explicit; no implicit timezone or unit changes; overflow and unsupported conversions error.
-- Enable Python `datetime.date` → Date32 when supported; parameterized temporal/decimal annotations must declare the unit, timezone, or precision/scale as applicable rather than guessing from input.
-- Extend explicit text coercion to supported temporal and decimal types with bounded, locale-independent grammars (e.g. documented ISO 8601 subsets and direct fixed-point decimal parsing). No implicit time zone, unit, locale or precision changes; document any explicitly selectable rounding policy. Reuse the parsers across Python, raw text and Arrow paths where supported.
-- Add explicit allowed-value membership (`OneOf`), enum constraints and common string-format validators (`Email`, `Url`, `Uuid` or equivalent), using defined offline syntax/format semantics and bounded algorithms. Extend regex/constraint composition where supported; immutable prepared rule storage and separate accounting for compile-time size. Apply comparison and divisibility constraints to supported temporal/decimal types with exact units/precision semantics as applicable.
-- Gate **6A:** oracle on timezone/offset metadata, negative epochs, leap/date edges, decimal precision/scale/extrema, null and exact membership behavior; coordinate multiple failures under deterministic rule attribution.
-- Gate **6B:** benchmark temporal/decimal/membership workloads (cardinality, mixed invalid, bounds); report compile and validation separately. Budgets and maximum rule sizes verified.
-- Gate **6C:** all U gates pass; unsupported calendar/locale semantics clearly stated.
-- Gate **6D:** differential text-conversion tests for temporal/decimal extrema, timezone and precision/scale, fractional/overflow and malformed/ambiguous input. Benchmark representative text-heavy workloads across supported sources with normalized outputs and independent memory accounting.
-- Gate **6E:** membership/enum and format syntax match documented independent references, including invalid/empty/null/Unicode and boundary cases. Verify duplicate and unsupported allowed-values handling, explicit format variants, no network access or normalization, bounded compile/runtime resources, and applicable decimal/temporal constraint semantics.
+## 0.6.0 — optimized coercion and native JSON/CSV ingestion
 
-## 0.7.0 — cross-field and dataset-level rules
+Depends on 0.5.0. Outcome: efficient text-heavy validation and explicit normalization without an intermediate Python row tree.
 
-Depends on 0.6.0.
-- Typed cross-field comparisons, combined predicates and bounded aggregate checks; distinguish cell, row and dataset failures in report. Explicit null propagation, count semantics and deterministic ordering.
-- Uniqueness/global referential integrity are opt-in only with honest memory behavior: a bounded exact algorithm if applicable, or explicit user-controlled external storage/workspace strategy. No approximate success disguised as exact; defer unsupported global checks.
-- Gate **7A:** independent oracle across batch/partition boundaries, null logic, cross-type rejection, counters and overflow; cap/order for mixed scopes; no implicit reconstruction.
-- Gate **7B:** each rule documented with complexity and budget accounting, dataset-wide non-streamable constraints reject when not supportable within budget. Match aggregates to applicable SQL/Polars baselines.
-- Gate **7C:** all U gates pass; record potential API changes and migration.
+- Optimize the text coercion path using native-width integer parsing and boxing, schema-order lookup with verified fallback, changed-row construction from checked keys, and an optional adaptive bounded per-field text/immutable-value cache. Benchmark standard vs alternative correctly rounded parsers, SIMD and profile-guided optimization (PGO) only where evidence warrants them; measure cache hit-rate, bypass and budget fallback. Keep cache off by default unless evidence supports changing that default.
+- Add native raw JSON and CSV primitive row adapters for explicit validation/coercion and optional normalized output (`validate_json`, `coerce_json`, `validate_csv`, `coerce_csv` or equivalent). Share scalar parsers with Python rows; bound record/token/depth scratch and distinguish parser/input/output memory. JSON preserves token types and rejects duplicate/undeclared keys under a documented policy. CSV uses reusable decoded-record buffers, explicit header/dialect/empty-null policy and UTF-8 checks. Start with caller-owned bytes; define any supported streaming/batch APIs and output atomicity. Extend raw text adapters to variable-width or later nested shapes only after their own correctness and memory gates.
+- Gate **6A:** compare each coercion optimization and final combinations against the 0.5 predecessor, with the 0.2 basic coercion reference for context, including single-row user input, 100K/500K/1M sparse/dense text conversions, repeated and high-cardinality tokens, and failure/overflow cases. Verify identical reports/normalized values, deterministic fallback, fixed cache capacity and actual budget accounting. Keep only proven optimizations with documented tradeoffs and apply U6 regression policy.
+- Gate **6B:** raw JSON/CSV agree with the independent scalar oracle for supported equivalent inputs; exercise the 0.2 numeric conversion matrix, preserving raw integer lexemes and documenting source-specific representational limits. Cover malformed/trailing JSON, duplicate keys, escapes, UTF-8, nesting/record limits, header/shape mismatch, quotes/quoted newlines, blank/null policy, exact counts/order and budget/ownership.
+- Gate **6C:** compare 100K/500K/1M text-heavy ingestion to Python parse + Licanius, PyArrow/Polars CSV and typed Pydantic/msgspec JSON where equivalent, separating report-only, streamed and retained normalized outputs. Measure native scratch/parser overhead/output, peak RSS, input bytes and bytes/s. All U gates pass.
 
-## 0.8.0 — ecosystem and operations
+## 0.7.0 — nested lists and structs
 
-Depends on 0.7.0.
-- Verify named producer compatibility against real versions (PyArrow, Polars, pandas only on explicit supported Arrow paths; NumPy/PEP 3118 as a separate adapter if justified). No guaranteed zero-copy for producers that allocate while exporting.
-- Stream integration, documented diagnostics adapters, optional type hints, ergonomic schema and report serialization. Safe pool lifecycle and interfaces for concurrent independent calls; no global budget promise.
-- Optional FastAPI integration (proposed `licanius[fastapi]`): declarative bulk request and response annotations such as `ValidatedList[OutModel]`, preserving validated Python objects in strict mode and supporting explicitly enabled coercion with canonical outputs. Define OpenAPI schemas, strict request/response error mapping, bounded diagnostics without raw payloads, supported JSON shapes and separate HTTP size/concurrency limits. Reject undeclared response fields rather than silently filtering them; disclose parsing and serialization dependencies and costs.
-- Add direct raw JSON request handling that parses/coerces/validates before building canonical Python objects, and a fused response path that validates/coerces native scalars directly into canonical JSON bytes without a full intermediate normalized Python collection. Preserve schema/HTTP behavior and validate the complete response before sending it; account for output buffering and enforce explicit size/concurrency limits. Streaming response variants must declare partial-delivery semantics separately.
-- Add schema version comparison (`OldModel.diff(NewModel)`) for changes in canonical fields, source names, physical types, nullability, rules and nested structure. Identify demonstrably breaking changes and uncertain compatibility; report both directions where knowable. Provide a TypedDict-based FastAPI schema adapter so supported constraints, strict validation, return types, key autocomplete and OpenAPI derive from one typed declaration.
-- Gate **8A:** real producer version/OS matrix, consumer lifetime, repeated/concurrent calls, cancellation/interrupt and report serialization parity; unsupported devices or layouts fail explicitly.
-- Gate **8B:** reproduce nine-competitor matrix where applicable (PyArrow compute, Polars, Pandera, FrameLaw, Patito, Pydantic, msgspec, Great Expectations, Soda), both valid and invalid, reporting differences and total/input-ready RSS. Test small and large real-shaped synthetic data.
-- Gate **8C:** all U gates pass. Docs and examples cover supported producers; optional dependencies isolated.
-- Gate **8D:** FastAPI integration passes end-to-end request and response correctness, OpenAPI, strict-mode no reconstruction, extra-field rejection, bounded HTTP errors, supported version matrix, and optional dependency isolation. Run real HTTP (ASGI server over loopback sockets) POST and GET benchmarks against strict Pydantic `list[BaseModel]`, Pydantic `list[TypedDict]`, and msgspec typed JSON decoding / strict output validation plus encoding. Measure small and large datasets, valid and invalid cases, isolated and concurrent requests, latency/throughput and minimum samples for reported tail percentiles, server RSS and managed workspace; validate equivalent response contents and rejection semantics and disclose error-reporting differences. See [the HTTP benchmark protocol](docs/PERFORMANCE.md#fastapi-http-benchmarks-08). Retain raw evidence; in-process ASGI prototype timings are not a substitute and no speedup is assumed.
-- Gate **8E:** schema diffs are deterministic, recognize normalized equivalent annotations, classify known compatibility changes correctly and label unproven cases unknown; test nested and cross-field rules. Verify TypedDict adapter input/output, declared keys and constraints, OpenAPI parity, strict-mode identity and canonical coercion, static inference of field/key types using mypy or Pyright, and benchmark the typed adapter on the same HTTP workloads as 8D.
-- Gate **8F:** strict and opt-in coercing FastAPI request/response paths, including raw input and fused output, produce the same canonical accepted values, schemas and bounded errors as supported reference semantics. Verify invalid responses do not expose partial data, route-specific duplicate-key/limit policies (including chunked bodies and enforcement before full buffering), source identity in strict mode and output ownership. Repeat the 8D real HTTP protocol with all-string, sparse-conversion and already-typed inputs against equivalent lax Pydantic and msgspec endpoints and compare RSS/output bytes and latency under concurrency.
+Depends on 0.6.0. Outcome: validate nested records and collections with explicit path semantics.
 
-## 0.9.0 — release-candidate hardening
+- Introduce explicitly supported Arrow and Python list/struct shapes with child nullability, path/order and parent-null semantics; enable typed `list[T]` and recursively normalize supported element descriptors. Alternative offset widths and unsupported generic shapes are explicit.
+- Extend min/max/exact length to list element counts, including nullable elements; keep recursion and diagnostic path memory bounded. Define nested failure scopes and exact counts/order; no payload reconstruction in strict/report-only mode.
+- Gate **7A:** independent nested oracle, empty/sliced/chunked values, offset widths, safely allocated malformed metadata, parent/child nulls, deterministic paths, recursion depth, list length and annotation parity. Ownership and bounded diagnostics, including oversized paths.
+- Gate **7B:** budgets cover depth, metadata and algorithm scratch; no expanded collection dataset or unbounded per-value allocations. Measure representative nested shapes, depths/cardinalities, valid/invalid workloads and applicable baselines in bytes/s and rows/s. Any newly supported raw text nested path must satisfy these and 6B/6C.
+- Gate **7C:** all U gates pass; supported shapes, representations and limitations documented.
 
-Depends on 0.8.0. Freeze candidate 1.0 contract, not a promise to stabilize all scope.
+## 0.8.0 — optional FastAPI integration
+
+Depends on 0.7.0. Outcome: declarative input and response validation for FastAPI, including large lists.
+
+- Optional `licanius[fastapi]`: bulk request and response annotations such as `ValidatedList[OutModel]`, preserving validated Python objects in strict mode and supporting explicit coercion with canonical outputs. Define OpenAPI schemas, strict request/response error mapping, bounded diagnostics without raw payloads, supported JSON shapes and separate HTTP size/concurrency limits. Reject undeclared response fields rather than silently filtering them; disclose parsing and serialization dependencies and costs.
+- Offer a TypedDict-based FastAPI schema adapter so supported constraints, strict validation, return types, key autocomplete and OpenAPI derive from one typed declaration. Define receiving-layer byte limits before buffering/decoding, including chunked requests; document that the decoded-object adapter cannot recover duplicates erased upstream.
+- Gate **8D:** FastAPI integration passes end-to-end input/output correctness, OpenAPI, strict-mode no reconstruction, extra-field rejection, bounded HTTP errors, receiving-layer size limits, supported version matrix and optional dependency isolation. Run real HTTP (ASGI server over loopback sockets) POST and GET against strict Pydantic `list[BaseModel]`, Pydantic `list[TypedDict]` and msgspec typed JSON decoding / strict output validation plus encoding. Measure small/large, valid/invalid, isolated/concurrent requests, latency/throughput, required tail samples, server RSS and managed workspace. Validate equivalent response contents and rejection semantics, disclose error differences and compare opt-in coercion on matched typed/sparse/all-string inputs against applicable lax baselines. See [the HTTP benchmark protocol](docs/PERFORMANCE.md#fastapi-http-benchmarks-08). Retain raw evidence; in-process prototype timings do not satisfy the gate.
+- Gate **8E:** verify TypedDict adapter input/output, declared keys and constraints, OpenAPI parity, strict-mode identity and canonical coercion, static inference using mypy or Pyright; benchmark it on the same HTTP workloads as 8D.
+- Gate **8G:** all U gates pass; documented route behavior, supported shapes/versions and optional dependency isolation.
+
+## 0.9.0 — optimized FastAPI JSON input and output
+
+Depends on 0.8.0. Outcome: reduce intermediate allocation and serialization overhead in real HTTP workloads.
+
+- Add direct raw JSON request handling that parses/coerces/validates before building canonical Python objects, reusing the 0.6 parser.
+- Add fused response validation/coercion into canonical JSON bytes without a full intermediate normalized Python collection. Preserve schema/HTTP behavior and validate the complete response before sending it; account for output buffering and enforce explicit size/concurrency limits. Streaming response variants must declare partial-delivery semantics separately.
+- Gate **9E:** strict and opt-in coercing paths, including raw input and fused output, produce the same canonical accepted values, schemas and bounded errors as supported reference semantics. Verify no invalid partial response data, route-specific duplicate-key/limit policies (including chunked bodies and enforcement before full buffering), source identity in applicable strict mode and output ownership.
+- Gate **9F:** repeat 8D real HTTP protocol with all-string, sparse-conversion and already-typed inputs on baseline 0.8 and equivalent Pydantic/msgspec endpoints. Compare server RSS, managed workspace, output bytes and latency/throughput under concurrency; report regressions and resource tradeoffs. All U gates pass.
+
+## 0.10.0 — Arrow text coercion and normalization
+
+Depends on 0.9.0. Outcome: check or normalize text columns directly using borrowed Arrow buffers.
+
+- Opt-in Arrow UTF-8/large UTF-8 text coercibility checks against supported scalar target descriptors using existing offsets/values/null bitmaps, shared native parsers, native workers and bounded cache/partitioning where useful. Strict `validate_many` retains exact physical matching.
+- Explicit normalization may create typed Arrow arrays/batches only on request; enforce exact failures, no silent null substitution, ownership and output atomicity. Distinguish conversion output from zero-copy validation. Support dictionary/repeated text only with logical-count/error-prefix parity.
+- Gate **10A:** scalar oracle and 0.2 numeric conversion matrix across supported Arrow layouts; malformed tokens, offset/null/chunk/slice/parallel parity, encoded representations if supported, exact counts/order and budget/ownership.
+- Gate **10B:** compare 100K/500K/1M text-heavy inputs against applicable PyArrow/Polars cast/check baselines with matched failure policy; repeated/unique tokens, valid/sparse/all-invalid, report-only vs retained normalized output. Measure scratch/output/RSS, bytes/s, workers and cache behavior. All U gates pass.
+
+## 0.11.0 — temporal and decimal types
+
+Depends on 0.10.0. Outcome: exact declared units, timezones, precision and scale across supported sources.
+
+- Exact Arrow dates/timestamps/durations and Decimal128 first; units, timezones, precision/scale explicit; no implicit timezone or unit changes; overflow and unsupported conversions error.
+- Enable Python `datetime.date` → Date32 when supported; parameterized temporal/decimal annotations must declare the unit, timezone or precision/scale as applicable.
+- Extend explicit text coercion to supported temporal and decimal types with bounded locale-independent grammars (documented ISO 8601 subsets and direct fixed-point decimal parsing). No implicit time zone, unit, locale or precision changes; document any explicitly selectable rounding policy. Reuse parsers across Python, raw text and Arrow paths where supported. Apply comparison, membership and divisibility constraints with exact units/precision as applicable.
+- Gate **11A:** oracle on timezone/offset metadata, negative epochs, leap/date edges, decimal precision/scale/extrema, null, exact membership and comparison/divisibility semantics; coordinate failures with deterministic attribution.
+- Gate **11B:** benchmark temporal/decimal workloads (cardinality, mixed invalid, bounds); report compile and validation separately. Budgets and maximum rule sizes verified.
+- Gate **11C:** differential text-conversion tests for temporal/decimal extrema, timezone, precision/scale, fractional/overflow and malformed/ambiguous input. Benchmark representative text-heavy workloads across supported sources with output and independent memory accounting.
+- Gate **11D:** all U gates pass; unsupported calendar/locale semantics clearly stated.
+
+## 0.12.0 — cross-field validation and compound predicates
+
+Depends on 0.11.0. Outcome: express relationships between fields in a single row.
+
+- Typed cross-field comparisons and combined predicates; distinguish cell and row failures in reports. Explicit null propagation, count semantics and deterministic ordering across scopes.
+- Gate **12A:** independent oracle across batch/partition boundaries, null logic, cross-type rejection, counters/overflow and mixed-scope cap/order; no implicit reconstruction.
+- Gate **12B:** document per-rule complexity and budget accounting; compare representative cross-field predicates with applicable native baselines and test fused-rule correctness.
+- Gate **12C:** all U gates pass; record possible API changes and migration.
+
+## 0.13.0 — dataset-level validation, aggregates and uniqueness
+
+Depends on 0.12.0. Outcome: validate relationships across rows under honest declared resource bounds.
+
+- Bounded aggregate checks, dataset failure scope, explicit null handling and count/order semantics across cell/row/dataset failures.
+- Uniqueness/global referential integrity opt-in with a bounded exact algorithm if applicable, or explicit user-controlled external storage/workspace strategy. No approximate success disguised as exact; defer unsupported global checks.
+- Gate **13A:** independent oracle across batches/partitions, null logic, counters/overflow and mixed-scope deterministic caps; exact duplicate and reference semantics for supported global rules.
+- Gate **13B:** each rule documents complexity and budget accounting; dataset-wide non-streamable constraints reject when unsupportable within budget. Match aggregates to applicable SQL/Polars baselines; verify adversarial cardinality, exactness and budget limits.
+- Gate **13C:** all U gates pass; record API and migration implications.
+
+## 0.14.0 — schema evolution, ecosystem integration and operations
+
+Depends on 0.13.0. Outcome: interoperable, maintainable deployment interfaces.
+
+- Verify named producer compatibility against real versions (PyArrow, Polars, pandas only on supported Arrow paths; NumPy/PEP 3118 as separate adapter if justified). No guaranteed zero-copy for producers that allocate while exporting.
+- Stream integration, documented diagnostics adapters, optional type hints, ergonomic schema/report serialization. Safe pool lifecycle and interfaces for concurrent independent calls; no global budget promise.
+- Add schema version comparison (`OldModel.diff(NewModel)`) for canonical fields, source names, physical types, nullability, rules and nested structure. Identify demonstrably breaking changes and uncertain compatibility; report both directions where knowable.
+- Gate **14A:** real producer version/OS matrix, lifetime, repeated/concurrent calls, cancellation/interrupt and report serialization parity; unsupported devices/layouts fail explicitly.
+- Gate **14B:** reproduce nine-competitor matrix where applicable (PyArrow compute, Polars, Pandera, FrameLaw, Patito, Pydantic, msgspec, Great Expectations, Soda), valid/invalid, reporting differences and total/input-ready RSS. Test small and large real-shaped synthetic data.
+- Gate **14C:** deterministic schema diffs recognize equivalent normalized annotations, classify known compatibility changes and label unknowns; test nested/cross-field rules.
+- Gate **14D:** all U gates pass; docs/examples cover supported producers, optional dependencies isolated.
+
+## 0.15.0 — release-candidate hardening
+
+Depends on 0.14.0. Freeze candidate 1.0 contract, not a promise to stabilize all scope.
+
 - API review and migration paths, portability and reproducible builds, dependency audit, fuzz/property/sanitizer coverage for parser/FFI safe invariants, long-run stress and leak tests. Document security trust boundaries and supported interpreter/platform matrix.
-- Gate **9A:** all inherited tests on declared support matrix; native scalar parity and advertised SIMD hardware; ≥10K fixed-seed generated valid batches across layouts, ≥1K repeated import/release cycles with exactly-once lifetime assertions and no measured monotonic managed growth; 100M stress and large reports if applicable.
-- Gate **9B:** dedicated performance machine reruns primary matrix against previous phase and rivals; no unresolved correctness defects or release-blocking regressions; RSS method/uncertainty and managed limits reported. Revalidate public speed/memory claims on newest certified binary.
-- Gate **9C:** signed-off API support, license, release process dry-run, independent review of unsafe boundary and distribution; documentation complete, no open release blockers.
-- Gate **9D:** all U gates pass; publish 0.9.0. 1.0 requires a separate stability decision, not an automatic timer.
+- Gate **15A:** all inherited tests on declared support matrix; native scalar parity and advertised SIMD hardware; ≥10K fixed-seed generated valid batches across layouts, ≥1K repeated import/release cycles with exactly-once lifetime assertions and no measured monotonic managed growth; 100M stress and large reports if applicable.
+- Gate **15B:** dedicated performance machine reruns primary matrix against previous phase and rivals; no unresolved correctness defects or release-blocking regressions; RSS method/uncertainty and managed limits reported. Revalidate public speed/memory claims on newest certified binary.
+- Gate **15C:** signed-off API support, license, release process dry-run, independent review of unsafe boundary and distribution; documentation complete, no open release blockers.
+- Gate **15D:** all U gates pass; publish 0.15.0. 1.0 requires a separate stability decision, not an automatic timer.
 
 ## Explicitly deferred / research queue
 
