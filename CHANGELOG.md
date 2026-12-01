@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-- Implemented the unreleased 0.1 strict Arrow validator for `UInt8`, `UInt64` and `Float64`, nullable fields, numeric bounds, deterministic bounded reports, schema inspection and managed workspace estimates.
+- Refined the Phase 0.2 implementation plan, API/diagnostic contracts, performance work and release gates (ADR-025).
+
+## 0.1.0 — 2026-12-01
+
+- Implemented the 0.1 strict Arrow validator for `UInt8`, `UInt64` and `Float64`, nullable fields, numeric bounds, deterministic bounded reports, schema inspection and managed workspace estimates.
 - Added Arrow C Data/Stream ingestion, schema-first rejection, single-batch scanning, ownership tests, a Python semantic oracle, and expanded bitmap/chunk/stream edge coverage.
 - Added exact-once release-callback instrumentation for valid C Array/C Stream capsules on success, schema rejection and producer failure; documented each production unsafe boundary.
 - Cleaned Rust Clippy warnings and removed Cargo packaging metadata warnings.
@@ -16,4 +20,4 @@
 - Expanded release CI to eight portable CPython 3.11+ ABI3 wheel targets matching Skarmory, with target and manifest verification (ADR-020).
 - Chose the MIT License for Licanius-authored code and added locked Rust dependency license/notice files to source and wheel metadata (ADR-022).
 - Narrowed the 0.1 Windows ARM64 claim to package/API smoke support; Arrow producer validation remains unsupported there until a producer can be tested (ADR-023).
-- Passed main CI on the eight wheel targets and CPython 3.11–3.14; candidate artifact verification, dedicated-host performance evidence and publishing setup still gate a release.
+- Passed main CI on the eight wheel targets and CPython 3.11–3.14; the v0.1.0 tag workflow built and verified the distributions and reported successful PyPI publication. Independent PyPI retrieval/clean installation and dedicated-host performance evidence remain unverified.

@@ -28,8 +28,16 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-022 | accepted | MIT license for Licanius-authored code; third-party licenses remain separate and are bundled from the locked dependency graph. |
 | ADR-023 | accepted for 0.1 | Windows ARM64 is a package/API target; Arrow ingestion is outside the 0.1 support claim until a producer is verified there. |
 | ADR-024 | accepted (planning) | Explicit prototype optimization inventory and earlier typed serial/row foundations in 0.2, followed by measured kernel/parallel, encoded/report, text and HTTP improvements. |
+| ADR-025 | accepted (planning) | Phase 0.2 API, row/error contract, strict dyadic divisibility, bounded coercion and portable serial execution refined; implementation and evidence pending. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag/repository settings remain maintainer setup under ADR-012. Deferred decisions remain gates only at their target phase.
+
+### ADR-025 — 2026-12-01: phase 0.2 implementation baseline
+
+- Context: 0.1.0 has a successful tag build and publish job. Phase 0.2 adds eleven fixed-width types, Python rows and optional coercion while addressing the measured scalar bottleneck. Ambiguous row counting, float divisibility, parser limits and caching would otherwise cause incompatible implementations.
+- Decision: adopt the [phase 0.2 plan](phases/0.2.md) and [benchmark protocol](PERFORMANCE.md#phase-02-performance-and-memory-gates). Use exact represented-value float divisibility, 128-character ASCII text tokens, immutable per-class schema caching with explicit invalidation, schema-order declared diagnostics followed by insertion-order unexpected keys, explicit output-only copy-on-write and mode-specific managed workspace. Bound Arrow sample ordering with a compact cap-sized accumulator; retain independent oracle and existing 0.1 semantics. Keep dependency-free row tests on every wheel platform. Preserve later phase boundaries and all 2A–2H/U1–U9 gates.
+- Consequences: common decimal-looking float multiples can reject; output allocation is separate from managed scratch; row shape diagnostics add optional field identity; strict mode and Arrow behavior remain compatible. No global buffer/result cache, no raw parser, SIMD or parallelism in this release. Reconsider only with documented contract and evidence.
+- Evidence: planning only. Prior 0.1/prototype measurements inform priorities; no 0.2 speed, capacity, implementation, or release gate claim yet.
 
 ### ADR-024 — 2026-11-30: explicit prototype performance and memory optimization plan
 
