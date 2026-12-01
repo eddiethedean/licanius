@@ -7,7 +7,7 @@ import math
 import sys
 import types
 import typing
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Annotated, ClassVar, get_args, get_origin, get_type_hints
 
 from . import _native
@@ -125,39 +125,56 @@ class Float64:
     """Exact Arrow float64 values."""
 
 
-@dataclass(frozen=True, slots=True)
-class Gt:
+class _NumericConstraint:
+    __slots__ = ()
+
+    def _key(self):
+        # Annotated interning must not conflate bool, int and float endpoints.
+        values = (getattr(self, field.name) for field in fields(self))
+        return tuple((type(value), value) for value in values)
+
+    def __eq__(self, other: object) -> bool:
+        if type(self) is not type(other):
+            return NotImplemented
+        return self._key() == other._key()
+
+    def __hash__(self) -> int:
+        return hash((type(self), self._key()))
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Gt(_NumericConstraint):
     value: int | float
 
 
-@dataclass(frozen=True, slots=True)
-class Ge:
+@dataclass(frozen=True, slots=True, eq=False)
+class Ge(_NumericConstraint):
     value: int | float
 
 
-@dataclass(frozen=True, slots=True)
-class Lt:
+@dataclass(frozen=True, slots=True, eq=False)
+class Lt(_NumericConstraint):
     value: int | float
 
 
-@dataclass(frozen=True, slots=True)
-class Le:
+@dataclass(frozen=True, slots=True, eq=False)
+class Le(_NumericConstraint):
     value: int | float
 
 
-@dataclass(frozen=True, slots=True)
-class Range:
+@dataclass(frozen=True, slots=True, eq=False)
+class Range(_NumericConstraint):
     lower: int | float
     upper: int | float
 
 
-@dataclass(frozen=True, slots=True)
-class Min:
+@dataclass(frozen=True, slots=True, eq=False)
+class Min(_NumericConstraint):
     value: int | float
 
 
-@dataclass(frozen=True, slots=True)
-class Max:
+@dataclass(frozen=True, slots=True, eq=False)
+class Max(_NumericConstraint):
     value: int | float
 
 

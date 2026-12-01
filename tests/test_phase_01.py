@@ -17,6 +17,7 @@ from licanius import (
     Gt,
     Le,
     Lt,
+    Max,
     MemoryBudgetError,
     Min,
     Nullable,
@@ -642,6 +643,22 @@ def test_exact_integer_float_bound_is_allowed():
         value: Annotated[Float64, Ge(2**53)]
 
     assert Model.compile().fields == ("value",)
+
+
+@pytest.mark.parametrize("rule", [Gt, Ge, Lt, Le, Min, Max, lambda x: Range(x, 10)])
+@pytest.mark.parametrize("bad_value", [True, 1.0])
+def test_annotated_rule_cache_preserves_endpoint_types(rule, bad_value):
+    def compile_with(endpoint):
+        model = type("CachedBound", (ValidationModel,), {
+            "__annotations__": {"value": Annotated[UInt64, rule(endpoint)]},
+        })
+        return model.compile()
+
+    with pytest.raises(SchemaError, match="exact Python int"):
+        compile_with(bad_value)
+    assert compile_with(1).fields == ("value",)
+    with pytest.raises(SchemaError, match="exact Python int"):
+        compile_with(bad_value)
 
 
 def test_zero_range_is_empty_when_either_endpoint_is_exclusive():
