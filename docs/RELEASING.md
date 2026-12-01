@@ -41,4 +41,4 @@ Windows ARM64 is a package/API target only in 0.1. The pinned PyArrow test produ
 
 ## Current status
 
-Version `0.1.0` is not published. The latest CI and distribution bundle checks passed before the release workflow was simplified; the new tag-based workflow has not yet been exercised by a tagged release. Dedicated-host performance and memory evidence remains an open 0.1 phase gate. See the [0.1 phase status](phases/0.1.md).
+Version `0.1.0` is not published. Main CI run [46680302318](https://github.com/eddiethedean/licanius/actions/runs/46680302318) passed all 16 jobs on commit [`50a703f`](https://github.com/eddiethedean/licanius/commit/50a703f1a68ccfb8d50f8558f598fe1d80466706), including all eight wheel targets and the Python 3.11–3.14 tests. The macOS wheel jobs test each exact wheel across all four Python versions. The new tag-based publishing workflow has not yet been exercised by a tagged release. Dedicated-host performance and memory evidence remains an open 0.1 phase gate. See the [0.1 phase status](phases/0.1.md).

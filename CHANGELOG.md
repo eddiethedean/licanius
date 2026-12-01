@@ -8,6 +8,7 @@
 - Cleaned Rust Clippy warnings and removed Cargo packaging metadata warnings.
 - Added a fresh-process PyArrow/Polars benchmark harness and recorded local advisory results; current serial timings do not establish a speed advantage.
 - Repeated the 0.1 release-profile comparison on an identified M4 Pro Mac mini, added independent diagnostic-prefix checks and external-process RSS sampling, and confirmed fixed 56,224-byte managed workspace at 100K, 1M and 5M rows. Dedicated-host certification remains pending because desktop background work was not isolated.
+- Consolidated CPython 3.12/3.13 macOS tests onto the existing architecture-specific wheel jobs after the duplicate matrix jobs waited without runners. Both macOS wheels now pass on CPython 3.11–3.14.
 - Split build, integration-test and benchmark dependencies; Windows ARM64 uses package/API smoke tests because the pinned PyArrow release has no Windows ARM64 wheel.
 - Reorganized the roadmap into 15 separately gated feature releases, preserving the early 0.2 coercion and 0.8 FastAPI milestones (ADR-017).
 - Expanded reusable nested-model plans and acceptance/benchmark gates across 0.7, 0.8, 0.9 and 0.12; recorded later nested-model extensions (ADR-018).
