@@ -100,3 +100,21 @@ def test_optional_row_coercion_returns_copy_on_write_output():
     assert report.valid
     assert output == [{"count": 2, "enabled": True, "ratio": 0.5}]
     assert output is not source and source[0]["count"] == "2"
+
+
+def test_row_coercion_rejects_precision_loss_overflow_and_boolean_substitution():
+    from licanius import Float32
+
+    class Row(ValidationModel):
+        count: int
+        weight: Float32
+        active: bool
+
+    report = Row.compile().validate_rows(
+        [{"count": "9223372036854775808", "weight": "0.1", "active": 1}], coerce=True
+    )
+    assert [issue.code for issue in report.errors] == ["out_of_range", "precision_loss"]
+    report = Row.compile().validate_rows(
+        [{"count": True, "weight": float("inf"), "active": "yes"}], coerce=True
+    )
+    assert [issue.code for issue in report.errors] == ["type_mismatch", "non_finite", "invalid_token"]

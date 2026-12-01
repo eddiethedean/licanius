@@ -236,7 +236,10 @@ def _coerce_python_value(kind: str, value: object) -> object:
     if type(value) is float and kind.startswith(("UInt", "Int")) and math.isfinite(value) and value.is_integer():
         return int(value)
     if type(value) is int and kind.startswith("Float"):
-        converted = float(value)
+        try:
+            converted = float(value)
+        except OverflowError:
+            return value
         return converted if int(converted) == value else value
     if type(value) is int and kind == "Bool" and value in (0, 1):
         return value == 1
@@ -286,7 +289,12 @@ def _check_python_value(kind: str, value: object, nullable: bool, lower: object,
         actual: int | float = value
     else:
         if type(value) is int and coerce:
-            converted = float(value)
+            if not -(1 << 63) <= value <= (1 << 64) - 1:
+                return "out_of_range"
+            try:
+                converted = float(value)
+            except OverflowError:
+                return "out_of_range"
             if int(converted) != value:
                 return "precision_loss"
             value = converted
