@@ -43,7 +43,7 @@ The token limit is 128 characters **before trimming**; only ASCII is accepted. S
 | Float | `[+-]?(?:[0-9]+(?:\.[0-9]*)?\|\.[0-9]+)(?:[eE][+-]?[0-9]+)?` |
 | Bool | `true`, `false` (ASCII case-insensitive), `0`, `1` |
 
-Leading zeros and signed integer zero are allowed; negative nonzero unsigned values reject. Float underflow to signed zero is allowed. Empty tokens, Unicode digits/whitespace, underscores, hexadecimal, `nan`, `inf`, embedded whitespace and textual null reject. Parsed values must satisfy all declared constraints.
+Leading zeros and signed integer zero are allowed; negative nonzero unsigned values reject. The initial binary64 text parse may underflow to signed zero. A nonzero binary64 value that would become zero when narrowed to Float32 fails with `precision_loss`; a parsed signed zero remains signed zero. Empty tokens, Unicode digits/whitespace, underscores, hexadecimal, `nan`, `inf`, embedded whitespace and textual null reject. Parsed values must satisfy all declared constraints.
 
 ## Output and memory
 

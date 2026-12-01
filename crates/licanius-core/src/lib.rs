@@ -174,11 +174,11 @@ fn validate_rules(field: &FieldSpec) -> Result<(), String> {
             (PrimitiveType::Float32, BoundValue::Float(v)) => {
                 v.is_finite() && (v as f32) as f64 == v
             }
-            (PrimitiveType::Float32, BoundValue::Integer(v)) => (v as f32) as f64 == v as f64,
-            (PrimitiveType::Float32, BoundValue::Signed(v)) => (v as f32) as f64 == v as f64,
+            (PrimitiveType::Float32, BoundValue::Integer(v)) => (v as f32) as u128 == v as u128,
+            (PrimitiveType::Float32, BoundValue::Signed(v)) => (v as f32) as i128 == v as i128,
             (PrimitiveType::Float64, BoundValue::Float(v)) => v.is_finite(),
-            (PrimitiveType::Float64, BoundValue::Integer(v)) => (v as f64) as u64 == v,
-            (PrimitiveType::Float64, BoundValue::Signed(v)) => (v as f64) as i64 == v,
+            (PrimitiveType::Float64, BoundValue::Integer(v)) => (v as f64) as u128 == v as u128,
+            (PrimitiveType::Float64, BoundValue::Signed(v)) => (v as f64) as i128 == v as i128,
             (PrimitiveType::Bool, BoundValue::Boolean(_)) => true,
             _ => false,
         }
@@ -247,31 +247,32 @@ fn validate_rules(field: &FieldSpec) -> Result<(), String> {
             ));
         }
     }
-    if let (Some(lower), Some(upper), Some(not_equal)) =
-        (field.lower, field.upper, field.rules.not_equal)
+    // Singleton detection must use the effective representable interval, not
+    // merely equal declared endpoints (exclusive adjacent bounds can also
+    // select exactly one representable value).
+    if let Some((first, last)) = effective_range(field)
+        && bound_values_equal(first, last)
     {
-        let same = lower.inclusive
-            && upper.inclusive
-            && bound_values_equal(lower.value, upper.value)
-            && bound_values_equal(lower.value, not_equal);
-        if same {
+        if field
+            .rules
+            .not_equal
+            .is_some_and(|value| bound_values_equal(first, value))
+        {
             return Err(format!(
                 "bounds and Ne admit no value for field '{}'",
                 field.name
             ));
         }
-    }
-    if let (Some(lower), Some(upper), Some(divisor)) =
-        (field.lower, field.upper, field.rules.multiple_of)
-        && lower.inclusive
-        && upper.inclusive
-        && bound_values_equal(lower.value, upper.value)
-        && !value_is_multiple(lower.value, divisor)
-    {
-        return Err(format!(
-            "bounds and MultipleOf admit no value for field '{}'",
-            field.name
-        ));
+        if field
+            .rules
+            .multiple_of
+            .is_some_and(|divisor| !value_is_multiple(first, divisor))
+        {
+            return Err(format!(
+                "bounds and MultipleOf admit no value for field '{}'",
+                field.name
+            ));
+        }
     }
     Ok(())
 }
@@ -351,11 +352,13 @@ fn validate_bounds(field: &FieldSpec) -> Result<(), String> {
             (PrimitiveType::Int64, BoundValue::Signed(_)) => {}
             (PrimitiveType::Float32, BoundValue::Float(v))
                 if v.is_finite() && (v as f32) as f64 == v => {}
-            (PrimitiveType::Float32, BoundValue::Integer(v)) if (v as f32) as f64 == v as f64 => {}
-            (PrimitiveType::Float32, BoundValue::Signed(v)) if (v as f32) as f64 == v as f64 => {}
+            (PrimitiveType::Float32, BoundValue::Integer(v)) if (v as f32) as u128 == v as u128 => {
+            }
+            (PrimitiveType::Float32, BoundValue::Signed(v)) if (v as f32) as i128 == v as i128 => {}
             (PrimitiveType::Float64, BoundValue::Float(v)) if v.is_finite() => {}
-            (PrimitiveType::Float64, BoundValue::Integer(v)) if (v as f64) as u64 == v => {}
-            (PrimitiveType::Float64, BoundValue::Signed(v)) if (v as f64) as i64 == v => {}
+            (PrimitiveType::Float64, BoundValue::Integer(v)) if (v as f64) as u128 == v as u128 => {
+            }
+            (PrimitiveType::Float64, BoundValue::Signed(v)) if (v as f64) as i128 == v as i128 => {}
             (PrimitiveType::Bool, _) => {
                 return Err(format!(
                     "Bool field '{}' cannot have numeric bounds",
@@ -371,99 +374,91 @@ fn validate_bounds(field: &FieldSpec) -> Result<(), String> {
         }
     }
 
-    let one_sided_empty = match field.primitive {
-        PrimitiveType::UInt8 | PrimitiveType::UInt16 | PrimitiveType::UInt32 | PrimitiveType::UInt64 | PrimitiveType::Int8 | PrimitiveType::Int16 | PrimitiveType::Int32 | PrimitiveType::Int64 | PrimitiveType::Bool => {
-            field.lower.is_some_and(|b| {
-                matches!(b.value, BoundValue::Integer(v) if !b.inclusive && v == if field.primitive == PrimitiveType::UInt8 { u8::MAX as u64 } else { u64::MAX })
-            }) || field.upper.is_some_and(|b| {
-                matches!(b.value, BoundValue::Integer(0) if !b.inclusive)
-            })
-        }
-        PrimitiveType::Float32 | PrimitiveType::Float64 => {
-            field.lower.is_some_and(|b| {
-                matches!(b.value, BoundValue::Float(v) if !b.inclusive && if field.primitive == PrimitiveType::Float32 { !(v as f32).next_up().is_finite() } else { !v.next_up().is_finite() })
-            }) || field.upper.is_some_and(|b| {
-                matches!(b.value, BoundValue::Float(v) if !b.inclusive && if field.primitive == PrimitiveType::Float32 { !(v as f32).next_down().is_finite() } else { !v.next_down().is_finite() })
-            })
-        }
-    };
-    if one_sided_empty {
+    if effective_range(field).is_none() {
         return Err(format!(
             "bounds for field '{}' admit no representable value",
             field.name
         ));
     }
-
-    if let (Some(lower), Some(upper)) = (field.lower, field.upper) {
-        let empty = match (field.primitive, lower.value, upper.value) {
-            (
-                PrimitiveType::UInt8
-                | PrimitiveType::UInt16
-                | PrimitiveType::UInt32
-                | PrimitiveType::UInt64,
-                BoundValue::Integer(lo),
-                BoundValue::Integer(hi),
-            ) => lo > hi || (lo == hi && !(lower.inclusive && upper.inclusive)),
-            (
-                PrimitiveType::Int8
-                | PrimitiveType::Int16
-                | PrimitiveType::Int32
-                | PrimitiveType::Int64,
-                BoundValue::Signed(lo),
-                BoundValue::Signed(hi),
-            ) => lo > hi || (lo == hi && !(lower.inclusive && upper.inclusive)),
-            (
-                PrimitiveType::Float32 | PrimitiveType::Float64,
-                BoundValue::Float(lo),
-                BoundValue::Float(hi),
-            ) => {
-                if field.primitive == PrimitiveType::Float32 {
-                    let first = if lower.inclusive {
-                        lo as f32
-                    } else {
-                        (lo as f32).next_up()
-                    };
-                    let last = if upper.inclusive {
-                        hi as f32
-                    } else {
-                        (hi as f32).next_down()
-                    };
-                    !first.is_finite() || !last.is_finite() || first > last
-                } else {
-                    !float_interval_nonempty(lo, lower.inclusive, hi, upper.inclusive)
-                }
-            }
-            (
-                PrimitiveType::Float32 | PrimitiveType::Float64,
-                BoundValue::Integer(lo),
-                BoundValue::Float(hi),
-            ) => !float_interval_nonempty(lo as f64, lower.inclusive, hi, upper.inclusive),
-            (
-                PrimitiveType::Float32 | PrimitiveType::Float64,
-                BoundValue::Float(lo),
-                BoundValue::Integer(hi),
-            ) => !float_interval_nonempty(lo, lower.inclusive, hi as f64, upper.inclusive),
-            (
-                PrimitiveType::Float32 | PrimitiveType::Float64,
-                BoundValue::Integer(lo),
-                BoundValue::Integer(hi),
-            ) => !float_interval_nonempty(lo as f64, lower.inclusive, hi as f64, upper.inclusive),
-            _ => true,
-        };
-        if empty {
-            return Err(format!(
-                "bounds for field '{}' admit no representable value",
-                field.name
-            ));
-        }
-    }
     Ok(())
 }
 
-fn float_interval_nonempty(lo: f64, lo_inclusive: bool, hi: f64, hi_inclusive: bool) -> bool {
-    let first = if lo_inclusive { lo } else { lo.next_up() };
-    let last = if hi_inclusive { hi } else { hi.next_down() };
-    first.is_finite() && last.is_finite() && first <= last
+/// Return the first and last representable values, including type limits.
+/// Integer endpoint adjustment uses a wider signed domain, so no native-width
+/// overflow occurs even at UInt64/Int64 extrema.
+fn effective_range(field: &FieldSpec) -> Option<(BoundValue, BoundValue)> {
+    macro_rules! integer_range {
+        ($ty:ty, $variant:ident) => {{
+            let first = match field.lower {
+                None => <$ty>::MIN as i128,
+                Some(Bound {
+                    value: BoundValue::$variant(v),
+                    inclusive,
+                }) => v as i128 + i128::from(!inclusive),
+                _ => return None,
+            };
+            let last = match field.upper {
+                None => <$ty>::MAX as i128,
+                Some(Bound {
+                    value: BoundValue::$variant(v),
+                    inclusive,
+                }) => v as i128 - i128::from(!inclusive),
+                _ => return None,
+            };
+            if first > last || first < <$ty>::MIN as i128 || last > <$ty>::MAX as i128 {
+                None
+            } else {
+                Some((
+                    BoundValue::$variant(first as _),
+                    BoundValue::$variant(last as _),
+                ))
+            }
+        }};
+    }
+    macro_rules! float_range {
+        ($ty:ty) => {{
+            let first = field.lower.map_or(<$ty>::MIN, |bound| {
+                let value = bound_as_float(bound.value) as $ty;
+                if bound.inclusive {
+                    value
+                } else {
+                    value.next_up()
+                }
+            });
+            let last = field.upper.map_or(<$ty>::MAX, |bound| {
+                let value = bound_as_float(bound.value) as $ty;
+                if bound.inclusive {
+                    value
+                } else {
+                    value.next_down()
+                }
+            });
+            if first.is_finite() && last.is_finite() && first <= last {
+                Some((
+                    BoundValue::Float(first as f64),
+                    BoundValue::Float(last as f64),
+                ))
+            } else {
+                None
+            }
+        }};
+    }
+    match field.primitive {
+        PrimitiveType::UInt8 => integer_range!(u8, Integer),
+        PrimitiveType::UInt16 => integer_range!(u16, Integer),
+        PrimitiveType::UInt32 => integer_range!(u32, Integer),
+        PrimitiveType::UInt64 => integer_range!(u64, Integer),
+        PrimitiveType::Int8 => integer_range!(i8, Signed),
+        PrimitiveType::Int16 => integer_range!(i16, Signed),
+        PrimitiveType::Int32 => integer_range!(i32, Signed),
+        PrimitiveType::Int64 => integer_range!(i64, Signed),
+        PrimitiveType::Float32 => float_range!(f32),
+        PrimitiveType::Float64 => float_range!(f64),
+        PrimitiveType::Bool if field.lower.is_none() && field.upper.is_none() => {
+            Some((BoundValue::Boolean(false), BoundValue::Boolean(true)))
+        }
+        PrimitiveType::Bool => None,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

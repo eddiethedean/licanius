@@ -288,3 +288,91 @@ def test_matching_schema_fast_path_keeps_extension_rejection_and_budget():
     report = schema.check_schema(extended)
     assert not report.valid and report.issue_count == 1
     assert report.issues[0].code == 'physical_type'
+
+
+def test_metadata_budget_and_producer_errors_are_distinct():
+    from licanius import MemoryBudgetError, ProducerError, UnsupportedInputError
+
+    class One(ValidationModel):
+        value: UInt8
+
+    schema = One.compile()
+    actual = pa.schema([("value", pa.uint8())])
+
+    class Metadata:
+        calls = 0
+        def __arrow_c_schema__(self):
+            self.calls += 1
+            return actual.__arrow_c_schema__()
+
+    metadata = Metadata()
+    expected = schema.check_schema(metadata, max_errors=2).managed_bytes
+    with pytest.raises(MemoryBudgetError) as error:
+        schema.check_schema(metadata, max_errors=2, memory_budget=expected - 1)
+    assert metadata.calls == 1 and error.value.required_bytes == expected
+    assert schema.check_schema(metadata, max_errors=2, memory_budget=expected).valid
+    with pytest.raises(UnsupportedInputError):
+        schema.check_schema(object())
+
+    class FailedMetadata:
+        def __arrow_c_schema__(self):
+            raise RuntimeError("metadata producer failed")
+    with pytest.raises(ProducerError) as error:
+        schema.check_schema(FailedMetadata())
+    assert isinstance(error.value.__cause__, RuntimeError)
+
+
+def test_arrow_protocol_lookup_failure_does_not_fall_back():
+    from licanius import ProducerError
+
+    class One(ValidationModel):
+        value: UInt8
+
+    batch = pa.record_batch([pa.array([1], type=pa.uint8())], names=["value"])
+    class Both:
+        array_calls = 0
+        @property
+        def __arrow_c_stream__(self):
+            raise RuntimeError("stream lookup failed")
+        def __arrow_c_array__(self):
+            self.array_calls += 1
+            return batch.__arrow_c_array__()
+    class MissingInsideDescriptor(Both):
+        @property
+        def __arrow_c_stream__(self):
+            raise AttributeError("declared stream lookup failed")
+    class Interrupted(Both):
+        @property
+        def __arrow_c_stream__(self):
+            raise KeyboardInterrupt()
+    source = Both()
+    with pytest.raises(ProducerError) as error:
+        One.compile().validate_many(source)
+    assert isinstance(error.value.__cause__, RuntimeError) and source.array_calls == 0
+    source = MissingInsideDescriptor()
+    with pytest.raises(ProducerError) as error:
+        One.compile().validate_many(source)
+    assert isinstance(error.value.__cause__, AttributeError) and source.array_calls == 0
+    source = Interrupted()
+    with pytest.raises(KeyboardInterrupt):
+        One.compile().validate_many(source)
+    assert source.array_calls == 0
+
+
+def test_native_producer_error_default_text_is_bounded():
+    from licanius import ProducerError
+
+    class One(ValidationModel):
+        value: UInt8
+
+    batch = pa.record_batch([pa.array([1], type=pa.uint8())], names=["value"])
+    detail = "producer detail " + "雪" * 400
+    def batches():
+        yield batch
+        raise RuntimeError(detail)
+    reader = pa.RecordBatchReader.from_batches(batch.schema, batches())
+    with pytest.raises(ProducerError) as error:
+        One.compile().validate_many(reader)
+    assert len(str(error.value).encode("utf-8")) <= 1024
+    assert str(error.value).endswith("…")
+    assert detail in str(error.value.__cause__)

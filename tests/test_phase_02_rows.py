@@ -405,10 +405,10 @@ def test_coercion_source_target_matrix_matches_independent_python_oracle():
         None, False, True, -1, 0, 1, 2, 127, 128, 255, 256, 65535, 65536,
         -(1 << 63) - 1, -(1 << 63), (1 << 63) - 1, 1 << 63,
         (1 << 64) - 1, 1 << 64, (1 << 24) + 1, (1 << 53) + 1,
-        -0.0, 0.0, 1.0, -1.0, 0.5, 0.1, float32max, float32max * 2,
+        -0.0, 0.0, 1.0, -1.0, 0.5, -0.5, 127.5, 255.5, 300.5, 0.1, float32max, float32max * 2,
         math.inf, -math.inf, math.nan, float.fromhex("0x0.0000000000001p-1022"),
         "0", "1", "-0", "+1", "001", "  -1  ", "0.5", ".5", "1.", "1e3", "1e9999",
-        "-1e-9999", "true", "FALSE", "TrUe", "+0", "null", "nan", "inf", "1_0", "0x1",
+        "-1e-9999", "1e-46", "-1e-46", "1e-50", "true", "FALSE", "TrUe", "+0", "null", "nan", "inf", "1_0", "0x1",
         "", " ", "1 2", "\u0661", "1\u00a0", "0" * 126 + "1", "0" * 127 + "1",
         "0" * 128 + "1", b"1", [], object(),
     ]
@@ -483,3 +483,158 @@ def test_coercion_source_target_matrix_matches_independent_python_oracle():
                 else:
                     assert actual == expected
                 assert source[0]["v"] is v
+
+
+@pytest.mark.parametrize("target,bits,signed", [
+    (UInt8, 8, False), (UInt16, 16, False), (UInt32, 32, False), (UInt64, 64, False),
+    (Int8, 8, True), (Int16, 16, True), (Int32, 32, True), (Int64, 64, True),
+])
+def test_all_integer_bounds_reject_empty_effective_domains(target, bits, signed):
+    from licanius import Ge, Gt, Lt
+
+    minimum = -(1 << (bits - 1)) if signed else 0
+    maximum = (1 << (bits - int(signed))) - 1
+    for rules in ((Gt(maximum),), (Lt(minimum),), (Gt(4), Lt(5)),
+                  (Gt(4), Lt(6), Ne(5)), (Gt(4), Lt(6), MultipleOf(2)),
+                  (Ge(maximum), Ne(maximum)), (Le(minimum), Ne(minimum))):
+        model = type("Impossible", (ValidationModel,), {"__annotations__": {"v": Annotated[target, *rules]}})
+        with pytest.raises(SchemaError):
+            model.compile()
+
+    model = type("Singleton", (ValidationModel,), {"__annotations__": {"v": Annotated[target, Gt(4), Lt(6), Eq(5)]}})
+    compiled = model.compile()
+    assert compiled.validate_row({"v": 5}).valid
+    assert not compiled.validate_row({"v": 4}).valid
+
+
+@pytest.mark.parametrize("rules", [
+    (Le(0),), (Le(True),), (MultipleOf(True),),
+])
+def test_boolean_numeric_rules_fail_with_schema_error(rules):
+    model = type("BadBool", (ValidationModel,), {"__annotations__": {"v": Annotated[Bool, *rules]}})
+    with pytest.raises(SchemaError):
+        model.compile()
+
+
+def test_each_float32_endpoint_is_validated_before_intersection():
+    from licanius import Ge, Range
+
+    for rules in ((Ge(0.1), Ge(0.5)), (Ge(0.5), Ge(0.1)),
+                  (Le(0.3), Le(0.25)), (Range(-1e100, 1.0), Ge(0.0))):
+        model = type("BadFloat", (ValidationModel,), {"__annotations__": {"v": Annotated[Float32, *rules]}})
+        with pytest.raises(SchemaError):
+            model.compile()
+
+
+@pytest.mark.parametrize("target,lo,hi", [(Float32, 0.5, float.fromhex('0x1.000004p-1')),
+                                          (Float64, 0.5, float.fromhex('0x1.0000000000002p-1'))])
+def test_float_singleton_selected_by_exclusive_bounds(target, lo, hi):
+    from licanius import Gt, Lt
+
+    only = float.fromhex('0x1.000002p-1') if target is Float32 else float.fromhex('0x1.0000000000001p-1')
+    model = type("BadFloat", (ValidationModel,), {"__annotations__": {"v": Annotated[target, Gt(lo), Lt(hi), Ne(only)]}})
+    with pytest.raises(SchemaError):
+        model.compile()
+
+
+def test_coercion_range_before_precision_and_exact_float32_underflow():
+    import math
+
+    class Unsigned(ValidationModel):
+        value: UInt8
+
+    for value, code in ((-0.5, "out_of_range"), (255.5, "out_of_range"),
+                        (300.5, "out_of_range"), (0.5, "precision_loss")):
+        report = Unsigned.compile().validate_row({"value": value}, coerce=True)
+        assert report.errors[0].code == code
+
+    class Float(ValidationModel):
+        value: Float32
+
+    for value in ("1e-46", "-1e-46", "1e-50", "-1e-50"):
+        report, output = Float.compile().coerce_rows([{"value": value}])
+        assert not report.valid and output is None
+        assert report.errors[0].code == "precision_loss"
+    for value, sign in (("1e-9999", 1.0), ("-1e-9999", -1.0), ("-0", -1.0)):
+        report, output = Float.compile().coerce_rows([{"value": value}])
+        assert report.valid and output is not None
+        assert output[0]["value"] == 0.0 and math.copysign(1.0, output[0]["value"]) == sign
+
+
+def test_iterator_initialization_distinguishes_unsupported_and_producer_failure():
+    from licanius import ProducerError, UnsupportedInputError
+
+    class Row(ValidationModel):
+        value: UInt8
+
+    class Failing:
+        def __iter__(self):
+            raise TypeError("iterator initialization failed")
+
+    class Interrupted:
+        def __iter__(self):
+            raise KeyboardInterrupt()
+
+    with pytest.raises(ProducerError) as error:
+        Row.compile().validate_rows(Failing())
+    assert isinstance(error.value.__cause__, TypeError)
+    with pytest.raises(UnsupportedInputError):
+        Row.compile().validate_rows(object())
+    with pytest.raises(KeyboardInterrupt):
+        Row.compile().validate_rows(Interrupted())
+
+
+def test_compilation_cache_is_serialized_and_snapshot_is_immutable(monkeypatch):
+    import concurrent.futures
+    import threading
+    import licanius
+
+    class Row(ValidationModel):
+        value: UInt8
+
+    original = licanius.get_type_hints
+    entered = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def delayed(*args, **kwargs):
+        calls.append(1)
+        entered.set()
+        assert release.wait(timeout=5)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(licanius, "get_type_hints", delayed)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(Row.compile)
+        assert entered.wait(timeout=5)
+        second = executor.submit(Row.compile)
+        release.set()
+        a, b = first.result(timeout=5), second.result(timeout=5)
+    assert a is b and calls == [1]
+    with pytest.raises(AttributeError):
+        del a.fields
+    with pytest.raises(AttributeError):
+        a.__init__(a._native_schema, ("different",), "Different")
+    assert Row.compile().fields == ("value",)
+    Row.clear_schema_cache()
+    assert Row.compile() is not a
+    assert a.validate_row({"value": 1}).valid
+
+
+def test_unknown_unicode_key_keeps_bounded_report_and_exact_matching():
+    from licanius import Column
+
+    class Row(ValidationModel):
+        value: Annotated[UInt8, Column("温度")]
+
+    schema = Row.compile()
+    actual = "".join(["温", "度"])
+    assert schema.validate_row({actual: 1}).valid
+    extra = "雪" * 300
+    estimate = schema.estimate_workspace(max_errors=1, mode="rows")
+    report = schema.validate_row({actual: 1, extra: 2}, max_errors=1,
+                                 memory_budget=estimate.required_bytes)
+    assert report.error_count == 1 and report.managed_bytes == estimate.required_bytes
+    assert report.errors[0].code == "extra_field"
+    assert report.errors[0].field.endswith("…")
+    assert len(report.errors[0].field.encode("utf-8")) <= 256

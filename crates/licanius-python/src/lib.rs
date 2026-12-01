@@ -9,7 +9,7 @@ use licanius_core::{
     compare_schema, reserve_schema_issues,
 };
 use pyo3::create_exception;
-use pyo3::exceptions::{PyException, PyMemoryError, PyTypeError, PyValueError};
+use pyo3::exceptions::{PyAttributeError, PyException, PyMemoryError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{
     PyAny, PyBool, PyBoolMethods, PyBytes, PyCapsule, PyDict, PyFloat, PyFloatMethods, PyInt,
@@ -78,6 +78,7 @@ struct RowValidationConfig<'a, 'py> {
     schema: &'a CompiledSchema,
     field_keys: &'a [Py<PyString>],
     field_key_index: &'a Option<HashMap<usize, usize>>,
+    max_field_name_chars: usize,
     row_rules: &'a [RowRule],
     max_errors: usize,
     memory_budget: usize,
@@ -272,6 +273,7 @@ struct NativeSchema {
     schema: CompiledSchema,
     field_keys: Vec<Py<PyString>>,
     field_key_index: Option<HashMap<usize, usize>>,
+    max_field_name_chars: usize,
     row_rules: Vec<RowRule>,
 }
 
@@ -346,11 +348,18 @@ impl NativeSchema {
         } else {
             None
         };
+        let max_field_name_chars = schema
+            .fields
+            .iter()
+            .map(|field| field.name.chars().count())
+            .max()
+            .unwrap_or(0);
         Ok(Self {
             schema,
             field_keys,
             row_rules,
             field_key_index,
+            max_field_name_chars,
         })
     }
 
@@ -494,7 +503,8 @@ impl NativeSchema {
         }
         let work = AssertUnwindSafe(|| {
             let mut accumulator = accumulator;
-            if let Ok(method) = source.getattr("__arrow_c_stream__") {
+            let stream = optional_protocol(source, "__arrow_c_stream__", py)?;
+            if let Some(method) = stream {
                 let capsule = method.call0()?;
                 validate_stream(
                     py,
@@ -511,8 +521,8 @@ impl NativeSchema {
                     accumulator,
                 )
             } else {
-                match source.getattr("__arrow_c_array__") {
-                    Ok(method) => {
+                match optional_protocol(source, "__arrow_c_array__", py)? {
+                    Some(method) => {
                         let result = method.call0()?;
                         let (schema_capsule, array_capsule) = unpack_capsule_pair(&result)?;
                         let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
@@ -525,7 +535,7 @@ impl NativeSchema {
                             schema_plan,
                             schema_issues,
                         )
-                        .map_err(NativeMemoryBudgetError::new_err)?;
+                        .map_err(map_core_error)?;
                         if report.issue_count > 0 {
                             return Err(schema_mismatch(py, report));
                         }
@@ -547,14 +557,9 @@ impl NativeSchema {
                             schema_bytes,
                         )
                     }
-                    Err(error)
-                        if error.is_instance_of::<pyo3::exceptions::PyAttributeError>(py) =>
-                    {
-                        Err(NativeUnsupportedInputError::new_err(
-                            "source implements neither __arrow_c_stream__ nor __arrow_c_array__",
-                        ))
-                    }
-                    Err(error) => Err(error),
+                    None => Err(NativeUnsupportedInputError::new_err(
+                        "source implements neither __arrow_c_stream__ nor __arrow_c_array__",
+                    )),
                 }
             }
         });
@@ -584,6 +589,7 @@ impl NativeSchema {
                 schema: &self.schema,
                 field_keys: &self.field_keys,
                 field_key_index: &self.field_key_index,
+                max_field_name_chars: self.max_field_name_chars,
                 row_rules: &self.row_rules,
                 max_errors,
                 memory_budget,
@@ -613,6 +619,7 @@ impl NativeSchema {
                 schema: &self.schema,
                 field_keys: &self.field_keys,
                 field_key_index: &self.field_key_index,
+                max_field_name_chars: self.max_field_name_chars,
                 row_rules: &self.row_rules,
                 max_errors,
                 memory_budget,
@@ -642,6 +649,7 @@ impl NativeSchema {
                 schema: &self.schema,
                 field_keys: &self.field_keys,
                 field_key_index: &self.field_key_index,
+                max_field_name_chars: self.max_field_name_chars,
                 row_rules: &self.row_rules,
                 max_errors,
                 memory_budget,
@@ -663,6 +671,9 @@ impl NativeSchema {
     ) -> PyResult<Py<PyDict>> {
         validate_count(max_errors)?;
         let plan = SchemaPlan::for_cap(max_errors).map_err(NativeInvalidOptionError::new_err)?;
+        if plan.required_bytes > memory_budget {
+            return Err(memory_budget_error(py, plan.required_bytes, memory_budget));
+        }
         let issues = reserve_schema_issues(max_errors)
             .map_err(|_| memory_budget_error(py, plan.required_bytes, memory_budget))?;
         let actual_required = plan
@@ -677,11 +688,33 @@ impl NativeSchema {
         if actual_required > memory_budget {
             return Err(memory_budget_error(py, actual_required, memory_budget));
         }
-        let schema_capsule = metadata.call_method0("__arrow_c_schema__")?;
+        let method = optional_protocol(metadata, "__arrow_c_schema__", py)?.ok_or_else(|| {
+            NativeUnsupportedInputError::new_err("metadata does not implement __arrow_c_schema__")
+        })?;
+        let schema_capsule = method.call0()?;
         let arrow_schema = import_schema_capsule(py, schema_capsule.as_any())?;
         let report = compare_schema(&self.schema, &arrow_schema, max_errors, plan, issues)
             .map_err(map_core_error)?;
         schema_report_to_dict(py, report)
+    }
+}
+
+/// Only a genuinely absent protocol may select another input path. A
+/// declared property/descriptor raising AttributeError is still a failure.
+fn optional_protocol<'py>(
+    source: &Bound<'py, PyAny>,
+    name: &str,
+    py: Python<'py>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    match source.getattr(name) {
+        Ok(method) => Ok(Some(method)),
+        Err(error) if error.is_instance_of::<PyAttributeError>(py) => {
+            match source.get_type().getattr(name) {
+                Err(missing) if missing.is_instance_of::<PyAttributeError>(py) => Ok(None),
+                _ => Err(error),
+            }
+        }
+        Err(error) => Err(error),
     }
 }
 
@@ -1054,9 +1087,6 @@ fn parse_row_scalar(
             if !number.is_finite() {
                 return Err(ErrorCode::NonFinite);
             }
-            if number.fract() != 0.0 {
-                return Err(ErrorCode::PrecisionLoss);
-            }
             let parsed = float_to_integer(number, primitive)?;
             return Ok((parsed, Some(parsed)));
         }
@@ -1070,7 +1100,7 @@ fn parse_row_scalar(
         if !number.is_finite() {
             return Err(ErrorCode::NonFinite);
         }
-        let parsed = float_for_target(number, primitive, false)?;
+        let parsed = float_for_target(number, primitive)?;
         return Ok((parsed, None));
     }
     if coerce && value.is_exact_instance_of::<PyString>() {
@@ -1093,7 +1123,7 @@ fn parse_row_scalar(
         } else {
             return Err(ErrorCode::OutOfRange);
         };
-        let parsed = float_for_target(number, primitive, false)?;
+        let parsed = float_for_target(number, primitive)?;
         return Ok((parsed, Some(parsed)));
     }
     Err(ErrorCode::TypeMismatch)
@@ -1130,11 +1160,7 @@ impl PrimitiveTypeExt for PrimitiveType {
     }
 }
 
-fn float_for_target(
-    value: f64,
-    primitive: PrimitiveType,
-    text_source: bool,
-) -> Result<ScalarValue, ErrorCode> {
+fn float_for_target(value: f64, primitive: PrimitiveType) -> Result<ScalarValue, ErrorCode> {
     if !value.is_finite() {
         return Err(ErrorCode::NonFinite);
     }
@@ -1145,9 +1171,6 @@ fn float_for_target(
         return Err(ErrorCode::OutOfRange);
     }
     let narrowed = value as f32;
-    if text_source && narrowed == 0.0 {
-        return Ok(ScalarValue::Float(narrowed as f64));
-    }
     if narrowed as f64 != value
         || (value == 0.0 && narrowed.is_sign_negative() != value.is_sign_negative())
     {
@@ -1157,29 +1180,30 @@ fn float_for_target(
 }
 
 fn float_to_integer(value: f64, primitive: PrimitiveType) -> Result<ScalarValue, ErrorCode> {
-    if primitive.supports_unsigned() {
-        let upper_exclusive = match primitive {
-            PrimitiveType::UInt8 => 256.0,
-            PrimitiveType::UInt16 => 65_536.0,
-            PrimitiveType::UInt32 => 4_294_967_296.0,
-            PrimitiveType::UInt64 => 18_446_744_073_709_551_616.0,
-            _ => return Err(ErrorCode::TypeMismatch),
-        };
-        if value < 0.0 || value >= upper_exclusive {
-            return Err(ErrorCode::OutOfRange);
+    // Narrow integer maxima are exactly representable in binary64. For the
+    // 64-bit domains, the upper-exclusive power of two is exact instead.
+    let in_range = match primitive {
+        PrimitiveType::UInt8 => (0.0..=u8::MAX as f64).contains(&value),
+        PrimitiveType::UInt16 => (0.0..=u16::MAX as f64).contains(&value),
+        PrimitiveType::UInt32 => (0.0..=u32::MAX as f64).contains(&value),
+        PrimitiveType::UInt64 => (0.0..18_446_744_073_709_551_616.0).contains(&value),
+        PrimitiveType::Int8 => (i8::MIN as f64..=i8::MAX as f64).contains(&value),
+        PrimitiveType::Int16 => (i16::MIN as f64..=i16::MAX as f64).contains(&value),
+        PrimitiveType::Int32 => (i32::MIN as f64..=i32::MAX as f64).contains(&value),
+        PrimitiveType::Int64 => {
+            (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&value)
         }
+        _ => return Err(ErrorCode::TypeMismatch),
+    };
+    if !in_range {
+        return Err(ErrorCode::OutOfRange);
+    }
+    if value.fract() != 0.0 {
+        return Err(ErrorCode::PrecisionLoss);
+    }
+    if primitive.supports_unsigned() {
         Ok(ScalarValue::Unsigned(value as u64))
     } else {
-        let (minimum, upper_exclusive) = match primitive {
-            PrimitiveType::Int8 => (-128.0, 128.0),
-            PrimitiveType::Int16 => (-32_768.0, 32_768.0),
-            PrimitiveType::Int32 => (-2_147_483_648.0, 2_147_483_648.0),
-            PrimitiveType::Int64 => (-9_223_372_036_854_775_808.0, 9_223_372_036_854_775_808.0),
-            _ => return Err(ErrorCode::TypeMismatch),
-        };
-        if value < minimum || value >= upper_exclusive {
-            return Err(ErrorCode::OutOfRange);
-        }
         Ok(ScalarValue::Signed(value as i64))
     }
 }
@@ -1253,7 +1277,7 @@ fn parse_text_string(
     // spellings using the explicit grammar.
     match token.parse::<f64>() {
         Ok(parsed) if parsed.is_finite() || float_grammar(token.as_bytes()) => {
-            float_for_target(parsed, primitive, true)
+            float_for_target(parsed, primitive)
         }
         _ => Err(ErrorCode::InvalidToken),
     }
@@ -1415,18 +1439,28 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
         } else if reordered_identity.is_some() {
             reordered_identity
         } else if let Ok(string) = key.cast_exact::<PyString>() {
-            string.to_str().ok().and_then(|name| {
-                if config
-                    .schema
-                    .fields
-                    .get(position)
-                    .is_some_and(|field| field.name == name)
-                {
-                    Some(position)
-                } else {
-                    lookup_compiled_field(config.schema, name)
-                }
-            })
+            // Reject keys that cannot match a declared name before requesting
+            // UTF-8, which can allocate a full encoding cache for Unicode.
+            if string
+                .as_any()
+                .len()
+                .is_ok_and(|len| len <= config.max_field_name_chars)
+            {
+                string.to_str().ok().and_then(|name| {
+                    if config
+                        .schema
+                        .fields
+                        .get(position)
+                        .is_some_and(|field| field.name == name)
+                    {
+                        Some(position)
+                    } else {
+                        lookup_compiled_field(config.schema, name)
+                    }
+                })
+            } else {
+                None
+            }
         } else {
             None
         };
@@ -1671,6 +1705,17 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool>(
         match source.try_iter() {
             Ok(iterator) => Some(iterator),
             Err(error) if error.is_instance_of::<PyTypeError>(py) => {
+                // A TypeError raised by an existing iteration protocol is a
+                // producer failure, not evidence that the source lacks one.
+                let source_type = source.get_type();
+                let declares_iterator = ["__iter__", "__getitem__"].iter().any(|name| {
+                    source_type
+                        .getattr(*name)
+                        .is_ok_and(|method| !method.is_none())
+                });
+                if declares_iterator {
+                    return Err(error);
+                }
                 return Err(NativeUnsupportedInputError::new_err(
                     "rows must be iterable",
                 ));
@@ -1848,7 +1893,23 @@ fn take_schema_capsule(py: Python<'_>, capsule: &Bound<'_, PyAny>) -> PyResult<F
     // SAFETY: the validated Arrow schema capsule owns a live initialized
     // FFI_ArrowSchema; Arrow's `from_raw` moves it out and clears its release
     // callback in the capsule so that exactly one owner releases it.
-    Ok(unsafe { FFI_ArrowSchema::from_raw(pointer.cast()) })
+    let schema = unsafe { FFI_ArrowSchema::from_raw(pointer.cast()) };
+    ensure_live_schema(&schema).map_err(NativeUnsupportedInputError::new_err)?;
+    Ok(schema)
+}
+
+fn ensure_live_schema(schema: &FFI_ArrowSchema) -> Result<(), &'static str> {
+    if schema.release().is_none() {
+        return Err("Arrow schema capsule does not own a live schema");
+    }
+    Ok(())
+}
+
+fn ensure_live_array(array: &FFI_ArrowArray) -> Result<(), &'static str> {
+    if array.is_released() {
+        return Err("Arrow array capsule does not own a live array");
+    }
+    Ok(())
 }
 
 fn import_array(
@@ -1861,6 +1922,7 @@ fn import_array(
     // FFI_ArrowArray under the Arrow C Data contract. `from_raw` transfers its
     // release callback to this Rust value and clears the capsule's callback.
     let ffi_array = unsafe { FFI_ArrowArray::from_raw(array_pointer.cast()) };
+    ensure_live_array(&ffi_array).map_err(NativeUnsupportedInputError::new_err)?;
     // SAFETY: `ffi_array` and `ffi_schema` were exported by the same
     // `__arrow_c_array__` call, satisfy the C Data layout contract, and remain
     // alive for this import. `from_ffi` consumes the array owner exactly once.
@@ -2057,8 +2119,15 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
 
 #[cfg(test)]
 mod ffi_tests {
-    use arrow_array::ffi::{from_ffi, to_ffi};
+    use super::{ensure_live_array, ensure_live_schema};
+    use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema, from_ffi, to_ffi};
     use arrow_array::{Array, UInt64Array};
+
+    #[test]
+    fn empty_ffi_owners_are_rejected_before_import() {
+        assert!(ensure_live_schema(&FFI_ArrowSchema::empty()).is_err());
+        assert!(ensure_live_array(&FFI_ArrowArray::empty()).is_err());
+    }
 
     #[test]
     fn c_data_import_keeps_value_and_validity_buffers_zero_copy() {

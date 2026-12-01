@@ -127,3 +127,14 @@ python benchmarks/plot_phase_02_lines.py docs/releases/0.2.0-local-preflight.jso
 ```
 
 The Arrow line series connects valid 100K, 1M and 5M observations; the 1M all-invalid observation is shown as a separate hollow marker, not part of a valid-row curve. The strict and coercion series connect 100K and 500K observations, with a separate panel per coercion rate using common axes. Managed bytes and sampled RSS remain different measurements. Open `phase-0.2.0-lines-explorer.html` locally for hover/touch/keyboard comparisons and tables; GitHub/PyPI README uses only static PNGs. The chart-data tests verify every plotted peer observation against the retained raw JSON.
+
+## Phase 0.2 review-hardening regression check
+
+Compare the prior installed release-profile 0.2.0 candidate with the hardened candidate in separate target installations. Pass their exact wheel files to record SHA-256 hashes. This samples Arrow, strict rows, reused and runtime-created keys, coercion and cold/warm compilation; it does not replace the full release matrix.
+
+```bash
+python benchmarks/phase02_review_followup.py \
+  --baseline-site /path/to/baseline-site --candidate-site /path/to/candidate-site \
+  --baseline-wheel /path/to/baseline.whl --candidate-wheel /path/to/candidate.whl \
+  --rounds 5 --repetitions 7 --output docs/releases/0.2.0-review-followup.json
+```
