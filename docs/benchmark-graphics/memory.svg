@@ -41,7 +41,7 @@ z
      <g id="line2d_1">
       <path d="M 155.52 367.2 
 L 155.52 205.2 
-" clip-path="url(#p13c2255114)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
+" clip-path="url(#pd1573cca3d)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
      </g>
      <g id="line2d_2"/>
      <g id="text_1">
@@ -50,50 +50,50 @@ L 155.52 205.2
     </g>
     <g id="xtick_2">
      <g id="line2d_3">
-      <path d="M 284.501595 367.2 
-L 284.501595 205.2 
-" clip-path="url(#p13c2255114)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
+      <path d="M 284.607188 367.2 
+L 284.607188 205.2 
+" clip-path="url(#pd1573cca3d)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
      </g>
      <g id="line2d_4"/>
      <g id="text_2">
-      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="284.501595" y="384.317187" transform="rotate(-0 284.501595 384.317187)">10</text>
+      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="284.607188" y="384.317187" transform="rotate(-0 284.607188 384.317187)">10</text>
      </g>
     </g>
     <g id="xtick_3">
      <g id="line2d_5">
-      <path d="M 413.48319 367.2 
-L 413.48319 205.2 
-" clip-path="url(#p13c2255114)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
+      <path d="M 413.694376 367.2 
+L 413.694376 205.2 
+" clip-path="url(#pd1573cca3d)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
      </g>
      <g id="line2d_6"/>
      <g id="text_3">
-      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="413.48319" y="384.317187" transform="rotate(-0 413.48319 384.317187)">20</text>
+      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="413.694376" y="384.317187" transform="rotate(-0 413.694376 384.317187)">20</text>
      </g>
     </g>
     <g id="xtick_4">
      <g id="line2d_7">
-      <path d="M 542.464785 367.2 
-L 542.464785 205.2 
-" clip-path="url(#p13c2255114)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
+      <path d="M 542.781564 367.2 
+L 542.781564 205.2 
+" clip-path="url(#pd1573cca3d)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
      </g>
      <g id="line2d_8"/>
      <g id="text_4">
-      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="542.464785" y="384.317187" transform="rotate(-0 542.464785 384.317187)">30</text>
+      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="542.781564" y="384.317187" transform="rotate(-0 542.781564 384.317187)">30</text>
      </g>
     </g>
     <g id="xtick_5">
      <g id="line2d_9">
-      <path d="M 671.44638 367.2 
-L 671.44638 205.2 
-" clip-path="url(#p13c2255114)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
+      <path d="M 671.868752 367.2 
+L 671.868752 205.2 
+" clip-path="url(#pd1573cca3d)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
      </g>
      <g id="line2d_10"/>
      <g id="text_5">
-      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="671.44638" y="384.317187" transform="rotate(-0 671.44638 384.317187)">40</text>
+      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="671.868752" y="384.317187" transform="rotate(-0 671.868752 384.317187)">40</text>
      </g>
     </g>
     <g id="text_6">
-     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="470.88" y="398.798437" transform="rotate(-0 470.88 398.798437)">Sampled RSS increase above input-ready baseline (MiB) · lower is better</text>
+     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="470.88" y="398.798437" transform="rotate(-0 470.88 398.798437)">External sampled RSS increase above input-ready baseline (MiB) · lower is better</text>
     </g>
    </g>
    <g id="matplotlib.axis_2">
@@ -118,25 +118,25 @@ L 671.44638 205.2
    </g>
    <g id="patch_3">
     <path d="M 155.52 212.563636 
-L 155.923067 212.563636 
-L 155.923067 243.415235 
+L 157.940385 212.563636 
+L 157.940385 243.415235 
 L 155.52 243.415235 
 z
-" clip-path="url(#p13c2255114)" style="fill: #43e6b5"/>
+" clip-path="url(#pd1573cca3d)" style="fill: #43e6b5"/>
    </g>
    <g id="text_10">
-    <text style="font-weight: 700; font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f5f8ff" x="168.241817" y="231.366897" transform="rotate(-0 168.241817 231.366897)">32 KiB</text>
+    <text style="font-weight: 700; font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f5f8ff" x="170.259135" y="231.366897" transform="rotate(-0 170.259135 231.366897)">192 KiB</text>
    </g>
    <g id="patch_4">
     <path d="M 155.52 270.774201 
-L 648.068466 270.774201 
-L 648.068466 301.625799 
+L 648.068301 270.774201 
+L 648.068301 301.625799 
 L 155.52 301.625799 
 z
-" clip-path="url(#p13c2255114)" style="fill: #8fa9d9"/>
+" clip-path="url(#pd1573cca3d)" style="fill: #8fa9d9"/>
    </g>
    <g id="text_11">
-    <text style="font-weight: 700; font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f5f8ff" x="660.387216" y="289.577461" transform="rotate(-0 660.387216 289.577461)">38.19 MiB</text>
+    <text style="font-weight: 700; font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f5f8ff" x="660.387051" y="289.577461" transform="rotate(-0 660.387051 289.577461)">38.16 MiB</text>
    </g>
    <g id="patch_5">
     <path d="M 155.52 328.984765 
@@ -144,10 +144,10 @@ L 648.27 328.984765
 L 648.27 359.836364 
 L 155.52 359.836364 
 z
-" clip-path="url(#p13c2255114)" style="fill: #f2ac68"/>
+" clip-path="url(#pd1573cca3d)" style="fill: #f2ac68"/>
    </g>
    <g id="text_12">
-    <text style="font-weight: 700; font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f5f8ff" x="660.58875" y="347.788025" transform="rotate(-0 660.58875 347.788025)">38.20 MiB</text>
+    <text style="font-weight: 700; font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f5f8ff" x="660.58875" y="347.788025" transform="rotate(-0 660.58875 347.788025)">38.17 MiB</text>
    </g>
   </g>
   <g id="text_13">
@@ -166,15 +166,15 @@ z
    <text style="font-weight: 700; font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #43e6b5" x="56.16" y="423.9" transform="rotate(-0 56.16 423.9)">Managed capacity and sampled RSS are separate measurements.</text>
   </g>
   <g id="text_18">
-   <text style="font-size: 11px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #9cb1cb" x="56.16" y="459" transform="rotate(-0 56.16 459)">Local 0.1.0 release-profile benchmark • macOS ARM64 • one worker • 3 primitive fields • cap 100</text>
+   <text style="font-size: 11px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #9cb1cb" x="56.16" y="459" transform="rotate(-0 56.16 459)">Local 0.1.0 release-profile benchmark • M4 Pro Mac mini • one worker • 3 primitive fields • cap 100</text>
   </g>
   <g id="text_19">
-   <text style="font-size: 10px; font-family: 'DejaVu Sans'; fill: #9cb1cb" transform="translate(56.16 473.7)">RSS median of 3 fresh processes; ~1 ms in-process sampling may miss transient peaks.</text>
-   <text style="font-size: 10px; font-family: 'DejaVu Sans'; fill: #9cb1cb" transform="translate(56.16 488.7)">Input preparation excluded; baseline counts do not retain ordered diagnostic samples.</text>
+   <text style="font-size: 10px; font-family: 'DejaVu Sans'; fill: #9cb1cb" transform="translate(56.16 473.7)">Median of 3 fresh workers; parent sampled RSS every 0.5 ms after input preparation.</text>
+   <text style="font-size: 10px; font-family: 'DejaVu Sans'; fill: #9cb1cb" transform="translate(56.16 488.7)">Sampling may miss brief peaks; PyArrow and Polars do not retain ordered diagnostics.</text>
   </g>
  </g>
  <defs>
-  <clipPath id="p13c2255114">
+  <clipPath id="pd1573cca3d">
    <rect x="155.52" y="205.2" width="630.72" height="162"/>
   </clipPath>
  </defs>

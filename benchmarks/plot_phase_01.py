@@ -20,7 +20,8 @@ WORKLOADS = [("P-10K-valid", "10K valid rows"), ("P-1M-invalid", "1M invalid row
 def draw(data, output):
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 12,
                          "svg.fonttype": "none", "text.color": TEXT})
-    groups = {(scenario, tool): [r for r in data["runs"]
+    timing_runs = data["timing_runs"] if "timing_runs" in data else data["runs"]
+    groups = {(scenario, tool): [r for r in timing_runs
                                  if r["scenario"] == scenario and r["competitor"] == tool]
               for scenario, _ in WORKLOADS for tool in NAMES}
     if any(not group for group in groups.values()):
@@ -55,21 +56,29 @@ def draw(data, output):
                         metadata={"Date": None} if ext == "svg" else {})
         plt.close(fig)
 
-    managed = [r["managed_bytes"] for r in data["runs"] if r["competitor"] == "licanius"]
+    managed = [r["managed_bytes"] for r in timing_runs if r["competitor"] == "licanius"]
     if len(set(managed)) != 1:
         raise ValueError("managed workspace was not constant across measured workloads")
+    rss_runs = data.get("external_rss_runs")
+    rss_key = "rss_external_delta_bytes" if rss_runs else "rss_sampled_delta_bytes"
+    rss_groups = {(scenario, tool): [r for r in (rss_runs or timing_runs)
+                                     if r["scenario"] == scenario and r["competitor"] == tool
+                                     and r["rows"] == 5_000_000]
+                  for scenario, _ in (("P-5M-valid", "5M valid rows"),) for tool in NAMES}
+    if any(not group for group in rss_groups.values()):
+        raise ValueError("5M external RSS runs for every competitor are required")
     fig = base((12, 7.5))
     fig.text(.065, .94, "LICANIUS  /  MEMORY", fontsize=12, color=COLORS["licanius"], fontweight="bold")
     fig.text(.065, .855, f"{managed[0]/1024:.0f} KiB of managed workspace", fontsize=29, fontweight="bold")
     fig.text(.065, .79, f"{managed[0]:,} bytes across every measured workload (10K to 5M rows).", fontsize=13, color=MUTED)
     fig.text(.065, .69, "5 million valid rows  •  extra sampled process memory", fontsize=17, fontweight="bold")
     ax = fig.add_axes([.18, .32, .73, .30])
-    vals = [measure("P-5M-valid", tool, "rss_sampled_delta_bytes", 2**20) for tool in NAMES]
-    bars(ax, vals, "Sampled RSS increase above input-ready baseline (MiB) · lower is better",
+    vals = [median(r[rss_key] for r in rss_groups["P-5M-valid", tool]) / 2**20 for tool in NAMES]
+    bars(ax, vals, "External sampled RSS increase above input-ready baseline (MiB) · lower is better",
          lambda val: f"{val*1024:.0f} KiB" if val < 1 else f"{val:.2f} MiB", xmax=max(vals)*1.28)
     fig.text(.065, .215, "Managed capacity and sampled RSS are separate measurements.", fontsize=13, color=COLORS["licanius"], fontweight="bold")
-    fig.text(.065, .15, "Local 0.1.0 release-profile benchmark • macOS ARM64 • one worker • 3 primitive fields • cap 100", fontsize=11, color=MUTED)
-    fig.text(.065, .095, "RSS median of 3 fresh processes; ~1 ms in-process sampling may miss transient peaks.\nInput preparation excluded; baseline counts do not retain ordered diagnostic samples.", fontsize=10, color=MUTED, linespacing=1.5)
+    fig.text(.065, .15, "Local 0.1.0 release-profile benchmark • M4 Pro Mac mini • one worker • 3 primitive fields • cap 100", fontsize=11, color=MUTED)
+    fig.text(.065, .095, "Median of 3 fresh workers; parent sampled RSS every 0.5 ms after input preparation.\nSampling may miss brief peaks; PyArrow and Polars do not retain ordered diagnostics.", fontsize=10, color=MUTED, linespacing=1.5)
     save(fig, "memory")
 
     fig = base((12, 8.6))
@@ -83,7 +92,7 @@ def draw(data, output):
         vals = [measure(scenario, tool, "median_ns", 1e6) for tool in NAMES]
         bars(ax, vals, "ms", lambda val: f"{val:.3f}" if max(vals) < 1 else f"{val:.2f}")
         ax.set_title(label, loc="left", color=TEXT, fontweight="bold", fontsize=14, pad=12)
-    fig.text(.065, .055, "Local 0.1.0 release-profile benchmark • macOS ARM64 • 1 worker • median of 3 fresh-process medians", fontsize=10, color=MUTED)
+    fig.text(.065, .055, "Local 0.1.0 release-profile benchmark • M4 Pro Mac mini • 1 worker • median of 3 fresh-process medians", fontsize=10, color=MUTED)
     fig.text(.065, .026, "All counts checked against expected results; PyArrow and Polars do not retain ordered diagnostic samples.", fontsize=10, color=MUTED)
     save(fig, "runtime")
 

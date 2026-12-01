@@ -6,9 +6,9 @@ Licanius is a Rust-powered Python library for validating large Apache Arrow data
 
 It is designed for data pipelines, batch ingestion, and quality checks where the cost of allocating another copy of the input matters.
 
-![Licanius memory benchmark: 55 KiB managed workspace and 32 KiB sampled RSS increase on five million valid rows; PyArrow 38.19 MiB, Polars 38.20 MiB](https://raw.githubusercontent.com/eddiethedean/licanius/main/docs/benchmark-graphics/memory.svg)
+![Licanius memory benchmark: 55 KiB managed workspace and 192 KiB externally sampled RSS increase on five million valid rows; PyArrow 38.16 MiB, Polars 38.17 MiB](https://raw.githubusercontent.com/eddiethedean/licanius/main/docs/benchmark-graphics/memory.svg)
 
-In a local 0.1.0 benchmark with three primitive fields, Licanius used the same **56,224 bytes of managed workspace** from 10,000 to 5 million rows. On five million valid rows, the sampled process memory increase during validation was 32 KiB for Licanius, compared with about 38 MiB for PyArrow compute and Polars expressions. These are distinct memory metrics from a specific benchmark; see [performance and memory](#performance-and-memory) for the method and limitations.
+In a local 0.1.0 benchmark with three primitive fields, Licanius used the same **56,224 bytes of managed workspace** from 10,000 to 5 million rows. On five million valid rows, a separate process sampled the RSS increase during validation at 192 KiB for Licanius, compared with about 38 MiB for PyArrow compute and Polars expressions. These are distinct memory metrics from one benchmark; see [performance and memory](#performance-and-memory) for the method and limitations.
 
 [Documentation](https://github.com/eddiethedean/licanius/blob/main/docs/CONTRACT.md) · [Benchmarks](https://github.com/eddiethedean/licanius/blob/main/docs/PERFORMANCE.md) · [Roadmap](https://github.com/eddiethedean/licanius/blob/main/ROADMAP.md) · [GitHub](https://github.com/eddiethedean/licanius)
 
@@ -142,20 +142,20 @@ Schema mismatches, unsupported inputs, producer failures, and insufficient memor
 
 ## Performance and memory
 
-The 0.1 reference implementation uses a single native scalar scan. The charts capture a local release-profile run on macOS ARM64 (2026-12-01), with one worker, three primitive fields, and a Licanius error cap of 100. Each competitor/workload combination was run in three fresh processes with two warmups and five timed calls per process. Times are medians of the process medians; smaller is better.
+The 0.1 reference implementation uses a single native scalar scan. The charts capture a local release-profile run on an Apple M4 Pro Mac mini (2026-12-01), with one worker, three primitive fields, and a Licanius error cap of 100. Each competitor/workload combination was run in three fresh processes with two warmups and five timed calls per process. Times are medians of the process medians; smaller is better.
 
 ![Validation runtime for Licanius, PyArrow compute and Polars expressions on four workloads](https://raw.githubusercontent.com/eddiethedean/licanius/main/docs/benchmark-graphics/runtime.svg)
 
 | Workload | Licanius | PyArrow compute | Polars expressions |
 |---|---:|---:|---:|
-| 10,000 valid rows | 0.105 ms | 0.102 ms | 0.134 ms |
-| 1 million invalid rows | 11.120 ms | 3.635 ms | 2.316 ms |
-| 1 million rows, sparse nullable errors | 10.736 ms | 3.606 ms | 3.047 ms |
-| 5 million valid rows | 54.122 ms | 36.373 ms | 21.036 ms |
+| 10,000 valid rows | 0.111 ms | 0.115 ms | 0.130 ms |
+| 1 million invalid rows | 10.999 ms | 3.635 ms | 2.274 ms |
+| 1 million rows, sparse nullable errors | 10.854 ms | 3.842 ms | 3.097 ms |
+| 5 million valid rows | 52.576 ms | 40.931 ms | 22.831 ms |
 
-Licanius reported **56,224 bytes (about 55 KiB) of managed native workspace** on these workloads. Sampled process RSS is measured separately: on the five-million-row workload, median sampled peak RSS was 177.23 MiB for Licanius, 220.22 MiB for PyArrow and 250.52 MiB for Polars. Input-ready baseline RSS and library footprints differ; Polars uses an independently prepared frame. The roughly 1 ms in-process sampler can miss transient peaks, including while native code holds the Python interpreter lock. A small sampled delta does not establish zero allocation. The PyArrow and Polars baselines count failures without retaining Licanius's ordered error details, so the reporting work differs. Licanius is competitive on small inputs in this run but slower than both baselines on the large workloads. Optimization and parallel execution are roadmap work.
+Licanius reported **56,224 bytes (about 55 KiB) of managed native workspace** on these workloads, and the amount stayed constant in separate 100K, 1M and 5M row checks. For five million valid rows, a parent process sampled RSS after input preparation and warmups every 0.5 ms during validation: median increase was 192 KiB for Licanius, 38.16 MiB for PyArrow and 38.17 MiB for Polars. These are increases above each process's own input-ready baseline, not total process memory. Baseline RSS and library footprints differ; Polars uses an independently prepared frame. Sampling can still miss brief peaks. The PyArrow and Polars baselines count failures without retaining Licanius's ordered error details, so the reporting work differs. Licanius was close to the baselines on 10K rows but slower on the large workloads. Optimization and parallel execution are roadmap work.
 
-See the [benchmark methodology](https://github.com/eddiethedean/licanius/blob/main/docs/PERFORMANCE.md), [raw chart measurements](https://github.com/eddiethedean/licanius/blob/main/docs/benchmark-graphics/0.1.0-local.json), and [chart generator](https://github.com/eddiethedean/licanius/blob/main/benchmarks/plot_phase_01.py) for configuration, artifact hashes, sampled RSS, reproduction and limitations. These results are local advisory evidence, not dedicated-host release certification.
+See the [benchmark methodology](https://github.com/eddiethedean/licanius/blob/main/docs/PERFORMANCE.md), [raw measurements](https://github.com/eddiethedean/licanius/blob/main/docs/benchmark-graphics/0.1.0-local.json), and [benchmark scripts](https://github.com/eddiethedean/licanius/tree/main/benchmarks) for configuration, artifact hashes, external RSS sampling, reproduction and limitations. This run used a physical Mac mini, but desktop background work was not fully isolated; it is useful local evidence and is not presented as dedicated-host release certification.
 
 ## Compatibility and scope
 
