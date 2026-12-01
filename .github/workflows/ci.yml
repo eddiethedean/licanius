@@ -268,7 +268,7 @@ jobs:
   release-benchmarks:
     # Optional, non-publishing evidence job; label a release-candidate PR to run
     # the complete suite in its own ephemeral runner VM.
-    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'release-benchmarks')
+    if: github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'release-benchmarks') || contains(github.event.pull_request.labels.*.name, 'release-gap-check'))
     needs: release-wheel
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -296,17 +296,25 @@ jobs:
           python -m pip freeze > evidence/dependencies.txt
           sha256sum candidate/*.whl baseline/*.whl > evidence/wheel-sha256.txt
       - name: Run peer comparison
+        if: contains(github.event.pull_request.labels.*.name, 'release-benchmarks')
         run: |
           python benchmarks/run_phase_02.py \
             --current-site "$PWD/candidate-site" --v01-site "$PWD/baseline-site" \
             --current-wheel candidate/*.whl --v01-wheel baseline/*.whl \
             --output evidence/peers.json
       - name: Run extended release benchmark matrix
+        if: contains(github.event.pull_request.labels.*.name, 'release-benchmarks')
         run: |
           python benchmarks/phase02_release_matrix.py \
             --current-site "$PWD/candidate-site" --v01-site "$PWD/baseline-site" \
             --current-wheel candidate/*.whl --v01-wheel baseline/*.whl \
             --output evidence/extended.json
+      - name: Run paired small-call regression follow-up
+        run: |
+          python benchmarks/phase02_empty_followup.py \
+            --current-site "$PWD/candidate-site" --v01-site "$PWD/baseline-site" \
+            --current-wheel candidate/*.whl --v01-wheel baseline/*.whl \
+            --output evidence/empty-followup.json
       - name: Record final host load
         if: always()
         run: uptime > evidence/load-end.txt
