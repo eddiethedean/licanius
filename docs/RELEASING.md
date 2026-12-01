@@ -31,9 +31,11 @@ Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.1
 | Linux musl x86_64 | x86_64-unknown-linux-musl | ubuntu-24.04 | musllinux_1_2 |
 | Linux musl AArch64 | aarch64-unknown-linux-musl | ubuntu-24.04-arm | musllinux_1_2 |
 | macOS Intel | x86_64-apple-darwin | macos-15-intel | Native macOS |
-| macOS Apple Silicon | aarch64-apple-darwin | macos-15 | Native macOS |
+| macOS Apple Silicon | aarch64-apple-darwin | macos-26 | macOS 11.0+ ARM64 |
 | Windows x86_64 | x86_64-pc-windows-msvc | windows-2022 | win_amd64 |
 | Windows ARM64 | aarch64-pc-windows-msvc | windows-11-arm | win_arm64 |
+
+The macOS Apple Silicon job uses the standard ARM64 hosted `macos-26` image, preserving `MACOSX_DEPLOYMENT_TARGET=11.0`, after repeated `macos-15` runner queue cancellations. The platform and wheel architecture are unchanged. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
 
 Linux wheels use Zig for portable libc compatibility. Musl wheels are installed and tested in matching-architecture Alpine containers; other wheels are tested on native runners. The matrix tests CPython 3.11 and 3.14 on each supported runner where available. Windows ARM64 builds the stable-ABI wheel and smoke-tests it with native CPython 3.14.
 
@@ -41,4 +43,4 @@ Windows ARM64 is a package/API target in 0.1 and a Python-row validation target 
 
 ## Current status
 
-The `v0.1.0` tag points to [`4944385`](https://github.com/eddiethedean/licanius/commit/4944385c137b25579567bb6c5a46fab919194107). The [tag release workflow](https://github.com/eddiethedean/licanius/actions/runs/46683468393) passed all 19 jobs (maintainer validation, 16 CI checks, source distribution and PyPI publishing), including all eight wheel targets. The workflow reported successful PyPI publication; independent PyPI metadata retrieval and clean installation were not verified in the release session. Dedicated-host performance and memory evidence remains an open 0.1 gate. The [0.2.0 release candidate](phases/0.2.md) is in PR #1; see its [release readiness record](releases/0.2.0.md) for the current pre-tag and publication status.
+The `v0.1.0` tag points to [`4944385`](https://github.com/eddiethedean/licanius/commit/4944385c137b25579567bb6c5a46fab919194107). The [tag release workflow](https://github.com/eddiethedean/licanius/actions/runs/46683468393) passed all 19 jobs (maintainer validation, 16 CI checks, source distribution and PyPI publishing), including all eight wheel targets. The workflow reported successful PyPI publication; the published macOS ARM64 wheel was later independently retrieved and installed for the 0.2 benchmark comparison. Dedicated-host performance and memory evidence remains an open 0.1 gate. The original [0.2.0 release candidate](phases/0.2.md) was merged through PR #1; review hardening and final preparation are in [PR #2](https://github.com/eddiethedean/licanius/pull/2); see its [release readiness record](releases/0.2.0.md) for the current pre-tag and publication status.
