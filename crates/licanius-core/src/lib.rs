@@ -949,34 +949,48 @@ impl Accumulator {
                         self.scan_values(&values[start..end], start, index, count, code);
                         continue;
                     }
-                    let mut bad = if field.nullable { 0 } else { mask & !valid };
-                    let mut bits = valid;
-                    while bits != 0 {
-                        let bit = bits.trailing_zeros() as usize;
-                        let value = values[start + bit];
-                        let failed = match range {
-                            Some((lo, hi)) => A::Native::bad(value, lo, hi),
-                            None => code(value).is_some(),
-                        };
-                        if failed {
-                            bad |= 1u64 << bit;
+                    let null_bad = if field.nullable { 0 } else { mask & !valid };
+                    let values = &values[start..end];
+                    // Count before producing diagnostic codes. Select the typed
+                    // comparison once per word, and read only valid payloads.
+                    let numeric_bad = match range {
+                        Some((lo, hi)) => {
+                            count_valid_word(values, valid, |v| A::Native::bad(v, lo, hi))
                         }
-                        bits &= bits - 1;
+                        None => count_valid_word(values, valid, |v| code(v).is_some()),
+                    };
+                    let bad = numeric_bad + null_bad.count_ones() as usize;
+                    self.error_count += bad as u64;
+                    if bad == 0 || !self.can_sample(self.rows_examined + start as u64, index) {
+                        continue;
                     }
-                    self.error_count += bad.count_ones() as u64;
-                    while bad != 0 {
-                        let bit = bad.trailing_zeros() as usize;
+                    // If numeric count is zero, examine null positions only. Otherwise
+                    // inspect valid and required-null positions to preserve row order.
+                    let mut candidates = if numeric_bad == 0 {
+                        null_bad
+                    } else {
+                        valid | null_bad
+                    };
+                    let mut remaining = bad;
+                    while candidates != 0 {
+                        let bit = candidates.trailing_zeros() as usize;
                         let row = self.rows_examined + (start + bit) as u64;
                         if !self.can_sample(row, index) {
                             break;
                         }
                         let reason = if valid & (1u64 << bit) == 0 {
-                            ErrorCode::NullNotAllowed
+                            Some(ErrorCode::NullNotAllowed)
                         } else {
-                            code(values[start + bit]).expect("count and scalar range parity")
+                            code(values[bit])
                         };
-                        self.sample(row, index, reason);
-                        bad &= bad - 1;
+                        if let Some(reason) = reason {
+                            self.sample(row, index, reason);
+                            remaining -= 1;
+                            if remaining == 0 {
+                                break;
+                            }
+                        }
+                        candidates &= candidates - 1;
                     }
                 }
             }
@@ -1088,6 +1102,37 @@ fn low_bits(len: usize) -> u64 {
     } else {
         (1u64 << len) - 1
     }
+}
+
+/// Count selected positions without touching null payloads. Regular alternating
+/// masks use a strided iterator; arbitrary words walk only their set bits.
+#[inline]
+fn count_valid_word<T: Copy>(values: &[T], valid: u64, bad: impl Fn(T) -> bool) -> usize {
+    if valid == 0 {
+        return 0;
+    }
+    let mask = low_bits(values.len());
+    const EVEN: u64 = 0x5555_5555_5555_5555;
+    if valid == mask & EVEN {
+        return values
+            .iter()
+            .step_by(2)
+            .fold(0, |n, &v| n + usize::from(bad(v)));
+    }
+    if valid == mask & !EVEN {
+        return values[1..]
+            .iter()
+            .step_by(2)
+            .fold(0, |n, &v| n + usize::from(bad(v)));
+    }
+    let mut bits = valid;
+    let mut count = 0;
+    while bits != 0 {
+        let bit = bits.trailing_zeros() as usize;
+        count += usize::from(bad(values[bit]));
+        bits &= bits - 1;
+    }
+    count
 }
 
 trait RangeKernel: Copy {

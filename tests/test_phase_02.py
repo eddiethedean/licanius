@@ -562,3 +562,42 @@ def test_adaptive_validity_words_match_independent_oracle(density, offset, fragm
         report = Row.compile().validate_many(table, max_errors=cap)
         assert report.error_count == len(expected)
         assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
+
+
+@pytest.mark.parametrize('offset', [0, 1, 63])
+@pytest.mark.parametrize('reverse', [False, True])
+def test_alternating_valid_word_count_preserves_null_and_value_precedence(offset, reverse):
+    from licanius import Range
+
+    class Alternating(ValidationModel):
+        required: Annotated[UInt8, Range(1, 10)]
+        nullable: Annotated[Float64, Range(0.0, 1.0)] | None
+        composite: Annotated[Int16, Range(-5, 5), MultipleOf(2)]
+
+    n = 321
+    valid = lambda i: bool(i % 2) != reverse
+    rows = [{'required': (i % 12) if valid(i) else None,
+             'nullable': (float('nan') if i % 5 == 0 else i % 3 / 2) if valid(i) else None,
+             'composite': (i % 13 - 6) if valid(i) else None} for i in range(n)]
+    source = pa.table({name: pa.array([row[name] for row in rows], type=dtype) for name, dtype in
+                       [('required', pa.uint8()), ('nullable', pa.float64()), ('composite', pa.int16())]}).slice(offset)
+    schema = Alternating.compile()
+    reference = schema.validate_rows(rows[offset:], max_errors=10000)
+    for cap in (0, 1, 17, 10000):
+        report = schema.validate_many(source, max_errors=cap)
+        assert report.error_count == reference.error_count
+        assert report.errors == reference.errors[:cap]
+
+
+def test_matching_schema_fast_path_keeps_extension_rejection_and_budget():
+    names = [f'f{i}' for i in range(24)]
+    model = type('WideArrow', (ValidationModel,), {'__annotations__': dict.fromkeys(names, UInt64)})
+    schema = model.compile()
+    source = pa.table({name: pa.array([1], type=pa.uint64()) for name in names})
+    estimate = schema.estimate_workspace(max_errors=3)
+    assert schema.validate_many(source, max_errors=3, memory_budget=estimate.required_bytes).valid
+    assert schema.check_schema(source.schema).valid
+    extended = source.schema.set(4, pa.field(names[4], pa.uint64(), metadata={b'ARROW:extension:name': b'test.extension'}))
+    report = schema.check_schema(extended)
+    assert not report.valid and report.issue_count == 1
+    assert report.issues[0].code == 'physical_type'

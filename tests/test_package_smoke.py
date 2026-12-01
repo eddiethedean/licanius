@@ -264,3 +264,29 @@ def test_precompiled_scalar_plan_preserves_key_identity_and_primary_codes():
     report, output = schema.coerce_rows([literal])
     assert report.valid and output == [canonical]
     assert all(a is b for a, b in zip(literal, output[0]))
+
+
+def test_adaptive_wide_key_identity_switches_without_changing_row_errors():
+    names = tuple(f"wide_field_{i}" for i in range(16))
+    model = type("WideKeys", (ValidationModel,), {"__annotations__": {name: UInt8 for name in names}})
+    schema = model.compile()
+    # Alternate shared schema names with independently constructed equal keys.
+    # Each block is longer than the adaptive probe interval.
+    rows = []
+    expected = []
+    for index in range(520):
+        shared = (index // 130) % 2 == 0
+        keys = names if shared else tuple(''.join((name[:5], name[5:])) for name in names)
+        row = dict.fromkeys(reversed(keys), 1)
+        if index in (127, 128, 255, 256, 383, 384, 519):
+            row[names[0]] = 256
+            del row[names[-1]]
+            row['extra'] = 1
+            expected.extend(((index, names[0], 'out_of_range'), (index, names[-1], 'missing_field'), (index, 'extra', 'extra_field')))
+        rows.append(row)
+    for cap in (0, 1, 100):
+        estimate = schema.estimate_workspace(max_errors=cap, mode='rows')
+        report = schema.validate_rows(rows, max_errors=cap, memory_budget=estimate.required_bytes)
+        assert report.managed_bytes == estimate.required_bytes
+        assert report.error_count == len(expected)
+        assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
