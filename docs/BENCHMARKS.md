@@ -2,17 +2,19 @@
 
 Licanius is designed to validate existing data quickly with predictable managed native workspace. These measured results are specific to the 0.2.0 benchmark build, workloads and reporting contracts, not a claim about every competitor or dataset. The charts below use the fresh hardened-candidate peer matrix; the earlier [paired regression check](releases/0.2.0-review-followup.json) and [original peer data](releases/0.2.0-local-preflight.json) remain available.
 
-[Open the interactive benchmark explorer →](benchmark-graphics/phase-0.2.0-final-lines-explorer.html){ .md-button .md-button--primary }
+[Open the interactive benchmark explorer →](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html){ .md-button .md-button--primary }
 
-Hover, tap, or use the keyboard to compare exact measured values by size. The tables below contain the same measurements.
+Hover, tap, or use the keyboard to compare exact measured values by size. Highlight individual implementation families, expand the numerical tables, or download each chart’s exact data as CSV. The tables below contain the same measurements.
 
 ## Measurement context
 
 All results below come from the same local, hardened release-profile 0.2.0 pre-publication benchmark run against the actual 0.1.0 wheel downloaded from PyPI: Apple M4 Pro Mac mini, 24 GiB RAM, macOS 26.7.3, CPython 3.11.14, one configured worker. Timings are medians of three fresh process medians, with two warmups and five calls each. Input creation and schema compilation are outside the timer. Each RSS figure is a separate first-call sample with external 0.5 ms polling. An earlier independent [Linux VM run](releases/0.2.0-linux-peer-matrix.json) also measured the pre-hardening manylinux wheel; the figures below are specifically from the Mac.
 
-The static charts connect measured row counts only, using clearly labeled logarithmic axes where the ranges differ substantially. For mouse-hover comparisons and exact values by size, [open the interactive benchmark explorer](benchmark-graphics/phase-0.2.0-final-lines-explorer.html). The static graphics and numerical tables are readable without JavaScript; the project README highlights the Arrow speed and memory results.
+The headline facts are computed from the raw peer matrix. The static charts connect measured row counts only, using clearly labeled logarithmic axes where the ranges differ substantially. For mouse-hover comparisons and exact values by size, [open the interactive benchmark explorer](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html). The static graphics and numerical tables are readable without JavaScript; the project README highlights the Arrow speed and memory results.
 
 ## Arrow runtime
+
+![Arrow validation runtime across measured row counts](benchmark-graphics/phase-0.2.0-branded-lines-arrow-runtime.png)
 
 | Prepared Arrow workload | Licanius 0.1 | Licanius 0.2.0 build | PyArrow compute | Polars expressions |
 |---|---:|---:|---:|---:|
@@ -21,17 +23,15 @@ The static charts connect measured row counts only, using clearly labeled logari
 | 1M invalid rows (3M failed cells) | 11.055 ms | **0.379 ms** | 3.615 ms | 2.284 ms |
 | 5M valid rows | 52.184 ms | **1.728 ms** | 35.892 ms | 20.364 ms |
 
-![Arrow validation runtime across measured row counts](benchmark-graphics/phase-0.2.0-final-lines-arrow-runtime.png)
-
 ## Managed Arrow workspace and sampled RSS
 
-![Line graphs of managed Arrow workspace and separately sampled process RSS from 100K to 5M rows](benchmark-graphics/phase-0.2.0-final-lines-arrow-memory.png)
+![Line graphs of managed Arrow workspace and separately sampled process RSS from 100K to 5M rows](benchmark-graphics/phase-0.2.0-branded-lines-arrow-memory.png)
 
 Licanius used exactly **56,224 bytes** of managed native workspace for the fixed three-column schema at 100K, 1M, and 5M rows with `max_errors=100`. The separate 5M-row RSS increases were **1.844 MiB** for Licanius 0.2.0, 1.578 MiB for 0.1.0, 43.875 MiB for PyArrow, and 44.891 MiB for Polars. The expression baselines allocate temporary results; these single process samples vary and cannot establish allocation counts or a global memory limit.
 
 ## Python rows
 
-![Line graphs of strict validation time and sampled RSS from 100K to 500K Python records](benchmark-graphics/phase-0.2.0-final-lines-python-rows.png)
+![Line graphs of strict validation time and sampled RSS from 100K to 500K Python records](benchmark-graphics/phase-0.2.0-branded-lines-python-rows.png)
 
 | Valid Python records | 100K runtime | 100K RSS increase | 500K runtime | 500K RSS increase |
 |---|---:|---:|---:|---:|
@@ -45,7 +45,7 @@ Returned representations differ. Licanius checks the existing records; the peer 
 
 ## Optional coercion
 
-![Coercion runtime line graphs from 100K to 500K rows at 0%, 10%, and 100% string conversion](benchmark-graphics/phase-0.2.0-final-lines-coercion-runtime.png)
+![Coercion runtime line graphs from 100K to 500K rows at 0%, 10%, and 100% string conversion](benchmark-graphics/phase-0.2.0-branded-lines-coercion-runtime.png)
 
 | Rows / converted | Licanius report | Licanius dict output | Pydantic discard | Pydantic model list | msgspec discard | msgspec Struct list |
 |---|---:|---:|---:|---:|---:|---:|
@@ -56,7 +56,7 @@ Returned representations differ. Licanius checks the existing records; the peer 
 | 500K / 10% | 28.827 ms | 35.201 ms | 332.555 ms | 592.574 ms | 82.275 ms | 27.292 ms |
 | 500K / 100% | 44.044 ms | 78.510 ms | 349.461 ms | 646.855 ms | 101.982 ms | 42.961 ms |
 
-![Sampled RSS line graphs from 100K to 500K rows for report-only coercion and retained normalized output](benchmark-graphics/phase-0.2.0-final-lines-coercion-memory.png)
+![Sampled RSS line graphs from 100K to 500K rows for report-only coercion and retained normalized output](benchmark-graphics/phase-0.2.0-branded-lines-coercion-memory.png)
 
 The measured 0.2.0 build reserved 32,364 managed bytes for report-only coercion and 32,428 bytes for output staging, regardless of conversion rate. Retained normalized dictionaries allocate additional Python memory. msgspec remains faster at producing retained Structs on the measured coercion workloads; the outputs and diagnostic duties differ.
 

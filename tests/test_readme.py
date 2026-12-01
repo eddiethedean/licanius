@@ -93,7 +93,7 @@ def test_readme_benchmark_claims_match_versioned_evidence():
     images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)
     assert len(images) == 2
     for alt, sha, asset in images:
-        assert alt and len(sha) == 40 and asset.startswith("docs/benchmark-graphics/phase-0.2.0-final-lines-")
+        assert alt and len(sha) == 40 and asset.startswith("docs/benchmark-graphics/phase-0.2.0-branded-lines-")
         png = root / asset
         assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
         assert png.with_suffix(".svg").is_file()
@@ -108,7 +108,7 @@ def test_readme_benchmark_claims_match_versioned_evidence():
         assert path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
         assert path.with_suffix(".svg").is_file()
 
-    coercion_svg = (root / "docs/benchmark-graphics/phase-0.2.0-final-lines-coercion-memory.svg").read_text(encoding="utf-8")
+    coercion_svg = (root / "docs/benchmark-graphics/phase-0.2.0-branded-lines-coercion-memory.svg").read_text(encoding="utf-8")
     values = {
         r["engine"]: r["managed_bytes"] for r in evidence["timing_runs"]
         if r["scenario"] == "C-100K-0" and r["engine"] in ("licanius_report", "licanius_output")
@@ -122,7 +122,7 @@ def test_interactive_chart_values_cover_every_measured_peer_case():
 
     root = Path(__file__).resolve().parents[1]
     raw = json.loads((root / "docs/releases/0.2.0-final-peer-matrix.json").read_text(encoding="utf-8"))
-    explorer = (root / "docs/benchmark-graphics/phase-0.2.0-final-lines-explorer.html").read_text(encoding="utf-8")
+    explorer = (root / "docs/benchmark-graphics/phase-0.2.0-branded-lines-explorer.html").read_text(encoding="utf-8")
     payload = re.search(r'<script type="application/json" id="chart-data">(.*?)</script>', explorer, re.S)
     assert payload is not None
     points = json.loads(payload.group(1))
@@ -146,3 +146,39 @@ def test_interactive_chart_values_cover_every_measured_peer_case():
     assert actual == expected
     assert len(actual) == 123
     assert '<script src=' not in explorer
+
+
+def test_branded_benchmark_charts_expose_measured_highlights_and_controls():
+    import json
+    import statistics
+    import xml.etree.ElementTree as ET
+
+    root = Path(__file__).resolve().parents[1]
+    graphics = root / "docs/benchmark-graphics"
+    evidence = json.loads((root / "docs/releases/0.2.0-final-peer-matrix.json").read_text())
+    arrow = [r for r in evidence["timing_runs"] if r["scenario"] == "A-5M-valid"]
+    timing = lambda engine: statistics.median(r["median_ns"] for r in arrow if r["engine"] == engine) / 1e6
+    runtime = (graphics / "phase-0.2.0-branded-lines-arrow-runtime.svg").read_text()
+    assert f"{timing('licanius_02'):.3f} ms" in runtime
+    for engine in ("pyarrow", "polars"):
+        assert f"{timing(engine) / timing('licanius_02'):.1f}×" in runtime
+    memory = (graphics / "phase-0.2.0-branded-lines-arrow-memory.svg").read_text()
+    managed = {r["managed_bytes"] for r in arrow if r["engine"] == "licanius_02"}
+    assert len(managed) == 1 and f"{managed.pop():,} B" in memory
+    rss = next(r for r in evidence["rss_runs"] if r["scenario"] == "A-5M-valid" and r["engine"] == "licanius_02")
+    assert f"{rss['rss_external_delta_bytes'] / 2**20:.3f} MiB" in memory
+    charts = list(graphics.glob("phase-0.2.0-branded-lines-*.svg"))
+    assert len(charts) == 5
+    ids = set()
+    for chart in charts:
+        nodes = list(ET.parse(chart).iter())
+        assert any("data-engine" in node.attrib for node in nodes)
+        for node in nodes:
+            if "id" in node.attrib:
+                assert node.attrib["id"] not in ids
+                ids.add(node.attrib["id"])
+    explorer = (graphics / "phase-0.2.0-branded-lines-explorer.html").read_text()
+    for family in ("all", "licanius", "arrow-peers", "pydantic", "msgspec"):
+        assert f'data-focus="{family}"' in explorer
+    assert explorer.count('data-export="') == 5
+    assert explorer.count("<details>") == 5

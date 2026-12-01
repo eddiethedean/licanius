@@ -19,17 +19,17 @@ Licanius is a Rust-powered Python validation library for existing Arrow data and
 |:---:|:---:|:---:|
 | Validate 5M Arrow rows | Managed workspace for 100K–5M Arrow rows | Validate 100K Python records |
 
-![Line graph of Arrow validation runtime at 100K, 1M and 5M rows for Licanius 0.1 and 0.2, PyArrow and Polars](https://raw.githubusercontent.com/eddiethedean/licanius/57e06b2aed11a37c2e8ca88f3013ecf5b6ed1732/docs/benchmark-graphics/phase-0.2.0-final-lines-arrow-runtime.png)
+![Line graph of Arrow validation runtime at 100K, 1M and 5M rows for Licanius 0.1 and 0.2, PyArrow and Polars](https://raw.githubusercontent.com/eddiethedean/licanius/bdc3aa33720814d42a5e8bffde200b551d17ca2c/docs/benchmark-graphics/phase-0.2.0-branded-lines-arrow-runtime.png)
 
 On the measured five-million-row Arrow workload, Licanius was **20.8× faster than PyArrow compute** and **11.8× faster than native Polars expressions**. It retains up to 100 ordered error details; the baselines return exact counts without ordered details.
 
-![Line graphs of managed Arrow workspace and separately sampled process RSS from 100K to 5M rows](https://raw.githubusercontent.com/eddiethedean/licanius/57e06b2aed11a37c2e8ca88f3013ecf5b6ed1732/docs/benchmark-graphics/phase-0.2.0-final-lines-arrow-memory.png)
+![Line graphs of managed Arrow workspace and separately sampled process RSS from 100K to 5M rows](https://raw.githubusercontent.com/eddiethedean/licanius/bdc3aa33720814d42a5e8bffde200b551d17ca2c/docs/benchmark-graphics/phase-0.2.0-branded-lines-arrow-memory.png)
 
 The three-column Arrow schema used 56,224 bytes of managed workspace at all three measured sizes with `max_errors=100`. **Managed workspace is not total process RAM:** source data, producer allocations, Python objects, normalized output and allocator overhead are outside that budget.
 
 On 100K strict Python records, report-only Licanius took **4.525 ms** and **0.078 MiB** sampled RSS increase. Retained Pydantic models took 75.499 ms / 48.438 MiB; retained msgspec Structs took 4.856 ms / 6.828 MiB. The output representations and reporting obligations differ.
 
-These are synthetic, single-worker measurements of the hardened release-profile 0.2.0 candidate before publication, on an Apple M4 Pro. They are not universal speedup or RAM guarantees. See the [full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) for timing and RSS tables, Pydantic and msgspec comparisons, coercion results, raw data and the [interactive explorer](https://licanius.readthedocs.io/en/latest/docs/benchmark-graphics/phase-0.2.0-final-lines-explorer.html).
+These are synthetic, single-worker measurements of the hardened release-profile 0.2.0 candidate before publication, on an Apple M4 Pro. They are not universal speedup or RAM guarantees. See the [full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) for timing and RSS tables, Pydantic and msgspec comparisons, coercion results, raw data and the [interactive explorer](https://licanius.readthedocs.io/en/latest/docs/benchmark-graphics/phase-0.2.0-branded-lines-explorer.html).
 
 ## Why Licanius?
 
