@@ -9,7 +9,7 @@ use arrow_array::{
     RecordBatch, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
 };
 use arrow_schema::{DataType, Schema};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
 use std::sync::Arc;
 
@@ -99,7 +99,7 @@ pub struct FieldSpec {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompiledSchema {
     pub fields: Vec<FieldSpec>,
-    lookup_order: Vec<usize>,
+    lookup: Option<HashMap<String, usize>>,
 }
 
 impl CompiledSchema {
@@ -121,19 +121,27 @@ impl CompiledSchema {
             validate_bounds(field)?;
             validate_rules(field)?;
         }
-        let mut lookup_order = (0..fields.len()).collect::<Vec<_>>();
-        lookup_order.sort_unstable_by(|left, right| fields[*left].name.cmp(&fields[*right].name));
-        Ok(Self {
-            fields,
-            lookup_order,
-        })
+        let lookup = if fields.len() > 8 {
+            let mut index = HashMap::new();
+            index
+                .try_reserve(fields.len())
+                .map_err(|_| "could not reserve compiled field lookup".to_string())?;
+            for (position, field) in fields.iter().enumerate() {
+                // Schema-owned names only; hash lookups borrow source UTF-8.
+                index.insert(field.name.clone(), position);
+            }
+            Some(index)
+        } else {
+            None
+        };
+        Ok(Self { fields, lookup })
     }
 
     pub fn field_index(&self, name: &str) -> Option<usize> {
-        self.lookup_order
-            .binary_search_by(|index| self.fields[*index].name.as_str().cmp(name))
-            .ok()
-            .map(|position| self.lookup_order[position])
+        match &self.lookup {
+            Some(index) => index.get(name).copied(),
+            None => self.fields.iter().position(|field| field.name == name),
+        }
     }
 
     pub fn arrow_schema(&self) -> Arc<Schema> {
@@ -873,19 +881,93 @@ impl Accumulator {
                 .iter()
                 .fold(0, |n, &value| n + usize::from(code(value).is_some())),
         };
-        // Read only valid payloads. Arrow's offset-aware iterator groups contiguous
-        // valid spans, including a full column when there are no nulls.
-        if let Some(nulls) = array.nulls().filter(|n| n.null_count() != 0) {
-            let mut previous = 0;
-            for (start, end) in nulls.valid_slices() {
-                if !field.nullable {
-                    self.null_run(previous, start, index);
+        // Skip unconstrained integral payloads entirely, including nullable columns.
+        if range.is_some_and(|(lo, hi)| A::Native::full_domain(lo, hi)) {
+            if !field.nullable
+                && let Some(nulls) = array.nulls().filter(|n| n.null_count() != 0)
+            {
+                self.error_count += nulls.null_count() as u64;
+                let chunks = nulls.inner().bit_chunks();
+                for (word_index, word) in chunks.iter_padded().enumerate() {
+                    let start = word_index * 64;
+                    if !self.can_sample(self.rows_examined + start as u64, index) {
+                        break;
+                    }
+                    let mut bad = !word & low_bits((values.len() - start).min(64));
+                    while bad != 0 {
+                        let row =
+                            self.rows_examined + (start + bad.trailing_zeros() as usize) as u64;
+                        if !self.can_sample(row, index) {
+                            break;
+                        }
+                        self.sample(row, index, ErrorCode::NullNotAllowed);
+                        bad &= bad - 1;
+                    }
                 }
-                self.scan_values(&values[start..end], start, index, count, code);
-                previous = end;
             }
-            if !field.nullable {
-                self.null_run(previous, values.len(), index);
+            return;
+        }
+        // Read only valid payloads. For mostly-valid columns, long contiguous spans
+        // keep the same vectorizable reducer as the no-null path. Dense or fragmented
+        // validity uses bounded 64-bit words and visits only set (valid) bits.
+        if let Some(nulls) = array.nulls().filter(|n| n.null_count() != 0) {
+            if nulls.null_count() == values.len() {
+                if !field.nullable {
+                    self.null_run(0, values.len(), index);
+                }
+            } else if nulls.null_count() <= values.len() / 8 {
+                let mut previous = 0;
+                for (start, end) in nulls.valid_slices() {
+                    if !field.nullable {
+                        self.null_run(previous, start, index);
+                    }
+                    self.scan_values(&values[start..end], start, index, count, code);
+                    previous = end;
+                }
+                if !field.nullable {
+                    self.null_run(previous, values.len(), index);
+                }
+            } else {
+                let chunks = nulls.inner().bit_chunks();
+                for (word_index, word) in chunks.iter_padded().enumerate() {
+                    let start = word_index * 64;
+                    let end = start.saturating_add(64).min(values.len());
+                    let mask = low_bits(end - start);
+                    let valid = word & mask;
+                    if valid == mask {
+                        self.scan_values(&values[start..end], start, index, count, code);
+                        continue;
+                    }
+                    let mut bad = if field.nullable { 0 } else { mask & !valid };
+                    let mut bits = valid;
+                    while bits != 0 {
+                        let bit = bits.trailing_zeros() as usize;
+                        let value = values[start + bit];
+                        let failed = match range {
+                            Some((lo, hi)) => A::Native::bad(value, lo, hi),
+                            None => code(value).is_some(),
+                        };
+                        if failed {
+                            bad |= 1u64 << bit;
+                        }
+                        bits &= bits - 1;
+                    }
+                    self.error_count += bad.count_ones() as u64;
+                    while bad != 0 {
+                        let bit = bad.trailing_zeros() as usize;
+                        let row = self.rows_examined + (start + bit) as u64;
+                        if !self.can_sample(row, index) {
+                            break;
+                        }
+                        let reason = if valid & (1u64 << bit) == 0 {
+                            ErrorCode::NullNotAllowed
+                        } else {
+                            code(values[start + bit]).expect("count and scalar range parity")
+                        };
+                        self.sample(row, index, reason);
+                        bad &= bad - 1;
+                    }
+                }
             }
         } else {
             self.scan_values(values, 0, index, count, code);
@@ -923,19 +1005,41 @@ impl Accumulator {
                 }
             }
         };
-        // Valid spans are considered separately from null positions; the prefix
-        // insertion logic makes processing order independent of traversal order.
         if let Some(nulls) = nulls {
-            for (start, end) in nulls.valid_slices() {
-                scan(start, end);
-            }
-            if !field.nullable {
-                let mut previous = 0;
-                for (start, end) in nulls.valid_slices() {
-                    self.null_run(previous, start, index);
-                    previous = end;
+            let value_chunks = values.bit_chunks();
+            let valid_chunks = nulls.inner().bit_chunks();
+            for (word_index, (value_word, valid_word)) in value_chunks
+                .iter_padded()
+                .zip(valid_chunks.iter_padded())
+                .enumerate()
+            {
+                let start = word_index * 64;
+                let mask = low_bits((values.len() - start).min(64));
+                let valid = valid_word & mask;
+                let mut bad = if field.nullable { 0 } else { !valid & mask };
+                if false_code.is_some() {
+                    bad |= !value_word & valid;
                 }
-                self.null_run(previous, values.len(), index);
+                if true_code.is_some() {
+                    bad |= value_word & valid;
+                }
+                self.error_count += bad.count_ones() as u64;
+                while bad != 0 {
+                    let bit = bad.trailing_zeros() as usize;
+                    let row = self.rows_examined + (start + bit) as u64;
+                    if !self.can_sample(row, index) {
+                        break;
+                    }
+                    let reason = if valid & (1u64 << bit) == 0 {
+                        ErrorCode::NullNotAllowed
+                    } else if value_word & (1u64 << bit) != 0 {
+                        true_code.expect("true failure bit")
+                    } else {
+                        false_code.expect("false failure bit")
+                    };
+                    self.sample(row, index, reason);
+                    bad &= bad - 1;
+                }
             }
         } else {
             scan(0, values.len());
@@ -966,9 +1070,20 @@ impl Accumulator {
 /// Range-only plans normalize exclusive endpoints to the first/last representable
 /// value. The slow scalar checker remains authoritative for diagnostic codes and
 /// for rule combinations; all ranges here are validated before entering the loop.
+#[inline]
+fn low_bits(len: usize) -> u64 {
+    if len == 64 {
+        u64::MAX
+    } else {
+        (1u64 << len) - 1
+    }
+}
+
 trait RangeKernel: Copy {
     fn range(lower: Option<Bound>, upper: Option<Bound>) -> Option<(Self, Self)>;
     fn count(values: &[Self], lo: Self, hi: Self) -> usize;
+    fn full_domain(lo: Self, hi: Self) -> bool;
+    fn bad(value: Self, lo: Self, hi: Self) -> bool;
 }
 
 macro_rules! integer_kernel {
@@ -998,6 +1113,14 @@ macro_rules! integer_kernel {
                     _ => return None,
                 };
                 (lo <= hi).then_some((lo, hi))
+            }
+            #[inline]
+            fn full_domain(lo: Self, hi: Self) -> bool {
+                lo == Self::MIN && hi == Self::MAX
+            }
+            #[inline]
+            fn bad(value: Self, lo: Self, hi: Self) -> bool {
+                (value.wrapping_sub(lo) as $u) > (hi.wrapping_sub(lo) as $u)
             }
             #[inline]
             fn count(values: &[Self], lo: Self, hi: Self) -> usize {
@@ -1039,6 +1162,14 @@ macro_rules! float_kernel {
                     if b.inclusive { v } else { v.next_down() }
                 });
                 (lo.is_finite() && hi.is_finite() && lo <= hi).then_some((lo, hi))
+            }
+            #[inline]
+            fn full_domain(_: Self, _: Self) -> bool {
+                false
+            }
+            #[inline]
+            fn bad(value: Self, lo: Self, hi: Self) -> bool {
+                !((value >= lo) & (value <= hi))
             }
             #[inline]
             fn count(values: &[Self], lo: Self, hi: Self) -> usize {

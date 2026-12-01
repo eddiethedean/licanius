@@ -526,3 +526,37 @@ def test_portable_range_reductions_preserve_prefix_across_tiles_and_slices(cap, 
     report = schema.validate_many(source, max_errors=cap)
     assert report.error_count == len(expected)
     assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
+
+
+@pytest.mark.parametrize('density', [1, 8, 32, 57, 64])
+@pytest.mark.parametrize('offset', [0, 1, 63])
+def test_adaptive_validity_words_match_independent_oracle(density, offset):
+    from licanius import Range
+
+    class Row(ValidationModel):
+        number: Annotated[UInt16, Range(1, 50)] | None
+        unconstrained: Int64
+        flag: Annotated[Bool, Eq(True)]
+
+    n = 263
+    numbers = [None if i % 64 < density else i % 70 for i in range(n)]
+    ints = [None if (i + 3) % 64 < density else i for i in range(n)]
+    flags = [None if (i + 17) % 64 < density else i % 2 == 0 for i in range(n)]
+    table = pa.table({'number': pa.array(numbers, type=pa.uint16()),
+                      'unconstrained': pa.array(ints, type=pa.int64()),
+                      'flag': pa.array(flags, type=pa.bool_())}).slice(offset)
+    expected = []
+    for i in range(offset, n):
+        row = i - offset
+        if numbers[i] is not None and not 1 <= numbers[i] <= 50:
+            expected.append((row, 'number', 'lower_bound' if numbers[i] < 1 else 'upper_bound'))
+        if ints[i] is None:
+            expected.append((row, 'unconstrained', 'null_not_allowed'))
+        if flags[i] is None:
+            expected.append((row, 'flag', 'null_not_allowed'))
+        elif not flags[i]:
+            expected.append((row, 'flag', 'not_equal'))
+    for cap in (0, 1, 17, 10000):
+        report = Row.compile().validate_many(table, max_errors=cap)
+        assert report.error_count == len(expected)
+        assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]

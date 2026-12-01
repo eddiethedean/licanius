@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Local comparison of installed release builds. Python 3.11, numpy, pyarrow, psutil.
-Supply --site NAME=PATH (phase02_before, phase02, poc, portable) and --wheel NAME=PATH for each.
+Supply --site NAME=PATH (phase02_before, phase02, poc, optional poc_original and portable) and --wheel NAME=PATH for each.
 """
 
 import argparse
@@ -23,10 +23,14 @@ CASES = {
     "arrow-5m": (5000000, "valid"),
     "arrow-dense": (1000000, "dense"),
     "arrow-sparse": (1000000, "sparse"),
+    "arrow-null-12": (1000000, "null12"),
+    "arrow-null-50": (1000000, "null50"),
+    "arrow-null-90": (1000000, "null90"),
     "arrow-5m-cap0": (5000000, "valid"),
     "row-typed": (100000, "typed"),
     "row-reversed": (100000, "reversed"),
     "row-wide": (100000, "wide"),
+    "row-wide-reversed": (100000, "wide-reversed"),
     "row-late": (100000, "late"),
     "row-coerce-10": (100000, "10"),
     "row-coerce-100": (100000, "100"),
@@ -50,11 +54,11 @@ def worker(a):
         "age": Annotated[li.UInt8, li.Range(18, 120)],
         "salary": Annotated[li.Float64, li.Range(0.0, 1e9)],
     }
-    if kind == "sparse":
+    if kind == "sparse" or kind.startswith("null"):
         fields["salary"] = fields["salary"] | None
     if not arrow:
         fields["active"] = li.Bool
-    if kind == "wide":
+    if kind.startswith("wide"):
         fields.update({f"f{i}": li.UInt64 for i in range(12)})
     schema = type(
         "Reading", (li.ValidationModel,), {"__annotations__": fields}
@@ -84,6 +88,14 @@ def worker(a):
             mask[-1] = False
             count = 1
             prefix = [(n - 1, "salary")][:cap]
+        if kind.startswith("null"):
+            # Deterministic periodic distribution, with a final failing valid value.
+            mask = np.arange(n) % 100 < int(kind[4:])
+            salary[mask] = float("nan")
+            salary[-1] = -1.0
+            mask[-1] = False
+            count = 1
+            prefix = [(n - 1, "salary")][:cap]
         data = pa.table(
             {
                 "id": pa.array(ids),
@@ -103,9 +115,9 @@ def worker(a):
 
         def row(i):
             values = {"id": i + 1, "age": 35, "salary": 1000.0, "active": True}
-            if kind == "wide":
+            if kind.startswith("wide"):
                 values.update({f"f{j}": j for j in range(12)})
-            if kind == "reversed":
+            if kind in ("reversed", "wide-reversed"):
                 values = dict(reversed(list(values.items())))
             if kind == "late" and i == n - 1:
                 values["age"] = 0
@@ -208,11 +220,14 @@ def run(a):
         ("poc", 4, False),
         ("portable", 1, False),
         ("poc", 1, True),
+        ("poc_original", 1, False),
     ]
     records = []
     selections = a.cases or list(CASES)
     for case in selections:
         for engine, workers, cache in configs:
+            if engine not in sites:
+                continue
             if case.startswith("arrow"):
                 if cache:
                     continue

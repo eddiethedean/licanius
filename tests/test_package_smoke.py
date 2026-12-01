@@ -227,3 +227,40 @@ def test_compact_row_error_names_keep_global_prefix_and_budget(cap):
         else:
             assert actual.field == name
     assert len(report.errors) == min(cap, len(expected))
+
+
+def test_precompiled_scalar_plan_preserves_key_identity_and_primary_codes():
+    from licanius import Gt, Lt, Float32, UInt8
+
+    class Row(ValidationModel):
+        identifier: Annotated[UInt8, Gt(0), Lt(10)]
+        reading: Annotated[Float32, Gt(-0.0), Lt(2.0)]
+        active: bool
+
+    schema = Row.compile()
+    bad = schema.validate_rows([
+        {'identifier': 256, 'reading': 0.1, 'active': 1},
+        {'identifier': 0, 'reading': -0.0, 'active': False},
+        {'identifier': 10, 'reading': float('inf'), 'active': True},
+    ])
+    assert [issue.code for issue in bad.errors] == [
+        'out_of_range', 'precision_loss', 'type_mismatch', 'lower_bound', 'lower_bound',
+        'upper_bound', 'non_finite',
+    ]
+    # Runtime-created equal keys are deliberately distinct from the annotation keys.
+    keys = tuple(''.join((k[:2], k[2:])) for k in ('identifier', 'reading', 'active'))
+    ordered = dict(zip(keys, ('3', '1.5', 'true')))
+    reversed_row = dict(reversed(list(ordered.items())))
+    canonical = {'identifier': 3, 'reading': 1.5, 'active': True}
+    report, output = schema.coerce_rows([ordered, reversed_row, canonical])
+    assert report.valid and output == [canonical, canonical, canonical]
+    assert output[2] is canonical
+    for source, changed in zip((ordered, reversed_row), output):
+        assert list(source) == list(changed)
+        assert all(a is b for a, b in zip(source, changed))
+        assert all(type(value) is str for value in source.values())
+    # All-identity fast path and dense normalized output must agree.
+    literal = {'identifier': '3', 'reading': '1.5', 'active': 'true'}
+    report, output = schema.coerce_rows([literal])
+    assert report.valid and output == [canonical]
+    assert all(a is b for a, b in zip(literal, output[0]))
