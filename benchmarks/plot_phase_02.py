@@ -107,13 +107,17 @@ def style_axis(axis, *, x_label: str, max_ticks: int = 5):
 def save_figure(fig, output: Path, stem: str):
     output.mkdir(parents=True, exist_ok=True)
     for extension in ("svg", "png"):
+        destination = output / f"{stem}.{extension}"
         fig.savefig(
-            output / f"{stem}.{extension}",
+            destination,
             dpi=180,
             bbox_inches="tight",
             facecolor=BG,
             metadata={"Date": None} if extension == "svg" else {},
         )
+        if extension == "svg":
+            lines = destination.read_text(encoding="utf-8").splitlines()
+            destination.write_text("\n".join(line.rstrip() for line in lines) + "\n", encoding="utf-8")
     plt.close(fig)
 
 

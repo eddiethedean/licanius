@@ -111,30 +111,30 @@ The [0.2 README checklist](phases/0.2.md#8-readme-and-benchmark-graphics-mandato
 
 ### Local Phase 0.2 candidate evidence (advisory)
 
-The [retained raw run](releases/phase-0.2-local-candidate.json) is local candidate evidence, not a release gate pass. Its SHA-256 is `954546e7f33b61d57959bb15885b37a2600e305edcbbe9f9ae35c22bd2646523`. It contains 117 timing process runs (three fresh processes per scenario/engine, two warmups and five calls) and 27 separate RSS runs (one fresh process, no warmup, one call, externally sampled at 0.5 ms). Timings report the median of the three process medians. The host was an Apple M4 Pro Mac mini (Mac16,11, 12 cores, 24 GiB), macOS 26.7.3, CPython 3.11.14; Rust 1.96.0, maturin 1.14.1, PyArrow 23.0.1, Polars 1.39.3, Pydantic 2.13.4 and msgspec 0.20.0. The two Licanius artifacts were CPython 3.11 stable-ABI macOS ARM64 wheels. The 0.1 wheel hash is `c7dd7eebe6251397e8ff0c73fc9c4bf2a33f3d07ef678d8e67293fa06ad6e309`; the candidate wheel hash is `7a055f7dcfd6739cf627fe23ea288f605af914f648887073d2419e2c87693356`. Both report package metadata version 0.1.0; the candidate came from source commit `a7647486b40bed1a957538eeed6cbaf98babf384` and is not a 0.2 release artifact.
+The [retained raw run](releases/phase-0.2-local-candidate.json) is local candidate evidence, not a release gate pass. Its current SHA-256 is `146fb235393c26acdcbde3ccbfd95e558ccede34544b2460a0d2adc5325245f1`. It contains 117 timing process runs (three fresh processes per scenario/engine, two warmups and five calls) and 27 separate RSS runs (one fresh process, no warmup, one call, externally sampled at 0.5 ms). Timings report the median of the three process medians. The host was an Apple M4 Pro Mac mini (Mac16,11; 24 GiB), macOS 26.7.3, CPython 3.11.14; Rust 1.96.0, maturin 1.14.1, PyArrow 23.0.1, Polars 1.39.3, Pydantic 2.13.4 and msgspec 0.20.0. The two Licanius artifacts were CPython 3.11 stable-ABI macOS ARM64 wheels. The 0.1 wheel hash is `c7dd7eebe6251397e8ff0c73fc9c4bf2a33f3d07ef678d8e67293fa06ad6e309`; the candidate wheel hash is `c4c9a11fe9043925231200f621301e2ec3e3551b8b57ff460bded11f5b94fd02`. Both report package metadata version 0.1.0; the candidate came from source commit `906d6c32e78fcf7e068db91e7418b66a95ce64ed` and is not a 0.2 release artifact.
 
 Arrow calls validated a prepared three-column Arrow Table with a 100-detail cap. The 1M-invalid workload fails three cells per row (3M invalid cells total). PyArrow and Polars return exact counts but do not retain Licanius's bounded ordered details.
 
 | Workload | Licanius 0.1.0 | Phase 0.2 candidate | PyArrow compute | Polars expressions |
 |---|---:|---:|---:|---:|
-| 100K valid | 1.175 ms | 1.004 ms | 0.522 ms | 0.688 ms |
-| 1M valid | 11.601 ms | 9.284 ms | 3.991 ms | 2.668 ms |
-| 1M invalid, 3M failed cells | 12.232 ms | 12.315 ms | 4.027 ms | 2.564 ms |
-| 5M valid | 56.397 ms | 46.326 ms | 33.495 ms | 19.325 ms |
+| 100K valid | 1.156 ms | 0.994 ms | 0.466 ms | 0.786 ms |
+| 1M valid | 11.606 ms | 9.075 ms | 3.895 ms | 2.773 ms |
+| 1M invalid, 3M failed cells | 12.112 ms | 12.380 ms | 4.033 ms | 2.882 ms |
+| 5M valid | 57.318 ms | 46.744 ms | 43.890 ms | 25.684 ms |
 
-At 100K, 1M and 5M rows the candidate reported exactly 56,224 managed bytes for the matching three-field schema and cap. On 5M valid rows, external sampled RSS increase was 1.125 MiB for 0.1, 0.828 MiB for the candidate, 43.844 MiB for PyArrow and 44.859 MiB for Polars. RSS is neither the managed workspace budget nor an allocation count; the sampler may miss brief peaks and the peer paths create temporary expression results.
+At 100K, 1M and 5M rows the candidate reported exactly 56,224 managed bytes for the matching three-field schema and cap. In this single 5M-valid-row RSS sample, external increase was 1.406 MiB for 0.1, 0.891 MiB for the candidate, 43.844 MiB for PyArrow and 2.750 MiB for Polars. RSS is neither the managed workspace budget nor an allocation count; one observation can vary, the sampler may miss brief peaks and the peer paths create temporary expression results.
 
-For 100K valid Python rows, strict Licanius report-only validation took 8.563 ms and its separate first-call RSS delta was 0.078 MiB. Pydantic took 83.111 ms and 49.469 MiB when returning a model list, or 66.047 ms and 0.172 MiB when constructing and discarding one row model at a time. msgspec took 5.281 ms and 6.844 MiB when returning a Struct list, or 16.495 ms and 0.172 MiB with per-row discard. The output forms differ: Licanius returns a bounded report, batch peers return retained objects, and discard paths check acceptance without measuring equivalent invalid-error reports.
+For 100K valid Python rows, strict Licanius report-only validation took 9.009 ms and its separate first-call RSS delta was 0.047 MiB. Pydantic took 98.652 ms and 47.031 MiB when returning a model list, or 69.798 ms and 0.203 MiB when constructing and discarding one row model at a time. msgspec took 5.774 ms and 6.406 MiB when returning a Struct list, or 17.369 ms and 0.156 MiB with per-row discard. The output forms differ: Licanius returns a bounded report, batch peers return retained objects, and discard paths check acceptance without measuring equivalent invalid-error reports.
 
 For coercion, each 100K-row case has four numeric/boolean fields; the indicated percentage of rows has all four values represented as strings. `report` means Licanius returns only its bounded report and peers validate a row at a time then discard its object. `output` means Licanius returns canonical dictionaries, while Pydantic and msgspec return their model/Struct lists.
 
 | String-converted rows | Licanius report | Licanius dict output | Pydantic report | Pydantic model list | msgspec report | msgspec Struct list |
 |---|---:|---:|---:|---:|---:|---:|
-| 0% | 8.553 ms | 8.946 ms | 69.128 ms | 82.817 ms | 16.518 ms | 5.293 ms |
-| 10% | 9.144 ms | 10.570 ms | 68.276 ms | 83.251 ms | 16.914 ms | 5.643 ms |
-| 100% | 13.325 ms | 22.319 ms | 73.246 ms | 93.632 ms | 20.574 ms | 8.743 ms |
+| 0% | 8.797 ms | 9.116 ms | 71.940 ms | 92.170 ms | 17.386 ms | 5.472 ms |
+| 10% | 9.275 ms | 11.492 ms | 70.860 ms | 90.380 ms | 17.507 ms | 6.046 ms |
+| 100% | 13.869 ms | 23.905 ms | 75.821 ms | 108.966 ms | 21.294 ms | 9.128 ms |
 
-Licanius report-only/output managed workspaces were 56,160/56,224 bytes for each conversion rate. For the 100% case, separate first-call RSS deltas were 0.047 MiB for report-only Licanius, 25.125 MiB for canonical-dictionary output, 54.688 MiB for Pydantic's model list and 13.078 MiB for msgspec's Struct list. At 0%, Licanius output reuses the original list by identity. These samples are single process observations, not repeated RSS distributions.
+Licanius report-only/output managed workspaces were 56,160/56,224 bytes for each conversion rate. For the 100% case, separate first-call RSS deltas were 0.016 MiB for report-only Licanius, 25.219 MiB for canonical-dictionary output, 54.703 MiB for Pydantic's model list and 13.078 MiB for msgspec's Struct list. At 0%, Licanius output reuses the original list by identity. These samples are single-process observations, not repeated RSS distributions.
 
 The [benchmark scripts](../benchmarks/README.md) document the commands and chart rendering. This run does not meet the plan's full 500K-row, wide-schema, key-order, combined-rule or staged-ablation matrix and was not conducted on an isolated performance host. It is useful local evidence, not dedicated-host certification or a claim that Licanius beats all competitors.
 
