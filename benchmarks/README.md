@@ -117,3 +117,13 @@ python benchmarks/plot_phase_02.py docs/releases/0.2.0-local-preflight.json docs
 ```
 
 The optional `release-gap-check` PR label runs only `phase02_empty_followup.py` after building the tested wheel matrix. It compares zero/10K-row public calls for caps 0/1/100 in seven seeded shuffled rounds, with three warmup and ten timed batches (256 empty calls, 64 small calls per batch). Compare paired round-level ratios as well as independent medians, and preserve spread. Linux fixed-affinity evidence uses `taskset -c CPU python benchmarks/phase02_empty_followup.py ...` sequentially on two vCPUs. The [release record](../docs/releases/0.2.0.md) identifies the actual tested wheels, CPU models and raw evidence.
+
+### Scaling line charts and local hover explorer
+
+The README now uses immutable **line charts** rendered from the same versioned Mac evidence. This preserves the older bar-chart series rather than overwriting its URLs. Generate the five PNG/SVG families and the self-contained interactive HTML (no browser-side dependencies or network access needed):
+
+```bash
+python benchmarks/plot_phase_02_lines.py docs/releases/0.2.0-local-preflight.json docs/benchmark-graphics
+```
+
+The Arrow line series connects valid 100K, 1M and 5M observations; the 1M all-invalid observation is shown as a separate hollow marker, not part of a valid-row curve. The strict and coercion series connect 100K and 500K observations, with a separate panel per coercion rate using common axes. Managed bytes and sampled RSS remain different measurements. Open `phase-0.2.0-lines-explorer.html` locally for hover/touch/keyboard comparisons and tables; GitHub/PyPI README uses only static PNGs. The chart-data tests verify every plotted peer observation against the retained raw JSON.

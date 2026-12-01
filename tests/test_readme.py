@@ -84,15 +84,46 @@ def test_readme_benchmark_claims_match_versioned_evidence():
     images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)
     assert len(images) == 5
     for alt, sha, asset in images:
-        assert alt and len(sha) == 40 and asset.startswith("docs/benchmark-graphics/phase-0.2.0-preflight-")
+        assert alt and len(sha) == 40 and asset.startswith("docs/benchmark-graphics/phase-0.2.0-lines-")
         png = root / asset
         assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
         assert png.with_suffix(".svg").is_file()
 
-    coercion_svg = (root / "docs/benchmark-graphics/phase-0.2.0-preflight-coercion-memory.svg").read_text(encoding="utf-8")
+    coercion_svg = (root / "docs/benchmark-graphics/phase-0.2.0-lines-coercion-memory.svg").read_text(encoding="utf-8")
     values = {
         r["engine"]: r["managed_bytes"] for r in evidence["timing_runs"]
         if r["scenario"] == "C-100K-0" and r["engine"] in ("licanius_report", "licanius_output")
     }
     for value in values.values():
         assert f"{value:,} B" in coercion_svg
+
+def test_interactive_chart_values_cover_every_measured_peer_case():
+    import json
+    import statistics
+
+    root = Path(__file__).resolve().parents[1]
+    raw = json.loads((root / "docs/releases/0.2.0-local-preflight.json").read_text(encoding="utf-8"))
+    explorer = (root / "docs/benchmark-graphics/phase-0.2.0-lines-explorer.html").read_text(encoding="utf-8")
+    payload = re.search(r'<script type="application/json" id="chart-data">(.*?)</script>', explorer, re.S)
+    assert payload is not None
+    points = json.loads(payload.group(1))
+    assert len(points) == 25
+    assert len({p["id"] for p in points}) == len(points)
+    expected = {}
+    for case, engine in {(r["scenario"], r["engine"]) for r in raw["timing_runs"]}:
+        records = [r for r in raw["timing_runs"] if (r["scenario"], r["engine"]) == (case, engine)]
+        expected["ms", case, engine] = statistics.median(r["median_ns"] for r in records) / 1e6
+        if engine == "licanius_02" and case in ("A-100K-valid", "A-1M-valid", "A-5M-valid"):
+            expected["B", case, engine] = records[0]["managed_bytes"]
+    for r in raw["rss_runs"]:
+        expected["MiB", r["scenario"], r["engine"]] = r["rss_external_delta_bytes"] / 2**20
+    actual = {}
+    for point in points:
+        assert f'data-hover-id="{point["id"]}"' in explorer
+        for entry in point["entries"]:
+            key = point["metric"], entry["scenario"], entry["engine"]
+            assert key not in actual
+            actual[key] = entry["value"]
+    assert actual == expected
+    assert len(actual) == 123
+    assert '<script src=' not in explorer

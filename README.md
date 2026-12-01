@@ -14,7 +14,7 @@ Licanius validates existing Arrow data and Python records without building a sec
 |:---:|:---:|:---:|
 | Validate 5M Arrow rows | Managed workspace for 100K–5M Arrow rows | Validate 100K Python records |
 
-![Arrow validation runtime comparison for Licanius 0.1, the 0.2 candidate, PyArrow compute, and Polars expressions](https://raw.githubusercontent.com/eddiethedean/licanius/6a22318ea6d28f22f250bbb1e9b49e9ed719a7b9/docs/benchmark-graphics/phase-0.2.0-preflight-arrow-runtime.png)
+![Line graph of Arrow validation runtime at 100K, 1M and 5M rows for Licanius 0.1 and 0.2, PyArrow and Polars](https://raw.githubusercontent.com/eddiethedean/licanius/b1c36fa261eea5528b01820727eeacc0a97464e9/docs/benchmark-graphics/phase-0.2.0-lines-arrow-runtime.png)
 
 On the measured five-million-row, three-column Arrow workload, Licanius was **20.8× faster than PyArrow compute** and **12.4× faster than native Polars expressions**. It retains up to 100 ordered error details; the expression baselines return exact counts without ordered details.
 
@@ -228,6 +228,8 @@ Apply constraints with `Annotated`, for example `Annotated[UInt8, Range(18, 120)
 
 All results below come from the same local, release-profile 0.2.0 candidate run against the actual 0.1.0 wheel downloaded from PyPI: Apple M4 Pro Mac mini, 24 GiB RAM, macOS 26.7.3, CPython 3.11.14, one configured worker. Timings are medians of three fresh process medians, with two warmups and five calls each. Input creation and schema compilation are outside the timer. Each RSS figure is a separate first-call sample with external 0.5 ms polling. An independent [Linux VM run](https://github.com/eddiethedean/licanius/blob/2fcd9a4ece8da751ba5b94629b72af2dde7f7bbc/docs/releases/0.2.0-linux-peer-matrix.json) also measured the tested manylinux wheel; the figures below are specifically from the Mac.
 
+The static charts connect measured row counts only, using clearly labeled logarithmic axes where the ranges differ substantially. For mouse-hover comparisons and exact values by size, [download the standalone interactive HTML](https://github.com/eddiethedean/licanius/blob/b1c36fa261eea5528b01820727eeacc0a97464e9/docs/benchmark-graphics/phase-0.2.0-lines-explorer.html) and open it in a browser. The static graphics and numerical tables work directly on GitHub and PyPI.
+
 ### Arrow: speed without proportional workspace
 
 | Prepared Arrow workload | Licanius 0.1 | Licanius 0.2 candidate | PyArrow compute | Polars expressions |
@@ -237,13 +239,13 @@ All results below come from the same local, release-profile 0.2.0 candidate run 
 | 1M invalid rows (3M failed cells) | 12.176 ms | **0.377 ms** | 4.042 ms | 2.633 ms |
 | 5M valid rows | 55.659 ms | **1.814 ms** | 37.652 ms | 22.544 ms |
 
-![Managed workspace and separately sampled process RSS for five million valid Arrow rows](https://raw.githubusercontent.com/eddiethedean/licanius/6a22318ea6d28f22f250bbb1e9b49e9ed719a7b9/docs/benchmark-graphics/phase-0.2.0-preflight-arrow-memory.png)
+![Line graphs of managed Arrow workspace and separately sampled process RSS from 100K to 5M rows](https://raw.githubusercontent.com/eddiethedean/licanius/b1c36fa261eea5528b01820727eeacc0a97464e9/docs/benchmark-graphics/phase-0.2.0-lines-arrow-memory.png)
 
 Licanius used exactly **56,224 bytes** of managed native workspace for the fixed three-column schema at 100K, 1M, and 5M rows with `max_errors=100`. The separate 5M-row RSS increases were **2.094 MiB** for Licanius 0.2.0, 1.797 MiB for 0.1.0, 43.812 MiB for PyArrow, and 44.859 MiB for Polars. The expression baselines allocate temporary results; these single process samples vary and cannot establish allocation counts or a global memory limit.
 
 ### Python records: avoid model reconstruction
 
-![Strict validation time and sampled RSS for 100K Python records](https://raw.githubusercontent.com/eddiethedean/licanius/6a22318ea6d28f22f250bbb1e9b49e9ed719a7b9/docs/benchmark-graphics/phase-0.2.0-preflight-python-rows.png)
+![Line graphs of strict validation time and sampled RSS from 100K to 500K Python records](https://raw.githubusercontent.com/eddiethedean/licanius/b1c36fa261eea5528b01820727eeacc0a97464e9/docs/benchmark-graphics/phase-0.2.0-lines-python-rows.png)
 
 | Valid Python records | 100K runtime | 100K RSS increase | 500K runtime | 500K RSS increase |
 |---|---:|---:|---:|---:|
@@ -257,7 +259,7 @@ Returned representations differ. Licanius checks the existing records; the peer 
 
 ### Optional coercion: choose whether to keep normalized output
 
-![Coercion runtime at 0%, 10%, and 100% string-converted rows](https://raw.githubusercontent.com/eddiethedean/licanius/6a22318ea6d28f22f250bbb1e9b49e9ed719a7b9/docs/benchmark-graphics/phase-0.2.0-preflight-coercion-runtime.png)
+![Coercion runtime line graphs from 100K to 500K rows at 0%, 10%, and 100% string conversion](https://raw.githubusercontent.com/eddiethedean/licanius/b1c36fa261eea5528b01820727eeacc0a97464e9/docs/benchmark-graphics/phase-0.2.0-lines-coercion-runtime.png)
 
 | Rows / converted | Licanius report | Licanius dict output | Pydantic discard | Pydantic model list | msgspec discard | msgspec Struct list |
 |---|---:|---:|---:|---:|---:|---:|
@@ -268,7 +270,7 @@ Returned representations differ. Licanius checks the existing records; the peer 
 | 500K / 10% | 28.995 ms | 36.015 ms | 340.446 ms | 605.917 ms | 87.544 ms | 28.096 ms |
 | 500K / 100% | 45.998 ms | 82.164 ms | 353.247 ms | 655.892 ms | 99.724 ms | 43.949 ms |
 
-![Sampled RSS increase for report-only coercion and retained normalized output](https://raw.githubusercontent.com/eddiethedean/licanius/6a22318ea6d28f22f250bbb1e9b49e9ed719a7b9/docs/benchmark-graphics/phase-0.2.0-preflight-coercion-memory.png)
+![Sampled RSS line graphs from 100K to 500K rows for report-only coercion and retained normalized output](https://raw.githubusercontent.com/eddiethedean/licanius/b1c36fa261eea5528b01820727eeacc0a97464e9/docs/benchmark-graphics/phase-0.2.0-lines-coercion-memory.png)
 
 The candidate reserved 32,364 managed bytes for report-only coercion and 32,428 bytes for output staging, regardless of conversion rate. Retained normalized dictionaries allocate additional Python memory. msgspec remains faster at producing retained Structs on the measured coercion workloads; the outputs and diagnostic duties differ.
 
