@@ -19,6 +19,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-013 | accepted (direction) | Normalize familiar Python annotations to deterministic canonical Licanius types at schema compilation, phased by type availability. |
 | ADR-014 | accepted (direction) | Phased usability helpers for explanations, estimates, reports, individual rows, external names, schema comparison and typed FastAPI declarations. |
 | ADR-015 | accepted (direction) | Strict default with explicit, memory-aware optional coercion and phased native text ingestion. |
+| ADR-016 | accepted (direction) | Familiar declarative numeric, length, content, format and reusable type constraints with explicit semantics and phased gates. |
 
 No license or publishing setup is assumed. Deferred decisions are gates only at their target phase; do useful implementation work independently.
 
@@ -42,3 +43,10 @@ No license or publishing setup is assumed. Deferred decisions are gates only at 
 - Decision: opt-in fixed-width Python row coercion and explicit normalized output at 0.2, measured parser/cache/copy optimizations at 0.3, native JSON/CSV and Arrow text adapters at 0.5, temporal/decimal parsing at 0.6, and direct/fused FastAPI integration at 0.8. Strict validation remains the default and source data stays immutable. Cache is opt-in pending evidence. See [coercion contract](CONTRACT.md#optional-coercion).
 - Consequence: conversion semantics, native managed scratch, materialized output memory, parser limits and source-specific grammar must be explicit. The validation report and normalized output are separate public results. Evidence must compare equivalent accepted values and output representations and disclose losses or unsupported conversions.
 - Evidence: pending clean-project phase gates; the [prototype research](RESEARCH.md) informs design but does not certify a release.
+
+### ADR-016 — 2026-11-30: basic validation constraints
+
+- Context: the public schema API should cover familiar Python/Pydantic-style field constraints as well as bulk validation.
+- Decision: make inclusive/exclusive bounds and Float64 aliases explicit at 0.1; add equality/divisibility and signed integer aliases at 0.2; length, text contents, nonempty/nonblank and bounded regex rules at 0.5; membership/enum and offline common format checks at 0.6. See the [constraint catalog](CONTRACT.md#basic-constraints-and-reusable-types). Compound constraints compile together where compatible.
+- Consequence: exact target values and defined Unicode units, regex semantics, format variants and numeric divisibility rules are part of the contract. Aliases expand into canonical types and constraints; unsupported rules and contradictory bounds fail explicitly. No implicit normalization or network lookups.
+- Evidence: pending phase-specific oracle, edge-case, memory and performance tests in gates 1F, 2G, 5E and 6E.

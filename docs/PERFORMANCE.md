@@ -17,6 +17,7 @@ Primary objective: validate large inputs with bounded native workspace. Preserve
 | Large report | 1M invalid, cap 100K; 100 rows, cap 1M | ordered global count and samples, workspace cap |
 | Encoded | 20M run-end logical rows / 1000 runs; dictionary 5M vs flat | valid/mixed invalid and null; physical bytes |
 | Future | strings/binary/nested/temporal/decimal/cross-field | representative lengths/cardinalities, nulls, scope-specific errors |
+| Constraint composition | Single and multiple numeric bounds/equality/divisibility; string lengths, content, bounded regex, membership and common formats | 10K/100K/500K/1M as applicable, valid/boundary/invalid and repeated/unique values; compare equivalent scalar/combined predicates and record compile-time and scan costs |
 
 Declare all shapes, range rules, data generation/seeds, input physical/logical bytes, caps and requested/effective threads. Workload IDs are stable. Correctness oracle checks results before timing and each timed call checks comparable acceptance/count, not only successful execution.
 
@@ -45,6 +46,7 @@ When competitors change, pin versions and test each invalid rule, null, NaN/inf 
 - Initialize/commit input pages, import/setup and compile schema before timing for validation-only case. Separately measure cold start, compile, conversion/export if relevant. Timed public calls include report extraction/construction and producer export overhead inside the call. Warm-up separately recorded; at least 3 fresh processes with ≥5 timed repetitions each for release gates, report median, spread (min/max and p90 if enough samples), raw per-call timing. Tiny intervals need batching/calibration without changing semantics.
 - Externally sample process RSS at ~1 ms (baseline, peak, delta, OS high-water), distinguish input footprint and total peak. Cross-platform units explicit; may miss transient allocations and count remapped input pages. Zero observed increase ≠ zero allocation. Do not use RSS as hard budget or claim exact allocation from it; include allocator instrumentation where useful.
 - Track native managed bytes and category breakdown, report cap, borrowed input size and output costs separately. At fixed schema/cap/workers, managed capacity should not grow with rows for advertised bounded rules. Explicit budget-boundary tests on every release.
+- Benchmark equivalent single and combined field constraints with the same accepted values and primary error semantics. Record schema compile time, predicate fusion and scan count, Unicode/text algorithm complexity, input length distributions, compiled pattern/member storage, and incremental workspace. Verify actual performance of reusable aliases against their explicit canonical declarations.
 - Ratios use paired median competitor/native times; do not divide zero RSS deltas. Use work-equivalent inputs/semantics, retain exact timing and confidence caveats. State benchmark is synthetic. Record regressions, not just best cases.
 
 ## Regression and gate policy

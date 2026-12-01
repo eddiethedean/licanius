@@ -50,10 +50,47 @@ class Employee(ValidationModel):
     tags: list[str]          # standard list of UTF-8
 ```
 
+## Basic constraints and reusable types
+
+Public names are proposed and will be finalized with the corresponding release gate. Constraints are declarative metadata on `Annotated[T, ...]` and are compiled once. Combine compatible constraints into one predicate/kernel pass where possible, reject contradictory or unsupported rules at schema compilation, and preserve stable primary error attribution and exact counts. Rules apply to converted target values only when coercion is explicitly enabled.
+
+| Phase | Proposed constraint | Meaning |
+|---|---|---|
+| 0.1 | `Gt(x)`, `Ge(x)`, `Lt(x)`, `Le(x)` | Exclusive/inclusive numeric comparisons, respectively `>`, `>=`, `<`, `<=`. |
+| 0.1 | `Range(lo, hi)`, `Min(x)`, `Max(x)` | Inclusive range and inclusive lower/upper aliases for `Ge`/`Le`. |
+| 0.1 | `PositiveFloat`, `NonNegativeFloat`, `NegativeFloat`, `NonPositiveFloat` | Canonical Float64 plus the corresponding zero comparison. Finite policy still applies. |
+| 0.2 | `Eq(x)`, `Ne(x)`, `MultipleOf(x)` | Exact numeric equality/inequality and documented divisibility; available on supported fixed-width numeric types. |
+| 0.2 | `PositiveInt`, `NonNegativeInt`, `NegativeInt`, `NonPositiveInt` | Canonical signed Int64 plus the corresponding zero comparison. |
+| 0.5 | `MinLength(n)`, `MaxLength(n)`, `ExactLength(n)` | Inclusive lower/upper length or exact length, for supported strings, binary values and lists. |
+| 0.5 | `StartsWith(s)`, `EndsWith(s)`, `Contains(s)`, `Pattern(p)` | Explicit string content constraints and bounded compiled regular expressions. |
+| 0.5 | `NonEmptyStr`, `NotBlank()` | UTF-8 with at least one code point; an explicit whitespace-only rejection rule, respectively. |
+| 0.6 | `OneOf(...)`, enum declarations | Exact membership in a finite declared set with immutable prepared rules. |
+| 0.6 | `Email()`, `Url()`, `Uuid()` | Documented, bounded offline string format checks. |
+| 0.7 | Field comparisons and aggregate/uniqueness rules | Explicit cross-field, row and dataset constraints under the scoped report and memory policy. |
+
+- Numeric comparison parameters must be representable in the canonical type and valid for the rule. Exclusive endpoints are handled exactly (including signed zero, integer extrema and adjacent floats) without overflowing/narrowing bounds or introducing a hidden tolerance. `MultipleOf` requires a finite, strictly positive divisor; integer modulus semantics are exact. A floating-point divisibility policy must explicitly define its interpretation of represented values and any opt-in tolerance before release 0.2, including cases such as `0.3` and `0.1`; do not silently approximate. Decimal divisibility uses the declared fixed-point representation.
+- Length limits are nonnegative integers. String length counts Unicode code points, binary length counts bytes, and list length counts elements, including nullable elements. Provide separately named byte-length constraints for strings. No implicit Unicode normalization, whitespace stripping, or grapheme-cluster interpretation. Supported parent-null behavior follows field nullability; present empty values are distinct from null. `NonEmptyStr` allows whitespace-only text; `NotBlank()` uses a documented whitespace definition.
+- String content matching is case-sensitive by default and operates on the declared original string. `Pattern` defines its default search vs full-match behavior and any explicit options, supported syntax and pattern/input resource limits. Compile once using a bounded-complexity engine. Reject unsupported constructs instead of silently changing regex semantics.
+- Membership and enum rules compare exact canonical values under the existing null/type rules. Format checks validate syntax according to documented version/variant policies; they do not perform DNS, HTTP requests, email delivery checks, normalization or parsing to a different type. Extents such as accepted URL schemes/UUID spellings/email syntax are documented before release. Unsupported representations fail explicitly.
+- Reusable aliases compose canonical types with constraints exactly like `Annotated`, preserve the physical width and user-specified additional constraints, and incur no per-row alias dispatch. Alias normalization and all applicable constraints have identical acceptance and diagnostics to the explicit schema.
+
+Illustrative future schema (requires 0.6):
+
+```python
+class Employee(ValidationModel):
+    id: PositiveInt
+    age: Annotated[int, Ge(18), Le(120)]
+    salary: Annotated[float, Gt(0)]
+    name: Annotated[str, MinLength(1), MaxLength(100)]
+    email: Annotated[str, Email()]
+    department: Annotated[str, OneOf("HR", "IT", "Finance")]
+    skills: Annotated[list[str], MaxLength(20)]
+```
+
 ## 0.1 semantics
 
 - Exact Arrow names, order, width/signedness and physical type; duplicates, extra/missing fields or unexpected storage reject. Schema nullability governs values; required fields must contain no null. Distinguish metadata-nullable but no observed nulls from actual null slots; decide and document exact structural metadata policy (proposed: allow declaration nullable if no actual prohibited nulls).
-- Inclusive finite bounds with bound types and range validated at schema compile; contradictory or nonrepresentable bounds reject, not silently narrowed. Float NaN and ±infinity reject unless a future explicit policy changes it. Nullable nulls bypass numerical inspection. Empty input is valid only if structural requirements match.
+- Inclusive and exclusive finite bounds with bound types and range validated at schema compile; contradictory or nonrepresentable bounds reject, not silently narrowed. Float NaN and ±infinity reject unless a future explicit policy changes it. Nullable nulls bypass numerical inspection. Empty input is valid only if structural requirements match.
 - No coercion, mutation, filtering, reconstruction, implicit casts, or schema inference. Accept only supported existing CPU buffers. Flags are not promises about producer allocations.
 - An ordinary invalid cell gets at most one deterministic primary error; initial precedence is forbidden null, nonfinite, range. If multiple overlapping rules are introduced, compile into a combined predicate or document explicit rule ordering; do not inflate counts.
 - Report rows examined, exact total invalid cells, valid, truncated, bounded immutable ordered errors, managed workspace reservation. Errors carry row, field/path, stable code (not cell values). Row index is zero-based global across batches. Ordering by row then declared field order, independent of worker schedule. Cap 0 still counts every failure.

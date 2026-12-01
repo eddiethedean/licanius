@@ -23,6 +23,9 @@ Every production behavior needs a test before release. The proof of concept's 72
 | Text optimization (0.3) | Native-width vs oracle parity and error precedence, reordered/untrusted keys, no user callbacks, cache enabled/disabled/insufficient budget and repeated/unique values, output identity and measured regression coverage. |
 | Raw and Arrow text (0.5) | JSON token types, escapes, duplicates, malformed/trailing/deep/oversized input; CSV dialect/header/quotes/UTF-8/ragged/empty/null; Arrow string offsets, dictionary/null/slice/chunk/parallel parity, report/normalized output and record/workspace limits. |
 | Rich text conversion (0.6) | Temporal/decimal text grammar, timezone/units/precision/scale, exact and explicitly allowed rounding paths, malformed input and overflow. |
+| Basic numeric constraints (0.1–0.2) | Inclusive/exclusive endpoints, equality/inequality, representable extrema and adjacent floats, signed zero, finite/nullable behavior, contradictory rules, divisor validity and exact/documented floating multiple-of policy, reusable aliases and strict/coercing oracle parity. |
+| String, binary and collection constraints (0.5) | Min/max/exact lengths, Unicode code point vs UTF-8 byte counts, combining marks, empty vs blank vs null, case-sensitive substring/prefix/suffix and bounded regex, list element counts and parent/child nulls, fused-rule parity. |
+| Allowed values and formats (0.6) | Exact membership/enum values, duplicate/unsupported members, offline email/URL/UUID grammar and variants, Unicode/null/invalid examples, bounded compiled rules and no unwanted normalization or network activity. |
 | HTTP coercion/fused output (0.8) | Strict and optional coercion routes, raw input, canonical JSON output, no leaked or partial invalid responses, OpenAPI inputs/outputs, limits, concurrent requests, equivalent actual HTTP benchmark semantics. |
 
 ## Method
