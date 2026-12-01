@@ -74,7 +74,13 @@ not_in_nav: |
 nav:
   - Home and quick start: README.md
   - User guide:
-      - Validation contract and API: docs/CONTRACT.md
+      - Define schemas and constraints: docs/guide/SCHEMAS.md
+      - Arrow validation: docs/guide/ARROW.md
+      - Python records: docs/guide/ROWS.md
+      - Optional coercion: docs/guide/COERCION.md
+      - Memory, limits, and diagnostics: docs/guide/RESOURCES.md
+  - API reference: docs/API.md
+  - Performance:
       - Benchmarks and interactive charts: docs/BENCHMARKS.md
       - Performance and memory methodology: docs/PERFORMANCE.md
   - Project:
@@ -86,6 +92,7 @@ nav:
   - Development:
       - Contributing: CONTRIBUTING.md
       - Architecture: docs/ARCHITECTURE.md
+      - Engineering contract and planned APIs: docs/CONTRACT.md
       - Testing: docs/TESTING.md
       - Optimization inventory: docs/OPTIMIZATIONS.md
       - Design decisions: docs/DECISIONS.md

@@ -6,7 +6,7 @@ Licanius validates existing Arrow data and Python records without building a sec
 
 **CPython 3.11+** · **Written in Rust** · **No Python runtime dependencies** · **MIT licensed**
 
-[PyPI](https://pypi.org/project/licanius/) · [API contract](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/CONTRACT.md) · [Benchmarks](https://github.com/eddiethedean/licanius/blob/2fcd9a4ece8da751ba5b94629b72af2dde7f7bbc/docs/PERFORMANCE.md) · [Roadmap](https://github.com/eddiethedean/licanius/blob/main/ROADMAP.md)
+[PyPI](https://pypi.org/project/licanius/) · [API reference](https://github.com/eddiethedean/licanius/blob/main/docs/API.md) · [Benchmarks](https://github.com/eddiethedean/licanius/blob/main/docs/BENCHMARKS.md) · [Roadmap](https://github.com/eddiethedean/licanius/blob/main/ROADMAP.md)
 
 ## Performance and memory at a glance
 
@@ -18,7 +18,7 @@ Licanius validates existing Arrow data and Python records without building a sec
 
 On the measured five-million-row, three-column Arrow workload, Licanius was **20.8× faster than PyArrow compute** and **12.4× faster than native Polars expressions**. It retains up to 100 ordered error details; the expression baselines return exact counts without ordered details.
 
-> This guide covers the 0.2 API. Performance figures are local, synthetic measurements of a release-profile, pre-tag 0.2.0 candidate; the recorded binary hashes identify what was actually measured. See [benchmark details](#benchmark-details) for the complete workloads, limitations, and raw results. If you use 0.1, refer to its [versioned documentation](https://github.com/eddiethedean/licanius/tree/v0.1.0).
+> This guide covers Licanius 0.2.0. Performance figures are local, synthetic measurements of a release-profile 0.2.0 build taken before publication; the recorded binary hashes identify what was actually measured. See [benchmark details](#benchmark-details) for the complete workloads, limitations, and raw results. If you use 0.1, refer to its [versioned documentation](https://github.com/eddiethedean/licanius/tree/v0.1.0).
 
 ## Why Licanius?
 
@@ -155,15 +155,16 @@ print(normalized[0]["id"] == 4)
 
 `coerce_rows()` requires an exact list. It returns the original list by identity when no conversions are necessary; otherwise it creates a list that reuses unchanged rows and copies only changed dictionaries. Invalid input returns a report and `None`, never partial normalized output.
 
-Coercion is limited to specified numeric/boolean conversions and an ASCII text grammar. Numeric-object conversions must be lossless; floating-point text is parsed to rounded binary64 before target-type checks. Text tokens are limited to 128 characters before trimming; negative/overflowing unsigned values, nonfinite numbers, Unicode digits, underscores, and invalid precision are rejected. See the [coercion contract](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/phases/0.2.md#5-optional-coercion) for the complete conversion matrix.
+Coercion is limited to specified numeric/boolean conversions and an ASCII text grammar. Numeric-object conversions must be lossless; floating-point text is parsed to rounded binary64 before target-type checks. Text tokens are limited to 128 characters before trimming; negative/overflowing unsigned values, nonfinite numbers, Unicode digits, underscores, and invalid precision are rejected. See the [coercion guide](https://github.com/eddiethedean/licanius/blob/main/docs/guide/COERCION.md) for the complete conversion matrix.
 
 ## Control validation memory and diagnostics
 
-Every validation call accepts `max_errors` and `memory_budget` in bytes. Smaller caps reduce retained diagnostics without sacrificing the exact failure count. Estimate native workspace for each mode before consuming the input.
+Every validation call accepts `max_errors` (the number of retained details) and `memory_budget` (in bytes). Smaller caps reduce retained diagnostics without sacrificing the exact failure count. Estimate native workspace for each mode before consuming the input. Choose the example that matches your quick start.
+
+**Arrow tables** — reuse `schema` and `table` from the Arrow quick start:
 
 ```python
 arrow_estimate = schema.estimate_workspace(max_errors=100)
-row_estimate = schema.estimate_workspace(max_errors=100, mode="rows")
 
 report = schema.validate_many(
     table,
@@ -171,7 +172,13 @@ report = schema.validate_many(
     memory_budget=arrow_estimate.required_bytes,
 )
 assert report.managed_bytes == arrow_estimate.required_bytes
+print(report.managed_bytes)
+```
 
+**Python records** — reuse `schema` and `records` from the Python quick start; no PyArrow is required:
+
+```python
+row_estimate = schema.estimate_workspace(max_errors=100, mode="rows")
 row_report = schema.validate_rows(
     records,
     max_errors=100,
@@ -179,11 +186,10 @@ row_report = schema.validate_rows(
 )
 assert row_report.managed_bytes == row_estimate.required_bytes
 
-print(report.managed_bytes)
 print(row_report.managed_bytes)
 ```
 
-The default cap is 100 and the default budget is 64 MiB. Set `max_errors=0` for count-only validation. Insufficient managed workspace fails before input export or iteration.
+The default cap is 100 and the default budget is 64 MiB. Set `max_errors=0` for count-only validation. Known insufficient workspace fails before input export or iteration. Metadata-dependent Arrow mismatch processing may require additional capacity or fail within the supplied budget.
 
 **Managed workspace is not total process memory.** It covers the native capacity controlled by Licanius during validation. Source data, producer allocations, compiled schemas, Python objects and reports, explicit normalized output, and allocator overhead are outside that budget. RSS is sampled process memory; it may miss brief peaks.
 
@@ -200,7 +206,9 @@ The default cap is 100 and the default budget is 64 MiB. Set `max_errors=0` for 
 | `schema.estimate_workspace(mode=...)` | Estimate native scratch: `arrow`, `rows`, `rows_coerce`, or `rows_output`. |
 | `report.raise_for_errors()` | Raise `ValidationError` using the existing report; no rescan. |
 
-Validation returns a frozen `ValidationReport` containing `valid`, `rows_examined`, `error_count`, `errors`, `truncated`, `managed_bytes`, and itemized `capacities`. A failing cell contributes one primary code; malformed records, missing fields, and unexpected keys are counted separately. Errors identify positions and rules without including input values. Structural mismatches, unsupported inputs, producer failures, and exceeded limits raise explicit exceptions.
+For `max_rows` and `max_batches`, a generic iterable or stream can be pulled once beyond the limit to distinguish exact exhaustion from excess. The extra item is not validated; excess raises `LimitExceededError`, never a partial report. These limits do not bound producer runtime.
+
+Validation returns a frozen `ValidationReport` containing `valid`, `rows_examined`, `error_count`, `errors`, `truncated`, `managed_bytes`, and itemized `capacities`. A failing cell contributes one primary code; malformed records, missing fields, and unexpected keys are counted separately. Errors identify positions and rules without including input values. Arrow structural mismatches, unsupported top-level inputs, producer failures, and exceeded limits raise explicit exceptions. See the [API reference](https://github.com/eddiethedean/licanius/blob/main/docs/API.md) for report fields, diagnostic codes, and exceptions.
 
 ## Types and constraints
 
@@ -226,13 +234,13 @@ Apply constraints with `Annotated`, for example `Annotated[UInt8, Range(18, 120)
 
 ## Benchmark details
 
-All results below come from the same local, release-profile 0.2.0 candidate run against the actual 0.1.0 wheel downloaded from PyPI: Apple M4 Pro Mac mini, 24 GiB RAM, macOS 26.7.3, CPython 3.11.14, one configured worker. Timings are medians of three fresh process medians, with two warmups and five calls each. Input creation and schema compilation are outside the timer. Each RSS figure is a separate first-call sample with external 0.5 ms polling. An independent [Linux VM run](https://github.com/eddiethedean/licanius/blob/2fcd9a4ece8da751ba5b94629b72af2dde7f7bbc/docs/releases/0.2.0-linux-peer-matrix.json) also measured the tested manylinux wheel; the figures below are specifically from the Mac.
+All results below come from the same local, release-profile 0.2.0 pre-publication benchmark run against the actual 0.1.0 wheel downloaded from PyPI: Apple M4 Pro Mac mini, 24 GiB RAM, macOS 26.7.3, CPython 3.11.14, one configured worker. Timings are medians of three fresh process medians, with two warmups and five calls each. Input creation and schema compilation are outside the timer. Each RSS figure is a separate first-call sample with external 0.5 ms polling. An independent [Linux VM run](https://github.com/eddiethedean/licanius/blob/2fcd9a4ece8da751ba5b94629b72af2dde7f7bbc/docs/releases/0.2.0-linux-peer-matrix.json) also measured the tested manylinux wheel; the figures below are specifically from the Mac.
 
 The static charts connect measured row counts only, using clearly labeled logarithmic axes where the ranges differ substantially. For mouse-hover comparisons and exact values by size, [download the standalone interactive HTML](https://github.com/eddiethedean/licanius/blob/b1c36fa261eea5528b01820727eeacc0a97464e9/docs/benchmark-graphics/phase-0.2.0-lines-explorer.html) and open it in a browser. The static graphics and numerical tables work directly on GitHub and PyPI.
 
 ### Arrow: speed without proportional workspace
 
-| Prepared Arrow workload | Licanius 0.1 | Licanius 0.2 candidate | PyArrow compute | Polars expressions |
+| Prepared Arrow workload | Licanius 0.1 | Licanius 0.2.0 build | PyArrow compute | Polars expressions |
 |---|---:|---:|---:|---:|
 | 100K valid rows | 1.082 ms | **0.051 ms** | 0.412 ms | 0.715 ms |
 | 1M valid rows | 11.060 ms | **0.353 ms** | 3.873 ms | 2.618 ms |
@@ -272,7 +280,7 @@ Returned representations differ. Licanius checks the existing records; the peer 
 
 ![Sampled RSS line graphs from 100K to 500K rows for report-only coercion and retained normalized output](https://raw.githubusercontent.com/eddiethedean/licanius/b1c36fa261eea5528b01820727eeacc0a97464e9/docs/benchmark-graphics/phase-0.2.0-lines-coercion-memory.png)
 
-The candidate reserved 32,364 managed bytes for report-only coercion and 32,428 bytes for output staging, regardless of conversion rate. Retained normalized dictionaries allocate additional Python memory. msgspec remains faster at producing retained Structs on the measured coercion workloads; the outputs and diagnostic duties differ.
+The measured 0.2.0 build reserved 32,364 managed bytes for report-only coercion and 32,428 bytes for output staging, regardless of conversion rate. Retained normalized dictionaries allocate additional Python memory. msgspec remains faster at producing retained Structs on the measured coercion workloads; the outputs and diagnostic duties differ.
 
 **Reproduce these results:** [raw peer data](https://github.com/eddiethedean/licanius/blob/6a22318ea6d28f22f250bbb1e9b49e9ed719a7b9/docs/releases/0.2.0-local-preflight.json) (186 timing process runs, 58 RSS samples) · [staged optimization results](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/releases/phase-0.2-gap-followup.json) · [methodology and artifact hashes](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/PERFORMANCE.md) · [benchmark runner](https://github.com/eddiethedean/licanius/blob/6a22318ea6d28f22f250bbb1e9b49e9ed719a7b9/benchmarks/run_phase_02.py).
 
@@ -284,7 +292,7 @@ The candidate reserved 32,364 managed bytes for report-only coercion and 32,428 
 - Python records must be exact built-in dictionaries with exact string keys. Do not mutate source data during validation.
 - Nested models, declared text fields, raw JSON/CSV ingestion, parallel workers, and FastAPI integration are later roadmap features.
 
-See the [validation contract](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/CONTRACT.md), [platform matrix](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/RELEASING.md#python-wheel-targets), and [roadmap](https://github.com/eddiethedean/licanius/blob/main/ROADMAP.md) for more detail.
+See the [schema guide](https://github.com/eddiethedean/licanius/blob/main/docs/guide/SCHEMAS.md), [platform matrix](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/RELEASING.md#python-wheel-targets), and [roadmap](https://github.com/eddiethedean/licanius/blob/main/ROADMAP.md) for more detail.
 
 ## Development
 

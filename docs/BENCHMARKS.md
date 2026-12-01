@@ -1,6 +1,6 @@
 # Benchmark results
 
-Licanius is designed to validate existing data quickly with predictable managed native workspace. The graphs below use the measured 0.2.0 candidate results; they are not a claim about every workload or competitor.
+Licanius is designed to validate existing data quickly with predictable managed native workspace. The graphs below use measured results from a release-profile 0.2.0 build before publication; they are not a claim about every workload or competitor.
 
 [Open the interactive benchmark explorer →](benchmark-graphics/phase-0.2.0-lines-explorer.html){ .md-button .md-button--primary }
 

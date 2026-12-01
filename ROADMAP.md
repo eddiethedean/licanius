@@ -1,6 +1,6 @@
 # Licanius release roadmap
 
-State: **0.1.0 published; 0.2.0 versioned release candidate**. See the [0.2.0 release record](docs/releases/0.2.0.md) for gate evidence and remaining publication steps. The 15 planned feature releases run from 0.1.0 through 0.15.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
+Feature baseline: **0.2.0**. Phases 0.1 and 0.2 are implemented; 0.3 through 0.15 describe future gated work. See the [0.2.0 API reference](docs/API.md) for supported functionality and the [0.2.0 release record](docs/releases/0.2.0.md) for the actual gate and publication evidence. The 15 planned feature releases run from 0.1.0 through 0.15.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
 
 ## Universal gates U1–U9 (every phase)
 
@@ -239,4 +239,4 @@ GPU, persistent validation attestations or trusted statistics skipping, distribu
 
 ## Next work
 
-0.2 next: follow P01–P07 in the [implementation plan](docs/phases/0.2.md), starting with the model/compiler and reference contract, then typed serial Arrow and Python row execution, optional coercion, evidence, and updated README and benchmark graphics. Do not port the proof of concept wholesale or mark any gate complete based on past measurements.
+The next feature phase is [0.3.0](#030--measured-native-parallelism-and-fused-numeric-kernels): measured native parallelism and fused numeric kernels. Preserve the 0.2.0 serial baseline, strict validation, bounded workspace and deterministic diagnostics. Do not port the proof of concept wholesale or mark gates complete based on past measurements.

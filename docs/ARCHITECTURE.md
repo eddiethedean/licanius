@@ -1,27 +1,33 @@
 # Architecture and implementation
 
-This document describes the current 0.1 implementation and planned extensions. The current implementation remains unreleased and its cross-platform and ownership gates are not all closed.
+This document describes the 0.2.0 architecture and distinguishes proposed extensions. For the public interface, see the [API reference](API.md). Phase 0.2 release evidence and limitations are retained in the [release record](releases/0.2.0.md).
 
 ## Layer boundaries
 
 ```text
-Python API: schema declarations, compile(), public errors and immutable reports
-       | PyO3 adapter: schema translation, capsule ownership, GIL/exception boundary
+Python API: declarations, compile/cache, public errors, immutable reports
+       |
        v
-Rust core: immutable compiled schema + validated batch views
-       | planner: workspace preflight, typed kernel selection, partition scheduling
-       v
-Scalar reference / optimized kernels      ordered report accumulator
-       | read existing Arrow values          | exact counter + bounded prefix
-       +-------------------------------------+
-       | report values; explicit conversion output only when requested
-       v
-Python report adapter
+PyO3 adapter: schema translation, workspace preflight, exception boundary
+       |                                    |
+       v                                    v
+Arrow C Data/Stream ownership       Exact Python dictionary traversal
+       |                                    | strict or explicit conversion
+       v                                    v
+Rust core: typed Arrow scans        Native scalar checks and optional output
+       |                                    |
+       +---------- checked counts ----------+
+                         |
+                         v
+              Deterministic bounded prefix
+                         |
+                         v
+              Python report / requested output
 ```
 
-The current core crate is Python-independent and owns primitive descriptors, the serial scalar scan, checked counters, bounded report samples and the workspace planner. The PyO3 crate owns Arrow C Data/Stream capsule transfer and error mapping. The Python package compiles ordered declarations, aliases, nullability and numeric bounds. It has no PyArrow or Polars runtime dependency. Arrow Rust array/schema crates are pinned in `Cargo.lock` with the FFI feature enabled; Rayon is not included. Implementation details and remaining verification are tracked in the [0.1 phase plan](phases/0.1.md).
+The core crate is Python-independent and owns eleven primitive descriptors, compiled numeric rules, typed serial Arrow scans, checked counters, bounded report samples and workspace planning. The PyO3 crate owns Arrow C Data/Stream capsule transfer, exact Python dictionary validation, scalar coercion, copy-on-write normalized output and error mapping. The Python package compiles ordered declarations, aliases, nullability, constraints and external names, caches immutable schemas by model class, and adapts native reports. It has no PyArrow or Polars runtime dependency. Arrow Rust array/schema crates are pinned in `Cargo.lock` with the FFI feature enabled; Rayon is not included. The [0.2 phase plan](phases/0.2.md) records implementation details.
 
-In 0.7 the compiler builds immutable fixed-schema struct/list descriptors from reusable ValidationModel and supported TypedDict declarations. Share compiled acyclic child schemas, resolve forward annotations once, and retain local alias/nullability/constraint metadata at each reference. Reject unresolved or recursive schema graphs. Use the same descriptors for Arrow and exact Python nested values; maintain bounded depth-first traversal state, typed path segments and checked counters per worker. Null/invalid parents suppress inaccessible descendants; a valid container with a failed length rule still validates accessible children. Track active ancestors only for Python object cycles and allow shared acyclic subobjects. Strict/report-only leaves and containers remain untouched; explicit Python normalization reuses unchanged subtrees and copies modified ancestor paths. Account output separately.
+The planned 0.7 compiler will build immutable fixed-schema struct/list descriptors from reusable ValidationModel and supported TypedDict declarations. Share compiled acyclic child schemas, resolve forward annotations once, and retain local alias/nullability/constraint metadata at each reference. Reject unresolved or recursive schema graphs. Use the same descriptors for Arrow and exact Python nested values; maintain bounded depth-first traversal state, typed path segments and checked counters per worker. Null/invalid parents suppress inaccessible descendants; a valid container with a failed length rule still validates accessible children. Track active ancestors only for Python object cycles and allow shared acyclic subobjects. Strict/report-only leaves and containers remain untouched; explicit Python normalization reuses unchanged subtrees and copies modified ancestor paths. Account output separately.
 
 The Python schema compiler normalizes supported familiar Python annotations to canonical Licanius descriptors before passing them to Rust. Alias normalization happens once at compilation, preserves constraints and nullability, and is independent of the input producer. Native planning and execution use the same descriptors and kernels as explicit types, with no alias-specific hot loops or inferred casts. The phased mapping is defined in [the validation contract](CONTRACT.md#python-annotation-mappings).
 
@@ -29,28 +35,28 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 
 | Location | Responsibility |
 |---|---|
-| crates/licanius-core/src/lib.rs | current primitive schema, numeric rule compilation, Arrow batch scan, bounded report and workspace plan |
-| crates/licanius-python/src/lib.rs | current PyO3 receiver/exports, Python errors, Arrow capsule ownership boundary |
+| crates/licanius-core/src/lib.rs | Primitive schema and numeric rules, typed Arrow batch scan, bounded reports and workspace plan |
+| crates/licanius-python/src/lib.rs | PyO3 entry points, Arrow capsule ownership, native Python record checks, scalar coercion and normalized output |
 | python/licanius | current declarative API, type aliases, immutable reports and estimates |
 | crates/licanius-core/src/schema (future split) | expanded immutable fields, rules, type descriptors, storage metadata |
 | crates/licanius-core/src/validation (future split) | reference and optimized kernels |
-| crates/licanius-core/src/coercion (0.2+) | canonical scalar text/numeric conversion and checked target rules |
+| Dedicated coercion module (future split) | Canonical scalar text/numeric conversion and checked target rules; current Python adapter implements conversion |
 | crates/licanius-core/src/text (0.6+) | bounded JSON/CSV readers; Arrow string adapters in 0.10 share coercion kernels |
-| crates/licanius-core/src/report | checked counts, ordered bounded samples, record layout |
-| crates/licanius-core/src/workspace | capacity calculations, reservations, accounting |
-| crates/licanius-core/src/arrow | approved owned Arrow batch views and physical storage adapters |
-| tests | current installed-wheel integration and Rust unit tests; expanded fault/oracle gates remain in progress |
-| benchmarks | current synthetic PyArrow/Polars comparison harness; larger release evidence remains pending |
+| crates/licanius-core/src/report (future split) | checked counts, ordered bounded samples, record layout |
+| crates/licanius-core/src/workspace (future split) | capacity calculations, reservations, accounting |
+| crates/licanius-core/src/arrow (future split) | approved owned Arrow batch views and physical storage adapters |
+| tests | Installed-wheel integration and Rust unit tests; independent row/coercion and Arrow oracles |
+| benchmarks | Synthetic Arrow and Python peer/optimization benchmarks; measured evidence and limitations in the release record |
 
-The first implementation supports CPU `UInt8`, `UInt64` and `Float64` Arrow fields, single-worker validation, exact error counts, capped deterministic diagnostics and exact matching-input workspace estimates. It does not validate Python dicts, coerce or reconstruct values, support nested/encoded Arrow, or claim parallel performance.
+0.2.0 supports all eleven fixed-width numeric/Boolean descriptors, strict CPU Arrow and exact Python dictionary validation, explicit Python scalar coercion, capped deterministic diagnostics and mode-specific matching-input workspace estimates. Only the explicit normalized output operation can reconstruct changed dictionaries. Nested or encoded Arrow and parallel workers remain future work.
 
 ## Ownership and FFI
 
-For 0.1 consume CPU exports with no requested schema, prefer stream if both supported methods exist, and never retry a failed export through a different path. Metadata checks use already available schema-only exports. The implementation uses Arrow PyCapsule / C Data and C Stream imports through Arrow Rust APIs. Rust buffer identity is tested at the C Data import boundary; installed-wheel tests check source nonmutation, producer buffer release and that reports do not retain the producer. These checks do not replace the outstanding cross-platform callback/lifetime review. Never accept raw integer addresses. Arrow conforming native producers remain a trust boundary, not a security sandbox. Arbitrary malicious native pointers cannot be safely made trustworthy by Python validation; test malformed metadata only through safely allocated fixtures. No unchecked buffer arithmetic, no reading past initialized storage, no unsafe casts without documented alignment/length/offset/lifetime invariants.
+For 0.1 consume CPU exports with no requested schema, prefer stream if both supported methods exist, and never retry a failed export through a different path. Metadata checks use already available schema-only exports. The implementation uses Arrow PyCapsule / C Data and C Stream imports through Arrow Rust APIs. Rust buffer identity is tested at the C Data import boundary; installed-wheel tests check source nonmutation, producer buffer release and that reports do not retain the producer. See the phase release record for the tested platform matrix and scope of the ownership evidence. Never accept raw integer addresses. Arrow conforming native producers remain a trust boundary, not a security sandbox. Arbitrary malicious native pointers cannot be safely made trustworthy by Python validation; test malformed metadata only through safely allocated fixtures. No unchecked buffer arithmetic, no reading past initialized storage, no unsafe casts without documented alignment/length/offset/lifetime invariants.
 
 The producer and caller must keep all value, validity, offset and child buffers stable for the entire import and validation call, including while native workers run without the GIL. Holding an owner alive is insufficient to exclude another writable alias. Validate protocol and supported metadata at import; arbitrary capsule exports do not prove absence of writers. A caller using shared writable backing (for example, a NumPy-backed Arrow array) must prevent writes through all aliases until the call returns, using an application lock or exclusive ownership. Reject unsupported exporters or representations explicitly; do not silently copy to make concurrent mutation safe. Test supported shared backing with synchronized access; do not deliberately race Rust reads against native writes.
 
-No zero-copy claim for conversions performed in the producer. Compare underlying buffer identity through supported exporters, check nonmutation and explain that input is retained/owned only as long as required. Avoid `to_arrow()` / `to_pandas()` implicit fallback; explicit unsupported error rather than copying secretly. In 0.1, finite conforming streams are consumed to observed exhaustion, one batch at a time; old batches are released before pulling subsequent ones where possible. No unbounded prefetch. In phase 0.2, enforce optional streaming limits with one end-of-input probe at the configured bound, as specified in [the contract](CONTRACT.md#02-streaming-limits).
+No zero-copy claim for conversions performed in the producer. Compare underlying buffer identity through supported exporters, check nonmutation and explain that input is retained/owned only as long as required. Avoid `to_arrow()` / `to_pandas()` implicit fallback; explicit unsupported error rather than copying secretly. In 0.1, finite conforming streams are consumed to observed exhaustion, one batch at a time; old batches are released before pulling subsequent ones where possible. No unbounded prefetch. 0.2 enforces optional streaming limits with one end-of-input probe at the configured bound, as specified in [the contract](CONTRACT.md#02-streaming-limits).
 
 ## Memory design
 
@@ -62,10 +68,10 @@ Coercion uses target-native temporary scalars and the same bounded report/worksp
 
 ## Dispatch and data paths
 
-The 0.1 row-wise scan is the straightforward reference. In 0.2 add a portable typed column engine, downcasting once per batch/field and moving bound/type selection outside the per-value loop; separate count reductions from bounded ordered sampling. Investigate compact/reusable schema mismatch scratch without weakening pre-export budget checks. In 0.3 specialize full-domain, one-sided and two-sided bounds and finite floats, adaptive bitmap words and tiles, per-partition bounded samples and lazy workers. Null bitmap handling must respect bit offsets, all valid/null/mixed chunks and suppress null payload values. Tile sample when it can improve prefix; continue count through all data. SIMD loads use complete initialized in-bounds vectors and scalar remainder; parity with scalar on every architecture; portable builds use runtime detection, never unsafe fast-math. Adaptive worker planning based on real touched bytes/chunks, threshold measured against spawn overhead. In 0.4 use physical run/key work estimates, bounded dense/direct-mapped dictionary tables and global report quotas. See [the optimization inventory](OPTIMIZATIONS.md) for the implementation detail and evidence gates.
+The 0.1 row-wise scan is the straightforward reference. 0.2 implements a portable typed column engine with type/rule dispatch outside the hot loop, count reductions separated from bounded ordered sampling, and a matching-schema fast path without weakening pre-export budget checks. In 0.3 specialize full-domain, one-sided and two-sided bounds and finite floats, adaptive bitmap words and tiles, per-partition bounded samples and lazy workers. Null bitmap handling must respect bit offsets, all valid/null/mixed chunks and suppress null payload values. Tile sample when it can improve prefix; continue count through all data. SIMD loads use complete initialized in-bounds vectors and scalar remainder; parity with scalar on every architecture; portable builds use runtime detection, never unsafe fast-math. Adaptive worker planning based on real touched bytes/chunks, threshold measured against spawn overhead. In 0.4 use physical run/key work estimates, bounded dense/direct-mapped dictionary tables and global report quotas. See [the optimization inventory](OPTIMIZATIONS.md) for the implementation detail and evidence gates.
 
 Row model validates existing exact dicts in one traversal, with schema-width reusable presence/code scratch, verified positional lookup and compiled small/wide fallback. Specialize strict and report-only paths to avoid conversion or boxing work. Bound retained compiled schemas and key metadata; Python object path retains GIL and does not promise parallelism. No dynamic Python callbacks on hot native buffers.
 
-From 0.2, compile optional coercion policies alongside strict schemas and route exact strings through a shared target-specific native parser. Keep the strict fast path and apply target validation immediately after scalar conversion. In 0.6, investigate verified schema-order lookup, native-width integer parsing/boxing, adaptive bounded caches and changed-row construction. In 0.6 feed bounded JSON/CSV token buffers into these same parsers; in 0.10 add borrowed Arrow UTF-8 buffers; parallelize only owned/borrowed native data whose lifetime is guaranteed. Explicit native output adapters produce typed values directly without an intermediate Python tree. In 0.8 introduce the FastAPI decoded-object adapter with nested schema references; in 0.9 reuse conversion and validation for direct raw JSON requests and fused JSON response serialization of supported nested shapes, keeping transport/serialization separate from the report contract. See [the coercion contract](CONTRACT.md#optional-coercion).
+From 0.2, compile optional coercion policies alongside strict schemas and route exact strings through a shared target-specific native parser. Keep the strict fast path and apply target validation immediately after scalar conversion. 0.2 already uses verified schema-key lookup, native scalar parsing and copy-on-write changed-row construction; 0.6 will investigate further text optimizations and adaptive bounded caches. In 0.6 feed bounded JSON/CSV token buffers into these same parsers; in 0.10 add borrowed Arrow UTF-8 buffers; parallelize only owned/borrowed native data whose lifetime is guaranteed. Explicit native output adapters produce typed values directly without an intermediate Python tree. In 0.8 introduce the FastAPI decoded-object adapter with nested schema references; in 0.9 reuse conversion and validation for direct raw JSON requests and fused JSON response serialization of supported nested shapes, keeping transport/serialization separate from the report contract. See [the coercion contract](CONTRACT.md#optional-coercion).
 
 Upstream: [Arrow Columnar Format](https://arrow.apache.org/docs/format/Columnar.html), [PyO3](https://pyo3.rs/v0.29.0/), [maturin](https://www.maturin.rs/distribution.html).

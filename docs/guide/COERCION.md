@@ -1,0 +1,52 @@
+# Optional scalar coercion
+
+Strict validation never converts values implicitly. For Python records, opt in to checking converted values without changing the source, or explicitly request normalized dictionaries. This applies to already-decoded records, not raw JSON/CSV documents or Arrow string columns.
+
+```python
+from licanius import Float64, UInt8, ValidationModel
+
+class Reading(ValidationModel):
+    percent: UInt8
+    temperature: Float64
+    active: bool
+
+schema = Reading.compile()
+rows = [{"percent": "25", "temperature": "12.5", "active": "true"}]
+assert not schema.validate_rows(rows).valid
+assert schema.validate_rows(rows, coerce=True).valid
+report, normalized = schema.coerce_rows(rows)
+assert report.valid
+assert normalized == [{"percent": 25, "temperature": 12.5, "active": True}]
+assert rows[0]["percent"] == "25"
+```
+
+## Conversion rules
+
+| Exact source type | Accepted targets |
+|---|---|
+| Already canonical scalar | Unchanged, subject to all value rules |
+| `str` | Integer, float, and Bool using the ASCII grammar below |
+| `int` | Integer in range; float only when exactly representable and within the Int64/UInt64 union; Bool only 0 or 1 |
+| `float` | Integer only when finite, integral and in range; Float32 only when lossless; Float64 finite |
+| `bool` | Bool only |
+| `None` | Nullable fields only |
+
+Other types, including scalar subclasses, do not convert. Numeric-object conversions are exact; float text is first parsed to correctly rounded binary64 and then checked for range and exact Float32 representation as applicable. No custom conversion hooks, input-type inference or text-to-null conversion occurs.
+
+### Text grammar
+
+The token limit is 128 characters **before trimming**; only ASCII is accepted. Surrounding ASCII space, tab, newline, carriage return, vertical tab, and form feed are trimmed. The following grammars apply to the entire trimmed token:
+
+| Target | Grammar / values |
+|---|---|
+| Integer | `[+-]?[0-9]+` |
+| Float | `[+-]?(?:[0-9]+(?:\.[0-9]*)?\|\.[0-9]+)(?:[eE][+-]?[0-9]+)?` |
+| Bool | `true`, `false` (ASCII case-insensitive), `0`, `1` |
+
+Leading zeros and signed integer zero are allowed; negative nonzero unsigned values reject. Float underflow to signed zero is allowed. Empty tokens, Unicode digits/whitespace, underscores, hexadecimal, `nan`, `inf`, embedded whitespace and textual null reject. Parsed values must satisfy all declared constraints.
+
+## Output and memory
+
+Use `validate_row(..., coerce=True)` or `validate_rows(..., coerce=True)` when only the report is needed. `coerce_rows` requires an exact list and returns `(report, normalized)`; the normalized list is `None` for invalid input. If every value is canonical and valid, the original list is returned by identity. Otherwise, only changed dictionaries are copied into a new list; unchanged rows and unchanged values are shared. Source data is never modified.
+
+Normalized output allocates Python objects and can grow with record count. It is not part of the managed native workspace limit. Use the `rows_coerce` or `rows_output` workspace estimate mode to distinguish the paths. See [memory and diagnostics](RESOURCES.md).

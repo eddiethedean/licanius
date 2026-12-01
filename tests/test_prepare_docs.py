@@ -15,7 +15,14 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert (destination / MARKER).is_file()
     assert (ROOT / "README.md").read_bytes() == original_readme
     home = (destination / "README.md").read_text(encoding="utf-8")
-    assert "[API contract](docs/CONTRACT.md)" in home
+    assert "[API reference](docs/API.md)" in home
+    assert "[Benchmarks](docs/BENCHMARKS.md)" in home
+    assert "[roadmap](ROADMAP.md)" in home
+    assert "[platform matrix](docs/RELEASING.md#python-wheel-targets)" in home
+    assert "[coercion guide](docs/guide/COERCION.md)" in home
+    assert "[schema guide](docs/guide/SCHEMAS.md)" in home
+    assert "[Contributing guidelines](CONTRIBUTING.md)" in home
+    assert "[raw peer data](https://github.com/" in home
     frontmatter = json.loads(home.split("---", 2)[1])
     raw = json.loads((ROOT / "docs/releases/0.2.0-local-preflight.json").read_text(encoding="utf-8"))
 
@@ -34,6 +41,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert (destination / "docs/assets/licanius-mark.svg").is_file()
     assert "](docs/benchmark-graphics/phase-0.2.0-lines-arrow-runtime.png)" in home
     for path in ("ROADMAP.md", "CHANGELOG.md", "docs/CONTRACT.md",
+                 "docs/API.md", "docs/guide/SCHEMAS.md", "docs/guide/ARROW.md",
+                 "docs/guide/ROWS.md", "docs/guide/COERCION.md", "docs/guide/RESOURCES.md",
                  "docs/benchmark-graphics/phase-0.2.0-lines-explorer.html",
                  "docs/releases/0.2.0-local-preflight.json", "benchmarks/README.md"):
         assert (destination / path).is_file()
@@ -72,3 +81,42 @@ def test_homepage_code_example_is_executable(capsys):
     code = html.unescape(re.sub(r"<[^>]+>", "", example.group(1)))
     exec(compile(code, "documentation homepage example", "exec"), {})
     assert capsys.readouterr().out == "True\n"
+
+
+@pytest.mark.parametrize("path", [
+    "docs/guide/SCHEMAS.md",
+    "docs/guide/ARROW.md",
+    "docs/guide/ROWS.md",
+    "docs/guide/COERCION.md",
+    "docs/guide/RESOURCES.md",
+])
+def test_user_guide_examples_work_in_isolation(path):
+    markdown = (ROOT / path).read_text(encoding="utf-8")
+    examples = re.findall(r"```python\n(.*?)\n```", markdown, re.S)
+    assert examples
+    for index, example in enumerate(examples):
+        exec(compile(example, f"{path} example {index + 1}", "exec"), {"__name__": "__main__"})
+
+
+def test_reference_documents_all_public_names_and_report_fields():
+    from dataclasses import fields
+
+    import licanius
+
+    reference = (ROOT / "docs/API.md").read_text(encoding="utf-8")
+    for name in licanius.__all__:
+        assert name in reference, f"Public name missing from API reference: {name}"
+    for cls in (licanius.ValidationReport, licanius.ValidationIssue, licanius.SchemaReport,
+                licanius.SchemaIssue, licanius.WorkspaceEstimate):
+        for field in fields(cls):
+            assert f"`{field.name}:" in reference, f"Missing field: {cls.__name__}.{field.name}"
+    for name in ("validate_many", "validate_row", "validate_rows", "coerce_rows",
+                 "check_schema", "estimate_workspace"):
+        import inspect
+
+        method = getattr(licanius.CompiledSchema, name)
+        assert f"### {name}\n" in reference
+        block = reference.split(f"### {name}\n", 1)[1].split("```text\n", 1)[1].split("```", 1)[0]
+        for parameter in inspect.signature(method).parameters.values():
+            if parameter.name != "self":
+                assert parameter.name in block, f"Missing parameter: {name}.{parameter.name}"

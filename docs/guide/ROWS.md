@@ -1,0 +1,30 @@
+# Validate Python records
+
+Use `validate_row` for one record or `validate_rows` for a list or finite iterable. You do not need PyArrow, a model object for each row, or a list conversion for an iterator.
+
+```python
+from typing import Annotated
+from licanius import Ge, UInt64, ValidationModel
+
+class Event(ValidationModel):
+    id: Annotated[UInt64, Ge(1)]
+    active: bool
+
+schema = Event.compile()
+assert schema.validate_row({"id": 1, "active": True}).valid
+records = iter([{"id": 1, "active": True}, {"id": 0, "active": False}])
+report = schema.validate_rows(records)
+assert report.rows_examined == 2
+assert report.error_count == 1
+assert report.errors[0].code == "lower_bound"
+```
+
+## Shape and ordering
+
+Only exact built-in dictionaries with exact built-in `str` keys are accepted as records. Every declared key is required, including nullable keys. Extra keys are errors; key ordering for declared fields is immaterial. Non-dictionaries in an iterable are reported as malformed rows. Top-level dictionaries, strings, bytes (including their subclasses) and non-iterables are rejected as row collections. Use an iterable of records rather than a mapping or text object.
+
+Invalid declared fields are reported in schema order; unexpected keys follow in dictionary insertion order. A malformed row gets one `invalid_row` issue and no field checks. A missing key, an invalid/non-string key or an extra key has its own issue. A failing present field gets at most one primary code. [See the complete diagnostic reference](../API.md#diagnostic-codes).
+
+A finite iterator is consumed one item at a time; Licanius does not close the caller's iterator, retain rows, or reconstruct records. Keep the input unchanged during the call. If `max_rows` is set, at most that many records are validated; a generic iterable can yield one extra item to distinguish exhaustion from excess. That extra item is not validated, and excess raises `LimitExceededError` without a partial report. Exact lists can be checked by length first. No limit bounds time spent inside a producer pull.
+
+Strict mode is the default. Use [optional coercion](COERCION.md) when existing dictionaries contain numeric or boolean text, including already-decoded JSON or CSV rows.

@@ -86,13 +86,25 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
 
         text = re.sub(r"\]\(([^\s()]+/)\)", directory_link, text)
         if path == destination / "README.md":
-            # Use site navigation for the root guide's top-level convenience
-            # links; leave pinned historical evidence links elsewhere intact.
-            for label, local in (("API contract", "docs/CONTRACT.md"),
-                                 ("Benchmarks", "docs/BENCHMARKS.md"),
-                                 ("Roadmap", "ROADMAP.md")):
-                text = re.sub(r"\[" + re.escape(label) + r"\]\(https://github\.com/eddiethedean/licanius/[^)]+\)",
-                              f"[{label}]({local})", text, count=1)
+            # Keep ordinary documentation destinations inside the version being
+            # built. Preserve immutable raw data and historical evidence URLs.
+            guide_paths = {
+                "docs/API.md", "docs/CONTRACT.md", "docs/BENCHMARKS.md",
+                "docs/guide/SCHEMAS.md", "docs/guide/COERCION.md",
+                "docs/RELEASING.md", "docs/phases/0.2.md", "ROADMAP.md",
+                "CONTRIBUTING.md", "LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md",
+            }
+
+            def local_guide_link(match: re.Match[str]) -> str:
+                target, fragment = match.group(1), match.group(2) or ""
+                if target in guide_paths and (destination / target).is_file():
+                    return f"]({target}{fragment})"
+                return match.group(0)
+
+            text = re.sub(
+                r"\]\(https://github\.com/eddiethedean/licanius/blob/(?:main|v[0-9.]+|[0-9a-f]{40})/([^#)\s]+)(#[^)\s]+)?\)",
+                local_guide_link, text,
+            )
             # The PyPI README uses absolute immutable URLs. Serve the same
             # tracked graphics and the local interactive explorer on the site.
             text = re.sub(
