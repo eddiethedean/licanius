@@ -5,8 +5,8 @@ from __future__ import annotations
 import inspect
 import math
 import re
-import struct
 import sys
+import struct
 import types
 import typing
 import weakref
@@ -243,174 +243,21 @@ def _option_int(name: str, value: object) -> int:
     return value
 
 
-def _bounded_display(text: str, limit: int = 256) -> str:
-    if len(text) <= limit:
-        try:
-            encoded = text.encode("utf-8")
-        except UnicodeEncodeError:
-            encoded = b""
-        if encoded and len(encoded) <= limit:
-            return text
-    suffix = "…"
-    byte_limit = max(0, limit - len(suffix.encode("utf-8")))
-    parts: list[str] = []
-    used = 0
-    truncated = False
-    replaced = False
-    for character in text:
-        try:
-            display_character = character
-            size = len(character.encode("utf-8"))
-        except UnicodeEncodeError:
-            display_character = "�"
-            size = len(display_character.encode("utf-8"))
-            replaced = True
-        if used + size > byte_limit:
-            truncated = True
-            break
-        parts.append(display_character)
-        used += size
-    if not truncated:
-        return "".join(parts) if replaced else text
-    return "".join(parts) + suffix
-
-
-def _coerce_python_value(kind: str, value: object) -> object:
-    if type(value) is float and kind.startswith(("UInt", "Int")) and math.isfinite(value) and value.is_integer():
-        return int(value)
-    if type(value) is int and kind.startswith("Float"):
-        try:
-            converted = float(value)
-        except OverflowError:
-            return value
-        return converted if int(converted) == value else value
-    if type(value) is int and kind == "Bool" and value in (0, 1):
-        return value == 1
-    if type(value) is not str:
-        return value
-    token = value.strip(" \t\n\r\v\f")
-    if len(value) > 128 or not token or not token.isascii():
-        return value
-    try:
-        if kind.startswith(("UInt", "Int")):
-            if re.fullmatch(r"[+-]?[0-9]+", token) is None:
-                return value
-            return int(token, 10)
-        if kind.startswith("Float"):
-            if re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", token) is None:
-                return value
-            return float(token)
-        if kind == "Bool":
-            if token.lower() in ("true", "false"):
-                return token.lower() == "true"
-            if token in ("0", "1"):
-                return token == "1"
-    except (ValueError, OverflowError):
-        return value
-    return value
-
-
-def _check_python_value(
-    kind: str,
-    value: object,
-    nullable: bool,
-    lower: object,
-    upper: object,
-    rules: tuple[tuple[str, str], ...],
-    coerce: bool,
-    *,
-    original: object | None = None,
-    already_coerced: bool = False,
-) -> str | None:
-    if value is None:
-        return None if nullable else "null_not_allowed"
-    if original is None:
-        original = value
-    if coerce and not already_coerced:
-        value = _coerce_python_value(kind, value)
-    if kind == "Bool":
-        if coerce and type(value) is int:
-            if value not in (0, 1):
-                return "out_of_range"
-        if type(value) is not bool:
-            return "invalid_token" if coerce and type(original) is str else "type_mismatch"
-        for rule, encoded in rules:
-            expected = encoded == "true"
-            if rule == "eq" and value is not expected:
-                return "not_equal"
-            if rule == "ne" and value is expected:
-                return "forbidden_value"
-        return None
-    if kind.startswith(("UInt", "Int")):
-        if type(value) is float and coerce:
-            if not math.isfinite(value):
-                return "non_finite"
-            if not value.is_integer():
-                return "precision_loss"
-            value = int(value)
-        if type(value) is not int:
-            return "invalid_token" if coerce and type(original) is str else "type_mismatch"
-        bits = int(kind[4:] if kind.startswith("UInt") else kind[3:])
-        lo, hi = (0, (1 << bits) - 1) if kind.startswith("UInt") else (-(1 << (bits - 1)), (1 << (bits - 1)) - 1)
-        if not lo <= value <= hi:
-            return "out_of_range"
-        actual: int | float = value
-    else:
-        if type(value) is int and coerce:
-            if not -(1 << 63) <= value <= (1 << 64) - 1:
-                return "out_of_range"
-            try:
-                converted = float(value)
-            except OverflowError:
-                return "out_of_range"
-            if int(converted) != value:
-                return "precision_loss"
-            value = converted
-        if type(value) is not float:
-            return "invalid_token" if coerce and type(original) is str else "type_mismatch"
-        if not math.isfinite(value):
-            return "non_finite"
-        if kind == "Float32":
-            try:
-                as_f32 = struct.unpack("!f", struct.pack("!f", value))[0]
-            except OverflowError:
-                return "out_of_range"
-            if as_f32 != value or (value == 0.0 and math.copysign(1.0, as_f32) != math.copysign(1.0, value)):
-                if coerce and type(original) is str and as_f32 == 0.0:
-                    value = as_f32
-                else:
-                    return "precision_loss"
-            else:
-                value = as_f32
-        actual = value
-    for bound, is_lower, inclusive in ((lower, True, None), (upper, False, None)):
-        if bound is None:
-            continue
-        endpoint, inclusive = bound
-        try:
-            endpoint_value = float(endpoint) if kind.startswith("Float") else int(endpoint)
-        except ValueError:
-            continue
-        if (actual < endpoint_value or (actual == endpoint_value and not inclusive)) if is_lower else (actual > endpoint_value or (actual == endpoint_value and not inclusive)):
-            return "lower_bound" if is_lower else "upper_bound"
-    for rule, encoded in rules:
-        expected: int | float = float(encoded) if kind.startswith("Float") else int(encoded)
-        if rule == "eq" and actual != expected:
-            return "not_equal"
-        if rule == "ne" and actual == expected:
-            return "forbidden_value"
-        if rule == "multiple_of":
-            if kind.startswith("Float"):
-                numerator, denominator = actual.as_integer_ratio()
-                divisor_numerator, divisor_denominator = expected.as_integer_ratio()
-                if (numerator * divisor_denominator) % (denominator * divisor_numerator):
-                    return "not_multiple_of"
-            elif actual % expected:
-                return "not_multiple_of"
-    return None
-
-
 def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
+    is_row_report = data.get("row_mode", False)
+    capacities = [
+        ("report", data["report_bytes"]),
+        (
+            "row_field_slots" if is_row_report else "primitive_field_views",
+            data["field_view_bytes"],
+        ),
+        ("sample_records", data["sample_bytes"]),
+    ]
+    if is_row_report:
+        capacities.append(("extra_key_samples", data["extra_sample_bytes"]))
+        if data["conversion_bytes"]:
+            capacities.append(("conversion_values", data["conversion_bytes"]))
+    capacities.append(("schema_compatibility", data["schema_bytes"]))
     return ValidationReport(
         rows_examined=data["rows_examined"],
         error_count=data["error_count"],
@@ -418,12 +265,7 @@ def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
         valid=data["valid"],
         truncated=data["truncated"],
         managed_bytes=data["managed_bytes"],
-        capacities=(
-            ("report", data["report_bytes"]),
-            ("primitive_field_views", data["field_view_bytes"]),
-            ("sample_records", data["sample_bytes"]),
-            ("schema_compatibility", data["schema_bytes"]),
-        ),
+        capacities=tuple(capacities),
     )
 
 
@@ -443,8 +285,8 @@ def _schema_report_from_native(data: dict[str, typing.Any]) -> SchemaReport:
 
 def _translate_native_error(error: BaseException) -> LicaniusError:
     if isinstance(error, _native.NativeLimitExceededError):
-        match = re.search(r"max_batches exceeded \((\d+)\)", str(error))
-        return LimitExceededError("max_batches", int(match.group(1)) if match else 0)
+        match = re.search(r"(max_batches|max_rows) exceeded \((\d+)\)", str(error))
+        return LimitExceededError(match.group(1), int(match.group(2))) if match else LimitExceededError("unknown", 0)
     if isinstance(error, _native.NativeMemoryBudgetError):
         return MemoryBudgetError(
             getattr(error, "required_bytes", None),
@@ -463,7 +305,7 @@ def _translate_native_error(error: BaseException) -> LicaniusError:
         return CountOverflowError(str(error))
     if isinstance(error, _native.NativeInvalidOptionError):
         return InvalidOptionError(str(error))
-    return ProducerError(str(error))
+    return ProducerError("producer or export callback failed")
 
 
 class CompiledSchema:
@@ -479,19 +321,28 @@ class CompiledSchema:
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError("CompiledSchema instances are immutable")
 
-    def estimate_workspace(self, *, max_errors: int = 100) -> WorkspaceEstimate:
+    def estimate_workspace(self, *, max_errors: int = 100, mode: str = "arrow") -> WorkspaceEstimate:
         cap = _option_int("max_errors", max_errors)
+        if type(mode) is not str or mode not in {"arrow", "rows", "rows_coerce", "rows_output"}:
+            raise InvalidOptionError("mode must be arrow, rows, rows_coerce, or rows_output")
         try:
-            data = self._native_schema.estimate_workspace(cap)
-        except BaseException as error:
+            data = self._native_schema.estimate_workspace(cap, mode=mode)
+        except Exception as error:
             raise _translate_native_error(error) from error
-        categories = (
+        categories = [
             ("report", data["report_bytes"]),
-            ("primitive_field_views", data["field_view_bytes"]),
+            (
+                "row_field_slots" if mode != "arrow" else "primitive_field_views",
+                data["field_view_bytes"],
+            ),
             ("sample_records", data["sample_bytes"]),
-            ("schema_compatibility", data["schema_bytes"]),
-        )
-        return WorkspaceEstimate(data["required_bytes"], categories, data["estimate"])
+        ]
+        if mode != "arrow":
+            categories.append(("extra_key_samples", data["extra_sample_bytes"]))
+            if data["conversion_bytes"]:
+                categories.append(("conversion_values", data["conversion_bytes"]))
+        categories.append(("schema_compatibility", data["schema_bytes"]))
+        return WorkspaceEstimate(data["required_bytes"], tuple(categories), data["estimate"])
 
     def check_schema(
         self,
@@ -506,7 +357,9 @@ class CompiledSchema:
             return _schema_report_from_native(
                 self._native_schema.check_schema(metadata, max_errors=cap, memory_budget=budget)
             )
-        except BaseException as error:
+        except MemoryError:
+            raise
+        except Exception as error:
             raise _translate_native_error(error) from error
 
     def validate_many(
@@ -525,171 +378,67 @@ class CompiledSchema:
             data = self._native_schema.validate_many(
                 source, max_errors=cap, memory_budget=budget, max_batches=max_batches
             )
-        except BaseException as error:
+        except MemoryError:
+            raise
+        except Exception as error:
             raise _translate_native_error(error) from error
         return _report_from_native(data)
 
     def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False) -> ValidationReport:
-        report = self.validate_rows([row], max_errors=max_errors, memory_budget=memory_budget, max_rows=1, coerce=coerce)
-        return report
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        if type(coerce) is not bool:
+            raise InvalidOptionError("coerce must be an exact bool")
+        try:
+            data = self._native_schema.validate_row(
+                row, max_errors=cap, memory_budget=budget, coerce=coerce
+            )
+        except MemoryError:
+            raise
+        except Exception as error:
+            raise _translate_native_error(error) from error
+        return _report_from_native(data)
 
     def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, coerce: bool = False) -> ValidationReport:
-        return self._validate_rows_impl(
-            rows,
-            max_errors=max_errors,
-            memory_budget=memory_budget,
-            max_rows=max_rows,
-            coerce=coerce,
-            build_output=False,
-        )[0]
-
-    def _validate_rows_impl(
-        self,
-        rows: object,
-        *,
-        max_errors: int,
-        memory_budget: int,
-        max_rows: int | None,
-        coerce: bool,
-        build_output: bool,
-    ) -> tuple[ValidationReport, list[dict[str, object]] | None]:
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
         if max_rows is not None:
             max_rows = _option_int("max_rows", max_rows)
         if type(coerce) is not bool:
             raise InvalidOptionError("coerce must be an exact bool")
-        fields = self._native_schema.field_descriptors()
-        required = 256 + len(fields) * 64 + cap * 48
-        if required > budget:
-            raise MemoryBudgetError(required, budget)
-        if type(rows) in (str, bytes, dict):
-            raise UnsupportedInputError("rows must be an iterable of exact dictionaries")
-        if build_output and type(rows) is not list:
-            raise UnsupportedInputError("coerce_rows requires an exact list of dictionaries")
-        if type(rows) is list and max_rows is not None and len(rows) > max_rows:
-            raise LimitExceededError("max_rows", max_rows)
         try:
-            iterator = iter(rows)
-        except TypeError as error:
-            raise UnsupportedInputError("rows must be iterable") from error
-        samples: list[ValidationIssue] = []
-        error_count = 0
-        examined = 0
-        external_index = {descriptor[0]: index for index, descriptor in enumerate(fields)}
-        output_active = build_output
-        normalized: list[dict[str, object]] | None = None
-
-        def emit(row_number: int, index: int | None, name: str | None, code: str) -> None:
-            nonlocal error_count
-            error_count += 1
-            if error_count > (1 << 64) - 1:
-                raise CountOverflowError("validation error count overflow")
-            if len(samples) < cap:
-                samples.append(ValidationIssue(row_number, index, _bounded_display(name) if name is not None else None, code))
-
-        while max_rows is None or examined < max_rows:
-            try:
-                row = next(iterator)
-            except StopIteration:
-                break
-            except Exception as error:
-                raise ProducerError("row producer failed") from error
-            if type(row) is not dict:
-                emit(examined, None, None, "invalid_row")
-                row_invalid = True
-                output_active = False
-                normalized = None
-            else:
-                missing = object()
-                present: list[object] = [missing] * len(fields)
-                for key, value in row.items():
-                    if type(key) is str:
-                        field_index = external_index.get(key)
-                        if field_index is not None:
-                            present[field_index] = value
-                row_invalid = False
-                changed_values: list[object] | None = [None] * len(fields) if output_active else None
-                changed = False
-                for index, descriptor in enumerate(fields):
-                    name, kind, nullable, lower, upper, rules = descriptor
-                    value = present[index]
-                    if value is missing:
-                        emit(examined, index, name, "missing_field")
-                        row_invalid = True
-                        continue
-                    candidate = _coerce_python_value(kind, value) if output_active and coerce else value
-                    code = _check_python_value(
-                        kind,
-                        candidate,
-                        nullable,
-                        lower,
-                        upper,
-                        rules,
-                        coerce,
-                        original=value,
-                        already_coerced=output_active and coerce,
-                    )
-                    if code:
-                        emit(examined, index, name, code)
-                        row_invalid = True
-                    elif changed_values is not None:
-                        changed_values[index] = candidate
-                        changed |= type(candidate) is not type(value) or (candidate is not value and candidate != value)
-                for key in row:
-                    if type(key) is not str:
-                        emit(examined, None, None, "invalid_key")
-                        row_invalid = True
-                    elif key not in external_index:
-                        emit(examined, None, key, "extra_field")
-                        row_invalid = True
-                key = None
-                if row_invalid:
-                    output_active = False
-                    normalized = None
-                elif output_active and changed:
-                    if normalized is None:
-                        normalized = rows.copy()
-                    copied = dict(row)
-                    for index, candidate in enumerate(changed_values or ()):
-                        name = fields[index][0]
-                        original_value = present[index]
-                        if type(candidate) is not type(original_value) or (candidate is not original_value and candidate != original_value):
-                            copied[name] = candidate
-                    normalized[examined] = copied
-                    del copied
-                del present
-                if changed_values is not None:
-                    del changed_values
-                value = None
-                candidate = None
-            examined += 1
-            del row
-        if max_rows is not None and examined == max_rows and type(rows) is not list:
-            try:
-                next(iterator)
-            except StopIteration:
-                pass
-            except Exception as error:
-                raise ProducerError("row producer failed while checking max_rows") from error
-            else:
-                raise LimitExceededError("max_rows", max_rows)
-        report = ValidationReport(examined, error_count, tuple(samples), error_count == 0, error_count > len(samples), required, (("row_report", 256), ("schema_slots", len(fields) * 64), ("sample_records", cap * 48)))
-        if not build_output or not report.valid:
-            return report, None
-        return report, rows if normalized is None else normalized
+            data = self._native_schema.validate_rows(
+                rows,
+                max_errors=cap,
+                memory_budget=budget,
+                max_rows=max_rows,
+                coerce=coerce,
+            )
+        except MemoryError:
+            raise
+        except Exception as error:
+            raise _translate_native_error(error) from error
+        return _report_from_native(data)
 
     def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None) -> tuple[ValidationReport, list[dict[str, object]] | None]:
         if type(rows) is not list:
             raise UnsupportedInputError("coerce_rows requires an exact list of dictionaries")
-        return self._validate_rows_impl(
-            rows,
-            max_errors=max_errors,
-            memory_budget=memory_budget,
-            max_rows=max_rows,
-            coerce=True,
-            build_output=True,
-        )
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        if max_rows is not None:
+            max_rows = _option_int("max_rows", max_rows)
+        try:
+            data, output = self._native_schema.coerce_rows(
+                rows,
+                max_errors=cap,
+                memory_budget=budget,
+                max_rows=max_rows,
+            )
+        except MemoryError:
+            raise
+        except Exception as error:
+            raise _translate_native_error(error) from error
+        return _report_from_native(data), output
 
 
 def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:

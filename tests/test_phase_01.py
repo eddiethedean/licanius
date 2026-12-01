@@ -352,9 +352,10 @@ def test_stream_export_is_preferred_and_failed_export_does_not_fallback(employee
             raise RuntimeError("producer failure")
 
     source = FailingStream()
-    with pytest.raises(Exception, match="producer failure") as error:
+    with pytest.raises(ProducerError, match="producer or export callback failed") as error:
         employee_schema.validate_many(source)
     assert isinstance(error.value.__cause__, RuntimeError)
+    assert str(error.value.__cause__) == "producer failure"
     assert source.array_calls == 0
 
 

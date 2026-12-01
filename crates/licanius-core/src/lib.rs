@@ -99,6 +99,7 @@ pub struct FieldSpec {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompiledSchema {
     pub fields: Vec<FieldSpec>,
+    lookup_order: Vec<usize>,
 }
 
 impl CompiledSchema {
@@ -120,7 +121,19 @@ impl CompiledSchema {
             validate_bounds(field)?;
             validate_rules(field)?;
         }
-        Ok(Self { fields })
+        let mut lookup_order = (0..fields.len()).collect::<Vec<_>>();
+        lookup_order.sort_unstable_by(|left, right| fields[*left].name.cmp(&fields[*right].name));
+        Ok(Self {
+            fields,
+            lookup_order,
+        })
+    }
+
+    pub fn field_index(&self, name: &str) -> Option<usize> {
+        self.lookup_order
+            .binary_search_by(|index| self.fields[*index].name.as_str().cmp(name))
+            .ok()
+            .map(|position| self.lookup_order[position])
     }
 
     pub fn arrow_schema(&self) -> Arc<Schema> {
@@ -308,7 +321,7 @@ fn float_dyadic(value: f64) -> (u64, i32) {
     (significand, power)
 }
 
-fn float_is_multiple(value: f64, divisor: f64) -> bool {
+pub fn float_is_multiple(value: f64, divisor: f64) -> bool {
     if value == 0.0 {
         return true;
     }
@@ -455,6 +468,14 @@ pub enum ErrorCode {
     NotEqual = 5,
     ForbiddenValue = 6,
     NotMultipleOf = 7,
+    TypeMismatch = 8,
+    OutOfRange = 9,
+    InvalidToken = 10,
+    PrecisionLoss = 11,
+    MissingField = 12,
+    InvalidRow = 13,
+    ExtraField = 14,
+    InvalidKey = 15,
 }
 
 impl ErrorCode {
@@ -467,6 +488,14 @@ impl ErrorCode {
             Self::NotEqual => "not_equal",
             Self::ForbiddenValue => "forbidden_value",
             Self::NotMultipleOf => "not_multiple_of",
+            Self::TypeMismatch => "type_mismatch",
+            Self::OutOfRange => "out_of_range",
+            Self::InvalidToken => "invalid_token",
+            Self::PrecisionLoss => "precision_loss",
+            Self::MissingField => "missing_field",
+            Self::InvalidRow => "invalid_row",
+            Self::ExtraField => "extra_field",
+            Self::InvalidKey => "invalid_key",
         }
     }
 }
@@ -945,6 +974,73 @@ fn bound_as_float(bound: BoundValue) -> f64 {
                 0.0
             }
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ScalarValue {
+    Unsigned(u64),
+    Signed(i64),
+    Float(f64),
+    Boolean(bool),
+}
+
+/// Apply the compiled scalar contract after source parsing or coercion.
+pub fn check_scalar(field: &FieldSpec, value: ScalarValue) -> Option<ErrorCode> {
+    match (field.primitive, value) {
+        (PrimitiveType::UInt8, ScalarValue::Unsigned(value)) if value <= u8::MAX as u64 => {
+            check_integer(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::UInt16, ScalarValue::Unsigned(value)) if value <= u16::MAX as u64 => {
+            check_integer(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::UInt32, ScalarValue::Unsigned(value)) if value <= u32::MAX as u64 => {
+            check_integer(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::UInt64, ScalarValue::Unsigned(value)) => {
+            check_integer(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::Int8, ScalarValue::Signed(value)) if i8::try_from(value).is_ok() => {
+            check_signed(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::Int16, ScalarValue::Signed(value)) if i16::try_from(value).is_ok() => {
+            check_signed(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::Int32, ScalarValue::Signed(value)) if i32::try_from(value).is_ok() => {
+            check_signed(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::Int64, ScalarValue::Signed(value)) => {
+            check_signed(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::Float32, ScalarValue::Float(value)) => {
+            if !value.is_finite() {
+                Some(ErrorCode::NonFinite)
+            } else if value.abs() > f32::MAX as f64 {
+                Some(ErrorCode::OutOfRange)
+            } else {
+                let narrowed = value as f32;
+                if narrowed as f64 != value
+                    || (value == 0.0 && narrowed.is_sign_negative() != value.is_sign_negative())
+                {
+                    Some(ErrorCode::PrecisionLoss)
+                } else {
+                    check_float(value, field.lower, field.upper, field.rules)
+                }
+            }
+        }
+        (PrimitiveType::Float64, ScalarValue::Float(value)) => {
+            check_float(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::Bool, ScalarValue::Boolean(value)) => check_bool(value, field.rules),
+        (
+            PrimitiveType::UInt8 | PrimitiveType::UInt16 | PrimitiveType::UInt32,
+            ScalarValue::Unsigned(_),
+        )
+        | (
+            PrimitiveType::Int8 | PrimitiveType::Int16 | PrimitiveType::Int32,
+            ScalarValue::Signed(_),
+        ) => Some(ErrorCode::OutOfRange),
+        _ => Some(ErrorCode::TypeMismatch),
     }
 }
 
