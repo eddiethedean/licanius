@@ -261,7 +261,7 @@ def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
     return ValidationReport(
         rows_examined=data["rows_examined"],
         error_count=data["error_count"],
-        errors=tuple(ValidationIssue(**item) for item in data["errors"]),
+        errors=tuple(ValidationIssue(*item) for item in data["errors"]),
         valid=data["valid"],
         truncated=data["truncated"],
         managed_bytes=data["managed_bytes"],

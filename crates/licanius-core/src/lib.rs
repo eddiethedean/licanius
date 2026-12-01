@@ -1539,6 +1539,19 @@ pub fn compare_schema(
     if issues.capacity() < max_errors {
         return Err("schema issue reservation is smaller than the requested cap".into());
     }
+    // Expected names are unique by construction. An exact ordered match has
+    // no possible mismatch issue, so bypass the detailed (potentially wide)
+    // diagnostic scan while retaining the same reservation and report.
+    if issues.is_empty()
+        && source.len() == expected.fields.len()
+        && source.iter().zip(&expected.fields).all(|(actual, field)| {
+            actual.name() == &field.name
+                && actual.data_type() == &field.primitive.arrow_type()
+                && !actual.metadata().contains_key("ARROW:extension:name")
+        })
+    {
+        return finish_schema_report(0, issues, plan);
+    }
     let mut add = |issue: SchemaIssue| -> Result<(), String> {
         issue_count = issue_count
             .checked_add(1)
@@ -1655,6 +1668,14 @@ pub fn compare_schema(
         }
     }
 
+    finish_schema_report(issue_count, issues, plan)
+}
+
+fn finish_schema_report(
+    issue_count: u64,
+    issues: Vec<SchemaIssue>,
+    plan: SchemaPlan,
+) -> Result<SchemaReport, String> {
     let sample_bytes = issues.capacity() * size_of::<SchemaIssue>();
     let managed_bytes = plan
         .report_bytes

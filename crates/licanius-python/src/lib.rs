@@ -1494,20 +1494,20 @@ fn row_report_to_dict(
     let output = PyDict::new(py);
     let errors = PyList::empty(py);
     for issue in &workspace.samples {
-        let sample = PyDict::new(py);
-        sample.set_item("row", issue.row)?;
-        sample.set_item("field_index", issue.field_index)?;
         if let Some(index) = issue.field_index {
-            let name = BoundedText::<256>::new(&schema.fields[index as usize].name);
-            sample.set_item("field", name.as_str())?;
+            let field = BoundedText::<256>::new(&schema.fields[index as usize].name);
+            errors.append((
+                issue.row,
+                issue.field_index,
+                Some(field.as_str()),
+                issue.code.as_str(),
+            ))?;
         } else {
-            let name = issue
+            let field = issue
                 .extra_name
                 .map(|index| workspace.extra_names[index as usize].as_str());
-            sample.set_item("field", name)?;
+            errors.append((issue.row, issue.field_index, field, issue.code.as_str()))?;
         }
-        sample.set_item("code", issue.code.as_str())?;
-        errors.append(sample)?;
     }
     output.set_item("rows_examined", workspace.counters.rows_examined)?;
     output.set_item("error_count", workspace.counters.error_count)?;
@@ -1894,15 +1894,12 @@ fn validation_report_to_dict(
     output.set_item("schema_bytes", schema_bytes)?;
     let errors = PyList::empty(py);
     for sample in report.samples {
-        let item = PyDict::new(py);
-        item.set_item("row", sample.row)?;
-        item.set_item("field_index", sample.field_index)?;
-        item.set_item(
-            "field",
+        errors.append((
+            sample.row,
+            sample.field_index,
             licanius_core::bounded_text(&fields[sample.field_index as usize].name, 256),
-        )?;
-        item.set_item("code", sample.code.as_str())?;
-        errors.append(item)?;
+            sample.code.as_str(),
+        ))?;
     }
     output.set_item("errors", errors)?;
     Ok(output.into())
