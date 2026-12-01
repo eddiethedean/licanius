@@ -15,6 +15,7 @@ use pyo3::types::{
     PyAny, PyBool, PyBoolMethods, PyBytes, PyCapsule, PyDict, PyFloat, PyFloatMethods, PyInt,
     PyList, PySlice, PyString, PyTuple,
 };
+use std::collections::HashMap;
 use std::mem::size_of;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -68,6 +69,7 @@ struct RowWorkspace {
     conversions: Vec<Option<ScalarValue>>,
     managed_bytes: usize,
     max_errors: usize,
+    wide_key_reuse: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -75,6 +77,7 @@ struct RowValidationConfig<'a, 'py> {
     py: Python<'py>,
     schema: &'a CompiledSchema,
     field_keys: &'a [Py<PyString>],
+    field_key_index: &'a Option<HashMap<usize, usize>>,
     row_rules: &'a [RowRule],
     max_errors: usize,
     memory_budget: usize,
@@ -155,6 +158,7 @@ impl RowWorkspace {
             conversions,
             managed_bytes,
             max_errors,
+            wide_key_reuse: false,
         })
     }
 
@@ -267,6 +271,7 @@ struct StreamValidationContext<'a> {
 struct NativeSchema {
     schema: CompiledSchema,
     field_keys: Vec<Py<PyString>>,
+    field_key_index: Option<HashMap<usize, usize>>,
     row_rules: Vec<RowRule>,
 }
 
@@ -327,10 +332,25 @@ impl NativeSchema {
         for field in &schema.fields {
             row_rules.push(RowRule::compile(field));
         }
+        // The map contains addresses of owned schema keys only, never caller
+        // keys. Equality with a live schema object proves exact string identity.
+        let field_key_index = if field_keys.len() > 8 {
+            let mut index = HashMap::new();
+            index.try_reserve(field_keys.len()).map_err(|_| {
+                PyMemoryError::new_err("could not reserve compiled key identity lookup")
+            })?;
+            for (i, key) in field_keys.iter().enumerate() {
+                index.insert(key.as_ptr() as usize, i);
+            }
+            Some(index)
+        } else {
+            None
+        };
         Ok(Self {
             schema,
             field_keys,
             row_rules,
+            field_key_index,
         })
     }
 
@@ -563,6 +583,7 @@ impl NativeSchema {
                 py,
                 schema: &self.schema,
                 field_keys: &self.field_keys,
+                field_key_index: &self.field_key_index,
                 row_rules: &self.row_rules,
                 max_errors,
                 memory_budget,
@@ -591,6 +612,7 @@ impl NativeSchema {
                 py,
                 schema: &self.schema,
                 field_keys: &self.field_keys,
+                field_key_index: &self.field_key_index,
                 row_rules: &self.row_rules,
                 max_errors,
                 memory_budget,
@@ -619,6 +641,7 @@ impl NativeSchema {
                 py,
                 schema: &self.schema,
                 field_keys: &self.field_keys,
+                field_key_index: &self.field_key_index,
                 row_rules: &self.row_rules,
                 max_errors,
                 memory_budget,
@@ -1349,6 +1372,18 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
     let mut schema_order = true;
     let mut all_keys_identical = true;
     let mut changed_count = 0usize;
+    // Probe at row zero and periodically thereafter. Only out-of-position keys
+    // need the identity map, and a low hit rate bypasses it on ordinary rows.
+    // This per-call decision holds no source references and consumes constant scratch.
+    const PROBE_INTERVAL: u64 = 128;
+    let probe = config.field_key_index.is_some() && row_number.is_multiple_of(PROBE_INTERVAL);
+    let identity_lookup = if probe || workspace.wide_key_reuse {
+        config.field_key_index.as_ref()
+    } else {
+        None
+    };
+    let mut identity_hits = 0usize;
+    let mut identity_attempts = 0usize;
     for (position, (key, value)) in dictionary.iter().enumerate() {
         // Identity with a compiled exact str is already proof of type and contents.
         // Nonidentical keys still use exact type and content checks; do not hash
@@ -1358,11 +1393,20 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
             .get(position)
             .is_some_and(|expected| key.is(expected.bind(py)));
         all_keys_identical &= identical;
-        let reordered_identity = if !identical && config.field_keys.len() <= 8 {
+        let reordered_identity = if identical {
+            None
+        } else if config.field_keys.len() <= 8 {
             config
                 .field_keys
                 .iter()
                 .position(|expected| key.is(expected.bind(py)))
+        } else if let Some(index) = identity_lookup {
+            let found = index.get(&(key.as_ptr() as usize)).copied();
+            if probe {
+                identity_attempts += 1;
+                identity_hits += usize::from(found.is_some());
+            }
+            found
         } else {
             None
         };
@@ -1411,6 +1455,12 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
                 .checked_add(1)
                 .ok_or_else(|| NativeCountOverflowError::new_err("row issue count overflow"))?;
         }
+    }
+
+    if probe && identity_attempts != 0 {
+        // Require a majority of matching identities to avoid the cost of failed
+        // hash lookups for runtime-created or deserialized keys.
+        workspace.wide_key_reuse = identity_hits > identity_attempts / 2;
     }
 
     // Emission is still in schema order, followed by unexpected keys in input order.
