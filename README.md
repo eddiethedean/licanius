@@ -2,11 +2,11 @@
 
 **Validate data, not copies.**
 
-Licanius is a planned Rust-first Python library for strict, high-throughput, memory-efficient validation. It is designed to validate Arrow-compatible tables and streams and Python rows while preserving input data, with explicit optional coercion and native JSON/CSV text ingestion in later phases.
+Licanius is a Rust-first Python library for strict, memory-bounded validation. The current unreleased implementation validates fixed-width Arrow tables and streams without reconstructing rows. Python row validation, coercion, richer types and native JSON/CSV ingestion remain roadmap work.
 
 ## Status
 
-**Pre-0.1 development scaffold.** No validation engine has been implemented in this repository, and no version is published by this setup. The local package is `0.0.0.dev0`; it exists to verify Python/Rust build plumbing, not to validate data. The experimental Native Validator proof of concept was research, not a codebase or API commitment. Its measured findings are recorded separately in [Research evidence](docs/RESEARCH.md).
+**Unreleased 0.1 implementation.** The repository contains a working strict Arrow validator for `UInt8`, `UInt64` and `Float64`, nullable fields, numeric bounds, schema checks, bounded reports and a managed workspace estimate. The local package remains `0.0.0.dev0`; no production release has been built or published. The 0.1 release gates, cross-platform artifact evidence and owner release setup are still open. See the [phase status](docs/phases/0.1.md). Earlier proof-of-concept results are research only; the new implementation is tested and measured independently in this repository.
 
 ## Project principles
 
@@ -38,9 +38,9 @@ Licanius is a planned Rust-first Python library for strict, high-throughput, mem
 
 See [ROADMAP.md](ROADMAP.md) for the exact requirements and gates across all 15 planned releases. A separate stability review follows 0.15.0 before any 1.0 release. A phase is not released until its new and inherited gates pass; dates are intentionally not promised.
 
-## Local scaffold
+## Local development
 
-Requires Rust 1.96.0 and CPython 3.11+ (initial development reference: 3.11). Planned release wheels use the CPython 3.11 stable ABI across [eight Linux, macOS and Windows targets](docs/RELEASING.md#python-wheel-targets), including x86_64 and ARM64 and both glibc and musl Linux.
+Requires Rust 1.96.0 and CPython 3.11+. The configured release workflow builds CPython 3.11 stable-ABI wheels for [eight Linux, macOS and Windows targets](docs/RELEASING.md#python-wheel-targets); the full artifact/runtime matrix has not yet passed for this implementation.
 
 ```bash
 python3.11 -m venv .venv
@@ -52,7 +52,7 @@ cargo test --workspace --locked
 cargo fmt --all -- --check
 ```
 
-The only current Python API is a development build marker. Do not use this skeleton in production.
+The package has no PyArrow or Polars runtime dependency. Install PyArrow to use the Arrow C Data/Stream input paths. `requirements-dev.txt` installs the full test and benchmark stack; Windows ARM64 can instead install `requirements-build.txt` plus `pytest==9.1.1` and run `python -m pytest -q tests/test_package_smoke.py`, because the pinned PyArrow test release does not publish a Windows ARM64 wheel. Do not treat this unreleased build as a production release.
 
 ## Planning documents
 
@@ -61,10 +61,11 @@ The only current Python API is a development build marker. Do not use this skele
 - [Validation and error contract](docs/CONTRACT.md)
 - [Correctness and test strategy](docs/TESTING.md)
 - [Performance and reproducible benchmarks](docs/PERFORMANCE.md)
+- [Locked Rust dependencies and license metadata](docs/DEPENDENCIES.md)
 - [What the prototype taught us](docs/RESEARCH.md)
 - [Release gates and publication procedure](docs/RELEASING.md)
 - [Decision log](docs/DECISIONS.md)
 - [Release evidence template](docs/releases/TEMPLATE.md)
 - [Contributing](CONTRIBUTING.md)
 
-Licensing is an owner decision recorded as a 0.1 gate; no license is selected by this scaffold.
+Licensing is an owner decision recorded as a 0.1 gate; no project license has been selected.

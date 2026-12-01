@@ -1,6 +1,6 @@
-# Architecture plan
+# Architecture and implementation
 
-Design before building; all items below are proposals, not existing functionality.
+This document describes the current 0.1 implementation and planned extensions. The current implementation remains unreleased and its cross-platform and ownership gates are not all closed.
 
 ## Layer boundaries
 
@@ -19,33 +19,34 @@ Scalar reference / optimized kernels      ordered report accumulator
 Python report adapter
 ```
 
-The core crate is Python-independent. Follow the [0.1 implementation plan](phases/0.1.md) for the initial native schema, report/reservation planner, owned views and PyO3 boundary; add them in P01–P07 order. Initially implement a minimal safe scalar oracle and typed array views in Rust. Keep Python bindings isolated; the Python package should not depend on PyArrow or Polars at runtime solely for Arrow ingestion. Arrow Rust crates are introduced in the 0.1 implementation ADR; prefer narrow dependencies and pin a mutually compatible version set. Rayon only enters when parallelism is implemented; do not preload a permanent global pool.
+The current core crate is Python-independent and owns primitive descriptors, the serial scalar scan, checked counters, bounded report samples and the workspace planner. The PyO3 crate owns Arrow C Data/Stream capsule transfer and error mapping. The Python package compiles ordered declarations, aliases, nullability and numeric bounds. It has no PyArrow or Polars runtime dependency. Arrow Rust array/schema crates are pinned in `Cargo.lock` with the FFI feature enabled; Rayon is not included. Implementation details and remaining verification are tracked in the [0.1 phase plan](phases/0.1.md).
 
 In 0.7 the compiler builds immutable fixed-schema struct/list descriptors from reusable ValidationModel and supported TypedDict declarations. Share compiled acyclic child schemas, resolve forward annotations once, and retain local alias/nullability/constraint metadata at each reference. Reject unresolved or recursive schema graphs. Use the same descriptors for Arrow and exact Python nested values; maintain bounded depth-first traversal state, typed path segments and checked counters per worker. Null/invalid parents suppress inaccessible descendants; a valid container with a failed length rule still validates accessible children. Track active ancestors only for Python object cycles and allow shared acyclic subobjects. Strict/report-only leaves and containers remain untouched; explicit Python normalization reuses unchanged subtrees and copies modified ancestor paths. Account output separately.
 
 The Python schema compiler normalizes supported familiar Python annotations to canonical Licanius descriptors before passing them to Rust. Alias normalization happens once at compilation, preserves constraints and nullability, and is independent of the input producer. Native planning and execution use the same descriptors and kernels as explicit types, with no alias-specific hot loops or inferred casts. The phased mapping is defined in [the validation contract](CONTRACT.md#python-annotation-mappings).
 
-## Planned modules
+## Current and planned modules
 
 | Location | Responsibility |
 |---|---|
-| crates/licanius-core/src/schema | compiled immutable fields, rules, type descriptors, storage metadata |
-| crates/licanius-core/src/validation | planner, scalar oracle, optimized kernels |
+| crates/licanius-core/src/lib.rs | current primitive schema, numeric rule compilation, Arrow batch scan, bounded report and workspace plan |
+| crates/licanius-python/src/lib.rs | current PyO3 receiver/exports, Python errors, Arrow capsule ownership boundary |
+| python/licanius | current declarative API, type aliases, immutable reports and estimates |
+| crates/licanius-core/src/schema (future split) | expanded immutable fields, rules, type descriptors, storage metadata |
+| crates/licanius-core/src/validation (future split) | reference and optimized kernels |
 | crates/licanius-core/src/coercion (0.2+) | canonical scalar text/numeric conversion and checked target rules |
 | crates/licanius-core/src/text (0.6+) | bounded JSON/CSV readers; Arrow string adapters in 0.10 share coercion kernels |
 | crates/licanius-core/src/report | checked counts, ordered bounded samples, record layout |
 | crates/licanius-core/src/workspace | capacity calculations, reservations, accounting |
 | crates/licanius-core/src/arrow | approved owned Arrow batch views and physical storage adapters |
-| crates/licanius-python/src | PyO3 receiver/exports, Python errors, lifetime boundary |
-| python/licanius | Python declarative API, types, immutable report facade |
-| tests | integration, independent oracle, FFI lifecycle, package acceptance |
-| benchmarks | harness, workload manifest, per-run pinned metadata and raw evidence |
+| tests | current installed-wheel integration and Rust unit tests; expanded fault/oracle gates remain in progress |
+| benchmarks | current synthetic PyArrow/Polars comparison harness; larger release evidence remains pending |
 
-The scaffold intentionally contains no fake modules or implementations: create a module when its phase starts.
+The first implementation supports CPU `UInt8`, `UInt64` and `Float64` Arrow fields, single-worker validation, exact error counts, capped deterministic diagnostics and exact matching-input workspace estimates. It does not validate Python dicts, coerce or reconstruct values, support nested/encoded Arrow, or claim parallel performance.
 
 ## Ownership and FFI
 
-For 0.1 consume CPU exports with no requested schema, prefer stream if both supported methods exist, and never retry a failed export through a different path. Metadata checks use already available schema-only exports. Use [Arrow PyCapsule](https://arrow.apache.org/docs/format/CDataInterface/PyCapsuleInterface.html) / C Data and C Stream interfaces with Arrow Rust ownership APIs. Verify capsule names/protocol and representation before taking ownership. Define exactly-once release/destructor behavior, including move, rejection before/after import, empty arrays, exception, stream early stop and producer lifetime. Never accept raw integer addresses. Arrow conforming native producers remain a trust boundary, not a security sandbox. Arbitrary malicious native pointers cannot be safely made trustworthy by Python validation; test malformed metadata only through safely allocated fixtures. No unchecked buffer arithmetic, no reading past initialized storage, no unsafe casts without documented alignment/length/offset/lifetime invariants.
+For 0.1 consume CPU exports with no requested schema, prefer stream if both supported methods exist, and never retry a failed export through a different path. Metadata checks use already available schema-only exports. The implementation uses Arrow PyCapsule / C Data and C Stream imports through Arrow Rust APIs. Rust buffer identity is tested at the C Data import boundary; installed-wheel tests check source nonmutation, producer buffer release and that reports do not retain the producer. These checks do not replace the outstanding cross-platform callback/lifetime review. Never accept raw integer addresses. Arrow conforming native producers remain a trust boundary, not a security sandbox. Arbitrary malicious native pointers cannot be safely made trustworthy by Python validation; test malformed metadata only through safely allocated fixtures. No unchecked buffer arithmetic, no reading past initialized storage, no unsafe casts without documented alignment/length/offset/lifetime invariants.
 
 The producer and caller must keep all value, validity, offset and child buffers stable for the entire import and validation call, including while native workers run without the GIL. Holding an owner alive is insufficient to exclude another writable alias. Validate protocol and supported metadata at import; arbitrary capsule exports do not prove absence of writers. A caller using shared writable backing (for example, a NumPy-backed Arrow array) must prevent writes through all aliases until the call returns, using an application lock or exclusive ownership. Reject unsupported exporters or representations explicitly; do not silently copy to make concurrent mutation safe. Test supported shared backing with synchronized access; do not deliberately race Rust reads against native writes.
 

@@ -1,0 +1,88 @@
+# Dependency and license inventory
+
+This snapshot reflects the locked Rust graph used for the 0.1 implementation. It was generated from `cargo metadata --format-version 1 --locked` on 2026-11-30. Cargo returned license metadata for all 67 registry packages in the resolved graph; this records upstream metadata, not a legal compatibility review.
+
+## Direct dependencies
+
+| Crate | Version | Configuration |
+|---|---:|---|
+| `arrow-array` | `60.1.0` | `default-features = false`, `ffi` feature enabled |
+| `arrow-schema` | `60.1.0` | `default-features = false` |
+| `pyo3` | `0.29.0` | `extension-module`; build enables `abi3-py311` |
+| `licanius-core` | workspace | Internal Python-independent validation crate |
+
+`Cargo.lock` resolves `arrow-data` and `arrow-schema` at `60.1.0`, and `arrow-buffer` at `60.2.0`. Producer libraries are not runtime dependencies. Python development pins are split across `requirements-build.txt`, `requirements-test.txt` and `requirements-dev.txt`.
+
+## Locked registry packages
+
+| Crate | Version | Declared license expression |
+|---|---:|---|
+| `ahash` | `0.8.15` | `MIT OR Apache-2.0` |
+| `android_system_properties` | `0.1.6` | `MIT OR Apache-2.0` |
+| `arrow-array` | `60.1.0` | `Apache-2.0 AND MIT` |
+| `arrow-buffer` | `60.2.0` | `Apache-2.0` |
+| `arrow-data` | `60.1.0` | `Apache-2.0` |
+| `arrow-schema` | `60.1.0` | `Apache-2.0` |
+| `autocfg` | `1.5.1` | `Apache-2.0 OR MIT` |
+| `bitflags` | `2.13.2` | `MIT OR Apache-2.0` |
+| `bumpalo` | `3.20.4` | `MIT OR Apache-2.0` |
+| `bytes` | `1.12.2` | `MIT` |
+| `cc` | `1.12.0` | `MIT OR Apache-2.0` |
+| `cfg-if` | `1.0.5` | `MIT OR Apache-2.0` |
+| `chrono` | `0.4.45` | `MIT OR Apache-2.0` |
+| `const-random` | `0.1.20` | `MIT OR Apache-2.0` |
+| `const-random-macro` | `0.1.18` | `MIT OR Apache-2.0` |
+| `core-foundation-sys` | `0.8.7` | `MIT OR Apache-2.0` |
+| `crunchy` | `0.2.4` | `MIT` |
+| `find-msvc-tools` | `0.1.16` | `MIT OR Apache-2.0` |
+| `futures-core` | `0.3.34` | `MIT OR Apache-2.0` |
+| `futures-task` | `0.3.34` | `MIT OR Apache-2.0` |
+| `futures-util` | `0.3.34` | `MIT OR Apache-2.0` |
+| `getrandom` | `0.4.3` | `MIT OR Apache-2.0` |
+| `half` | `2.7.1` | `MIT OR Apache-2.0` |
+| `hashbrown` | `0.17.2` | `MIT OR Apache-2.0` |
+| `heck` | `0.5.0` | `MIT OR Apache-2.0` |
+| `iana-time-zone` | `0.1.65` | `MIT OR Apache-2.0` |
+| `iana-time-zone-haiku` | `0.1.2` | `MIT OR Apache-2.0` |
+| `js-sys` | `0.3.107` | `MIT OR Apache-2.0` |
+| `libc` | `0.2.191` | `MIT OR Apache-2.0` |
+| `libm` | `0.2.16` | `MIT` |
+| `log` | `0.4.35` | `MIT OR Apache-2.0` |
+| `num-bigint` | `0.5.1` | `MIT OR Apache-2.0` |
+| `num-complex` | `0.4.6` | `MIT OR Apache-2.0` |
+| `num-integer` | `0.1.47` | `MIT OR Apache-2.0` |
+| `num-traits` | `0.2.19` | `MIT OR Apache-2.0` |
+| `once_cell` | `1.21.4` | `MIT OR Apache-2.0` |
+| `pin-project-lite` | `0.2.18` | `Apache-2.0 OR MIT` |
+| `portable-atomic` | `1.15.0` | `Apache-2.0 OR MIT` |
+| `proc-macro2` | `1.0.107` | `MIT OR Apache-2.0` |
+| `pyo3` | `0.29.0` | `MIT OR Apache-2.0` |
+| `pyo3-build-config` | `0.29.0` | `MIT OR Apache-2.0` |
+| `pyo3-ffi` | `0.29.0` | `MIT OR Apache-2.0` |
+| `pyo3-macros` | `0.29.0` | `MIT OR Apache-2.0` |
+| `pyo3-macros-backend` | `0.29.0` | `MIT OR Apache-2.0` |
+| `quote` | `1.0.47` | `MIT OR Apache-2.0` |
+| `r-efi` | `6.0.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` |
+| `rustversion` | `1.0.23` | `MIT OR Apache-2.0` |
+| `shlex` | `2.0.1` | `MIT OR Apache-2.0` |
+| `slab` | `0.4.12` | `MIT` |
+| `syn` | `2.0.119` | `MIT OR Apache-2.0` |
+| `syn` | `3.0.10` | `MIT OR Apache-2.0` |
+| `target-lexicon` | `0.13.5` | `Apache-2.0 WITH LLVM-exception` |
+| `tiny-keccak` | `2.0.2` | `CC0-1.0` |
+| `unicode-ident` | `1.0.27` | `(MIT OR Apache-2.0) AND Unicode-3.0` |
+| `version_check` | `0.9.5` | `MIT/Apache-2.0` |
+| `wasm-bindgen` | `0.2.130` | `MIT OR Apache-2.0` |
+| `wasm-bindgen-macro` | `0.2.130` | `MIT OR Apache-2.0` |
+| `wasm-bindgen-macro-support` | `0.2.130` | `MIT OR Apache-2.0` |
+| `wasm-bindgen-shared` | `0.2.130` | `MIT OR Apache-2.0` |
+| `windows-core` | `0.62.2` | `MIT OR Apache-2.0` |
+| `windows-implement` | `0.60.2` | `MIT OR Apache-2.0` |
+| `windows-interface` | `0.59.3` | `MIT OR Apache-2.0` |
+| `windows-link` | `0.2.1` | `MIT OR Apache-2.0` |
+| `windows-result` | `0.4.1` | `MIT OR Apache-2.0` |
+| `windows-strings` | `0.5.1` | `MIT OR Apache-2.0` |
+| `zerocopy` | `0.8.66` | `BSD-2-Clause OR Apache-2.0 OR MIT` |
+| `zerocopy-derive` | `0.8.66` | `BSD-2-Clause OR Apache-2.0 OR MIT` |
+
+`r-efi` declares `MIT OR Apache-2.0 OR LGPL-2.1-or-later`; the expression provides permissive alternatives, but the project owner should review it along with the full table. This inventory does not select the Licanius project license, establish attribution requirements, or replace legal review. The owner must select a project license and approve package/repository publishing rights before a 0.1 release.

@@ -1,2 +1,5 @@
-maturin==1.14.1
-pytest==9.1.1
+-r requirements-build.txt
+-r requirements-test.txt
+numpy==2.4.3
+polars==1.39.3
+psutil==7.2.2

@@ -10,8 +10,8 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-004 | accepted (direction) | Use Arrow C Data/Stream PyCapsules for compatible CPU inputs; zero-copy only as supported, explicit producer trust boundary. |
 | ADR-005 | accepted (direction) | Exact counts, deterministic bounded prefix, managed workspace vs RSS separation. |
 | ADR-006 | pending 0.1 | Owner selects project license, copyright attribution, package ownership and repository release permissions. |
-| ADR-007 | pending 0.1 | Confirm initial supported Python/OS/architecture matrix (expanded by ADR-020), minimum Rust/Python versions and exact Arrow dependency family. |
-| ADR-008 | pending 0.1 (baseline refined by ADR-019) | Verify public schema API/error codes/defaults, structural vs value semantics and memory categories against initial implementation. |
+| ADR-007 | pending 0.1 | Toolchain and Arrow dependencies selected; 67-package license metadata recorded; confirm actual runtime/platform support and owner legal review (expanded by ADR-020). |
+| ADR-008 | pending 0.1 (implemented baseline refined by ADR-019) | Public API, error codes/defaults, schema/value semantics and managed memory are implemented; final review and release-candidate evidence remain pending. |
 | ADR-009 | pending 0.3 | Choose parallel/SIMD dispatch/pool policy by scalar parity and measured threshold; fallback required. |
 | ADR-010 | pending 0.4 | Large-report global quota strategy and encoded storage cache accounting. |
 | ADR-011 | pending 0.5+ | Variable-width/nested type semantics and bounded algorithm choices; scoped later rule model. |
@@ -24,8 +24,16 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-018 | accepted (direction) | Reusable nested model declarations and nested parity gates in 0.7–0.9; typed nested references in 0.12; later advanced shapes scoped separately. |
 | ADR-019 | accepted (implementation baseline) | 0.1 work packages, API/defaults, strict Arrow metadata and ownership, bounded diagnostics and release evidence; ADR-006/007/008/012 remain pending verification or owner action. |
 | ADR-020 | accepted (direction) | Match Skarmory's eight release wheel targets and use CPython 3.11 stable ABI; verify exact artifacts and actual runtimes. |
+| ADR-021 | implemented locally | Initial strict Arrow validation, bounded report/workspace API, installed-wheel suite and advisory PyArrow/Polars benchmarks; release gates remain open. |
 
 No license or publishing setup is assumed. Deferred decisions are gates only at their target phase; do useful implementation work independently.
+
+### ADR-021 — 2026-11-30: initial 0.1 implementation and evidence
+
+- Context: the 0.1 plan had been refined but the repository still contained only build scaffolding. The owner asked to implement the first phase using the clean project and earlier research as design input.
+- Decision: implement strict `UInt8`, `UInt64` and `Float64` Arrow validation through Rust/PyO3, Python declarative schemas, nullability and numeric bounds, exact counts, capped ordered diagnostics, schema-only checks, workspace estimates, stream-first C Data/Stream imports and a scalar single-worker scan. Keep the project at `0.0.0.dev0`; do not tag or publish until every phase gate and owner release decision is complete.
+- Consequences: Python-object validation, coercion, additional types, nested/encoded Arrow, workers and SIMD remain deferred. The native memory budget covers only Licanius-controlled per-call capacity; Arrow values, producer/runtime overhead, Python report objects and process RSS are reported separately. Windows ARM64 has package/API smoke coverage, but no PyArrow integration coverage with the pinned PyPI producer.
+- Evidence: local `cargo test --workspace --locked`, release-profile installed-wheel integration tests, an independent seeded Python oracle, buffer-address/ownership checks and synthetic PyArrow/Polars benchmarks are recorded in the phase and performance documents. The benchmark is advisory and does not show a speed advantage for the serial implementation. Cross-platform CI, dedicated-host evidence, callback review, license and publishing setup remain open.
 
 ### ADR-013 — 2026-11-30: Python annotation aliases
 

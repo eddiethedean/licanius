@@ -1,5 +1,433 @@
-"""Licanius development scaffold; no validation API until phase 0.1."""
+"""Strict, bounded validation of compatible CPU Arrow record batches."""
 
-from ._native import SCAFFOLD
+from __future__ import annotations
 
-__all__ = ["SCAFFOLD"]
+import math
+import sys
+import types
+import typing
+from dataclasses import dataclass
+from typing import Annotated, ClassVar, get_args, get_origin, get_type_hints
+
+from . import _native
+
+
+class LicaniusError(Exception):
+    """Base class for Licanius errors."""
+
+
+class SchemaError(LicaniusError, ValueError):
+    """A ValidationModel declaration is unsupported or inconsistent."""
+
+
+class InvalidOptionError(LicaniusError, ValueError):
+    """A validation cap or managed workspace budget is invalid."""
+
+
+class UnsupportedInputError(LicaniusError):
+    """An input does not expose a supported CPU Arrow representation."""
+
+
+@dataclass(frozen=True, slots=True)
+class SchemaIssue:
+    code: str
+    name: str
+    declaration_index: int | None = None
+    source_index: int | None = None
+    expected_type: str | None = None
+    actual_type: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SchemaReport:
+    issue_count: int
+    issues: tuple[SchemaIssue, ...]
+    valid: bool
+    truncated: bool
+    managed_bytes: int
+    capacities: tuple[tuple[str, int], ...]
+
+
+class SchemaMismatchError(UnsupportedInputError):
+    """The input's Arrow names, order, or physical child types differ."""
+
+    def __init__(self, report: SchemaReport):
+        self.report = report
+        super().__init__(f"Arrow schema has {report.issue_count} compatibility issue(s)")
+
+
+class MemoryBudgetError(LicaniusError, MemoryError):
+    """The planned native call workspace exceeds the explicit per-call budget."""
+
+    def __init__(self, required_bytes: int | None, budget_bytes: int):
+        self.required_bytes = required_bytes
+        self.budget_bytes = budget_bytes
+        detail = "unknown" if required_bytes is None else str(required_bytes)
+        super().__init__(f"managed workspace requires {detail} bytes; budget is {budget_bytes} bytes")
+
+
+class CountOverflowError(LicaniusError, OverflowError):
+    """An exact row or validation error count exceeded its supported range."""
+
+
+class ProducerError(LicaniusError):
+    """An Arrow exporter or stream callback failed."""
+
+
+class ValidationError(LicaniusError):
+    """Raised by ValidationReport.raise_for_errors()."""
+
+    def __init__(self, report: ValidationReport):
+        self.report = report
+        super().__init__(f"validation found {report.error_count} invalid cell(s)")
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationIssue:
+    row: int
+    field_index: int
+    field: str
+    code: str
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationReport:
+    rows_examined: int
+    error_count: int
+    errors: tuple[ValidationIssue, ...]
+    valid: bool
+    truncated: bool
+    managed_bytes: int
+    capacities: tuple[tuple[str, int], ...]
+
+    def raise_for_errors(self) -> None:
+        if not self.valid:
+            raise ValidationError(self)
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceEstimate:
+    required_bytes: int
+    categories: tuple[tuple[str, int], ...]
+    estimate: str
+
+
+class UInt8:
+    """Exact Arrow uint8 values."""
+
+
+class UInt64:
+    """Exact Arrow uint64 values."""
+
+
+class Float64:
+    """Exact Arrow float64 values."""
+
+
+@dataclass(frozen=True, slots=True)
+class Gt:
+    value: int | float
+
+
+@dataclass(frozen=True, slots=True)
+class Ge:
+    value: int | float
+
+
+@dataclass(frozen=True, slots=True)
+class Lt:
+    value: int | float
+
+
+@dataclass(frozen=True, slots=True)
+class Le:
+    value: int | float
+
+
+@dataclass(frozen=True, slots=True)
+class Range:
+    lower: int | float
+    upper: int | float
+
+
+@dataclass(frozen=True, slots=True)
+class Min:
+    value: int | float
+
+
+@dataclass(frozen=True, slots=True)
+class Max:
+    value: int | float
+
+
+@dataclass(frozen=True, slots=True)
+class Nullable:
+    """Mark a field as accepting Arrow null slots."""
+
+
+PositiveFloat = Annotated[Float64, Gt(0.0)]
+NegativeFloat = Annotated[Float64, Lt(0.0)]
+NonNegativeFloat = Annotated[Float64, Ge(0.0)]
+NonPositiveFloat = Annotated[Float64, Le(0.0)]
+
+
+def _option_int(name: str, value: object) -> int:
+    if type(value) is not int or value < 0 or value > sys.maxsize:
+        raise InvalidOptionError(f"{name} must be a nonnegative Python int within the native size range")
+    return value
+
+
+def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
+    return ValidationReport(
+        rows_examined=data["rows_examined"],
+        error_count=data["error_count"],
+        errors=tuple(ValidationIssue(**item) for item in data["errors"]),
+        valid=data["valid"],
+        truncated=data["truncated"],
+        managed_bytes=data["managed_bytes"],
+        capacities=(
+            ("report", data["report_bytes"]),
+            ("primitive_field_views", data["field_view_bytes"]),
+            ("sample_records", data["sample_bytes"]),
+            ("schema_compatibility", data["schema_bytes"]),
+        ),
+    )
+
+
+def _schema_report_from_native(data: dict[str, typing.Any]) -> SchemaReport:
+    return SchemaReport(
+        issue_count=data["issue_count"],
+        issues=tuple(SchemaIssue(**item) for item in data["issues"]),
+        valid=data["valid"],
+        truncated=data["truncated"],
+        managed_bytes=data["managed_bytes"],
+        capacities=(
+            ("schema_report", data["report_bytes"]),
+            ("schema_issue_samples", data["sample_bytes"]),
+        ),
+    )
+
+
+def _translate_native_error(error: BaseException) -> LicaniusError:
+    if isinstance(error, _native.NativeMemoryBudgetError):
+        return MemoryBudgetError(
+            getattr(error, "required_bytes", None),
+            getattr(error, "budget_bytes", 0),
+        )
+    if isinstance(error, _native.NativeUnsupportedInputError):
+        return UnsupportedInputError(str(error))
+    if isinstance(error, _native.NativeSchemaMismatchError):
+        report_data = getattr(error, "report", None)
+        if report_data is not None:
+            return SchemaMismatchError(_schema_report_from_native(report_data))
+        return UnsupportedInputError(str(error))
+    if isinstance(error, _native.NativeProducerError):
+        return ProducerError(str(error))
+    if isinstance(error, _native.NativeCountOverflowError):
+        return CountOverflowError(str(error))
+    if isinstance(error, _native.NativeInvalidOptionError):
+        return InvalidOptionError(str(error))
+    return ProducerError(str(error))
+
+
+class CompiledSchema:
+    """Immutable compiled schema. Construct instances with ``Model.compile()``."""
+
+    __slots__ = ("_native_schema", "fields", "model_name")
+
+    def __init__(self, native_schema: _native.NativeSchema, fields: tuple[str, ...], model_name: str):
+        object.__setattr__(self, "_native_schema", native_schema)
+        object.__setattr__(self, "fields", fields)
+        object.__setattr__(self, "model_name", model_name)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError("CompiledSchema instances are immutable")
+
+    def estimate_workspace(self, *, max_errors: int = 100) -> WorkspaceEstimate:
+        cap = _option_int("max_errors", max_errors)
+        try:
+            data = self._native_schema.estimate_workspace(cap)
+        except BaseException as error:
+            raise _translate_native_error(error) from error
+        categories = (
+            ("report", data["report_bytes"]),
+            ("primitive_field_views", data["field_view_bytes"]),
+            ("sample_records", data["sample_bytes"]),
+            ("schema_compatibility", data["schema_bytes"]),
+        )
+        return WorkspaceEstimate(data["required_bytes"], categories, data["estimate"])
+
+    def check_schema(
+        self,
+        metadata: object,
+        *,
+        max_errors: int = 100,
+        memory_budget: int = 64 * 1024**2,
+    ) -> SchemaReport:
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        try:
+            return _schema_report_from_native(
+                self._native_schema.check_schema(metadata, max_errors=cap, memory_budget=budget)
+            )
+        except BaseException as error:
+            raise _translate_native_error(error) from error
+
+    def validate_many(
+        self,
+        source: object,
+        *,
+        max_errors: int = 100,
+        memory_budget: int = 64 * 1024**2,
+    ) -> ValidationReport:
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        try:
+            data = self._native_schema.validate_many(
+                source, max_errors=cap, memory_budget=budget
+            )
+        except BaseException as error:
+            raise _translate_native_error(error) from error
+        return _report_from_native(data)
+
+
+def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
+    nullable = False
+    metadata: list[object] = []
+    while True:
+        origin = get_origin(annotation)
+        if origin is Annotated:
+            args = get_args(annotation)
+            annotation = args[0]
+            metadata.extend(args[1:])
+            continue
+        if origin in (typing.Union, types.UnionType):
+            args = get_args(annotation)
+            non_null = tuple(arg for arg in args if arg is not type(None))
+            if len(non_null) != 1 or len(args) != 2:
+                raise SchemaError("only T | None / Optional[T] unions are supported in 0.1")
+            annotation = non_null[0]
+            nullable = True
+            continue
+        break
+    for item in metadata:
+        if isinstance(item, Nullable):
+            nullable = True
+        elif not isinstance(item, (Gt, Ge, Lt, Le, Range, Min, Max)):
+            raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
+    return annotation, nullable, metadata
+
+
+def _int_endpoint(value: object, primitive: type[object], name: str) -> int:
+    if type(value) is not int:
+        raise SchemaError(f"{name} bounds require an exact Python int")
+    maximum = 255 if primitive is UInt8 else (1 << 64) - 1
+    if value < 0 or value > maximum:
+        raise SchemaError(f"{name} bound is outside the {primitive.__name__} domain")
+    return value
+
+
+def _float_endpoint(value: object, name: str) -> float:
+    if type(value) is float:
+        result = value
+    elif type(value) is int:
+        try:
+            result = float(value)
+        except OverflowError as error:
+            raise SchemaError(f"{name} bound integer is outside the Float64 domain") from error
+        if int(result) != value:
+            raise SchemaError(f"{name} bound integer is not losslessly representable as Float64")
+    else:
+        raise SchemaError(f"{name} bounds require an exact Python int or float")
+    if not math.isfinite(result):
+        raise SchemaError(f"{name} bound must be finite")
+    return result
+
+
+def _compile_field(name: str, annotation: object) -> tuple[str, bool, tuple[str, bool] | None, tuple[str, bool] | None]:
+    annotation, nullable, metadata = _bound_items(annotation)
+    if annotation is float:
+        primitive: type[object] = Float64
+    elif annotation in (UInt8, UInt64, Float64):
+        primitive = annotation
+    else:
+        raise SchemaError(
+            f"field {name!r} uses unsupported type {annotation!r}; phase 0.1 supports UInt8, UInt64, Float64, and float"
+        )
+
+    lower: tuple[object, bool] | None = None
+    upper: tuple[object, bool] | None = None
+
+    def add_lower(value: object, inclusive: bool) -> None:
+        nonlocal lower
+        endpoint: object = _float_endpoint(value, name) if primitive is Float64 else _int_endpoint(value, primitive, name)
+        if lower is None or endpoint > lower[0] or (endpoint == lower[0] and not inclusive):
+            lower = (endpoint, inclusive)
+
+    def add_upper(value: object, inclusive: bool) -> None:
+        nonlocal upper
+        endpoint: object = _float_endpoint(value, name) if primitive is Float64 else _int_endpoint(value, primitive, name)
+        if upper is None or endpoint < upper[0] or (endpoint == upper[0] and not inclusive):
+            upper = (endpoint, inclusive)
+
+    for rule in metadata:
+        if isinstance(rule, Gt): add_lower(rule.value, False)
+        elif isinstance(rule, Ge): add_lower(rule.value, True)
+        elif isinstance(rule, Lt): add_upper(rule.value, False)
+        elif isinstance(rule, Le): add_upper(rule.value, True)
+        elif isinstance(rule, Range):
+            add_lower(rule.lower, True)
+            add_upper(rule.upper, True)
+        elif isinstance(rule, Min): add_lower(rule.value, True)
+        elif isinstance(rule, Max): add_upper(rule.value, True)
+
+    encode = lambda item: None if item is None else (str(item[0]), item[1])
+    return primitive.__name__, nullable, encode(lower), encode(upper)
+
+
+class ValidationModel:
+    """Base for ordered declarative schemas. Instances are not data models."""
+
+    def __init__(self, *_: object, **__: object) -> None:
+        raise TypeError("ValidationModel classes declare schemas and cannot be instantiated")
+
+    @classmethod
+    def compile(cls) -> CompiledSchema:
+        if cls is ValidationModel:
+            raise SchemaError("ValidationModel itself has no fields")
+        if cls.__bases__ != (ValidationModel,):
+            raise SchemaError("phase 0.1 permits direct ValidationModel subclasses only")
+        declared = cls.__dict__.get("__annotations__", {})
+        if not declared:
+            raise SchemaError("a ValidationModel must declare at least one field")
+        try:
+            resolved = get_type_hints(cls, include_extras=True)
+        except (NameError, TypeError, SyntaxError) as error:
+            raise SchemaError(f"could not resolve schema annotations: {error}") from error
+        fields = []
+        for name in declared:
+            annotation = resolved.get(name)
+            if annotation is None:
+                raise SchemaError(f"could not resolve annotation for field {name!r}")
+            if get_origin(annotation) is ClassVar:
+                continue
+            if name in cls.__dict__:
+                raise SchemaError(f"defaults are not supported for validation field {name!r}")
+            fields.append((name, *_compile_field(name, annotation)))
+        if not fields:
+            raise SchemaError("a ValidationModel must declare at least one supported field")
+        try:
+            native = _native.NativeSchema(fields)
+        except BaseException as error:
+            raise SchemaError(str(error)) from error
+        return CompiledSchema(native, tuple(item[0] for item in fields), cls.__name__)
+
+
+__all__ = [
+    "CompiledSchema", "ValidationModel", "UInt8", "UInt64", "Float64", "Gt", "Ge",
+    "Lt", "Le", "Range", "Min", "Max", "Nullable", "PositiveFloat",
+    "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat", "ValidationReport",
+    "ValidationIssue", "SchemaReport", "SchemaIssue", "WorkspaceEstimate", "LicaniusError",
+    "SchemaError", "InvalidOptionError", "UnsupportedInputError", "SchemaMismatchError",
+    "MemoryBudgetError", "CountOverflowError", "ProducerError", "ValidationError",
+]

@@ -1,6 +1,6 @@
-# Proposed validation contract
+# Validation contract
 
-Status: proposed for 0.1; not an implemented API. Confirm against tests and ADR before publishing. Changes after release require migration notes.
+Status: the documented 0.1 API below is implemented locally and covered by installed-wheel tests. It remains pre-release: see [phase 0.1](phases/0.1.md) for unclosed release gates and supported limitations. Later sections explicitly marked by phase remain plans. Changes after release require migration notes.
 
 ## API shape
 
@@ -18,11 +18,11 @@ report = schema.validate_many(table, max_errors=100, memory_budget=64 * 1024**2)
 assert report.valid == (report.error_count == 0)
 ```
 
-The [0.1 implementation plan](phases/0.1.md#2-definition-of-the-public-api) specifies the initial API/defaults, report fields and stable error codes for implementation review; ADR-008 remains open until verified. `Nullable()` or an explicitly supported optional type permits a null, never a missing field. Proposed later: `validate_rows`, `workers`, `Encoded`. Avoid calling a constructor that validates and reconstructs data; compile schema once, validate an existing object.
+The [0.1 implementation plan](phases/0.1.md#2-definition-of-the-public-api) specifies the initial API/defaults, report fields and stable error codes. `Nullable()` or an explicitly supported optional type permits a null, never a missing field. Later: `validate_rows`, `workers`, `Encoded`. Avoid calling a constructor that validates and reconstructs data; compile schema once, validate an existing Arrow object.
 
 ## Python annotation mappings
 
-Users may mix familiar Python types and explicit Licanius descriptors within a `ValidationModel`. The compiler normalizes supported aliases into the same canonical descriptor as the explicit annotation before applying rules, compiling schemas or selecting kernels. The mapping is deterministic, independent of the input, platform, value range or producer. The following defaults are planned; each alias becomes available only when its underlying type ships.
+Users may mix familiar Python types and explicit Licanius descriptors within a `ValidationModel`. In 0.1, `float` maps to `Float64`; `int`, `bool`, `str`, `bytes`, collections and date types remain planned for the listed phases. The compiler normalizes supported aliases into the same canonical descriptor as the explicit annotation before applying rules. The mapping is deterministic, independent of the input, platform, value range or producer. Later mappings remain plans until their underlying type ships.
 
 | Python annotation | Canonical Licanius type / Arrow physical type | Phase |
 |---|---|---|
