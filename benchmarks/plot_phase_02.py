@@ -7,6 +7,7 @@ import argparse
 import json
 from pathlib import Path
 from statistics import median
+from textwrap import fill
 
 import matplotlib
 
@@ -106,6 +107,11 @@ def style_axis(axis, *, x_label: str, max_ticks: int = 5):
 
 def save_figure(fig, output: Path, stem: str):
     output.mkdir(parents=True, exist_ok=True)
+    # Manual wrapping also makes the footer readable in the GitHub/PyPI viewport.
+    for label in fig.texts:
+        if label.get_position()[1] < 0.16:
+            label.set_text(fill(label.get_text(), width=110 if fig.get_figwidth() >= 10 else 95))
+            label.set_wrap(False)
     for extension in ("svg", "png"):
         destination = output / f"{stem}.{extension}"
         fig.savefig(
@@ -147,7 +153,7 @@ def bar_panel(axis, engines, values, *, xlabel: str, unit: str, minimum=0.0):
     style_axis(axis, x_label=xlabel)
 
 
-def arrow_runtime(data: dict, output: Path):
+def arrow_runtime(data: dict, output: Path, prefix: str):
     scenarios = (
         ("A-100K-valid", "100K valid rows"),
         ("A-1M-valid", "1M valid rows"),
@@ -155,11 +161,11 @@ def arrow_runtime(data: dict, output: Path):
         ("A-5M-valid", "5M valid rows"),
     )
     engines = ("licanius_01", "licanius_02", "pyarrow", "polars")
-    fig, axes = plt.subplots(2, 2, figsize=(15.5, 10.2), facecolor=BG)
+    fig, axes = plt.subplots(2, 2, figsize=(12, 8.6), facecolor=BG)
     fig.suptitle("Arrow validation runtime", x=0.06, y=0.98, ha="left", fontsize=22, fontweight="bold")
     fig.text(
         0.06,
-        0.94,
+        0.91,
         "Prepared Arrow tables · full public call · median per-process time · lower is faster",
         color=MUTED,
         fontsize=11,
@@ -168,20 +174,22 @@ def arrow_runtime(data: dict, output: Path):
         values = [median_ms(data, scenario, engine) for engine in engines]
         bar_panel(axis, engines, values, xlabel="Milliseconds", unit="ms")
         axis.set_title(title, loc="left", pad=10, fontsize=12, fontweight="bold")
-    fig.subplots_adjust(left=0.16, right=0.98, bottom=0.17, top=0.86, wspace=0.52, hspace=0.40)
+    fig.subplots_adjust(left=0.22, right=0.98, bottom=0.18, top=0.80, wspace=0.77, hspace=0.55)
     fig.text(
         0.06,
         0.015,
         "0.1 and candidate use cap 100 and retain ordered details; PyArrow and Polars return exact counts without those samples. "
-        "One M4 Pro Mac mini, Rust 1.96.0, PyArrow 23.0.1, Polars 1.39.3; 3 fresh processes × 2 warmups × 5 calls.",
+        f"{data['cpu_model']}; {data['toolchain']['rustc']}; "
+        f"{data['processes_per_timing_case']} fresh processes × {data['warmups_per_timing_process']} warmups × "
+        f"{data['timed_repetitions_per_process']} calls.",
         color=MUTED,
         fontsize=8.5,
         wrap=True,
     )
-    save_figure(fig, output, "phase-0.2-candidate-arrow-runtime")
+    save_figure(fig, output, f"{prefix}-arrow-runtime")
 
 
-def arrow_memory(data: dict, output: Path):
+def arrow_memory(data: dict, output: Path, prefix: str):
     rows = (100_000, 1_000_000, 5_000_000)
     managed = []
     for count in rows:
@@ -196,7 +204,7 @@ def arrow_memory(data: dict, output: Path):
 
     engines = ("licanius_01", "licanius_02", "pyarrow", "polars")
     rss_values = [rss_mib(data, "A-5M-valid", engine) for engine in engines]
-    fig, axes = plt.subplots(1, 2, figsize=(14, 5.6), facecolor=BG, gridspec_kw={"width_ratios": [1.0, 1.25]})
+    fig, axes = plt.subplots(1, 2, figsize=(10, 7.8), facecolor=BG, gridspec_kw={"width_ratios": [1.0, 1.25]})
     fig.suptitle("Arrow memory: managed workspace and sampled RSS", x=0.06, y=0.99, ha="left", fontsize=21, fontweight="bold")
     positions = list(range(len(rows)))
     y_values = [value / 1024 for value in managed]
@@ -218,7 +226,7 @@ def arrow_memory(data: dict, output: Path):
     axes[0].set_ylabel("KiB · managed Rust capacity")
     bar_panel(axes[1], engines, rss_values, xlabel="RSS increase over input-ready baseline · MiB", unit="MiB")
     axes[1].set_title("5M valid rows · external 0.5 ms sampling", loc="left", fontweight="bold")
-    fig.subplots_adjust(left=0.10, right=0.98, bottom=0.20, top=0.82, wspace=0.35)
+    fig.subplots_adjust(left=0.11, right=0.98, bottom=0.20, top=0.82, wspace=0.85)
     fig.text(
         0.06,
         0.02,
@@ -227,20 +235,20 @@ def arrow_memory(data: dict, output: Path):
         color=MUTED,
         fontsize=8.5,
     )
-    save_figure(fig, output, "phase-0.2-candidate-arrow-memory")
+    save_figure(fig, output, f"{prefix}-arrow-memory")
 
 
-def python_rows(data: dict, output: Path):
+def python_rows(data: dict, output: Path, prefix: str):
     engines = ("licanius_rows", "pydantic_batch", "pydantic_discard", "msgspec_batch", "msgspec_discard")
     timing = [median_ms(data, "R-100K-valid", engine) for engine in engines]
     memory = [rss_mib(data, "R-100K-valid", engine) for engine in engines]
-    fig, axes = plt.subplots(1, 2, figsize=(16.5, 7.2), facecolor=BG, gridspec_kw={"width_ratios": [1.0, 1.15]})
+    fig, axes = plt.subplots(2, 1, figsize=(9, 8.8), facecolor=BG)
     fig.suptitle("Strict Python rows · 100K valid records", x=0.06, y=0.99, ha="left", fontsize=21, fontweight="bold")
     bar_panel(axes[0], engines, timing, xlabel="Milliseconds · lower is faster", unit="ms")
     axes[0].set_title("Full validation call", loc="left", fontweight="bold")
     bar_panel(axes[1], engines, memory, xlabel="Sampled RSS increase · MiB", unit="MiB")
     axes[1].set_title("Separate first-call process sample", loc="left", fontweight="bold")
-    fig.subplots_adjust(left=0.19, right=0.98, bottom=0.20, top=0.84, wspace=0.45)
+    fig.subplots_adjust(left=0.34, right=0.96, bottom=0.17, top=0.87, hspace=0.48)
     fig.text(
         0.06,
         0.02,
@@ -251,21 +259,21 @@ def python_rows(data: dict, output: Path):
         fontsize=8.5,
         wrap=True,
     )
-    save_figure(fig, output, "phase-0.2-candidate-python-rows")
+    save_figure(fig, output, f"{prefix}-python-rows")
 
 
-def coercion_runtime(data: dict, output: Path):
+def coercion_runtime(data: dict, output: Path, prefix: str):
     engines = (
         "licanius_report", "licanius_output", "pydantic_report", "pydantic_output", "msgspec_report", "msgspec_output"
     )
     scenarios = (("C-100K-0", "0% rows converted"), ("C-100K-10", "10% rows converted"), ("C-100K-100", "100% rows converted"))
-    fig, axes = plt.subplots(1, 3, figsize=(22, 9), facecolor=BG)
+    fig, axes = plt.subplots(3, 1, figsize=(9, 11), facecolor=BG)
     fig.suptitle("Optional coercion runtime · 100K rows", x=0.04, y=0.99, ha="left", fontsize=21, fontweight="bold")
     for axis, (scenario, title) in zip(axes, scenarios):
         values = [median_ms(data, scenario, engine) for engine in engines]
         bar_panel(axis, engines, values, xlabel="Milliseconds", unit="ms")
         axis.set_title(title, loc="left", fontweight="bold")
-    fig.subplots_adjust(left=0.14, right=0.99, bottom=0.19, top=0.86, wspace=0.50)
+    fig.subplots_adjust(left=0.30, right=0.96, bottom=0.14, top=0.91, hspace=0.56)
     fig.text(
         0.04,
         0.02,
@@ -276,25 +284,33 @@ def coercion_runtime(data: dict, output: Path):
         fontsize=8.5,
         wrap=True,
     )
-    save_figure(fig, output, "phase-0.2-candidate-coercion-runtime")
+    save_figure(fig, output, f"{prefix}-coercion-runtime")
 
 
-def coercion_memory(data: dict, output: Path):
+def coercion_memory(data: dict, output: Path, prefix: str):
     engines = (
         "licanius_report", "licanius_output", "pydantic_report", "pydantic_output", "msgspec_report", "msgspec_output"
     )
     scenarios = (("C-100K-0", "0%"), ("C-100K-10", "10%"), ("C-100K-100", "100%"))
-    fig, axes = plt.subplots(1, 3, figsize=(22, 9), facecolor=BG)
+    fig, axes = plt.subplots(3, 1, figsize=(9, 11), facecolor=BG)
     fig.suptitle("Optional coercion memory · sampled RSS increase", x=0.04, y=0.99, ha="left", fontsize=21, fontweight="bold")
     for axis, (scenario, title) in zip(axes, scenarios):
         values = [rss_mib(data, scenario, engine) for engine in engines]
         bar_panel(axis, engines, values, xlabel="MiB over input-ready baseline", unit="MiB")
         axis.set_title(f"{title} converted", loc="left", fontweight="bold")
-    fig.subplots_adjust(left=0.14, right=0.99, bottom=0.27, top=0.84, wspace=0.50)
+    fig.subplots_adjust(left=0.30, right=0.96, bottom=0.20, top=0.90, hspace=0.56)
+    managed = {}
+    for engine in ("licanius_report", "licanius_output"):
+        values = {r["managed_bytes"] for r in data["timing_runs"]
+                  if r["engine"] == engine and r["scenario"] in {case for case, _ in scenarios}}
+        if len(values) != 1:
+            raise ValueError(f"unexpected workspace capacities for {engine}: {values}")
+        managed[engine] = values.pop()
     fig.text(
         0.04,
-        0.14,
-        "Candidate managed workspace: 56,160 B report-only and 56,224 B with output slots in all three cases. Those bytes exclude Python "
+        0.095,
+        f"Candidate managed workspace: {managed['licanius_report']:,} B report-only and "
+        f"{managed['licanius_output']:,} B with output slots in all three cases. Those bytes exclude Python "
         "output and RSS. The explicit output is a list of canonical dictionaries; Pydantic and msgspec retain lists of their own objects.",
         color=INK,
         fontsize=9,
@@ -309,23 +325,24 @@ def coercion_memory(data: dict, output: Path):
         color=MUTED,
         fontsize=8.5,
     )
-    save_figure(fig, output, "phase-0.2-candidate-coercion-memory")
+    save_figure(fig, output, f"{prefix}-coercion-memory")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--prefix", default="phase-0.2-candidate")
     args = parser.parse_args()
     data = json.loads(args.input.read_text(encoding="utf-8"))
     if "timing_runs" not in data or "rss_runs" not in data:
         raise ValueError("input must be a phase 0.2 timing and RSS evidence file")
     setup_plot()
-    arrow_runtime(data, args.output)
-    arrow_memory(data, args.output)
-    python_rows(data, args.output)
-    coercion_runtime(data, args.output)
-    coercion_memory(data, args.output)
+    arrow_runtime(data, args.output, args.prefix)
+    arrow_memory(data, args.output, args.prefix)
+    python_rows(data, args.output, args.prefix)
+    coercion_runtime(data, args.output, args.prefix)
+    coercion_memory(data, args.output, args.prefix)
 
 
 if __name__ == "__main__":

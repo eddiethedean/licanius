@@ -323,3 +323,163 @@ def test_python_rows_accept_every_fixed_width_boundary_and_reject_adjacent_value
     ]
 
 
+
+
+def test_one_row_matches_single_element_batch_for_all_modes_and_caps():
+    from licanius import Column, Ge
+    class Row(ValidationModel):
+        n: Annotated[UInt8, Column("external"), Ge(1)]
+        flag: Bool | None
+
+    schema = Row.compile()
+    for row in ({"external": 2, "flag": None}, {"flag": True},
+                {"external": True, "flag": "0", "extra": 1}, [], {"external": "2", "flag": "true"}):
+        for coerce in (False, True):
+            for cap in (0, 1, 100):
+                a = schema.validate_row(row, coerce=coerce, max_errors=cap)
+                b = schema.validate_rows([row], coerce=coerce, max_errors=cap)
+                assert a == b
+
+
+def test_cache_does_not_keep_model_class_or_source_records_alive():
+    import gc
+    import weakref
+
+    model = type("Dynamic", (ValidationModel,), {"__annotations__": {"n": int}})
+    ref = weakref.ref(model)
+    compiled = model.compile()
+    del model
+    gc.collect()
+    assert ref() is None
+    assert compiled.validate_row({"n": 1}).valid
+
+    class BadValue:
+        pass
+
+    value = BadValue()
+    value_ref = weakref.ref(value)
+    record = {"n": value}
+    report = compiled.validate_row(record)
+    del record, value
+    gc.collect()
+    assert value_ref() is None
+    assert report.errors[0].code == "type_mismatch"
+
+
+def test_row_limit_zero_exact_endless_and_producer_exceptions():
+    class Row(ValidationModel):
+        n: int
+
+    schema = Row.compile()
+    assert schema.validate_rows(iter(()), max_rows=0).rows_examined == 0
+    assert schema.validate_rows(iter([{"n": 1}]), max_rows=1).valid
+    pulls = []
+
+    def endless():
+        while True:
+            pulls.append(len(pulls))
+            yield {"n": 1}
+
+    for limit in (0, 1, 3):
+        pulls.clear()
+        source = endless()
+        with pytest.raises(LimitExceededError):
+            schema.validate_rows(source, max_rows=limit)
+        assert len(pulls) == limit + 1
+        assert next(source) == {"n": 1}  # caller still owns the iterator
+        source.close()
+
+
+def test_coercion_source_target_matrix_matches_independent_python_oracle():
+    import math
+    import re
+    import struct
+
+    integer_text = re.compile(r"[+-]?[0-9]+", re.ASCII)
+    float_text = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", re.ASCII)
+    specs = [(t, bits, signed) for t, bits, signed in (
+        (UInt8, 8, False), (UInt16, 16, False), (UInt32, 32, False), (UInt64, 64, False),
+        (Int8, 8, True), (Int16, 16, True), (Int32, 32, True), (Int64, 64, True))]
+    float32max = float.fromhex("0x1.fffffep+127")
+    values = [
+        None, False, True, -1, 0, 1, 2, 127, 128, 255, 256, 65535, 65536,
+        -(1 << 63) - 1, -(1 << 63), (1 << 63) - 1, 1 << 63,
+        (1 << 64) - 1, 1 << 64, (1 << 24) + 1, (1 << 53) + 1,
+        -0.0, 0.0, 1.0, -1.0, 0.5, 0.1, float32max, float32max * 2,
+        math.inf, -math.inf, math.nan, float.fromhex("0x0.0000000000001p-1022"),
+        "0", "1", "-0", "+1", "001", "  -1  ", "0.5", ".5", "1.", "1e3", "1e9999",
+        "-1e-9999", "true", "FALSE", "TrUe", "+0", "null", "nan", "inf", "1_0", "0x1",
+        "", " ", "1 2", "\u0661", "1\u00a0", "0" * 126 + "1", "0" * 127 + "1",
+        "0" * 128 + "1", b"1", [], object(),
+    ]
+
+    def oracle(value, target, bits, signed):
+        if value is None:
+            return None, None
+        original = type(value)
+        integer = bits is not None
+        if original is str:
+            if len(value) > 128 or not value.isascii():
+                return "invalid_token", None
+            token = value.strip(" \t\n\r\v\f")
+            if target is Bool:
+                lower = token.lower()
+                if lower in ("true", "1"):
+                    return None, True
+                if lower in ("false", "0"):
+                    return None, False
+                return "invalid_token", None
+            if not (integer_text if integer else float_text).fullmatch(token):
+                return "invalid_token", None
+            value = int(token) if integer else float(token)
+        elif original not in (int, float, bool):
+            return "type_mismatch", None
+
+        if target is Bool:
+            if original is bool:
+                return None, value
+            if original is int:
+                return (None, bool(value)) if value in (0, 1) else ("out_of_range", None)
+            return "type_mismatch", None
+        if original is bool:
+            return "type_mismatch", None
+        if type(value) is float and not math.isfinite(value):
+            return "non_finite", None
+        if integer:
+            low = -(1 << (bits - 1)) if signed else 0
+            high = (1 << (bits - int(signed))) - 1
+            if value < low or value > high:
+                return "out_of_range", None
+            if type(value) is float and not value.is_integer():
+                return "precision_loss", None
+            return None, int(value)
+        if type(value) is int and not -(1 << 63) <= value <= (1 << 64) - 1:
+            return "out_of_range", None
+        if target is Float32 and abs(value) > float32max:
+            return "out_of_range", None
+        widened = float(value)
+        result = struct.unpack("=f", struct.pack("=f", widened))[0] if target is Float32 else widened
+        if result != value:
+            return "precision_loss", None
+        return None, result
+
+    for target, bits, signed in specs + [(Float32, None, True), (Float64, None, True), (Bool, None, False)]:
+        model = type("Convert", (ValidationModel,), {"__annotations__": {"v": target | None}})
+        schema = model.compile()
+        for v in values:
+            code, expected = oracle(v, target, bits, signed)
+            report = schema.validate_row({"v": v}, coerce=True)
+            assert (report.errors[0].code if report.errors else None) == code, (target, v, report)
+            source = [{"v": v}]
+            output_report, output = schema.coerce_rows(source)
+            assert output_report.error_count == report.error_count
+            if code:
+                assert output is None
+            else:
+                actual = output[0]["v"]
+                assert type(actual) is type(expected)
+                if type(expected) is float:
+                    assert struct.pack("=d", actual) == struct.pack("=d", expected)
+                else:
+                    assert actual == expected
+                assert source[0]["v"] is v

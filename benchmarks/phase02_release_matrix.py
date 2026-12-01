@@ -65,6 +65,8 @@ for n, conversion, tokens, mode in itertools.product((100_000, 500_000), (0, 10,
 for n, pattern, mode, cap in itertools.product((100_000, 500_000), ("late", "dense"),
                                                ("report", "output"), CAPS):
     add("coercion", n=n, conversion=100, tokens="unique", mode=mode, pattern=pattern, cap=cap)
+for n, pattern, conversion in itertools.product((100_000, 500_000), ("late", "dense"), (False, True)):
+    add("peer-invalid", n=n, pattern=pattern, conversion=conversion, cap=100)
 for n, mode in itertools.product((100_000, 1_000_000, 5_000_000), ("strict", "report", "output")):
     add("memory", n=n, mode=mode, cap=100)
 for width, kind in itertools.product((1, 4, 11, 16), ("cold", "warm", "clear")):
@@ -214,6 +216,71 @@ def prepare(case, engine, package_path):
             run = lambda budget: schema.validate_rows(source,max_errors=cap,memory_budget=budget)
         e = estimate(schema, mode, cap, li, run, n)
 
+    elif group == "peer-invalid":
+        from run_phase_02 import build_peers
+        import msgspec
+        from pydantic import ValidationError as PydanticError
+
+        coerce = case["conversion"]
+        pattern = case["pattern"]
+        count = n if pattern == "dense" else 1
+        source = []
+        for i in range(n):
+            row = {"employee_id": i+1, "age": 35, "salary": 1000.0, "active": True}
+            if coerce:
+                row = {k: str(v).lower() for k, v in row.items()}
+            if pattern == "dense" or i == n-1:
+                row["age"] = "bad" if coerce else 0
+            source.append(row)
+        prefix = [(i, "age", "invalid_token" if coerce else "lower_bound")
+                  for i in (range(min(n, cap)) if pattern == "dense" else (n-1,))]
+        if engine == "current":
+            schema = build_licanius_model(li, with_active=True)
+            run = lambda budget: schema.validate_rows(
+                source, coerce=coerce, max_errors=cap, memory_budget=budget)
+            e = estimate(schema, "rows_coerce" if coerce else "rows", cap, li, run, n)
+        else:
+            peers = build_peers()
+            strictness = "lax" if coerce else "strict"
+            if engine == "pydantic-discard":
+                validate = peers[f"pydantic_{strictness}_row"].model_validate
+                exc = PydanticError
+            elif engine == "msgspec-discard":
+                validate = lambda row: msgspec.convert(row, type=peers["msgspec_row"], strict=not coerce)
+                exc = msgspec.ValidationError
+            elif engine == "pydantic-batch":
+                def call():
+                    try:
+                        peers[f"pydantic_{strictness}_adapter"].validate_python(source, strict=not coerce)
+                    except PydanticError as exc:
+                        return exc.error_count()
+                    raise AssertionError("invalid peer workload was accepted")
+            elif engine == "msgspec-batch":
+                def call():
+                    try:
+                        msgspec.convert(source, type=peers["msgspec_type"], strict=not coerce)
+                    except msgspec.ValidationError:
+                        return True
+                    raise AssertionError("invalid peer workload was accepted")
+            else:
+                raise ValueError(engine)
+            if engine.endswith("discard"):
+                def call():
+                    failed = 0
+                    for row in source:
+                        try:
+                            validate(row)
+                        except exc:
+                            failed += 1
+                    return failed
+            def verify(result):
+                if engine == "msgspec-batch":
+                    assert result is True
+                    return {"rejected": True, "all_errors_counted": False, "semantic_gap": "fail-fast rejection"}
+                assert result == count
+                return {"error_count": count, "semantic_gap": "one invalid field per invalid record; no bounded ordered prefix"}
+            return call, verify, metadata
+
     elif group == "lookup":
         names = tuple(f"field_{i}" for i in range(case["width"]))
         schema = model(li, {name: Annotated[li.UInt8, li.Ge(1)] for name in names}).compile()
@@ -266,7 +333,7 @@ def prepare(case, engine, package_path):
             run = lambda budget: schema.coerce_rows(source,max_errors=cap,memory_budget=budget)
         else:
             run = lambda budget: schema.validate_rows(
-                (iter(source) if case.get("source") == "generator" else source),
+                ((row for row in source) if case.get("source") == "generator" else source),
                 max_errors=cap,coerce=coerce,memory_budget=budget)
         mode_name = "rows_output" if output else "rows_coerce" if coerce else "rows"
         e = estimate(schema,mode_name,cap,li,run,n)
@@ -366,6 +433,9 @@ def main():
         if a.groups and case["group"] not in a.groups:
             continue
         cases.append((scenario,"current",str(a.current_site)))
+        if case["group"] == "peer-invalid":
+            cases.extend((scenario, engine, str(a.current_site)) for engine in
+                         ("pydantic-discard", "pydantic-batch", "msgspec-discard", "msgspec-batch"))
         if case["group"] == "primitive":
             cases.append((scenario,"baseline",str(a.v01_site)))
             if case["cap"] == 0:
