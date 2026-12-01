@@ -18,7 +18,12 @@ Every production behavior needs a test before release. The proof of concept's 72
 | Schema preflight and helpers (0.1+) | Bounded explanatory structural mismatches, alias expected/actual details, no value scan or stream consumption, reservation estimate/execution agreement, unknown estimates, budget exception bytes, summary and raising helper. |
 | Row helpers and external names (0.2) | One-row parity, explicit column/key mapping, compile-time duplicate/collision rejection, source-name error details, unchanged input identity and schema order. |
 | Failure summaries (0.3) | Exact counts by field/code, count reconciliation at all caps including zero, deterministic worker reduction, bounds/overflow and enabled/disabled cost. |
-| Schema evolution and typed integrations (0.8) | Directional diffs for supported rule changes and unknown cases, alias equivalence, nested/cross-field changes, TypedDict static checker and OpenAPI/runtime parity, invalid request/response and no reconstruction. |
+| Schema evolution and typed integrations (0.8) | Directional diffs for supported rule changes and unknown cases, alias equivalence, nested/cross-field changes, TypedDict static checker and OpenAPI/runtime parity, invalid request/response, strict-mode no reconstruction and explicit coercion parity. |
+| Basic coercion (0.2) | Strict/default parity, every primitive type, text grammar and length, integral/lossless numeric conversions, nonfinite/precision/overflow, null/shape rules, exact counts and no mutation, unchanged row/list identity, no returned partial output. |
+| Text optimization (0.3) | Native-width vs oracle parity and error precedence, reordered/untrusted keys, no user callbacks, cache enabled/disabled/insufficient budget and repeated/unique values, output identity and measured regression coverage. |
+| Raw and Arrow text (0.5) | JSON token types, escapes, duplicates, malformed/trailing/deep/oversized input; CSV dialect/header/quotes/UTF-8/ragged/empty/null; Arrow string offsets, dictionary/null/slice/chunk/parallel parity, report/normalized output and record/workspace limits. |
+| Rich text conversion (0.6) | Temporal/decimal text grammar, timezone/units/precision/scale, exact and explicitly allowed rounding paths, malformed input and overflow. |
+| HTTP coercion/fused output (0.8) | Strict and optional coercion routes, raw input, canonical JSON output, no leaked or partial invalid responses, OpenAPI inputs/outputs, limits, concurrent requests, equivalent actual HTTP benchmark semantics. |
 
 ## Method
 

@@ -2,7 +2,7 @@
 
 **Validate data, not copies.**
 
-Licanius is a planned Rust-first Python library for strict, high-throughput, memory-efficient validation of data already in memory. It is designed to validate Arrow-compatible tables and streams and, eventually, Python rows without coercion, mutation, or reconstruction.
+Licanius is a planned Rust-first Python library for strict, high-throughput, memory-efficient validation. It is designed to validate Arrow-compatible tables and streams and Python rows while preserving input data, with explicit optional coercion and native JSON/CSV text ingestion in later phases.
 
 ## Status
 
@@ -10,7 +10,7 @@ Licanius is a planned Rust-first Python library for strict, high-throughput, mem
 
 ## Project principles
 
-- Strict validation only: reject rather than silently cast, normalize, repair, filter, or rebuild.
+- Strict validation by default. Explicit optional coercion checks converted values or returns requested normalized output without mutating input; reject silent casts, repair and filtering.
 - Arrow-first, zero-copy ingestion where the producer and representation permit it.
 - Exact counts with bounded, deterministic error detail; predictable native workspace independent of row count for supported streaming checks.
 - Rust owns computation, Python owns the user-facing declaration and integration boundary.
@@ -21,13 +21,13 @@ Licanius is a planned Rust-first Python library for strict, high-throughput, mem
 | Release | Scope |
 |---|---|
 | 0.1.0 | Strict primitive Arrow validation and trustworthy ownership |
-| 0.2.0 | Complete fixed-width primitives, streaming and strict Python rows |
-| 0.3.0 | Measured parallelism, fused kernels and SIMD |
+| 0.2.0 | Complete fixed-width primitives, streaming, Python rows and basic optional coercion |
+| 0.3.0 | Measured parallelism, fused kernels, SIMD and text coercion optimization |
 | 0.4.0 | Encoded Arrow data and globally bounded diagnostics |
-| 0.5.0 | Strings, binary and nested validation foundations |
-| 0.6.0 | Temporal, decimal and richer constraints |
+| 0.5.0 | Strings, binary, nested validation, native JSON/CSV and Arrow text coercion |
+| 0.6.0 | Temporal, decimal, text conversion and richer constraints |
 | 0.7.0 | Cross-field and bounded dataset-level rules |
-| 0.8.0 | Ecosystem integration, optional FastAPI bulk request/response validation, and operational ergonomics |
+| 0.8.0 | Ecosystem integration, optional FastAPI bulk validation/coercion and fused JSON responses, and operational ergonomics |
 | 0.9.0 | Compatibility, portability and release-candidate hardening |
 
 See [ROADMAP.md](ROADMAP.md) for the exact requirements and gates. A phase is not released until its new and inherited gates pass; dates are intentionally not promised.

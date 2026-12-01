@@ -14,7 +14,7 @@ Rust core: immutable compiled schema + validated batch views
 Scalar reference / optimized kernels      ordered report accumulator
        | read existing Arrow values          | exact counter + bounded prefix
        +-------------------------------------+
-       | report values only; no data returned
+       | report values; explicit conversion output only when requested
        v
 Python report adapter
 ```
@@ -29,6 +29,8 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 |---|---|
 | crates/licanius-core/src/schema | compiled immutable fields, rules, type descriptors, storage metadata |
 | crates/licanius-core/src/validation | planner, scalar oracle, optimized kernels |
+| crates/licanius-core/src/coercion (0.2+) | canonical scalar text/numeric conversion and checked target rules |
+| crates/licanius-core/src/text (0.5+) | bounded JSON/CSV readers and Arrow string adapters sharing coercion kernels |
 | crates/licanius-core/src/report | checked counts, ordered bounded samples, record layout |
 | crates/licanius-core/src/workspace | capacity calculations, reservations, accounting |
 | crates/licanius-core/src/arrow | approved owned Arrow batch views and physical storage adapters |
@@ -51,10 +53,14 @@ Track report samples, worker-local counters and buffers, schema/batch metadata, 
  
 For small caps, a local bounded strategy may be simpler; global report quotas for large caps must avoid K×W reservations. Retain exact counts even when no details requested. No N-sized boolean masks or materialized intermediate models. Every optimization requires equivalent output and independent benchmark evidence.
 
+Coercion uses target-native temporary scalars and the same bounded report/workspace machinery for report-only calls. Explicit normalization is allowed to allocate requested output; reuse unchanged Python rows where possible and keep input immutable. Track cache capacities, text/record parser scratch and worker-local buffers in the managed reservation when controlled by Licanius, disclose third-party parser allocations and normalized/serialized output separately, and enforce documented output and record limits. An unsuccessful materializing call never returns a partial normalized dataset.
+
 ## Dispatch and data paths
 
 Start safe serial. Later specialize full-domain, one-sided and two-sided bounds and finite floats outside hot loops. Null bitmap handling must respect bit offsets, all valid/null/mixed chunks and suppress null payload values. Tile sample when it can improve prefix; continue count through all data. SIMD loads use complete initialized in-bounds vectors and scalar remainder; parity with scalar on every architecture; portable builds use runtime detection, never unsafe fast-math. Adaptive worker planning based on real touched bytes/chunks, threshold measured against spawn overhead. For compressed runs, plan work by physical runs; dictionary uses bounded lookup cache, with no promise of faster than flat.
 
 Row model validates existing exact dicts in one traversal when possible, with schema-width scratch only; Python object path retains GIL and does not promise parallelism. No dynamic Python callbacks on hot native buffers.
+
+From 0.2, compile optional coercion policies alongside strict schemas and route exact strings through a shared target-specific native parser. Keep the strict fast path and apply target validation immediately after scalar conversion. In 0.3, investigate verified schema-order lookup, native-width integer parsing/boxing, adaptive bounded caches and changed-row construction. In 0.5, feed bounded JSON/CSV token buffers and borrowed Arrow UTF-8 buffers into these same parsers; parallelize only owned/borrowed native data whose lifetime is guaranteed. Explicit native output adapters produce typed values directly without an intermediate Python tree. In 0.8, reuse conversion and validation for direct raw JSON requests and fused JSON response serialization, keeping transport/serialization separate from the report contract. See [the coercion contract](CONTRACT.md#optional-coercion).
 
 Upstream: [Arrow Columnar Format](https://arrow.apache.org/docs/format/Columnar.html), [PyO3](https://pyo3.rs/v0.29.0/), [maturin](https://www.maturin.rs/distribution.html).

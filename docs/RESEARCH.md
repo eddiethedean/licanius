@@ -52,3 +52,16 @@ The owner retains the original prototype, raw JSON/CSV benchmark runs and build 
 The separate Licanius v0.4 proof of concept used a batch-level Pydantic v2 core-schema adapter to validate exact Python lists of dictionaries in Rust, then let FastAPI/Pydantic serialize the original objects. In 72 independent in-process ASGI request samples (macOS ARM64, CPython 3.11, FastAPI 0.141.1, Pydantic 2.13.4), a valid 500K-row response was 86.98 ms / 248.5 MiB peak RSS for the prototype, 796.19 ms / 495.2 MiB for Pydantic BaseModel, and 228.40 ms / 348.3 MiB for Pydantic TypedDict. The matched input latencies were 162.35, 786.09 and 299.99 ms respectively. The prototype's 85 Python tests passed; native workspace for the four-field example with cap 100 was 2,404 B, excluding the HTTP/JSON layers.
 
 This motivates an optional FastAPI integration in 0.8.0. The timings excluded sockets/network and did not include a msgspec HTTP baseline or concurrent load. They are historical research, not release claims or evidence that gate 8D is satisfied. The new gate requires actual HTTP server/client measurements and fresh correctness and performance evidence.
+
+## 2026-11-30 — v0.5/v0.6 coercion and text ingestion experiments
+
+The experimental v0.5 proof of concept added opt-in primitive coercion with separate report-only and normalized-output paths; v0.6 used verified schema-order lookup, a native-width integer parser/boxing path, optional bounded per-field caching and direct raw JSON/CSV adapters. The v0.6 release wheel passed 131 Python tests in that experiment. In 156 independent fresh-process timing samples on macOS ARM64/CPython 3.11/Rust 1.96, the matched 500K-row all-string normalization case measured 100.23 ms on v0.5 and 86.72 ms on v0.6, while report-only coercibility measured 48.81 and 46.60 ms. For repeated strings, v0.6 cached normalization used approximately 97.9 MiB additional high-water RSS versus 111.3 MiB uncached, but cache lookup slowed high-cardinality cases. Native report scratch was 2,404 B uncached vs 43,428 B with the four-field cache. Retain cache opt-in and measure before a default change.
+
+| 500K all-string rows (v0.6) | Python decode + validator (ms) | Native text adapter (ms) | Python/native peak RSS MiB |
+|---|---:|---:|---:|
+| JSON report | 188.98 | 99.61 | 307.6 / 59.7 |
+| JSON normalize | 222.17 | 134.49 | 434.5 / 186.4 |
+| CSV streaming report | 293.40 | 30.80 | 38.9 / 38.8 |
+| CSV normalize | 357.86 | 67.42 | 381.2 / 165.5 |
+
+These raw adapters accepted prepared bytes, ran single-threaded and reported bounded native workspace separately from parser allocations and normalized Python objects. The CSV comparison uses Python's streaming parser for report-only and a materialized Python list for normalized output. JSON/CSV policies differ for some malformed/duplicate/empty cases and need fresh equivalence tests. In a standalone 500K-token Rust integer-parser microbenchmark, the native-width attempt with fallback was 1.34–1.67x faster than the original two-pass parser; that is an isolated measurement, not a package speedup. The published roadmap requires fresh clean-project benchmarks and actual HTTP tests. Arrow native text conversion and fused HTTP response serialization are planned research/implementation, not measured prototype capabilities.

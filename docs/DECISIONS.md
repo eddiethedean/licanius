@@ -6,7 +6,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 |---|---|---|
 | ADR-001 | accepted (direction) | Clean start; prior prototype is evidence only; no implementation copied or published. |
 | ADR-002 | accepted (direction) | Rust core separate from thin PyO3 adapter, maturin build; Python declarative interface. |
-| ADR-003 | accepted (direction) | Validation only, strict exact physical types, no coercion or reconstruction. |
+| ADR-003 | accepted (direction), refined by ADR-015 | Strict exact physical types and validation without implicit coercion or reconstruction. |
 | ADR-004 | accepted (direction) | Use Arrow C Data/Stream PyCapsules for compatible CPU inputs; zero-copy only as supported, explicit producer trust boundary. |
 | ADR-005 | accepted (direction) | Exact counts, deterministic bounded prefix, managed workspace vs RSS separation. |
 | ADR-006 | pending 0.1 | Owner selects project license, copyright attribution, package ownership and repository release permissions. |
@@ -18,6 +18,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-012 | pending 0.1 | PyPI Trusted Publishing, release matrix and protected environment setup. |
 | ADR-013 | accepted (direction) | Normalize familiar Python annotations to deterministic canonical Licanius types at schema compilation, phased by type availability. |
 | ADR-014 | accepted (direction) | Phased usability helpers for explanations, estimates, reports, individual rows, external names, schema comparison and typed FastAPI declarations. |
+| ADR-015 | accepted (direction) | Strict default with explicit, memory-aware optional coercion and phased native text ingestion. |
 
 No license or publishing setup is assumed. Deferred decisions are gates only at their target phase; do useful implementation work independently.
 
@@ -34,3 +35,10 @@ No license or publishing setup is assumed. Deferred decisions are gates only at 
 - Decision: plan metadata-only explanations, workspace estimates and report helpers in 0.1; single-row validation and explicit external names in 0.2; worker-aware estimates and opt-in exact grouped error counts in 0.3; schema diffs and typed FastAPI declarations in 0.8. See the [proposed contract](CONTRACT.md#user-facing-validation-helpers) and phase acceptance gates.
 - Consequence: these features reuse the canonical compiled schema, reservation planner and native validation semantics. Extra output/counters have bounded costs. Schema comparisons expose uncertainty and the TypedDict adapter must maintain a single source of field declarations.
 - Evidence: pending phase-specific correctness, memory, interoperability, static typing and benchmark gates.
+
+### ADR-015 — 2026-11-30: optional coercion and text ingestion
+
+- Context: user input and JSON/CSV fields commonly arrive as strings. The v0.5/v0.6 experiments showed that coercibility checks can avoid rebuilding data, and direct native text ingestion can reduce intermediate allocations. The owner wants basic coercion available early.
+- Decision: opt-in fixed-width Python row coercion and explicit normalized output at 0.2, measured parser/cache/copy optimizations at 0.3, native JSON/CSV and Arrow text adapters at 0.5, temporal/decimal parsing at 0.6, and direct/fused FastAPI integration at 0.8. Strict validation remains the default and source data stays immutable. Cache is opt-in pending evidence. See [coercion contract](CONTRACT.md#optional-coercion).
+- Consequence: conversion semantics, native managed scratch, materialized output memory, parser limits and source-specific grammar must be explicit. The validation report and normalized output are separate public results. Evidence must compare equivalent accepted values and output representations and disclose losses or unsupported conversions.
+- Evidence: pending clean-project phase gates; the [prototype research](RESEARCH.md) informs design but does not certify a release.
