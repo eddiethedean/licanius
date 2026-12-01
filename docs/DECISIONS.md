@@ -15,7 +15,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-009 | pending 0.3 | Choose parallel/SIMD dispatch/pool policy by scalar parity and measured threshold; fallback required. |
 | ADR-010 | pending 0.4 | Large-report global quota strategy and encoded storage cache accounting. |
 | ADR-011 | pending 0.5+ | Variable-width/nested type semantics and bounded algorithm choices; scoped later rule model. |
-| ADR-012 | pending 0.1 | PyPI Trusted Publishing, release matrix and protected environment setup. |
+| ADR-012 | pending 0.1 | Project-scoped PyPI API token (`PYPI_API_TOKEN`), approved candidate manifest, release matrix and protected tag/maintainer approval setup. |
 | ADR-013 | accepted (direction) | Normalize familiar Python annotations to deterministic canonical Licanius types at schema compilation, phased by type availability. |
 | ADR-014 | accepted (direction) | Phased usability helpers for explanations, estimates, reports, individual rows, external names, schema comparison and typed FastAPI declarations. |
 | ADR-015 | accepted (direction) | Strict default with explicit, memory-aware optional coercion and phased native text ingestion. |

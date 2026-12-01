@@ -9,8 +9,10 @@ Status: **PENDING**. Copy for each actual release candidate and complete outside
 - Location of approved evidence and separate SHA-256 record:
 - Build toolchain and dependency lock:
 - Target support matrix (platform, arch, interpreter, actual execution):
+- Successful candidate workflow run ID / URL / frozen SHA:
+- Approved candidate manifest SHA-256 and retained bundle location:
 - Artifact filenames and SHA-256:
-- CI/build/test URLs:
+- CI/build/test URLs (including installed sdist and six exact candidate wheels):
 - Raw benchmark artifact URLs and hashes:
 - Known limitations and migration:
 - Approved performance tradeoffs (if any; link decision and evidence):
