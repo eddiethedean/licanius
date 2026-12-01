@@ -84,7 +84,7 @@ L 150.260571 210.96
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_2"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_1">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="150.260571" y="381.137773" transform="rotate(-0 150.260571 381.137773)">100K</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="150.260571" y="381.137773" transform="rotate(-0 150.260571 381.137773)">100K</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-xtick_2">
@@ -95,11 +95,11 @@ L 628.203429 210.96
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_4"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_2">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="628.203429" y="381.137773" transform="rotate(-0 628.203429 381.137773)">500K</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="628.203429" y="381.137773" transform="rotate(-0 628.203429 381.137773)">500K</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-text_3">
-     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="389.232" y="398.018437" transform="rotate(-0 389.232 398.018437)">Rows validated</text>
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="389.232" y="398.018437" transform="rotate(-0 389.232 398.018437)">Rows validated</text>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-matplotlib.axis_2">
@@ -111,7 +111,7 @@ L 690.336 351.756343
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_6"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_4">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="355.36523" transform="rotate(-0 82.128 355.36523)">5</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="355.36523" transform="rotate(-0 82.128 355.36523)">5</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-ytick_2">
@@ -122,7 +122,7 @@ L 690.336 333.098728
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_8"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_5">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="336.707615" transform="rotate(-0 82.128 336.707615)">10</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="336.707615" transform="rotate(-0 82.128 336.707615)">10</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-ytick_3">
@@ -133,7 +133,7 @@ L 690.336 314.441114
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_10"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_6">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="318.05" transform="rotate(-0 82.128 318.05)">20</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="318.05" transform="rotate(-0 82.128 318.05)">20</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-ytick_4">
@@ -144,7 +144,7 @@ L 690.336 289.777089
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_12"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_7">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="293.385975" transform="rotate(-0 82.128 293.385975)">50</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="293.385975" transform="rotate(-0 82.128 293.385975)">50</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-ytick_5">
@@ -155,7 +155,7 @@ L 690.336 271.119474
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_14"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_8">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="274.728361" transform="rotate(-0 82.128 274.728361)">100</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="274.728361" transform="rotate(-0 82.128 274.728361)">100</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-ytick_6">
@@ -166,7 +166,7 @@ L 690.336 252.461859
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_16"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_9">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="256.070746" transform="rotate(-0 82.128 256.070746)">200</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="256.070746" transform="rotate(-0 82.128 256.070746)">200</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-ytick_7">
@@ -177,7 +177,7 @@ L 690.336 227.797834
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_18"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_10">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="231.406721" transform="rotate(-0 82.128 231.406721)">500</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="231.406721" transform="rotate(-0 82.128 231.406721)">500</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-ytick_8">
@@ -235,7 +235,7 @@ L 690.336 227.797834
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_36"/>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-text_11">
-     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="57.592531" y="289.44" transform="rotate(-90 57.592531 289.44)">Runtime (ms) · log</text>
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="57.592531" y="289.44" transform="rotate(-90 57.592531 289.44)">Runtime (ms) · log</text>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-patch_6">
@@ -347,7 +347,7 @@ z
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-text_12">
-    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="88.128" y="200.96" transform="rotate(-0 88.128 200.96)">Validation runtime</text>
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="88.128" y="200.96" transform="rotate(-0 88.128 200.96)">Validation runtime</text>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-hover-0-0" data-hover-id="phase-0.2.0-branded-lines-python-rows-hover-0-0" tabindex="0" role="img" aria-label="Validation runtime · 100K rows
 Licanius report: 4.525 ms
@@ -406,7 +406,7 @@ L 150.260571 424.08
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_38"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_13">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="150.260571" y="594.257773" transform="rotate(-0 150.260571 594.257773)">100K</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="150.260571" y="594.257773" transform="rotate(-0 150.260571 594.257773)">100K</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-xtick_4">
@@ -417,11 +417,11 @@ L 628.203429 424.08
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_40"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_14">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="628.203429" y="594.257773" transform="rotate(-0 628.203429 594.257773)">500K</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="628.203429" y="594.257773" transform="rotate(-0 628.203429 594.257773)">500K</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-text_15">
-     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="389.232" y="611.138437" transform="rotate(-0 389.232 611.138437)">Rows validated</text>
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="389.232" y="611.138437" transform="rotate(-0 389.232 611.138437)">Rows validated</text>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-matplotlib.axis_4">
@@ -433,7 +433,7 @@ L 690.336 568.025278
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_42"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_16">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="571.634165" transform="rotate(-0 82.128 571.634165)">0.1</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="571.634165" transform="rotate(-0 82.128 571.634165)">0.1</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-ytick_27">
@@ -444,7 +444,7 @@ L 690.336 527.94223
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_44"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_17">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="531.551117" transform="rotate(-0 82.128 531.551117)">1</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="531.551117" transform="rotate(-0 82.128 531.551117)">1</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-ytick_28">
@@ -455,7 +455,7 @@ L 690.336 487.859182
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_46"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_18">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="491.468069" transform="rotate(-0 82.128 491.468069)">10</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="491.468069" transform="rotate(-0 82.128 491.468069)">10</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-ytick_29">
@@ -466,7 +466,7 @@ L 690.336 447.776134
      </g>
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_48"/>
      <g id="phase-0.2.0-branded-lines-python-rows-text_19">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="451.385021" transform="rotate(-0 82.128 451.385021)">100</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="451.385021" transform="rotate(-0 82.128 451.385021)">100</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-ytick_30">
@@ -563,7 +563,7 @@ L 690.336 447.776134
      <g id="phase-0.2.0-branded-lines-python-rows-line2d_79"/>
     </g>
     <g id="phase-0.2.0-branded-lines-python-rows-text_20">
-     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="57.592531" y="502.56" transform="rotate(-90 57.592531 502.56)">RSS increase (MiB) · log</text>
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="57.592531" y="502.56" transform="rotate(-90 57.592531 502.56)">RSS increase (MiB) · log</text>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-patch_11">
@@ -632,7 +632,7 @@ L 628.203429 566.465324
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-text_21">
-    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="88.128" y="414.08" transform="rotate(-0 88.128 414.08)">Sampled process RSS increase</text>
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="88.128" y="414.08" transform="rotate(-0 88.128 414.08)">Sampled process RSS increase</text>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-hover-1-0" data-hover-id="phase-0.2.0-branded-lines-python-rows-hover-1-0" tabindex="0" role="img" aria-label="Sampled process RSS increase · 100K rows
 Licanius report: 0.078 MiB
@@ -674,40 +674,40 @@ z
    </g>
   </g>
   <g id="phase-0.2.0-branded-lines-python-rows-text_22">
-   <text style="font-weight: 700; font-size: 8.5px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #4ee5d2" x="35.2512" y="19.488008" transform="rotate(-0 35.2512 19.488008)">●  LICANIUS  /  PERFORMANCE LAB</text>
+   <text style="font-weight: 700; font-size: 8.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #4ee5d2" x="35.2512" y="19.488008" transform="rotate(-0 35.2512 19.488008)">●  LICANIUS  /  PERFORMANCE LAB</text>
   </g>
   <g id="phase-0.2.0-branded-lines-python-rows-text_23">
-   <text style="font-weight: 700; font-size: 8.3px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="696.2112" y="19.436055" transform="rotate(-0 696.2112 19.436055)">0.2.0  •  MEASURED EVIDENCE</text>
+   <text style="font-weight: 700; font-size: 8.3px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="696.2112" y="19.436055" transform="rotate(-0 696.2112 19.436055)">0.2.0  •  MEASURED EVIDENCE</text>
   </g>
   <g id="phase-0.2.0-branded-lines-python-rows-text_24">
-   <text style="font-weight: 700; font-size: 22px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="35.2512" y="49.836563" transform="rotate(-0 35.2512 49.836563)">Strict Python row validation</text>
+   <text style="font-weight: 700; font-size: 22px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="35.2512" y="49.836563" transform="rotate(-0 35.2512 49.836563)">Strict Python row validation</text>
   </g>
   <g id="phase-0.2.0-branded-lines-python-rows-text_25">
-   <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #b5c6d7" x="35.2512" y="81.758438" transform="rotate(-0 35.2512 81.758438)">100K → 500K prepared exact dictionaries · lower is better</text>
+   <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="35.2512" y="81.758438" transform="rotate(-0 35.2512 81.758438)">100K → 500K prepared exact dictionaries · lower is better</text>
   </g>
   <g id="phase-0.2.0-branded-lines-python-rows-text_26">
-   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #4ee5d2" x="45.5328" y="116.795313" transform="rotate(-0 45.5328 116.795313)">22.778 ms</text>
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #4ee5d2" x="45.5328" y="116.795313" transform="rotate(-0 45.5328 116.795313)">22.778 ms</text>
   </g>
   <g id="phase-0.2.0-branded-lines-python-rows-text_27">
-   <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #b5c6d7" x="45.5328" y="133.326281" transform="rotate(-0 45.5328 133.326281)">Licanius report · 500K</text>
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="45.5328" y="133.326281" transform="rotate(-0 45.5328 133.326281)">Licanius report · 500K</text>
   </g>
   <g id="phase-0.2.0-branded-lines-python-rows-text_28">
-   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="269.7696" y="116.796094" transform="rotate(-0 269.7696 116.796094)">0.109 MiB</text>
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="269.7696" y="116.796094" transform="rotate(-0 269.7696 116.796094)">0.109 MiB</text>
   </g>
   <g id="phase-0.2.0-branded-lines-python-rows-text_29">
-   <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #b5c6d7" x="269.7696" y="133.326281" transform="rotate(-0 269.7696 133.326281)">Licanius sampled RSS · 500K</text>
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="269.7696" y="133.326281" transform="rotate(-0 269.7696 133.326281)">Licanius sampled RSS · 500K</text>
   </g>
   <g id="phase-0.2.0-branded-lines-python-rows-text_30">
-   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="494.0064" y="116.796094" transform="rotate(-0 494.0064 116.796094)">243.812 MiB</text>
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="494.0064" y="116.796094" transform="rotate(-0 494.0064 116.796094)">243.812 MiB</text>
   </g>
   <g id="phase-0.2.0-branded-lines-python-rows-text_31">
-   <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #b5c6d7" x="494.0064" y="133.326281" transform="rotate(-0 494.0064 133.326281)">Pydantic retained models · RSS · 500K</text>
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="494.0064" y="133.326281" transform="rotate(-0 494.0064 133.326281)">Pydantic retained models · RSS · 500K</text>
   </g>
   <g id="phase-0.2.0-branded-lines-python-rows-text_32">
-   <text style="font-size: 8.1px; font-family: 'DejaVu Sans'; fill: #b5c6d7" transform="translate(35.2512 624.202594)">Licanius returns a bounded report. Peers construct models/Structs, either retained or discarded per row. Valid input acceptance</text>
-   <text style="font-size: 8.1px; font-family: 'DejaVu Sans'; fill: #b5c6d7" transform="translate(35.2512 635.137594)">is measured; invalid-error obligations and returned representations differ. Apple M4 Pro Mac mini (Mac16,11) · 3 fresh timing</text>
-   <text style="font-size: 8.1px; font-family: 'DejaVu Sans'; fill: #b5c6d7" transform="translate(35.2512 646.072594)">processes per point; separate first-call RSS samples. Lines connect measured points only; no additional sizes were tested in</text>
-   <text style="font-size: 8.1px; font-family: 'DejaVu Sans'; fill: #b5c6d7" transform="translate(35.2512 657.792281)">this chart.</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 624.202594)">Licanius returns a bounded report. Peers construct models/Structs, either retained or discarded per row. Valid input acceptance</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 635.137594)">is measured; invalid-error obligations and returned representations differ. Apple M4 Pro Mac mini (Mac16,11) · 3 fresh timing</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 646.072594)">processes per point; separate first-call RSS samples. Lines connect measured points only; no additional sizes were tested in</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 657.792281)">this chart.</text>
   </g>
   <g id="phase-0.2.0-branded-lines-python-rows-legend_1">
    <g id="phase-0.2.0-branded-lines-python-rows-line2d_80">
@@ -720,7 +720,7 @@ L 59.438 158.569578
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-text_33">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="64.443" y="161.754578" transform="rotate(-0 64.443 161.754578)">Licanius report</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="161.754578" transform="rotate(-0 64.443 161.754578)">Licanius report</text>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-line2d_81">
     <path d="M 36.688 172.220289
@@ -732,7 +732,7 @@ L 59.438 172.220289
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-text_34">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="64.443" y="175.405289" transform="rotate(-0 64.443 175.405289)">Pydantic, per-row discard</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="175.405289" transform="rotate(-0 64.443 175.405289)">Pydantic, per-row discard</text>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-line2d_82">
     <path d="M 191.851531 158.569578
@@ -744,7 +744,7 @@ L 214.601531 158.569578
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-text_35">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="219.606531" y="161.754578" transform="rotate(-0 219.606531 161.754578)">Pydantic model list</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="219.606531" y="161.754578" transform="rotate(-0 219.606531 161.754578)">Pydantic model list</text>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-line2d_83">
     <path d="M 191.851531 172.220289
@@ -756,7 +756,7 @@ L 214.601531 172.220289
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-text_36">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="219.606531" y="175.405289" transform="rotate(-0 219.606531 175.405289)">msgspec, per-row discard</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="219.606531" y="175.405289" transform="rotate(-0 219.606531 175.405289)">msgspec, per-row discard</text>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-line2d_84">
     <path d="M 348.424141 158.569578
@@ -768,7 +768,7 @@ L 371.174141 158.569578
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-python-rows-text_37">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="376.179141" y="161.754578" transform="rotate(-0 376.179141 161.754578)">msgspec Struct list</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="376.179141" y="161.754578" transform="rotate(-0 376.179141 161.754578)">msgspec Struct list</text>
    </g>
   </g>
  </g>

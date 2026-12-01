@@ -84,7 +84,7 @@ L 117.960902 210.96
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_2"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_1">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="117.960902" y="381.137773" transform="rotate(-0 117.960902 381.137773)">100K</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="117.960902" y="381.137773" transform="rotate(-0 117.960902 381.137773)">100K</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-xtick_2">
@@ -95,7 +95,7 @@ L 437.296849 210.96
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_4"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_2">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="437.296849" y="381.137773" transform="rotate(-0 437.296849 381.137773)">1M</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="437.296849" y="381.137773" transform="rotate(-0 437.296849 381.137773)">1M</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-xtick_3">
@@ -106,7 +106,7 @@ L 660.503098 210.96
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_6"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_3">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="660.503098" y="381.137773" transform="rotate(-0 660.503098 381.137773)">5M</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="660.503098" y="381.137773" transform="rotate(-0 660.503098 381.137773)">5M</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-xtick_4">
@@ -149,7 +149,7 @@ L 660.503098 210.96
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_19"/>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-text_4">
-     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="389.232" y="398.018437" transform="rotate(-0 389.232 398.018437)">Rows validated · log scale</text>
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="389.232" y="398.018437" transform="rotate(-0 389.232 398.018437)">Rows validated · log scale</text>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-matplotlib.axis_2">
@@ -161,7 +161,7 @@ L 690.336 367.92
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_21"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_5">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="371.528887" transform="rotate(-0 82.128 371.528887)">0</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="371.528887" transform="rotate(-0 82.128 371.528887)">0</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-ytick_2">
@@ -172,7 +172,7 @@ L 690.336 328.68
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_23"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_6">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="332.288887" transform="rotate(-0 82.128 332.288887)">16</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="332.288887" transform="rotate(-0 82.128 332.288887)">16</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-ytick_3">
@@ -183,7 +183,7 @@ L 690.336 289.44
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_25"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_7">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="293.048887" transform="rotate(-0 82.128 293.048887)">32</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="293.048887" transform="rotate(-0 82.128 293.048887)">32</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-ytick_4">
@@ -194,7 +194,7 @@ L 690.336 250.2
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_27"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_8">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="253.808887" transform="rotate(-0 82.128 253.808887)">48</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="253.808887" transform="rotate(-0 82.128 253.808887)">48</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-ytick_5">
@@ -205,11 +205,11 @@ L 690.336 210.96
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_29"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_9">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="214.568887" transform="rotate(-0 82.128 214.568887)">64</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="214.568887" transform="rotate(-0 82.128 214.568887)">64</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-text_10">
-     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="63.636906" y="289.44" transform="rotate(-90 63.636906 289.44)">Managed KiB</text>
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="63.636906" y="289.44" transform="rotate(-90 63.636906 289.44)">Managed KiB</text>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-patch_6">
@@ -257,10 +257,10 @@ z
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-text_11">
-    <text style="font-weight: 700; font-size: 11px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #4ee5d2" x="660.503098" y="223.262422" transform="rotate(-0 660.503098 223.262422)">56,224 B</text>
+    <text style="font-weight: 700; font-size: 11px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #4ee5d2" x="660.503098" y="223.262422" transform="rotate(-0 660.503098 223.262422)">56,224 B</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-text_12">
-    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="88.128" y="200.96" transform="rotate(-0 88.128 200.96)">Licanius reserved workspace</text>
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="88.128" y="200.96" transform="rotate(-0 88.128 200.96)">Licanius reserved workspace</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-hover-0-0" data-hover-id="phase-0.2.0-branded-lines-arrow-memory-hover-0-0" tabindex="0" role="img" aria-label="Licanius reserved workspace · 100K rows
 Licanius 0.2.0 candidate: 56,224 B"><title>Licanius reserved workspace · 100K rows
@@ -314,7 +314,7 @@ L 117.960902 424.08
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_31"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_13">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="117.960902" y="594.257773" transform="rotate(-0 117.960902 594.257773)">100K</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="117.960902" y="594.257773" transform="rotate(-0 117.960902 594.257773)">100K</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-xtick_18">
@@ -325,7 +325,7 @@ L 437.296849 424.08
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_33"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_14">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="437.296849" y="594.257773" transform="rotate(-0 437.296849 594.257773)">1M</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="437.296849" y="594.257773" transform="rotate(-0 437.296849 594.257773)">1M</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-xtick_19">
@@ -336,7 +336,7 @@ L 660.503098 424.08
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_35"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_15">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="660.503098" y="594.257773" transform="rotate(-0 660.503098 594.257773)">5M</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="660.503098" y="594.257773" transform="rotate(-0 660.503098 594.257773)">5M</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-xtick_20">
@@ -379,7 +379,7 @@ L 660.503098 424.08
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_48"/>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-text_16">
-     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="389.232" y="611.138437" transform="rotate(-0 389.232 611.138437)">Rows validated · log scale</text>
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="389.232" y="611.138437" transform="rotate(-0 389.232 611.138437)">Rows validated · log scale</text>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-matplotlib.axis_4">
@@ -391,7 +391,7 @@ L 690.336 577.981319
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_50"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_17">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="581.590205" transform="rotate(-0 82.128 581.590205)">1</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="581.590205" transform="rotate(-0 82.128 581.590205)">1</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-ytick_7">
@@ -402,7 +402,7 @@ L 690.336 553.023326
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_52"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_18">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="556.632213" transform="rotate(-0 82.128 556.632213)">2</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="556.632213" transform="rotate(-0 82.128 556.632213)">2</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-ytick_8">
@@ -413,7 +413,7 @@ L 690.336 520.030655
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_54"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_19">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="523.639541" transform="rotate(-0 82.128 523.639541)">5</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="523.639541" transform="rotate(-0 82.128 523.639541)">5</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-ytick_9">
@@ -424,7 +424,7 @@ L 690.336 495.072662
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_56"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_20">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="498.681549" transform="rotate(-0 82.128 498.681549)">10</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="498.681549" transform="rotate(-0 82.128 498.681549)">10</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-ytick_10">
@@ -435,7 +435,7 @@ L 690.336 470.11467
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_58"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_21">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="473.723557" transform="rotate(-0 82.128 473.723557)">20</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="473.723557" transform="rotate(-0 82.128 473.723557)">20</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-ytick_11">
@@ -446,7 +446,7 @@ L 690.336 437.121998
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_60"/>
      <g id="phase-0.2.0-branded-lines-arrow-memory-text_22">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="82.128" y="440.730885" transform="rotate(-0 82.128 440.730885)">50</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="440.730885" transform="rotate(-0 82.128 440.730885)">50</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-ytick_12">
@@ -480,7 +480,7 @@ L 690.336 437.121998
      <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_70"/>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-memory-text_23">
-     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b5c6d7" x="63.636906" y="502.56" transform="rotate(-90 63.636906 502.56)">RSS increase (MiB) · log</text>
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="63.636906" y="502.56" transform="rotate(-90 63.636906 502.56)">RSS increase (MiB) · log</text>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-patch_11">
@@ -571,7 +571,7 @@ L 660.503098 555.95232
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-text_24">
-    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="88.128" y="414.08" transform="rotate(-0 88.128 414.08)">Sampled process RSS increase</text>
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="88.128" y="414.08" transform="rotate(-0 88.128 414.08)">Sampled process RSS increase</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-hover-1-0" data-hover-id="phase-0.2.0-branded-lines-arrow-memory-hover-1-0" tabindex="0" role="img" aria-label="Sampled process RSS increase · 100K rows
 Licanius 0.2.0 candidate: 1.688 MiB
@@ -626,39 +626,39 @@ z
    </g>
   </g>
   <g id="phase-0.2.0-branded-lines-arrow-memory-text_25">
-   <text style="font-weight: 700; font-size: 8.5px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #4ee5d2" x="35.2512" y="19.488008" transform="rotate(-0 35.2512 19.488008)">●  LICANIUS  /  PERFORMANCE LAB</text>
+   <text style="font-weight: 700; font-size: 8.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #4ee5d2" x="35.2512" y="19.488008" transform="rotate(-0 35.2512 19.488008)">●  LICANIUS  /  PERFORMANCE LAB</text>
   </g>
   <g id="phase-0.2.0-branded-lines-arrow-memory-text_26">
-   <text style="font-weight: 700; font-size: 8.3px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #b5c6d7" x="696.2112" y="19.436055" transform="rotate(-0 696.2112 19.436055)">0.2.0  •  MEASURED EVIDENCE</text>
+   <text style="font-weight: 700; font-size: 8.3px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="696.2112" y="19.436055" transform="rotate(-0 696.2112 19.436055)">0.2.0  •  MEASURED EVIDENCE</text>
   </g>
   <g id="phase-0.2.0-branded-lines-arrow-memory-text_27">
-   <text style="font-weight: 700; font-size: 22px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="35.2512" y="49.836563" transform="rotate(-0 35.2512 49.836563)">Arrow memory as data grows</text>
+   <text style="font-weight: 700; font-size: 22px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="35.2512" y="49.836563" transform="rotate(-0 35.2512 49.836563)">Arrow memory as data grows</text>
   </g>
   <g id="phase-0.2.0-branded-lines-arrow-memory-text_28">
-   <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #b5c6d7" x="35.2512" y="81.758438" transform="rotate(-0 35.2512 81.758438)">Managed native capacity and sampled process RSS are different measurements</text>
+   <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="35.2512" y="81.758438" transform="rotate(-0 35.2512 81.758438)">Managed native capacity and sampled process RSS are different measurements</text>
   </g>
   <g id="phase-0.2.0-branded-lines-arrow-memory-text_29">
-   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #4ee5d2" x="45.5328" y="116.795313" transform="rotate(-0 45.5328 116.795313)">56,224 B</text>
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #4ee5d2" x="45.5328" y="116.795313" transform="rotate(-0 45.5328 116.795313)">56,224 B</text>
   </g>
   <g id="phase-0.2.0-branded-lines-arrow-memory-text_30">
-   <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #b5c6d7" x="45.5328" y="133.326281" transform="rotate(-0 45.5328 133.326281)">Managed workspace · fixed schema</text>
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="45.5328" y="133.326281" transform="rotate(-0 45.5328 133.326281)">Managed workspace · fixed schema</text>
   </g>
   <g id="phase-0.2.0-branded-lines-arrow-memory-text_31">
-   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="269.7696" y="116.796094" transform="rotate(-0 269.7696 116.796094)">1.844 MiB</text>
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="269.7696" y="116.796094" transform="rotate(-0 269.7696 116.796094)">1.844 MiB</text>
   </g>
   <g id="phase-0.2.0-branded-lines-arrow-memory-text_32">
-   <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #b5c6d7" x="269.7696" y="133.326281" transform="rotate(-0 269.7696 133.326281)">Licanius sampled RSS · 5M</text>
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="269.7696" y="133.326281" transform="rotate(-0 269.7696 133.326281)">Licanius sampled RSS · 5M</text>
   </g>
   <g id="phase-0.2.0-branded-lines-arrow-memory-text_33">
-   <text style="font-weight: 700; font-size: 17px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="494.0064" y="116.016016" transform="rotate(-0 494.0064 116.016016)">43.875 / 44.891</text>
+   <text style="font-weight: 700; font-size: 17px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="494.0064" y="116.016016" transform="rotate(-0 494.0064 116.016016)">43.875 / 44.891</text>
   </g>
   <g id="phase-0.2.0-branded-lines-arrow-memory-text_34">
-   <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #b5c6d7" x="494.0064" y="133.326281" transform="rotate(-0 494.0064 133.326281)">PyArrow / Polars · MiB RSS · 5M</text>
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="494.0064" y="133.326281" transform="rotate(-0 494.0064 133.326281)">PyArrow / Polars · MiB RSS · 5M</text>
   </g>
   <g id="phase-0.2.0-branded-lines-arrow-memory-text_35">
-   <text style="font-size: 8.1px; font-family: 'DejaVu Sans'; fill: #b5c6d7" transform="translate(35.2512 635.137594)">Fixed three-field schema, cap 100. RSS is a separate first-call process sample; it can miss brief peaks. Producer, input and</text>
-   <text style="font-size: 8.1px; font-family: 'DejaVu Sans'; fill: #b5c6d7" transform="translate(35.2512 646.072594)">Python allocations are outside managed native capacity. Apple M4 Pro Mac mini (Mac16,11) · 3 fresh timing processes per point;</text>
-   <text style="font-size: 8.1px; font-family: 'DejaVu Sans'; fill: #b5c6d7" transform="translate(35.2512 657.007594)">separate first-call RSS samples. Lines connect measured points only; no additional sizes were tested in this chart.</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 635.137594)">Fixed three-field schema, cap 100. RSS is a separate first-call process sample; it can miss brief peaks. Producer, input and</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 646.072594)">Python allocations are outside managed native capacity. Apple M4 Pro Mac mini (Mac16,11) · 3 fresh timing processes per point;</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 657.007594)">separate first-call RSS samples. Lines connect measured points only; no additional sizes were tested in this chart.</text>
   </g>
   <g id="phase-0.2.0-branded-lines-arrow-memory-legend_1">
    <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_71">
@@ -671,7 +671,7 @@ L 59.438 158.569578
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-text_36">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="64.443" y="161.754578" transform="rotate(-0 64.443 161.754578)">Licanius 0.2.0 candidate</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="161.754578" transform="rotate(-0 64.443 161.754578)">Licanius 0.2.0 candidate</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_72">
     <path d="M 36.688 172.220289
@@ -683,7 +683,7 @@ L 59.438 172.220289
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-text_37">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="64.443" y="175.405289" transform="rotate(-0 64.443 175.405289)">Licanius 0.1.0</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="175.405289" transform="rotate(-0 64.443 175.405289)">Licanius 0.1.0</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_73">
     <path d="M 187.820516 158.569578
@@ -695,7 +695,7 @@ L 210.570516 158.569578
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-text_38">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="215.575516" y="161.754578" transform="rotate(-0 215.575516 161.754578)">PyArrow compute</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="215.575516" y="161.754578" transform="rotate(-0 215.575516 161.754578)">PyArrow compute</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_74">
     <path d="M 187.820516 172.220289
@@ -707,7 +707,7 @@ L 210.570516 172.220289
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-text_39">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f2f8fc" x="215.575516" y="175.405289" transform="rotate(-0 215.575516 175.405289)">Polars expressions</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="215.575516" y="175.405289" transform="rotate(-0 215.575516 175.405289)">Polars expressions</text>
    </g>
   </g>
  </g>

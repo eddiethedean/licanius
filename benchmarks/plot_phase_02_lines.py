@@ -321,6 +321,8 @@ def render_chart(chart, output, prefix, host):
     fig.savefig(svg, facecolor=BG, metadata={"Date": None})
     plt.close(fig)
     raw = svg.read_text(encoding="utf-8")
+    # Preserve a sans-serif fallback on platforms without DejaVu installed.
+    raw = raw.replace("font-family: 'DejaVu Sans';", "font-family: 'DejaVu Sans', Arial, sans-serif;")
     for gid, engine in series_ids.items():
         old = f'<g id="{gid}">'
         assert old in raw, f"SVG series not found: {gid}"
