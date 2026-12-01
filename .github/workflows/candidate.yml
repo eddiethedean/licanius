@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  RUSTUP_TOOLCHAIN: "1.96.0"
 jobs:
   validate:
     runs-on: ubuntu-latest

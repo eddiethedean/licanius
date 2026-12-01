@@ -13,6 +13,8 @@ on:
         default: false
 permissions:
   contents: read
+env:
+  RUSTUP_TOOLCHAIN: "1.96.0"
 jobs:
   scaffold:
     strategy:
