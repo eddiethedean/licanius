@@ -140,7 +140,7 @@ def test_interactive_chart_values_cover_every_measured_peer_case():
         if r["engine"] == "licanius_01":
             continue
         expected["MiB", r["scenario"], r["engine"]] = r["rss_external_delta_bytes"] / 2**20
-    expanded = json.loads((root / "docs/releases/0.2.0-expanded-peer-matrix.json").read_text())
+    expanded = json.loads((root / "docs/releases/0.2.0-expanded-peer-matrix.json").read_text(encoding="utf-8"))
     guide = (root / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
     names = {"pandera": "Pandera", "patito": "Patito", "framelaw": "FrameLaw", "gx": "Great Expectations", "soda": "Soda"}
     groups = (("polars", "pandera", "licanius_polars"), ("patito", "patito", "licanius_polars"),
@@ -192,14 +192,14 @@ def test_branded_benchmark_charts_expose_measured_highlights_and_controls():
 
     root = Path(__file__).resolve().parents[1]
     graphics = root / "docs/benchmark-graphics"
-    evidence = json.loads((root / "docs/releases/0.2.0-final-peer-matrix.json").read_text())
+    evidence = json.loads((root / "docs/releases/0.2.0-final-peer-matrix.json").read_text(encoding="utf-8"))
     arrow = [r for r in evidence["timing_runs"] if r["scenario"] == "A-5M-valid"]
     timing = lambda engine: statistics.median(r["median_ns"] for r in arrow if r["engine"] == engine) / 1e6
-    runtime = (graphics / "phase-0.2.0-branded-lines-arrow-runtime.svg").read_text()
+    runtime = (graphics / "phase-0.2.0-branded-lines-arrow-runtime.svg").read_text(encoding="utf-8")
     assert f"{timing('licanius_02'):.3f} ms" in runtime
     for engine in ("pyarrow", "polars"):
         assert f"{timing(engine) / timing('licanius_02'):.1f}×" in runtime
-    memory = (graphics / "phase-0.2.0-branded-lines-arrow-memory.svg").read_text()
+    memory = (graphics / "phase-0.2.0-branded-lines-arrow-memory.svg").read_text(encoding="utf-8")
     managed = {r["managed_bytes"] for r in arrow if r["engine"] == "licanius_02"}
     assert len(managed) == 1 and f"{managed.pop():,} B" in memory
     rss = next(r for r in evidence["rss_runs"] if r["scenario"] == "A-5M-valid" and r["engine"] == "licanius_02")
@@ -214,7 +214,7 @@ def test_branded_benchmark_charts_expose_measured_highlights_and_controls():
             if "id" in node.attrib:
                 assert node.attrib["id"] not in ids
                 ids.add(node.attrib["id"])
-    explorer = (graphics / "phase-0.2.0-branded-lines-explorer.html").read_text()
+    explorer = (graphics / "phase-0.2.0-branded-lines-explorer.html").read_text(encoding="utf-8")
     assert "Licanius 0.2.0" in runtime
     assert "candidate" not in runtime.lower()
     assert "candidate" not in memory.lower()
