@@ -6,7 +6,7 @@ Licanius validates existing Arrow data and Python records without building a sec
 
 **CPython 3.11+** · **Written in Rust** · **No Python runtime dependencies** · **MIT licensed**
 
-[PyPI](https://pypi.org/project/licanius/) · [API contract](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/CONTRACT.md) · [Benchmarks](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/PERFORMANCE.md) · [Roadmap](https://github.com/eddiethedean/licanius/blob/main/ROADMAP.md)
+[PyPI](https://pypi.org/project/licanius/) · [API contract](https://github.com/eddiethedean/licanius/blob/3a29fd07ae8c6713c94fd08f53bce8347cdab72a/docs/CONTRACT.md) · [Benchmarks](https://github.com/eddiethedean/licanius/blob/2fcd9a4ece8da751ba5b94629b72af2dde7f7bbc/docs/PERFORMANCE.md) · [Roadmap](https://github.com/eddiethedean/licanius/blob/main/ROADMAP.md)
 
 ## Performance and memory at a glance
 
@@ -226,7 +226,7 @@ Apply constraints with `Annotated`, for example `Annotated[UInt8, Range(18, 120)
 
 ## Benchmark details
 
-All results below come from the same local, release-profile 0.2.0 candidate run against the actual 0.1.0 wheel downloaded from PyPI: Apple M4 Pro Mac mini, 24 GiB RAM, macOS 26.7.3, CPython 3.11.14, one configured worker. Timings are medians of three fresh process medians, with two warmups and five calls each. Input creation and schema compilation are outside the timer. Each RSS figure is a separate first-call sample with external 0.5 ms polling.
+All results below come from the same local, release-profile 0.2.0 candidate run against the actual 0.1.0 wheel downloaded from PyPI: Apple M4 Pro Mac mini, 24 GiB RAM, macOS 26.7.3, CPython 3.11.14, one configured worker. Timings are medians of three fresh process medians, with two warmups and five calls each. Input creation and schema compilation are outside the timer. Each RSS figure is a separate first-call sample with external 0.5 ms polling. An independent [Linux VM run](https://github.com/eddiethedean/licanius/blob/2fcd9a4ece8da751ba5b94629b72af2dde7f7bbc/docs/releases/0.2.0-linux-peer-matrix.json) also measured the tested manylinux wheel; the figures below are specifically from the Mac.
 
 ### Arrow: speed without proportional workspace
 

@@ -253,7 +253,18 @@ The [isolated Ubuntu VM peer](releases/0.2.0-linux-peer-matrix.json) and [extend
 
 The Linux peer run recorded 186 timing and 58 RSS processes. 5M Arrow validated in 8.204 ms versus PyArrow 193.243 ms, Polars 31.081 ms and published Licanius 0.1.0 151.437 ms. 500K strict Python records validated in 49.790 ms versus Pydantic per-row discard 811.556 ms/retained 1,218.821 ms and msgspec discard 238.322 ms/retained 65.006 ms. A separate 795 timing/48 RSS extended matrix (265 matched engine/cases × three processes) passed independent expected count/prefix/capacity checks. The 5M shared-row output workload increased sampled RSS by 1,113.145 MiB median while strict/report-only observed zero median increase (sampling does not establish zero allocation). Native workspace remained independent of N. The Linux generator-labeled cases used a list iterator; actual generators are covered by the macOS supplemental evidence.
 
-Linux 19/21 matched primitive/cap cases improved. Empty cap 1 and 100 had noisy three-process medians of 16.150/15.950 µs vs 11.181/10.370 µs for published 0.1.0, respectively. Since these tiny intervals exceeded the 15% relative investigation threshold, repeat using a randomized paired, batched public-call measurement under low load; the result and interpretation are retained in the [release record](releases/0.2.0.md).
+Linux 19/21 matched primitive/cap cases improved. Empty cap 1 and 100 had noisy three-process medians of 16.150/15.950 µs vs 11.181/10.370 µs for published 0.1.0, respectively. Since these tiny intervals exceeded the 15% relative investigation threshold, we repeated using randomized paired, batched public-call measurements under low load. The same published/candidate wheels were tested on macOS and two additional identified Linux VMs (plus the newer CI candidate on a third VM). Seven paired rounds use 256 calls per empty batch, 64 calls per 10K batch, three warmup batches and ten timed batches; code/report verification remains outside the timer. On Linux the pinned follow-up ran seven rounds on each of two vCPUs in sequence (14 paired rounds pooled per scenario). No pair shared a process with a different package.
+
+| Workload | macOS paired median latency change | Linux unbound paired median | Linux pinned paired median (14 rounds) |
+|---|---:|---:|---:|
+| Empty, cap 0 | -1.71% | -10.50% | -2.49% |
+| Empty, cap 1 | +1.31% | +8.07% | -0.60% |
+| Empty, cap 100 | -0.93% | -4.86% | -0.61% |
+| 10K, cap 0 | -93.09% | -91.20% | -96.86% |
+| 10K, cap 1 | -92.97% | -88.36% | -96.75% |
+| 10K, cap 100 | -93.03% | -90.89% | -96.87% |
+
+Negative changes indicate lower latency. These are medians of within-round ratios, not ratios of independently aggregated medians. In the pinned CPU0 cap-100 follow-up, the latter was +45.6% but the paired median was -0.66%; high spread shows why batching and pairing matter for microsecond calls. Results do not establish an empty-input speedup, nor a repeatable >15% paired regression. The repeat VMs use different EPYC CPU models to the original runner; shared host scheduling and CPU frequency remain potential sources of noise. The updated CI candidate was also tested on Intel Xeon Platinum 8573C (same shipped code hashes, different wheel metadata): paired empty cap 0/1/100 changes -3.90%/+5.39%/-0.41%, 10K -91.09%/-90.88%/-89.21%. Its independently aggregated cap-1 median changed +44.44%; again retain both statistics and the observed spread. The [release record](releases/0.2.0.md) links every unbound/pinned/current-candidate repeat and exact artifact hashes.
 
 ## Phase 0.3 performance target
 

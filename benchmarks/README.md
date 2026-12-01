@@ -115,3 +115,5 @@ Render the new chart family without overwriting the historical candidate assets:
 ```bash
 python benchmarks/plot_phase_02.py docs/releases/0.2.0-local-preflight.json docs/benchmark-graphics --prefix phase-0.2.0-preflight
 ```
+
+The optional `release-gap-check` PR label runs only `phase02_empty_followup.py` after building the tested wheel matrix. It compares zero/10K-row public calls for caps 0/1/100 in seven seeded shuffled rounds, with three warmup and ten timed batches (256 empty calls, 64 small calls per batch). Compare paired round-level ratios as well as independent medians, and preserve spread. Linux fixed-affinity evidence uses `taskset -c CPU python benchmarks/phase02_empty_followup.py ...` sequentially on two vCPUs. The [release record](../docs/releases/0.2.0.md) identifies the actual tested wheels, CPU models and raw evidence.
