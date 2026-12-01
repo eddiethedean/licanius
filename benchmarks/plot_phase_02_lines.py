@@ -20,7 +20,7 @@ from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
 
 from plot_phase_02 import LABELS, grouped, median_ms, rss_mib
 
-LABELS = {**LABELS, "licanius_02": "Licanius 0.2.0 candidate"}
+LABELS = {**LABELS, "licanius_02": "Licanius 0.2.0"}
 
 # The benchmark presentation is intentionally independent of the older
 # light-background research charts. It also matches the documentation hero.
@@ -338,7 +338,8 @@ def render_chart(chart, output, prefix, host):
     local_ids = {i: f"{stem}-{i}" for i in re.findall(r' id="([^"]+)"', raw) if not i.startswith(stem)}
     raw = re.sub(r'(?P<prefix> id="|(?:xlink:)?href="#|url\(#)(?P<id>[^"\)]+)',
                  lambda m: m['prefix'] + local_ids.get(m['id'], m['id']), raw)
-    svg.write_text("\n".join(line.rstrip() for line in raw.splitlines()) + "\n", encoding="utf-8")
+    raw = "\n".join(line.rstrip() for line in raw.splitlines()) + "\n"
+    svg.write_text(raw, encoding="utf-8")
     return raw[raw.index("<svg"):], hover
 
 
@@ -434,7 +435,7 @@ def explorer(output, prefix, charts, rendered, host):
 <title>Licanius · Benchmark explorer</title><style>{HTML_STYLE}</style></head>
 <body><main><header><div class="eyebrow">LICANIUS  /  PERFORMANCE LAB</div><h1>Measured performance.</h1>
 <p>Compare validation speed, managed workspace and sampled process memory across the tested dataset sizes and conversion rates.</p>
-<p class="context">{html.escape(host)} Local release-profile candidate; synthetic workloads, not published-wheel certification. Output and error-reporting semantics differ.</p>
+<p class="context">{html.escape(host)} Local release-profile build measured before publication; synthetic workloads. Output and error-reporting semantics differ.</p>
 <div class="hero-metrics">{cards}</div></header>
 <div class="toolbar"><nav aria-label="Benchmark charts">{nav}</nav><div class="focus-controls" role="group" aria-label="Highlight implementation"><span class="focus-label">Highlight:</span>{filters}</div></div>
 {''.join(sections)}<footer>Only measured points are shown. Managed workspace is not process RAM; sampled RSS may miss brief peaks.</footer></main>

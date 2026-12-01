@@ -429,11 +429,11 @@ z
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)" style="fill: none; stroke: #ffb86b; stroke-width: 1.7"/>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-hover-0-0" data-hover-id="phase-0.2.0-branded-lines-arrow-runtime-hover-0-0" tabindex="0" role="img" aria-label="Runtime by row count · 100K rows
-Licanius 0.2.0 candidate: 0.041 ms
+Licanius 0.2.0: 0.041 ms
 Licanius 0.1.0: 1.014 ms
 PyArrow compute: 0.402 ms
 Polars expressions: 0.638 ms"><title>Runtime by row count · 100K rows
-Licanius 0.2.0 candidate: 0.041 ms
+Licanius 0.2.0: 0.041 ms
 Licanius 0.1.0: 1.014 ms
 PyArrow compute: 0.402 ms
 Polars expressions: 0.638 ms</title>
@@ -446,19 +446,19 @@ z
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)" style="fill: none; opacity: 0"/>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-hover-0-1" data-hover-id="phase-0.2.0-branded-lines-arrow-runtime-hover-0-1" tabindex="0" role="img" aria-label="Runtime by row count · 1M rows
-Licanius 0.2.0 candidate: 0.351 ms
+Licanius 0.2.0: 0.351 ms
 Licanius 0.1.0: 10.406 ms
 PyArrow compute: 3.522 ms
 Polars expressions: 2.420 ms
-Licanius 0.2.0 candidate · all-invalid: 0.379 ms
+Licanius 0.2.0 · all-invalid: 0.379 ms
 Licanius 0.1.0 · all-invalid: 11.055 ms
 PyArrow compute · all-invalid: 3.615 ms
 Polars expressions · all-invalid: 2.284 ms"><title>Runtime by row count · 1M rows
-Licanius 0.2.0 candidate: 0.351 ms
+Licanius 0.2.0: 0.351 ms
 Licanius 0.1.0: 10.406 ms
 PyArrow compute: 3.522 ms
 Polars expressions: 2.420 ms
-Licanius 0.2.0 candidate · all-invalid: 0.379 ms
+Licanius 0.2.0 · all-invalid: 0.379 ms
 Licanius 0.1.0 · all-invalid: 11.055 ms
 PyArrow compute · all-invalid: 3.615 ms
 Polars expressions · all-invalid: 2.284 ms</title>
@@ -471,11 +471,11 @@ z
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)" style="fill: none; opacity: 0"/>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-hover-0-2" data-hover-id="phase-0.2.0-branded-lines-arrow-runtime-hover-0-2" tabindex="0" role="img" aria-label="Runtime by row count · 5M rows
-Licanius 0.2.0 candidate: 1.728 ms
+Licanius 0.2.0: 1.728 ms
 Licanius 0.1.0: 52.184 ms
 PyArrow compute: 35.892 ms
 Polars expressions: 20.364 ms"><title>Runtime by row count · 5M rows
-Licanius 0.2.0 candidate: 1.728 ms
+Licanius 0.2.0: 1.728 ms
 Licanius 0.1.0: 52.184 ms
 PyArrow compute: 35.892 ms
 Polars expressions: 20.364 ms</title>
@@ -535,7 +535,7 @@ L 59.438 158.569578
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-text_24">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="161.754578" transform="rotate(-0 64.443 161.754578)">Licanius 0.2.0 candidate</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="161.754578" transform="rotate(-0 64.443 161.754578)">Licanius 0.2.0</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_57">
     <path d="M 36.688 172.220289
@@ -550,28 +550,28 @@ L 59.438 172.220289
     <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="175.405289" transform="rotate(-0 64.443 175.405289)">Licanius 0.1.0</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_58">
-    <path d="M 187.820516 158.569578
-L 199.195516 158.569578
-L 210.570516 158.569578
+    <path d="M 139.755453 158.569578
+L 151.130453 158.569578
+L 162.505453 158.569578
 " style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
     <g>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-mff6964b5ad" x="199.195516" y="158.569578" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-mff6964b5ad" x="151.130453" y="158.569578" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-text_26">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="215.575516" y="161.754578" transform="rotate(-0 215.575516 161.754578)">PyArrow compute</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="167.510453" y="161.754578" transform="rotate(-0 167.510453 161.754578)">PyArrow compute</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_59">
-    <path d="M 187.820516 172.220289
-L 199.195516 172.220289
-L 210.570516 172.220289
+    <path d="M 139.755453 172.220289
+L 151.130453 172.220289
+L 162.505453 172.220289
 " style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
     <g>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m9bef7e8508" x="199.195516" y="172.220289" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m9bef7e8508" x="151.130453" y="172.220289" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-text_27">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="215.575516" y="175.405289" transform="rotate(-0 215.575516 175.405289)">Polars expressions</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="167.510453" y="175.405289" transform="rotate(-0 167.510453 175.405289)">Polars expressions</text>
    </g>
   </g>
  </g>

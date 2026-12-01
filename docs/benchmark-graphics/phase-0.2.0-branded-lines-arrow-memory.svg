@@ -263,8 +263,8 @@ z
     <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="88.128" y="200.96" transform="rotate(-0 88.128 200.96)">Licanius reserved workspace</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-hover-0-0" data-hover-id="phase-0.2.0-branded-lines-arrow-memory-hover-0-0" tabindex="0" role="img" aria-label="Licanius reserved workspace · 100K rows
-Licanius 0.2.0 candidate: 56,224 B"><title>Licanius reserved workspace · 100K rows
-Licanius 0.2.0 candidate: 56,224 B</title>
+Licanius 0.2.0: 56,224 B"><title>Licanius reserved workspace · 100K rows
+Licanius 0.2.0: 56,224 B</title>
     <path d="M 88.128 367.92
 L 277.628876 367.92
 L 277.628876 210.96
@@ -274,8 +274,8 @@ z
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-memory-p8fbc24ddc9)" style="fill: none; opacity: 0"/>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-hover-0-1" data-hover-id="phase-0.2.0-branded-lines-arrow-memory-hover-0-1" tabindex="0" role="img" aria-label="Licanius reserved workspace · 1M rows
-Licanius 0.2.0 candidate: 56,224 B"><title>Licanius reserved workspace · 1M rows
-Licanius 0.2.0 candidate: 56,224 B</title>
+Licanius 0.2.0: 56,224 B"><title>Licanius reserved workspace · 1M rows
+Licanius 0.2.0: 56,224 B</title>
     <path d="M 277.628876 367.92
 L 548.899974 367.92
 L 548.899974 210.96
@@ -285,8 +285,8 @@ z
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-memory-p8fbc24ddc9)" style="fill: none; opacity: 0"/>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-hover-0-2" data-hover-id="phase-0.2.0-branded-lines-arrow-memory-hover-0-2" tabindex="0" role="img" aria-label="Licanius reserved workspace · 5M rows
-Licanius 0.2.0 candidate: 56,224 B"><title>Licanius reserved workspace · 5M rows
-Licanius 0.2.0 candidate: 56,224 B</title>
+Licanius 0.2.0: 56,224 B"><title>Licanius reserved workspace · 5M rows
+Licanius 0.2.0: 56,224 B</title>
     <path d="M 548.899974 367.92
 L 690.336 367.92
 L 690.336 210.96
@@ -574,11 +574,11 @@ L 660.503098 555.95232
     <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="88.128" y="414.08" transform="rotate(-0 88.128 414.08)">Sampled process RSS increase</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-hover-1-0" data-hover-id="phase-0.2.0-branded-lines-arrow-memory-hover-1-0" tabindex="0" role="img" aria-label="Sampled process RSS increase · 100K rows
-Licanius 0.2.0 candidate: 1.688 MiB
+Licanius 0.2.0: 1.688 MiB
 Licanius 0.1.0: 1.797 MiB
 PyArrow compute: 4.109 MiB
 Polars expressions: 6.656 MiB"><title>Sampled process RSS increase · 100K rows
-Licanius 0.2.0 candidate: 1.688 MiB
+Licanius 0.2.0: 1.688 MiB
 Licanius 0.1.0: 1.797 MiB
 PyArrow compute: 4.109 MiB
 Polars expressions: 6.656 MiB</title>
@@ -591,11 +591,11 @@ z
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-memory-p08ed597e95)" style="fill: none; opacity: 0"/>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-hover-1-1" data-hover-id="phase-0.2.0-branded-lines-arrow-memory-hover-1-1" tabindex="0" role="img" aria-label="Sampled process RSS increase · 1M rows
-Licanius 0.2.0 candidate: 2.016 MiB
+Licanius 0.2.0: 2.016 MiB
 Licanius 0.1.0: 1.516 MiB
 PyArrow compute: 11.312 MiB
 Polars expressions: 13.500 MiB"><title>Sampled process RSS increase · 1M rows
-Licanius 0.2.0 candidate: 2.016 MiB
+Licanius 0.2.0: 2.016 MiB
 Licanius 0.1.0: 1.516 MiB
 PyArrow compute: 11.312 MiB
 Polars expressions: 13.500 MiB</title>
@@ -608,11 +608,11 @@ z
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-memory-p08ed597e95)" style="fill: none; opacity: 0"/>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-hover-1-2" data-hover-id="phase-0.2.0-branded-lines-arrow-memory-hover-1-2" tabindex="0" role="img" aria-label="Sampled process RSS increase · 5M rows
-Licanius 0.2.0 candidate: 1.844 MiB
+Licanius 0.2.0: 1.844 MiB
 Licanius 0.1.0: 1.578 MiB
 PyArrow compute: 43.875 MiB
 Polars expressions: 44.891 MiB"><title>Sampled process RSS increase · 5M rows
-Licanius 0.2.0 candidate: 1.844 MiB
+Licanius 0.2.0: 1.844 MiB
 Licanius 0.1.0: 1.578 MiB
 PyArrow compute: 43.875 MiB
 Polars expressions: 44.891 MiB</title>
@@ -671,7 +671,7 @@ L 59.438 158.569578
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-text_36">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="161.754578" transform="rotate(-0 64.443 161.754578)">Licanius 0.2.0 candidate</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="161.754578" transform="rotate(-0 64.443 161.754578)">Licanius 0.2.0</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_72">
     <path d="M 36.688 172.220289
@@ -686,28 +686,28 @@ L 59.438 172.220289
     <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="175.405289" transform="rotate(-0 64.443 175.405289)">Licanius 0.1.0</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_73">
-    <path d="M 187.820516 158.569578
-L 199.195516 158.569578
-L 210.570516 158.569578
+    <path d="M 139.755453 158.569578
+L 151.130453 158.569578
+L 162.505453 158.569578
 " style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
     <g>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-memory-mea43726f69" x="199.195516" y="158.569578" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-memory-mea43726f69" x="151.130453" y="158.569578" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-text_38">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="215.575516" y="161.754578" transform="rotate(-0 215.575516 161.754578)">PyArrow compute</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="167.510453" y="161.754578" transform="rotate(-0 167.510453 161.754578)">PyArrow compute</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-line2d_74">
-    <path d="M 187.820516 172.220289
-L 199.195516 172.220289
-L 210.570516 172.220289
+    <path d="M 139.755453 172.220289
+L 151.130453 172.220289
+L 162.505453 172.220289
 " style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
     <g>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-memory-m0e0b9d5cac" x="199.195516" y="172.220289" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-memory-m0e0b9d5cac" x="151.130453" y="172.220289" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-memory-text_39">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="215.575516" y="175.405289" transform="rotate(-0 215.575516 175.405289)">Polars expressions</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="167.510453" y="175.405289" transform="rotate(-0 167.510453 175.405289)">Polars expressions</text>
    </g>
   </g>
  </g>
