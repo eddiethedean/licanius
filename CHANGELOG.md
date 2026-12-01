@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Compile native-width scalar row rules and schema-owned key lookup, optimize dense normalized output, and select Arrow bitmap traversal by validity fragmentation; retain same-ABI prototype benchmark evidence.
+
 - Optimize portable Arrow range scans with typed count reductions, bounded sampling, and offset-aware validity traversal.
 - Validate Python dictionaries in one pass using compact code slots, mode specialization, bounded extra-key names and fast numeric token parsing.
 - Refresh local release-profile benchmark evidence and charts, including matched before/after and prototype results.

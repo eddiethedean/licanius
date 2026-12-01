@@ -46,6 +46,8 @@ The `feature/phase-0.2` source checkpoint passed 192 Python tests after building
 
 The optimized wheel from `f4834e596fcc03e22afc4bc445f0fb9695534e5c` (SHA-256 `7ea3c198366963214d685cfc91a279383a1e34dcd25f5bced5a0b01b4e27ad17`) passed 211 installed tests, including range-kernel tile and slice boundaries, combined-rule and null precedence, and compact row report prefixes and exact workspace. Rust workspace tests and Clippy passed locally. The prior 16-job platform evidence predates these optimizations; repeat the matrix on the updated head.
 
+The final same-ABI optimization wheel from `66ebec96f0b9a883581ea78d46ecebce5a9d5248` (SHA-256 `8b985f13f91110a7c3014eda51d70c56d2308919835acddef0e95488deea1018`) passed 242 installed Python tests, including independent cluster/fragmentation and bitmap-offset cases, scalar error precedence, reordered schema-key identity, and dense normalized output identity. Rust workspace tests, formatting and Clippy passed locally; current-head platform CI is required.
+
 Keep Python row fixtures independent of Arrow producer fixtures so row support runs on all eight wheel targets, including native Windows ARM64 CPython 3.14. Preserve the existing Arrow support limitation there until a conforming producer passes. The checked local suite includes width boundary and oracle cases, numeric rule behavior, nullable values, exact dict/key handling, limits and probe exceptions, text grammar and conversion boundaries, copy-on-write identity, workspace estimates and the README examples. The broader platform, ownership, shape, width/key-order, benchmark and artifact matrix in the phase plan remains required; a local test count alone does not close those gates.
 
 ## Method
