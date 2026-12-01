@@ -155,35 +155,35 @@ L 660.503098 210.96
    <g id="phase-0.2.0-branded-lines-arrow-runtime-matplotlib.axis_2">
     <g id="phase-0.2.0-branded-lines-arrow-runtime-ytick_1">
      <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_20">
-      <path d="M 88.128 361.13539
-L 690.336 361.13539
+      <path d="M 88.128 359.62623
+L 690.336 359.62623
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_21"/>
      <g id="phase-0.2.0-branded-lines-arrow-runtime-text_5">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="364.744276" transform="rotate(-0 82.128 364.744276)">0.1</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="363.235117" transform="rotate(-0 82.128 363.235117)">0.1</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-runtime-ytick_2">
      <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_22">
-      <path d="M 88.128 309.734679
-L 690.336 309.734679
+      <path d="M 88.128 305.744379
+L 690.336 305.744379
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_23"/>
      <g id="phase-0.2.0-branded-lines-arrow-runtime-text_6">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="313.343565" transform="rotate(-0 82.128 313.343565)">1</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="309.353266" transform="rotate(-0 82.128 309.353266)">1</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-runtime-ytick_3">
      <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_24">
-      <path d="M 88.128 258.333968
-L 690.336 258.333968
+      <path d="M 88.128 251.862528
+L 690.336 251.862528
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
      </g>
      <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_25"/>
      <g id="phase-0.2.0-branded-lines-arrow-runtime-text_7">
-      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="261.942855" transform="rotate(-0 82.128 261.942855)">10</text>
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="255.471415" transform="rotate(-0 82.128 255.471415)">10</text>
      </g>
     </g>
     <g id="phase-0.2.0-branded-lines-arrow-runtime-ytick_4">
@@ -267,15 +267,6 @@ L 690.336 258.333968
     <g id="phase-0.2.0-branded-lines-arrow-runtime-ytick_30">
      <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_52"/>
     </g>
-    <g id="phase-0.2.0-branded-lines-arrow-runtime-ytick_31">
-     <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_53"/>
-    </g>
-    <g id="phase-0.2.0-branded-lines-arrow-runtime-ytick_32">
-     <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_54"/>
-    </g>
-    <g id="phase-0.2.0-branded-lines-arrow-runtime-ytick_33">
-     <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_55"/>
-    </g>
     <g id="phase-0.2.0-branded-lines-arrow-runtime-text_8">
      <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="60.617688" y="301.68" transform="rotate(-90 60.617688 301.68)">Runtime (ms) · log</text>
     </g>
@@ -301,9 +292,9 @@ L 690.336 210.96
 " style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-series-0-polars" data-engine="polars">
-    <path d="M 117.960902 319.761227
-L 437.296849 290.006296
-L 660.503098 242.458095
+    <path d="M 117.960902 316.254914
+L 437.296849 285.063697
+L 660.503098 235.220318
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)" style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
     <defs>
      <path id="phase-0.2.0-branded-lines-arrow-runtime-m9bef7e8508" d="M -0 4.242641
@@ -314,15 +305,15 @@ z
 " style="stroke: #112337; stroke-linejoin: miter"/>
     </defs>
     <g clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)">
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m9bef7e8508" x="117.960902" y="319.761227" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m9bef7e8508" x="437.296849" y="290.006296" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m9bef7e8508" x="660.503098" y="242.458095" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m9bef7e8508" x="117.960902" y="316.254914" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m9bef7e8508" x="437.296849" y="285.063697" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m9bef7e8508" x="660.503098" y="235.220318" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-series-0-pyarrow" data-engine="pyarrow">
-    <path d="M 117.960902 330.08935
-L 437.296849 281.627207
-L 660.503098 229.806823
+    <path d="M 117.960902 327.081581
+L 437.296849 276.280144
+L 660.503098 221.958362
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)" style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
     <defs>
      <path id="phase-0.2.0-branded-lines-arrow-runtime-mff6964b5ad" d="M 0 -3
@@ -332,34 +323,15 @@ z
 " style="stroke: #112337; stroke-linejoin: miter"/>
     </defs>
     <g clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)">
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-mff6964b5ad" x="117.960902" y="330.08935" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-mff6964b5ad" x="437.296849" y="281.627207" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-mff6964b5ad" x="660.503098" y="229.806823" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
-    </g>
-   </g>
-   <g id="phase-0.2.0-branded-lines-arrow-runtime-series-0-licanius_01" data-engine="licanius_01">
-    <path d="M 117.960902 309.435334
-L 437.296849 257.444673
-L 660.503098 221.451912
-" clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)" style="fill: none; stroke-dasharray: 7.03,3.04; stroke-dashoffset: 0; stroke: #9bacbf; stroke-width: 1.9; stroke-linecap: round"/>
-    <defs>
-     <path id="phase-0.2.0-branded-lines-arrow-runtime-mee69046b44" d="M -3 3
-L 3 3
-L 3 -3
-L -3 -3
-z
-" style="stroke: #112337; stroke-linejoin: miter"/>
-    </defs>
-    <g clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)">
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-mee69046b44" x="117.960902" y="309.435334" style="fill: #9bacbf; stroke: #112337; stroke-linejoin: miter"/>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-mee69046b44" x="437.296849" y="257.444673" style="fill: #9bacbf; stroke: #112337; stroke-linejoin: miter"/>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-mee69046b44" x="660.503098" y="221.451912" style="fill: #9bacbf; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-mff6964b5ad" x="117.960902" y="327.081581" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-mff6964b5ad" x="437.296849" y="276.280144" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-mff6964b5ad" x="660.503098" y="221.958362" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-series-0-licanius_02" data-engine="licanius_02">
-    <path d="M 117.960902 381.221171
-L 437.296849 333.07444
-L 660.503098 297.526906
+    <path d="M 117.960902 380.681563
+L 437.296849 330.210763
+L 660.503098 292.947331
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
     <defs>
      <path id="phase-0.2.0-branded-lines-arrow-runtime-m16a420ba8a" d="M 0 3.75
@@ -375,66 +347,55 @@ z
 " style="stroke: #112337"/>
     </defs>
     <g clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)">
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m16a420ba8a" x="117.960902" y="381.221171" style="fill: #4ee5d2; stroke: #112337"/>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m16a420ba8a" x="437.296849" y="333.07444" style="fill: #4ee5d2; stroke: #112337"/>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m16a420ba8a" x="660.503098" y="297.526906" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m16a420ba8a" x="117.960902" y="380.681563" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m16a420ba8a" x="437.296849" y="330.210763" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m16a420ba8a" x="660.503098" y="292.947331" style="fill: #4ee5d2; stroke: #112337"/>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-text_9">
-    <text style="font-weight: 700; font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #4ee5d2" x="117.960902" y="371.221171" transform="rotate(-0 117.960902 371.221171)">0.041 ms</text>
+    <text style="font-weight: 700; font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #4ee5d2" x="117.960902" y="370.681563" transform="rotate(-0 117.960902 370.681563)">0.041 ms</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-text_10">
-    <text style="font-weight: 700; font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #4ee5d2" x="437.296849" y="323.07444" transform="rotate(-0 437.296849 323.07444)">0.351 ms</text>
+    <text style="font-weight: 700; font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #4ee5d2" x="437.296849" y="320.210763" transform="rotate(-0 437.296849 320.210763)">0.351 ms</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-text_11">
-    <text style="font-weight: 700; font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #4ee5d2" x="660.503098" y="287.526906" transform="rotate(-0 660.503098 287.526906)">1.728 ms</text>
+    <text style="font-weight: 700; font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #4ee5d2" x="660.503098" y="282.947331" transform="rotate(-0 660.503098 282.947331)">1.728 ms</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-text_12">
     <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="88.128" y="200.96" transform="rotate(-0 88.128 200.96)">Runtime by row count</text>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-invalid-0-licanius_02" data-engine="licanius_02">
-    <path d="M 437.296849 338.08882
-L 444.005053 331.380616
-L 437.296849 324.672412
-L 430.588645 331.380616
-L 437.296849 338.08882
+    <path d="M 437.296849 335.143382
+L 444.005053 328.435178
+L 437.296849 321.726974
+L 430.588645 328.435178
+L 437.296849 335.143382
 z
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)" style="fill: none; stroke: #4ee5d2; stroke-width: 1.7"/>
    </g>
-   <g id="phase-0.2.0-branded-lines-arrow-runtime-invalid-0-licanius_01" data-engine="licanius_01">
-    <path d="M 437.296849 262.803558
-L 444.005053 256.095355
-L 437.296849 249.387151
-L 430.588645 256.095355
-L 437.296849 262.803558
-z
-" clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)" style="fill: none; stroke: #9bacbf; stroke-width: 1.7"/>
-   </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-invalid-0-pyarrow" data-engine="pyarrow">
-    <path d="M 437.296849 287.754947
-L 444.005053 281.046743
-L 437.296849 274.338539
-L 430.588645 281.046743
-L 437.296849 287.754947
+    <path d="M 437.296849 282.379866
+L 444.005053 275.671662
+L 437.296849 268.963458
+L 430.588645 275.671662
+L 437.296849 282.379866
 z
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)" style="fill: none; stroke: #8faaff; stroke-width: 1.7"/>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-invalid-0-polars" data-engine="polars">
-    <path d="M 437.296849 298.004427
-L 444.005053 291.296223
-L 437.296849 284.588019
-L 430.588645 291.296223
-L 437.296849 298.004427
+    <path d="M 437.296849 293.124093
+L 444.005053 286.415889
+L 437.296849 279.707685
+L 430.588645 286.415889
+L 437.296849 293.124093
 z
 " clip-path="url(#phase-0.2.0-branded-lines-arrow-runtime-pfa3f247498)" style="fill: none; stroke: #ffb86b; stroke-width: 1.7"/>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-hover-0-0" data-hover-id="phase-0.2.0-branded-lines-arrow-runtime-hover-0-0" tabindex="0" role="img" aria-label="Runtime by row count · 100K rows
 Licanius 0.2.0: 0.041 ms
-Licanius 0.1.0: 1.014 ms
 PyArrow compute: 0.402 ms
 Polars expressions: 0.638 ms"><title>Runtime by row count · 100K rows
 Licanius 0.2.0: 0.041 ms
-Licanius 0.1.0: 1.014 ms
 PyArrow compute: 0.402 ms
 Polars expressions: 0.638 ms</title>
     <path d="M 88.128 392.4
@@ -447,19 +408,15 @@ z
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-hover-0-1" data-hover-id="phase-0.2.0-branded-lines-arrow-runtime-hover-0-1" tabindex="0" role="img" aria-label="Runtime by row count · 1M rows
 Licanius 0.2.0: 0.351 ms
-Licanius 0.1.0: 10.406 ms
 PyArrow compute: 3.522 ms
 Polars expressions: 2.420 ms
 Licanius 0.2.0 · all-invalid: 0.379 ms
-Licanius 0.1.0 · all-invalid: 11.055 ms
 PyArrow compute · all-invalid: 3.615 ms
 Polars expressions · all-invalid: 2.284 ms"><title>Runtime by row count · 1M rows
 Licanius 0.2.0: 0.351 ms
-Licanius 0.1.0: 10.406 ms
 PyArrow compute: 3.522 ms
 Polars expressions: 2.420 ms
 Licanius 0.2.0 · all-invalid: 0.379 ms
-Licanius 0.1.0 · all-invalid: 11.055 ms
 PyArrow compute · all-invalid: 3.615 ms
 Polars expressions · all-invalid: 2.284 ms</title>
     <path d="M 277.628876 392.4
@@ -472,11 +429,9 @@ z
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-hover-0-2" data-hover-id="phase-0.2.0-branded-lines-arrow-runtime-hover-0-2" tabindex="0" role="img" aria-label="Runtime by row count · 5M rows
 Licanius 0.2.0: 1.728 ms
-Licanius 0.1.0: 52.184 ms
 PyArrow compute: 35.892 ms
 Polars expressions: 20.364 ms"><title>Runtime by row count · 5M rows
 Licanius 0.2.0: 1.728 ms
-Licanius 0.1.0: 52.184 ms
 PyArrow compute: 35.892 ms
 Polars expressions: 20.364 ms</title>
     <path d="M 548.899974 392.4
@@ -525,7 +480,7 @@ z
    <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 469.152281)">this chart.</text>
   </g>
   <g id="phase-0.2.0-branded-lines-arrow-runtime-legend_1">
-   <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_56">
+   <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_53">
     <path d="M 36.688 158.569578
 L 48.063 158.569578
 L 59.438 158.569578
@@ -537,41 +492,29 @@ L 59.438 158.569578
    <g id="phase-0.2.0-branded-lines-arrow-runtime-text_24">
     <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="161.754578" transform="rotate(-0 64.443 161.754578)">Licanius 0.2.0</text>
    </g>
-   <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_57">
+   <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_54">
     <path d="M 36.688 172.220289
 L 48.063 172.220289
 L 59.438 172.220289
-" style="fill: none; stroke-dasharray: 7.03,3.04; stroke-dashoffset: 0; stroke: #9bacbf; stroke-width: 1.9; stroke-linecap: round"/>
+" style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
     <g>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-mee69046b44" x="48.063" y="172.220289" style="fill: #9bacbf; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-mff6964b5ad" x="48.063" y="172.220289" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-text_25">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="175.405289" transform="rotate(-0 64.443 175.405289)">Licanius 0.1.0</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="175.405289" transform="rotate(-0 64.443 175.405289)">PyArrow compute</text>
    </g>
-   <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_58">
-    <path d="M 139.755453 158.569578
-L 151.130453 158.569578
-L 162.505453 158.569578
-" style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
+   <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_55">
+    <path d="M 156.997109 158.569578
+L 168.372109 158.569578
+L 179.747109 158.569578
+" style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
     <g>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-mff6964b5ad" x="151.130453" y="158.569578" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m9bef7e8508" x="168.372109" y="158.569578" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
     </g>
    </g>
    <g id="phase-0.2.0-branded-lines-arrow-runtime-text_26">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="167.510453" y="161.754578" transform="rotate(-0 167.510453 161.754578)">PyArrow compute</text>
-   </g>
-   <g id="phase-0.2.0-branded-lines-arrow-runtime-line2d_59">
-    <path d="M 139.755453 172.220289
-L 151.130453 172.220289
-L 162.505453 172.220289
-" style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
-    <g>
-     <use xlink:href="#phase-0.2.0-branded-lines-arrow-runtime-m9bef7e8508" x="151.130453" y="172.220289" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
-    </g>
-   </g>
-   <g id="phase-0.2.0-branded-lines-arrow-runtime-text_27">
-    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="167.510453" y="175.405289" transform="rotate(-0 167.510453 175.405289)">Polars expressions</text>
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="184.752109" y="161.754578" transform="rotate(-0 184.752109 161.754578)">Polars expressions</text>
    </g>
   </g>
  </g>

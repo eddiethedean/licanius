@@ -1,0 +1,872 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="734.4pt" height="671.04pt" viewBox="0 0 734.4 671.04" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="phase-0.2.0-branded-lines-quality-runtime-figure_1">
+  <g id="phase-0.2.0-branded-lines-quality-runtime-patch_1">
+   <path d="M 0 671.04
+L 734.4 671.04
+L 734.4 0
+L 0 0
+z
+" style="fill: #0b1726"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-patch_2">
+   <path d="M 41.8608 144.57312
+L 244.0656 144.57312
+Q 252.8784 144.57312 252.8784 136.52064
+L 252.8784 98.91936
+Q 252.8784 90.86688 244.0656 90.86688
+L 41.8608 90.86688
+Q 33.048 90.86688 33.048 98.91936
+L 33.048 136.52064
+Q 33.048 144.57312 41.8608 144.57312
+z
+" style="fill: #142a3c; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-patch_3">
+   <path d="M 266.0976 144.57312
+L 468.3024 144.57312
+Q 477.1152 144.57312 477.1152 136.52064
+L 477.1152 98.91936
+Q 477.1152 90.86688 468.3024 90.86688
+L 266.0976 90.86688
+Q 257.2848 90.86688 257.2848 98.91936
+L 257.2848 136.52064
+Q 257.2848 144.57312 266.0976 144.57312
+z
+" style="fill: #142a3c; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-patch_4">
+   <path d="M 490.3344 144.57312
+L 692.5392 144.57312
+Q 701.352 144.57312 701.352 136.52064
+L 701.352 98.91936
+Q 701.352 90.86688 692.5392 90.86688
+L 490.3344 90.86688
+Q 481.5216 90.86688 481.5216 98.91936
+L 481.5216 136.52064
+Q 481.5216 144.57312 490.3344 144.57312
+z
+" style="fill: #142a3c; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-axes_1">
+   <g id="phase-0.2.0-branded-lines-quality-runtime-patch_5">
+    <path d="M 88.128 367.92
+L 690.336 367.92
+L 690.336 210.96
+L 88.128 210.96
+z
+" style="fill: #112337"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-matplotlib.axis_1">
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_1">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_1">
+      <path d="M 117.960902 367.92
+L 117.960902 210.96
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_2"/>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-text_1">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="117.960902" y="381.137773" transform="rotate(-0 117.960902 381.137773)">100K</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_2">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_3">
+      <path d="M 437.296849 367.92
+L 437.296849 210.96
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_4"/>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-text_2">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="437.296849" y="381.137773" transform="rotate(-0 437.296849 381.137773)">1M</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_3">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_5">
+      <path d="M 660.503098 367.92
+L 660.503098 210.96
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_6"/>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-text_3">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="660.503098" y="381.137773" transform="rotate(-0 660.503098 381.137773)">5M</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_4">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_7"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_5">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_8"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_6">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_9"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_7">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_10"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_8">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_11"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_9">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_12"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_10">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_13"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_11">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_14"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_12">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_15"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_13">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_16"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_14">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_17"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_15">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_18"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_16">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_19"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-text_4">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="389.232" y="398.018437" transform="rotate(-0 389.232 398.018437)">Rows validated · log scale</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-matplotlib.axis_2">
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_1">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_20">
+      <path d="M 88.128 347.972587
+L 690.336 347.972587
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_21"/>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-text_5">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="351.581474" transform="rotate(-0 82.128 351.581474)">0.1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_2">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_22">
+      <path d="M 88.128 315.392889
+L 690.336 315.392889
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_23"/>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-text_6">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="319.001776" transform="rotate(-0 82.128 319.001776)">1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_3">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_24">
+      <path d="M 88.128 282.813192
+L 690.336 282.813192
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_25"/>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-text_7">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="286.422078" transform="rotate(-0 82.128 286.422078)">10</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_4">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_26">
+      <path d="M 88.128 250.233494
+L 690.336 250.233494
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_27"/>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-text_8">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="253.84238" transform="rotate(-0 82.128 253.84238)">100</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_5">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_28">
+      <path d="M 88.128 217.653796
+L 690.336 217.653796
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_29"/>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-text_9">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="221.262682" transform="rotate(-0 82.128 221.262682)">1000</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_6">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_30"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_7">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_31"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_8">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_32"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_9">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_33"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_10">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_34"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_11">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_35"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_12">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_36"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_13">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_37"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_14">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_38"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_15">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_39"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_16">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_40"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_17">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_41"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_18">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_42"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_19">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_43"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_20">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_44"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_21">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_45"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_22">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_46"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_23">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_47"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_24">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_48"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_25">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_49"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_26">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_50"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_27">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_51"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_28">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_52"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_29">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_53"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_30">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_54"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_31">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_55"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_32">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_56"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_33">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_57"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_34">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_58"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_35">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_59"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_36">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_60"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_37">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_61"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_38">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_62"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_39">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_63"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_40">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_64"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_41">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_65"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_42">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_66"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_43">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_67"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_44">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_68"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-text_10">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="51.548156" y="289.44" transform="rotate(-90 51.548156 289.44)">Runtime (ms) · log</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-patch_6">
+    <path d="M 88.128 367.92
+L 88.128 210.96
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-patch_7">
+    <path d="M 690.336 367.92
+L 690.336 210.96
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-patch_8">
+    <path d="M 88.128 367.92
+L 690.336 367.92
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-patch_9">
+    <path d="M 88.128 210.96
+L 690.336 210.96
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-series-0-gx" data-engine="gx">
+    <path d="M 117.960902 264.529633
+L 437.296849 239.433277
+L 660.503098 217.610167
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-quality-runtime-m669e10dbe4" d="M -3 3
+L 3 3
+L 3 -3
+L -3 -3
+z
+" style="stroke: #112337; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)">
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-m669e10dbe4" x="117.960902" y="264.529633" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-m669e10dbe4" x="437.296849" y="239.433277" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-m669e10dbe4" x="660.503098" y="217.610167" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-series-0-licanius_expanded" data-engine="licanius_expanded">
+    <path d="M 117.960902 360.834439
+L 437.296849 330.270643
+L 660.503098 307.146448
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-quality-runtime-ma0637ad236" d="M 0 3.75
+C 0.994512 3.75 1.948425 3.354876 2.65165 2.65165
+C 3.354876 1.948425 3.75 0.994512 3.75 0
+C 3.75 -0.994512 3.354876 -1.948425 2.65165 -2.65165
+C 1.948425 -3.354876 0.994512 -3.75 0 -3.75
+C -0.994512 -3.75 -1.948425 -3.354876 -2.65165 -2.65165
+C -3.354876 -1.948425 -3.75 -0.994512 -3.75 0
+C -3.75 0.994512 -3.354876 1.948425 -2.65165 2.65165
+C -1.948425 3.354876 -0.994512 3.75 0 3.75
+z
+" style="stroke: #112337"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)">
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-ma0637ad236" x="117.960902" y="360.834439" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-ma0637ad236" x="437.296849" y="330.270643" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-ma0637ad236" x="660.503098" y="307.146448" style="fill: #4ee5d2; stroke: #112337"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-text_11">
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="88.128" y="200.96" transform="rotate(-0 88.128 200.96)">Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-invalid-0-licanius_expanded" data-engine="licanius_expanded">
+    <path d="M 437.296849 334.74816
+L 444.005053 328.039956
+L 437.296849 321.331752
+L 430.588645 328.039956
+L 437.296849 334.74816
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; stroke: #4ee5d2; stroke-width: 1.7"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-invalid-0-gx" data-engine="gx">
+    <path d="M 437.296849 245.984517
+L 444.005053 239.276313
+L 437.296849 232.568109
+L 430.588645 239.276313
+L 437.296849 245.984517
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; stroke: #8faaff; stroke-width: 1.7"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-hover-0-0" data-hover-id="phase-0.2.0-branded-lines-quality-runtime-hover-0-0" tabindex="0" role="img" aria-label="Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow · 100K rows
+Licanius 0.2.0: 0.040 ms
+Great Expectations: 36.408 ms"><title>Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow · 100K rows
+Licanius 0.2.0: 0.040 ms
+Great Expectations: 36.408 ms</title>
+    <path d="M 88.128 367.92
+L 277.628876 367.92
+L 277.628876 210.96
+L 88.128 210.96
+L 88.128 367.92
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-hover-0-1" data-hover-id="phase-0.2.0-branded-lines-quality-runtime-hover-0-1" tabindex="0" role="img" aria-label="Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow · 1M rows
+Licanius 0.2.0: 0.349 ms
+Great Expectations: 214.537 ms
+Licanius 0.2.0 · 1% rows invalid: 0.409 ms
+Great Expectations · 1% rows invalid: 216.930 ms"><title>Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow · 1M rows
+Licanius 0.2.0: 0.349 ms
+Great Expectations: 214.537 ms
+Licanius 0.2.0 · 1% rows invalid: 0.409 ms
+Great Expectations · 1% rows invalid: 216.930 ms</title>
+    <path d="M 277.628876 367.92
+L 548.899974 367.92
+L 548.899974 210.96
+L 277.628876 210.96
+L 277.628876 367.92
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-hover-0-2" data-hover-id="phase-0.2.0-branded-lines-quality-runtime-hover-0-2" tabindex="0" role="img" aria-label="Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow · 5M rows
+Licanius 0.2.0: 1.791 ms
+Great Expectations: 1003.088 ms"><title>Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow · 5M rows
+Licanius 0.2.0: 1.791 ms
+Great Expectations: 1003.088 ms</title>
+    <path d="M 548.899974 367.92
+L 690.336 367.92
+L 690.336 210.96
+L 548.899974 210.96
+L 548.899974 367.92
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742)" style="fill: none; opacity: 0"/>
+   </g>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-axes_2">
+   <g id="phase-0.2.0-branded-lines-quality-runtime-patch_10">
+    <path d="M 88.128 581.04
+L 690.336 581.04
+L 690.336 424.08
+L 88.128 424.08
+z
+" style="fill: #112337"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-matplotlib.axis_3">
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_17">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_69">
+      <path d="M 117.960902 581.04
+L 117.960902 424.08
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_70"/>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-text_12">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="117.960902" y="594.257773" transform="rotate(-0 117.960902 594.257773)">100K</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_18">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_71">
+      <path d="M 437.296849 581.04
+L 437.296849 424.08
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_72"/>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-text_13">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="437.296849" y="594.257773" transform="rotate(-0 437.296849 594.257773)">1M</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_19">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_73">
+      <path d="M 660.503098 581.04
+L 660.503098 424.08
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_74"/>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-text_14">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="660.503098" y="594.257773" transform="rotate(-0 660.503098 594.257773)">5M</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_20">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_75"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_21">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_76"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_22">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_77"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_23">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_78"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_24">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_79"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_25">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_80"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_26">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_81"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_27">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_82"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_28">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_83"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_29">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_84"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_30">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_85"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_31">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_86"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-xtick_32">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_87"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-text_15">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="389.232" y="611.138437" transform="rotate(-0 389.232 611.138437)">Rows validated · log scale</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-matplotlib.axis_4">
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_45">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_88">
+      <path d="M 88.128 553.963945
+L 690.336 553.963945
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_89"/>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-text_16">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="557.572832" transform="rotate(-0 82.128 557.572832)">0.1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_46">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_90">
+      <path d="M 88.128 509.481484
+L 690.336 509.481484
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_91"/>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-text_17">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="513.090371" transform="rotate(-0 82.128 513.090371)">1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_47">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_92">
+      <path d="M 88.128 464.999023
+L 690.336 464.999023
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_93"/>
+     <g id="phase-0.2.0-branded-lines-quality-runtime-text_18">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="468.607909" transform="rotate(-0 82.128 468.607909)">10</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_48">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_94"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_49">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_95"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_50">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_96"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_51">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_97"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_52">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_98"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_53">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_99"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_54">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_100"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_55">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_101"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_56">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_102"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_57">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_103"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_58">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_104"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_59">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_105"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_60">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_106"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_61">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_107"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_62">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_108"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_63">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_109"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_64">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_110"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_65">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_111"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_66">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_112"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_67">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_113"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_68">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_114"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_69">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_115"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_70">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_116"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_71">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_117"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_72">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_118"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_73">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_119"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_74">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_120"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_75">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_121"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_76">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_122"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-ytick_77">
+     <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_123"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-runtime-text_19">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="60.617688" y="502.56" transform="rotate(-90 60.617688 502.56)">Runtime (ms) · log</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-patch_11">
+    <path d="M 88.128 581.04
+L 88.128 424.08
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-patch_12">
+    <path d="M 690.336 581.04
+L 690.336 424.08
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-patch_13">
+    <path d="M 88.128 581.04
+L 690.336 581.04
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-patch_14">
+    <path d="M 88.128 424.08
+L 690.336 424.08
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-series-1-soda" data-engine="soda">
+    <path d="M 117.960902 470.676535
+L 437.296849 456.504889
+L 660.503098 433.159759
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)" style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-quality-runtime-mb024d3f09b" d="M -0 4.242641
+L 4.242641 0
+L 0 -4.242641
+L -4.242641 -0
+z
+" style="stroke: #112337; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)">
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-mb024d3f09b" x="117.960902" y="470.676535" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-mb024d3f09b" x="437.296849" y="456.504889" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-mb024d3f09b" x="660.503098" y="433.159759" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-series-1-licanius_expanded" data-engine="licanius_expanded">
+    <path d="M 117.960902 571.365779
+L 437.296849 529.875499
+L 660.503098 498.427397
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)">
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-ma0637ad236" x="117.960902" y="571.365779" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-ma0637ad236" x="437.296849" y="529.875499" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-ma0637ad236" x="660.503098" y="498.427397" style="fill: #4ee5d2; stroke: #112337"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-text_20">
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="88.128" y="414.08" transform="rotate(-0 88.128 414.08)">Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-invalid-1-licanius_expanded" data-engine="licanius_expanded">
+    <path d="M 437.296849 533.449386
+L 444.005053 526.741182
+L 437.296849 520.032978
+L 430.588645 526.741182
+L 437.296849 533.449386
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)" style="fill: none; stroke: #4ee5d2; stroke-width: 1.7"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-invalid-1-soda" data-engine="soda">
+    <path d="M 437.296849 456.85481
+L 444.005053 450.146606
+L 437.296849 443.438402
+L 430.588645 450.146606
+L 437.296849 456.85481
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)" style="fill: none; stroke: #ffb86b; stroke-width: 1.7"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-hover-1-0" data-hover-id="phase-0.2.0-branded-lines-quality-runtime-hover-1-0" tabindex="0" role="img" aria-label="Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow · 100K rows
+Licanius 0.2.0: 0.041 ms
+Soda: 7.454 ms"><title>Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow · 100K rows
+Licanius 0.2.0: 0.041 ms
+Soda: 7.454 ms</title>
+    <path d="M 88.128 581.04
+L 277.628876 581.04
+L 277.628876 424.08
+L 88.128 424.08
+L 88.128 581.04
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-hover-1-1" data-hover-id="phase-0.2.0-branded-lines-quality-runtime-hover-1-1" tabindex="0" role="img" aria-label="Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow · 1M rows
+Licanius 0.2.0: 0.348 ms
+Soda: 15.522 ms
+Licanius 0.2.0 · 1% rows invalid: 0.409 ms
+Soda · 1% rows invalid: 21.572 ms"><title>Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow · 1M rows
+Licanius 0.2.0: 0.348 ms
+Soda: 15.522 ms
+Licanius 0.2.0 · 1% rows invalid: 0.409 ms
+Soda · 1% rows invalid: 21.572 ms</title>
+    <path d="M 277.628876 581.04
+L 548.899974 581.04
+L 548.899974 424.08
+L 277.628876 424.08
+L 277.628876 581.04
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-hover-1-2" data-hover-id="phase-0.2.0-branded-lines-quality-runtime-hover-1-2" tabindex="0" role="img" aria-label="Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow · 5M rows
+Licanius 0.2.0: 1.772 ms
+Soda: 51.972 ms"><title>Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow · 5M rows
+Licanius 0.2.0: 1.772 ms
+Soda: 51.972 ms</title>
+    <path d="M 548.899974 581.04
+L 690.336 581.04
+L 690.336 424.08
+L 548.899974 424.08
+L 548.899974 581.04
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6)" style="fill: none; opacity: 0"/>
+   </g>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-text_21">
+   <text style="font-weight: 700; font-size: 8.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #4ee5d2" x="35.2512" y="19.488008" transform="rotate(-0 35.2512 19.488008)">●  LICANIUS  /  PERFORMANCE LAB</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-text_22">
+   <text style="font-weight: 700; font-size: 8.3px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="696.2112" y="19.436055" transform="rotate(-0 696.2112 19.436055)">0.2.0  •  MEASURED EVIDENCE</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-text_23">
+   <text style="font-weight: 700; font-size: 22px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="35.2512" y="49.836563" transform="rotate(-0 35.2512 49.836563)">Data-quality checks runtime</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-text_24">
+   <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="35.2512" y="81.758438" transform="rotate(-0 35.2512 81.758438)">100K → 5M varied prepared rows · separately paired by backend</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-text_25">
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #4ee5d2" x="45.5328" y="116.796094" transform="rotate(-0 45.5328 116.796094)">1 worker</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-text_26">
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="45.5328" y="133.326281" transform="rotate(-0 45.5328 133.326281)">Configured when backend supports it</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-text_27">
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="269.7696" y="116.795313" transform="rotate(-0 269.7696 116.795313)">1003.088 ms</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-text_28">
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="269.7696" y="133.326281" transform="rotate(-0 269.7696 133.326281)">Great Expectations workflow · 5M</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-text_29">
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="494.0064" y="116.795313" transform="rotate(-0 494.0064 116.795313)">51.972 ms</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-text_30">
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="494.0064" y="133.326281" transform="rotate(-0 494.0064 133.326281)">Soda workflow · 5M</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-text_31">
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 624.202594)">Same prepared numeric values/ranges. Hollow diamonds: 1M rows with 1% invalid across all three fields. pandas GX and DuckDB Soda</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 635.137594)">perform broader check/report workflows; no equivalent ordered details. These are different native representations. Apple M4 Pro</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 646.072594)">Mac mini (Mac16,11) · 3 fresh timing processes per point; separate first-call RSS samples. Lines connect measured points only;</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 657.792281)">no additional sizes were tested in this chart.</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-runtime-legend_1">
+   <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_124">
+    <path d="M 36.688 158.569578
+L 48.063 158.569578
+L 59.438 158.569578
+" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-ma0637ad236" x="48.063" y="158.569578" style="fill: #4ee5d2; stroke: #112337"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-text_32">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="161.754578" transform="rotate(-0 64.443 161.754578)">Licanius 0.2.0</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_125">
+    <path d="M 36.688 172.220289
+L 48.063 172.220289
+L 59.438 172.220289
+" style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-m669e10dbe4" x="48.063" y="172.220289" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-text_33">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="175.405289" transform="rotate(-0 64.443 175.405289)">Great Expectations</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-line2d_126">
+    <path d="M 163.786562 158.569578
+L 175.161562 158.569578
+L 186.536562 158.569578
+" style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-runtime-mb024d3f09b" x="175.161562" y="158.569578" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-runtime-text_34">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="191.541562" y="161.754578" transform="rotate(-0 191.541562 161.754578)">Soda</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="phase-0.2.0-branded-lines-quality-runtime-pf7c9dc4742">
+   <rect x="88.128" y="210.96" width="602.208" height="156.96"/>
+  </clipPath>
+  <clipPath id="phase-0.2.0-branded-lines-quality-runtime-pf75b0739a6">
+   <rect x="88.128" y="424.08" width="602.208" height="156.96"/>
+  </clipPath>
+ </defs>
+</svg>

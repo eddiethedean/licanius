@@ -1,0 +1,776 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="734.4pt" height="671.04pt" viewBox="0 0 734.4 671.04" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="phase-0.2.0-branded-lines-quality-memory-figure_1">
+  <g id="phase-0.2.0-branded-lines-quality-memory-patch_1">
+   <path d="M 0 671.04
+L 734.4 671.04
+L 734.4 0
+L 0 0
+z
+" style="fill: #0b1726"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-patch_2">
+   <path d="M 41.8608 144.57312
+L 244.0656 144.57312
+Q 252.8784 144.57312 252.8784 136.52064
+L 252.8784 98.91936
+Q 252.8784 90.86688 244.0656 90.86688
+L 41.8608 90.86688
+Q 33.048 90.86688 33.048 98.91936
+L 33.048 136.52064
+Q 33.048 144.57312 41.8608 144.57312
+z
+" style="fill: #142a3c; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-patch_3">
+   <path d="M 266.0976 144.57312
+L 468.3024 144.57312
+Q 477.1152 144.57312 477.1152 136.52064
+L 477.1152 98.91936
+Q 477.1152 90.86688 468.3024 90.86688
+L 266.0976 90.86688
+Q 257.2848 90.86688 257.2848 98.91936
+L 257.2848 136.52064
+Q 257.2848 144.57312 266.0976 144.57312
+z
+" style="fill: #142a3c; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-patch_4">
+   <path d="M 490.3344 144.57312
+L 692.5392 144.57312
+Q 701.352 144.57312 701.352 136.52064
+L 701.352 98.91936
+Q 701.352 90.86688 692.5392 90.86688
+L 490.3344 90.86688
+Q 481.5216 90.86688 481.5216 98.91936
+L 481.5216 136.52064
+Q 481.5216 144.57312 490.3344 144.57312
+z
+" style="fill: #142a3c; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-axes_1">
+   <g id="phase-0.2.0-branded-lines-quality-memory-patch_5">
+    <path d="M 88.128 367.92
+L 690.336 367.92
+L 690.336 210.96
+L 88.128 210.96
+z
+" style="fill: #112337"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-matplotlib.axis_1">
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_1">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_1">
+      <path d="M 117.960902 367.92
+L 117.960902 210.96
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_2"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_1">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="117.960902" y="381.137773" transform="rotate(-0 117.960902 381.137773)">100K</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_2">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_3">
+      <path d="M 437.296849 367.92
+L 437.296849 210.96
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_4"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_2">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="437.296849" y="381.137773" transform="rotate(-0 437.296849 381.137773)">1M</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_3">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_5">
+      <path d="M 660.503098 367.92
+L 660.503098 210.96
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_6"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_3">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="660.503098" y="381.137773" transform="rotate(-0 660.503098 381.137773)">5M</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_4">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_7"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_5">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_8"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_6">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_9"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_7">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_10"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_8">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_11"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_9">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_12"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_10">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_13"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_11">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_14"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_12">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_15"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_13">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_16"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_14">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_17"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_15">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_18"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_16">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_19"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-text_4">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="389.232" y="398.018437" transform="rotate(-0 389.232 398.018437)">Rows validated · log scale</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-matplotlib.axis_2">
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_1">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_20">
+      <path d="M 88.128 354.744126
+L 690.336 354.744126
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_21"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_5">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="358.353012" transform="rotate(-0 82.128 358.353012)">1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_2">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_22">
+      <path d="M 88.128 338.10222
+L 690.336 338.10222
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_23"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_6">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="341.711106" transform="rotate(-0 82.128 341.711106)">2</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_3">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_24">
+      <path d="M 88.128 316.102817
+L 690.336 316.102817
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_25"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_7">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="319.711703" transform="rotate(-0 82.128 319.711703)">5</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_4">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_26">
+      <path d="M 88.128 299.460911
+L 690.336 299.460911
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_27"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_8">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="303.069797" transform="rotate(-0 82.128 303.069797)">10</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_5">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_28">
+      <path d="M 88.128 282.819005
+L 690.336 282.819005
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_29"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_9">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="286.427891" transform="rotate(-0 82.128 286.427891)">20</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_6">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_30">
+      <path d="M 88.128 260.819602
+L 690.336 260.819602
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_31"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_10">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="264.428488" transform="rotate(-0 82.128 264.428488)">50</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_7">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_32">
+      <path d="M 88.128 244.177696
+L 690.336 244.177696
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_33"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_11">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="247.786582" transform="rotate(-0 82.128 247.786582)">100</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_8">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_34">
+      <path d="M 88.128 227.53579
+L 690.336 227.53579
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_35"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_12">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="231.144676" transform="rotate(-0 82.128 231.144676)">200</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_9">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_36"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_10">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_37"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_11">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_38"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_12">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_39"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_13">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_40"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_14">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_41"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_15">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_42"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_16">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_43"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_17">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_44"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_18">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_45"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_19">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_46"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_20">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_47"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_21">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_48"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_22">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_49"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_23">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_50"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_24">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_51"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_25">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_52"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-text_13">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="57.592531" y="289.44" transform="rotate(-90 57.592531 289.44)">RSS increase (MiB) · log</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-patch_6">
+    <path d="M 88.128 367.92
+L 88.128 210.96
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-patch_7">
+    <path d="M 690.336 367.92
+L 690.336 210.96
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-patch_8">
+    <path d="M 88.128 367.92
+L 690.336 367.92
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-patch_9">
+    <path d="M 88.128 210.96
+L 690.336 210.96
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-series-0-gx" data-engine="gx">
+    <path d="M 117.960902 317.572437
+L 437.296849 260.670011
+L 660.503098 222.244409
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-quality-memory-m2a6e8bbff0" d="M -3 3
+L 3 3
+L 3 -3
+L -3 -3
+z
+" style="stroke: #112337; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)">
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m2a6e8bbff0" x="117.960902" y="317.572437" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m2a6e8bbff0" x="437.296849" y="260.670011" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m2a6e8bbff0" x="660.503098" y="222.244409" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-series-0-licanius_expanded" data-engine="licanius_expanded">
+    <path d="M 117.960902 346.293455
+L 437.296849 354.371883
+L 660.503098 355.896788
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-quality-memory-m074671c295" d="M 0 3.75
+C 0.994512 3.75 1.948425 3.354876 2.65165 2.65165
+C 3.354876 1.948425 3.75 0.994512 3.75 0
+C 3.75 -0.994512 3.354876 -1.948425 2.65165 -2.65165
+C 1.948425 -3.354876 0.994512 -3.75 0 -3.75
+C -0.994512 -3.75 -1.948425 -3.354876 -2.65165 -2.65165
+C -3.354876 -1.948425 -3.75 -0.994512 -3.75 0
+C -3.75 0.994512 -3.354876 1.948425 -2.65165 2.65165
+C -1.948425 3.354876 -0.994512 3.75 0 3.75
+z
+" style="stroke: #112337"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)">
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m074671c295" x="117.960902" y="346.293455" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m074671c295" x="437.296849" y="354.371883" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m074671c295" x="660.503098" y="355.896788" style="fill: #4ee5d2; stroke: #112337"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-text_14">
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="88.128" y="200.96" transform="rotate(-0 88.128 200.96)">Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-invalid-0-licanius_expanded" data-engine="licanius_expanded">
+    <path d="M 437.296849 360.352479
+L 444.005053 353.644276
+L 437.296849 346.936072
+L 430.588645 353.644276
+L 437.296849 360.352479
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #4ee5d2; stroke-width: 1.7"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-invalid-0-gx" data-engine="gx">
+    <path d="M 437.296849 266.636701
+L 444.005053 259.928497
+L 437.296849 253.220293
+L 430.588645 259.928497
+L 437.296849 266.636701
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; stroke: #8faaff; stroke-width: 1.7"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-hover-0-0" data-hover-id="phase-0.2.0-branded-lines-quality-memory-hover-0-0" tabindex="0" role="img" aria-label="Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow · 100K rows
+Licanius 0.2.0: 1.422 MiB
+Great Expectations: 4.703 MiB"><title>Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow · 100K rows
+Licanius 0.2.0: 1.422 MiB
+Great Expectations: 4.703 MiB</title>
+    <path d="M 88.128 367.92
+L 277.628876 367.92
+L 277.628876 210.96
+L 88.128 210.96
+L 88.128 367.92
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-hover-0-1" data-hover-id="phase-0.2.0-branded-lines-quality-memory-hover-0-1" tabindex="0" role="img" aria-label="Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow · 1M rows
+Licanius 0.2.0: 1.016 MiB
+Great Expectations: 50.312 MiB
+Licanius 0.2.0 · 1% rows invalid: 1.047 MiB
+Great Expectations · 1% rows invalid: 51.891 MiB"><title>Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow · 1M rows
+Licanius 0.2.0: 1.016 MiB
+Great Expectations: 50.312 MiB
+Licanius 0.2.0 · 1% rows invalid: 1.047 MiB
+Great Expectations · 1% rows invalid: 51.891 MiB</title>
+    <path d="M 277.628876 367.92
+L 548.899974 367.92
+L 548.899974 210.96
+L 277.628876 210.96
+L 277.628876 367.92
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-hover-0-2" data-hover-id="phase-0.2.0-branded-lines-quality-memory-hover-0-2" tabindex="0" role="img" aria-label="Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow · 5M rows
+Licanius 0.2.0: 0.953 MiB
+Great Expectations: 249.312 MiB"><title>Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow · 5M rows
+Licanius 0.2.0: 0.953 MiB
+Great Expectations: 249.312 MiB</title>
+    <path d="M 548.899974 367.92
+L 690.336 367.92
+L 690.336 210.96
+L 548.899974 210.96
+L 548.899974 367.92
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p9fcab3d723)" style="fill: none; opacity: 0"/>
+   </g>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-axes_2">
+   <g id="phase-0.2.0-branded-lines-quality-memory-patch_10">
+    <path d="M 88.128 581.04
+L 690.336 581.04
+L 690.336 424.08
+L 88.128 424.08
+z
+" style="fill: #112337"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-matplotlib.axis_3">
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_17">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_53">
+      <path d="M 117.960902 581.04
+L 117.960902 424.08
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_54"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_15">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="117.960902" y="594.257773" transform="rotate(-0 117.960902 594.257773)">100K</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_18">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_55">
+      <path d="M 437.296849 581.04
+L 437.296849 424.08
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_56"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_16">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="437.296849" y="594.257773" transform="rotate(-0 437.296849 594.257773)">1M</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_19">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_57">
+      <path d="M 660.503098 581.04
+L 660.503098 424.08
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_58"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_17">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="660.503098" y="594.257773" transform="rotate(-0 660.503098 594.257773)">5M</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_20">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_59"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_21">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_60"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_22">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_61"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_23">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_62"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_24">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_63"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_25">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_64"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_26">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_65"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_27">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_66"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_28">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_67"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_29">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_68"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_30">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_69"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_31">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_70"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-xtick_32">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_71"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-text_18">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="389.232" y="611.138437" transform="rotate(-0 389.232 611.138437)">Rows validated · log scale</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-matplotlib.axis_4">
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_26">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_72">
+      <path d="M 88.128 555.568391
+L 690.336 555.568391
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_73"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_19">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="559.177277" transform="rotate(-0 82.128 559.177277)">1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_27">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_74">
+      <path d="M 88.128 515.455821
+L 690.336 515.455821
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_75"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_20">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="519.064708" transform="rotate(-0 82.128 519.064708)">2</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_28">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_76">
+      <path d="M 88.128 462.429889
+L 690.336 462.429889
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_77"/>
+     <g id="phase-0.2.0-branded-lines-quality-memory-text_21">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="466.038776" transform="rotate(-0 82.128 466.038776)">5</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_29">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_78"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_30">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_79"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_31">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_80"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_32">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_81"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_33">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_82"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_34">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_83"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_35">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_84"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_36">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_85"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-ytick_37">
+     <g id="phase-0.2.0-branded-lines-quality-memory-line2d_86"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-quality-memory-text_22">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="69.681281" y="502.56" transform="rotate(-90 69.681281 502.56)">RSS increase (MiB) · log</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-patch_11">
+    <path d="M 88.128 581.04
+L 88.128 424.08
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-patch_12">
+    <path d="M 690.336 581.04
+L 690.336 424.08
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-patch_13">
+    <path d="M 88.128 581.04
+L 690.336 581.04
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-patch_14">
+    <path d="M 88.128 424.08
+L 690.336 424.08
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-series-1-soda" data-engine="soda">
+    <path d="M 117.960902 454.974304
+L 437.296849 452.63737
+L 660.503098 454.815538
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)" style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-quality-memory-m46decd218f" d="M -0 4.242641
+L 4.242641 0
+L 0 -4.242641
+L -4.242641 -0
+z
+" style="stroke: #112337; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)">
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m46decd218f" x="117.960902" y="454.974304" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m46decd218f" x="437.296849" y="452.63737" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m46decd218f" x="660.503098" y="454.815538" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-series-1-licanius_expanded" data-engine="licanius_expanded">
+    <path d="M 117.960902 535.838899
+L 437.296849 552.060031
+L 660.503098 548.752262
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)">
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m074671c295" x="117.960902" y="535.838899" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m074671c295" x="437.296849" y="552.060031" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m074671c295" x="660.503098" y="548.752262" style="fill: #4ee5d2; stroke: #112337"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-text_23">
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="88.128" y="414.08" transform="rotate(-0 88.128 414.08)">Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-invalid-1-licanius_expanded" data-engine="licanius_expanded">
+    <path d="M 437.296849 553.874882
+L 444.005053 547.166678
+L 437.296849 540.458474
+L 430.588645 547.166678
+L 437.296849 553.874882
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)" style="fill: none; stroke: #4ee5d2; stroke-width: 1.7"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-invalid-1-soda" data-engine="soda">
+    <path d="M 437.296849 457.98741
+L 444.005053 451.279206
+L 437.296849 444.571002
+L 430.588645 451.279206
+L 437.296849 457.98741
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)" style="fill: none; stroke: #ffb86b; stroke-width: 1.7"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-hover-1-0" data-hover-id="phase-0.2.0-branded-lines-quality-memory-hover-1-0" tabindex="0" role="img" aria-label="Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow · 100K rows
+Licanius 0.2.0: 1.406 MiB
+Soda: 5.688 MiB"><title>Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow · 100K rows
+Licanius 0.2.0: 1.406 MiB
+Soda: 5.688 MiB</title>
+    <path d="M 88.128 581.04
+L 277.628876 581.04
+L 277.628876 424.08
+L 88.128 424.08
+L 88.128 581.04
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-hover-1-1" data-hover-id="phase-0.2.0-branded-lines-quality-memory-hover-1-1" tabindex="0" role="img" aria-label="Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow · 1M rows
+Licanius 0.2.0: 1.062 MiB
+Soda: 5.922 MiB
+Licanius 0.2.0 · 1% rows invalid: 1.156 MiB
+Soda · 1% rows invalid: 6.062 MiB"><title>Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow · 1M rows
+Licanius 0.2.0: 1.062 MiB
+Soda: 5.922 MiB
+Licanius 0.2.0 · 1% rows invalid: 1.156 MiB
+Soda · 1% rows invalid: 6.062 MiB</title>
+    <path d="M 277.628876 581.04
+L 548.899974 581.04
+L 548.899974 424.08
+L 277.628876 424.08
+L 277.628876 581.04
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-hover-1-2" data-hover-id="phase-0.2.0-branded-lines-quality-memory-hover-1-2" tabindex="0" role="img" aria-label="Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow · 5M rows
+Licanius 0.2.0: 1.125 MiB
+Soda: 5.703 MiB"><title>Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow · 5M rows
+Licanius 0.2.0: 1.125 MiB
+Soda: 5.703 MiB</title>
+    <path d="M 548.899974 581.04
+L 690.336 581.04
+L 690.336 424.08
+L 548.899974 424.08
+L 548.899974 581.04
+z
+" clip-path="url(#phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c)" style="fill: none; opacity: 0"/>
+   </g>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-text_24">
+   <text style="font-weight: 700; font-size: 8.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #4ee5d2" x="35.2512" y="19.488008" transform="rotate(-0 35.2512 19.488008)">●  LICANIUS  /  PERFORMANCE LAB</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-text_25">
+   <text style="font-weight: 700; font-size: 8.3px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="696.2112" y="19.436055" transform="rotate(-0 696.2112 19.436055)">0.2.0  •  MEASURED EVIDENCE</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-text_26">
+   <text style="font-weight: 700; font-size: 22px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="35.2512" y="49.836563" transform="rotate(-0 35.2512 49.836563)">Data-quality checks memory</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-text_27">
+   <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="35.2512" y="81.758438" transform="rotate(-0 35.2512 81.758438)">100K → 5M varied prepared rows · separately paired by backend</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-text_28">
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #4ee5d2" x="45.5328" y="116.796094" transform="rotate(-0 45.5328 116.796094)">1 worker</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-text_29">
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="45.5328" y="133.326281" transform="rotate(-0 45.5328 133.326281)">Configured when backend supports it</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-text_30">
+   <text style="font-weight: 700; font-size: 17px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="269.7696" y="116.016016" transform="rotate(-0 269.7696 116.016016)">0.953 / 249.312</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-text_31">
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="269.7696" y="133.326281" transform="rotate(-0 269.7696 133.326281)">Licanius / Great Expectations · MiB · 5M</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-text_32">
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="494.0064" y="116.795313" transform="rotate(-0 494.0064 116.795313)">1.125 / 5.703</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-text_33">
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="494.0064" y="133.326281" transform="rotate(-0 494.0064 133.326281)">Licanius / Soda · MiB · 5M</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-text_34">
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 624.202594)">Hollow diamonds: 1M rows with 1% invalid. Sampled RSS increase can miss short peaks. pandas GX and DuckDB Soda perform broader</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 635.137594)">check/report workflows; no equivalent ordered details. These are different native representations. Apple M4 Pro Mac mini</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 646.072594)">(Mac16,11) · 3 fresh timing processes per point; separate first-call RSS samples. Lines connect measured points only; no</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 657.792281)">additional sizes were tested in this chart.</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-quality-memory-legend_1">
+   <g id="phase-0.2.0-branded-lines-quality-memory-line2d_87">
+    <path d="M 36.688 158.569578
+L 48.063 158.569578
+L 59.438 158.569578
+" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m074671c295" x="48.063" y="158.569578" style="fill: #4ee5d2; stroke: #112337"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-text_35">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="161.754578" transform="rotate(-0 64.443 161.754578)">Licanius 0.2.0</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-line2d_88">
+    <path d="M 36.688 172.220289
+L 48.063 172.220289
+L 59.438 172.220289
+" style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m2a6e8bbff0" x="48.063" y="172.220289" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-text_36">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="175.405289" transform="rotate(-0 64.443 175.405289)">Great Expectations</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-line2d_89">
+    <path d="M 163.786562 158.569578
+L 175.161562 158.569578
+L 186.536562 158.569578
+" style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-quality-memory-m46decd218f" x="175.161562" y="158.569578" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-quality-memory-text_37">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="191.541562" y="161.754578" transform="rotate(-0 191.541562 161.754578)">Soda</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="phase-0.2.0-branded-lines-quality-memory-p9fcab3d723">
+   <rect x="88.128" y="210.96" width="602.208" height="156.96"/>
+  </clipPath>
+  <clipPath id="phase-0.2.0-branded-lines-quality-memory-p0ea3b33f3c">
+   <rect x="88.128" y="424.08" width="602.208" height="156.96"/>
+  </clipPath>
+ </defs>
+</svg>

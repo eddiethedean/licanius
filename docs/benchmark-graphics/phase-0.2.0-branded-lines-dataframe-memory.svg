@@ -1,0 +1,1106 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="734.4pt" height="884.16pt" viewBox="0 0 734.4 884.16" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="phase-0.2.0-branded-lines-dataframe-memory-figure_1">
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_1">
+   <path d="M 0 884.16
+L 734.4 884.16
+L 734.4 0
+L 0 0
+z
+" style="fill: #0b1726"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_2">
+   <path d="M 41.8608 145.21248
+L 244.0656 145.21248
+Q 252.8784 145.21248 252.8784 134.60256
+L 252.8784 100.83744
+Q 252.8784 90.22752 244.0656 90.22752
+L 41.8608 90.22752
+Q 33.048 90.22752 33.048 100.83744
+L 33.048 134.60256
+Q 33.048 145.21248 41.8608 145.21248
+z
+" style="fill: #142a3c; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_3">
+   <path d="M 266.0976 145.21248
+L 468.3024 145.21248
+Q 477.1152 145.21248 477.1152 134.60256
+L 477.1152 100.83744
+Q 477.1152 90.22752 468.3024 90.22752
+L 266.0976 90.22752
+Q 257.2848 90.22752 257.2848 100.83744
+L 257.2848 134.60256
+Q 257.2848 145.21248 266.0976 145.21248
+z
+" style="fill: #142a3c; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_4">
+   <path d="M 490.3344 145.21248
+L 692.5392 145.21248
+Q 701.352 145.21248 701.352 134.60256
+L 701.352 100.83744
+Q 701.352 90.22752 692.5392 90.22752
+L 490.3344 90.22752
+Q 481.5216 90.22752 481.5216 100.83744
+L 481.5216 134.60256
+Q 481.5216 145.21248 490.3344 145.21248
+z
+" style="fill: #142a3c; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter"/>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-axes_1">
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_5">
+    <path d="M 88.128 367.92
+L 690.336 367.92
+L 690.336 210.96
+L 88.128 210.96
+z
+" style="fill: #112337"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-matplotlib.axis_1">
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_1">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_1">
+      <path d="M 117.960902 367.92
+L 117.960902 210.96
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_2"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_1">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="117.960902" y="381.137773" transform="rotate(-0 117.960902 381.137773)">100K</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_2">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_3">
+      <path d="M 437.296849 367.92
+L 437.296849 210.96
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_4"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_2">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="437.296849" y="381.137773" transform="rotate(-0 437.296849 381.137773)">1M</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_3">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_5">
+      <path d="M 660.503098 367.92
+L 660.503098 210.96
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_6"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_3">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="660.503098" y="381.137773" transform="rotate(-0 660.503098 381.137773)">5M</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_4">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_7"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_5">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_8"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_6">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_9"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_7">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_10"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_8">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_11"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_9">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_12"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_10">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_13"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_11">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_14"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_12">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_15"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_13">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_16"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_14">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_17"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_15">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_18"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_16">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_19"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-text_4">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="389.232" y="398.018437" transform="rotate(-0 389.232 398.018437)">Rows validated · log scale</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-matplotlib.axis_2">
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_1">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_20">
+      <path d="M 88.128 363.927071
+L 690.336 363.927071
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_21"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_5">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="367.535958" transform="rotate(-0 82.128 367.535958)">0.5</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_2">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_22">
+      <path d="M 88.128 340.142247
+L 690.336 340.142247
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_23"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_6">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="343.751133" transform="rotate(-0 82.128 343.751133)">1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_3">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_24">
+      <path d="M 88.128 316.357422
+L 690.336 316.357422
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_25"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_7">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="319.966309" transform="rotate(-0 82.128 319.966309)">2</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_4">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_26">
+      <path d="M 88.128 284.915595
+L 690.336 284.915595
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_27"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_8">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="288.524481" transform="rotate(-0 82.128 288.524481)">5</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_5">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_28">
+      <path d="M 88.128 261.13077
+L 690.336 261.13077
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_29"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_9">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="264.739657" transform="rotate(-0 82.128 264.739657)">10</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_6">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_30">
+      <path d="M 88.128 237.345946
+L 690.336 237.345946
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_31"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_10">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="240.954833" transform="rotate(-0 82.128 240.954833)">20</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_7">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_32"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_8">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_33"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_9">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_34"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_10">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_35"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_11">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_36"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_12">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_37"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_13">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_38"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_14">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_39"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_15">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_40"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_16">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_41"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_17">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_42"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_18">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_43"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-text_11">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="60.617688" y="289.44" transform="rotate(-90 60.617688 289.44)">RSS increase (MiB) · log</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_6">
+    <path d="M 88.128 367.92
+L 88.128 210.96
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_7">
+    <path d="M 690.336 367.92
+L 690.336 210.96
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_8">
+    <path d="M 88.128 367.92
+L 690.336 367.92
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_9">
+    <path d="M 88.128 210.96
+L 690.336 210.96
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-series-0-pandera" data-engine="pandera">
+    <path d="M 117.960902 259.303725
+L 437.296849 259.252927
+L 660.503098 254.696287
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-dataframe-memory-m2195e643f5" d="M -3 3
+L 3 3
+L 3 -3
+L -3 -3
+z
+" style="stroke: #112337; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)">
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-m2195e643f5" x="117.960902" y="259.303725" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-m2195e643f5" x="437.296849" y="259.252927" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-m2195e643f5" x="660.503098" y="254.696287" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-series-0-licanius_expanded" data-engine="licanius_expanded">
+    <path d="M 117.960902 345.342567
+L 437.296849 342.356837
+L 660.503098 347.267235
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-dataframe-memory-m6b049108bf" d="M 0 3.75
+C 0.994512 3.75 1.948425 3.354876 2.65165 2.65165
+C 3.354876 1.948425 3.75 0.994512 3.75 0
+C 3.75 -0.994512 3.354876 -1.948425 2.65165 -2.65165
+C 1.948425 -3.354876 0.994512 -3.75 0 -3.75
+C -0.994512 -3.75 -1.948425 -3.354876 -2.65165 -2.65165
+C -3.354876 -1.948425 -3.75 -0.994512 -3.75 0
+C -3.75 0.994512 -3.354876 1.948425 -2.65165 2.65165
+C -1.948425 3.354876 -0.994512 3.75 0 3.75
+z
+" style="stroke: #112337"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)">
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-m6b049108bf" x="117.960902" y="345.342567" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-m6b049108bf" x="437.296849" y="342.356837" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-m6b049108bf" x="660.503098" y="347.267235" style="fill: #4ee5d2; stroke: #112337"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-text_12">
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="88.128" y="200.96" transform="rotate(-0 88.128 200.96)">Pandera · UInt64 / UInt8 / Float64 · Polars</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-invalid-0-licanius_expanded" data-engine="licanius_expanded">
+    <path d="M 437.296849 357.444476
+L 444.005053 350.736273
+L 437.296849 344.028069
+L 430.588645 350.736273
+L 437.296849 357.444476
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; stroke: #4ee5d2; stroke-width: 1.7"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-invalid-0-pandera" data-engine="pandera">
+    <path d="M 437.296849 233.796025
+L 444.005053 227.087821
+L 437.296849 220.379617
+L 430.588645 227.087821
+L 437.296849 233.796025
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; stroke: #8faaff; stroke-width: 1.7"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-hover-0-0" data-hover-id="phase-0.2.0-branded-lines-dataframe-memory-hover-0-0" tabindex="0" role="img" aria-label="Pandera · UInt64 / UInt8 / Float64 · Polars · 100K rows
+Licanius 0.2.0: 0.859 MiB
+Pandera: 10.547 MiB"><title>Pandera · UInt64 / UInt8 / Float64 · Polars · 100K rows
+Licanius 0.2.0: 0.859 MiB
+Pandera: 10.547 MiB</title>
+    <path d="M 88.128 367.92
+L 277.628876 367.92
+L 277.628876 210.96
+L 88.128 210.96
+L 88.128 367.92
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-hover-0-1" data-hover-id="phase-0.2.0-branded-lines-dataframe-memory-hover-0-1" tabindex="0" role="img" aria-label="Pandera · UInt64 / UInt8 / Float64 · Polars · 1M rows
+Licanius 0.2.0: 0.938 MiB
+Pandera: 10.562 MiB
+Licanius 0.2.0 · 1% rows invalid: 0.734 MiB
+Pandera · 1% rows invalid: 26.969 MiB"><title>Pandera · UInt64 / UInt8 / Float64 · Polars · 1M rows
+Licanius 0.2.0: 0.938 MiB
+Pandera: 10.562 MiB
+Licanius 0.2.0 · 1% rows invalid: 0.734 MiB
+Pandera · 1% rows invalid: 26.969 MiB</title>
+    <path d="M 277.628876 367.92
+L 548.899974 367.92
+L 548.899974 210.96
+L 277.628876 210.96
+L 277.628876 367.92
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-hover-0-2" data-hover-id="phase-0.2.0-branded-lines-dataframe-memory-hover-0-2" tabindex="0" role="img" aria-label="Pandera · UInt64 / UInt8 / Float64 · Polars · 5M rows
+Licanius 0.2.0: 0.812 MiB
+Pandera: 12.062 MiB"><title>Pandera · UInt64 / UInt8 / Float64 · Polars · 5M rows
+Licanius 0.2.0: 0.812 MiB
+Pandera: 12.062 MiB</title>
+    <path d="M 548.899974 367.92
+L 690.336 367.92
+L 690.336 210.96
+L 548.899974 210.96
+L 548.899974 367.92
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a)" style="fill: none; opacity: 0"/>
+   </g>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-axes_2">
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_10">
+    <path d="M 88.128 581.04
+L 690.336 581.04
+L 690.336 424.08
+L 88.128 424.08
+z
+" style="fill: #112337"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-matplotlib.axis_3">
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_17">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_44">
+      <path d="M 117.960902 581.04
+L 117.960902 424.08
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_45"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_13">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="117.960902" y="594.257773" transform="rotate(-0 117.960902 594.257773)">100K</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_18">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_46">
+      <path d="M 437.296849 581.04
+L 437.296849 424.08
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_47"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_14">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="437.296849" y="594.257773" transform="rotate(-0 437.296849 594.257773)">1M</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_19">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_48">
+      <path d="M 660.503098 581.04
+L 660.503098 424.08
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_49"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_15">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="660.503098" y="594.257773" transform="rotate(-0 660.503098 594.257773)">5M</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_20">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_50"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_21">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_51"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_22">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_52"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_23">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_53"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_24">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_54"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_25">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_55"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_26">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_56"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_27">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_57"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_28">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_58"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_29">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_59"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_30">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_60"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_31">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_61"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_32">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_62"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-text_16">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="389.232" y="611.138438" transform="rotate(-0 389.232 611.138438)">Rows validated · log scale</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-matplotlib.axis_4">
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_19">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_63">
+      <path d="M 88.128 577.040396
+L 690.336 577.040396
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_64"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_17">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="580.649283" transform="rotate(-0 82.128 580.649283)">0.5</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_20">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_65">
+      <path d="M 88.128 539.923234
+L 690.336 539.923234
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_66"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_18">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="543.532121" transform="rotate(-0 82.128 543.532121)">1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_21">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_67">
+      <path d="M 88.128 502.806072
+L 690.336 502.806072
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_68"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_19">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="506.414959" transform="rotate(-0 82.128 506.414959)">2</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_22">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_69">
+      <path d="M 88.128 453.739853
+L 690.336 453.739853
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_70"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_20">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="457.34874" transform="rotate(-0 82.128 457.34874)">5</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_23">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_71"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_24">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_72"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_25">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_73"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_26">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_74"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_27">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_75"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_28">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_76"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_29">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_77"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_30">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_78"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_31">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_79"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-text_21">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="60.617688" y="502.56" transform="rotate(-90 60.617688 502.56)">RSS increase (MiB) · log</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_11">
+    <path d="M 88.128 581.04
+L 88.128 424.08
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_12">
+    <path d="M 690.336 581.04
+L 690.336 424.08
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_13">
+    <path d="M 88.128 581.04
+L 690.336 581.04
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_14">
+    <path d="M 88.128 424.08
+L 690.336 424.08
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-series-1-patito" data-engine="patito">
+    <path d="M 117.960902 455.09559
+L 437.296849 454.244241
+L 660.503098 449.248105
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)" style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-dataframe-memory-mb62f11629b" d="M -0 4.242641
+L 4.242641 0
+L 0 -4.242641
+L -4.242641 -0
+z
+" style="stroke: #112337; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)">
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-mb62f11629b" x="117.960902" y="455.09559" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-mb62f11629b" x="437.296849" y="454.244241" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-mb62f11629b" x="660.503098" y="449.248105" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-series-1-licanius_expanded" data-engine="licanius_expanded">
+    <path d="M 117.960902 554.224112
+L 437.296849 541.623337
+L 660.503098 554.224112
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)">
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-m6b049108bf" x="117.960902" y="554.224112" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-m6b049108bf" x="437.296849" y="541.623337" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-m6b049108bf" x="660.503098" y="554.224112" style="fill: #4ee5d2; stroke: #112337"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-text_22">
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="88.128" y="414.08" transform="rotate(-0 88.128 414.08)">Patito · UInt64 / UInt8 / Float64 · Polars</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-invalid-1-licanius_expanded" data-engine="licanius_expanded">
+    <path d="M 437.296849 550.087395
+L 444.005053 543.379191
+L 437.296849 536.670987
+L 430.588645 543.379191
+L 437.296849 550.087395
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)" style="fill: none; stroke: #4ee5d2; stroke-width: 1.7"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-invalid-1-patito" data-engine="patito">
+    <path d="M 437.296849 455.956309
+L 444.005053 449.248105
+L 437.296849 442.539901
+L 430.588645 449.248105
+L 437.296849 455.956309
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)" style="fill: none; stroke: #ffb86b; stroke-width: 1.7"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-hover-1-0" data-hover-id="phase-0.2.0-branded-lines-dataframe-memory-hover-1-0" tabindex="0" role="img" aria-label="Patito · UInt64 / UInt8 / Float64 · Polars · 100K rows
+Licanius 0.2.0: 0.766 MiB
+Patito: 4.875 MiB"><title>Patito · UInt64 / UInt8 / Float64 · Polars · 100K rows
+Licanius 0.2.0: 0.766 MiB
+Patito: 4.875 MiB</title>
+    <path d="M 88.128 581.04
+L 277.628876 581.04
+L 277.628876 424.08
+L 88.128 424.08
+L 88.128 581.04
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-hover-1-1" data-hover-id="phase-0.2.0-branded-lines-dataframe-memory-hover-1-1" tabindex="0" role="img" aria-label="Patito · UInt64 / UInt8 / Float64 · Polars · 1M rows
+Licanius 0.2.0: 0.969 MiB
+Patito: 4.953 MiB
+Licanius 0.2.0 · 1% rows invalid: 0.938 MiB
+Patito · 1% rows invalid: 5.438 MiB"><title>Patito · UInt64 / UInt8 / Float64 · Polars · 1M rows
+Licanius 0.2.0: 0.969 MiB
+Patito: 4.953 MiB
+Licanius 0.2.0 · 1% rows invalid: 0.938 MiB
+Patito · 1% rows invalid: 5.438 MiB</title>
+    <path d="M 277.628876 581.04
+L 548.899974 581.04
+L 548.899974 424.08
+L 277.628876 424.08
+L 277.628876 581.04
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-hover-1-2" data-hover-id="phase-0.2.0-branded-lines-dataframe-memory-hover-1-2" tabindex="0" role="img" aria-label="Patito · UInt64 / UInt8 / Float64 · Polars · 5M rows
+Licanius 0.2.0: 0.766 MiB
+Patito: 5.438 MiB"><title>Patito · UInt64 / UInt8 / Float64 · Polars · 5M rows
+Licanius 0.2.0: 0.766 MiB
+Patito: 5.438 MiB</title>
+    <path d="M 548.899974 581.04
+L 690.336 581.04
+L 690.336 424.08
+L 548.899974 424.08
+L 548.899974 581.04
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760)" style="fill: none; opacity: 0"/>
+   </g>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-axes_3">
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_15">
+    <path d="M 88.128 794.16
+L 690.336 794.16
+L 690.336 637.2
+L 88.128 637.2
+z
+" style="fill: #112337"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-matplotlib.axis_5">
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_33">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_80">
+      <path d="M 117.960902 794.16
+L 117.960902 637.2
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_81"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_23">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="117.960902" y="807.377773" transform="rotate(-0 117.960902 807.377773)">100K</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_34">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_82">
+      <path d="M 437.296849 794.16
+L 437.296849 637.2
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_83"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_24">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="437.296849" y="807.377773" transform="rotate(-0 437.296849 807.377773)">1M</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_35">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_84">
+      <path d="M 660.503098 794.16
+L 660.503098 637.2
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #31465b; stroke-opacity: 0.65; stroke-width: 0.55; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_85"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_25">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="660.503098" y="807.377773" transform="rotate(-0 660.503098 807.377773)">5M</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_36">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_86"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_37">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_87"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_38">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_88"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_39">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_89"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_40">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_90"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_41">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_91"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_42">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_92"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_43">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_93"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_44">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_94"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_45">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_95"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_46">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_96"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_47">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_97"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-xtick_48">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_98"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-text_26">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="389.232" y="824.258438" transform="rotate(-0 389.232 824.258438)">Rows validated · log scale</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-matplotlib.axis_6">
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_32">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_99">
+      <path d="M 88.128 792.631347
+L 690.336 792.631347
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_100"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_27">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="796.240233" transform="rotate(-0 82.128 796.240233)">0.5</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_33">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_101">
+      <path d="M 88.128 773.185263
+L 690.336 773.185263
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_102"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_28">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="776.79415" transform="rotate(-0 82.128 776.79415)">1</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_34">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_103">
+      <path d="M 88.128 753.73918
+L 690.336 753.73918
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_104"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_29">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="757.348066" transform="rotate(-0 82.128 757.348066)">2</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_35">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_105">
+      <path d="M 88.128 728.032855
+L 690.336 728.032855
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_106"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_30">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="731.641742" transform="rotate(-0 82.128 731.641742)">5</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_36">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_107">
+      <path d="M 88.128 708.586772
+L 690.336 708.586772
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_108"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_31">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="712.195659" transform="rotate(-0 82.128 712.195659)">10</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_37">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_109">
+      <path d="M 88.128 689.140688
+L 690.336 689.140688
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_110"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_32">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="692.749575" transform="rotate(-0 82.128 692.749575)">20</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_38">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_111">
+      <path d="M 88.128 663.434364
+L 690.336 663.434364
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_112"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_33">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="667.043251" transform="rotate(-0 82.128 667.043251)">50</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_39">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_113">
+      <path d="M 88.128 643.988281
+L 690.336 643.988281
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #31465b; stroke-width: 0.75; stroke-linecap: square"/>
+     </g>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_114"/>
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-text_34">
+      <text style="font-size: 9.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="82.128" y="647.597167" transform="rotate(-0 82.128 647.597167)">100</text>
+     </g>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_40">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_115"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_41">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_116"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_42">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_117"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_43">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_118"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_44">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_119"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_45">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_120"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_46">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_121"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_47">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_122"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_48">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_123"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_49">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_124"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_50">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_125"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_51">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_126"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_52">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_127"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_53">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_128"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_54">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_129"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-ytick_55">
+     <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_130"/>
+    </g>
+    <g id="phase-0.2.0-branded-lines-dataframe-memory-text_35">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: middle; fill: #b5c6d7" x="57.592531" y="715.68" transform="rotate(-90 57.592531 715.68)">RSS increase (MiB) · log</text>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_16">
+    <path d="M 88.128 794.16
+L 88.128 637.2
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_17">
+    <path d="M 690.336 794.16
+L 690.336 637.2
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_18">
+    <path d="M 88.128 794.16
+L 690.336 794.16
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-patch_19">
+    <path d="M 88.128 637.2
+L 690.336 637.2
+" style="fill: none; stroke: #2c425a; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-series-2-framelaw" data-engine="framelaw">
+    <path d="M 117.960902 739.189759
+L 437.296849 692.341147
+L 660.503098 650.385843
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #e49dce; stroke-width: 1.9; stroke-linecap: round"/>
+    <defs>
+     <path id="phase-0.2.0-branded-lines-dataframe-memory-mdba969b344" d="M 0 -3
+L -3 3
+L 3 3
+z
+" style="stroke: #112337; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)">
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-mdba969b344" x="117.960902" y="739.189759" style="fill: #e49dce; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-mdba969b344" x="437.296849" y="692.341147" style="fill: #e49dce; stroke: #112337; stroke-linejoin: miter"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-mdba969b344" x="660.503098" y="650.385843" style="fill: #e49dce; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-series-2-licanius_expanded" data-engine="licanius_expanded">
+    <path d="M 117.960902 780.110865
+L 437.296849 776.434898
+L 660.503098 779.010537
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
+    <g clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)">
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-m6b049108bf" x="117.960902" y="780.110865" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-m6b049108bf" x="437.296849" y="776.434898" style="fill: #4ee5d2; stroke: #112337"/>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-m6b049108bf" x="660.503098" y="779.010537" style="fill: #4ee5d2; stroke: #112337"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-text_36">
+    <text style="font-weight: 700; font-size: 11.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="88.128" y="627.2" transform="rotate(-0 88.128 627.2)">FrameLaw · UInt64 / UInt64 / Float64 · Polars</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-invalid-2-licanius_expanded" data-engine="licanius_expanded">
+    <path d="M 437.296849 784.659945
+L 444.005053 777.951741
+L 437.296849 771.243537
+L 430.588645 777.951741
+L 437.296849 784.659945
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #4ee5d2; stroke-width: 1.7"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-invalid-2-framelaw" data-engine="framelaw">
+    <path d="M 437.296849 699.197138
+L 444.005053 692.488934
+L 437.296849 685.78073
+L 430.588645 692.488934
+L 437.296849 699.197138
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; stroke: #e49dce; stroke-width: 1.7"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-hover-2-0" data-hover-id="phase-0.2.0-branded-lines-dataframe-memory-hover-2-0" tabindex="0" role="img" aria-label="FrameLaw · UInt64 / UInt64 / Float64 · Polars · 100K rows
+Licanius 0.2.0: 0.781 MiB
+FrameLaw: 3.359 MiB"><title>FrameLaw · UInt64 / UInt64 / Float64 · Polars · 100K rows
+Licanius 0.2.0: 0.781 MiB
+FrameLaw: 3.359 MiB</title>
+    <path d="M 88.128 794.16
+L 277.628876 794.16
+L 277.628876 637.2
+L 88.128 637.2
+L 88.128 794.16
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-hover-2-1" data-hover-id="phase-0.2.0-branded-lines-dataframe-memory-hover-2-1" tabindex="0" role="img" aria-label="FrameLaw · UInt64 / UInt64 / Float64 · Polars · 1M rows
+Licanius 0.2.0: 0.891 MiB
+FrameLaw: 17.844 MiB
+Licanius 0.2.0 · 1% rows invalid: 0.844 MiB
+FrameLaw · 1% rows invalid: 17.750 MiB"><title>FrameLaw · UInt64 / UInt64 / Float64 · Polars · 1M rows
+Licanius 0.2.0: 0.891 MiB
+FrameLaw: 17.844 MiB
+Licanius 0.2.0 · 1% rows invalid: 0.844 MiB
+FrameLaw · 1% rows invalid: 17.750 MiB</title>
+    <path d="M 277.628876 794.16
+L 548.899974 794.16
+L 548.899974 637.2
+L 277.628876 637.2
+L 277.628876 794.16
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; opacity: 0"/>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-hover-2-2" data-hover-id="phase-0.2.0-branded-lines-dataframe-memory-hover-2-2" tabindex="0" role="img" aria-label="FrameLaw · UInt64 / UInt64 / Float64 · Polars · 5M rows
+Licanius 0.2.0: 0.812 MiB
+FrameLaw: 79.609 MiB"><title>FrameLaw · UInt64 / UInt64 / Float64 · Polars · 5M rows
+Licanius 0.2.0: 0.812 MiB
+FrameLaw: 79.609 MiB</title>
+    <path d="M 548.899974 794.16
+L 690.336 794.16
+L 690.336 637.2
+L 548.899974 637.2
+L 548.899974 794.16
+z
+" clip-path="url(#phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb)" style="fill: none; opacity: 0"/>
+   </g>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-text_37">
+   <text style="font-weight: 700; font-size: 8.5px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #4ee5d2" x="35.2512" y="19.488008" transform="rotate(-0 35.2512 19.488008)">●  LICANIUS  /  PERFORMANCE LAB</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-text_38">
+   <text style="font-weight: 700; font-size: 8.3px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: end; fill: #b5c6d7" x="696.2112" y="19.436055" transform="rotate(-0 696.2112 19.436055)">0.2.0  •  MEASURED EVIDENCE</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-text_39">
+   <text style="font-weight: 700; font-size: 22px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="35.2512" y="49.836563" transform="rotate(-0 35.2512 49.836563)">DataFrame validation memory</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-text_40">
+   <text style="font-size: 10px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="35.2512" y="81.758438" transform="rotate(-0 35.2512 81.758438)">100K → 5M varied prepared rows · separately paired by backend</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-text_41">
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #4ee5d2" x="45.5328" y="116.795312" transform="rotate(-0 45.5328 116.795312)">0.812 / 12.062</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-text_42">
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="45.5328" y="133.326281" transform="rotate(-0 45.5328 133.326281)">Licanius / Pandera · MiB · 5M</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-text_43">
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="269.7696" y="116.795312" transform="rotate(-0 269.7696 116.795312)">0.766 / 5.438</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-text_44">
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="269.7696" y="133.326281" transform="rotate(-0 269.7696 133.326281)">Licanius / Patito · MiB · 5M</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-text_45">
+   <text style="font-weight: 700; font-size: 20px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="494.0064" y="116.795312" transform="rotate(-0 494.0064 116.795312)">0.812 / 79.609</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-text_46">
+   <text style="font-size: 8.8px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #b5c6d7" x="494.0064" y="133.326281" transform="rotate(-0 494.0064 133.326281)">Licanius / FrameLaw · MiB · 5M</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-text_47">
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 837.322594)">Hollow diamonds: 1M rows with 1% invalid. Sampled RSS increase can miss short peaks. Frameworks use their own validation</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 848.257594)">reports; Licanius returns bounded details. FrameLaw uses a wider age type. Apple M4 Pro Mac mini (Mac16,11) · 3 fresh timing</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 859.192594)">processes per point; separate first-call RSS samples. Lines connect measured points only; no additional sizes were tested in</text>
+   <text style="font-size: 8.1px; font-family: 'DejaVu Sans', Arial, sans-serif; fill: #b5c6d7" transform="translate(35.2512 870.912281)">this chart.</text>
+  </g>
+  <g id="phase-0.2.0-branded-lines-dataframe-memory-legend_1">
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_131">
+    <path d="M 36.688 158.569578
+L 48.063 158.569578
+L 59.438 158.569578
+" style="fill: none; stroke: #4ee5d2; stroke-width: 3; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-m6b049108bf" x="48.063" y="158.569578" style="fill: #4ee5d2; stroke: #112337"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-text_48">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="161.754578" transform="rotate(-0 64.443 161.754578)">Licanius 0.2.0</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_132">
+    <path d="M 36.688 172.220289
+L 48.063 172.220289
+L 59.438 172.220289
+" style="fill: none; stroke: #8faaff; stroke-width: 1.9; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-m2195e643f5" x="48.063" y="172.220289" style="fill: #8faaff; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-text_49">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="64.443" y="175.405289" transform="rotate(-0 64.443 175.405289)">Pandera</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_133">
+    <path d="M 139.755453 158.569578
+L 151.130453 158.569578
+L 162.505453 158.569578
+" style="fill: none; stroke: #ffb86b; stroke-width: 1.9; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-mb62f11629b" x="151.130453" y="158.569578" style="fill: #ffb86b; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-text_50">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="167.510453" y="161.754578" transform="rotate(-0 167.510453 161.754578)">Patito</text>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-line2d_134">
+    <path d="M 139.755453 172.220289
+L 151.130453 172.220289
+L 162.505453 172.220289
+" style="fill: none; stroke: #e49dce; stroke-width: 1.9; stroke-linecap: round"/>
+    <g>
+     <use xlink:href="#phase-0.2.0-branded-lines-dataframe-memory-mdba969b344" x="151.130453" y="172.220289" style="fill: #e49dce; stroke: #112337; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="phase-0.2.0-branded-lines-dataframe-memory-text_51">
+    <text style="font-size: 9.1px; font-family: 'DejaVu Sans', Arial, sans-serif; text-anchor: start; fill: #f2f8fc" x="167.510453" y="175.405289" transform="rotate(-0 167.510453 175.405289)">FrameLaw</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="phase-0.2.0-branded-lines-dataframe-memory-pb718c43f2a">
+   <rect x="88.128" y="210.96" width="602.208" height="156.96"/>
+  </clipPath>
+  <clipPath id="phase-0.2.0-branded-lines-dataframe-memory-p9c4f36d760">
+   <rect x="88.128" y="424.08" width="602.208" height="156.96"/>
+  </clipPath>
+  <clipPath id="phase-0.2.0-branded-lines-dataframe-memory-p2a09d83ffb">
+   <rect x="88.128" y="637.2" width="602.208" height="156.96"/>
+  </clipPath>
+ </defs>
+</svg>

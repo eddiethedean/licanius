@@ -20,7 +20,9 @@ from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
 
 from plot_phase_02 import LABELS, grouped, median_ms, rss_mib
 
-LABELS = {**LABELS, "licanius_02": "Licanius 0.2.0"}
+LABELS = {**LABELS, "licanius_02": "Licanius 0.2.0", "licanius_expanded": "Licanius 0.2.0",
+          "pandera": "Pandera", "patito": "Patito", "framelaw": "FrameLaw",
+          "gx": "Great Expectations", "soda": "Soda"}
 
 # The benchmark presentation is intentionally independent of the older
 # light-background research charts. It also matches the documentation hero.
@@ -33,7 +35,9 @@ MUTED = "#b5c6d7"
 GRID = "#31465b"
 MINT = "#4ee5d2"
 COLORS = {
-    "licanius_01": "#9bacbf", "licanius_02": MINT,
+    "licanius_02": MINT, "licanius_expanded": MINT,
+    "pandera": "#8faaff", "patito": "#ffb86b", "framelaw": "#e49dce",
+    "gx": "#8faaff", "soda": "#ffb86b",
     "pyarrow": "#8faaff", "polars": "#ffb86b",
     "licanius_rows": MINT, "pydantic_batch": "#8faaff",
     "pydantic_discard": "#b3c2ed", "msgspec_batch": "#ffb86b",
@@ -52,16 +56,16 @@ def setup_plot():
         "svg.fonttype": "none", "savefig.facecolor": BG,
     })
 
-ARROW = ("licanius_02", "licanius_01", "pyarrow", "polars")
+ARROW = ("licanius_02", "pyarrow", "polars")
 ROWS = ("licanius_rows", "pydantic_discard", "pydantic_batch", "msgspec_discard", "msgspec_batch")
 COERCE = ("licanius_report", "licanius_output", "pydantic_report", "pydantic_output", "msgspec_report", "msgspec_output")
 SIZE_NAMES = {100_000: "100K", 500_000: "500K", 1_000_000: "1M", 5_000_000: "5M"}
-MARKERS = {"licanius_01": "s", "licanius_02": "o", "pyarrow": "^", "polars": "D",
+MARKERS = {"licanius_02": "o", "licanius_expanded": "o", "pandera": "s", "patito": "D", "framelaw": "^", "gx": "s", "soda": "D", "pyarrow": "^", "polars": "D",
            "licanius_rows": "o", "pydantic_batch": "s", "pydantic_discard": "^",
            "msgspec_batch": "D", "msgspec_discard": "v", "licanius_report": "o",
            "licanius_output": "s", "pydantic_report": "^", "pydantic_output": "D",
            "msgspec_report": "v", "msgspec_output": "P"}
-DASHED = {"licanius_01", "licanius_output", "pydantic_discard", "msgspec_discard", "pydantic_report", "msgspec_report"}
+DASHED = { "licanius_output", "pydantic_discard", "msgspec_discard", "pydantic_report", "msgspec_report"}
 ARROW_SIZES = (100_000, 1_000_000, 5_000_000)
 ROW_SIZES = (100_000, 500_000)
 
@@ -78,17 +82,18 @@ def value(data, scenario, engine, metric):
     return capacities.pop()
 
 
-def panel(data, title, sizes, scenarios, engines, metric, *, invalid=False):
+def panel(data, title, sizes, scenarios, engines, metric, *, invalid=False, invalid_scenario="A-1M-invalid", invalid_label="all-invalid"):
     series = [
         {"engine": e, "label": LABELS[e], "values": [value(data, s, e, metric) for s in scenarios]}
         for e in engines
     ]
     extra = [
-        {"engine": e, "label": LABELS[e], "value": value(data, "A-1M-invalid", e, metric)}
+        {"engine": e, "label": LABELS[e], "value": value(data, invalid_scenario, e, metric)}
         for e in engines
     ] if invalid else []
     return {"title": title, "sizes": list(sizes), "scenarios": list(scenarios),
-            "metric": metric, "series": series, "invalid": extra}
+            "metric": metric, "series": series, "invalid": extra,
+            "invalid_scenario": invalid_scenario, "invalid_label": invalid_label}
 
 
 def chart_specs(data):
@@ -170,12 +175,66 @@ def chart_specs(data):
     return charts
 
 
+
+EXPANDED_GROUPS = (
+    ("polars", "pandera", "licanius_polars", "Pandera · UInt64 / UInt8 / Float64 · Polars"),
+    ("patito", "patito", "licanius_polars", "Patito · UInt64 / UInt8 / Float64 · Polars"),
+    ("polars", "framelaw", "licanius_wide", "FrameLaw · UInt64 / UInt64 / Float64 · Polars"),
+    ("gx", "gx", "licanius_signed", "Great Expectations · Int64 / Int16 / Float64 · pandas vs Arrow"),
+    ("soda", "soda", "licanius_signed", "Soda · Int64 / Int16 / Float64 · DuckDB vs Arrow"),
+)
+
+
+def expanded_specs(suites):
+    # Each paired run retains its own Licanius observations and input layout.
+    data = {"timing_runs": [], "rss_runs": []}
+    for suite, peer, baseline, _ in EXPANDED_GROUPS:
+        for group in data:
+            for record in suites[suite][group]:
+                if record["method"] not in (peer, baseline):
+                    continue
+                scenario = f"E-{peer}-{SIZE_NAMES[record['rows']]}-{record['scenario']}"
+                data[group].append({"scenario": scenario,
+                                    "engine": "licanius_expanded" if record["method"] == baseline else peer,
+                                    "median_ns": round(record["median_seconds"]*1e9),
+                                    "rss_external_delta_bytes": record["sampled_extra_rss_bytes"]})
+    charts = []
+    for title, slug, groups in (("DataFrame validation", "dataframe", EXPANDED_GROUPS[:3]),
+                               ("Data-quality checks", "quality", EXPANDED_GROUPS[3:])):
+        for kind, unit in (("runtime", "ms"), ("memory", "MiB")):
+            panels = []
+            highlights = []
+            for _, peer, _, label in groups:
+                scenarios = tuple(f"E-{peer}-{SIZE_NAMES[n]}-valid" for n in ARROW_SIZES)
+                invalid_scenario = f"E-{peer}-1M-sparse_invalid"
+                panels.append(panel(data, label, ARROW_SIZES, scenarios, ("licanius_expanded", peer), unit,
+                                    invalid=True, invalid_scenario=invalid_scenario,
+                                    invalid_label="1% rows invalid"))
+                our = value(data, scenarios[-1], "licanius_expanded", unit)
+                their = value(data, scenarios[-1], peer, unit)
+                if unit == "ms" and slug == "dataframe":
+                    highlights.append((f"{their/our:.1f}×", f"{LABELS[peer]} / Licanius runtime · 5M"))
+                elif unit == "ms":
+                    highlights.append((f"{their:.3f} ms", f"{LABELS[peer]} workflow · 5M"))
+                else:
+                    highlights.append((f"{our:.3f} / {their:.3f}", f"Licanius / {LABELS[peer]} · MiB · 5M"))
+            if len(highlights) == 2:
+                highlights.insert(0, ("1 worker", "Configured when backend supports it"))
+            caption = ("Same prepared numeric values/ranges. Hollow diamonds: 1M rows with 1% invalid across all three fields. "
+                       if unit == "ms" else "Hollow diamonds: 1M rows with 1% invalid. Sampled RSS increase can miss short peaks. ")
+            caption += ("Frameworks use their own validation reports; Licanius returns bounded details. FrameLaw uses a wider age type."
+                        if slug == "dataframe" else "pandas GX and DuckDB Soda perform broader check/report workflows; no equivalent ordered details. These are different native representations.")
+            charts.append({"id": f"{slug}-{kind}", "title": f"{title} {kind}",
+                           "subtitle": "100K → 5M varied prepared rows · separately paired by backend",
+                           "caption": caption, "panels": panels, "highlights": highlights})
+    return charts
+
 def display(v, metric):
     return f"{v:,} B" if metric == "B" else f"{v:.3f} {metric}"
 
 
 def style_for(engine):
-    current = engine.startswith("licanius") and engine != "licanius_01"
+    current = engine.startswith("licanius")
     return {"color": COLORS[engine], "linewidth": 3.0 if current else 1.9,
             "linestyle": "--" if engine in DASHED else "-", "marker": MARKERS[engine],
             "markersize": 7.5 if current else 6, "markeredgecolor": PANEL,
@@ -306,7 +365,7 @@ def render_chart(chart, output, prefix, host):
                         "value": s["values"][j], "text": display(s["values"][j], metric), "color": COLORS[s["engine"]]}
                        for s in p["series"]]
             if size == 1_000_000:
-                entries.extend({"engine": s["engine"], "scenario": "A-1M-invalid", "label": s["label"]+" · all-invalid",
+                entries.extend({"engine": s["engine"], "scenario": p["invalid_scenario"], "label": s["label"]+" · "+p["invalid_label"],
                                 "value": s["value"], "text": display(s["value"], metric), "color": COLORS[s["engine"]]}
                                for s in p["invalid"])
             hover.append({"id": key, "chart": chart["id"], "heading": f"{p['title']} · {SIZE_NAMES[size]} rows",
@@ -386,7 +445,7 @@ for(const el of document.querySelectorAll('[data-hover-id]')){
   el.addEventListener('focus',()=>show(el));el.addEventListener('blur',hide);el.addEventListener('click',e=>show(el,e));
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape')hide()});
-const belongs=(engine,focus)=>focus==='all'||(focus==='arrow-peers'&&['pyarrow','polars'].includes(engine))||engine.startsWith(focus);
+const belongs=(engine,focus)=>focus==='all'||(focus==='arrow-peers'&&['pyarrow','polars'].includes(engine))||(focus==='dataframe'&&['pandera','patito','framelaw'].includes(engine))||(focus==='quality'&&['gx','soda'].includes(engine))||engine.startsWith(focus);
 for(const button of document.querySelectorAll('[data-focus]'))button.addEventListener('click',()=>{
   hide();const focus=button.dataset.focus;
   for(const b of document.querySelectorAll('[data-focus]'))b.setAttribute('aria-pressed',String(b===button));
@@ -425,7 +484,8 @@ def explorer(output, prefix, charts, rendered, host):
     nav = "".join(f'<a href="#{c["id"]}">{html.escape(c["title"])}</a>' for c in charts)
     filters = "".join(f'<button type="button" data-focus="{key}" aria-pressed="{str(key == "all").lower()}">{label}</button>'
                       for key, label in (("all", "All series"), ("licanius", "Licanius"),
-                                         ("arrow-peers", "Arrow peers"), ("pydantic", "Pydantic"), ("msgspec", "msgspec")))
+                                         ("arrow-peers", "Arrow peers"), ("pydantic", "Pydantic"), ("msgspec", "msgspec"),
+                                         ("dataframe", "DataFrame peers"), ("quality", "Quality peers")))
     hero_metrics = [charts[0]["highlights"][0], charts[1]["highlights"][0], charts[2]["highlights"][0]]
     cards = "".join(f'<div class="hero-metric"><strong>{html.escape(number)}</strong><span>{html.escape(label)}</span></div>'
                     for number, label in hero_metrics)
@@ -450,11 +510,14 @@ def main():
     parser.add_argument("input", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--prefix", default="phase-0.2.0-lines")
+    parser.add_argument("--expanded", type=Path, help="Expanded paired benchmark JSON")
     args = parser.parse_args()
     data = json.loads(args.input.read_text(encoding="utf-8"))
     host = f"{data['cpu_model']} · {data['processes_per_timing_case']} fresh timing processes per point; separate first-call RSS samples."
     setup_plot()
     charts = chart_specs(data)
+    if args.expanded:
+        charts.extend(expanded_specs(json.loads(args.expanded.read_text(encoding="utf-8"))))
     rendered = [render_chart(c, args.output, args.prefix, host) for c in charts]
     explorer(args.output, args.prefix, charts, rendered, host)
 
