@@ -9,9 +9,9 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-003 | accepted (direction), refined by ADR-015 | Strict exact physical types and validation without implicit coercion or reconstruction. |
 | ADR-004 | accepted (direction) | Use Arrow C Data/Stream PyCapsules for compatible CPU inputs; zero-copy only as supported, explicit producer trust boundary. |
 | ADR-005 | accepted (direction) | Exact counts, deterministic bounded prefix, managed workspace vs RSS separation. |
-| ADR-006 | pending 0.1 | Owner selects project license, copyright attribution, package ownership and repository release permissions. |
-| ADR-007 | pending 0.1 | Toolchain and Arrow dependencies selected; 67-package license metadata recorded; confirm actual runtime/platform support and owner legal review (expanded by ADR-020). |
-| ADR-008 | pending 0.1 (implemented baseline refined by ADR-019) | Public API, error codes/defaults, schema/value semantics and managed memory are implemented; final review and release-candidate evidence remain pending. |
+| ADR-006 | accepted by delegated maintainer decision (ADR-022) | MIT for Licanius-authored code; copyright attribution in `LICENSE`. Publishing permissions remain ADR-012. |
+| ADR-007 | accepted baseline; release evidence pending | Toolchain and Arrow dependencies selected; 67-package lock graph and license/notice bundle recorded; Windows ARM64 producer claim narrowed by ADR-023. |
+| ADR-008 | implemented baseline; release evidence pending (ADR-019) | Public API, error codes/defaults, schema/value semantics and managed memory are implemented; candidate artifact checks remain pending. |
 | ADR-009 | pending 0.3 | Choose parallel/SIMD dispatch/pool policy by scalar parity and measured threshold; fallback required. |
 | ADR-010 | pending 0.4 | Large-report global quota strategy and encoded storage cache accounting. |
 | ADR-011 | pending 0.5+ | Variable-width/nested type semantics and bounded algorithm choices; scoped later rule model. |
@@ -22,18 +22,34 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-016 | accepted (direction) | Familiar declarative numeric, length, content, format and reusable type constraints with explicit semantics and phased gates (timing refined by ADR-017). |
 | ADR-017 | accepted | Fifteen sequential pre-1.0 release phases; preserve early coercion and FastAPI milestones, split later independent deliverables and redistribute gates. |
 | ADR-018 | accepted (direction) | Reusable nested model declarations and nested parity gates in 0.7–0.9; typed nested references in 0.12; later advanced shapes scoped separately. |
-| ADR-019 | accepted (implementation baseline) | 0.1 work packages, API/defaults, strict Arrow metadata and ownership, bounded diagnostics and release evidence; ADR-006/007/008/012 remain pending verification or owner action. |
+| ADR-019 | accepted (implementation baseline) | 0.1 work packages, API/defaults, strict Arrow metadata and ownership, bounded diagnostics and release evidence; candidate and maintainer publishing steps remain. |
 | ADR-020 | accepted (direction) | Match Skarmory's eight release wheel targets and use CPython 3.11 stable ABI; verify exact artifacts and actual runtimes. |
-| ADR-021 | implemented locally | Initial strict Arrow validation, bounded report/workspace API, installed-wheel suite and advisory PyArrow/Polars benchmarks; release gates remain open. |
+| ADR-021 | implemented on main | Initial strict Arrow validation, bounded report/workspace API, installed-wheel suite, cross-platform CI and advisory PyArrow/Polars benchmarks; remaining release gates are documented. |
+| ADR-022 | accepted | MIT license for Licanius-authored code; third-party licenses remain separate and are bundled from the locked dependency graph. |
+| ADR-023 | accepted for 0.1 | Windows ARM64 is a package/API target; Arrow ingestion is outside the 0.1 support claim until a producer is verified there. |
 
-No license or publishing setup is assumed. Deferred decisions are gates only at their target phase; do useful implementation work independently.
+The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag/repository settings remain maintainer setup under ADR-012. Deferred decisions remain gates only at their target phase.
 
 ### ADR-021 — 2026-11-30: initial 0.1 implementation and evidence
 
 - Context: the 0.1 plan had been refined but the repository still contained only build scaffolding. The owner asked to implement the first phase using the clean project and earlier research as design input.
 - Decision: implement strict `UInt8`, `UInt64` and `Float64` Arrow validation through Rust/PyO3, Python declarative schemas, nullability and numeric bounds, exact counts, capped ordered diagnostics, schema-only checks, workspace estimates, stream-first C Data/Stream imports and a scalar single-worker scan. Keep the project at `0.0.0.dev0`; do not tag or publish until every phase gate and owner release decision is complete.
 - Consequences: Python-object validation, coercion, additional types, nested/encoded Arrow, workers and SIMD remain deferred. The native memory budget covers only Licanius-controlled per-call capacity; Arrow values, producer/runtime overhead, Python report objects and process RSS are reported separately. Windows ARM64 has package/API smoke coverage, but no PyArrow integration coverage with the pinned PyPI producer.
-- Evidence: local `cargo test --workspace --locked`, release-profile installed-wheel integration tests, an independent seeded Python oracle, buffer-address/ownership checks and synthetic PyArrow/Polars benchmarks are recorded in the phase and performance documents. The benchmark is advisory and does not show a speed advantage for the serial implementation. Cross-platform CI, dedicated-host evidence, callback review, license and publishing setup remain open.
+- Evidence: `cargo fmt --all -- --check`, `cargo test --workspace --locked`, release-profile installed-wheel and sdist integration suites (144 tests each), an independent seeded Python oracle, buffer-address/ownership checks, and CI run [46563265595](https://github.com/eddiethedean/licanius/actions/runs/46563265595) are recorded in the phase and testing documents. The advisory benchmark does not show a speed advantage for the serial implementation. Dedicated-host evidence, final callback/lifetime review, candidate manifest verification and publishing setup remain open.
+
+### ADR-022 — 2026-11-30: Licanius project license
+
+- Context: the 0.1 implementation and release workflow need an explicit project license and distributable license metadata. The maintainer delegated this choice.
+- Decision: license Licanius-authored source under the MIT License, with copyright attribution `Odos Matthews` and year 2026. Set the PEP 639 SPDX expression and Cargo workspace license to `MIT`. Preserve upstream dependency terms separately: choose MIT where an upstream SPDX expression offers it; retain mandatory `AND` terms and licenses without an MIT option. Copy upstream license/notice files from all locked Cargo registry packages into the source tree and package them in both wheel and sdist.
+- Consequence: users may reuse Licanius-authored code under MIT terms; the MIT grant does not replace, simplify or relicense bundled third-party components. Regenerate the third-party file inventory after changing `Cargo.lock` and review any new license expression before release.
+- Evidence: `LICENSE`, Python and Cargo package metadata, the 67-package inventory in `LICENSES/THIRD-PARTY-NOTICES.md`, and the SPDX identifier `MIT`. The MIT License is OSI-approved and `MIT` is its SPDX identifier ([OSI](https://opensource.org/license/mit), [SPDX](https://spdx.org/licenses/MIT.html)).
+
+### ADR-023 — 2026-11-30: Windows ARM64 0.1 support boundary
+
+- Context: PyArrow 23.0.1 has no Windows ARM64 wheel, so the configured CI cannot exercise Arrow C Data/Stream interoperability on that target.
+- Decision: continue building the CPython 3.11 stable-ABI wheel and smoke-test it natively under CPython 3.14, including import and schema compilation. Exclude Arrow producer validation on Windows ARM64 from the 0.1 supported-platform claim. Reopen the claim only after a conforming producer is available and the installed wheel passes the producer, ownership and validity suite on native Windows ARM64.
+- Consequence: the eight-wheel package matrix remains; users on Windows ARM64 can import the package and compile schemas, but 0.1 does not promise `validate_many()` Arrow ingestion there. The restriction does not change Arrow support on the other tested targets.
+- Evidence: CI run [46563265595](https://github.com/eddiethedean/licanius/actions/runs/46563265595), 20/20 jobs green, including the Windows ARM64 API smoke job; pinned [PyArrow 23.0.1 files](https://pypi.org/project/pyarrow/23.0.1/#files).
 
 ### ADR-013 — 2026-11-30: Python annotation aliases
 

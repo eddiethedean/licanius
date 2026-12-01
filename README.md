@@ -6,7 +6,7 @@ Licanius is a Rust-first Python library for strict, memory-bounded validation. T
 
 ## Status
 
-**Unreleased 0.1 implementation.** The repository contains a working strict Arrow validator for `UInt8`, `UInt64` and `Float64`, nullable fields, numeric bounds, schema checks, bounded reports and a managed workspace estimate. The local package remains `0.0.0.dev0`; no production release has been built or published. The 0.1 release gates, cross-platform artifact evidence and owner release setup are still open. See the [phase status](docs/phases/0.1.md). Earlier proof-of-concept results are research only; the new implementation is tested and measured independently in this repository.
+**Unreleased 0.1 implementation.** The repository contains a working strict Arrow validator for `UInt8`, `UInt64` and `Float64`, nullable fields, numeric bounds, schema checks, bounded reports and a managed workspace estimate. CI has built and tested the eight wheel targets. Windows ARM64 has package/API smoke support; Arrow producer validation is not claimed there in 0.1. The local package remains `0.0.0.dev0`; no production release has been published. Candidate artifact verification and maintainer publishing setup remain open. See the [phase status](docs/phases/0.1.md). Earlier proof-of-concept results are research only; the new implementation is tested and measured independently in this repository.
 
 ## Project principles
 
@@ -40,7 +40,7 @@ See [ROADMAP.md](ROADMAP.md) for the exact requirements and gates across all 15 
 
 ## Local development
 
-Requires Rust 1.96.0 and CPython 3.11+. The configured release workflow builds CPython 3.11 stable-ABI wheels for [eight Linux, macOS and Windows targets](docs/RELEASING.md#python-wheel-targets); the full artifact/runtime matrix has not yet passed for this implementation.
+Requires Rust 1.96.0 and CPython 3.11+. The configured release workflow builds CPython 3.11 stable-ABI wheels for [eight Linux, macOS and Windows targets](docs/RELEASING.md#python-wheel-targets); main CI passed the build and matching runtime matrix. A versioned release candidate with its sdist and approved manifest has not yet been prepared.
 
 ```bash
 python3.11 -m venv .venv
@@ -52,7 +52,7 @@ cargo test --workspace --locked
 cargo fmt --all -- --check
 ```
 
-The package has no PyArrow or Polars runtime dependency. Install PyArrow to use the Arrow C Data/Stream input paths. `requirements-dev.txt` installs the full test and benchmark stack; Windows ARM64 can instead install `requirements-build.txt` plus `pytest==9.1.1` and run `python -m pytest -q tests/test_package_smoke.py`, because the pinned PyArrow test release does not publish a Windows ARM64 wheel. Do not treat this unreleased build as a production release.
+The package has no PyArrow or Polars runtime dependency. Install PyArrow to use the Arrow C Data/Stream input paths on supported producer platforms. `requirements-dev.txt` installs the full test and benchmark stack; Windows ARM64 can instead install `requirements-build.txt` plus `pytest==9.1.1` and run `python -m pytest -q tests/test_package_smoke.py`, because the pinned PyArrow test release does not publish a Windows ARM64 wheel. Arrow producer support on Windows ARM64 is outside the 0.1 support claim. Do not treat this unreleased build as a production release.
 
 ## Planning documents
 
@@ -61,11 +61,12 @@ The package has no PyArrow or Polars runtime dependency. Install PyArrow to use 
 - [Validation and error contract](docs/CONTRACT.md)
 - [Correctness and test strategy](docs/TESTING.md)
 - [Performance and reproducible benchmarks](docs/PERFORMANCE.md)
-- [Locked Rust dependencies and license metadata](docs/DEPENDENCIES.md)
+- [Project and third-party license information](LICENSES/THIRD-PARTY-NOTICES.md)
+- [Locked Rust dependency metadata](docs/DEPENDENCIES.md)
 - [What the prototype taught us](docs/RESEARCH.md)
 - [Release gates and publication procedure](docs/RELEASING.md)
 - [Decision log](docs/DECISIONS.md)
 - [Release evidence template](docs/releases/TEMPLATE.md)
 - [Contributing](CONTRIBUTING.md)
 
-Licensing is an owner decision recorded as a 0.1 gate; no project license has been selected.
+Licanius-authored code is licensed under the MIT License; bundled Rust dependency licenses and notices are listed in [LICENSES/THIRD-PARTY-NOTICES.md](LICENSES/THIRD-PARTY-NOTICES.md).

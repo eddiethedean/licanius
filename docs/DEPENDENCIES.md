@@ -1,6 +1,6 @@
 # Dependency and license inventory
 
-This snapshot reflects the locked Rust graph used for the 0.1 implementation. It was generated from `cargo metadata --format-version 1 --locked` on 2026-11-30. Cargo returned license metadata for all 67 registry packages in the resolved graph; this records upstream metadata, not a legal compatibility review.
+This snapshot reflects the locked Rust graph used for the 0.1 implementation. It was generated from `cargo metadata --format-version 1 --locked` on 2026-11-30. Cargo returned license metadata for all 67 registry packages in the resolved graph. The chosen upstream license option and copied source license/notice files are recorded in [the bundled third-party inventory](../LICENSES/THIRD-PARTY-NOTICES.md).
 
 ## Direct dependencies
 
@@ -85,4 +85,4 @@ This snapshot reflects the locked Rust graph used for the 0.1 implementation. It
 | `zerocopy` | `0.8.66` | `BSD-2-Clause OR Apache-2.0 OR MIT` |
 | `zerocopy-derive` | `0.8.66` | `BSD-2-Clause OR Apache-2.0 OR MIT` |
 
-`r-efi` declares `MIT OR Apache-2.0 OR LGPL-2.1-or-later`; the expression provides permissive alternatives, but the project owner should review it along with the full table. This inventory does not select the Licanius project license, establish attribution requirements, or replace legal review. The owner must select a project license and approve package/repository publishing rights before a 0.1 release.
+Licanius-authored code uses MIT under ADR-022. For dependencies with alternatives, the release bundle chooses MIT where available; mandatory `AND` terms remain, and packages without an MIT option use their declared license. In particular, the locked `r-efi` package uses its MIT option. This does not relicense third-party code: each package retains its own notices and license terms in the bundled inventory. The project license and copyright are also present in the repository root `LICENSE` and package metadata.

@@ -8,6 +8,8 @@ version = "0.0.0.dev0"
 description = "Rust-first strict validation for compatible Arrow data"
 requires-python = ">=3.11"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md", "LICENSES/third_party/*"]
 dependencies = []
 
 [project.urls]

@@ -1,6 +1,6 @@
 # Validation contract
 
-Status: the documented 0.1 API below is implemented locally and covered by installed-wheel tests. It remains pre-release: see [phase 0.1](phases/0.1.md) for unclosed release gates and supported limitations. Later sections explicitly marked by phase remain plans. Changes after release require migration notes.
+Status: the documented 0.1 API below is implemented on main and covered by installed-wheel tests. It remains pre-release: see [phase 0.1](phases/0.1.md) for unclosed release gates and supported limitations. Later sections explicitly marked by phase remain plans. Changes after release require migration notes.
 
 ## API shape
 
