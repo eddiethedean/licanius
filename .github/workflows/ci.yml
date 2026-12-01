@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -13,6 +14,9 @@ on:
         default: false
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   RUSTUP_TOOLCHAIN: "1.96.0"
 jobs:
@@ -258,5 +262,58 @@ jobs:
         with:
           name: release-distributions
           path: release/
+          if-no-files-found: error
+          retention-days: 30
+
+  release-benchmarks:
+    # Optional, non-publishing evidence job; label a release-candidate PR to run
+    # the complete suite in its own ephemeral runner VM.
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'release-benchmarks')
+    needs: release-wheel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-manylinux-x86_64
+          path: candidate
+      - name: Install pinned benchmark tools and published baseline
+        run: |
+          python -m pip install -r requirements-benchmark.txt
+          python -m pip download --no-deps --only-binary=:all: --dest baseline licanius==0.1.0
+          python -m pip install --no-deps --target candidate-site candidate/*.whl
+          python -m pip install --no-deps --target baseline-site baseline/*.whl
+      - name: Record host and environment
+        run: |
+          mkdir -p evidence
+          lscpu > evidence/cpu.txt
+          free -b > evidence/memory.txt
+          uptime > evidence/load-start.txt
+          python -m pip freeze > evidence/dependencies.txt
+          sha256sum candidate/*.whl baseline/*.whl > evidence/wheel-sha256.txt
+      - name: Run peer comparison
+        run: |
+          python benchmarks/run_phase_02.py \
+            --current-site "$PWD/candidate-site" --v01-site "$PWD/baseline-site" \
+            --current-wheel candidate/*.whl --v01-wheel baseline/*.whl \
+            --output evidence/peers.json
+      - name: Run extended release benchmark matrix
+        run: |
+          python benchmarks/phase02_release_matrix.py \
+            --current-site "$PWD/candidate-site" --v01-site "$PWD/baseline-site" \
+            --current-wheel candidate/*.whl --v01-wheel baseline/*.whl \
+            --output evidence/extended.json
+      - name: Record final host load
+        if: always()
+        run: uptime > evidence/load-end.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase-0.2-performance-evidence
+          path: evidence/
           if-no-files-found: error
           retention-days: 30
