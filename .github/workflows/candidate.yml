@@ -7,6 +7,9 @@ on:
       - Cargo.toml
       - Cargo.lock
       - pyproject.toml
+      - README.md
+      - docs/phases/0.1.md
+      - docs/RELEASING.md
   workflow_dispatch:
 permissions:
   contents: read

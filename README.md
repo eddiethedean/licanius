@@ -6,7 +6,7 @@ Licanius is a Rust-first Python library for strict, memory-bounded validation. T
 
 ## Status
 
-**Unreleased 0.1.0 candidate.** The repository contains a working strict Arrow validator for `UInt8`, `UInt64` and `Float64`, nullable fields, numeric bounds, schema checks, bounded reports and a managed workspace estimate. CI has built and tested the eight wheel targets. Windows ARM64 has package/API smoke support; Arrow producer validation is not claimed there in 0.1. The package metadata is set to `0.1.0`; no production release has been published. Candidate artifact verification and maintainer publishing setup remain open. See the [phase status](docs/phases/0.1.md). Earlier proof-of-concept results are research only; the new implementation is tested and measured independently in this repository.
+**Unreleased 0.1.0 candidate.** The repository contains a working strict Arrow validator for `UInt8`, `UInt64` and `Float64`, nullable fields, numeric bounds, schema checks, bounded reports and a managed workspace estimate. CI has built and tested the eight wheel targets. A candidate workflow has also built and checked a bundle containing those eight wheels, the source archive and a hash manifest. Windows ARM64 has package/API smoke support; Arrow producer validation is not claimed there in 0.1. The package metadata is set to `0.1.0`; no production release has been published. Dedicated-host performance/memory evidence, approval of a frozen candidate's manifest, and maintainer publishing setup remain open. See the [phase status](docs/phases/0.1.md). Earlier proof-of-concept results are research only; the new implementation is tested and measured independently in this repository.
 
 ## Project principles
 
@@ -40,7 +40,7 @@ See [ROADMAP.md](ROADMAP.md) for the exact requirements and gates across all 15 
 
 ## Local development
 
-Requires Rust 1.96.0 and CPython 3.11+. The configured release workflow builds CPython 3.11 stable-ABI wheels for [eight Linux, macOS and Windows targets](docs/RELEASING.md#python-wheel-targets); main CI passed the build and matching runtime matrix. A versioned release candidate with its sdist and approved manifest has not yet been prepared.
+Requires Rust 1.96.0 and CPython 3.11+. The configured release workflow builds CPython 3.11 stable-ABI wheels for [eight Linux, macOS and Windows targets](docs/RELEASING.md#python-wheel-targets); main CI passed the build and matching runtime matrix. A versioned candidate bundle with its sdist and generated manifest has been prepared; the manifest has not been approved for publication.
 
 ```bash
 python3.11 -m venv .venv
