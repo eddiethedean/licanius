@@ -49,7 +49,7 @@ type NativeFieldDescriptor = (
 struct RowIssue {
     row: u64,
     field_index: Option<u32>,
-    field: Option<BoundedText<256>>,
+    extra_name: Option<u32>,
     code: ErrorCode,
 }
 
@@ -62,7 +62,8 @@ struct RowWorkspace {
     counters: RowCounters,
     samples: Vec<RowIssue>,
     extras: Vec<RowIssue>,
-    values: Vec<Option<Py<PyAny>>>,
+    codes: Vec<Option<ErrorCode>>,
+    extra_names: Vec<BoundedText<256>>,
     conversions: Vec<Option<ScalarValue>>,
     managed_bytes: usize,
     max_errors: usize,
@@ -91,11 +92,15 @@ impl RowWorkspace {
         extras
             .try_reserve_exact(max_errors)
             .map_err(|_| "could not reserve row extra-key samples".to_string())?;
-        let mut values = Vec::new();
-        values
+        let mut codes = Vec::new();
+        codes
             .try_reserve_exact(field_count)
             .map_err(|_| "could not reserve row field slots".to_string())?;
-        values.resize_with(field_count, || None);
+        codes.resize(field_count, Some(ErrorCode::MissingField));
+        let mut extra_names = Vec::new();
+        extra_names
+            .try_reserve_exact(max_errors)
+            .map_err(|_| "could not reserve extra-key names".to_string())?;
         let mut conversions = Vec::new();
         if output {
             conversions
@@ -111,13 +116,21 @@ impl RowWorkspace {
                     .ok_or_else(|| "workspace size overflow".to_string())?,
             )
             .and_then(|value| {
-                value.checked_add(extras.capacity().checked_mul(size_of::<RowIssue>())?)
+                value
+                    .checked_add(extras.capacity().checked_mul(size_of::<RowIssue>())?)
+                    .and_then(|value| {
+                        value.checked_add(
+                            extra_names
+                                .capacity()
+                                .checked_mul(size_of::<BoundedText<256>>())?,
+                        )
+                    })
             })
             .and_then(|value| {
                 value.checked_add(
-                    values
+                    codes
                         .capacity()
-                        .checked_mul(size_of::<Option<Py<PyAny>>>())?,
+                        .checked_mul(size_of::<Option<ErrorCode>>())?,
                 )
             })
             .and_then(|value| {
@@ -135,7 +148,8 @@ impl RowWorkspace {
             },
             samples,
             extras,
-            values,
+            codes,
+            extra_names,
             conversions,
             managed_bytes,
             max_errors,
@@ -154,10 +168,40 @@ impl RowWorkspace {
         Ok(())
     }
 
-    fn clear_row(&mut self) {
-        self.values.iter_mut().for_each(|value| *value = None);
-        self.conversions.iter_mut().for_each(|value| *value = None);
+    fn clear_row(&mut self, output: bool) {
+        self.codes.fill(Some(ErrorCode::MissingField));
+        if output {
+            self.conversions.fill(None);
+        }
         self.extras.clear();
+    }
+
+    fn extra_sample(
+        &mut self,
+        row: u64,
+        key: Option<&Bound<'_, PyAny>>,
+        py: Python<'_>,
+    ) -> PyResult<()> {
+        if self.extras.len() >= self.max_errors - self.samples.len() {
+            return Ok(());
+        }
+        let extra_name = key.and_then(|key| bounded_extra_name(py, key)).map(|name| {
+            // Only retained or pending extras get a name slot. Together they cannot exceed cap.
+            let index = self.extra_names.len() as u32;
+            self.extra_names.push(name);
+            index
+        });
+        self.extras.push(RowIssue {
+            row,
+            field_index: None,
+            extra_name,
+            code: if key.is_some() {
+                ErrorCode::ExtraField
+            } else {
+                ErrorCode::InvalidKey
+            },
+        });
+        Ok(())
     }
 }
 
@@ -175,12 +219,14 @@ impl RowWorkspaceLayout {
     fn new(field_count: usize, max_errors: usize, output: bool) -> Result<Self, String> {
         let report_bytes = size_of::<RowWorkspace>();
         let field_slot_bytes = field_count
-            .checked_mul(size_of::<Option<Py<PyAny>>>())
+            .checked_mul(size_of::<Option<ErrorCode>>())
             .ok_or_else(|| "workspace size overflow".to_string())?;
         let sample_bytes = max_errors
             .checked_mul(size_of::<RowIssue>())
             .ok_or_else(|| "workspace size overflow".to_string())?;
-        let extra_sample_bytes = sample_bytes;
+        let extra_sample_bytes = max_errors
+            .checked_mul(size_of::<BoundedText<256>>() + size_of::<RowIssue>())
+            .ok_or_else(|| "workspace size overflow".to_string())?;
         let conversion_bytes = if output {
             field_count
                 .checked_mul(size_of::<Option<ScalarValue>>())
@@ -887,32 +933,41 @@ fn parse_text_scalar(
         };
     }
     if primitive.supports_integer() {
-        if !integer_grammar(token.as_bytes()) {
-            return Err(ErrorCode::InvalidToken);
-        }
+        // Rust's successful fixed-width integer parses are a subset of the
+        // specified decimal grammar. Only failures need the full lexical pass
+        // to distinguish invalid tokens from well-formed overflow.
         if primitive.supports_unsigned() {
-            if let Some(digits) = token.strip_prefix('-') {
-                if digits.bytes().all(|byte| byte == b'0') {
-                    return Ok(ScalarValue::Unsigned(0));
-                }
-                return Err(ErrorCode::OutOfRange);
+            if let Ok(number) = token.parse::<u64>() {
+                return Ok(ScalarValue::Unsigned(number));
             }
-            let digits = token.strip_prefix('+').unwrap_or(token);
-            return digits
-                .parse::<u64>()
-                .map(ScalarValue::Unsigned)
-                .map_err(|_| ErrorCode::OutOfRange);
+            if !integer_grammar(token.as_bytes()) {
+                return Err(ErrorCode::InvalidToken);
+            }
+            if token
+                .strip_prefix('-')
+                .is_some_and(|digits| digits.bytes().all(|b| b == b'0'))
+            {
+                return Ok(ScalarValue::Unsigned(0));
+            }
+        } else {
+            if let Ok(number) = token.parse::<i64>() {
+                return Ok(ScalarValue::Signed(number));
+            }
+            if !integer_grammar(token.as_bytes()) {
+                return Err(ErrorCode::InvalidToken);
+            }
         }
-        return token
-            .parse::<i64>()
-            .map(ScalarValue::Signed)
-            .map_err(|_| ErrorCode::OutOfRange);
+        return Err(ErrorCode::OutOfRange);
     }
-    if !float_grammar(token.as_bytes()) {
-        return Err(ErrorCode::InvalidToken);
+    // Successful finite Rust float parsing accepts the decimal grammar. For
+    // nonfinite results, distinguish numeric overflow from forbidden NaN/inf
+    // spellings using the explicit grammar.
+    match token.parse::<f64>() {
+        Ok(parsed) if parsed.is_finite() || float_grammar(token.as_bytes()) => {
+            float_for_target(parsed, primitive, true)
+        }
+        _ => Err(ErrorCode::InvalidToken),
     }
-    let parsed = token.parse::<f64>().map_err(|_| ErrorCode::InvalidToken)?;
-    float_for_target(parsed, primitive, true)
 }
 
 fn integer_grammar(bytes: &[u8]) -> bool {
@@ -966,23 +1021,6 @@ struct RowScanResult<'py> {
     changed_row: Option<Bound<'py, PyDict>>,
 }
 
-fn row_issue(
-    row: u64,
-    field_index: Option<usize>,
-    field: Option<BoundedText<256>>,
-    code: ErrorCode,
-) -> Result<RowIssue, String> {
-    Ok(RowIssue {
-        row,
-        field_index: field_index
-            .map(u32::try_from)
-            .transpose()
-            .map_err(|_| "field index exceeds supported u32 range".to_string())?,
-        field,
-        code,
-    })
-}
-
 fn bounded_extra_name(py: Python<'_>, key: &Bound<'_, PyAny>) -> Option<BoundedText<256>> {
     let prefix = key.get_item(PySlice::new(py, 0, 257, 1)).ok()?;
     let prefix = prefix.cast::<PyString>().ok()?;
@@ -1016,7 +1054,7 @@ fn box_scalar(py: Python<'_>, value: ScalarValue) -> PyResult<Bound<'_, PyAny>> 
     }
 }
 
-fn scan_row<'py>(
+fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
     config: &RowValidationConfig<'_, 'py>,
     row: &Bound<'py, PyAny>,
     row_number: u64,
@@ -1024,11 +1062,16 @@ fn scan_row<'py>(
     workspace: &mut RowWorkspace,
 ) -> PyResult<RowScanResult<'py>> {
     let py = config.py;
-    workspace.clear_row();
+    workspace.clear_row(OUTPUT && build_output);
     if !row.is_exact_instance_of::<PyDict>() {
-        let issue = row_issue(row_number, None, None, ErrorCode::InvalidRow)
-            .map_err(NativeInvalidOptionError::new_err)?;
-        workspace.record(issue).map_err(map_core_error)?;
+        workspace
+            .record(RowIssue {
+                row: row_number,
+                field_index: None,
+                extra_name: None,
+                code: ErrorCode::InvalidRow,
+            })
+            .map_err(map_core_error)?;
         return Ok(RowScanResult {
             valid: false,
             changed_row: None,
@@ -1038,150 +1081,98 @@ fn scan_row<'py>(
         .cast::<PyDict>()
         .map_err(|_| NativeUnsupportedInputError::new_err("row must be an exact dictionary"))?;
     let mut extra_count = 0u64;
-    let mut schema_order = true;
-    let mut next_expected = 0usize;
-    for (key, value) in dictionary.iter() {
+    // Check values during the dictionary traversal. Only compact diagnostic codes
+    // and (for output) native canonical replacements survive each iteration.
+    for (position, (key, value)) in dictionary.iter().enumerate() {
         if key.is_exact_instance_of::<PyString>() {
             let field_name = key
                 .cast::<PyString>()
                 .ok()
                 .and_then(|string| string.to_str().ok());
-            let index = if schema_order
-                && next_expected < config.schema.fields.len()
-                && field_name == Some(config.schema.fields[next_expected].name.as_str())
+            let index = if config
+                .schema
+                .fields
+                .get(position)
+                .is_some_and(|field| field_name == Some(field.name.as_str()))
             {
-                let expected = next_expected;
-                next_expected += 1;
-                Some(expected)
+                Some(position)
             } else {
-                schema_order = false;
                 field_name.and_then(|name| lookup_compiled_field(config.schema, name))
             };
             if let Some(index) = index {
-                if index >= workspace.values.len() {
-                    return Err(NativeProducerError::new_err(
-                        "compiled field lookup index exceeds schema width",
-                    ));
-                }
-                workspace.values[index] = Some(value.unbind());
-            } else {
-                extra_count = extra_count
-                    .checked_add(1)
-                    .ok_or_else(|| NativeCountOverflowError::new_err("row issue count overflow"))?;
-                if workspace.extras.len() < workspace.max_errors
-                    && workspace.samples.len() < workspace.max_errors
-                {
-                    let name = bounded_extra_name(py, &key);
-                    let issue = row_issue(row_number, None, name, ErrorCode::ExtraField)
-                        .map_err(NativeInvalidOptionError::new_err)?;
-                    workspace.extras.push(issue);
-                }
-            }
-        } else {
-            extra_count = extra_count
-                .checked_add(1)
-                .ok_or_else(|| NativeCountOverflowError::new_err("row issue count overflow"))?;
-            if workspace.extras.len() < workspace.max_errors
-                && workspace.samples.len() < workspace.max_errors
-            {
-                let issue = row_issue(row_number, None, None, ErrorCode::InvalidKey)
-                    .map_err(NativeInvalidOptionError::new_err)?;
-                workspace.extras.push(issue);
-            }
-        }
-    }
-
-    let mut row_valid = true;
-    for (index, field) in config.schema.fields.iter().enumerate() {
-        let Some(value) = workspace.values[index].as_ref() else {
-            row_valid = false;
-            let issue = row_issue(
-                row_number,
-                Some(index),
-                Some(BoundedText::new(&field.name)),
-                ErrorCode::MissingField,
-            )
-            .map_err(NativeInvalidOptionError::new_err)?;
-            workspace.record(issue).map_err(map_core_error)?;
-            continue;
-        };
-        let value = value.bind(py);
-        if value.is_none() {
-            if !field.nullable {
-                row_valid = false;
-                let issue = row_issue(
-                    row_number,
-                    Some(index),
-                    Some(BoundedText::new(&field.name)),
-                    ErrorCode::NullNotAllowed,
-                )
-                .map_err(NativeInvalidOptionError::new_err)?;
-                workspace.record(issue).map_err(map_core_error)?;
-            }
-            continue;
-        }
-        let parsed = match parse_row_scalar(value, field, config.coerce) {
-            Ok(parsed) => parsed,
-            Err(code) => {
-                row_valid = false;
-                let issue = row_issue(
-                    row_number,
-                    Some(index),
-                    Some(BoundedText::new(&field.name)),
-                    code,
-                )
-                .map_err(NativeInvalidOptionError::new_err)?;
-                workspace.record(issue).map_err(map_core_error)?;
+                let field = &config.schema.fields[index];
+                let code = if value.is_none() {
+                    (!field.nullable).then_some(ErrorCode::NullNotAllowed)
+                } else {
+                    match parse_row_scalar(&value, field, COERCE) {
+                        Err(code) => Some(code),
+                        Ok((scalar, replacement)) => {
+                            let code = check_scalar(field, scalar);
+                            if OUTPUT && build_output && code.is_none() {
+                                workspace.conversions[index] = replacement;
+                            }
+                            code
+                        }
+                    }
+                };
+                workspace.codes[index] = code;
                 continue;
             }
-        };
-        if let Some(code) = check_scalar(field, parsed.0) {
-            row_valid = false;
-            let issue = row_issue(
-                row_number,
-                Some(index),
-                Some(BoundedText::new(&field.name)),
-                code,
-            )
-            .map_err(NativeInvalidOptionError::new_err)?;
-            workspace.record(issue).map_err(map_core_error)?;
-            continue;
+            workspace.extra_sample(row_number, Some(&key), py)?;
+        } else {
+            workspace.extra_sample(row_number, None, py)?;
         }
-        if build_output {
-            workspace.conversions[index] = parsed.1;
-        }
+        extra_count = extra_count
+            .checked_add(1)
+            .ok_or_else(|| NativeCountOverflowError::new_err("row issue count overflow"))?;
     }
 
+    // Emission is still in schema order, followed by unexpected keys in input order.
+    let mut row_valid = extra_count == 0;
+    let field_errors = workspace.codes.iter().filter(|code| code.is_some()).count() as u64;
+    row_valid &= field_errors == 0;
     workspace.counters.error_count = workspace
         .counters
         .error_count
-        .checked_add(extra_count)
+        .checked_add(field_errors)
+        .and_then(|n| n.checked_add(extra_count))
         .ok_or_else(|| NativeCountOverflowError::new_err("validation error count overflow"))?;
-    row_valid &= extra_count == 0;
-    for issue in workspace.extras.drain(..) {
-        if workspace.samples.len() < workspace.max_errors {
-            workspace.samples.push(issue);
+    if field_errors != 0 && workspace.samples.len() < workspace.max_errors {
+        for (index, code) in workspace.codes.iter().enumerate() {
+            if workspace.samples.len() == workspace.max_errors {
+                break;
+            }
+            if let Some(code) = code {
+                workspace.samples.push(RowIssue {
+                    row: row_number,
+                    field_index: Some(index as u32),
+                    extra_name: None,
+                    code: *code,
+                });
+            }
         }
     }
+    for issue in workspace.extras.drain(..) {
+        if workspace.samples.len() == workspace.max_errors {
+            break;
+        }
+        workspace.samples.push(issue);
+    }
 
-    let changed_row = if row_valid && build_output {
-        let changed = workspace.conversions.iter().any(Option::is_some);
-        if changed {
+    // A row must be fully validated before any output dictionary is allocated.
+    let changed_row =
+        if OUTPUT && build_output && row_valid && workspace.conversions.iter().any(Option::is_some)
+        {
             let copied = dictionary.copy()?;
             for (index, value) in workspace.conversions.iter().enumerate() {
                 if let Some(value) = value {
-                    let boxed = box_scalar(py, *value)?;
-                    copied.set_item(config.field_keys[index].bind(py), boxed)?;
+                    copied.set_item(config.field_keys[index].bind(py), box_scalar(py, *value)?)?;
                 }
             }
             Some(copied)
         } else {
             None
-        }
-    } else {
-        None
-    };
-    workspace.clear_row();
+        };
     Ok(RowScanResult {
         valid: row_valid,
         changed_row,
@@ -1191,6 +1182,7 @@ fn scan_row<'py>(
 fn row_report_to_dict(
     py: Python<'_>,
     workspace: &RowWorkspace,
+    schema: &CompiledSchema,
     managed_bytes: usize,
 ) -> PyResult<Py<PyDict>> {
     let output = PyDict::new(py);
@@ -1199,7 +1191,15 @@ fn row_report_to_dict(
         let sample = PyDict::new(py);
         sample.set_item("row", issue.row)?;
         sample.set_item("field_index", issue.field_index)?;
-        sample.set_item("field", issue.field.as_ref().map(BoundedText::as_str))?;
+        if let Some(index) = issue.field_index {
+            let name = BoundedText::<256>::new(&schema.fields[index as usize].name);
+            sample.set_item("field", name.as_str())?;
+        } else {
+            let name = issue
+                .extra_name
+                .map(|index| workspace.extra_names[index as usize].as_str());
+            sample.set_item("field", name)?;
+        }
         sample.set_item("code", issue.code.as_str())?;
         errors.append(sample)?;
     }
@@ -1215,7 +1215,7 @@ fn row_report_to_dict(
     output.set_item("report_bytes", size_of::<RowWorkspace>())?;
     output.set_item(
         "field_view_bytes",
-        workspace.values.capacity() * size_of::<Option<Py<PyAny>>>(),
+        workspace.codes.capacity() * size_of::<Option<ErrorCode>>(),
     )?;
     output.set_item(
         "sample_bytes",
@@ -1223,7 +1223,8 @@ fn row_report_to_dict(
     )?;
     output.set_item(
         "extra_sample_bytes",
-        workspace.extras.capacity() * size_of::<RowIssue>(),
+        workspace.extras.capacity() * size_of::<RowIssue>()
+            + workspace.extra_names.capacity() * size_of::<BoundedText<256>>(),
     )?;
     output.set_item(
         "conversion_bytes",
@@ -1238,12 +1239,24 @@ fn run_row_validation<'py>(
     source: &Bound<'py, PyAny>,
     config: RowValidationConfig<'_, 'py>,
 ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+    match (config.coerce, config.build_output) {
+        (false, false) => run_row_validation_mode::<false, false>(source, config),
+        (true, false) => run_row_validation_mode::<true, false>(source, config),
+        (true, true) => run_row_validation_mode::<true, true>(source, config),
+        (false, true) => unreachable!("output requires coercion"),
+    }
+}
+
+fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool>(
+    source: &Bound<'py, PyAny>,
+    config: RowValidationConfig<'_, 'py>,
+) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
     let py = config.py;
     let schema = config.schema;
     let max_errors = config.max_errors;
     let memory_budget = config.memory_budget;
     let max_rows = config.max_rows;
-    let build_output = config.build_output;
+    let build_output = OUTPUT;
     let single = config.single;
     if build_output && !source.is_exact_instance_of::<PyList>() {
         return Err(NativeUnsupportedInputError::new_err(
@@ -1340,7 +1353,8 @@ fn run_row_validation<'py>(
         };
         let row_index = u64::try_from(row_number)
             .map_err(|_| NativeCountOverflowError::new_err("row index overflow"))?;
-        let scanned = scan_row(&config, &row, row_index, output_active, &mut workspace)?;
+        let scanned =
+            scan_row::<COERCE, OUTPUT>(&config, &row, row_index, output_active, &mut workspace)?;
         if output_active {
             if !scanned.valid {
                 output_active = false;
@@ -1348,12 +1362,17 @@ fn run_row_validation<'py>(
             } else {
                 let normalized = if let Some(changed) = scanned.changed_row {
                     if output_rows.is_none() {
-                        let list = PyList::empty(py);
                         let source_list = source_list.expect("coerce output requires a list");
-                        for previous_index in 0..row_number {
-                            list.append(source_list.get_item(previous_index)?)?;
-                        }
-                        output_rows = Some(list);
+                        // A single fallible built-in slice shares unchanged row references.
+                        let prefix = source_list.as_any().get_item(PySlice::new(
+                            py,
+                            0,
+                            row_number as isize,
+                            1,
+                        ))?;
+                        output_rows = Some(prefix.cast_into::<PyList>().map_err(|_| {
+                            NativeProducerError::new_err("list slice returned a non-list")
+                        })?);
                     }
                     Some(changed)
                 } else {
@@ -1378,7 +1397,7 @@ fn run_row_validation<'py>(
             .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
         drop(row);
     }
-    let report = row_report_to_dict(py, &workspace, workspace.managed_bytes)?;
+    let report = row_report_to_dict(py, &workspace, schema, workspace.managed_bytes)?;
     let normalized = if !build_output || workspace.counters.error_count > 0 {
         None
     } else if let Some(output) = output_rows {

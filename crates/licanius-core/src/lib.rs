@@ -631,6 +631,15 @@ impl Accumulator {
             return Err("record batch column count changed after schema preflight".into());
         }
 
+        // Each field contributes at most one error per row. Check the worst-case
+        // addition once before using infallible per-column reductions.
+        let cells = batch_rows
+            .checked_mul(schema.fields.len() as u64)
+            .ok_or_else(|| "error count overflow".to_string())?;
+        self.error_count
+            .checked_add(cells)
+            .ok_or_else(|| "error count overflow".to_string())?;
+
         macro_rules! scan_column {
             ($array_type:ty, $convert:expr, $checker:ident, $array:ident, $field:ident, $field_index:ident) => {{
                 let values = $array
@@ -639,21 +648,9 @@ impl Accumulator {
                     .ok_or_else(|| {
                         format!("physical {:?} array downcast failed", $field.primitive)
                     })?;
-                for local_row in 0..batch.num_rows() {
-                    let row = self.rows_examined + local_row as u64;
-                    if $array.is_null(local_row) {
-                        if !$field.nullable {
-                            self.record(row, $field_index, ErrorCode::NullNotAllowed)?;
-                        }
-                    } else if let Some(code) = $checker(
-                        ($convert)(values.value(local_row)),
-                        $field.lower,
-                        $field.upper,
-                        $field.rules,
-                    ) {
-                        self.record(row, $field_index, code)?;
-                    }
-                }
+                let code =
+                    |value| $checker(($convert)(value), $field.lower, $field.upper, $field.rules);
+                self.scan_primitive(values, $field, $field_index, code);
             }};
         }
 
@@ -753,20 +750,7 @@ impl Accumulator {
                         .as_any()
                         .downcast_ref::<BooleanArray>()
                         .ok_or_else(|| "physical Bool array downcast failed".to_string())?;
-                    for local_row in 0..batch.num_rows() {
-                        if array.is_null(local_row) {
-                            if !field.nullable {
-                                self.record(
-                                    self.rows_examined + local_row as u64,
-                                    field_index,
-                                    ErrorCode::NullNotAllowed,
-                                )?;
-                            }
-                        } else if let Some(code) = check_bool(values.value(local_row), field.rules)
-                        {
-                            self.record(self.rows_examined + local_row as u64, field_index, code)?;
-                        }
-                    }
+                    self.scan_boolean(values, field, field_index);
                 }
             }
         }
@@ -774,38 +758,188 @@ impl Accumulator {
         Ok(())
     }
 
+    /// Once a position cannot improve the prefix, later positions in this column cannot either.
+    #[inline]
+    fn can_sample(&self, row: u64, field_index: usize) -> bool {
+        self.sample_limit != 0
+            && (self.samples.len() < self.sample_limit
+                || self
+                    .samples
+                    .last()
+                    .is_some_and(|last| (row, field_index as u32) < (last.row, last.field_index)))
+    }
+
+    fn sample(&mut self, row: u64, field_index: usize, code: ErrorCode) {
+        if !self.can_sample(row, field_index) {
+            return;
+        }
+        let sample = ErrorSample {
+            row,
+            field_index: field_index as u32,
+            code,
+            reserved: [0; 3],
+        };
+        if self.samples.len() == self.sample_limit {
+            self.samples.pop();
+        }
+        let at = self.samples.partition_point(|current| {
+            (current.row, current.field_index) <= (sample.row, sample.field_index)
+        });
+        self.samples.insert(at, sample);
+    }
+
+    #[cfg(test)]
     fn record(&mut self, row: u64, field_index: usize, code: ErrorCode) -> Result<(), String> {
         self.error_count = self
             .error_count
             .checked_add(1)
             .ok_or_else(|| "error count overflow".to_string())?;
-        if self.sample_limit > 0 {
-            let sample = ErrorSample {
-                row,
-                field_index: u32::try_from(field_index)
-                    .map_err(|_| "field index exceeds supported range".to_string())?,
-                code,
-                reserved: [0; 3],
-            };
-            let key = (sample.row, sample.field_index);
-            if self.samples.len() < self.sample_limit {
-                let at = self
-                    .samples
-                    .partition_point(|current| (current.row, current.field_index) <= key);
-                self.samples.insert(at, sample);
-            } else if self
-                .samples
-                .last()
-                .is_some_and(|last| key < (last.row, last.field_index))
-            {
-                self.samples.pop();
-                let at = self
-                    .samples
-                    .partition_point(|current| (current.row, current.field_index) <= key);
-                self.samples.insert(at, sample);
-            }
-        }
+        self.sample(row, field_index, code);
         Ok(())
+    }
+
+    fn null_run(&mut self, start: usize, end: usize, field: usize) {
+        self.error_count += (end - start) as u64;
+        for index in start..end {
+            let row = self.rows_examined + index as u64;
+            if !self.can_sample(row, field) {
+                break;
+            }
+            self.sample(row, field, ErrorCode::NullNotAllowed);
+        }
+    }
+
+    /// Count contiguous values without constructing diagnostics; only revisit failing tiles
+    /// while their positions can contribute to the global ordered prefix.
+    fn scan_values<T: Copy>(
+        &mut self,
+        values: &[T],
+        start: usize,
+        field: usize,
+        count: impl Fn(&[T]) -> usize,
+        code: impl Fn(T) -> Option<ErrorCode>,
+    ) {
+        const TILE: usize = 1024;
+        let mut offset = 0;
+        while offset < values.len()
+            && self.can_sample(self.rows_examined + (start + offset) as u64, field)
+        {
+            let end = offset.saturating_add(TILE).min(values.len());
+            let block = &values[offset..end];
+            let bad = count(block);
+            self.error_count += bad as u64;
+            if bad != 0 {
+                let mut remaining = bad;
+                for (index, &value) in block.iter().enumerate() {
+                    let row = self.rows_examined + (start + offset + index) as u64;
+                    if !self.can_sample(row, field) {
+                        break;
+                    }
+                    if let Some(reason) = code(value) {
+                        self.sample(row, field, reason);
+                        remaining -= 1;
+                        if remaining == 0 {
+                            break;
+                        }
+                    }
+                }
+            }
+            offset = end;
+        }
+        if offset < values.len() {
+            self.error_count += count(&values[offset..]) as u64;
+        }
+    }
+
+    fn scan_primitive<A>(
+        &mut self,
+        array: &arrow_array::PrimitiveArray<A>,
+        field: &FieldSpec,
+        index: usize,
+        code: impl Fn(A::Native) -> Option<ErrorCode> + Copy,
+    ) where
+        A: arrow_array::types::ArrowPrimitiveType,
+        A::Native: RangeKernel,
+    {
+        let values = array.values().as_ref();
+        let range = if field.rules == FieldRules::default() {
+            A::Native::range(field.lower, field.upper)
+        } else {
+            None
+        };
+        let count = |slice: &[A::Native]| match range {
+            Some((lo, hi)) => A::Native::count(slice, lo, hi),
+            None => slice
+                .iter()
+                .fold(0, |n, &value| n + usize::from(code(value).is_some())),
+        };
+        // Read only valid payloads. Arrow's offset-aware iterator groups contiguous
+        // valid spans, including a full column when there are no nulls.
+        if let Some(nulls) = array.nulls().filter(|n| n.null_count() != 0) {
+            let mut previous = 0;
+            for (start, end) in nulls.valid_slices() {
+                if !field.nullable {
+                    self.null_run(previous, start, index);
+                }
+                self.scan_values(&values[start..end], start, index, count, code);
+                previous = end;
+            }
+            if !field.nullable {
+                self.null_run(previous, values.len(), index);
+            }
+        } else {
+            self.scan_values(values, 0, index, count, code);
+        }
+    }
+
+    fn scan_boolean(&mut self, array: &BooleanArray, field: &FieldSpec, index: usize) {
+        let false_code = check_bool(false, field.rules);
+        let true_code = check_bool(true, field.rules);
+        let values = array.values();
+        let nulls = array.nulls().filter(|n| n.null_count() != 0);
+        let mut scan = |start: usize, end: usize| {
+            // BooleanBuffer::slice is a borrowed buffer view, not expanded values.
+            let bad = match (false_code.is_some(), true_code.is_some()) {
+                (false, false) => 0,
+                (true, true) => end - start,
+                (false, true) => values.slice(start, end - start).count_set_bits(),
+                (true, false) => end - start - values.slice(start, end - start).count_set_bits(),
+            };
+            self.error_count += bad as u64;
+            if bad == 0 {
+                return;
+            }
+            for pos in start..end {
+                let row = self.rows_examined + pos as u64;
+                if !self.can_sample(row, index) {
+                    break;
+                }
+                if let Some(code) = if values.value(pos) {
+                    true_code
+                } else {
+                    false_code
+                } {
+                    self.sample(row, index, code);
+                }
+            }
+        };
+        // Valid spans are considered separately from null positions; the prefix
+        // insertion logic makes processing order independent of traversal order.
+        if let Some(nulls) = nulls {
+            for (start, end) in nulls.valid_slices() {
+                scan(start, end);
+            }
+            if !field.nullable {
+                let mut previous = 0;
+                for (start, end) in nulls.valid_slices() {
+                    self.null_run(previous, start, index);
+                    previous = end;
+                }
+                self.null_run(previous, values.len(), index);
+            }
+        } else {
+            scan(0, values.len());
+        }
     }
 
     pub fn finish(self, plan: WorkspacePlan) -> Result<ValidationReport, String> {
@@ -828,6 +962,96 @@ impl Accumulator {
         })
     }
 }
+
+/// Range-only plans normalize exclusive endpoints to the first/last representable
+/// value. The slow scalar checker remains authoritative for diagnostic codes and
+/// for rule combinations; all ranges here are validated before entering the loop.
+trait RangeKernel: Copy {
+    fn range(lower: Option<Bound>, upper: Option<Bound>) -> Option<(Self, Self)>;
+    fn count(values: &[Self], lo: Self, hi: Self) -> usize;
+}
+
+macro_rules! integer_kernel {
+    ($t:ty, $u:ty, $variant:ident) => {
+        impl RangeKernel for $t {
+            fn range(lower: Option<Bound>, upper: Option<Bound>) -> Option<(Self, Self)> {
+                let lo = match lower {
+                    None => Self::MIN,
+                    Some(Bound {
+                        value: BoundValue::$variant(v),
+                        inclusive,
+                    }) => {
+                        let v = Self::try_from(v).ok()?;
+                        if inclusive { v } else { v.checked_add(1)? }
+                    }
+                    _ => return None,
+                };
+                let hi = match upper {
+                    None => Self::MAX,
+                    Some(Bound {
+                        value: BoundValue::$variant(v),
+                        inclusive,
+                    }) => {
+                        let v = Self::try_from(v).ok()?;
+                        if inclusive { v } else { v.checked_sub(1)? }
+                    }
+                    _ => return None,
+                };
+                (lo <= hi).then_some((lo, hi))
+            }
+            #[inline]
+            fn count(values: &[Self], lo: Self, hi: Self) -> usize {
+                if lo == Self::MIN && hi == Self::MAX {
+                    0
+                } else if lo == Self::MIN {
+                    values.iter().fold(0, |n, &v| n + usize::from(v > hi))
+                } else if hi == Self::MAX {
+                    values.iter().fold(0, |n, &v| n + usize::from(v < lo))
+                } else {
+                    let width = hi.wrapping_sub(lo) as $u;
+                    values.iter().fold(0, |n, &v| {
+                        n + usize::from((v.wrapping_sub(lo) as $u) > width)
+                    })
+                }
+            }
+        }
+    };
+}
+integer_kernel!(u8, u8, Integer);
+integer_kernel!(u16, u16, Integer);
+integer_kernel!(u32, u32, Integer);
+integer_kernel!(u64, u64, Integer);
+integer_kernel!(i8, u8, Signed);
+integer_kernel!(i16, u16, Signed);
+integer_kernel!(i32, u32, Signed);
+integer_kernel!(i64, u64, Signed);
+
+macro_rules! float_kernel {
+    ($t:ty) => {
+        impl RangeKernel for $t {
+            fn range(lower: Option<Bound>, upper: Option<Bound>) -> Option<(Self, Self)> {
+                let lo = lower.map_or(Self::MIN, |b| {
+                    let v = bound_as_float(b.value) as Self;
+                    if b.inclusive { v } else { v.next_up() }
+                });
+                let hi = upper.map_or(Self::MAX, |b| {
+                    let v = bound_as_float(b.value) as Self;
+                    if b.inclusive { v } else { v.next_down() }
+                });
+                (lo.is_finite() && hi.is_finite() && lo <= hi).then_some((lo, hi))
+            }
+            #[inline]
+            fn count(values: &[Self], lo: Self, hi: Self) -> usize {
+                // Both comparisons must hold, which rejects NaN and infinities.
+                values
+                    .iter()
+                    .fold(0, |n, &v| n + usize::from(!((v >= lo) & (v <= hi))))
+            }
+        }
+    };
+}
+float_kernel!(f32);
+float_kernel!(f64);
 
 fn check_integer(
     value: u64,

@@ -481,3 +481,70 @@ def test_seeded_eleven_type_arrow_and_row_oracle_match_counts_and_prefix():
     assert row_report.error_count == arrow_report.error_count == len(expected)
     assert [(issue.row, issue.field, issue.code) for issue in row_report.errors] == expected_prefix
     assert [(issue.row, issue.field, issue.code) for issue in arrow_report.errors] == expected_prefix
+
+
+@pytest.mark.parametrize("cap", [0, 1, 100, 10000])
+@pytest.mark.parametrize("offset", [0, 1, 63])
+def test_portable_range_reductions_preserve_prefix_across_tiles_and_slices(cap, offset):
+    from licanius import Gt, Lt, Range
+
+    class Kernel(ValidationModel):
+        signed: Annotated[Int8, Gt(-100), Lt(100)]
+        unsigned: Annotated[UInt64, Range(1, (1 << 64) - 2)]
+        fraction: Annotated[Float32, Gt(-0.0), Lt(2.0)] | None
+        flag: Annotated[Bool, Eq(True)]
+        combined: Annotated[Int16, Gt(-10), Lt(10), MultipleOf(2)]
+
+    n = 2251
+    signed = [(-128, -100, -99, 99, 100, 127, None)[i % 7] for i in range(n)]
+    unsigned = [(1, 0, (1 << 64) - 1, (1 << 64) - 2)[i % 4] for i in range(n)]
+    fraction = [(0.0, -0.0, 1.0, 2.0, float('inf'), float('nan'), None)[i % 7] for i in range(n)]
+    flag = [(True, False, None)[i % 3] for i in range(n)]
+    combined = [(-10, -9, -8, 0, 9, 10)[i % 6] for i in range(n)]
+    table = pa.table({
+        'signed': pa.array(signed, type=pa.int8()),
+        'unsigned': pa.array(unsigned, type=pa.uint64()),
+        'fraction': pa.array(fraction, type=pa.float32()),
+        'flag': pa.array(flag, type=pa.bool_()),
+        'combined': pa.array(combined, type=pa.int16()),
+    }).slice(offset)
+    # Force a second Arrow batch around a tile boundary.
+    source = pa.Table.from_batches(table.to_batches(max_chunksize=1025))
+    import math
+    expected = []
+    for i in range(offset, n):
+        a, b, c, d, e = signed[i], unsigned[i], fraction[i], flag[i], combined[i]
+        codes = (
+            'null_not_allowed' if a is None else 'lower_bound' if a <= -100 else 'upper_bound' if a >= 100 else None,
+            'lower_bound' if b < 1 else 'upper_bound' if b > (1 << 64) - 2 else None,
+            None if c is None else 'non_finite' if not math.isfinite(c) else 'lower_bound' if c <= 0 else 'upper_bound' if c >= 2 else None,
+            'null_not_allowed' if d is None else 'not_equal' if not d else None,
+            'lower_bound' if e <= -10 else 'upper_bound' if e >= 10 else 'not_multiple_of' if e % 2 else None,
+        )
+        expected.extend((i-offset, name, code) for name, code in zip(Kernel.compile().fields, codes) if code)
+    schema = Kernel.compile()
+    report = schema.validate_many(source, max_errors=cap)
+    assert report.error_count == len(expected)
+    assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
+
+
+@pytest.mark.parametrize("cap", [0, 1, 2, 3, 4, 5, 20])
+def test_compact_row_error_names_keep_global_prefix_and_budget(cap):
+    class Row(ValidationModel):
+        x: UInt8
+        y: Bool
+
+    schema = Row.compile()
+    rows = [{'long-' + 'x' * 1000: 1, 'x': 256, 'extra': 1}, {'y': False, 1: None}, {'x': 1, 'y': True, 'last': 1}]
+    expected = [('x', 'out_of_range'), ('y', 'missing_field'), (None, 'extra_field'), ('extra', 'extra_field'), ('x', 'missing_field'), (None, 'invalid_key'), ('last', 'extra_field')]
+    estimate = schema.estimate_workspace(max_errors=cap, mode='rows')
+    report = schema.validate_rows(rows, max_errors=cap, memory_budget=estimate.required_bytes)
+    assert report.error_count == len(expected)
+    assert report.managed_bytes == estimate.required_bytes
+    for actual, (name, code) in zip(report.errors, expected[:cap]):
+        assert actual.code == code
+        if code == 'extra_field' and name is None:
+            assert actual.field.startswith('long-') and len(actual.field.encode()) <= 256
+        else:
+            assert actual.field == name
+    assert len(report.errors) == min(cap, len(expected))
