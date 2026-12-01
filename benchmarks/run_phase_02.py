@@ -26,11 +26,14 @@ ARROW_CASES = {
     "A-5M-valid": 5_000_000,
     "A-1M-invalid": 1_000_000,
 }
-ROW_CASES = {"R-100K-valid": 100_000}
+ROW_CASES = {"R-100K-valid": 100_000, "R-500K-valid": 500_000}
 COERCE_CASES = {
     "C-100K-0": (100_000, 0),
     "C-100K-10": (100_000, 10),
     "C-100K-100": (100_000, 100),
+    "C-500K-0": (500_000, 0),
+    "C-500K-10": (500_000, 10),
+    "C-500K-100": (500_000, 100),
 }
 ARROW_ENGINES = ("licanius_01", "licanius_02", "pyarrow", "polars")
 ROW_ENGINES = (
@@ -66,7 +69,7 @@ def prepare_arrow(rows: int, invalid: bool):
     return table
 
 
-def pyarrow_count(table) -> int:
+def pyarrow_count(table, *, nullable_salary=False) -> int:
     import pyarrow as pa
     import pyarrow.compute as pc
 
@@ -88,23 +91,25 @@ def pyarrow_count(table) -> int:
         bad = pc.or_kleene(pc.less(column, lower), pc.greater(column, upper))
         if name == "salary":
             bad = pc.or_kleene(bad, pc.invert(pc.is_finite(column)))
-        else:
+        if name != "salary" or not nullable_salary:
             bad = pc.or_kleene(bad, pc.is_null(column))
         count = pc.sum(pc.cast(pc.fill_null(bad, False), pa.uint64())).as_py() or 0
         invalid_columns.append(int(count))
     return sum(invalid_columns)
 
 
-def polars_count(frame) -> int:
+def polars_count(frame, *, nullable_salary=False) -> int:
     import polars as pl
 
     expected = {"employee_id": pl.UInt64, "age": pl.UInt8, "salary": pl.Float64}
     if frame.schema != expected:
         raise AssertionError("Polars baseline received an unexpected schema")
+    salary = ((pl.col("salary") < 0.0) | (pl.col("salary") > 1_000_000_000.0) | ~pl.col("salary").is_finite())
+    salary = salary.fill_null(False) if nullable_salary else (pl.col("salary").is_null() | salary)
     expressions = [
         (pl.col("employee_id").is_null() | (pl.col("employee_id") < 1) | (pl.col("employee_id") > 1_000_000_000)).cast(pl.UInt64).sum(),
         (pl.col("age").is_null() | (pl.col("age") < 18) | (pl.col("age") > 120)).cast(pl.UInt64).sum(),
-        (pl.col("salary").is_null() | (pl.col("salary") < 0.0) | (pl.col("salary") > 1_000_000_000.0) | ~pl.col("salary").is_finite()).cast(pl.UInt64).sum(),
+        salary.cast(pl.UInt64).sum(),
     ]
     return int(sum(int(value or 0) for value in frame.select(expressions).row(0)))
 
@@ -251,7 +256,7 @@ def prepare_case(args):
             metadata["managed_capacities"] = dict(estimate.categories)
         return check, expected, metadata
 
-    if args.scenario == "R-100K-valid":
+    if args.scenario in ROW_CASES:
         rows_count, conversion = ROW_CASES[args.scenario], 0
         kind = "strict"
     else:
@@ -294,7 +299,7 @@ def prepare_case(args):
         metadata["pydantic_version"] = pydantic.__version__
         metadata["msgspec_version"] = msgspec.__version__
 
-    if args.scenario == "R-100K-valid":
+    if args.scenario in ROW_CASES:
         if args.engine == "licanius_rows":
             check = lambda: schema.validate_rows(rows, max_errors=100)
         elif args.engine == "pydantic_batch":
@@ -384,6 +389,9 @@ def verify_result(result, engine: str, scenario: str, expected: int, rows_count:
             verification["diagnostic_prefix_verified"] = True
         elif errors:
             raise AssertionError("valid Arrow input returned diagnostics")
+    if engine.startswith("licanius") and not scenario.startswith("A-"):
+        report = result[0] if engine == "licanius_output" else result
+        assert report.valid and report.error_count == 0 and not report.errors
     if engine == "licanius_output" and scenario.startswith("C-"):
         report, output = result
         if output is None or len(output) != rows_count:
@@ -458,6 +466,14 @@ def worker(args: argparse.Namespace) -> None:
         )
         del result
     gc.collect()
+    hwm = getattr(psutil.Process().memory_info(), "peak_wset", None)
+    try:
+        import resource
+        hwm = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        if sys.platform != "darwin":
+            hwm *= 1024
+    except ImportError:
+        pass
     output = {
         "phase": "result",
         "timings_ns": timings,
@@ -465,6 +481,8 @@ def worker(args: argparse.Namespace) -> None:
         "min_ns": min(timings),
         "max_ns": max(timings),
         "verification": last_verification,
+        "gc_enabled": gc.isenabled(),
+        "rss_hwm_bytes": hwm,
     }
     print(json.dumps(output, sort_keys=True), flush=True)
 
@@ -633,10 +651,12 @@ def run_matrix(args: argparse.Namespace) -> None:
             )
 
     rss_cases: list[tuple[str, str, str | None]] = []
-    for engine in ARROW_ENGINES:
-        rss_cases.append(("A-5M-valid", engine, args.current_site if engine == "licanius_02" else args.v01_site if engine == "licanius_01" else None))
-    for engine in ROW_ENGINES:
-        rss_cases.append(("R-100K-valid", engine, args.current_site if engine == "licanius_rows" else None))
+    for scenario in ("A-100K-valid", "A-1M-valid", "A-5M-valid"):
+        for engine in ARROW_ENGINES:
+            rss_cases.append((scenario, engine, args.current_site if engine == "licanius_02" else args.v01_site if engine == "licanius_01" else None))
+    for scenario in ROW_CASES:
+        for engine in ROW_ENGINES:
+            rss_cases.append((scenario, engine, args.current_site if engine == "licanius_rows" else None))
     for scenario in COERCE_CASES:
         for engine in COERCE_ENGINES:
             rss_cases.append((scenario, engine, args.current_site if engine.startswith("licanius") else None))
@@ -660,7 +680,10 @@ def run_matrix(args: argparse.Namespace) -> None:
         )
 
     payload = {
-        "evidence_status": "local Phase 0.2 candidate evidence; package metadata remains 0.1.0; not release certification",
+        "evidence_status": "versioned Phase 0.2 candidate evidence; not tagged-artifact certification",
+        "command": [sys.executable, *sys.argv],
+        "load_average": os.getloadavg() if hasattr(os, "getloadavg") else None,
+        "github_run_id": os.environ.get("GITHUB_RUN_ID"),
         "source_commit": subprocess.run(
             ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True
         ).stdout.strip(),
@@ -684,6 +707,7 @@ def run_matrix(args: argparse.Namespace) -> None:
                 "wheel": args.v01_wheel.name,
                 "sha256": file_sha256(args.v01_wheel),
                 "source_commit": "4944385c137b25579567bb6c5a46fab919194107",
+                "distribution_origin": "published wheel when downloaded from PyPI; otherwise frozen release-tag rebuild",
                 "package_metadata_version": "0.1.0",
             },
             "phase_0_2_candidate": {
@@ -692,7 +716,7 @@ def run_matrix(args: argparse.Namespace) -> None:
                 "source_commit": subprocess.run(
                     ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True
                 ).stdout.strip(),
-                "package_metadata_version": "0.1.0",
+                "package_metadata_version": args.current_wheel.name.split("-")[1],
             },
         },
         "timing_runs": timing_matrix,
