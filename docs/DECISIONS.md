@@ -21,6 +21,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-015 | accepted (direction) | Strict default with explicit, memory-aware optional coercion and phased native text ingestion (timing refined by ADR-017). |
 | ADR-016 | accepted (direction) | Familiar declarative numeric, length, content, format and reusable type constraints with explicit semantics and phased gates (timing refined by ADR-017). |
 | ADR-017 | accepted | Fifteen sequential pre-1.0 release phases; preserve early coercion and FastAPI milestones, split later independent deliverables and redistribute gates. |
+| ADR-018 | accepted (direction) | Reusable nested model declarations and nested parity gates in 0.7–0.9; typed nested references in 0.12; later advanced shapes scoped separately. |
 
 No license or publishing setup is assumed. Deferred decisions are gates only at their target phase; do useful implementation work independently.
 
@@ -79,3 +80,11 @@ No license or publishing setup is assumed. Deferred decisions are gates only at 
 | 9A–9D | 15A–15D | Compatibility and hardening |
 
 Gate identifiers applicable after this planning revision are those in the current roadmap. Historical prototype versions and measurement results are unchanged.
+
+
+### ADR-018 — 2026-11-30: ergonomic nested model support
+
+- Context: Pydantic supports nested, recursive and generic models, typed mappings, and tagged unions. Licanius should make common nested records equally natural to declare while retaining strict validation of existing data and its Arrow/managed-workspace design.
+- Decision (owner approved): support reusable nested ValidationModel and required-key TypedDict declarations, acyclic forward annotations, multidimensional lists, local aliases, per-element constraints and nullable containers/items in 0.7; add nested OpenAPI, typed request/response models and actual HTTP evidence in 0.8, native nested JSON and fused response output in 0.9, and explicit typed nested cross-field paths in 0.12. The [nested contract](CONTRACT.md#nested-models-07) includes the Order/Address/Product acceptance example. Prioritize discriminated unions, then scope typed mappings, recursive schemas and statically parameterized generics in later dedicated phases. Retain the approved 15-phase schedule; later features receive version assignments and gates via a future roadmap decision.
+- Consequences: compile reusable fixed schemas once; preserve strict/report-only identity, deterministic bounded typed error paths, active-path cycle detection, parent/child validation semantics, and bounded traversal workspace. Opt-in normalization must reuse unchanged subtrees and return no partial output. Advanced types and arbitrary model construction/default insertion are outside the current commitment.
+- Evidence: pending gates 7D–7E, 8H, 9G and 12D, alongside inherited universal and phase gates. Compare nested workloads to Pydantic BaseModel, Pydantic TypedDict and msgspec with matched semantics and explicit allocation/output differences; no nested speedup is yet measured.

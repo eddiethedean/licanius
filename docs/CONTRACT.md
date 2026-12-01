@@ -31,10 +31,11 @@ Users may mix familiar Python types and explicit Licanius descriptors within a `
 | `bool` | `Bool` / boolean | 0.2 |
 | `str` | UTF-8 / utf8 (32-bit offsets) | 0.5 |
 | `bytes` | Binary / binary (32-bit offsets) | 0.5 |
-| `list[T]` | Supported standard list of recursively normalized `T` (32-bit offsets) | 0.7 |
+| `list[T]` | Supported standard list of recursively normalized `T` (32-bit offsets), including nested lists and declared models | 0.7 |
+| Nested `ValidationModel` / supported TypedDict | Fixed-schema struct with recursively compiled fields | 0.7 |
 | `datetime.date` | Date32 / date32 | 0.11 |
 
-The canonical descriptor names for later types are finalized in their introduction phase. Use explicit descriptors for alternative integer widths/signedness, Float32, large-offset strings/binary/lists, and representation-specific types. Python `int` is not arbitrary precision in this schema: values outside the signed 64-bit domain fail. In strict mode, `float` does not accept integer values as floats; `bool` never substitutes for `int`. Explicit opt-in coercion follows the later conversion contract. Aliases do not authorize Arrow casts, decoding, inference, object reconstruction, or coercion of values/subclasses. Strict Python value rules apply wherever the row path supports the canonical type. Bare `list`, arbitrary `dict`/`Any`/unions, user-defined types, and ambiguous `datetime.datetime`, `datetime.timedelta` or `decimal.Decimal` annotations without required representation parameters fail at schema compilation until explicitly supported. Parameterized type names/metadata are defined when those features ship.
+The canonical descriptor names for later types are finalized in their introduction phase. Use explicit descriptors for alternative integer widths/signedness, Float32, large-offset strings/binary/lists, and representation-specific types. Python `int` is not arbitrary precision in this schema: values outside the signed 64-bit domain fail. In strict mode, `float` does not accept integer values as floats; `bool` never substitutes for `int`. Explicit opt-in coercion follows the later conversion contract. Aliases do not authorize Arrow casts, decoding, inference, object reconstruction, or coercion of values/subclasses. Strict Python value rules apply wherever the row path supports the canonical type. Bare `list`, arbitrary `dict`/`Any`/unions, unsupported user-defined types, and ambiguous `datetime.datetime`, `datetime.timedelta` or `decimal.Decimal` annotations without required representation parameters fail at schema compilation until explicitly supported. Parameterized type names/metadata are defined when those features ship.
 
 `Annotated[float, Range(0, 100)]` is identical to `Annotated[Float64, Range(0, 100)]`; supported `T | None` / `Optional[T]` or `Nullable()` preserves required-field nullability. Compiler tests must verify equivalent descriptors, report/count/managed-budget behavior, and rejection for each alias and its explicit counterpart. Unsupported aliases fail explicitly before consuming input.
 
@@ -88,6 +89,75 @@ class Employee(ValidationModel):
     department: Annotated[str, OneOf("HR", "IT", "Finance")]
     skills: Annotated[list[str], MaxLength(20)]
 ```
+
+## Nested models (0.7)
+
+Reusable model annotations and equivalent required-key TypedDict declarations compile to a fixed-schema struct descriptor. Acyclic forward references to a supported declaration resolve at compile time; model lookup must not execute arbitrary per-value callbacks. Reuse compiled submodel definitions across references; rules, aliases and nullability applied at a particular use site remain local to that use site. Reject cyclic schema declarations, unresolved annotations, incompatible layouts or unsupported optional-key semantics before input consumption.
+
+Illustrative required acceptance example (public names are finalized in the phase):
+
+```python
+from typing import Annotated
+from licanius import ValidationModel, UInt64, PositiveFloat, PositiveInt, MinLength, Column, Ge
+
+class Address(ValidationModel):
+    street: str
+    city: str
+    postal_code: Annotated[str, Column("postalCode")]
+
+class Product(ValidationModel):
+    name: Annotated[str, MinLength(1)]
+    price: PositiveFloat
+    quantity: PositiveInt
+
+class Order(ValidationModel):
+    id: UInt64
+    shipping_address: Address
+    billing_address: Address | None
+    products: Annotated[list[Product], MinLength(1)]
+    tags: list[str]
+    quantities: list[list[Annotated[int, Ge(0)]]]
+```
+
+The quantities annotation applies a scalar comparison to each integer at the innermost dimension. An equivalent required-key TypedDict declaration must compile to the same source-facing struct layout, constraints and nullability, yielding identical acceptance and source error paths; declared-model name metadata may differ. For example:
+
+```python
+from typing import TypedDict
+
+class AddressDict(TypedDict):
+    street: str
+    city: str
+    postalCode: str
+
+class ProductDict(TypedDict):
+    name: Annotated[str, MinLength(1)]
+    price: PositiveFloat
+    quantity: PositiveInt
+
+class OrderDict(TypedDict):
+    id: UInt64
+    shipping_address: AddressDict
+    billing_address: AddressDict | None
+    products: Annotated[list[ProductDict], MinLength(1)]
+    tags: list[str]
+    quantities: list[list[Annotated[int, Ge(0)]]]
+```
+
+TypedDict keys must describe the keys actually present in the preserved source dictionaries (use functional TypedDict syntax for non-identifier keys). A TypedDict alias that would make its declared static key disagree with the returned key is unsupported in the typed identity-preserving API; the ValidationModel form supports distinct declared and external names. No source renaming occurs.
+
+- Core APIs validate an exact Python dictionary, a batch/iterable of dictionaries, and equivalent CPU Arrow struct/list columns using one canonical schema; nested input records are exact dicts and nested lists exact lists. Arrow field ordering, types and encodings are checked recursively, including metadata-only schema preflight. Alternative list/offset widths require explicit descriptors. Fixed schema fields are required unless a later explicit optional-key policy ships. No default insertion, object reconstruction, arbitrary mapping/subclass acceptance or automatic container conversion.
+- Distinguish `Address | None`, `list[Address] | None`, `list[Address | None]`, and `list[list[int]]`. A present null parent is checked once against its nullability and child values are not visited. Empty lists differ from null; length applies to the declared dimension including nullable elements. Per-element `Annotated` rules and nested leaf constraints apply independently at each declared level. Missing/extra keys and wrong container types follow the explicit row shape policy, with nested paths and deterministic codes.
+- Errors include the zero-based top-level row plus typed field and zero-based index path segments (for example row 42, `products[3].price`). Use unambiguous escaping/rendering for unusual external names. Traverse fields in declaration order and lists in index order; visit a present container's own rules before its children. Invalid container shape/type or null suppresses inaccessible descendants; a length-rule failure on an otherwise valid container does not suppress independent child failures. Count each primary node failure once with exact checked totals and deterministic capped prefix across workers/batches. Store bounded segments and apply the diagnostic byte limits without truncating the underlying count or selecting a different prefix.
+- Use a schema-depth bound and bounded traversal stack/metadata per worker. Detect cyclic Python object paths that would be traversed (active ancestors only), reject unsupported depth/cycles explicitly and allow shared acyclic subobjects. Visit shared subobjects per logical occurrence, preserving counts and paths without dataset-sized visited sets. Check parent/child offsets and validity, including slices, before traversal under the Arrow trust contract. Bound resource usage by schema, depth, workers and cap, not overall element count; input/output memory remains separate.
+- In strict and coercibility-report modes, preserve all container identities and never materialize nested model instances. In explicit normalization, convert only supported scalar leaves, reuse unchanged containers/subtrees by identity, copy only necessary ancestor paths and return no output on any invalid input; account for output allocations separately. No promised de-duplication of changed shared subtrees. No arbitrary callbacks. Verify equivalent strict results across supported Python and Arrow paths and opt-in normalization in Python; Arrow text conversion remains subject to the later 0.10 representation gates. Document source-specific policies.
+
+### Nested HTTP and raw JSON (0.8–0.9)
+
+In 0.8 the FastAPI adapter consumes supported decoded nested dictionaries/lists and emits the same canonical nested schema, including reusable object definitions/references, required/nullable distinction, external names, array item schemas and supported constraints. TypedDict annotations preserve nested field/key types without maintaining a parallel declaration. Request/response rejection and bounded path rendering apply at every depth. In 0.9 native raw JSON methods and fused HTTP responses cover supported nested shapes with the same canonical rules, exact numeric lexemes, duplicate-key rejection at all depths, depth/token/record and HTTP limits, and explicit output ownership. Complete validation precedes non-streaming response delivery. CSV remains flat unless separately specified.
+
+### Future nested-model extensions
+
+The following require dedicated later phase decisions and gates; the current 15 releases do not guarantee their availability. Prioritize tagged/discriminated unions with a required explicit discriminator and literal-to-compiled-variant mapping. Reject missing/unknown/ambiguous tags, exercise variant-specific nested paths, deterministic counts and OpenAPI discriminator mapping where applicable. Typed mappings require explicit key/value descriptors, duplicate/null-key and ordering policy, bounded traversal and Arrow Map representation if supported. Recursive model declarations require explicit schema reference resolution, checked maximum data depth and active-path cycle detection; generic models require fully resolved type parameters at compilation, stable canonical descriptor identity and no dynamic per-row dispatch. Each supported source must have a defined representation and independent correctness, ownership, managed-budget and benchmark evidence. Arbitrary Python callbacks, implicit defaults/mutation and transparent model reconstruction remain outside the validation-only contract.
 
 ## 0.1 semantics
 
@@ -172,11 +242,11 @@ API names below are proposed and finalized in their respective phases.
 - `OldModel.diff(NewModel)` compares compiled canonical schema metadata without inspecting input data. Include added/removed/reordered fields, source-name/type/nullability/bounds and other rule changes, nested paths and cross-field rules. Explain directional acceptance impact where provable (for example, a narrowed range rejects some previously accepted values). Distinguish equivalent, breaking, compatible/widening and unknown cases according to documented comparison semantics. Do not promise compatibility for rules whose implications cannot be determined.
 ### Typed FastAPI declarations (0.8)
 
-- Support a TypedDict-based declaration or adapter for the optional FastAPI integration that preserves the user's row type through bulk request and response annotations. The same declared keys, Python field types and supported Licanius constraints drive compiled validation and OpenAPI. Define explicit physical-width metadata where necessary and reject unsupported TypedDict shapes, optional-key semantics or annotations clearly. Verify editor/static checker inference, strict-mode no-reconstruction behavior, and canonical output under explicit coercion. Avoid maintaining parallel runtime and static schema declarations.
+- Adapt the supported 0.7 TypedDict declaration for the optional FastAPI integration that preserves the user's row type through bulk request and response annotations. The same declared keys, Python field types and supported Licanius constraints drive compiled validation and OpenAPI. Define explicit physical-width metadata where necessary and reject unsupported TypedDict shapes, optional-key semantics or annotations clearly. Verify editor/static checker inference, strict-mode no-reconstruction behavior, and canonical output under explicit coercion. Avoid maintaining parallel runtime and static schema declarations.
 
 ## Later explicit extensions
 
-Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. Decide deterministic row-shape coding and counting before 0.2. Encoded storage (0.4): explicit physical descriptor, key and referenced logical values, correct logical rows and null semantics. Nested validation (0.7) and later cross-field (0.12) and dataset rules (0.13) require scoped counts and stable ordering; reserve extension points without prematurely implementing them.
+Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. Decide deterministic row-shape coding and counting before 0.2. Encoded storage (0.4): explicit physical descriptor, key and referenced logical values, correct logical rows and null semantics. Nested validation (0.7), later cross-field rules with typed nested-field references and explicit list-element scope (0.12), and dataset rules (0.13) require scoped counts and stable ordering; reserve extension points without prematurely implementing them.
 
 ## 0.2 streaming limits
 

@@ -26,12 +26,12 @@ Licanius is a planned Rust-first Python library for strict, high-throughput, mem
 | 0.4.0 | Encoded Arrow data and globally bounded diagnostics |
 | 0.5.0 | Strings, binary, length/content/regex constraints, membership and common formats |
 | 0.6.0 | Optimized coercion and native JSON/CSV ingestion |
-| 0.7.0 | Nested lists and structs |
-| 0.8.0 | Optional FastAPI request and response models, including bulk validation |
-| 0.9.0 | Optimized FastAPI raw JSON ingestion and fused response serialization |
+| 0.7.0 | Reusable nested models, TypedDict, multidimensional lists and structs |
+| 0.8.0 | Optional FastAPI request/response models, nested OpenAPI and bulk validation |
+| 0.9.0 | Optimized native nested JSON ingestion and fused FastAPI response serialization |
 | 0.10.0 | Native Arrow text coercion and normalization |
 | 0.11.0 | Temporal and decimal types, including text conversion |
-| 0.12.0 | Cross-field validation and compound predicates |
+| 0.12.0 | Cross-field validation, nested field references and compound predicates |
 | 0.13.0 | Dataset-level validation, aggregates and uniqueness |
 | 0.14.0 | Schema evolution, ecosystem integration and operational tooling |
 | 0.15.0 | Compatibility, portability and release-candidate hardening |
