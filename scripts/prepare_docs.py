@@ -7,6 +7,7 @@ copies of the documentation in Git or importing the Rust extension.
 """
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from pathlib import Path
@@ -15,6 +16,24 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / ".docs-source"
 MARKER = ".licanius-docs-source"
+
+
+def homepage_metadata(text: str) -> str:
+    """Reuse the measured metrics table in the README for the visual homepage."""
+    match = re.search(
+        r"## Performance and memory at a glance\n\n"
+        r"\| ([^\n]+) \|\n\|[^\n]+\|\n\| ([^\n]+) \|",
+        text,
+    )
+    if not match:
+        return text
+    values = [part.strip().strip("*") for part in match.group(1).split(" | ")]
+    labels = [part.strip() for part in match.group(2).split(" | ")]
+    if len(values) != len(labels) or not values:
+        return text
+    cards = [{"value": value, "label": label} for value, label in zip(values, labels)]
+    # JSON is a YAML subset, so MkDocs can parse this front matter safely.
+    return "---\n" + json.dumps({"licanius_cards": cards}, ensure_ascii=False) + "\n---\n" + text
 
 
 def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
@@ -86,6 +105,7 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
                 lambda m: m.group(1) if (destination / m.group(1)).is_file() else m.group(0),
                 text,
             )
+            text = homepage_metadata(text)
         path.write_text(text, encoding="utf-8")
 
 

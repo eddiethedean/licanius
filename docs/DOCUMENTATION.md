@@ -18,7 +18,11 @@ The generated site is in `site/`. To preview it with automatic reload:
 mkdocs serve
 ```
 
-Run `python scripts/prepare_docs.py` again after editing source Markdown or adding assets; edit the original files, not `.docs-source/`. The staging script mirrors repository-relative paths and generates indices for raw evidence directories. Both generated directories are ignored by Git.
+Run `python scripts/prepare_docs.py` again after editing source Markdown or adding assets; edit the original files, not `.docs-source/`. The staging script mirrors repository-relative paths, derives the homepage metric cards from the canonical README benchmark table, and generates indices for raw evidence directories. Both generated directories are ignored by Git.
+
+## Visual design
+
+The site presentation lives in `docs_theme/main.html` and `docs/assets/licanius.css`; the original vector mark is `docs/assets/licanius-mark.svg`. The responsive homepage, header, navigation, and light/dark palettes are presentation-only. The canonical README and benchmark data remain the factual source, and the homepage code example and metric cards are tested.
 
 ## Read the Docs setup (one time)
 

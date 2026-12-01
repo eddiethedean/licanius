@@ -11,26 +11,36 @@ strict: true
 
 theme:
   name: material
+  custom_dir: docs_theme
+  logo: docs/assets/licanius-mark.svg
+  favicon: docs/assets/licanius-mark.svg
   font: false
   palette:
     - scheme: default
-      primary: teal
-      accent: teal
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - scheme: slate
-      primary: teal
-      accent: teal
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
   features:
+    - navigation.tabs
+    - navigation.tabs.sticky
     - navigation.sections
+    - navigation.footer
+    - toc.follow
     - navigation.top
     - search.highlight
     - search.suggest
     - content.code.copy
+
+extra_css:
+  - docs/assets/licanius.css
 
 plugins:
   - search

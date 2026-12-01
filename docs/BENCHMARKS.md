@@ -2,6 +2,10 @@
 
 Licanius is designed to validate existing data quickly with predictable managed native workspace. The graphs below use the measured 0.2.0 candidate results; they are not a claim about every workload or competitor.
 
+[Open the interactive benchmark explorer →](benchmark-graphics/phase-0.2.0-lines-explorer.html){ .md-button .md-button--primary }
+
+Hover, tap, or use the keyboard to compare exact measured values by size.
+
 ## Arrow runtime
 
 ![Arrow validation runtime across measured row counts](benchmark-graphics/phase-0.2.0-lines-arrow-runtime.png)
@@ -19,8 +23,6 @@ Licanius is designed to validate existing data quickly with predictable managed 
 ![Coercion runtime by size and conversion rate](benchmark-graphics/phase-0.2.0-lines-coercion-runtime.png)
 
 ![Coercion RSS by size and conversion rate](benchmark-graphics/phase-0.2.0-lines-coercion-memory.png)
-
-[Open the interactive benchmark explorer](benchmark-graphics/phase-0.2.0-lines-explorer.html) for mouse-hover values, touch or keyboard interaction, and exact-value tables.
 
 ## Evidence and reproduction
 

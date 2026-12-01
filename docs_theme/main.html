@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+
+{% block hero %}
+  {% if page.is_homepage %}
+    <section class="lc-hero" aria-labelledby="lc-hero-title">
+      <div class="lc-hero__inner md-grid">
+        <div class="lc-hero__grid">
+          <div class="lc-hero__copy">
+            <div class="lc-eyebrow">
+              <span class="lc-eyebrow__dot" aria-hidden="true"></span>
+              LICANIUS / DOCUMENTATION
+            </div>
+            <p id="lc-hero-title" class="lc-hero__title">Validate more.<br><span>Allocate less.</span></p>
+            <p class="lc-hero__description">Native Rust validation for data that already exists. Strict schemas, exact diagnostics, and predictable managed memory for Python.</p>
+            <div class="lc-hero__actions">
+              <a class="lc-button lc-button--primary" href="#quick-start">Get started <span aria-hidden="true">↗</span></a>
+              <a class="lc-button lc-button--secondary" href="{{ 'docs/BENCHMARKS/' | url }}">Explore benchmarks <span aria-hidden="true">→</span></a>
+            </div>
+            <div class="lc-hero__facts">
+              <span>Python 3.11+</span><span>Rust core</span><span>MIT licensed</span>
+            </div>
+          </div>
+          <div class="lc-code" aria-label="Example: validate existing Python records">
+            <div class="lc-code__top">
+              <div class="lc-code__dots" aria-hidden="true"><i></i><i></i><i></i></div>
+              <span>validation.py</span>
+              <span class="lc-code__badge">PYTHON</span>
+            </div>
+            <pre><code><span class="lc-c-key">import</span> licanius <span class="lc-c-key">as</span> lc
+
+<span class="lc-c-key">class</span> <span class="lc-c-type">Event</span>(lc.ValidationModel):
+    id: lc.UInt64
+
+schema = Event.<span class="lc-c-func">compile</span>()
+rows = [{"id": 42}]
+report = schema.<span class="lc-c-func">validate_rows</span>(rows)
+
+<span class="lc-c-func">print</span>(report.valid)</code></pre>
+            <div class="lc-code__result"><span class="lc-code__check" aria-hidden="true">✓</span> <span>True</span><span class="lc-code__result-caption">VALIDATION PASSED</span></div>
+          </div>
+        </div>
+        {% if page.meta.licanius_cards %}
+          <div class="lc-metrics" aria-label="Measured performance highlights">
+            {% for card in page.meta.licanius_cards %}
+              <div class="lc-metric">
+                <span class="lc-metric__value">{{ card.value | e }}</span>
+                <span class="lc-metric__label">{{ card.label | e }}</span>
+              </div>
+            {% endfor %}
+          </div>
+          <p class="lc-metrics-note">Measured candidate benchmarks, not universal guarantees. <a href="#benchmark-details">See workloads and methodology →</a></p>
+        {% endif %}
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+  {% if page.is_homepage %}
+    <nav class="lc-entry" aria-label="Explore Licanius documentation">
+      <a href="#quick-start" class="lc-entry-card">
+        <span class="lc-entry-card__tag">01 / START</span>
+        <strong>Quick start</strong>
+        <span>Validate Arrow and Python data with a compiled schema.</span>
+        <span class="lc-entry-card__arrow" aria-hidden="true">↗</span>
+      </a>
+      <a href="{{ 'docs/CONTRACT/' | url }}" class="lc-entry-card">
+        <span class="lc-entry-card__tag">02 / LEARN</span>
+        <strong>API contract</strong>
+        <span>Types, constraints, error semantics, and ownership.</span>
+        <span class="lc-entry-card__arrow" aria-hidden="true">↗</span>
+      </a>
+      <a href="{{ 'docs/BENCHMARKS/' | url }}" class="lc-entry-card">
+        <span class="lc-entry-card__tag">03 / MEASURE</span>
+        <strong>Benchmarks</strong>
+        <span>Compare measured speed and memory across sizes.</span>
+        <span class="lc-entry-card__arrow" aria-hidden="true">↗</span>
+      </a>
+    </nav>
+  {% endif %}
+  {{ super() }}
+{% endblock %}
