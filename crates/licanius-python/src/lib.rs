@@ -1358,8 +1358,18 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
             .get(position)
             .is_some_and(|expected| key.is(expected.bind(py)));
         all_keys_identical &= identical;
+        let reordered_identity = if !identical && config.field_keys.len() <= 8 {
+            config
+                .field_keys
+                .iter()
+                .position(|expected| key.is(expected.bind(py)))
+        } else {
+            None
+        };
         let index = if identical {
             Some(position)
+        } else if reordered_identity.is_some() {
+            reordered_identity
         } else if let Ok(string) = key.cast_exact::<PyString>() {
             string.to_str().ok().and_then(|name| {
                 if config

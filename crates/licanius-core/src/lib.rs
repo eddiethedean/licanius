@@ -915,7 +915,18 @@ impl Accumulator {
                 if !field.nullable {
                     self.null_run(0, values.len(), index);
                 }
-            } else if nulls.null_count() <= values.len() / 8 {
+            } else if nulls.null_count() <= values.len() / 8 || {
+                // Density alone is insufficient: a clustered 50% mask still has
+                // long valid spans. Probe up to 16 words for run fragmentation.
+                let chunks = nulls.inner().bit_chunks();
+                let (runs, words) = chunks
+                    .iter_padded()
+                    .take(16)
+                    .fold((0, 0), |(runs, words), word| {
+                        (runs + (word & !(word << 1)).count_ones(), words + 1)
+                    });
+                runs <= 2 * words
+            } {
                 let mut previous = 0;
                 for (start, end) in nulls.valid_slices() {
                     if !field.nullable {

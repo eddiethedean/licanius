@@ -25,6 +25,7 @@ CASES = {
     "arrow-sparse": (1000000, "sparse"),
     "arrow-null-12": (1000000, "null12"),
     "arrow-null-50": (1000000, "null50"),
+    "arrow-null-50-fragmented": (1000000, "null50frag"),
     "arrow-null-90": (1000000, "null90"),
     "arrow-5m-cap0": (5000000, "valid"),
     "row-typed": (100000, "typed"),
@@ -90,7 +91,11 @@ def worker(a):
             prefix = [(n - 1, "salary")][:cap]
         if kind.startswith("null"):
             # Deterministic periodic distribution, with a final failing valid value.
-            mask = np.arange(n) % 100 < int(kind[4:])
+            mask = (
+                np.arange(n) % 2 == 0
+                if kind.endswith("frag")
+                else np.arange(n) % 100 < int(kind[4:])
+            )
             salary[mask] = float("nan")
             salary[-1] = -1.0
             mask[-1] = False

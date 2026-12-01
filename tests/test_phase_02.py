@@ -530,7 +530,8 @@ def test_portable_range_reductions_preserve_prefix_across_tiles_and_slices(cap, 
 
 @pytest.mark.parametrize('density', [1, 8, 32, 57, 64])
 @pytest.mark.parametrize('offset', [0, 1, 63])
-def test_adaptive_validity_words_match_independent_oracle(density, offset):
+@pytest.mark.parametrize('fragmented', [False, True])
+def test_adaptive_validity_words_match_independent_oracle(density, offset, fragmented):
     from licanius import Range
 
     class Row(ValidationModel):
@@ -539,9 +540,10 @@ def test_adaptive_validity_words_match_independent_oracle(density, offset):
         flag: Annotated[Bool, Eq(True)]
 
     n = 263
-    numbers = [None if i % 64 < density else i % 70 for i in range(n)]
-    ints = [None if (i + 3) % 64 < density else i for i in range(n)]
-    flags = [None if (i + 17) % 64 < density else i % 2 == 0 for i in range(n)]
+    scale = 17 if fragmented else 1
+    numbers = [None if (i * scale) % 64 < density else i % 70 for i in range(n)]
+    ints = [None if ((i + 3) * scale) % 64 < density else i for i in range(n)]
+    flags = [None if ((i + 17) * scale) % 64 < density else i % 2 == 0 for i in range(n)]
     table = pa.table({'number': pa.array(numbers, type=pa.uint16()),
                       'unconstrained': pa.array(ints, type=pa.int64()),
                       'flag': pa.array(flags, type=pa.bool_())}).slice(offset)
