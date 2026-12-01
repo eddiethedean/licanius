@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use compact native validation sample tuples, a matching-schema fast path, adaptive wide-key identity lookup, and safe alternating/mixed validity word reductions.
+
 - Compile native-width scalar row rules and schema-owned key lookup, optimize dense normalized output, and select Arrow bitmap traversal by validity fragmentation; retain same-ABI prototype benchmark evidence.
 
 - Optimize portable Arrow range scans with typed count reductions, bounded sampling, and offset-aware validity traversal.

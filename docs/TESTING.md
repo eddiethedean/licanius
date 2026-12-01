@@ -48,6 +48,8 @@ The optimized wheel from `f4834e596fcc03e22afc4bc445f0fb9695534e5c` (SHA-256 `7e
 
 The final same-ABI optimization wheel from `66ebec96f0b9a883581ea78d46ecebce5a9d5248` (SHA-256 `8b985f13f91110a7c3014eda51d70c56d2308919835acddef0e95488deea1018`) passed 242 installed Python tests, including independent cluster/fragmentation and bitmap-offset cases, scalar error precedence, reordered schema-key identity, and dense normalized output identity. Rust workspace tests, formatting and Clippy passed locally; current-head platform CI is required.
 
+The remaining-gap optimization wheel from `a8c24339848149eee2696e04d088997a52452b49` (SHA-256 `4beae5bf18219328c322354735a487053ed0faccb4c585b1e0d486511d2d6260`) passed 250 installed Python tests, including matching-schema extension and budget tests, alternating valid words with exact counts and primary errors, and adaptive wide-key reuse transitions with deterministic shape diagnostics. Rust workspace tests, formatting and Clippy passed locally.
+
 Keep Python row fixtures independent of Arrow producer fixtures so row support runs on all eight wheel targets, including native Windows ARM64 CPython 3.14. Preserve the existing Arrow support limitation there until a conforming producer passes. The checked local suite includes width boundary and oracle cases, numeric rule behavior, nullable values, exact dict/key handling, limits and probe exceptions, text grammar and conversion boundaries, copy-on-write identity, workspace estimates and the README examples. The broader platform, ownership, shape, width/key-order, benchmark and artifact matrix in the phase plan remains required; a local test count alone does not close those gates.
 
 ## Method
