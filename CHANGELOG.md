@@ -4,6 +4,8 @@
 
 - Implemented the unreleased 0.1 strict Arrow validator for `UInt8`, `UInt64` and `Float64`, nullable fields, numeric bounds, deterministic bounded reports, schema inspection and managed workspace estimates.
 - Added Arrow C Data/Stream ingestion, schema-first rejection, single-batch scanning, ownership tests, a Python semantic oracle, and expanded bitmap/chunk/stream edge coverage.
+- Added exact-once release-callback instrumentation for valid C Array/C Stream capsules on success, schema rejection and producer failure; documented each production unsafe boundary.
+- Cleaned Rust Clippy warnings and removed Cargo packaging metadata warnings.
 - Added a fresh-process PyArrow/Polars benchmark harness and recorded local advisory results; current serial timings do not establish a speed advantage.
 - Split build, integration-test and benchmark dependencies; Windows ARM64 uses package/API smoke tests because the pinned PyArrow release has no Windows ARM64 wheel.
 - Reorganized the roadmap into 15 separately gated feature releases, preserving the early 0.2 coercion and 0.8 FastAPI milestones (ADR-017).

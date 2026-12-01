@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gc
+import ctypes
 import math
 import random
 import weakref
@@ -685,3 +686,137 @@ def test_zero_copy_stream_ownership_does_not_keep_memory_pool_allocation(employe
     del table
     gc.collect()
     assert pool.bytes_allocated() == 0
+
+
+class _CArrowArray(ctypes.Structure):
+    _fields_ = [
+        ("length", ctypes.c_int64),
+        ("null_count", ctypes.c_int64),
+        ("offset", ctypes.c_int64),
+        ("n_buffers", ctypes.c_int64),
+        ("n_children", ctypes.c_int64),
+        ("buffers", ctypes.c_void_p),
+        ("children", ctypes.c_void_p),
+        ("dictionary", ctypes.c_void_p),
+        ("release", ctypes.c_void_p),
+        ("private_data", ctypes.c_void_p),
+    ]
+
+
+class _CArrowSchema(ctypes.Structure):
+    _fields_ = [
+        ("format", ctypes.c_void_p),
+        ("name", ctypes.c_void_p),
+        ("metadata", ctypes.c_void_p),
+        ("flags", ctypes.c_int64),
+        ("n_children", ctypes.c_int64),
+        ("children", ctypes.c_void_p),
+        ("dictionary", ctypes.c_void_p),
+        ("release", ctypes.c_void_p),
+        ("private_data", ctypes.c_void_p),
+    ]
+
+
+class _CArrowArrayStream(ctypes.Structure):
+    _fields_ = [
+        ("get_schema", ctypes.c_void_p),
+        ("get_next", ctypes.c_void_p),
+        ("get_last_error", ctypes.c_void_p),
+        ("release", ctypes.c_void_p),
+        ("private_data", ctypes.c_void_p),
+    ]
+
+
+def _count_arrow_capsule_release(capsule, capsule_name, layout):
+    """Wrap a valid producer callback to count release without changing its work."""
+    get_pointer = ctypes.pythonapi.PyCapsule_GetPointer
+    get_pointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
+    get_pointer.restype = ctypes.c_void_p
+    pointer = get_pointer(capsule, capsule_name)
+    raw = layout.from_address(pointer)
+    release_type = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+    original_release = release_type(raw.release)
+    calls = [0]
+
+    def counted_release(address):
+        calls[0] += 1
+        original_release(address)
+
+    wrapper = release_type(counted_release)
+    raw.release = ctypes.cast(wrapper, ctypes.c_void_p).value
+    return calls, wrapper
+
+
+@pytest.mark.parametrize("protocol", ["array", "stream"])
+@pytest.mark.parametrize("reject_schema", [False, True])
+def test_arrow_release_callbacks_run_exactly_once(protocol, reject_schema, employee_schema):
+    batch = employee_table().to_batches()[0]
+    if reject_schema:
+        batch = batch.rename_columns(["wrong_name", "age", "salary"])
+    callbacks = []
+
+    if protocol == "array":
+        exported = batch.__arrow_c_array__()
+        calls = [
+            _count_arrow_capsule_release(exported[0], b"arrow_schema", _CArrowSchema),
+            _count_arrow_capsule_release(exported[1], b"arrow_array", _CArrowArray),
+        ]
+
+        class ArrayOnly:
+            def __arrow_c_array__(self, requested_schema=None):
+                return exported
+
+        source = ArrayOnly()
+    else:
+        reader = pa.RecordBatchReader.from_batches(batch.schema, [batch])
+        exported = reader.__arrow_c_stream__()
+        calls = [
+            _count_arrow_capsule_release(
+                exported, b"arrow_array_stream", _CArrowArrayStream
+            )
+        ]
+
+        class StreamOnly:
+            def __arrow_c_stream__(self, requested_schema=None):
+                return exported
+
+        source = StreamOnly()
+        callbacks.append(reader)
+
+    callbacks.extend(callback for _, callback in calls)
+    if reject_schema:
+        with pytest.raises(SchemaMismatchError):
+            employee_schema.validate_many(source)
+    else:
+        assert employee_schema.validate_many(source).rows_examined == batch.num_rows
+
+    del source, exported, batch
+    callbacks.clear()
+    gc.collect()
+    assert [count[0] for count, _ in calls] == [1] * len(calls)
+
+
+def test_arrow_stream_release_callback_runs_once_after_producer_error(employee_schema):
+    table = employee_table()
+
+    def batches():
+        yield table.to_batches()[0]
+        raise RuntimeError("instrumented stream failure")
+
+    reader = pa.RecordBatchReader.from_batches(table.schema, batches())
+    exported = reader.__arrow_c_stream__()
+    calls, callback = _count_arrow_capsule_release(
+        exported, b"arrow_array_stream", _CArrowArrayStream
+    )
+
+    class StreamOnly:
+        def __arrow_c_stream__(self, requested_schema=None):
+            return exported
+
+    source = StreamOnly()
+    with pytest.raises(ProducerError, match="instrumented stream failure"):
+        employee_schema.validate_many(source)
+
+    del source, exported, reader, table, callback
+    gc.collect()
+    assert calls == [1]
