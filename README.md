@@ -2,29 +2,21 @@
 
 **Strict, memory-bounded Arrow validation for Python, powered by Rust.**
 
-This is the repository README, including project and release status. The package description shown on PyPI is maintained separately in [README-PyPI.md](README-PyPI.md).
-
-Licanius checks existing Arrow tables and streams against a compiled Python schema. Its first release focuses on fixed-width numeric columns, nullability, numeric bounds, schema compatibility, and bounded error reports. It does not coerce values or rebuild rows.
-
-> **Release status:** Version 0.1.0 is not yet published to PyPI. The installation command below will work after release.
+Licanius validates existing Apache Arrow tables and streams against reusable Python schemas. The Rust implementation checks fixed-width numeric data without coercing values or rebuilding rows.
 
 ## Install
-
-After 0.1.0 is published:
 
 ```bash
 python -m pip install licanius
 ```
 
-Licanius has no PyArrow runtime dependency. Install PyArrow to create Arrow inputs and use its C Data or C Stream interface:
+Licanius has no PyArrow runtime dependency. Install PyArrow to create Arrow inputs in Python:
 
 ```bash
 python -m pip install pyarrow
 ```
 
 ## Quick start
-
-Declare a schema with `ValidationModel`, compile it once, then validate an Arrow table:
 
 ```python
 from typing import Annotated
@@ -54,39 +46,32 @@ report = schema.validate_many(
     memory_budget=estimate.required_bytes,
 )
 
-print(report.valid)       # False
-print(report.error_count) # 1
-print(report.errors[0])   # row 1, field "age", below its lower bound
+if not report.valid:
+    print(f"Found {report.error_count} invalid value(s)")
+    for error in report.errors:
+        print(error)
 ```
 
-`ValidationModel` declares a schema; it is not a data object and does not create Python rows. Compile the schema once and reuse it. `validate_many` checks all input rows, counts every validation error, and retains at most `max_errors` diagnostic samples. Call `report.raise_for_errors()` to raise a `ValidationError` carrying that same report.
+`ValidationModel` declares a schema; it is not a row model and does not construct output objects. Compile once and reuse the resulting schema. Validation examines the full input, counts all errors, and retains at most `max_errors` diagnostic samples. `report.raise_for_errors()` raises a `ValidationError` carrying the same report without rescanning the input.
 
-Check metadata without scanning values with `schema.check_schema(table.schema)`. Use `schema.estimate_workspace()` to inspect Licanius-managed workspace before validation. The budget applies to Licanius-controlled native workspace; Arrow buffers, producer allocations, Python objects, dependencies, and process RSS are separate.
+Use `schema.check_schema(metadata)` to inspect schema compatibility without scanning values. Use `schema.estimate_workspace()` to see the native workspace required for validation.
 
-## Version 0.1 support
+## Supported validation
 
 - Types: `UInt8`, `UInt64`, `Float64`, and Python `float` as an alias for `Float64`.
-- Rules: inclusive and exclusive numeric bounds, inclusive ranges, and nullable fields.
-- Inputs: supported Arrow tables, record batches, arrays, and streams through the Arrow C Data and C Stream interfaces.
-- Behavior: strict physical types, no implicit casts, coercion, row reconstruction, or input mutation.
-- Reports: exact error counts with a deterministic, user-selected cap on retained error details.
-- Python: CPython 3.11 and newer through the CPython 3.11 stable ABI on the [supported wheel targets](docs/RELEASING.md#python-wheel-targets).
+- Rules: nullable fields, inclusive and exclusive numeric bounds, and inclusive ranges.
+- Inputs: supported Arrow tables, record batches, arrays, and streams through Arrow C Data and C Stream interfaces.
+- Behavior: strict types; no implicit casts, coercion, row reconstruction, or input mutation.
+- Reports: exact error counts with deterministic, bounded diagnostic details.
+- Python: CPython 3.11 and newer through the CPython 3.11 stable ABI.
 
-Windows ARM64 is a package and API smoke-test target in 0.1; Arrow producer ingestion is not supported or claimed on that platform. Other limits and release evidence are tracked in the [0.1 phase plan](docs/phases/0.1.md).
+The workspace budget covers Licanius-controlled native memory. It does not include Arrow buffers, producer and dependency allocations, Python objects, or process RSS. See the [memory and benchmark documentation](https://github.com/eddiethedean/licanius/blob/main/docs/PERFORMANCE.md) for measurement details.
 
-## Performance and memory
+Windows ARM64 is a package and API smoke-test target; Arrow producer ingestion is not supported on that platform. See the [supported wheel targets](https://github.com/eddiethedean/licanius/blob/main/docs/RELEASING.md#python-wheel-targets) for platform details.
 
-Licanius reports its managed native workspace separately from process RSS. In the current 0.1 local preflight, the measured implementation remained slower than PyArrow and Polars on the large numeric cases. Those local measurements are advisory, not a dedicated-host release benchmark. See the [raw benchmark record](docs/releases/0.1.0-local-preflight-benchmark.json) and [benchmark protocol](docs/PERFORMANCE.md). No speedup claim is made.
+## Development and roadmap
 
-## Project status and roadmap
-
-The release workflow builds and tests distributions from the version tag, then publishes them to PyPI. Publication remains pending completion of the 0.1 phase gates and one-time PyPI setup. See [release steps and status](docs/RELEASING.md).
-
-The project plans 15 incremental 0.x releases. Later phases cover additional primitive types, optional coercion, strings and regex rules, nested models, native JSON/CSV paths, and optional FastAPI integration. These features are not part of 0.1. See the [roadmap](ROADMAP.md) for planned scope and gates; plans are not promises of shipped behavior or release dates.
-
-## Development
-
-To build from a checkout, install the development requirements and Rust toolchain, then run:
+To build from a checkout, install the Rust toolchain and development requirements:
 
 ```bash
 python -m pip install -r requirements-dev.txt
@@ -95,4 +80,6 @@ python -m pytest -q
 cargo test --workspace --locked
 ```
 
-The project license is MIT. Third-party dependency licenses and notices are included in [LICENSES/THIRD-PARTY-NOTICES.md](LICENSES/THIRD-PARTY-NOTICES.md).
+The [roadmap](https://github.com/eddiethedean/licanius/blob/main/ROADMAP.md) describes planned 0.x features. Planned features are not part of the supported API until implemented and documented.
+
+Licanius-authored code is licensed under MIT. Third-party dependency licenses and notices are included in [LICENSES/THIRD-PARTY-NOTICES.md](https://github.com/eddiethedean/licanius/blob/main/LICENSES/THIRD-PARTY-NOTICES.md).
