@@ -1,72 +1,96 @@
 # Licanius
 
-**Validate data, not copies.**
+**Strict, memory-bounded Arrow validation for Python, powered by Rust.**
 
-Licanius is a Rust-first Python library for strict, memory-bounded validation. The current unreleased implementation validates fixed-width Arrow tables and streams without reconstructing rows. Python row validation, coercion, richer types and native JSON/CSV ingestion remain roadmap work.
+Licanius checks existing Arrow tables and streams against a compiled Python schema. Its first release focuses on fixed-width numeric columns, nullability, numeric bounds, schema compatibility, and bounded error reports. It does not coerce values or rebuild rows.
 
-## Status
+> **Release status:** Version 0.1.0 is an unpublished release candidate. The source is in this repository, and the tested candidate distributions are retained as a GitHub Actions artifact. The package has not been released to PyPI; the installation command below will work after publication.
 
-**Unreleased 0.1.0 candidate.** The repository contains a working strict Arrow validator for `UInt8`, `UInt64` and `Float64`, nullable fields, numeric bounds, schema checks, bounded reports and a managed workspace estimate. CI has built and tested the eight wheel targets. A candidate workflow has also built and checked a bundle containing those eight wheels, the source archive and a hash manifest. Windows ARM64 has package/API smoke support; Arrow producer validation is not claimed there in 0.1. The package metadata is set to `0.1.0`; no production release has been published. Dedicated-host performance/memory evidence, approval of a frozen candidate's manifest, and maintainer publishing setup remain open. See the [phase status](docs/phases/0.1.md). Earlier proof-of-concept results are research only; the new implementation is tested and measured independently in this repository.
+## Install
 
-## Project principles
-
-- Strict validation by default. Explicit optional coercion checks converted values or returns requested normalized output without mutating input; reject silent casts, repair and filtering.
-- Arrow-first, zero-copy ingestion where the producer and representation permit it.
-- Exact counts with bounded, deterministic error detail; predictable native workspace independent of row count for supported streaming checks.
-- Rust owns computation, Python owns the user-facing declaration and integration boundary.
-- Measure complete public calls, verify equivalent semantics, and separate managed workspace from process-wide RSS.
-
-## Roadmap
-
-| Release | Scope |
-|---|---|
-| 0.1.0 | Strict primitive Arrow validation and trustworthy ownership ([implementation plan](docs/phases/0.1.md)) |
-| 0.2.0 | Complete fixed-width primitives, streaming, Python rows and basic optional coercion |
-| 0.3.0 | Measured parallelism, fused numeric kernels and SIMD |
-| 0.4.0 | Encoded Arrow data and globally bounded diagnostics |
-| 0.5.0 | Strings, binary, length/content/regex constraints, membership and common formats |
-| 0.6.0 | Optimized coercion and native JSON/CSV ingestion |
-| 0.7.0 | Reusable nested models, TypedDict, multidimensional lists and structs |
-| 0.8.0 | Optional FastAPI request/response models, nested OpenAPI and bulk validation |
-| 0.9.0 | Optimized native nested JSON ingestion and fused FastAPI response serialization |
-| 0.10.0 | Native Arrow text coercion and normalization |
-| 0.11.0 | Temporal and decimal types, including text conversion |
-| 0.12.0 | Cross-field validation, nested field references and compound predicates |
-| 0.13.0 | Dataset-level validation, aggregates and uniqueness |
-| 0.14.0 | Schema evolution, ecosystem integration and operational tooling |
-| 0.15.0 | Compatibility, portability and release-candidate hardening |
-
-See [ROADMAP.md](ROADMAP.md) for the exact requirements and gates across all 15 planned releases. A separate stability review follows 0.15.0 before any 1.0 release. A phase is not released until its new and inherited gates pass; dates are intentionally not promised.
-
-## Local development
-
-Requires Rust 1.96.0 and CPython 3.11+. The configured release workflow builds CPython 3.11 stable-ABI wheels for [eight Linux, macOS and Windows targets](docs/RELEASING.md#python-wheel-targets); main CI passed the build and matching runtime matrix. A versioned candidate bundle with its sdist and generated manifest has been prepared; the manifest has not been approved for publication.
+After 0.1.0 is published:
 
 ```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
+python -m pip install licanius
+```
+
+Licanius has no PyArrow runtime dependency. Install PyArrow to create Arrow inputs and use its C Data or C Stream interface:
+
+```bash
+python -m pip install pyarrow
+```
+
+## Quick start
+
+Declare a schema with `ValidationModel`, compile it once, then validate an Arrow table:
+
+```python
+from typing import Annotated
+
+import pyarrow as pa
+
+from licanius import Ge, Le, PositiveFloat, UInt8, UInt64, ValidationModel
+
+
+class Employee(ValidationModel):
+    id: Annotated[UInt64, Ge(1), Le(1_000_000_000)]
+    age: Annotated[UInt8, Ge(18), Le(120)]
+    salary: PositiveFloat | None
+
+
+schema = Employee.compile()
+table = pa.table({
+    "id": pa.array([1, 2, 3], type=pa.uint64()),
+    "age": pa.array([30, 17, 41], type=pa.uint8()),
+    "salary": pa.array([10.0, 20.0, None], type=pa.float64()),
+})
+
+estimate = schema.estimate_workspace(max_errors=10)
+report = schema.validate_many(
+    table,
+    max_errors=10,
+    memory_budget=estimate.required_bytes,
+)
+
+print(report.valid)       # False
+print(report.error_count) # 1
+print(report.errors[0])   # row 1, field "age", below its lower bound
+```
+
+`ValidationModel` declares a schema; it is not a data object and does not create Python rows. Compile the schema once and reuse it. `validate_many` checks all input rows, counts every validation error, and retains at most `max_errors` diagnostic samples. Call `report.raise_for_errors()` to raise a `ValidationError` carrying that same report.
+
+Check metadata without scanning values with `schema.check_schema(table.schema)`. Use `schema.estimate_workspace()` to inspect Licanius-managed workspace before validation. The budget applies to Licanius-controlled native workspace; Arrow buffers, producer allocations, Python objects, dependencies, and process RSS are separate.
+
+## Version 0.1 support
+
+- Types: `UInt8`, `UInt64`, `Float64`, and Python `float` as an alias for `Float64`.
+- Rules: inclusive and exclusive numeric bounds, inclusive ranges, and nullable fields.
+- Inputs: supported Arrow tables, record batches, arrays, and streams through the Arrow C Data and C Stream interfaces.
+- Behavior: strict physical types, no implicit casts, coercion, row reconstruction, or input mutation.
+- Reports: exact error counts with a deterministic, user-selected cap on retained error details.
+- Python: CPython 3.11 and newer through the CPython 3.11 stable ABI on the [supported wheel targets](docs/RELEASING.md#python-wheel-targets).
+
+Windows ARM64 is a package and API smoke-test target in 0.1; Arrow producer ingestion is not supported or claimed on that platform. Other limits and release evidence are tracked in the [0.1 phase plan](docs/phases/0.1.md).
+
+## Performance and memory
+
+Licanius reports its managed native workspace separately from process RSS. In the current 0.1 local preflight, the measured implementation remained slower than PyArrow and Polars on the large numeric cases. Those local measurements are advisory, not a dedicated-host release benchmark. See the [raw benchmark record](docs/releases/0.1.0-local-preflight-benchmark.json) and [benchmark protocol](docs/PERFORMANCE.md). No speedup claim is made.
+
+## Project status and roadmap
+
+The 0.1 candidate has passed the repository CI matrix and produced a tested candidate bundle. Publication remains pending release evidence review and the required maintainer publishing setup. Follow the [release gates](docs/RELEASING.md) for current evidence and status.
+
+The project plans 15 incremental 0.x releases. Later phases cover additional primitive types, optional coercion, strings and regex rules, nested models, native JSON/CSV paths, and optional FastAPI integration. These features are not part of 0.1. See the [roadmap](ROADMAP.md) for planned scope and gates; plans are not promises of shipped behavior or release dates.
+
+## Development
+
+To build from a checkout, install the development requirements and Rust toolchain, then run:
+
+```bash
 python -m pip install -r requirements-dev.txt
 maturin develop --release --locked
 python -m pytest -q
 cargo test --workspace --locked
-cargo fmt --all -- --check
 ```
 
-The package has no PyArrow or Polars runtime dependency. Install PyArrow to use the Arrow C Data/Stream input paths on supported producer platforms. `requirements-dev.txt` installs the full test and benchmark stack; Windows ARM64 can instead install `requirements-build.txt` plus `pytest==9.1.1` and run `python -m pytest -q tests/test_package_smoke.py`, because the pinned PyArrow test release does not publish a Windows ARM64 wheel. Arrow producer support on Windows ARM64 is outside the 0.1 support claim. Do not treat this unreleased build as a production release.
-
-## Planning documents
-
-- [Roadmap and phase gates](ROADMAP.md)
-- [Technical architecture](docs/ARCHITECTURE.md)
-- [Validation and error contract](docs/CONTRACT.md)
-- [Correctness and test strategy](docs/TESTING.md)
-- [Performance and reproducible benchmarks](docs/PERFORMANCE.md)
-- [Project and third-party license information](LICENSES/THIRD-PARTY-NOTICES.md)
-- [Locked Rust dependency metadata](docs/DEPENDENCIES.md)
-- [What the prototype taught us](docs/RESEARCH.md)
-- [Release gates and publication procedure](docs/RELEASING.md)
-- [Decision log](docs/DECISIONS.md)
-- [Release evidence template](docs/releases/TEMPLATE.md)
-- [Contributing](CONTRIBUTING.md)
-
-Licanius-authored code is licensed under the MIT License; bundled Rust dependency licenses and notices are listed in [LICENSES/THIRD-PARTY-NOTICES.md](LICENSES/THIRD-PARTY-NOTICES.md).
+The project license is MIT. Third-party dependency licenses and notices are included in [LICENSES/THIRD-PARTY-NOTICES.md](LICENSES/THIRD-PARTY-NOTICES.md).
