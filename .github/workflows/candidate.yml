@@ -1,5 +1,12 @@
 name: Release candidate
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/candidate.yml
+      - Cargo.toml
+      - Cargo.lock
+      - pyproject.toml
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,6 +1,6 @@
 # Release gates and publication policy
 
-The package metadata is currently set to the unreleased `0.1.0` candidate. This does not mean a release has been approved or published. A manually dispatched Release candidate workflow builds and tests distributions from main. The tag-triggered Release to PyPI workflow matches `v*.*.*`, verifies the annotated tag and approved manifest, runs the regular commit CI checks, then publishes only the previously tested candidate distributions with `PYPI_API_TOKEN`.
+The package metadata is currently set to the unreleased `0.1.0` candidate. This does not mean a release has been approved or published. The Release candidate workflow builds and tests distributions from main when manually dispatched or when a main push changes the Python/Cargo version metadata, Cargo lockfile, or candidate workflow itself. This narrow push trigger prepares and tests a candidate without publishing it. The tag-triggered Release to PyPI workflow matches `v*.*.*`, verifies the annotated tag and approved manifest, runs the regular commit CI checks, then publishes only the previously tested candidate distributions with `PYPI_API_TOKEN`.
 
 ## Phase lifecycle
 
