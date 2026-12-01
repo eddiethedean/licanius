@@ -1,0 +1,6 @@
+# Documentation build only; never installed as a Licanius runtime dependency.
+mkdocs==1.6.1
+mkdocs-material==9.7.7
+# Heading slug and Markdown behavior are part of the strict link checks.
+markdown==3.11.4
+pymdown-extensions==13.1.2

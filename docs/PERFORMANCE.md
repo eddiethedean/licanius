@@ -1,5 +1,7 @@
 # Performance and benchmark plan
 
+For the measured 0.2.0 comparison charts, see [Benchmark results](BENCHMARKS.md). This document records measurement policy, historical results and the benchmark plans for upcoming phases; later workload descriptions are targets, not claims of implemented support.
+
 Primary objective: validate large inputs with bounded native workspace. Preserve strict validation as the default and measure explicit coercion/normalization and raw text ingestion as separate workloads. Improve throughput while preserving full counts and bounded deterministic diagnostics. Performance claims apply only to the exact measured workloads, versions and reporting contracts.
 
 ## Canonical workloads
@@ -107,7 +109,164 @@ The [0.2 implementation plan](phases/0.2.md#6-portable-execution-ownership-and-m
 
 ### Phase 0.2 published graphics
 
-The [0.2 README checklist](phases/0.2.md#8-readme-and-benchmark-graphics-mandatory-release-deliverable) is a release gate. Generate four versioned chart families directly from retained raw evidence: Arrow time (A-primitive), Arrow memory (A-memory plus matched RSS), strict Python row time/RSS (R-typed), and coercion time/memory (C-conversion and R-memory). Use like-workload panels, clearly differentiate report-only from retained outputs, and disclose comparison gaps. Include chart-generation commands and files, preserve existing 0.1 assets, and use version-specific release-tag image URLs in the root/PyPI README. No graphic may extrapolate unmeasured improvements. Check readability, exact numeric agreement with the raw data, and rendering on both GitHub and PyPI.
+The [0.2 README checklist](phases/0.2.md#8-readme-and-benchmark-graphics-mandatory-release-deliverable) is a release gate. Generate four versioned chart families directly from retained raw evidence: Arrow time (A-primitive), Arrow memory (A-memory plus matched RSS), strict Python row time/RSS (R-typed), and coercion time/memory (C-conversion and R-memory). Use like-workload panels, clearly differentiate report-only from retained outputs, and disclose comparison gaps. Include chart-generation commands and files, preserve existing 0.1 assets, and use immutable commit or version-specific release-tag image URLs in the root/PyPI README. No graphic may extrapolate unmeasured improvements. Check readability, exact numeric agreement with the raw data, and rendering on both GitHub and PyPI.
+
+### Local optimized Phase 0.2 candidate evidence (advisory)
+
+These are local release-profile measurements of the optimized Phase 0.2 candidate, not published-release certification. The candidate wheel still has package metadata version `0.1.0`; it was built from source commit `a8c24339848149eee2696e04d088997a52452b49` and has SHA-256 `4beae5bf18219328c322354735a487053ed0faccb4c585b1e0d486511d2d6260`. The physical host was an Apple M4 Pro Mac mini with 24 GiB RAM, running macOS 26.7.3 and CPython 3.11.14. Timings use three fresh processes, two warmups and five calls per process; each RSS result is one separate first-call process with external 0.5 ms sampling. The [raw run](releases/phase-0.2-local-candidate.json) SHA-256 is `bc2559b835946d21f4f2356da81d818f1564a5f7a0153777351f77e24ea7c58f`. It contains 117 timing processes and 27 RSS processes; PyArrow 23.0.1, Polars 1.39.3, Pydantic 2.13.4, msgspec 0.20.0, Rust 1.96.0, maturin 1.14.1. Earlier [preoptimization](releases/phase-0.2-preoptimization-local.json), [first optimized](releases/phase-0.2-first-optimized-local.json), and [same-ABI candidate](releases/phase-0.2-before-gap-followup-local.json) raw runs remain available.
+
+| Prepared Arrow workload | 0.1.0 | 0.2 candidate | PyArrow compute | Polars expressions |
+|---|---:|---:|---:|---:|
+| 100K valid rows | 1.197 ms | 0.042 ms | 0.442 ms | 0.680 ms |
+| 1M valid rows | 11.256 ms | 0.385 ms | 3.885 ms | 3.493 ms |
+| 1M invalid rows, 3M failed cells | 11.530 ms | 0.415 ms | 3.778 ms | 2.489 ms |
+| 5M valid rows | 56.064 ms | 1.915 ms | 33.929 ms | 18.597 ms |
+
+The optimized candidate is faster than the 0.1 wheel and both native expression baselines on these four workloads. For 5M valid rows, the measured median is **17.7× faster than PyArrow compute and 9.7× faster than Polars expressions**. Licanius retains up to 100 ordered details; PyArrow and Polars return exact counts without those samples, so diagnostic obligations differ.
+
+For the three-column, 100-error-cap workload, the candidate reserved 56,224 managed bytes at 100K, 1M and 5M rows. In the separate 5M valid-row RSS sample, increase was 0.891 MiB for the candidate, 1.000 MiB for 0.1, 43.750 MiB for PyArrow and 44.906 MiB for Polars. RSS is not the managed-memory budget; one sample per case can vary and may miss short peaks, and peer RSS includes temporary expression results.
+
+For 100K valid strict rows, Licanius report-only took 4.789 ms. Pydantic took 79.901 ms when returning a list of models and 66.460 ms when constructing and discarding one model at a time. msgspec took 5.210 ms when returning a Struct list and 17.150 ms when constructing and discarding per row. These outputs differ: Licanius returns a bounded report without rebuilding rows, while batch peers return model/Struct objects. The discard comparisons check acceptance but do not benchmark equivalent invalid-error reports. Single-process RSS increases were 0.062 MiB for Licanius, 49.438 MiB for Pydantic’s model list, 6.516 MiB for msgspec’s Struct list, 0.188 MiB for Pydantic discard and 0.156 MiB for msgspec discard.
+
+At 100K rows, `report` means Licanius returns a bounded report; Pydantic and msgspec validate one row at a time and discard the returned object. `output` means normalized dictionaries, BaseModels or Structs respectively. The indicated percent of rows has all four fields represented as strings. msgspec remains faster for retained Struct output on the string-conversion cases; representations and full diagnostic obligations differ.
+
+| String-converted rows | Licanius report | Licanius dict output | Pydantic report | Pydantic model list | msgspec report | msgspec Struct list |
+|---|---:|---:|---:|---:|---:|---:|
+| 0% | 5.262 ms | 5.776 ms | 67.937 ms | 79.058 ms | 16.670 ms | 5.176 ms |
+| 10% | 5.765 ms | 7.025 ms | 68.157 ms | 79.402 ms | 16.949 ms | 5.567 ms |
+| 100% | 9.139 ms | 15.830 ms | 72.547 ms | 86.508 ms | 19.918 ms | 8.580 ms |
+
+Licanius managed workspace measured 32,364 bytes for report-only coercion and 32,428 bytes for output staging in all three conversion cases. That excludes Python output objects. At 100% conversion, sampled RSS increase was 0.062 MiB for report-only Licanius, 25.328 MiB for a list of canonical dictionaries, 54.562 MiB for Pydantic models, and 12.656 MiB for msgspec Structs. With 0% converted rows, `coerce_rows()` reuses the source list by identity. These are separate single-process first-call RSS samples, not allocation totals.
+
+### First optimization before/after and v0.6 prototype comparison (historical)
+
+The [matched prototype comparison](releases/phase-0.2-prototype-comparison.json) has 198 fresh timing processes and 66 separate first-call RSS processes. On the same host, the portable optimized candidate and the original stable-ABI candidate were compared to the CPython-specific 0.6 POC on prepared identical inputs. Counts and sampled row/field positions match; production codes are more specific. The POC also runs with four requested workers, and with explicit UInt64 SIMD disabled in a separate portable build. The candidate remains serial. This measures combined changes, not each individual optimization; the POC differs in ABI, diagnostics and shape semantics.
+
+| Workload | Before (ms) | Optimized (ms) | POC 1 worker (ms) | POC 4 requested (ms) | Before/optimized |
+|---|---:|---:|---:|---:|---:|
+| arrow-10k | 0.089 | 0.009 | 0.008 | 0.008 | 9.72× |
+| arrow-1m | 8.583 | 0.357 | 0.352 | 0.203 | 24.06× |
+| arrow-5m | 43.783 | 1.741 | 1.758 | 0.738 | 25.15× |
+| arrow-dense | 11.842 | 0.398 | 0.399 | 0.227 | 29.77× |
+| arrow-sparse | 8.592 | 0.356 | 0.365 | 0.209 | 24.14× |
+| arrow-5m-cap0 | 44.652 | 1.836 | 1.767 | 0.733 | 24.32× |
+| row-typed | 8.144 | 7.848 | 4.290 | — | 1.04× |
+| row-reversed | 8.448 | 8.423 | 4.957 | — | 1.00× |
+| row-wide | 30.006 | 28.945 | 19.170 | — | 1.04× |
+| row-late | 8.492 | 8.171 | 4.266 | — | 1.04× |
+| row-coerce-10 | 8.953 | 8.620 | 5.173 | — | 1.04× |
+| row-coerce-100 | 13.156 | 11.920 | 8.884 | — | 1.10× |
+| row-coerce-repeat | 12.106 | 11.548 | 8.473 | — | 1.05× |
+| row-output-0 | 8.453 | 8.392 | 4.912 | — | 1.01× |
+| row-output-100 | 22.085 | 21.131 | 16.190 | — | 1.05× |
+| row-output-repeat | 20.952 | 20.526 | 15.341 | — | 1.02× |
+
+The five-million-row serial gap is closed in this run (43.783 → 1.741 ms, POC 1.758 ms). Before/after row report improvements were modest (roughly 4–10% on most cases) and strict reordered rows were effectively unchanged; the POC remains faster on Python objects. Row managed capacity fell from 56,160 to 32,356 bytes (four fields, cap 100), with richer production diagnostics retained. Arrow managed workspace is unchanged. The prototype token-cache variants did not demonstrate a consistent report-only win; repeated output tokens showed a modest advantage. Explicit SIMD, parallel scheduling, tuned dense/sparse bitmap kernels and optional caches are later roadmap items. The source uses safe valid-span traversal; it has not been tuned across all bitmap densities.
+
+The [benchmark scripts](../benchmarks/README.md) document the commands and chart rendering. This run does not meet the full 500K-row, combined-rule, width and staged ablation matrix or isolated-host release gate.
+
+### Same-ABI prototype comparison before gap follow-up
+
+The [same-ABI comparison](releases/phase-0.2-same-abi-comparison.json) has 300 fresh timing processes and 100 separate first-call RSS processes. The original POC 0.6 was rebuilt unchanged with `pyo3/abi3-py311`, isolating an important packaging difference. The final stable-ABI candidate, preceding stable-ABI candidate, stable-ABI POC, and original CPython-specific POC were compared in fresh processes on identical data. Each call checks counts and ordered row/field samples, and production additionally checks exact primary codes. Output checks verify canonical values/types and unchanged list identity. POC cache variants and four requested Arrow workers are in the raw file, but the table uses one worker and cache disabled; the candidate does not implement parallelism. The artifact hashes and platform/dependencies are recorded in the JSON.
+
+| Workload | Before (ms) | Current (ms) | POC stable ABI (ms) | POC CPython-specific (ms) | POC stable ABI / current |
+|---|---:|---:|---:|---:|---:|
+| arrow-10k | 0.010 | 0.009 | 0.009 | 0.008 | 0.90× |
+| arrow-1m | 0.375 | 0.394 | 0.353 | 0.351 | 0.89× |
+| arrow-5m | 1.796 | 1.762 | 1.858 | 1.802 | 1.05× |
+| arrow-dense | 0.393 | 0.404 | 0.376 | 0.377 | 0.93× |
+| arrow-sparse | 0.352 | 0.362 | 0.379 | 0.368 | 1.05× |
+| arrow-null-12 | 0.367 | 0.367 | 0.427 | 0.428 | 1.16× |
+| arrow-null-50 | 0.332 | 0.336 | 0.414 | 0.417 | 1.23× |
+| arrow-null-50-fragmented | 2.255 | 0.482 | 0.446 | 0.454 | 0.92× |
+| arrow-null-90 | 0.279 | 0.289 | 0.277 | 0.280 | 0.96× |
+| arrow-5m-cap0 | 1.798 | 1.797 | 1.799 | 1.807 | 1.00× |
+| row-typed | 7.804 | 4.771 | 6.579 | 4.282 | 1.38× |
+| row-reversed | 8.462 | 5.003 | 7.104 | 4.873 | 1.42× |
+| row-wide | 29.009 | 24.640 | 26.613 | 18.696 | 1.08× |
+| row-wide-reversed | 56.431 | 38.241 | 37.194 | 30.841 | 0.97× |
+| row-late | 7.936 | 4.840 | 6.562 | 4.293 | 1.36× |
+| row-coerce-10 | 8.312 | 5.640 | 7.398 | 4.929 | 1.31× |
+| row-coerce-100 | 11.838 | 8.839 | 11.014 | 8.741 | 1.25× |
+| row-coerce-repeat | 11.760 | 8.722 | 10.923 | 8.672 | 1.25× |
+| row-output-0 | 8.444 | 5.911 | 7.026 | 5.325 | 1.19× |
+| row-output-100 | 21.249 | 16.231 | 18.430 | 16.201 | 1.14× |
+| row-output-repeat | 20.608 | 15.478 | 18.323 | 15.399 | 1.18× |
+
+The then-current candidate had lower median latency in **15 of 21** workloads versus the same-ABI serial POC; the other six were approximately 3–12% slower. The largest remaining differences against the original CPython-specific POC are wide Python dictionaries, which repeatedly decode runtime-created keys. Against the immediate production predecessor, strict Python rows dropped from 7.804 to 4.771 ms, reordered rows from 8.462 to 5.003 ms, and 100% string normalized output from 21.249 to 16.231 ms. Fragmented 50% Arrow null masks improved from 2.255 to 0.482 ms; clustered 50% remained 0.336 ms versus the POC’s 0.414 ms. The interim density-only variant regressed on clustered 50% nulls (0.501 ms), so run-fragmentation selection was added. The [interim results](releases/phase-0.2-scalar-plan-interim.json) retain that regression. Same-ABI performance is comparable or better for these workloads overall, with remaining slower cases identified explicitly. No universal performance guarantee; the stable-ABI build is the distribution target, and explicit SIMD/parallelism and optional caches remain later phases. The complete isolated-host 2H matrix remains open.
+
+### Remaining-gap investigation and production follow-up
+
+The [paired gap investigation](releases/phase-0.2-gap-investigation.json) repeated the six residual gaps in shuffled rounds, with cap-zero, portable SIMD and tile-size controls. It found that the earlier 1M valid and 90%-null differences did not repeat materially; small calls have about one microsecond of fixed overhead; dense-invalid overhead is mostly sample/report materialization; fragmented masks still cost more; reused wide keys can benefit from identity lookup. The [scratch ablation](releases/phase-0.2-gap-ablation.json) measured tuple transport, matching-schema fast path and unconditional pointer identity lookup independently. The unconditional map slowed runtime-created keys, so production now probes every 128 rows and enables it only when a majority of out-of-position keys match schema identities. No source references are retained; the map is schema-owned.
+
+The [staged production follow-up](releases/phase-0.2-gap-followup.json) used 364 fresh processes and 5,460 timed calls (seven shuffled rounds, three warmups and fifteen calls). Each stage was separately release-compiled; counts, exact primary codes and ordered samples were verified. The matching-schema and tuple stage is the relevant stage for ordinary Arrow cases; the adaptive-key stage is the relevant stage for null/row cases. The final stage adds valid-only mixed-word counting, including strided alternating masks. It preserves null payload skipping. The table uses medians of process medians and the paired median percentage (negative is a latency decrease). The comparable POC is serial stable ABI; no POC parallelism or explicit caching is claimed by production.
+
+| Workload | Prior (ms) | Relevant stage (ms) | Final (ms) | Same-ABI POC (ms) | Final paired change vs prior |
+|---|---:|---:|---:|---:|---:|
+| arrow-empty | 0.002958 | 0.002958 | 0.002917 | 0.001916 | -2.8% |
+| arrow-wide-empty | 0.016375 | 0.004542 | 0.004458 | 0.003375 | -72.6% |
+| arrow-wide-10k | 0.026916 | 0.014834 | 0.015000 | 0.013500 | -44.6% |
+| arrow-10k | 0.008667 | 0.008875 | 0.008958 | 0.007792 | +3.9% |
+| arrow-1m | 0.374375 | 0.373041 | 0.376584 | 0.372625 | +0.4% |
+| arrow-dense | 0.423958 | 0.401792 | 0.403959 | 0.394917 | -4.8% |
+| arrow-dense-cap0 | 0.372916 | 0.373708 | 0.372084 | 0.372167 | -0.1% |
+| arrow-null-50-fragmented | 0.503000 | 0.501375 | 0.401291 | 0.479375 | -20.3% |
+| arrow-null-50-fragmented-cap0 | 0.504250 | 0.500791 | 0.404250 | 0.480625 | -19.6% |
+| arrow-null-50 | 0.348250 | 0.346416 | 0.345583 | 0.467208 | -0.8% |
+| arrow-null-90 | 0.312500 | 0.309542 | 0.305083 | 0.316042 | -2.2% |
+| row-wide-reversed | 40.437625 | 40.956666 | 39.820000 | 38.885500 | -1.3% |
+| row-wide-reversed-shared | 37.610584 | 22.778375 | 22.672791 | 36.352959 | -39.7% |
+
+Wide empty Arrow improved 72.6% in paired median latency and wide 10K improved 44.6%. Dense-invalid improved 4.8% with cap 100 while cap zero is essentially unchanged. Fragmented 50% nulls improved 20.3% and beat the POC by 16.5%; clustered null and 90% cases did not regress materially. Shared reversed wide keys improved 39.7%, while runtime-created keys were effectively unchanged. Small empty and 10K calls remain slower than POC by roughly one microsecond; they did not consistently improve. The full isolated-host and release artifact gates remain open; no universal speed claim.
+
+### Versioned 0.2.0 pre-tag evidence (2026-12-01)
+
+A release-profile 0.2.0 wheel (SHA-256 `3340f79ee62fc74d1f6d548a1f050ba6a7f4ee304f542d81147270f35dcc7deb`, source `2bc4307e82b147b06bb8e61b88d1d7158d744668`) was compared with the actual published 0.1.0 macOS ARM64 wheel (SHA-256 `7477325d71272434740a0a9e2ecdfc8fa87f47357229c4b8d60dae97a0738030`), Pydantic, msgspec, PyArrow and Polars on the M4 Pro Mac mini. The raw [0.2.0 preflight record](releases/0.2.0-local-preflight.json) contains 186 timed fresh-process records and 58 separate first-call RSS records, including all 500K strict-row and string-conversion rates. The native code and package metadata were committed before the wheel build; uncommitted additions to test files during the run did not alter the artifact. This physical-host run was not exclusively isolated from desktop activity.
+
+| Workload | Licanius 0.2.0 candidate | Comparison |
+|---|---:|---|
+| 5M valid Arrow | 1.814 ms | published 0.1.0: 55.659 ms; PyArrow: 37.652 ms; Polars: 22.544 ms |
+| 1M dense invalid Arrow | 0.377 ms | 0.1.0: 12.176 ms; PyArrow: 4.042 ms; Polars: 2.633 ms |
+| 500K strict Python rows | 23.942 ms | Pydantic discard/retained: 330.336 / 605.178 ms; msgspec discard/retained: 84.391 / 25.913 ms |
+| 500K, 100% string coercion | 45.998 ms report; 82.164 ms dict output | Pydantic discard/retained: 353.247 / 655.892 ms; msgspec discard/retained: 99.724 / 43.949 ms |
+
+The native Arrow estimate remains 56,224 B at 100K, 1M and 5M rows, and the four-field row modes reserve 32,364 B strict/report-only and 32,428 B output. At 5M Arrow rows, sampled RSS increases were 2.094 MiB (0.2.0), 1.797 MiB (0.1.0), 43.812 MiB (PyArrow), and 44.859 MiB (Polars). At 500K strict Python rows: 0.484 MiB for Licanius report, 0.547/246.797 MiB for Pydantic discard/retained, and 0.266/34.359 MiB for msgspec discard/retained. Per-row discard can have smaller sampled RSS than Licanius; retained model output is substantially larger in this workload. Neither RSS nor retained Python output is charged to the managed native budget. msgspec retained Struct coercion is faster than explicit normalized dict output; it is a different representation and does not provide ordered bounded diagnostics. These differences are preserved in the charts and README rather than claiming universal wins.
+
+The [supplemental matrix](releases/0.2.0-supplemental-matrix.json) uses the tested CI macOS ARM64 wheel and records 183 timing and 27 external RSS samples. Actual generator and list workloads include late and dense failures; invalid Pydantic/msgspec comparisons separately label their reporting contracts (msgspec bulk rejection can fail fast). For shared-row prepared lists, exact managed estimates remain fixed across 100K, 1M and 5M records:
+
+| Rows | Strict managed bytes | Coerce report bytes | Coerce output bytes | Strict RSS increase | Coerce report RSS increase | Coerce output RSS increase |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100K | 32,364 | 32,364 | 32,428 | 0.375 MiB | 0.406 MiB | 21.750 MiB |
+| 1M | 32,364 | 32,364 | 32,428 | 0.125 MiB | 0.344 MiB | 224.328 MiB |
+| 5M | 32,364 | 32,364 | 32,428 | 0.328 MiB | 0.094 MiB | 1,114.469 MiB |
+
+RSS columns are medians of three independent first-call samples, not native capacity or total memory. Shared source rows are a deliberately different input strategy from the unique-record peer matrix; the explicit output constructs separate normalized dictionaries. Every measured budget passed at exact fit and rejected one byte short. This evidence includes real output memory growth, not a claim of zero-copy normalization.
+
+The complete [macOS extended matrix](releases/0.2.0-macos-extended-matrix.json) adds 732 timing and 21 RSS process records from the CI-built ARM64 wheel. 20 of 21 primitive/cap cases improved against the published 0.1.0 wheel; the empty cap-zero call was about 5.0% slower, below the 15% investigation threshold. For cap 100 on matching layouts, required Arrow scratch is fixed within each width: 1 field 56,160 B; 3 fields 56,224 B; 11 fields 56,480 B; 16 fields 56,640 B. All cases passed exact-fit and one-byte-short budget checks and independent expected counts and ordered prefixes. New rule combinations are more expensive than specialized bounds-only scans:
+
+| 1M rows × 11 types | Range only | Eq/Ne | MultipleOf | Combined |
+|---|---:|---:|---:|---:|
+| Arrow, sliced/chunked | 1.193 ms | 8.994 ms | 12.597 ms | 17.106 ms |
+| Python records | 118.329 ms | 156.844 ms | 156.129 ms | 169.627 ms |
+
+The checks are intentionally different, so this is rule cost, not a same-semantics regression. At 500K rows, ordered/shuffled 4-field dictionaries measured 23.135/25.462 ms; 16 fields measured 78.316/105.791 ms. The cached 16-field compile was 0.75 µs vs cold 66.5 µs. The seed, layout, cap, per-process results and all wider memory categories are retained. This is additional physical-host evidence, not an exclusive-host claim.
+
+The [isolated Ubuntu VM peer](releases/0.2.0-linux-peer-matrix.json) and [extended](releases/0.2.0-linux-extended-matrix.json) matrices from [CI run 46734346132](https://github.com/eddiethedean/licanius/actions/runs/46734346132) passed on the exact tested manylinux wheel (SHA-256 `66534dcde9297679ba413795e2d6f720d8f14f16a7a038e6f54f0ac1df33773d`). The runner had an AMD EPYC 7763, four vCPUs, 16,760,320,000 B RAM and Microsoft hypervisor, isolated from other repository jobs. The [host evidence](releases/0.2.0-linux-environment/) retains CPU, memory, dependencies, load and artifact hashes. Physical CPU exclusivity is not guaranteed.
+
+The Linux peer run recorded 186 timing and 58 RSS processes. 5M Arrow validated in 8.204 ms versus PyArrow 193.243 ms, Polars 31.081 ms and published Licanius 0.1.0 151.437 ms. 500K strict Python records validated in 49.790 ms versus Pydantic per-row discard 811.556 ms/retained 1,218.821 ms and msgspec discard 238.322 ms/retained 65.006 ms. A separate 795 timing/48 RSS extended matrix (265 matched engine/cases × three processes) passed independent expected count/prefix/capacity checks. The 5M shared-row output workload increased sampled RSS by 1,113.145 MiB median while strict/report-only observed zero median increase (sampling does not establish zero allocation). Native workspace remained independent of N. The Linux generator-labeled cases used a list iterator; actual generators are covered by the macOS supplemental evidence.
+
+Linux 19/21 matched primitive/cap cases improved. Empty cap 1 and 100 had noisy three-process medians of 16.150/15.950 µs vs 11.181/10.370 µs for published 0.1.0, respectively. Since these tiny intervals exceeded the 15% relative investigation threshold, we repeated using randomized paired, batched public-call measurements under low load. The same published/candidate wheels were tested on macOS and two additional identified Linux VMs (plus the newer CI candidate on a third VM). Seven paired rounds use 256 calls per empty batch, 64 calls per 10K batch, three warmup batches and ten timed batches; code/report verification remains outside the timer. On Linux the pinned follow-up ran seven rounds on each of two vCPUs in sequence (14 paired rounds pooled per scenario). No pair shared a process with a different package.
+
+| Workload | macOS paired median latency change | Linux unbound paired median | Linux pinned paired median (14 rounds) |
+|---|---:|---:|---:|
+| Empty, cap 0 | -1.71% | -10.50% | -2.49% |
+| Empty, cap 1 | +1.31% | +8.07% | -0.60% |
+| Empty, cap 100 | -0.93% | -4.86% | -0.61% |
+| 10K, cap 0 | -93.09% | -91.20% | -96.86% |
+| 10K, cap 1 | -92.97% | -88.36% | -96.75% |
+| 10K, cap 100 | -93.03% | -90.89% | -96.87% |
+
+Negative changes indicate lower latency. These are medians of within-round ratios, not ratios of independently aggregated medians. In the pinned CPU0 cap-100 follow-up, the latter was +45.6% but the paired median was -0.66%; high spread shows why batching and pairing matter for microsecond calls. Results do not establish an empty-input speedup, nor a repeatable >15% paired regression. The repeat VMs use different EPYC CPU models to the original runner; shared host scheduling and CPU frequency remain potential sources of noise. The updated CI candidate was also tested on Intel Xeon Platinum 8573C (same shipped code hashes, different wheel metadata): paired empty cap 0/1/100 changes -3.90%/+5.39%/-0.41%, 10K -91.09%/-90.88%/-89.21%. Its independently aggregated cap-1 median changed +44.44%; again retain both statistics and the observed spread. The [release record](releases/0.2.0.md) links every unbound/pinned/current-candidate repeat and exact artifact hashes.
 
 ## Phase 0.3 performance target
 

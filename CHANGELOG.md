@@ -1,6 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+- Add all eleven fixed-width numeric and Boolean types, built-in type aliases, equality, inequality and exact divisibility constraints, nullable declarations and external column names.
+- Add compiled schema caching, one-record and iterable dictionary validation, explicit row/batch limits, deterministic row-shape errors, and mode-specific workspace estimates.
+- Add opt-in numeric/boolean coercion for existing Python records, report-only validation, and copy-on-write normalized output. Strict validation remains the default; source records are not mutated.
+- Windows ARM64 supports Python row validation; Arrow ingestion remains unverified there.
+- Add non-publishing PR release-bundle rehearsals and immutable benchmark evidence, with independent coercion and stream-limit ownership checks.
+
+- Use compact native validation sample tuples, a matching-schema fast path, adaptive wide-key identity lookup, and safe alternating/mixed validity word reductions.
+
+- Compile native-width scalar row rules and schema-owned key lookup, optimize dense normalized output, and select Arrow bitmap traversal by validity fragmentation; retain same-ABI prototype benchmark evidence.
+
+- Optimize portable Arrow range scans with typed count reductions, bounded sampling, and offset-aware validity traversal.
+- Validate Python dictionaries in one pass using compact code slots, mode specialization, bounded extra-key names and fast numeric token parsing.
+- Refresh local release-profile benchmark evidence and charts, including matched before/after and prototype results.
 
 - Refined the Phase 0.2 implementation plan, API/diagnostic contracts, performance work and release gates (ADR-025).
 

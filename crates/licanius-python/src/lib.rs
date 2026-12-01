@@ -4,13 +4,19 @@ use arrow_array::ffi_stream::RecordBatchStreamReader;
 use arrow_array::{Array, RecordBatch, RecordBatchOptions, RecordBatchReader, StructArray};
 use arrow_schema::Schema;
 use licanius_core::{
-    Accumulator, Bound as NumericBound, BoundValue, CompiledSchema, FieldSpec, PrimitiveType,
-    SchemaPlan, WorkspacePlan, compare_schema, reserve_schema_issues,
+    Accumulator, Bound as NumericBound, BoundValue, BoundedText, CompiledSchema, ErrorCode,
+    FieldRules, FieldSpec, PrimitiveType, ScalarValue, SchemaPlan, WorkspacePlan, check_scalar,
+    compare_schema, reserve_schema_issues,
 };
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyMemoryError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyCapsule, PyDict, PyList, PyTuple};
+use pyo3::types::{
+    PyAny, PyBool, PyBoolMethods, PyBytes, PyCapsule, PyDict, PyFloat, PyFloatMethods, PyInt,
+    PyList, PySlice, PyString, PyTuple,
+};
+use std::collections::HashMap;
+use std::mem::size_of;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
@@ -20,13 +26,241 @@ create_exception!(_native, NativeUnsupportedInputError, PyException);
 create_exception!(_native, NativeSchemaMismatchError, PyException);
 create_exception!(_native, NativeProducerError, PyException);
 create_exception!(_native, NativeCountOverflowError, PyException);
+create_exception!(_native, NativeLimitExceededError, PyException);
 
 type BoundDeclaration = Option<(String, bool)>;
-type NativeFieldDeclaration = (String, String, bool, BoundDeclaration, BoundDeclaration);
+type NativeRuleDeclaration = (String, String);
+type NativeFieldDeclaration = (
+    Py<PyString>,
+    String,
+    bool,
+    BoundDeclaration,
+    BoundDeclaration,
+    Vec<NativeRuleDeclaration>,
+);
+type NativeFieldDescriptor = (
+    String,
+    String,
+    bool,
+    BoundDeclaration,
+    BoundDeclaration,
+    Vec<NativeRuleDeclaration>,
+);
+
+#[derive(Clone)]
+struct RowIssue {
+    row: u64,
+    field_index: Option<u32>,
+    extra_name: Option<u32>,
+    code: ErrorCode,
+}
+
+struct RowCounters {
+    rows_examined: u64,
+    error_count: u64,
+}
+
+struct RowWorkspace {
+    counters: RowCounters,
+    samples: Vec<RowIssue>,
+    extras: Vec<RowIssue>,
+    codes: Vec<Option<ErrorCode>>,
+    extra_names: Vec<BoundedText<256>>,
+    conversions: Vec<Option<ScalarValue>>,
+    managed_bytes: usize,
+    max_errors: usize,
+    wide_key_reuse: bool,
+}
+
+#[derive(Clone, Copy)]
+struct RowValidationConfig<'a, 'py> {
+    py: Python<'py>,
+    schema: &'a CompiledSchema,
+    field_keys: &'a [Py<PyString>],
+    field_key_index: &'a Option<HashMap<usize, usize>>,
+    row_rules: &'a [RowRule],
+    max_errors: usize,
+    memory_budget: usize,
+    max_rows: Option<usize>,
+    coerce: bool,
+    build_output: bool,
+    single: bool,
+}
+
+impl RowWorkspace {
+    fn try_new(field_count: usize, max_errors: usize, output: bool) -> Result<Self, String> {
+        let mut samples = Vec::new();
+        samples
+            .try_reserve_exact(max_errors)
+            .map_err(|_| "could not reserve row error samples".to_string())?;
+        let mut extras = Vec::new();
+        extras
+            .try_reserve_exact(max_errors)
+            .map_err(|_| "could not reserve row extra-key samples".to_string())?;
+        let mut codes = Vec::new();
+        codes
+            .try_reserve_exact(field_count)
+            .map_err(|_| "could not reserve row field slots".to_string())?;
+        codes.resize(field_count, Some(ErrorCode::MissingField));
+        let mut extra_names = Vec::new();
+        extra_names
+            .try_reserve_exact(max_errors)
+            .map_err(|_| "could not reserve extra-key names".to_string())?;
+        let mut conversions = Vec::new();
+        if output {
+            conversions
+                .try_reserve_exact(field_count)
+                .map_err(|_| "could not reserve row conversion slots".to_string())?;
+            conversions.resize_with(field_count, || None);
+        }
+        let managed_bytes = size_of::<Self>()
+            .checked_add(
+                samples
+                    .capacity()
+                    .checked_mul(size_of::<RowIssue>())
+                    .ok_or_else(|| "workspace size overflow".to_string())?,
+            )
+            .and_then(|value| {
+                value
+                    .checked_add(extras.capacity().checked_mul(size_of::<RowIssue>())?)
+                    .and_then(|value| {
+                        value.checked_add(
+                            extra_names
+                                .capacity()
+                                .checked_mul(size_of::<BoundedText<256>>())?,
+                        )
+                    })
+            })
+            .and_then(|value| {
+                value.checked_add(
+                    codes
+                        .capacity()
+                        .checked_mul(size_of::<Option<ErrorCode>>())?,
+                )
+            })
+            .and_then(|value| {
+                value.checked_add(
+                    conversions
+                        .capacity()
+                        .checked_mul(size_of::<Option<ScalarValue>>())?,
+                )
+            })
+            .ok_or_else(|| "workspace size overflow".to_string())?;
+        Ok(Self {
+            counters: RowCounters {
+                rows_examined: 0,
+                error_count: 0,
+            },
+            samples,
+            extras,
+            codes,
+            extra_names,
+            conversions,
+            managed_bytes,
+            max_errors,
+            wide_key_reuse: false,
+        })
+    }
+
+    fn record(&mut self, issue: RowIssue) -> Result<(), String> {
+        self.counters.error_count = self
+            .counters
+            .error_count
+            .checked_add(1)
+            .ok_or_else(|| "validation error count overflow".to_string())?;
+        if self.samples.len() < self.max_errors {
+            self.samples.push(issue);
+        }
+        Ok(())
+    }
+
+    fn clear_row(&mut self, output: bool) {
+        self.codes.fill(Some(ErrorCode::MissingField));
+        if output {
+            self.conversions.fill(None);
+        }
+        self.extras.clear();
+    }
+
+    fn extra_sample(
+        &mut self,
+        row: u64,
+        key: Option<&Bound<'_, PyAny>>,
+        py: Python<'_>,
+    ) -> PyResult<()> {
+        if self.extras.len() >= self.max_errors - self.samples.len() {
+            return Ok(());
+        }
+        let extra_name = key.and_then(|key| bounded_extra_name(py, key)).map(|name| {
+            // Only retained or pending extras get a name slot. Together they cannot exceed cap.
+            let index = self.extra_names.len() as u32;
+            self.extra_names.push(name);
+            index
+        });
+        self.extras.push(RowIssue {
+            row,
+            field_index: None,
+            extra_name,
+            code: if key.is_some() {
+                ErrorCode::ExtraField
+            } else {
+                ErrorCode::InvalidKey
+            },
+        });
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RowWorkspaceLayout {
+    report_bytes: usize,
+    field_slot_bytes: usize,
+    sample_bytes: usize,
+    extra_sample_bytes: usize,
+    conversion_bytes: usize,
+    required_bytes: usize,
+}
+
+impl RowWorkspaceLayout {
+    fn new(field_count: usize, max_errors: usize, output: bool) -> Result<Self, String> {
+        let report_bytes = size_of::<RowWorkspace>();
+        let field_slot_bytes = field_count
+            .checked_mul(size_of::<Option<ErrorCode>>())
+            .ok_or_else(|| "workspace size overflow".to_string())?;
+        let sample_bytes = max_errors
+            .checked_mul(size_of::<RowIssue>())
+            .ok_or_else(|| "workspace size overflow".to_string())?;
+        let extra_sample_bytes = max_errors
+            .checked_mul(size_of::<BoundedText<256>>() + size_of::<RowIssue>())
+            .ok_or_else(|| "workspace size overflow".to_string())?;
+        let conversion_bytes = if output {
+            field_count
+                .checked_mul(size_of::<Option<ScalarValue>>())
+                .ok_or_else(|| "workspace size overflow".to_string())?
+        } else {
+            0
+        };
+        let required_bytes = report_bytes
+            .checked_add(field_slot_bytes)
+            .and_then(|value| value.checked_add(sample_bytes))
+            .and_then(|value| value.checked_add(extra_sample_bytes))
+            .and_then(|value| value.checked_add(conversion_bytes))
+            .ok_or_else(|| "workspace size overflow".to_string())?;
+        Ok(Self {
+            report_bytes,
+            field_slot_bytes,
+            sample_bytes,
+            extra_sample_bytes,
+            conversion_bytes,
+            required_bytes,
+        })
+    }
+}
 
 struct StreamValidationContext<'a> {
     schema: &'a CompiledSchema,
     max_errors: usize,
+    max_batches: Option<usize>,
     plan: WorkspacePlan,
     schema_plan: SchemaPlan,
     schema_issues: Vec<licanius_core::SchemaIssue>,
@@ -36,55 +270,197 @@ struct StreamValidationContext<'a> {
 #[pyclass(module = "licanius._native", frozen)]
 struct NativeSchema {
     schema: CompiledSchema,
+    field_keys: Vec<Py<PyString>>,
+    field_key_index: Option<HashMap<usize, usize>>,
+    row_rules: Vec<RowRule>,
 }
 
 #[pymethods]
 impl NativeSchema {
     #[new]
-    fn new(fields: Vec<NativeFieldDeclaration>) -> PyResult<Self> {
+    fn new(py: Python<'_>, fields: Vec<NativeFieldDeclaration>) -> PyResult<Self> {
         let mut compiled = Vec::new();
         compiled
             .try_reserve_exact(fields.len())
             .map_err(|_| PyMemoryError::new_err("could not allocate compiled schema fields"))?;
-        for (name, primitive_name, nullable, lower, upper) in fields {
+        let mut field_keys = Vec::new();
+        field_keys
+            .try_reserve_exact(fields.len())
+            .map_err(|_| PyMemoryError::new_err("could not reserve compiled field keys"))?;
+        for (key, primitive_name, nullable, lower, upper, rules) in fields {
+            let name = key
+                .bind(py)
+                .as_any()
+                .cast_exact::<PyString>()
+                .map_err(|_| PyValueError::new_err("field name must be an exact str"))?
+                .to_str()?
+                .to_owned();
+            // Retain the immutable schema's own key object; do not intern any names.
+            field_keys.push(key);
             let primitive = PrimitiveType::parse(&primitive_name).map_err(PyValueError::new_err)?;
             let lower = parse_bound(lower, primitive)?;
             let upper = parse_bound(upper, primitive)?;
+            let mut compiled_rules = FieldRules::default();
+            for (kind, value) in rules {
+                let parsed = parse_rule_value(&value, primitive)?;
+                let target = match kind.as_str() {
+                    "eq" => &mut compiled_rules.equal,
+                    "ne" => &mut compiled_rules.not_equal,
+                    "multiple_of" => &mut compiled_rules.multiple_of,
+                    _ => return Err(PyValueError::new_err("unknown numeric constraint")),
+                };
+                if target.replace(parsed).is_some() {
+                    return Err(PyValueError::new_err(
+                        "duplicate compiled numeric constraint",
+                    ));
+                }
+            }
             compiled.push(FieldSpec {
                 name,
                 primitive,
                 nullable,
                 lower,
                 upper,
+                rules: compiled_rules,
             });
         }
         let schema = CompiledSchema::new(compiled).map_err(PyValueError::new_err)?;
-        Ok(Self { schema })
+        let mut row_rules = Vec::new();
+        row_rules
+            .try_reserve_exact(schema.fields.len())
+            .map_err(|_| PyMemoryError::new_err("could not reserve compiled row rules"))?;
+        for field in &schema.fields {
+            row_rules.push(RowRule::compile(field));
+        }
+        // The map contains addresses of owned schema keys only, never caller
+        // keys. Equality with a live schema object proves exact string identity.
+        let field_key_index = if field_keys.len() > 8 {
+            let mut index = HashMap::new();
+            index.try_reserve(field_keys.len()).map_err(|_| {
+                PyMemoryError::new_err("could not reserve compiled key identity lookup")
+            })?;
+            for (i, key) in field_keys.iter().enumerate() {
+                index.insert(key.as_ptr() as usize, i);
+            }
+            Some(index)
+        } else {
+            None
+        };
+        Ok(Self {
+            schema,
+            field_keys,
+            row_rules,
+            field_key_index,
+        })
     }
 
-    fn estimate_workspace(&self, max_errors: usize) -> PyResult<Py<PyDict>> {
+    fn field_descriptors(&self) -> Vec<NativeFieldDescriptor> {
+        self.schema
+            .fields
+            .iter()
+            .map(|field| {
+                let encode = |bound: Option<NumericBound>| {
+                    bound.map(|bound| {
+                        let value = match bound.value {
+                            BoundValue::Integer(v) => v.to_string(),
+                            BoundValue::Signed(v) => v.to_string(),
+                            BoundValue::Float(v) => v.to_string(),
+                            BoundValue::Boolean(v) => v.to_string(),
+                        };
+                        (value, bound.inclusive)
+                    })
+                };
+                let rules = [
+                    ("eq", field.rules.equal),
+                    ("ne", field.rules.not_equal),
+                    ("multiple_of", field.rules.multiple_of),
+                ]
+                .into_iter()
+                .filter_map(|(kind, value)| {
+                    value.map(|value| {
+                        let value = match value {
+                            BoundValue::Integer(v) => v.to_string(),
+                            BoundValue::Signed(v) => v.to_string(),
+                            BoundValue::Float(v) => v.to_string(),
+                            BoundValue::Boolean(v) => v.to_string(),
+                        };
+                        (kind.to_string(), value)
+                    })
+                })
+                .collect();
+                (
+                    field.name.clone(),
+                    format!("{:?}", field.primitive),
+                    field.nullable,
+                    encode(field.lower),
+                    encode(field.upper),
+                    rules,
+                )
+            })
+            .collect()
+    }
+
+    #[pyo3(signature = (max_errors=100, mode="arrow"))]
+    fn estimate_workspace(&self, max_errors: usize, mode: &str) -> PyResult<Py<PyDict>> {
         validate_count(max_errors)?;
-        let plan = WorkspacePlan::for_schema(&self.schema, max_errors)
-            .map_err(NativeInvalidOptionError::new_err)?;
+        let row_layout = match mode {
+            "arrow" => None,
+            "rows" | "rows_coerce" => Some(
+                RowWorkspaceLayout::new(self.schema.fields.len(), max_errors, false)
+                    .map_err(NativeInvalidOptionError::new_err)?,
+            ),
+            "rows_output" => Some(
+                RowWorkspaceLayout::new(self.schema.fields.len(), max_errors, true)
+                    .map_err(NativeInvalidOptionError::new_err)?,
+            ),
+            _ => {
+                return Err(NativeInvalidOptionError::new_err(
+                    "mode must be arrow, rows, rows_coerce, or rows_output",
+                ));
+            }
+        };
+        let arrow_plan = if row_layout.is_none() {
+            Some(
+                WorkspacePlan::for_schema(&self.schema, max_errors)
+                    .map_err(NativeInvalidOptionError::new_err)?,
+            )
+        } else {
+            None
+        };
         Python::attach(|py| {
             let output = PyDict::new(py);
-            output.set_item("required_bytes", plan.required_bytes)?;
-            output.set_item("report_bytes", plan.report_bytes)?;
-            output.set_item("field_view_bytes", plan.field_view_bytes)?;
-            output.set_item("sample_bytes", plan.sample_bytes)?;
-            output.set_item("schema_bytes", plan.schema_bytes)?;
-            output.set_item("estimate", "exact_for_matching_0_1_schemas")?;
+            if let Some(plan) = arrow_plan {
+                output.set_item("required_bytes", plan.required_bytes)?;
+                output.set_item("report_bytes", plan.report_bytes)?;
+                output.set_item("field_view_bytes", plan.field_view_bytes)?;
+                output.set_item("sample_bytes", plan.sample_bytes)?;
+                output.set_item("extra_sample_bytes", 0)?;
+                output.set_item("conversion_bytes", 0)?;
+                output.set_item("schema_bytes", plan.schema_bytes)?;
+                output.set_item("estimate", "exact_for_matching_declared_schemas")?;
+            } else if let Some(layout) = row_layout {
+                output.set_item("required_bytes", layout.required_bytes)?;
+                output.set_item("report_bytes", layout.report_bytes)?;
+                output.set_item("field_view_bytes", layout.field_slot_bytes)?;
+                output.set_item("sample_bytes", layout.sample_bytes)?;
+                output.set_item("extra_sample_bytes", layout.extra_sample_bytes)?;
+                output.set_item("conversion_bytes", layout.conversion_bytes)?;
+                output.set_item("schema_bytes", 0)?;
+                output.set_item("estimate", "exact_for_reserved_rust_vectors")?;
+            }
+            output.set_item("mode", mode)?;
             Ok(output.into())
         })
     }
 
-    #[pyo3(signature = (source, *, max_errors=100, memory_budget=64 * 1024 * 1024))]
+    #[pyo3(signature = (source, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_batches=None))]
     fn validate_many(
         &self,
         py: Python<'_>,
         source: &Bound<'_, PyAny>,
         max_errors: usize,
         memory_budget: usize,
+        max_batches: Option<usize>,
     ) -> PyResult<Py<PyDict>> {
         validate_count(max_errors)?;
         let plan = WorkspacePlan::for_schema(&self.schema, max_errors)
@@ -126,6 +502,7 @@ impl NativeSchema {
                     StreamValidationContext {
                         schema: &self.schema,
                         max_errors,
+                        max_batches,
                         plan,
                         schema_plan,
                         schema_issues,
@@ -151,6 +528,11 @@ impl NativeSchema {
                         .map_err(NativeMemoryBudgetError::new_err)?;
                         if report.issue_count > 0 {
                             return Err(schema_mismatch(py, report));
+                        }
+                        if max_batches == Some(0) {
+                            return Err(NativeLimitExceededError::new_err(
+                                "max_batches exceeded (0)",
+                            ));
                         }
                         let batch = import_array(py, &array_capsule, &ffi_schema)?;
                         accumulator
@@ -182,6 +564,93 @@ impl NativeSchema {
                 "native validation failed safely after an internal panic",
             )),
         }
+    }
+
+    #[pyo3(signature = (rows, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_rows=None, coerce=false))]
+    fn validate_rows(
+        &self,
+        py: Python<'_>,
+        rows: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        max_rows: Option<usize>,
+        coerce: bool,
+    ) -> PyResult<Py<PyDict>> {
+        validate_count(max_errors)?;
+        let (report, _) = run_row_validation(
+            rows,
+            RowValidationConfig {
+                py,
+                schema: &self.schema,
+                field_keys: &self.field_keys,
+                field_key_index: &self.field_key_index,
+                row_rules: &self.row_rules,
+                max_errors,
+                memory_budget,
+                max_rows,
+                coerce,
+                build_output: false,
+                single: false,
+            },
+        )?;
+        Ok(report)
+    }
+
+    #[pyo3(signature = (row, *, max_errors=100, memory_budget=64 * 1024 * 1024, coerce=false))]
+    fn validate_row(
+        &self,
+        py: Python<'_>,
+        row: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        coerce: bool,
+    ) -> PyResult<Py<PyDict>> {
+        validate_count(max_errors)?;
+        let (report, _) = run_row_validation(
+            row,
+            RowValidationConfig {
+                py,
+                schema: &self.schema,
+                field_keys: &self.field_keys,
+                field_key_index: &self.field_key_index,
+                row_rules: &self.row_rules,
+                max_errors,
+                memory_budget,
+                max_rows: Some(1),
+                coerce,
+                build_output: false,
+                single: true,
+            },
+        )?;
+        Ok(report)
+    }
+
+    #[pyo3(signature = (rows, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_rows=None))]
+    fn coerce_rows(
+        &self,
+        py: Python<'_>,
+        rows: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        max_rows: Option<usize>,
+    ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+        validate_count(max_errors)?;
+        run_row_validation(
+            rows,
+            RowValidationConfig {
+                py,
+                schema: &self.schema,
+                field_keys: &self.field_keys,
+                field_key_index: &self.field_key_index,
+                row_rules: &self.row_rules,
+                max_errors,
+                memory_budget,
+                max_rows,
+                coerce: true,
+                build_output: true,
+                single: false,
+            },
+        )
     }
 
     #[pyo3(signature = (metadata, *, max_errors=100, memory_budget=64 * 1024 * 1024))]
@@ -232,22 +701,1072 @@ fn parse_bound(
     let Some((value, inclusive)) = bound else {
         return Ok(None);
     };
-    let parsed = match primitive {
-        PrimitiveType::UInt8 | PrimitiveType::UInt64 => BoundValue::Integer(
-            value
-                .parse::<u64>()
-                .map_err(|_| PyValueError::new_err("integer bound is outside UInt64 domain"))?,
-        ),
-        PrimitiveType::Float64 => BoundValue::Float(
-            value
-                .parse::<f64>()
-                .map_err(|_| PyValueError::new_err("invalid Float64 bound"))?,
-        ),
-    };
+    let parsed =
+        match primitive {
+            PrimitiveType::UInt8
+            | PrimitiveType::UInt16
+            | PrimitiveType::UInt32
+            | PrimitiveType::UInt64 => BoundValue::Integer(
+                value
+                    .parse::<u64>()
+                    .map_err(|_| PyValueError::new_err("integer bound is outside UInt64 domain"))?,
+            ),
+            PrimitiveType::Int8
+            | PrimitiveType::Int16
+            | PrimitiveType::Int32
+            | PrimitiveType::Int64 => BoundValue::Signed(value.parse::<i64>().map_err(|_| {
+                PyValueError::new_err("signed integer bound is outside Int64 domain")
+            })?),
+            PrimitiveType::Float32 | PrimitiveType::Float64 => BoundValue::Float(
+                value
+                    .parse::<f64>()
+                    .map_err(|_| PyValueError::new_err("invalid Float64 bound"))?,
+            ),
+            PrimitiveType::Bool => {
+                return Err(PyValueError::new_err(
+                    "Bool fields do not accept numeric bounds",
+                ));
+            }
+        };
     Ok(Some(NumericBound {
         value: parsed,
         inclusive,
     }))
+}
+
+fn parse_rule_value(value: &str, primitive: PrimitiveType) -> PyResult<BoundValue> {
+    match primitive {
+        PrimitiveType::UInt8
+        | PrimitiveType::UInt16
+        | PrimitiveType::UInt32
+        | PrimitiveType::UInt64 => value
+            .parse::<u64>()
+            .map(BoundValue::Integer)
+            .map_err(|_| PyValueError::new_err("invalid unsigned numeric constraint")),
+        PrimitiveType::Int8
+        | PrimitiveType::Int16
+        | PrimitiveType::Int32
+        | PrimitiveType::Int64 => value
+            .parse::<i64>()
+            .map(BoundValue::Signed)
+            .map_err(|_| PyValueError::new_err("invalid signed numeric constraint")),
+        PrimitiveType::Float32 | PrimitiveType::Float64 => value
+            .parse::<f64>()
+            .map(BoundValue::Float)
+            .map_err(|_| PyValueError::new_err("invalid floating numeric constraint")),
+        PrimitiveType::Bool => match value {
+            "true" => Ok(BoundValue::Boolean(true)),
+            "false" => Ok(BoundValue::Boolean(false)),
+            _ => Err(PyValueError::new_err(
+                "Bool Eq/Ne constraints require true or false",
+            )),
+        },
+    }
+}
+
+/// Prepared range-only rules for canonical Python values. Combined rules and
+/// conversions retain the existing general scalar contract. Preparation happens
+/// when the exact schema is compiled, never per row.
+#[derive(Clone, Copy)]
+enum RowRule {
+    U8(u8, u8),
+    U16(u16, u16),
+    U32(u32, u32),
+    U64(u64, u64),
+    I8(i8, i8),
+    I16(i16, i16),
+    I32(i32, i32),
+    I64(i64, i64),
+    F32(f32, f32),
+    F64(f64, f64),
+    Bool(Option<ErrorCode>, Option<ErrorCode>),
+    General,
+}
+
+#[inline]
+fn range_code<T: PartialOrd>(value: T, lo: T, hi: T) -> Option<ErrorCode> {
+    if value < lo {
+        Some(ErrorCode::LowerBound)
+    } else if value > hi {
+        Some(ErrorCode::UpperBound)
+    } else {
+        None
+    }
+}
+
+impl RowRule {
+    fn compile(field: &FieldSpec) -> Self {
+        if field.primitive == PrimitiveType::Bool {
+            return Self::Bool(
+                check_scalar(field, ScalarValue::Boolean(false)),
+                check_scalar(field, ScalarValue::Boolean(true)),
+            );
+        }
+        if field.rules != FieldRules::default() {
+            return Self::General;
+        }
+        macro_rules! integer {
+            ($t:ty, $bound:ident, $variant:ident) => {{
+                let lo = match field.lower {
+                    None => Some(<$t>::MIN),
+                    Some(NumericBound {
+                        value: BoundValue::$bound(v),
+                        inclusive,
+                    }) => <$t>::try_from(v)
+                        .ok()
+                        .and_then(|v| if inclusive { Some(v) } else { v.checked_add(1) }),
+                    _ => None,
+                };
+                let hi = match field.upper {
+                    None => Some(<$t>::MAX),
+                    Some(NumericBound {
+                        value: BoundValue::$bound(v),
+                        inclusive,
+                    }) => <$t>::try_from(v)
+                        .ok()
+                        .and_then(|v| if inclusive { Some(v) } else { v.checked_sub(1) }),
+                    _ => None,
+                };
+                match (lo, hi) {
+                    (Some(lo), Some(hi)) if lo <= hi => Self::$variant(lo, hi),
+                    _ => Self::General,
+                }
+            }};
+        }
+        macro_rules! float {
+            ($t:ty, $variant:ident) => {{
+                // Native compilation canonicalizes floating endpoints to Float.
+                // Retain the general checker for any alternate representation.
+                let lo = match field.lower {
+                    None => Some(<$t>::MIN),
+                    Some(NumericBound {
+                        value: BoundValue::Float(v),
+                        inclusive,
+                    }) => {
+                        let v = v as $t;
+                        Some(if inclusive { v } else { v.next_up() })
+                    }
+                    _ => None,
+                };
+                let hi = match field.upper {
+                    None => Some(<$t>::MAX),
+                    Some(NumericBound {
+                        value: BoundValue::Float(v),
+                        inclusive,
+                    }) => {
+                        let v = v as $t;
+                        Some(if inclusive { v } else { v.next_down() })
+                    }
+                    _ => None,
+                };
+                match (lo, hi) {
+                    (Some(lo), Some(hi)) if lo.is_finite() && hi.is_finite() && lo <= hi => {
+                        Self::$variant(lo, hi)
+                    }
+                    _ => Self::General,
+                }
+            }};
+        }
+        match field.primitive {
+            PrimitiveType::UInt8 => integer!(u8, Integer, U8),
+            PrimitiveType::UInt16 => integer!(u16, Integer, U16),
+            PrimitiveType::UInt32 => integer!(u32, Integer, U32),
+            PrimitiveType::UInt64 => integer!(u64, Integer, U64),
+            PrimitiveType::Int8 => integer!(i8, Signed, I8),
+            PrimitiveType::Int16 => integer!(i16, Signed, I16),
+            PrimitiveType::Int32 => integer!(i32, Signed, I32),
+            PrimitiveType::Int64 => integer!(i64, Signed, I64),
+            PrimitiveType::Float32 => float!(f32, F32),
+            PrimitiveType::Float64 => float!(f64, F64),
+            PrimitiveType::Bool => unreachable!("Bool handled above"),
+        }
+    }
+
+    #[inline]
+    fn strict(self, value: &Bound<'_, PyAny>) -> Option<ErrorCode> {
+        macro_rules! integer {
+            ($t:ty, $lo:ident, $hi:ident) => {{
+                if !value.is_exact_instance_of::<PyInt>() {
+                    Some(ErrorCode::TypeMismatch)
+                } else {
+                    match value.extract::<$t>() {
+                        Ok(v) => range_code(v, $lo, $hi),
+                        Err(_) => Some(ErrorCode::OutOfRange),
+                    }
+                }
+            }};
+        }
+        match self {
+            Self::U8(lo, hi) => integer!(u8, lo, hi),
+            Self::U16(lo, hi) => integer!(u16, lo, hi),
+            Self::U32(lo, hi) => integer!(u32, lo, hi),
+            Self::U64(lo, hi) => integer!(u64, lo, hi),
+            Self::I8(lo, hi) => integer!(i8, lo, hi),
+            Self::I16(lo, hi) => integer!(i16, lo, hi),
+            Self::I32(lo, hi) => integer!(i32, lo, hi),
+            Self::I64(lo, hi) => integer!(i64, lo, hi),
+            Self::F32(lo, hi) => match value.cast_exact::<PyFloat>() {
+                Err(_) => Some(ErrorCode::TypeMismatch),
+                Ok(v) => {
+                    let v = v.value();
+                    if !v.is_finite() {
+                        Some(ErrorCode::NonFinite)
+                    } else if v.abs() > f32::MAX as f64 {
+                        Some(ErrorCode::OutOfRange)
+                    } else if (v as f32) as f64 != v {
+                        Some(ErrorCode::PrecisionLoss)
+                    } else {
+                        range_code(v as f32, lo, hi)
+                    }
+                }
+            },
+            Self::F64(lo, hi) => match value.cast_exact::<PyFloat>() {
+                Err(_) => Some(ErrorCode::TypeMismatch),
+                Ok(v) => {
+                    let v = v.value();
+                    if !v.is_finite() {
+                        Some(ErrorCode::NonFinite)
+                    } else {
+                        range_code(v, lo, hi)
+                    }
+                }
+            },
+            Self::Bool(f, t) => match value.cast_exact::<PyBool>() {
+                Err(_) => Some(ErrorCode::TypeMismatch),
+                Ok(v) => {
+                    if v.is_true() {
+                        t
+                    } else {
+                        f
+                    }
+                }
+            },
+            Self::General => unreachable!("general path selected by caller"),
+        }
+    }
+
+    #[inline]
+    fn converted(self, scalar: ScalarValue, field: &FieldSpec) -> Option<ErrorCode> {
+        macro_rules! integer {
+            ($t:ty, $value:ident, $lo:ident, $hi:ident) => {
+                match <$t>::try_from($value) {
+                    Ok(value) => range_code(value, $lo, $hi),
+                    Err(_) => Some(ErrorCode::OutOfRange),
+                }
+            };
+        }
+        match (self, scalar) {
+            (Self::U8(lo, hi), ScalarValue::Unsigned(v)) => integer!(u8, v, lo, hi),
+            (Self::U16(lo, hi), ScalarValue::Unsigned(v)) => integer!(u16, v, lo, hi),
+            (Self::U32(lo, hi), ScalarValue::Unsigned(v)) => integer!(u32, v, lo, hi),
+            (Self::U64(lo, hi), ScalarValue::Unsigned(v)) => range_code(v, lo, hi),
+            (Self::I8(lo, hi), ScalarValue::Signed(v)) => integer!(i8, v, lo, hi),
+            (Self::I16(lo, hi), ScalarValue::Signed(v)) => integer!(i16, v, lo, hi),
+            (Self::I32(lo, hi), ScalarValue::Signed(v)) => integer!(i32, v, lo, hi),
+            (Self::I64(lo, hi), ScalarValue::Signed(v)) => range_code(v, lo, hi),
+            // The text/conversion parser already enforces finite, representable floats.
+            (Self::F32(lo, hi), ScalarValue::Float(v)) => range_code(v as f32, lo, hi),
+            (Self::F64(lo, hi), ScalarValue::Float(v)) => range_code(v, lo, hi),
+            (Self::Bool(f, t), ScalarValue::Boolean(v)) => {
+                if v {
+                    t
+                } else {
+                    f
+                }
+            }
+            _ => check_scalar(field, scalar),
+        }
+    }
+
+    #[inline]
+    fn validate<const COERCE: bool>(
+        self,
+        value: &Bound<'_, PyAny>,
+        field: &FieldSpec,
+    ) -> (Option<ErrorCode>, Option<ScalarValue>) {
+        if !matches!(self, Self::General) {
+            let code = self.strict(value);
+            if !COERCE || code != Some(ErrorCode::TypeMismatch) {
+                return (code, None);
+            }
+        }
+        if COERCE && let Ok(string) = value.cast_exact::<PyString>() {
+            return match parse_text_string(string, field.primitive) {
+                Ok(scalar) => (self.converted(scalar, field), Some(scalar)),
+                Err(code) => (Some(code), None),
+            };
+        }
+        match parse_row_scalar(value, field, COERCE) {
+            Err(code) => (Some(code), None),
+            Ok((scalar, replacement)) => (self.converted(scalar, field), replacement),
+        }
+    }
+}
+
+fn parse_row_scalar(
+    value: &Bound<'_, PyAny>,
+    field: &FieldSpec,
+    coerce: bool,
+) -> Result<(ScalarValue, Option<ScalarValue>), ErrorCode> {
+    let primitive = field.primitive;
+    if primitive == PrimitiveType::Bool {
+        if value.is_exact_instance_of::<PyBool>() {
+            return value
+                .extract::<bool>()
+                .map(|value| (ScalarValue::Boolean(value), None))
+                .map_err(|_| ErrorCode::TypeMismatch);
+        }
+        if coerce && value.is_exact_instance_of::<PyString>() {
+            let parsed = parse_text_scalar(value, primitive)?;
+            return Ok((parsed, Some(parsed)));
+        }
+        if coerce && value.is_exact_instance_of::<PyInt>() {
+            let integer = value.extract::<i64>().map_err(|_| ErrorCode::OutOfRange)?;
+            return match integer {
+                0 => Ok((
+                    ScalarValue::Boolean(false),
+                    Some(ScalarValue::Boolean(false)),
+                )),
+                1 => Ok((ScalarValue::Boolean(true), Some(ScalarValue::Boolean(true)))),
+                _ => Err(ErrorCode::OutOfRange),
+            };
+        }
+        return Err(ErrorCode::TypeMismatch);
+    }
+
+    if primitive.supports_integer() {
+        if value.is_exact_instance_of::<PyInt>() {
+            let parsed = if primitive.supports_unsigned() {
+                ScalarValue::Unsigned(value.extract::<u64>().map_err(|_| ErrorCode::OutOfRange)?)
+            } else {
+                ScalarValue::Signed(value.extract::<i64>().map_err(|_| ErrorCode::OutOfRange)?)
+            };
+            return Ok((parsed, None));
+        }
+        if coerce && value.is_exact_instance_of::<PyString>() {
+            let parsed = parse_text_scalar(value, primitive)?;
+            return Ok((parsed, Some(parsed)));
+        }
+        if coerce && value.is_exact_instance_of::<PyFloat>() {
+            let number = value
+                .extract::<f64>()
+                .map_err(|_| ErrorCode::TypeMismatch)?;
+            if !number.is_finite() {
+                return Err(ErrorCode::NonFinite);
+            }
+            if number.fract() != 0.0 {
+                return Err(ErrorCode::PrecisionLoss);
+            }
+            let parsed = float_to_integer(number, primitive)?;
+            return Ok((parsed, Some(parsed)));
+        }
+        return Err(ErrorCode::TypeMismatch);
+    }
+
+    if value.is_exact_instance_of::<PyFloat>() {
+        let number = value
+            .extract::<f64>()
+            .map_err(|_| ErrorCode::TypeMismatch)?;
+        if !number.is_finite() {
+            return Err(ErrorCode::NonFinite);
+        }
+        let parsed = float_for_target(number, primitive, false)?;
+        return Ok((parsed, None));
+    }
+    if coerce && value.is_exact_instance_of::<PyString>() {
+        let parsed = parse_text_scalar(value, primitive)?;
+        return Ok((parsed, Some(parsed)));
+    }
+    if coerce && value.is_exact_instance_of::<PyInt>() {
+        let number = if let Ok(signed) = value.extract::<i64>() {
+            let converted = signed as f64;
+            if converted as i128 != signed as i128 {
+                return Err(ErrorCode::PrecisionLoss);
+            }
+            converted
+        } else if let Ok(unsigned) = value.extract::<u64>() {
+            let converted = unsigned as f64;
+            if converted as u128 != unsigned as u128 {
+                return Err(ErrorCode::PrecisionLoss);
+            }
+            converted
+        } else {
+            return Err(ErrorCode::OutOfRange);
+        };
+        let parsed = float_for_target(number, primitive, false)?;
+        return Ok((parsed, Some(parsed)));
+    }
+    Err(ErrorCode::TypeMismatch)
+}
+
+trait PrimitiveTypeExt {
+    fn supports_integer(self) -> bool;
+    fn supports_unsigned(self) -> bool;
+}
+
+impl PrimitiveTypeExt for PrimitiveType {
+    fn supports_integer(self) -> bool {
+        matches!(
+            self,
+            PrimitiveType::UInt8
+                | PrimitiveType::UInt16
+                | PrimitiveType::UInt32
+                | PrimitiveType::UInt64
+                | PrimitiveType::Int8
+                | PrimitiveType::Int16
+                | PrimitiveType::Int32
+                | PrimitiveType::Int64
+        )
+    }
+
+    fn supports_unsigned(self) -> bool {
+        matches!(
+            self,
+            PrimitiveType::UInt8
+                | PrimitiveType::UInt16
+                | PrimitiveType::UInt32
+                | PrimitiveType::UInt64
+        )
+    }
+}
+
+fn float_for_target(
+    value: f64,
+    primitive: PrimitiveType,
+    text_source: bool,
+) -> Result<ScalarValue, ErrorCode> {
+    if !value.is_finite() {
+        return Err(ErrorCode::NonFinite);
+    }
+    if primitive == PrimitiveType::Float64 {
+        return Ok(ScalarValue::Float(value));
+    }
+    if value.abs() > f32::MAX as f64 {
+        return Err(ErrorCode::OutOfRange);
+    }
+    let narrowed = value as f32;
+    if text_source && narrowed == 0.0 {
+        return Ok(ScalarValue::Float(narrowed as f64));
+    }
+    if narrowed as f64 != value
+        || (value == 0.0 && narrowed.is_sign_negative() != value.is_sign_negative())
+    {
+        return Err(ErrorCode::PrecisionLoss);
+    }
+    Ok(ScalarValue::Float(narrowed as f64))
+}
+
+fn float_to_integer(value: f64, primitive: PrimitiveType) -> Result<ScalarValue, ErrorCode> {
+    if primitive.supports_unsigned() {
+        let upper_exclusive = match primitive {
+            PrimitiveType::UInt8 => 256.0,
+            PrimitiveType::UInt16 => 65_536.0,
+            PrimitiveType::UInt32 => 4_294_967_296.0,
+            PrimitiveType::UInt64 => 18_446_744_073_709_551_616.0,
+            _ => return Err(ErrorCode::TypeMismatch),
+        };
+        if value < 0.0 || value >= upper_exclusive {
+            return Err(ErrorCode::OutOfRange);
+        }
+        Ok(ScalarValue::Unsigned(value as u64))
+    } else {
+        let (minimum, upper_exclusive) = match primitive {
+            PrimitiveType::Int8 => (-128.0, 128.0),
+            PrimitiveType::Int16 => (-32_768.0, 32_768.0),
+            PrimitiveType::Int32 => (-2_147_483_648.0, 2_147_483_648.0),
+            PrimitiveType::Int64 => (-9_223_372_036_854_775_808.0, 9_223_372_036_854_775_808.0),
+            _ => return Err(ErrorCode::TypeMismatch),
+        };
+        if value < minimum || value >= upper_exclusive {
+            return Err(ErrorCode::OutOfRange);
+        }
+        Ok(ScalarValue::Signed(value as i64))
+    }
+}
+
+fn parse_text_scalar(
+    value: &Bound<'_, PyAny>,
+    primitive: PrimitiveType,
+) -> Result<ScalarValue, ErrorCode> {
+    let string = value
+        .cast_exact::<PyString>()
+        .map_err(|_| ErrorCode::InvalidToken)?;
+    parse_text_string(string, primitive)
+}
+
+fn parse_text_string(
+    string: &Bound<'_, PyString>,
+    primitive: PrimitiveType,
+) -> Result<ScalarValue, ErrorCode> {
+    if string.as_any().len().map_err(|_| ErrorCode::InvalidToken)? > 128 {
+        return Err(ErrorCode::InvalidToken);
+    }
+    let text = string.to_str().map_err(|_| ErrorCode::InvalidToken)?;
+    // All successful grammar/parser paths consume ASCII only, including bool matching.
+    let token = text
+        .trim_matches(|character| matches!(character, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'));
+    if token.is_empty() {
+        return Err(ErrorCode::InvalidToken);
+    }
+    if primitive == PrimitiveType::Bool {
+        if token.eq_ignore_ascii_case("true") {
+            return Ok(ScalarValue::Boolean(true));
+        }
+        if token.eq_ignore_ascii_case("false") {
+            return Ok(ScalarValue::Boolean(false));
+        }
+        return match token {
+            "0" => Ok(ScalarValue::Boolean(false)),
+            "1" => Ok(ScalarValue::Boolean(true)),
+            _ => Err(ErrorCode::InvalidToken),
+        };
+    }
+    if primitive.supports_integer() {
+        // Rust's successful fixed-width integer parses are a subset of the
+        // specified decimal grammar. Only failures need the full lexical pass
+        // to distinguish invalid tokens from well-formed overflow.
+        if primitive.supports_unsigned() {
+            if let Ok(number) = token.parse::<u64>() {
+                return Ok(ScalarValue::Unsigned(number));
+            }
+            if !integer_grammar(token.as_bytes()) {
+                return Err(ErrorCode::InvalidToken);
+            }
+            if token
+                .strip_prefix('-')
+                .is_some_and(|digits| digits.bytes().all(|b| b == b'0'))
+            {
+                return Ok(ScalarValue::Unsigned(0));
+            }
+        } else {
+            if let Ok(number) = token.parse::<i64>() {
+                return Ok(ScalarValue::Signed(number));
+            }
+            if !integer_grammar(token.as_bytes()) {
+                return Err(ErrorCode::InvalidToken);
+            }
+        }
+        return Err(ErrorCode::OutOfRange);
+    }
+    // Successful finite Rust float parsing accepts the decimal grammar. For
+    // nonfinite results, distinguish numeric overflow from forbidden NaN/inf
+    // spellings using the explicit grammar.
+    match token.parse::<f64>() {
+        Ok(parsed) if parsed.is_finite() || float_grammar(token.as_bytes()) => {
+            float_for_target(parsed, primitive, true)
+        }
+        _ => Err(ErrorCode::InvalidToken),
+    }
+}
+
+fn integer_grammar(bytes: &[u8]) -> bool {
+    let digits = if matches!(bytes.first(), Some(b'+') | Some(b'-')) {
+        &bytes[1..]
+    } else {
+        bytes
+    };
+    !digits.is_empty() && digits.iter().all(u8::is_ascii_digit)
+}
+
+fn float_grammar(bytes: &[u8]) -> bool {
+    let mut index = 0;
+    if matches!(bytes.first(), Some(b'+') | Some(b'-')) {
+        index += 1;
+    }
+    let mut integer_digits = 0;
+    while bytes.get(index).is_some_and(u8::is_ascii_digit) {
+        integer_digits += 1;
+        index += 1;
+    }
+    let mut fraction_digits = 0;
+    if bytes.get(index) == Some(&b'.') {
+        index += 1;
+        while bytes.get(index).is_some_and(u8::is_ascii_digit) {
+            fraction_digits += 1;
+            index += 1;
+        }
+    }
+    if integer_digits + fraction_digits == 0 {
+        return false;
+    }
+    if matches!(bytes.get(index), Some(b'e') | Some(b'E')) {
+        index += 1;
+        if matches!(bytes.get(index), Some(b'+') | Some(b'-')) {
+            index += 1;
+        }
+        let start = index;
+        while bytes.get(index).is_some_and(u8::is_ascii_digit) {
+            index += 1;
+        }
+        if index == start {
+            return false;
+        }
+    }
+    index == bytes.len()
+}
+
+struct RowScanResult<'py> {
+    valid: bool,
+    changed_row: Option<Bound<'py, PyDict>>,
+}
+
+fn bounded_extra_name(py: Python<'_>, key: &Bound<'_, PyAny>) -> Option<BoundedText<256>> {
+    let prefix = key.get_item(PySlice::new(py, 0, 257, 1)).ok()?;
+    let prefix = prefix.cast::<PyString>().ok()?;
+    let display = prefix.to_string_lossy();
+    Some(BoundedText::new(&display))
+}
+
+fn lookup_compiled_field(schema: &CompiledSchema, name: &str) -> Option<usize> {
+    if schema.fields.len() <= 8 {
+        schema.fields.iter().position(|field| field.name == name)
+    } else {
+        schema.field_index(name)
+    }
+}
+
+fn box_scalar(py: Python<'_>, value: ScalarValue) -> PyResult<Bound<'_, PyAny>> {
+    match value {
+        ScalarValue::Unsigned(value) => value
+            .into_pyobject(py)
+            .map(Bound::into_any)
+            .map_err(Into::into),
+        ScalarValue::Signed(value) => value
+            .into_pyobject(py)
+            .map(Bound::into_any)
+            .map_err(Into::into),
+        ScalarValue::Float(value) => value
+            .into_pyobject(py)
+            .map(Bound::into_any)
+            .map_err(Into::into),
+        ScalarValue::Boolean(value) => Ok(PyBool::new(py, value).to_owned().into_any()),
+    }
+}
+
+fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
+    config: &RowValidationConfig<'_, 'py>,
+    row: &Bound<'py, PyAny>,
+    row_number: u64,
+    build_output: bool,
+    workspace: &mut RowWorkspace,
+) -> PyResult<RowScanResult<'py>> {
+    let py = config.py;
+    workspace.clear_row(OUTPUT && build_output);
+    let Ok(dictionary) = row.cast_exact::<PyDict>() else {
+        workspace
+            .record(RowIssue {
+                row: row_number,
+                field_index: None,
+                extra_name: None,
+                code: ErrorCode::InvalidRow,
+            })
+            .map_err(map_core_error)?;
+        return Ok(RowScanResult {
+            valid: false,
+            changed_row: None,
+        });
+    };
+    let mut extra_count = 0u64;
+    let mut missing = config.schema.fields.len();
+    let mut invalid = 0usize;
+    let mut schema_order = true;
+    let mut all_keys_identical = true;
+    let mut changed_count = 0usize;
+    // Probe at row zero and periodically thereafter. Only out-of-position keys
+    // need the identity map, and a low hit rate bypasses it on ordinary rows.
+    // This per-call decision holds no source references and consumes constant scratch.
+    const PROBE_INTERVAL: u64 = 128;
+    let probe = config.field_key_index.is_some() && row_number.is_multiple_of(PROBE_INTERVAL);
+    let identity_lookup = if probe || workspace.wide_key_reuse {
+        config.field_key_index.as_ref()
+    } else {
+        None
+    };
+    let mut identity_hits = 0usize;
+    let mut identity_attempts = 0usize;
+    for (position, (key, value)) in dictionary.iter().enumerate() {
+        // Identity with a compiled exact str is already proof of type and contents.
+        // Nonidentical keys still use exact type and content checks; do not hash
+        // arbitrary Python keys or invoke Python equality.
+        let identical = config
+            .field_keys
+            .get(position)
+            .is_some_and(|expected| key.is(expected.bind(py)));
+        all_keys_identical &= identical;
+        let reordered_identity = if identical {
+            None
+        } else if config.field_keys.len() <= 8 {
+            config
+                .field_keys
+                .iter()
+                .position(|expected| key.is(expected.bind(py)))
+        } else if let Some(index) = identity_lookup {
+            let found = index.get(&(key.as_ptr() as usize)).copied();
+            if probe {
+                identity_attempts += 1;
+                identity_hits += usize::from(found.is_some());
+            }
+            found
+        } else {
+            None
+        };
+        let index = if identical {
+            Some(position)
+        } else if reordered_identity.is_some() {
+            reordered_identity
+        } else if let Ok(string) = key.cast_exact::<PyString>() {
+            string.to_str().ok().and_then(|name| {
+                if config
+                    .schema
+                    .fields
+                    .get(position)
+                    .is_some_and(|field| field.name == name)
+                {
+                    Some(position)
+                } else {
+                    lookup_compiled_field(config.schema, name)
+                }
+            })
+        } else {
+            None
+        };
+        if let Some(index) = index {
+            schema_order &= position == index;
+            let field = &config.schema.fields[index];
+            let (code, replacement) = if value.is_none() {
+                ((!field.nullable).then_some(ErrorCode::NullNotAllowed), None)
+            } else {
+                config.row_rules[index].validate::<COERCE>(&value, field)
+            };
+            if OUTPUT && build_output && code.is_none() {
+                workspace.conversions[index] = replacement;
+                changed_count += usize::from(replacement.is_some());
+            }
+            workspace.codes[index] = code;
+            missing -= 1; // exact string keys in a dict are unique
+            invalid += usize::from(code.is_some());
+        } else {
+            workspace.extra_sample(
+                row_number,
+                key.is_exact_instance_of::<PyString>().then_some(&key),
+                py,
+            )?;
+            extra_count = extra_count
+                .checked_add(1)
+                .ok_or_else(|| NativeCountOverflowError::new_err("row issue count overflow"))?;
+        }
+    }
+
+    if probe && identity_attempts != 0 {
+        // Require a majority of matching identities to avoid the cost of failed
+        // hash lookups for runtime-created or deserialized keys.
+        workspace.wide_key_reuse = identity_hits > identity_attempts / 2;
+    }
+
+    // Emission is still in schema order, followed by unexpected keys in input order.
+    let mut row_valid = extra_count == 0;
+    let field_errors = (missing + invalid) as u64;
+    row_valid &= field_errors == 0;
+    workspace.counters.error_count = workspace
+        .counters
+        .error_count
+        .checked_add(field_errors)
+        .and_then(|n| n.checked_add(extra_count))
+        .ok_or_else(|| NativeCountOverflowError::new_err("validation error count overflow"))?;
+    if field_errors != 0 && workspace.samples.len() < workspace.max_errors {
+        for (index, code) in workspace.codes.iter().enumerate() {
+            if workspace.samples.len() == workspace.max_errors {
+                break;
+            }
+            if let Some(code) = code {
+                workspace.samples.push(RowIssue {
+                    row: row_number,
+                    field_index: Some(index as u32),
+                    extra_name: None,
+                    code: *code,
+                });
+            }
+        }
+    }
+    for issue in workspace.extras.drain(..) {
+        if workspace.samples.len() == workspace.max_errors {
+            break;
+        }
+        workspace.samples.push(issue);
+    }
+
+    // A row must be fully validated before any output dictionary is allocated.
+    let changed_row = if OUTPUT && build_output && row_valid && changed_count != 0 {
+        if all_keys_identical && changed_count == config.schema.fields.len() {
+            let changed = PyDict::new(py);
+            for (key, conversion) in config.field_keys.iter().zip(&workspace.conversions) {
+                // Every slot is present and changed, and original key identity was verified.
+                let value = conversion.expect("all field values changed");
+                changed.set_item(key.bind(py), box_scalar(py, value)?)?;
+            }
+            Some(changed)
+        } else if schema_order && changed_count > config.schema.fields.len() / 2 {
+            // Dense changes: create the final dictionary once after complete
+            // validation, retaining the original key objects and order.
+            let changed = PyDict::new(py);
+            for ((key, value), conversion) in dictionary.iter().zip(&workspace.conversions) {
+                if let Some(value) = conversion {
+                    changed.set_item(&key, box_scalar(py, *value)?)?;
+                } else {
+                    changed.set_item(&key, &value)?;
+                }
+            }
+            Some(changed)
+        } else {
+            let copied = dictionary.copy()?;
+            for (index, value) in workspace.conversions.iter().enumerate() {
+                if let Some(value) = value {
+                    copied.set_item(config.field_keys[index].bind(py), box_scalar(py, *value)?)?;
+                }
+            }
+            Some(copied)
+        }
+    } else {
+        None
+    };
+    Ok(RowScanResult {
+        valid: row_valid,
+        changed_row,
+    })
+}
+
+fn row_report_to_dict(
+    py: Python<'_>,
+    workspace: &RowWorkspace,
+    schema: &CompiledSchema,
+    managed_bytes: usize,
+) -> PyResult<Py<PyDict>> {
+    let output = PyDict::new(py);
+    let errors = PyList::empty(py);
+    for issue in &workspace.samples {
+        if let Some(index) = issue.field_index {
+            let field = BoundedText::<256>::new(&schema.fields[index as usize].name);
+            errors.append((
+                issue.row,
+                issue.field_index,
+                Some(field.as_str()),
+                issue.code.as_str(),
+            ))?;
+        } else {
+            let field = issue
+                .extra_name
+                .map(|index| workspace.extra_names[index as usize].as_str());
+            errors.append((issue.row, issue.field_index, field, issue.code.as_str()))?;
+        }
+    }
+    output.set_item("rows_examined", workspace.counters.rows_examined)?;
+    output.set_item("error_count", workspace.counters.error_count)?;
+    output.set_item("errors", errors)?;
+    output.set_item("valid", workspace.counters.error_count == 0)?;
+    output.set_item(
+        "truncated",
+        workspace.counters.error_count > workspace.samples.len() as u64,
+    )?;
+    output.set_item("managed_bytes", managed_bytes)?;
+    output.set_item("report_bytes", size_of::<RowWorkspace>())?;
+    output.set_item(
+        "field_view_bytes",
+        workspace.codes.capacity() * size_of::<Option<ErrorCode>>(),
+    )?;
+    output.set_item(
+        "sample_bytes",
+        workspace.samples.capacity() * size_of::<RowIssue>(),
+    )?;
+    output.set_item(
+        "extra_sample_bytes",
+        workspace.extras.capacity() * size_of::<RowIssue>()
+            + workspace.extra_names.capacity() * size_of::<BoundedText<256>>(),
+    )?;
+    output.set_item(
+        "conversion_bytes",
+        workspace.conversions.capacity() * size_of::<Option<ScalarValue>>(),
+    )?;
+    output.set_item("schema_bytes", 0)?;
+    output.set_item("row_mode", true)?;
+    Ok(output.into())
+}
+
+fn run_row_validation<'py>(
+    source: &Bound<'py, PyAny>,
+    config: RowValidationConfig<'_, 'py>,
+) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+    match (config.coerce, config.build_output) {
+        (false, false) => run_row_validation_mode::<false, false>(source, config),
+        (true, false) => run_row_validation_mode::<true, false>(source, config),
+        (true, true) => run_row_validation_mode::<true, true>(source, config),
+        (false, true) => unreachable!("output requires coercion"),
+    }
+}
+
+fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool>(
+    source: &Bound<'py, PyAny>,
+    config: RowValidationConfig<'_, 'py>,
+) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+    let py = config.py;
+    let schema = config.schema;
+    let max_errors = config.max_errors;
+    let memory_budget = config.memory_budget;
+    let max_rows = config.max_rows;
+    let build_output = OUTPUT;
+    let single = config.single;
+    if build_output && !source.is_exact_instance_of::<PyList>() {
+        return Err(NativeUnsupportedInputError::new_err(
+            "coerce_rows requires an exact list of dictionaries",
+        ));
+    }
+    if !single
+        && (source.is_instance_of::<PyDict>()
+            || source.is_instance_of::<PyString>()
+            || source.is_instance_of::<PyBytes>())
+    {
+        return Err(NativeUnsupportedInputError::new_err(
+            "rows must be an iterable of exact dictionaries",
+        ));
+    }
+    let source_list = if !single && source.is_exact_instance_of::<PyList>() {
+        Some(
+            source
+                .cast::<PyList>()
+                .map_err(|_| NativeUnsupportedInputError::new_err("rows must be an exact list"))?,
+        )
+    } else {
+        None
+    };
+    if let (Some(list), Some(limit)) = (source_list.as_ref(), max_rows)
+        && list.len() > limit
+    {
+        return Err(NativeLimitExceededError::new_err(format!(
+            "max_rows exceeded ({limit})"
+        )));
+    }
+    let requested = RowWorkspaceLayout::new(schema.fields.len(), max_errors, build_output)
+        .map_err(NativeInvalidOptionError::new_err)?;
+    if requested.required_bytes > memory_budget {
+        return Err(memory_budget_error(
+            py,
+            requested.required_bytes,
+            memory_budget,
+        ));
+    }
+    let mut workspace = RowWorkspace::try_new(schema.fields.len(), max_errors, build_output)
+        .map_err(|_| memory_budget_error(py, requested.required_bytes, memory_budget))?;
+    if workspace.managed_bytes > memory_budget {
+        return Err(memory_budget_error(
+            py,
+            workspace.managed_bytes,
+            memory_budget,
+        ));
+    }
+
+    let mut output_rows: Option<Bound<'_, PyList>> = None;
+    let mut output_active = build_output;
+    let mut iterator = if single {
+        None
+    } else {
+        match source.try_iter() {
+            Ok(iterator) => Some(iterator),
+            Err(error) if error.is_instance_of::<PyTypeError>(py) => {
+                return Err(NativeUnsupportedInputError::new_err(
+                    "rows must be iterable",
+                ));
+            }
+            Err(error) => return Err(error),
+        }
+    };
+    let mut row_number = 0usize;
+    loop {
+        let row = if single {
+            if row_number > 0 {
+                break;
+            }
+            source.clone()
+        } else {
+            if max_rows.is_some_and(|limit| row_number >= limit) {
+                if source_list.is_some() {
+                    break;
+                }
+                match iterator.as_mut().expect("row iterator exists").next() {
+                    None => break,
+                    Some(Err(error)) => return Err(error),
+                    Some(Ok(_probe)) => {
+                        let limit = max_rows.unwrap_or_default();
+                        return Err(NativeLimitExceededError::new_err(format!(
+                            "max_rows exceeded ({limit})"
+                        )));
+                    }
+                }
+            }
+            match iterator.as_mut().expect("row iterator exists").next() {
+                None => break,
+                Some(Err(error)) => return Err(error),
+                Some(Ok(row)) => row,
+            }
+        };
+        let row_index = u64::try_from(row_number)
+            .map_err(|_| NativeCountOverflowError::new_err("row index overflow"))?;
+        let scanned =
+            scan_row::<COERCE, OUTPUT>(&config, &row, row_index, output_active, &mut workspace)?;
+        if output_active {
+            if !scanned.valid {
+                output_active = false;
+                output_rows = None;
+            } else {
+                let normalized = if let Some(changed) = scanned.changed_row {
+                    if output_rows.is_none() {
+                        let source_list = source_list.expect("coerce output requires a list");
+                        // A single fallible built-in slice shares unchanged row references.
+                        let prefix = source_list.as_any().get_item(PySlice::new(
+                            py,
+                            0,
+                            row_number as isize,
+                            1,
+                        ))?;
+                        output_rows = Some(prefix.cast_into::<PyList>().map_err(|_| {
+                            NativeProducerError::new_err("list slice returned a non-list")
+                        })?);
+                    }
+                    Some(changed)
+                } else {
+                    None
+                };
+                if let Some(output) = &output_rows {
+                    if let Some(normalized) = normalized {
+                        output.append(normalized)?;
+                    } else {
+                        output.append(&row)?;
+                    }
+                }
+            }
+        }
+        workspace.counters.rows_examined = workspace
+            .counters
+            .rows_examined
+            .checked_add(1)
+            .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
+        row_number = row_number
+            .checked_add(1)
+            .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
+        drop(row);
+    }
+    let report = row_report_to_dict(py, &workspace, schema, workspace.managed_bytes)?;
+    let normalized = if !build_output || workspace.counters.error_count > 0 {
+        None
+    } else if let Some(output) = output_rows {
+        Some(output.unbind())
+    } else {
+        Some(
+            source_list
+                .expect("coerce output requires a list")
+                .clone()
+                .unbind(),
+        )
+    };
+    Ok((report, normalized))
 }
 
 fn validate_stream(
@@ -259,6 +1778,7 @@ fn validate_stream(
     let StreamValidationContext {
         schema,
         max_errors,
+        max_batches,
         plan,
         schema_plan,
         schema_issues,
@@ -283,11 +1803,30 @@ fn validate_stream(
     if report.issue_count > 0 {
         return Err(schema_mismatch(py, report));
     }
-    for batch in &mut reader {
+    let mut batches = 0usize;
+    loop {
+        if max_batches.is_some_and(|limit| batches >= limit) {
+            match reader.next() {
+                None => break,
+                Some(Ok(_extra)) => {
+                    return Err(NativeLimitExceededError::new_err(format!(
+                        "max_batches exceeded ({})",
+                        max_batches.unwrap_or_default()
+                    )));
+                }
+                Some(Err(error)) => return Err(NativeProducerError::new_err(error.to_string())),
+            }
+        }
+        let Some(batch) = reader.next() else {
+            break;
+        };
         let batch = batch.map_err(|e| NativeProducerError::new_err(e.to_string()))?;
         accumulator
             .add_batch(schema, &batch)
             .map_err(map_core_error)?;
+        batches = batches
+            .checked_add(1)
+            .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
     }
     let report = accumulator.finish(plan).map_err(map_core_error)?;
     validation_report_to_dict(
@@ -405,15 +1944,12 @@ fn validation_report_to_dict(
     output.set_item("schema_bytes", schema_bytes)?;
     let errors = PyList::empty(py);
     for sample in report.samples {
-        let item = PyDict::new(py);
-        item.set_item("row", sample.row)?;
-        item.set_item("field_index", sample.field_index)?;
-        item.set_item(
-            "field",
+        errors.append((
+            sample.row,
+            sample.field_index,
             licanius_core::bounded_text(&fields[sample.field_index as usize].name, 256),
-        )?;
-        item.set_item("code", sample.code.as_str())?;
-        errors.append(item)?;
+            sample.code.as_str(),
+        ))?;
     }
     output.set_item("errors", errors)?;
     Ok(output.into())
@@ -508,6 +2044,10 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add(
         "NativeCountOverflowError",
         module.py().get_type::<NativeCountOverflowError>(),
+    )?;
+    module.add(
+        "NativeLimitExceededError",
+        module.py().get_type::<NativeLimitExceededError>(),
     )?;
     module.add("SAMPLE_BYTES", licanius_core::SAMPLE_BYTES)?;
     module.add("REPORT_FIXED_BYTES", licanius_core::REPORT_FIXED_BYTES)?;

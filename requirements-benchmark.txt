@@ -1,0 +1,4 @@
+-r requirements-dev.txt
+pydantic==2.13.4
+msgspec==0.20.0
+matplotlib==3.11.2

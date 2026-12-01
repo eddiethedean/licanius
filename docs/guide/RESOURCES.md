@@ -1,0 +1,43 @@
+# Memory, limits, and diagnostics
+
+Licanius reserves a managed native workspace for each validation call, separate from the caller's input and any explicit normalized output. At a fixed schema and error cap the matching-input workspace does not grow with the number of rows validated.
+
+```python
+from licanius import MemoryBudgetError, UInt8, ValidationModel
+
+class Reading(ValidationModel):
+    percent: UInt8
+
+schema = Reading.compile()
+rows = [{"percent": 256}, {"percent": 1}, {"percent": -1}]
+estimate = schema.estimate_workspace(max_errors=1, mode="rows")
+report = schema.validate_rows(rows, max_errors=1, memory_budget=estimate.required_bytes)
+assert report.managed_bytes == estimate.required_bytes
+assert report.error_count == 2 and report.truncated and len(report.errors) == 1
+
+try:
+    schema.validate_rows(rows, max_errors=1, memory_budget=estimate.required_bytes - 1)
+except MemoryBudgetError as exc:
+    assert exc.required_bytes == estimate.required_bytes
+else:
+    raise AssertionError("budget should be rejected")
+```
+
+## Workspace options
+
+- `max_errors=100`: the maximum retained diagnostic details (a count, not bytes). Set it to zero for exact counts only. Reports still scan the full permitted input after the cap is filled.
+- `memory_budget=64 * 1024**2`: native capacity in bytes, default 64 MiB. Known insufficient reservations fail before export or iteration; metadata-dependent Arrow mismatch processing may need additional capacity or fail within the supplied budget.
+- `estimate_workspace(max_errors=..., mode=...)`: choose `arrow` for `validate_many`, `rows` for strict row validation, `rows_coerce` for report-only conversion, or `rows_output` for normalized output. Matching-input estimates use the checked reservation planner; inspect `required_bytes`, `categories`, and `estimate`. Metadata-only `check_schema` uses its own report capacity.
+
+!!! warning "Managed bytes are not process RAM"
+    The budget excludes compiled schemas, original source data, producer/export allocations, Python report objects, normalized output, and allocator/runtime overhead. RSS measures process memory and sampled peaks can miss short-lived allocations. A workspace estimate is not an RSS prediction or a hard process RAM limit.
+
+## Stream and row limits
+
+`max_rows` and `max_batches` are separate from workspace and error caps. They accept a nonnegative exact integer or `None`. A complete report requires observed exhaustion; on a generic iterator or stream, an extra probe may be needed once the limit is reached, including limit zero. If it produces another item, Licanius does not validate it and raises `LimitExceededError`. For Arrow, the acquired probe batch and stream are released. A producer error on the probe remains a producer error. Exact lists may be checked by length instead. Limits do not impose a time limit or close caller-owned Python iterators.
+
+## Working with a report
+
+Ordinary invalid records or values return `ValidationReport` rather than throwing. Check `valid`, `rows_examined`, `error_count`, `errors`, `truncated`, and `managed_bytes`. Error rows are global zero-based indices; field indices refer to declaration order. The retained prefix is deterministic and does not include input values. `report.raise_for_errors()` raises `ValidationError` with the same report, without rescanning.
+
+Arrow schema incompatibility, unsupported inputs, invalid arguments, resource exhaustion and producer errors are exceptions, not ordinary invalid-data reports. The [API reference](../API.md) lists all fields, codes and exceptions.

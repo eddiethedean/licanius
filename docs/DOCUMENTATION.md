@@ -1,0 +1,41 @@
+# Documentation website
+
+Licanius uses MkDocs with Material and Read the Docs versioned hosting. The repository's Markdown files are the source of truth, including the single root README used by GitHub and PyPI. Documentation builds do not install Licanius or require Rust, PyArrow or benchmark dependencies.
+
+## Build locally
+
+From the repository root with Python 3.11 or newer:
+
+```bash
+python -m pip install -r requirements-docs.txt
+python scripts/prepare_docs.py
+mkdocs build --strict
+```
+
+The generated site is in `site/`. To preview it with automatic reload:
+
+```bash
+mkdocs serve
+```
+
+Run `python scripts/prepare_docs.py` again after editing source Markdown or adding assets; edit the original files, not `.docs-source/`. The staging script mirrors repository-relative paths, derives the homepage metric cards from the canonical README benchmark table, and generates indices for raw evidence directories. Both generated directories are ignored by Git.
+
+## Visual design
+
+The public guide lives in `docs/guide/` and the versioned public API reference is `docs/API.md`. Keep the root README quick starts compatible with the supported release, and put future proposals in the engineering contract, roadmap, or phase plans. The staged README links to local versioned guide pages while retaining the historical evidence links.
+
+The site presentation lives in `docs_theme/main.html` and `docs/assets/licanius.css`; the original vector mark is `docs/assets/licanius-mark.svg`. The responsive homepage, header, navigation, and light/dark palettes are presentation-only. The canonical README and benchmark data remain the factual source, and the homepage code example and metric cards are tested.
+
+## Read the Docs setup (one time)
+
+1. Once the documentation configuration has reached `main`, sign in to [Read the Docs Community](https://readthedocs.org/) with GitHub and choose **Add project**. Grant the Read the Docs GitHub App access to this repository if prompted.
+2. Import `eddiethedean/licanius` using the GitHub integration or its public repository URL.
+3. Set the default branch to `main` and use the root `.readthedocs.yaml` configuration. The configuration installs only the pinned documentation requirements, stages the Markdown and builds MkDocs with warnings treated as errors.
+4. Enable automatic GitHub webhook builds and optional pull-request previews if desired. Read the Docs manages the version switcher and canonical URL.
+5. Activate the latest/main branch and release tags that contain this configuration. Once `v0.2.0` exists, activate it and use **stable** for released documentation.
+
+The existing `v0.1.0` tag predates this configuration; leave that version inactive on Read the Docs and select `latest` as the default until a configured release tag exists. Do not retag or modify the published release for documentation. Its original [versioned README](https://github.com/eddiethedean/licanius/tree/v0.1.0) remains available.
+
+Project creation requires the maintainer's Read the Docs account. Repository configuration alone does not claim a live hosted site.
+
+References: [Read the Docs MkDocs guide](https://docs.readthedocs.com/platform/stable/intro/mkdocs.html) and [configuration reference](https://docs.readthedocs.com/platform/stable/config-file/v2.html).

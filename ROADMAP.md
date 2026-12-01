@@ -1,6 +1,6 @@
 # Licanius release roadmap
 
-State: **0.1.0 tagged and release workflow successful; 0.2.0 planned**. The 15 planned feature releases run from 0.1.0 through 0.15.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
+Feature baseline: **0.2.0**. Phases 0.1 and 0.2 are implemented; 0.3 through 0.15 describe future gated work. See the [0.2.0 API reference](docs/API.md) for supported functionality and the [0.2.0 release record](docs/releases/0.2.0.md) for the actual gate and publication evidence. The 15 planned feature releases run from 0.1.0 through 0.15.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
 
 ## Universal gates U1–U9 (every phase)
 
@@ -73,7 +73,7 @@ Depends on 0.2.0. Outcome: competitive throughput without a dataset-sized mask.
 
 Scope:
 - Fused type-specialized null/range/finite checks; native parallel partitioning, adaptive work estimates and serial threshold.
-- Build on the 0.2 typed column engine: specialize full-domain integer/Bool to validity-only, one-sided bounds to one comparison, inclusive/exclusive two-sided bounds to proven native-domain checks and floats to finite ordered comparisons. Use branchless reductions and checked partition/tile totals rather than a checked/report operation per passing or failing cell. Full-domain floats still require finite checks.
+- Build on the 0.2 typed column engine, which already implements portable full-domain integer/Bool shortcuts, one-sided and inclusive/exclusive two-sided bounds, finite ordered float comparisons, count reductions and bounded tile sampling. Tune specialized variants, validity-density handling, SIMD and checked worker partition totals. Full-domain floats still require finite checks.
 - Offset-aware bitmap words, all-valid/all-null/sparse/mixed paths and tile-based diagnostic collection; avoid allocating expanded masks. Integer bound specialization and wrapping-safe comparisons with independently proven equivalent edge behavior.
 - Count by tiles, inspect only failing tiles that can improve a bounded row/field prefix, then count the rest without detail work. Use reusable preallocated partition samples and in-place ordered merge for small caps. Consider bounded register/stack failure masks and narrow-lane counters only after parity and measured benefit.
 - Portable scalar fallback; runtime-selected SIMD only on proven supported instruction sets. ARM NEON and x86 AVX2 are targets, AVX-512 optional only with hardware parity and measured benefit. Never require the developer's host CPU flags in a public wheel.
@@ -239,4 +239,4 @@ GPU, persistent validation attestations or trusted statistics skipping, distribu
 
 ## Next work
 
-0.2 next: follow P01–P07 in the [implementation plan](docs/phases/0.2.md), starting with the model/compiler and reference contract, then typed serial Arrow and Python row execution, optional coercion, evidence, and updated README and benchmark graphics. Do not port the proof of concept wholesale or mark any gate complete based on past measurements.
+The next feature phase is [0.3.0](#030--measured-native-parallelism-and-fused-numeric-kernels): measured native parallelism and fused numeric kernels. Preserve the 0.2.0 serial baseline, strict validation, bounded workspace and deterministic diagnostics. Do not port the proof of concept wholesale or mark gates complete based on past measurements.

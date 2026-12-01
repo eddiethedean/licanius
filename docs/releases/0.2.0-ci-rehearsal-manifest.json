@@ -1,0 +1,15 @@
+{
+  "commit": "0dde4134a64191648c268efb3ffa32dcc9650a02",
+  "files": {
+    "licanius-0.2.0-cp311-abi3-macosx_10_12_x86_64.whl": "221d4b81867109a517a4b2f28d8c7b14724942bb2ed27b11526cd1e4c2c4b616",
+    "licanius-0.2.0-cp311-abi3-macosx_11_0_arm64.whl": "02affb1800ef11c72c62d82c1d9feb0f26e327f509200b20efe698d625762956",
+    "licanius-0.2.0-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "4a574cc42360411fe2cfa293886cdd0e360615a7688577990fbfe11a5bd9c39c",
+    "licanius-0.2.0-cp311-abi3-manylinux_2_28_aarch64.whl": "5abf4c3865f19aebb474d3b75c190ee53b30918921cfe1bc1ba26049dd08d8fe",
+    "licanius-0.2.0-cp311-abi3-musllinux_1_2_aarch64.whl": "92110a5b40f78a93ed6b8ba3ddfdd4e07134d6aea13d7affe9c585dd87f42abd",
+    "licanius-0.2.0-cp311-abi3-musllinux_1_2_x86_64.whl": "bf4c92ec6ea095c727e6d6368a257b6b7ad6e0af2ff8b6b7f9056c90bcd22d26",
+    "licanius-0.2.0-cp311-abi3-win_amd64.whl": "acc9a3799bffe7ff26835a33c2ff6dd5282da0ee34446787406863d69306a9c1",
+    "licanius-0.2.0-cp311-abi3-win_arm64.whl": "1cd42fbf32013e5c44f1e202c397db2fa5bb2facb7a58591b77352bdbb7a1948",
+    "licanius-0.2.0.tar.gz": "841ebd765a76b56bec1bb41951032c25b0dc1aebe3e2399f71ef09c06466b749"
+  },
+  "version": "0.2.0"
+}

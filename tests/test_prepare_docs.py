@@ -1,0 +1,122 @@
+import html
+import json
+import re
+import statistics
+
+import pytest
+
+from scripts.prepare_docs import MARKER, ROOT, homepage_metadata, prepare
+
+
+def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
+    destination = tmp_path / "docs-source"
+    original_readme = (ROOT / "README.md").read_bytes()
+    prepare(ROOT, destination)
+    assert (destination / MARKER).is_file()
+    assert (ROOT / "README.md").read_bytes() == original_readme
+    home = (destination / "README.md").read_text(encoding="utf-8")
+    assert "[API reference](docs/API.md)" in home
+    assert "[Benchmarks](docs/BENCHMARKS.md)" in home
+    assert "[roadmap](ROADMAP.md)" in home
+    assert "[platform matrix](docs/RELEASING.md#python-wheel-targets)" in home
+    assert "[coercion guide](docs/guide/COERCION.md)" in home
+    assert "[schema guide](docs/guide/SCHEMAS.md)" in home
+    assert "[Contributing guidelines](CONTRIBUTING.md)" in home
+    assert "[raw peer data](https://github.com/" in home
+    frontmatter = json.loads(home.split("---", 2)[1])
+    raw = json.loads((ROOT / "docs/releases/0.2.0-local-preflight.json").read_text(encoding="utf-8"))
+
+    def median_ms(scenario, engine):
+        return statistics.median(r["median_ns"] for r in raw["timing_runs"]
+                                 if r["scenario"] == scenario and r["engine"] == engine) / 1e6
+
+    managed = next(r["managed_bytes"] for r in raw["timing_runs"]
+                   if r["scenario"] == "A-5M-valid" and r["engine"] == "licanius_02")
+    assert [c["value"] for c in frontmatter["licanius_cards"]] == [
+        f"{median_ms('A-5M-valid', 'licanius_02'):.3f} ms",
+        f"{managed:,} bytes",
+        f"{median_ms('R-100K-valid', 'licanius_rows'):.3f} ms",
+    ]
+    assert (destination / "docs/assets/licanius.css").is_file()
+    assert (destination / "docs/assets/licanius-mark.svg").is_file()
+    assert "](docs/benchmark-graphics/phase-0.2.0-lines-arrow-runtime.png)" in home
+    for path in ("ROADMAP.md", "CHANGELOG.md", "docs/CONTRACT.md",
+                 "docs/API.md", "docs/guide/SCHEMAS.md", "docs/guide/ARROW.md",
+                 "docs/guide/ROWS.md", "docs/guide/COERCION.md", "docs/guide/RESOURCES.md",
+                 "docs/benchmark-graphics/phase-0.2.0-lines-explorer.html",
+                 "docs/releases/0.2.0-local-preflight.json", "benchmarks/README.md"):
+        assert (destination / path).is_file()
+    assert (destination / "docs/releases/0.2.0-linux-environment/index.md").is_file()
+    evidence = (destination / "docs/releases/0.2.0.md").read_text(encoding="utf-8")
+    assert "0.2.0-linux-environment/index.md" in evidence
+    notices = (destination / "LICENSES/THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")
+    assert "](third_party/" in notices
+    assert "](LICENSES/third_party/" not in notices
+
+    stale = destination / "stale.md"
+    stale.write_text("generated", encoding="utf-8")
+    prepare(ROOT, destination)
+    assert not stale.exists()
+
+
+def test_documentation_staging_refuses_to_replace_unowned_directory(tmp_path):
+    destination = tmp_path / "unowned"
+    destination.mkdir()
+    keep = destination / "keep.txt"
+    keep.write_text("keep", encoding="utf-8")
+    with pytest.raises(ValueError, match="non-generated directory"):
+        prepare(ROOT, destination)
+    assert keep.read_text(encoding="utf-8") == "keep"
+
+
+def test_homepage_without_metrics_leaves_markdown_unchanged():
+    source = "# Documentation\n\nNo benchmark data.\n"
+    assert homepage_metadata(source) == source
+
+
+def test_homepage_code_example_is_executable(capsys):
+    template = (ROOT / "docs_theme/main.html").read_text(encoding="utf-8")
+    example = re.search(r"<pre><code>(.*?)</code></pre>", template, re.S)
+    assert example is not None
+    code = html.unescape(re.sub(r"<[^>]+>", "", example.group(1)))
+    exec(compile(code, "documentation homepage example", "exec"), {})
+    assert capsys.readouterr().out == "True\n"
+
+
+@pytest.mark.parametrize("path", [
+    "docs/guide/SCHEMAS.md",
+    "docs/guide/ARROW.md",
+    "docs/guide/ROWS.md",
+    "docs/guide/COERCION.md",
+    "docs/guide/RESOURCES.md",
+])
+def test_user_guide_examples_work_in_isolation(path):
+    markdown = (ROOT / path).read_text(encoding="utf-8")
+    examples = re.findall(r"```python\n(.*?)\n```", markdown, re.S)
+    assert examples
+    for index, example in enumerate(examples):
+        exec(compile(example, f"{path} example {index + 1}", "exec"), {"__name__": "__main__"})
+
+
+def test_reference_documents_all_public_names_and_report_fields():
+    from dataclasses import fields
+
+    import licanius
+
+    reference = (ROOT / "docs/API.md").read_text(encoding="utf-8")
+    for name in licanius.__all__:
+        assert name in reference, f"Public name missing from API reference: {name}"
+    for cls in (licanius.ValidationReport, licanius.ValidationIssue, licanius.SchemaReport,
+                licanius.SchemaIssue, licanius.WorkspaceEstimate):
+        for field in fields(cls):
+            assert f"`{field.name}:" in reference, f"Missing field: {cls.__name__}.{field.name}"
+    for name in ("validate_many", "validate_row", "validate_rows", "coerce_rows",
+                 "check_schema", "estimate_workspace"):
+        import inspect
+
+        method = getattr(licanius.CompiledSchema, name)
+        assert f"### {name}\n" in reference
+        block = reference.split(f"### {name}\n", 1)[1].split("```text\n", 1)[1].split("```", 1)[0]
+        for parameter in inspect.signature(method).parameters.values():
+            if parameter.name != "self":
+                assert parameter.name in block, f"Missing parameter: {name}.{parameter.name}"

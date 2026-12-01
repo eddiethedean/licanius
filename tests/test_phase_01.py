@@ -352,9 +352,10 @@ def test_stream_export_is_preferred_and_failed_export_does_not_fallback(employee
             raise RuntimeError("producer failure")
 
     source = FailingStream()
-    with pytest.raises(Exception, match="producer failure") as error:
+    with pytest.raises(ProducerError, match="producer or export callback failed") as error:
         employee_schema.validate_many(source)
     assert isinstance(error.value.__cause__, RuntimeError)
+    assert str(error.value.__cause__) == "producer failure"
     assert source.array_calls == 0
 
 
@@ -837,3 +838,77 @@ def test_arrow_stream_release_callback_runs_once_after_producer_error(employee_s
     del source, exported, reader, table, callback
     gc.collect()
     assert calls == [1]
+
+
+@pytest.mark.parametrize("limit,expected_pulls,producer_fails", [(0, 1, False), (1, 2, False), (1, 2, True), (2, 3, False)])
+def test_arrow_limit_probe_releases_stream_and_every_returned_batch_once(
+    employee_schema, limit, expected_pulls, producer_fails
+):
+    from licanius import LimitExceededError
+
+    table = employee_table()
+    batch = table.to_batches()[0]
+    empty = batch.slice(0, 0)
+    pulls = []
+
+    def batches():
+        pulls.append("empty")
+        yield empty
+        pulls.append("second")
+        if producer_fails:
+            raise RuntimeError("probe failure")
+        yield batch
+        pulls.append("third")
+        yield batch
+        raise AssertionError("source drained after limit probe")
+
+    reader = pa.RecordBatchReader.from_batches(batch.schema, batches())
+    exported = reader.__arrow_c_stream__()
+    stream_calls, stream_callback = _count_arrow_capsule_release(
+        exported, b"arrow_array_stream", _CArrowArrayStream
+    )
+
+    get_pointer = ctypes.pythonapi.PyCapsule_GetPointer
+    get_pointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
+    get_pointer.restype = ctypes.c_void_p
+    raw_stream = _CArrowArrayStream.from_address(get_pointer(exported, b"arrow_array_stream"))
+    get_next_type = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+    release_type = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+    original_get_next = get_next_type(raw_stream.get_next)
+    records = []
+
+    def count_next(stream, out):
+        status = original_get_next(stream, out)
+        raw = _CArrowArray.from_address(out)
+        if status == 0 and raw.release:
+            original_release = release_type(raw.release)
+            count = [0]
+
+            def release(address):
+                count[0] += 1
+                original_release(address)
+
+            wrapper = release_type(release)
+            records.append((count, wrapper))
+            raw.release = ctypes.cast(wrapper, ctypes.c_void_p).value
+        return status
+
+    wrapped_next = get_next_type(count_next)
+    raw_stream.get_next = ctypes.cast(wrapped_next, ctypes.c_void_p).value
+
+    class StreamOnly:
+        def __arrow_c_stream__(self, requested_schema=None):
+            return exported
+
+    if producer_fails:
+        with pytest.raises(ProducerError):
+            employee_schema.validate_many(StreamOnly(), max_batches=limit)
+    else:
+        with pytest.raises(LimitExceededError):
+            employee_schema.validate_many(StreamOnly(), max_batches=limit)
+    assert len(pulls) == expected_pulls
+    assert stream_calls == [1]
+    assert len(records) == expected_pulls - int(producer_fails)
+    assert all(count == [1] for count, _ in records)
+    # Retain ctypes callback objects until the owned Arrow stream was released.
+    assert stream_callback and wrapped_next

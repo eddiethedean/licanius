@@ -5,17 +5,128 @@ from pathlib import Path
 def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
-    assert len(examples) == 3
+    assert len(examples) == 5
 
-    # The examples deliberately share the schema and table from the quick start.
-    namespace = {"__name__": "__main__"}
-    outputs = []
-    for number, example in enumerate(examples, start=1):
-        exec(compile(example, f"README.md example {number}", "exec"), namespace)
-        outputs.append(capsys.readouterr().out.splitlines())
+    # The two quickstarts can be followed independently. In particular the
+    # Python-only path must not depend on the Arrow example or its imports.
+    arrow = {"__name__": "__main__"}
+    rows = {"__name__": "__main__"}
+    for number, namespace in ((0, arrow), (1, rows), (2, rows), (3, arrow), (4, rows)):
+        exec(compile(examples[number], f"README.md example {number + 1}", "exec"), namespace)
+        output = capsys.readouterr().out.splitlines()
+        if number == 0:
+            assert output == ["False", "3", "1", "1 age lower_bound"]
+        elif number == 1:
+            assert output == ["False", "True"]
+        elif number == 2:
+            assert output == ["True", "False", "True"]
+        elif number == 3:
+            assert output == [str(arrow["arrow_estimate"].required_bytes)]
+        else:
+            assert output == [str(rows["row_estimate"].required_bytes)]
+    assert "table" not in rows and "pa" not in rows
 
-    assert outputs[0] == ["False", "3", "1", "1 age lower_bound"]
-    required = namespace["estimate"].required_bytes
-    assert namespace["report"].managed_bytes == required
-    assert outputs[1] == [str(required), str(required)]
-    assert outputs[2] == ["True"]
+
+def test_readme_benchmark_claims_match_versioned_evidence():
+    import json
+    import statistics
+
+    root = Path(__file__).resolve().parents[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    evidence = json.loads((root / "docs/releases/0.2.0-local-preflight.json").read_text(encoding="utf-8"))
+
+    def timing(case, engine):
+        return statistics.median(
+            r["median_ns"] for r in evidence["timing_runs"]
+            if r["scenario"] == case and r["engine"] == engine
+        ) / 1e6
+
+    def rss(case, engine):
+        records = [r for r in evidence["rss_runs"] if r["scenario"] == case and r["engine"] == engine]
+        assert len(records) == 1
+        return records[0]["rss_external_delta_bytes"] / 2**20
+
+    arrow_engines = ("licanius_01", "licanius_02", "pyarrow", "polars")
+    for label, case in (
+        ("100K valid rows", "A-100K-valid"), ("1M valid rows", "A-1M-valid"),
+        ("1M invalid rows (3M failed cells)", "A-1M-invalid"), ("5M valid rows", "A-5M-valid")
+    ):
+        cells = [f"{timing(case, engine):.3f} ms" for engine in arrow_engines]
+        cells[1] = f"**{cells[1]}**"
+        assert "| " + " | ".join((label, *cells)) + " |" in readme
+
+    row_engines = (
+        ("Licanius: bounded report", "licanius_rows"),
+        ("Pydantic: per-row model discard", "pydantic_discard"),
+        ("Pydantic: retained model list", "pydantic_batch"),
+        ("msgspec: per-row Struct discard", "msgspec_discard"),
+        ("msgspec: retained Struct list", "msgspec_batch"),
+    )
+    for label, engine in row_engines:
+        cells = [label]
+        for size in ("100K", "500K"):
+            case = f"R-{size}-valid"
+            elapsed = f"{timing(case, engine):.3f} ms"
+            cells.extend([f"**{elapsed}**" if engine == "licanius_rows" else elapsed,
+                          f"{rss(case, engine):.3f} MiB"])
+        assert "| " + " | ".join(cells) + " |" in readme
+
+    for size in ("100K", "500K"):
+        for rate in (0, 10, 100):
+            case = f"C-{size}-{rate}"
+            engines = ("licanius_report", "licanius_output", "pydantic_report",
+                       "pydantic_output", "msgspec_report", "msgspec_output")
+            cells = [f"{size} / {rate}%", *(f"{timing(case, e):.3f} ms" for e in engines)]
+            assert "| " + " | ".join(cells) + " |" in readme
+
+    for engine in ("pyarrow", "polars"):
+        ratio = timing("A-5M-valid", engine) / timing("A-5M-valid", "licanius_02")
+        assert f"**{ratio:.1f}× faster" in readme
+
+    prefix = "https://raw.githubusercontent.com/eddiethedean/licanius/"
+    images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)
+    assert len(images) == 5
+    for alt, sha, asset in images:
+        assert alt and len(sha) == 40 and asset.startswith("docs/benchmark-graphics/phase-0.2.0-lines-")
+        png = root / asset
+        assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+        assert png.with_suffix(".svg").is_file()
+
+    coercion_svg = (root / "docs/benchmark-graphics/phase-0.2.0-lines-coercion-memory.svg").read_text(encoding="utf-8")
+    values = {
+        r["engine"]: r["managed_bytes"] for r in evidence["timing_runs"]
+        if r["scenario"] == "C-100K-0" and r["engine"] in ("licanius_report", "licanius_output")
+    }
+    for value in values.values():
+        assert f"{value:,} B" in coercion_svg
+
+def test_interactive_chart_values_cover_every_measured_peer_case():
+    import json
+    import statistics
+
+    root = Path(__file__).resolve().parents[1]
+    raw = json.loads((root / "docs/releases/0.2.0-local-preflight.json").read_text(encoding="utf-8"))
+    explorer = (root / "docs/benchmark-graphics/phase-0.2.0-lines-explorer.html").read_text(encoding="utf-8")
+    payload = re.search(r'<script type="application/json" id="chart-data">(.*?)</script>', explorer, re.S)
+    assert payload is not None
+    points = json.loads(payload.group(1))
+    assert len(points) == 25
+    assert len({p["id"] for p in points}) == len(points)
+    expected = {}
+    for case, engine in {(r["scenario"], r["engine"]) for r in raw["timing_runs"]}:
+        records = [r for r in raw["timing_runs"] if (r["scenario"], r["engine"]) == (case, engine)]
+        expected["ms", case, engine] = statistics.median(r["median_ns"] for r in records) / 1e6
+        if engine == "licanius_02" and case in ("A-100K-valid", "A-1M-valid", "A-5M-valid"):
+            expected["B", case, engine] = records[0]["managed_bytes"]
+    for r in raw["rss_runs"]:
+        expected["MiB", r["scenario"], r["engine"]] = r["rss_external_delta_bytes"] / 2**20
+    actual = {}
+    for point in points:
+        assert f'data-hover-id="{point["id"]}"' in explorer
+        for entry in point["entries"]:
+            key = point["metric"], entry["scenario"], entry["engine"]
+            assert key not in actual
+            actual[key] = entry["value"]
+    assert actual == expected
+    assert len(actual) == 123
+    assert '<script src=' not in explorer

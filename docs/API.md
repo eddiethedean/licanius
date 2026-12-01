@@ -1,0 +1,181 @@
+# API reference
+
+This reference describes Licanius 0.2.0. The public classes, types, aliases, and exceptions below are importable from `licanius`; PyArrow is only required when used as an Arrow producer. For tutorials, start with [schemas](guide/SCHEMAS.md), [Arrow validation](guide/ARROW.md), or [Python records](guide/ROWS.md).
+
+## Models and descriptors
+
+| Name | Purpose |
+|---|---|
+| `ValidationModel` | Base of a direct declarative schema subclass; not a data-model constructor |
+| `Model.compile() -> CompiledSchema` | Resolve annotations, compile and cache an immutable schema per class |
+| `Model.clear_schema_cache() -> None` | Forget this class's compiled snapshot; existing compiled objects remain valid |
+| `UInt8`, `UInt16`, `UInt32`, `UInt64` | Unsigned fixed-width integers |
+| `Int8`, `Int16`, `Int32`, `Int64` | Signed fixed-width integers |
+| `Float32`, `Float64`, `Bool` | Floating-point and Boolean representations |
+| `PositiveInt`, `NegativeInt`, `NonNegativeInt`, `NonPositiveInt` | Int64 with a zero comparison |
+| `PositiveFloat`, `NegativeFloat`, `NonNegativeFloat`, `NonPositiveFloat` | Float64 with a zero comparison |
+| `Gt(value)`, `Ge(value)`, `Lt(value)`, `Le(value)` | Exclusive and inclusive bounds |
+| `Range(lower, upper)`, `Min(value)`, `Max(value)` | Inclusive range and bound aliases |
+| `Eq(value)`, `Ne(value)`, `MultipleOf(value)` | Exact equality, inequality, and divisibility |
+| `Nullable()`, `Column(name)` | Present-null permission and external source name |
+
+Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
+
+## CompiledSchema
+
+Construct using `Model.compile()`. `fields` is the tuple of declared Python field names in declaration order, and `model_name` is the declared class name. The object is immutable.
+
+### validate_many
+
+```text
+validate_many(source, *, max_errors=100, memory_budget=64 * 1024**2,
+              max_batches=None) -> ValidationReport
+```
+
+Strict CPU Arrow validation of matching existing data. Returns a frozen report on completion. Structural mismatch raises rather than yielding a data report. Consumes a one-pass stream to exhaustion subject to `max_batches` (includes empty batches). See [Arrow validation](guide/ARROW.md).
+
+### validate_row
+
+```text
+validate_row(row, *, max_errors=100, memory_budget=64 * 1024**2,
+             coerce=False) -> ValidationReport
+```
+
+Validate one record with the same shape and value semantics as a one-item row batch. Zero-based row index is 0. An individual malformed record yields an invalid report.
+
+### validate_rows
+
+```text
+validate_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
+              max_rows=None, coerce=False) -> ValidationReport
+```
+
+Validate a finite iterable of records without collecting or reconstructing it. `coerce=True` checks converted native values without returning converted Python objects. An unsupported top-level collection raises; malformed items and key/field errors are reported. See [Python records](guide/ROWS.md).
+
+### coerce_rows
+
+```text
+coerce_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
+            max_rows=None) -> tuple[ValidationReport, list[dict[str, object]] | None]
+```
+
+Require an exact list, validate with explicit coercion, and return canonical dictionaries on success. Return the input list by identity if no conversions are needed; otherwise copy only changed dictionaries into a new list. Invalid input returns `(report, None)`; unsupported top-level inputs and resource failures raise. See [coercion](guide/COERCION.md).
+
+### check_schema
+
+```text
+check_schema(metadata, *, max_errors=100,
+             memory_budget=64 * 1024**2) -> SchemaReport
+```
+
+Metadata-only Arrow compatibility, using an available schema exporter such as `table.schema`. Does not export data, pull a batch or scan values. Readable incompatible metadata yields a `SchemaReport`; unsupported or failed metadata export raises.
+
+### estimate_workspace
+
+```text
+estimate_workspace(*, max_errors=100, mode="arrow") -> WorkspaceEstimate
+```
+
+Estimate native capacity through the same checked planner as validation; modes are `arrow`, `rows`, `rows_coerce`, and `rows_output`. Does not estimate RSS, Python output allocation or future scheduling.
+
+### Options and limits
+
+All error caps, byte budgets and finite limits require exact nonnegative Python integers (not bool) within the native size range. `max_rows` and `max_batches` also accept `None`; `coerce` must be an exact bool. `max_errors=0` retains no details but still counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
+
+## Reports and issues
+
+Reports, issues and estimates are frozen dataclasses. Tuples are immutable; no report retains the source data or includes cell values.
+
+| `ValidationReport` field | Meaning |
+|---|---|
+| `rows_examined: int` | Number of rows examined across the full completed input |
+| `error_count: int` | Exact total issues, not just the retained detail count |
+| `errors: tuple[ValidationIssue, ...]` | Deterministic prefix of retained details |
+| `valid: bool` | True if `error_count == 0` |
+| `truncated: bool` | True if `error_count > len(errors)` |
+| `managed_bytes: int` | Accounted native workspace capacity in bytes |
+| `capacities: tuple[tuple[str, int], ...]` | Itemized managed byte categories |
+
+`ValidationReport.raise_for_errors() -> None` returns normally on a valid report; otherwise raises `ValidationError` containing that report. No rescan occurs.
+
+| `ValidationIssue` field | Meaning |
+|---|---|
+| `row: int` | Global zero-based row index |
+| `field_index: int \| None` | Zero-based declaration index; absent for shape-only issues without a declaration |
+| `field: str \| None` | Bounded external source name, if available |
+| `code: str` | Stable primary diagnostic code |
+
+For a declared field with a `Column` mapping, use `schema.fields[issue.field_index]` to obtain its Python declaration name. Field display names may be truncated; use indices for unambiguous declared-field identity.
+
+| `SchemaReport` field | Meaning |
+|---|---|
+| `issue_count: int` | Exact metadata mismatches |
+| `issues: tuple[SchemaIssue, ...]` | Bounded ordered mismatch details |
+| `valid: bool` | True if `issue_count == 0` |
+| `truncated: bool` | True if `issue_count > len(issues)` |
+| `managed_bytes: int` | Managed metadata-check workspace in bytes |
+| `capacities: tuple[tuple[str, int], ...]` | Itemized managed byte categories |
+
+A `SchemaIssue` has `code: str`, `name: str`, `declaration_index: int | None`, `source_index: int | None`, `expected_type: str | None`, and `actual_type: str | None`. Optional fields are populated when applicable. Indices are zero-based.
+
+| `WorkspaceEstimate` field | Meaning |
+|---|---|
+| `required_bytes: int` | Calculated native workspace capacity |
+| `categories: tuple[tuple[str, int], ...]` | Itemized capacity in bytes |
+| `estimate: str` | Estimate status from the reservation planner |
+
+## Diagnostic codes
+
+Declared-field issues are emitted in declaration order for each row, then unexpected-key issues in dictionary insertion order. Rows are ordered globally. A failing field receives at most one primary code; shape issues count separately. A valid present nullable null bypasses scalar rules.
+
+| Validation code | Condition |
+|---|---|
+| `invalid_row` | Record is not an exact dictionary (no field checks) |
+| `missing_field` | Declared key absent, including a nullable key |
+| `null_not_allowed` | Present null in non-nullable field |
+| `type_mismatch` | Wrong exact type or unsupported conversion route |
+| `out_of_range` | Value outside the target physical domain |
+| `invalid_token` | Text length, characters or grammar rejected |
+| `non_finite` | NaN or infinity; includes float-text parsed overflow |
+| `precision_loss` | In-domain conversion cannot represent the source as required |
+| `lower_bound` | Declared lower comparison fails |
+| `upper_bound` | Declared upper comparison fails |
+| `not_equal` | Declared `Eq` fails |
+| `forbidden_value` | Declared `Ne` fails |
+| `not_multiple_of` | Declared `MultipleOf` fails |
+| `extra_field` | Unexpected exact string key |
+| `invalid_key` | Key is not an exact string; no user-derived key representation |
+
+Coercion validates token grammar before interpreting numeric value, then finite/range/precision rules before declared constraints. For overlapping declared constraints, lower and upper bounds precede equality, inequality, then divisibility. Arrow physical-type mismatches are schema issues, not cell `type_mismatch` reports.
+
+| Schema code | Condition |
+|---|---|
+| `duplicate_field` | Repeated source name |
+| `missing_field` | Declared source name absent |
+| `extra_field` | Unexpected source name |
+| `field_order` | Relative ordering of unique common fields differs |
+| `physical_type` | Source child's physical type differs or is unsupported |
+
+Metadata issues appear in the table's order: duplicates by source index, missing fields by declaration index, extras by source index, then order and type mismatches by declaration index. Reports may contain independent issues for the same field.
+
+## Exceptions
+
+All package-defined exceptions derive from `LicaniusError`. Ordinary invalid values return reports; exceptions indicate a failed operation or an explicit raising request.
+
+| Exception | Meaning and attributes |
+|---|---|
+| `SchemaError` (also `ValueError`) | Unsupported or inconsistent schema declaration |
+| `InvalidOptionError` (also `ValueError`) | Invalid option or checked size calculation |
+| `UnsupportedInputError` | Unsupported source or representation |
+| `SchemaMismatchError` (subclass of `UnsupportedInputError`) | Readable incompatible Arrow data schema; `report: SchemaReport` |
+| `MemoryBudgetError` (also `MemoryError`) | Managed reservation exceeds budget; `required_bytes: int \| None`, `budget_bytes: int` |
+| `CountOverflowError` (also `OverflowError`) | Exact count exceeded its supported native range |
+| `ProducerError` | Export, iterator or stream callback failure; inspect the chained cause when available |
+| `LimitExceededError` | Source has more items than allowed; `limit_name: str`, `limit: int` |
+| `ValidationError` | Explicit raising helper; `report: ValidationReport` |
+
+Native allocation failures and interpreter interruptions may propagate standard Python exceptions. No partial success report is returned for failed operations.
+
+## Release scope
+
+0.2.0 supports flat fixed-width numeric/Boolean data and explicit Python scalar coercion. Strings as fields, nested models, raw JSON/CSV adapters, encoded Arrow, parallel workers, FastAPI and other proposed APIs are not part of this release. See the [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) for future proposals, not executable 0.2.0 APIs.

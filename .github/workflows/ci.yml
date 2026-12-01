@@ -3,16 +3,20 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
   workflow_call:
     inputs:
       upload_artifacts:
-        description: Upload the eight tested stable-ABI release wheels for a calling workflow
+        description: Upload the tested release bundle for a calling workflow
         required: false
         type: boolean
         default: false
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   RUSTUP_TOOLCHAIN: "1.96.0"
 jobs:
@@ -34,6 +38,9 @@ jobs:
         run: python -m pip install -r requirements-build.txt -r requirements-test.txt
       - name: Rust formatting
         run: cargo fmt --all -- --check
+      - name: Clippy
+        if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.11'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Workspace tests
         run: cargo test --workspace --locked
       - name: Build wheel
@@ -43,6 +50,30 @@ jobs:
         run: python -m pip install dist/*.whl
       - name: Python integration tests
         run: python -m pytest -q
+
+  documentation:
+    name: Documentation site
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-docs.txt
+      - name: Install pinned documentation dependencies
+        run: python -m pip install -r requirements-docs.txt
+      - name: Stage and validate Read the Docs site
+        run: |
+          python scripts/prepare_docs.py
+          mkdocs build --strict
+      - uses: actions/upload-artifact@v4
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+        with:
+          name: documentation-site
+          path: site/
+          if-no-files-found: error
+          retention-days: 7
 
   release-wheel:
     name: Wheel (${{ matrix.name }})
@@ -145,7 +176,7 @@ jobs:
         run: |
           python -m pip install 'pytest==9.1.1'
           python -m pip install --no-deps dist/*.whl
-          python -m pytest -q tests/test_package_smoke.py
+          python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py
       - name: Set up CPython 3.12 for the macOS wheel
         if: ${{ startsWith(matrix.name, 'macos-') }}
         uses: actions/setup-python@v6
@@ -198,10 +229,123 @@ jobs:
             '
           done
       - name: Upload tested release wheel
-        if: ${{ inputs.upload_artifacts }}
+        if: ${{ inputs.upload_artifacts || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
         uses: actions/upload-artifact@v4
         with:
           name: dist-${{ matrix.name }}
           path: dist/*.whl
           if-no-files-found: error
           retention-days: 7
+
+  source-distribution:
+    if: ${{ inputs.upload_artifacts || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Rust
+        run: rustup toolchain install 1.96.0 --profile minimal
+      - name: Install build and test tools
+        run: python -m pip install -r requirements-dev.txt
+      - name: Build and verify source distribution
+        run: |
+          maturin sdist --out dist
+          python scripts/release_artifacts.py check-sdist dist/*.tar.gz
+      - name: Build and test from the source archive
+        run: |
+          python -m pip install --no-deps --no-build-isolation dist/*.tar.gz
+          python -m pytest -q
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  release-bundle:
+    needs: [python-ci, documentation, release-wheel, source-distribution]
+    if: ${{ inputs.upload_artifacts || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: tested
+      - name: Assemble and verify release distributions
+        run: |
+          python scripts/release_artifacts.py prepare tested release
+          python scripts/release_artifacts.py verify release
+          cat release/manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-distributions
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
+
+  release-benchmarks:
+    # Optional, non-publishing evidence job; label a release-candidate PR to run
+    # the complete suite in its own ephemeral runner VM.
+    if: github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'release-benchmarks') || contains(github.event.pull_request.labels.*.name, 'release-gap-check'))
+    needs: release-wheel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-manylinux-x86_64
+          path: candidate
+      - name: Install pinned benchmark tools and published baseline
+        run: |
+          python -m pip install -r requirements-benchmark.txt
+          python -m pip download --no-deps --only-binary=:all: --dest baseline licanius==0.1.0
+          python -m pip install --no-deps --target candidate-site candidate/*.whl
+          python -m pip install --no-deps --target baseline-site baseline/*.whl
+      - name: Record host and environment
+        run: |
+          mkdir -p evidence
+          lscpu > evidence/cpu.txt
+          free -b > evidence/memory.txt
+          uptime > evidence/load-start.txt
+          python -m pip freeze > evidence/dependencies.txt
+          sha256sum candidate/*.whl baseline/*.whl > evidence/wheel-sha256.txt
+      - name: Run peer comparison
+        if: contains(github.event.pull_request.labels.*.name, 'release-benchmarks')
+        run: |
+          python benchmarks/run_phase_02.py \
+            --current-site "$PWD/candidate-site" --v01-site "$PWD/baseline-site" \
+            --current-wheel candidate/*.whl --v01-wheel baseline/*.whl \
+            --output evidence/peers.json
+      - name: Run extended release benchmark matrix
+        if: contains(github.event.pull_request.labels.*.name, 'release-benchmarks')
+        run: |
+          python benchmarks/phase02_release_matrix.py \
+            --current-site "$PWD/candidate-site" --v01-site "$PWD/baseline-site" \
+            --current-wheel candidate/*.whl --v01-wheel baseline/*.whl \
+            --output evidence/extended.json
+      - name: Run paired small-call regression follow-up
+        run: |
+          python benchmarks/phase02_empty_followup.py \
+            --current-site "$PWD/candidate-site" --v01-site "$PWD/baseline-site" \
+            --current-wheel candidate/*.whl --v01-wheel baseline/*.whl \
+            --output evidence/empty-followup.json
+      - name: Record final host load
+        if: always()
+        run: uptime > evidence/load-end.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase-0.2-performance-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30

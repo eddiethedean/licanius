@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import inspect
 import math
+import re
 import sys
+import struct
 import types
 import typing
+import weakref
 from dataclasses import dataclass, fields
 from typing import Annotated, ClassVar, get_args, get_origin, get_type_hints
 
@@ -23,6 +26,15 @@ class SchemaError(LicaniusError, ValueError):
 
 class InvalidOptionError(LicaniusError, ValueError):
     """A validation cap or managed workspace budget is invalid."""
+
+
+class LimitExceededError(LicaniusError):
+    """An iterable contains more items than the caller's explicit limit."""
+
+    def __init__(self, limit_name: str, limit: int):
+        self.limit_name = limit_name
+        self.limit = limit
+        super().__init__(f"{limit_name} exceeded ({limit})")
 
 
 class UnsupportedInputError(LicaniusError):
@@ -80,14 +92,14 @@ class ValidationError(LicaniusError):
 
     def __init__(self, report: ValidationReport):
         self.report = report
-        super().__init__(f"validation found {report.error_count} invalid cell(s)")
+        super().__init__(f"validation found {report.error_count} issue(s)")
 
 
 @dataclass(frozen=True, slots=True)
 class ValidationIssue:
     row: int
-    field_index: int
-    field: str
+    field_index: int | None
+    field: str | None
     code: str
 
 
@@ -117,12 +129,22 @@ class UInt8:
     """Exact Arrow uint8 values."""
 
 
+class UInt16: """Exact Arrow uint16 values."""
+class UInt32: """Exact Arrow uint32 values."""
 class UInt64:
     """Exact Arrow uint64 values."""
 
 
+class Int8: """Exact Arrow int8 values."""
+class Int16: """Exact Arrow int16 values."""
+class Int32: """Exact Arrow int32 values."""
+class Int64: """Exact Arrow int64 values."""
+class Float32: """Exact Arrow float32 values."""
 class Float64:
     """Exact Arrow float64 values."""
+
+
+class Bool: """Exact Arrow boolean values."""
 
 
 class _NumericConstraint:
@@ -178,15 +200,41 @@ class Max(_NumericConstraint):
     value: int | float
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class Eq(_NumericConstraint):
+    value: int | float | bool
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Ne(_NumericConstraint):
+    value: int | float | bool
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class MultipleOf(_NumericConstraint):
+    value: int | float
+
+
 @dataclass(frozen=True, slots=True)
 class Nullable:
     """Mark a field as accepting Arrow null slots."""
+
+
+@dataclass(frozen=True, slots=True)
+class Column:
+    """Map a declared field to an existing external column name."""
+
+    name: str
 
 
 PositiveFloat = Annotated[Float64, Gt(0.0)]
 NegativeFloat = Annotated[Float64, Lt(0.0)]
 NonNegativeFloat = Annotated[Float64, Ge(0.0)]
 NonPositiveFloat = Annotated[Float64, Le(0.0)]
+PositiveInt = Annotated[Int64, Gt(0)]
+NonNegativeInt = Annotated[Int64, Ge(0)]
+NegativeInt = Annotated[Int64, Lt(0)]
+NonPositiveInt = Annotated[Int64, Le(0)]
 
 
 def _option_int(name: str, value: object) -> int:
@@ -196,19 +244,28 @@ def _option_int(name: str, value: object) -> int:
 
 
 def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
+    is_row_report = data.get("row_mode", False)
+    capacities = [
+        ("report", data["report_bytes"]),
+        (
+            "row_field_slots" if is_row_report else "primitive_field_views",
+            data["field_view_bytes"],
+        ),
+        ("sample_records", data["sample_bytes"]),
+    ]
+    if is_row_report:
+        capacities.append(("extra_key_samples", data["extra_sample_bytes"]))
+        if data["conversion_bytes"]:
+            capacities.append(("conversion_values", data["conversion_bytes"]))
+    capacities.append(("schema_compatibility", data["schema_bytes"]))
     return ValidationReport(
         rows_examined=data["rows_examined"],
         error_count=data["error_count"],
-        errors=tuple(ValidationIssue(**item) for item in data["errors"]),
+        errors=tuple(ValidationIssue(*item) for item in data["errors"]),
         valid=data["valid"],
         truncated=data["truncated"],
         managed_bytes=data["managed_bytes"],
-        capacities=(
-            ("report", data["report_bytes"]),
-            ("primitive_field_views", data["field_view_bytes"]),
-            ("sample_records", data["sample_bytes"]),
-            ("schema_compatibility", data["schema_bytes"]),
-        ),
+        capacities=tuple(capacities),
     )
 
 
@@ -227,6 +284,9 @@ def _schema_report_from_native(data: dict[str, typing.Any]) -> SchemaReport:
 
 
 def _translate_native_error(error: BaseException) -> LicaniusError:
+    if isinstance(error, _native.NativeLimitExceededError):
+        match = re.search(r"(max_batches|max_rows) exceeded \((\d+)\)", str(error))
+        return LimitExceededError(match.group(1), int(match.group(2))) if match else LimitExceededError("unknown", 0)
     if isinstance(error, _native.NativeMemoryBudgetError):
         return MemoryBudgetError(
             getattr(error, "required_bytes", None),
@@ -245,7 +305,7 @@ def _translate_native_error(error: BaseException) -> LicaniusError:
         return CountOverflowError(str(error))
     if isinstance(error, _native.NativeInvalidOptionError):
         return InvalidOptionError(str(error))
-    return ProducerError(str(error))
+    return ProducerError("producer or export callback failed")
 
 
 class CompiledSchema:
@@ -261,19 +321,28 @@ class CompiledSchema:
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError("CompiledSchema instances are immutable")
 
-    def estimate_workspace(self, *, max_errors: int = 100) -> WorkspaceEstimate:
+    def estimate_workspace(self, *, max_errors: int = 100, mode: str = "arrow") -> WorkspaceEstimate:
         cap = _option_int("max_errors", max_errors)
+        if type(mode) is not str or mode not in {"arrow", "rows", "rows_coerce", "rows_output"}:
+            raise InvalidOptionError("mode must be arrow, rows, rows_coerce, or rows_output")
         try:
-            data = self._native_schema.estimate_workspace(cap)
-        except BaseException as error:
+            data = self._native_schema.estimate_workspace(cap, mode=mode)
+        except Exception as error:
             raise _translate_native_error(error) from error
-        categories = (
+        categories = [
             ("report", data["report_bytes"]),
-            ("primitive_field_views", data["field_view_bytes"]),
+            (
+                "row_field_slots" if mode != "arrow" else "primitive_field_views",
+                data["field_view_bytes"],
+            ),
             ("sample_records", data["sample_bytes"]),
-            ("schema_compatibility", data["schema_bytes"]),
-        )
-        return WorkspaceEstimate(data["required_bytes"], categories, data["estimate"])
+        ]
+        if mode != "arrow":
+            categories.append(("extra_key_samples", data["extra_sample_bytes"]))
+            if data["conversion_bytes"]:
+                categories.append(("conversion_values", data["conversion_bytes"]))
+        categories.append(("schema_compatibility", data["schema_bytes"]))
+        return WorkspaceEstimate(data["required_bytes"], tuple(categories), data["estimate"])
 
     def check_schema(
         self,
@@ -288,7 +357,9 @@ class CompiledSchema:
             return _schema_report_from_native(
                 self._native_schema.check_schema(metadata, max_errors=cap, memory_budget=budget)
             )
-        except BaseException as error:
+        except MemoryError:
+            raise
+        except Exception as error:
             raise _translate_native_error(error) from error
 
     def validate_many(
@@ -297,16 +368,77 @@ class CompiledSchema:
         *,
         max_errors: int = 100,
         memory_budget: int = 64 * 1024**2,
+        max_batches: int | None = None,
     ) -> ValidationReport:
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
+        if max_batches is not None:
+            max_batches = _option_int("max_batches", max_batches)
         try:
             data = self._native_schema.validate_many(
-                source, max_errors=cap, memory_budget=budget
+                source, max_errors=cap, memory_budget=budget, max_batches=max_batches
             )
-        except BaseException as error:
+        except MemoryError:
+            raise
+        except Exception as error:
             raise _translate_native_error(error) from error
         return _report_from_native(data)
+
+    def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False) -> ValidationReport:
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        if type(coerce) is not bool:
+            raise InvalidOptionError("coerce must be an exact bool")
+        try:
+            data = self._native_schema.validate_row(
+                row, max_errors=cap, memory_budget=budget, coerce=coerce
+            )
+        except MemoryError:
+            raise
+        except Exception as error:
+            raise _translate_native_error(error) from error
+        return _report_from_native(data)
+
+    def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, coerce: bool = False) -> ValidationReport:
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        if max_rows is not None:
+            max_rows = _option_int("max_rows", max_rows)
+        if type(coerce) is not bool:
+            raise InvalidOptionError("coerce must be an exact bool")
+        try:
+            data = self._native_schema.validate_rows(
+                rows,
+                max_errors=cap,
+                memory_budget=budget,
+                max_rows=max_rows,
+                coerce=coerce,
+            )
+        except MemoryError:
+            raise
+        except Exception as error:
+            raise _translate_native_error(error) from error
+        return _report_from_native(data)
+
+    def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None) -> tuple[ValidationReport, list[dict[str, object]] | None]:
+        if type(rows) is not list:
+            raise UnsupportedInputError("coerce_rows requires an exact list of dictionaries")
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        if max_rows is not None:
+            max_rows = _option_int("max_rows", max_rows)
+        try:
+            data, output = self._native_schema.coerce_rows(
+                rows,
+                max_errors=cap,
+                memory_budget=budget,
+                max_rows=max_rows,
+            )
+        except MemoryError:
+            raise
+        except Exception as error:
+            raise _translate_native_error(error) from error
+        return _report_from_native(data), output
 
 
 def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
@@ -331,7 +463,7 @@ def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
     for item in metadata:
         if isinstance(item, Nullable):
             nullable = True
-        elif not isinstance(item, (Gt, Ge, Lt, Le, Range, Min, Max)):
+        elif not isinstance(item, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf, Column)):
             raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
     return annotation, nullable, metadata
 
@@ -339,8 +471,12 @@ def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
 def _int_endpoint(value: object, primitive: type[object], name: str) -> int:
     if type(value) is not int:
         raise SchemaError(f"{name} bounds require an exact Python int")
-    maximum = 255 if primitive is UInt8 else (1 << 64) - 1
-    if value < 0 or value > maximum:
+    if primitive in (UInt8, UInt16, UInt32, UInt64):
+        minimum, maximum = 0, (1 << {UInt8: 8, UInt16: 16, UInt32: 32, UInt64: 64}[primitive]) - 1
+    else:
+        bits = {Int8: 8, Int16: 16, Int32: 32, Int64: 64}[primitive]
+        minimum, maximum = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+    if value < minimum or value > maximum:
         raise SchemaError(f"{name} bound is outside the {primitive.__name__} domain")
     return value
 
@@ -362,31 +498,59 @@ def _float_endpoint(value: object, name: str) -> float:
     return result
 
 
-def _compile_field(name: str, annotation: object) -> tuple[str, bool, tuple[str, bool] | None, tuple[str, bool] | None]:
+def _compile_field(name: str, annotation: object) -> tuple[str, bool, tuple[str, bool] | None, tuple[str, bool] | None, tuple[tuple[str, str], ...]]:
     annotation, nullable, metadata = _bound_items(annotation)
     if annotation is float:
         primitive: type[object] = Float64
-    elif annotation in (UInt8, UInt64, Float64):
+    elif annotation is int:
+        primitive = Int64
+    elif annotation is bool:
+        primitive = Bool
+    elif annotation in (UInt8, UInt16, UInt32, UInt64, Int8, Int16, Int32, Int64, Float32, Float64, Bool):
         primitive = annotation
     else:
         raise SchemaError(
-            f"field {name!r} uses unsupported type {annotation!r}; phase 0.1 supports UInt8, UInt64, Float64, and float"
+            f"field {name!r} uses unsupported type {annotation!r}; phase 0.2 supports fixed-width integer, float, and Bool types"
         )
 
     lower: tuple[object, bool] | None = None
     upper: tuple[object, bool] | None = None
+    compiled_rules: dict[str, object] = {}
 
     def add_lower(value: object, inclusive: bool) -> None:
         nonlocal lower
-        endpoint: object = _float_endpoint(value, name) if primitive is Float64 else _int_endpoint(value, primitive, name)
+        endpoint: object = _float_endpoint(value, name) if primitive in (Float32, Float64) else _int_endpoint(value, primitive, name)
         if lower is None or endpoint > lower[0] or (endpoint == lower[0] and not inclusive):
             lower = (endpoint, inclusive)
 
     def add_upper(value: object, inclusive: bool) -> None:
         nonlocal upper
-        endpoint: object = _float_endpoint(value, name) if primitive is Float64 else _int_endpoint(value, primitive, name)
+        endpoint: object = _float_endpoint(value, name) if primitive in (Float32, Float64) else _int_endpoint(value, primitive, name)
         if upper is None or endpoint < upper[0] or (endpoint == upper[0] and not inclusive):
             upper = (endpoint, inclusive)
+
+    def add_rule(kind: str, value: object) -> None:
+        if primitive is Bool:
+            if kind == "multiple_of" or type(value) is not bool:
+                raise SchemaError(f"Bool field {name!r} supports only exact Eq(bool) and Ne(bool)")
+            endpoint: object = value
+        elif primitive in (Float32, Float64):
+            endpoint = _float_endpoint(value, name)
+            if primitive is Float32:
+                try:
+                    narrowed = struct.unpack("!f", struct.pack("!f", endpoint))[0]
+                except OverflowError as error:
+                    raise SchemaError(f"{kind} value is outside the Float32 domain for {name!r}") from error
+                if narrowed != endpoint or (endpoint == 0.0 and math.copysign(1.0, narrowed) != math.copysign(1.0, endpoint)):
+                    raise SchemaError(f"{kind} value is not exactly representable as Float32 for {name!r}")
+        else:
+            endpoint = _int_endpoint(value, primitive, name)
+        if kind == "multiple_of" and endpoint <= 0:
+            raise SchemaError(f"MultipleOf for {name!r} must be strictly positive")
+        previous = compiled_rules.get(kind)
+        if previous is not None and (type(previous) is not type(endpoint) or previous != endpoint):
+            raise SchemaError(f"field {name!r} has multiple distinct {kind} rules")
+        compiled_rules[kind] = endpoint
 
     for rule in metadata:
         if isinstance(rule, Gt): add_lower(rule.value, False)
@@ -398,9 +562,50 @@ def _compile_field(name: str, annotation: object) -> tuple[str, bool, tuple[str,
             add_upper(rule.upper, True)
         elif isinstance(rule, Min): add_lower(rule.value, True)
         elif isinstance(rule, Max): add_upper(rule.value, True)
+        elif isinstance(rule, Eq): add_rule("eq", rule.value)
+        elif isinstance(rule, Ne): add_rule("ne", rule.value)
+        elif isinstance(rule, MultipleOf): add_rule("multiple_of", rule.value)
 
+    if primitive is Bool and (lower is not None or upper is not None):
+        raise SchemaError(f"Bool field {name!r} does not support numeric comparison bounds")
+    if "eq" in compiled_rules and "ne" in compiled_rules and compiled_rules["eq"] == compiled_rules["ne"]:
+        raise SchemaError(f"Eq and Ne conflict for field {name!r}")
+    if "eq" in compiled_rules:
+        equal = compiled_rules["eq"]
+        if lower is not None and (equal < lower[0] or (equal == lower[0] and not lower[1])):
+            raise SchemaError(f"Eq for field {name!r} conflicts with its lower bound")
+        if upper is not None and (equal > upper[0] or (equal == upper[0] and not upper[1])):
+            raise SchemaError(f"Eq for field {name!r} conflicts with its upper bound")
+        if "multiple_of" in compiled_rules:
+            divisor = compiled_rules["multiple_of"]
+            if primitive in (Float32, Float64):
+                numerator, denominator = float(equal).as_integer_ratio()
+                divisor_numerator, divisor_denominator = float(divisor).as_integer_ratio()
+                divisible = (numerator * divisor_denominator) % (denominator * divisor_numerator) == 0
+            else:
+                divisible = equal % divisor == 0
+            if not divisible:
+                raise SchemaError(f"Eq for field {name!r} conflicts with MultipleOf")
+    if "ne" in compiled_rules and lower is not None and upper is not None and lower == upper and compiled_rules["ne"] == lower[0]:
+        raise SchemaError(f"bounds and Ne admit no value for field {name!r}")
+    if "multiple_of" in compiled_rules and lower is not None and upper is not None and lower == upper:
+        only = lower[0]
+        divisor = compiled_rules["multiple_of"]
+        if primitive in (Float32, Float64):
+            numerator, denominator = float(only).as_integer_ratio()
+            divisor_numerator, divisor_denominator = float(divisor).as_integer_ratio()
+            divisible = (numerator * divisor_denominator) % (denominator * divisor_numerator) == 0
+        else:
+            divisible = only % divisor == 0
+        if not divisible:
+            raise SchemaError(f"bounds and MultipleOf admit no value for field {name!r}")
     encode = lambda item: None if item is None else (str(item[0]), item[1])
-    return primitive.__name__, nullable, encode(lower), encode(upper)
+    encoded_rules = tuple(
+        (kind, str(compiled_rules[kind]).lower() if type(compiled_rules[kind]) is bool else str(compiled_rules[kind]))
+        for kind in ("eq", "ne", "multiple_of")
+        if kind in compiled_rules
+    )
+    return primitive.__name__, nullable, encode(lower), encode(upper), encoded_rules
 
 
 class ValidationModel:
@@ -411,6 +616,9 @@ class ValidationModel:
 
     @classmethod
     def compile(cls) -> CompiledSchema:
+        cached = _SCHEMA_CACHE.get(cls)
+        if cached is not None:
+            return cached
         if cls is ValidationModel:
             raise SchemaError("ValidationModel itself has no fields")
         if cls.__bases__ != (ValidationModel,):
@@ -430,6 +638,7 @@ class ValidationModel:
         except (NameError, TypeError, SyntaxError) as error:
             raise SchemaError(f"could not resolve schema annotations: {error}") from error
         fields = []
+        declared_names = []
         for name in declared:
             annotation = resolved.get(name)
             if annotation is None:
@@ -438,21 +647,47 @@ class ValidationModel:
                 continue
             if name in cls.__dict__:
                 raise SchemaError(f"defaults are not supported for validation field {name!r}")
-            fields.append((name, *_compile_field(name, annotation)))
+            _base, _nullable, metadata = _bound_items(annotation)
+            mapped = [item.name for item in metadata if isinstance(item, Column)]
+            if len(mapped) > 1 and any(item != mapped[0] for item in mapped[1:]):
+                raise SchemaError(f"field {name!r} has conflicting Column mappings")
+            external = mapped[0] if mapped else name
+            if type(external) is not str or not external:
+                raise SchemaError(f"Column mapping for {name!r} must be a nonempty exact str")
+            try:
+                external.encode("utf-8")
+            except UnicodeEncodeError as error:
+                raise SchemaError(f"Column mapping for {name!r} must be valid UTF-8") from error
+            fields.append((external, *_compile_field(name, annotation)))
+            declared_names.append(name)
         if not fields:
             raise SchemaError("a ValidationModel must declare at least one supported field")
         try:
             native = _native.NativeSchema(fields)
         except BaseException as error:
             raise SchemaError(str(error)) from error
-        return CompiledSchema(native, tuple(item[0] for item in fields), cls.__name__)
+        external_names = [item[0] for item in fields]
+        if len(set(external_names)) != len(external_names):
+            raise SchemaError("Column mappings must be unique within a model")
+        compiled = CompiledSchema(native, tuple(declared_names), cls.__name__)
+        _SCHEMA_CACHE[cls] = compiled
+        return compiled
+
+    @classmethod
+    def clear_schema_cache(cls) -> None:
+        """Forget this model's compiled snapshot; existing snapshots remain usable."""
+        _SCHEMA_CACHE.pop(cls, None)
+
+
+_SCHEMA_CACHE: weakref.WeakKeyDictionary[type[ValidationModel], CompiledSchema] = weakref.WeakKeyDictionary()
 
 
 __all__ = [
-    "CompiledSchema", "ValidationModel", "UInt8", "UInt64", "Float64", "Gt", "Ge",
-    "Lt", "Le", "Range", "Min", "Max", "Nullable", "PositiveFloat",
-    "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat", "ValidationReport",
+    "CompiledSchema", "ValidationModel", "UInt8", "UInt16", "UInt32", "UInt64", "Int8", "Int16", "Int32", "Int64", "Float32", "Float64", "Bool", "Gt", "Ge",
+    "Lt", "Le", "Range", "Min", "Max", "Eq", "Ne", "MultipleOf", "Nullable", "Column", "PositiveFloat",
+    "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat", "PositiveInt", "NonNegativeInt",
+    "NegativeInt", "NonPositiveInt", "ValidationReport",
     "ValidationIssue", "SchemaReport", "SchemaIssue", "WorkspaceEstimate", "LicaniusError",
     "SchemaError", "InvalidOptionError", "UnsupportedInputError", "SchemaMismatchError",
-    "MemoryBudgetError", "CountOverflowError", "ProducerError", "ValidationError",
+    "MemoryBudgetError", "CountOverflowError", "ProducerError", "ValidationError", "LimitExceededError",
 ]

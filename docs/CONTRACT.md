@@ -1,6 +1,6 @@
 # Validation contract
 
-Status: the documented 0.1 API below is implemented on main and covered by installed-wheel tests. The 0.1.0 tag release workflow succeeded; see [phase 0.1](phases/0.1.md) for evidence limitations. The [0.2 implementation plan](phases/0.2.md) defines the next planned API, row diagnostics, scalar conversion, numeric rules and workspace modes. Later sections explicitly marked by phase remain plans. Changes after release require migration notes.
+This is the engineering contract and forward design for Licanius. For the supported 0.2.0 public interface, start with the [API reference](API.md) and [user guide](guide/SCHEMAS.md). The 0.1 and 0.2 contracts are implemented; later phases (0.3 and above) describe proposals, not available APIs. See [phase 0.1](phases/0.1.md), [phase 0.2](phases/0.2.md) and the [0.2 release record](releases/0.2.0.md) for historical gate evidence. Changes after release require migration notes.
 
 ## API shape
 
@@ -14,15 +14,15 @@ class Employee(ValidationModel):
     salary: Annotated[Float64, Range(0.0, 1e9)]
 
 schema = Employee.compile()
-report = schema.validate_many(table, max_errors=100, memory_budget=64 * 1024**2)
+report = schema.validate_row({"id": 1, "age": 30, "salary": 1000.0}, max_errors=100, memory_budget=64 * 1024**2)
 assert report.valid == (report.error_count == 0)
 ```
 
-The [0.1 implementation plan](phases/0.1.md#2-definition-of-the-public-api) specifies the initial API/defaults, report fields and stable error codes. `Nullable()` or an explicitly supported optional type permits a null, never a missing field. Later: `validate_rows`, `workers`, `Encoded`. Avoid calling a constructor that validates and reconstructs data; compile schema once, validate an existing Arrow object.
+The [0.1 implementation plan](phases/0.1.md#2-definition-of-the-public-api) specifies the initial API/defaults, report fields and stable error codes. `Nullable()` or an explicitly supported optional type permits a null, never a missing field. 0.2 adds `validate_row`, `validate_rows`, `coerce_rows`, and explicit limits. `workers` and encoded Arrow support remain planned. Avoid calling a constructor that validates and reconstructs data; compile schema once, validate an existing Arrow object.
 
 ## Python annotation mappings
 
-Users may mix familiar Python types and explicit Licanius descriptors within a `ValidationModel`. In 0.1, `float` maps to `Float64`; `int`, `bool`, `str`, `bytes`, collections and date types remain planned for the listed phases. The compiler normalizes supported aliases into the same canonical descriptor as the explicit annotation before applying rules. The mapping is deterministic, independent of the input, platform, value range or producer. Later mappings remain plans until their underlying type ships.
+Users may mix familiar Python types and explicit Licanius descriptors within a `ValidationModel`. In 0.2.0, `float` maps to `Float64`, `int` to `Int64`, and `bool` to `Bool`. String, binary, collection and date annotations remain planned for the listed phases. The compiler normalizes supported aliases into the same canonical descriptor as the explicit annotation before applying rules. The mapping is deterministic, independent of the input, platform, value range or producer. Later mappings remain plans until their underlying type ships.
 
 | Python annotation | Canonical Licanius type / Arrow physical type | Phase |
 |---|---|---|
@@ -53,9 +53,9 @@ class Employee(ValidationModel):
 
 ## Basic constraints and reusable types
 
-Public names are proposed and will be finalized with the corresponding release gate. Constraints are declarative metadata on `Annotated[T, ...]` and are compiled once. Combine compatible constraints into one predicate/kernel pass where possible, reject contradictory or unsupported rules at schema compilation, and preserve stable primary error attribution and exact counts. Rules apply to converted target values only when coercion is explicitly enabled.
+Names in phases 0.1 and 0.2 are implemented; later names are proposed and are finalized with their release gates. Constraints are declarative metadata on `Annotated[T, ...]` and are compiled once. Combine compatible constraints into one predicate/kernel pass where possible, reject contradictory or unsupported rules at schema compilation, and preserve stable primary error attribution and exact counts. Rules apply to converted target values only when coercion is explicitly enabled.
 
-| Phase | Proposed constraint | Meaning |
+| Phase | Constraint (0.3+ proposed) | Meaning |
 |---|---|---|
 | 0.1 | `Gt(x)`, `Ge(x)`, `Lt(x)`, `Le(x)` | Exclusive/inclusive numeric comparisons, respectively `>`, `>=`, `<`, `<=`. |
 | 0.1 | `Range(lo, hi)`, `Min(x)`, `Max(x)` | Inclusive range and inclusive lower/upper aliases for `Ge`/`Le`. |
@@ -172,7 +172,7 @@ The following require dedicated later phase decisions and gates; the current 15 
 
 ## Optional coercion
 
-Strict validation is the default on every input path. Coercion is a separate, explicit operation and does not mutate data or infer a target type from values. The target schema remains canonical; Python annotations are aliases at compile time independent of conversion settings. API names below are proposed for their respective phases.
+Strict validation is the default on every input path. Coercion is a separate, explicit operation and does not mutate data or infer a target type from values. The target schema remains canonical; Python annotations are aliases at compile time independent of conversion settings. API names for 0.2 are implemented; later phases are proposals.
 
 ### 0.2 basic scalar coercion
 
@@ -219,7 +219,7 @@ Float-target decimal strings use correctly rounded float-text parsing per the de
 
 ## User-facing validation helpers
 
-API names below are proposed and finalized in their respective phases.
+API names for 0.1 and 0.2 are implemented; later names are proposals.
 
 ### Schema explanations and preflight (0.1)
 
@@ -244,15 +244,15 @@ API names below are proposed and finalized in their respective phases.
 
 - Adapt the supported 0.7 TypedDict declaration for the optional FastAPI integration that preserves the user's row type through bulk request and response annotations. The same declared keys, Python field types and supported Licanius constraints drive compiled validation and OpenAPI. Define explicit physical-width metadata where necessary and reject unsupported TypedDict shapes, optional-key semantics or annotations clearly. Verify editor/static checker inference, strict-mode no-reconstruction behavior, and canonical output under explicit coercion. Avoid maintaining parallel runtime and static schema declarations.
 
-## Later explicit extensions
+## Row validation and later explicit extensions
 
-Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. The [0.2 row-shape contract](phases/0.2.md#4-row-shape-diagnostics-and-limits) fixes primary error codes, missing/extra/malformed counts and ordering. Encoded storage (0.4): explicit physical descriptor, key and referenced logical values, correct logical rows and null semantics. Nested validation (0.7), later cross-field rules with typed nested-field references and explicit list-element scope (0.12), and dataset rules (0.13) require scoped counts and stable ordering; reserve extension points without prematurely implementing them.
+Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. The [0.2 row-shape contract](phases/0.2.md#4-row-shape-diagnostics-and-limits) fixes primary error codes, missing/extra/malformed counts and ordering. Encoded storage (0.4): explicit physical descriptor, key and referenced logical values, correct logical rows and null semantics. Nested validation (0.7), later cross-field rules with typed nested-field references and explicit list-element scope (0.12), and dataset rules (0.13) require scoped counts and stable ordering; reserve extension points without prematurely implementing them.
 
 ## 0.2 streaming limits
 
 - A full-input report requires observing end of input. Without a limit, the caller is responsible for supplying a terminating reader or iterable. The engine cannot determine in advance whether a generic source is infinite.
 - Optional `max_batches` limits the number of Arrow batches validated, including empty batches. Optional `max_rows` limits the number of Python iterable rows validated. Each accepts `None` (no limit) or a nonnegative integer; invalid options are rejected before consumption. The limits are separate from the managed memory budget and error-detail cap. A C Array is one batch, including an empty array; an exact Python list may preflight excess by length.
-- For a generic iterator/stream, when the limit is reached, make at most one additional pull to distinguish exact-limit exhaustion from excess input. If that pull observes end of input, return the complete report. If it returns an additional item, do not validate it; release any acquired Arrow batch exactly once and raise a distinct limit-exceeded exception (proposed name `LimitExceededError`). This applies even to an extra empty batch and to a zero limit. No partial validation report is returned as success. Document that the probe may consume one extra item.
+- For a generic iterator/stream, when the limit is reached, make at most one additional pull to distinguish exact-limit exhaustion from excess input. If that pull observes end of input, return the complete report. If it returns an additional item, do not validate it; release any acquired Arrow batch exactly once and raise a distinct limit-exceeded exception (`LimitExceededError`). This applies even to an extra empty batch and to a zero limit. No partial validation report is returned as success. Document that the probe may consume one extra item.
 - A producer error during that probe remains a producer error. Follow the source's ownership and cleanup policy when exiting; never drain the remaining input to enforce the limit. Limits bound validated items and pull counts, not wall-clock time; an individual producer pull may block.
 
 ## Non-goals

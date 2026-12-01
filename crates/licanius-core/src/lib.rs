@@ -4,9 +4,12 @@
 //! and bitmaps remain borrowed through Arrow Rust's imported array buffers.
 #![forbid(unsafe_code)]
 
-use arrow_array::{Array, Float64Array, RecordBatch, UInt8Array, UInt64Array};
+use arrow_array::{
+    Array, BooleanArray, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Int64Array,
+    RecordBatch, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
+};
 use arrow_schema::{DataType, Schema};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
 use std::sync::Arc;
 
@@ -15,25 +18,49 @@ pub const SAMPLE_BYTES: usize = size_of::<ErrorSample>();
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrimitiveType {
     UInt8,
+    UInt16,
+    UInt32,
     UInt64,
+    Int8,
+    Int16,
+    Int32,
+    Int64,
+    Float32,
     Float64,
+    Bool,
 }
 
 impl PrimitiveType {
     pub fn parse(value: &str) -> Result<Self, String> {
         match value {
             "UInt8" => Ok(Self::UInt8),
+            "UInt16" => Ok(Self::UInt16),
+            "UInt32" => Ok(Self::UInt32),
             "UInt64" => Ok(Self::UInt64),
+            "Int8" => Ok(Self::Int8),
+            "Int16" => Ok(Self::Int16),
+            "Int32" => Ok(Self::Int32),
+            "Int64" => Ok(Self::Int64),
+            "Float32" => Ok(Self::Float32),
             "Float64" => Ok(Self::Float64),
-            _ => Err(format!("unsupported 0.1 primitive type: {value}")),
+            "Bool" => Ok(Self::Bool),
+            _ => Err(format!("unsupported fixed-width primitive type: {value}")),
         }
     }
 
     pub fn arrow_type(self) -> DataType {
         match self {
             Self::UInt8 => DataType::UInt8,
+            Self::UInt16 => DataType::UInt16,
+            Self::UInt32 => DataType::UInt32,
             Self::UInt64 => DataType::UInt64,
+            Self::Int8 => DataType::Int8,
+            Self::Int16 => DataType::Int16,
+            Self::Int32 => DataType::Int32,
+            Self::Int64 => DataType::Int64,
+            Self::Float32 => DataType::Float32,
             Self::Float64 => DataType::Float64,
+            Self::Bool => DataType::Boolean,
         }
     }
 }
@@ -41,7 +68,16 @@ impl PrimitiveType {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BoundValue {
     Integer(u64),
+    Signed(i64),
     Float(f64),
+    Boolean(bool),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct FieldRules {
+    pub equal: Option<BoundValue>,
+    pub not_equal: Option<BoundValue>,
+    pub multiple_of: Option<BoundValue>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -57,11 +93,13 @@ pub struct FieldSpec {
     pub nullable: bool,
     pub lower: Option<Bound>,
     pub upper: Option<Bound>,
+    pub rules: FieldRules,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompiledSchema {
     pub fields: Vec<FieldSpec>,
+    lookup: Option<HashMap<String, usize>>,
 }
 
 impl CompiledSchema {
@@ -81,8 +119,29 @@ impl CompiledSchema {
                 return Err(format!("duplicate field name: {}", field.name));
             }
             validate_bounds(field)?;
+            validate_rules(field)?;
         }
-        Ok(Self { fields })
+        let lookup = if fields.len() > 8 {
+            let mut index = HashMap::new();
+            index
+                .try_reserve(fields.len())
+                .map_err(|_| "could not reserve compiled field lookup".to_string())?;
+            for (position, field) in fields.iter().enumerate() {
+                // Schema-owned names only; hash lookups borrow source UTF-8.
+                index.insert(field.name.clone(), position);
+            }
+            Some(index)
+        } else {
+            None
+        };
+        Ok(Self { fields, lookup })
+    }
+
+    pub fn field_index(&self, name: &str) -> Option<usize> {
+        match &self.lookup {
+            Some(index) => index.get(name).copied(),
+            None => self.fields.iter().position(|field| field.name == name),
+        }
     }
 
     pub fn arrow_schema(&self) -> Arc<Schema> {
@@ -101,13 +160,208 @@ impl CompiledSchema {
     }
 }
 
+fn validate_rules(field: &FieldSpec) -> Result<(), String> {
+    let check = |value: BoundValue| -> bool {
+        match (field.primitive, value) {
+            (PrimitiveType::UInt8, BoundValue::Integer(v)) => v <= u8::MAX as u64,
+            (PrimitiveType::UInt16, BoundValue::Integer(v)) => v <= u16::MAX as u64,
+            (PrimitiveType::UInt32, BoundValue::Integer(v)) => v <= u32::MAX as u64,
+            (PrimitiveType::UInt64, BoundValue::Integer(_)) => true,
+            (PrimitiveType::Int8, BoundValue::Signed(v)) => i8::try_from(v).is_ok(),
+            (PrimitiveType::Int16, BoundValue::Signed(v)) => i16::try_from(v).is_ok(),
+            (PrimitiveType::Int32, BoundValue::Signed(v)) => i32::try_from(v).is_ok(),
+            (PrimitiveType::Int64, BoundValue::Signed(_)) => true,
+            (PrimitiveType::Float32, BoundValue::Float(v)) => {
+                v.is_finite() && (v as f32) as f64 == v
+            }
+            (PrimitiveType::Float32, BoundValue::Integer(v)) => (v as f32) as f64 == v as f64,
+            (PrimitiveType::Float32, BoundValue::Signed(v)) => (v as f32) as f64 == v as f64,
+            (PrimitiveType::Float64, BoundValue::Float(v)) => v.is_finite(),
+            (PrimitiveType::Float64, BoundValue::Integer(v)) => (v as f64) as u64 == v,
+            (PrimitiveType::Float64, BoundValue::Signed(v)) => (v as f64) as i64 == v,
+            (PrimitiveType::Bool, BoundValue::Boolean(_)) => true,
+            _ => false,
+        }
+    };
+    for value in [
+        field.rules.equal,
+        field.rules.not_equal,
+        field.rules.multiple_of,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !check(value) {
+            return Err(format!(
+                "constraint value is not representable for field '{}'",
+                field.name
+            ));
+        }
+    }
+    if field.primitive == PrimitiveType::Bool && field.rules.multiple_of.is_some() {
+        return Err(format!(
+            "Bool field '{}' does not support MultipleOf",
+            field.name
+        ));
+    }
+    if let Some(divisor) = field.rules.multiple_of {
+        let positive = match divisor {
+            BoundValue::Integer(v) => v > 0,
+            BoundValue::Signed(v) => v > 0,
+            BoundValue::Float(v) => v.is_finite() && v > 0.0,
+            BoundValue::Boolean(_) => false,
+        };
+        if !positive {
+            return Err(format!(
+                "MultipleOf for field '{}' must be strictly positive",
+                field.name
+            ));
+        }
+    }
+    if let (Some(equal), Some(not_equal)) = (field.rules.equal, field.rules.not_equal)
+        && equal == not_equal
+    {
+        return Err(format!("Eq and Ne conflict for field '{}'", field.name));
+    }
+    if let Some(equal) = field.rules.equal {
+        if field
+            .lower
+            .is_some_and(|bound| !value_satisfies_bound(equal, bound, true))
+            || field
+                .upper
+                .is_some_and(|bound| !value_satisfies_bound(equal, bound, false))
+        {
+            return Err(format!(
+                "Eq for field '{}' conflicts with its bounds",
+                field.name
+            ));
+        }
+        if field
+            .rules
+            .multiple_of
+            .is_some_and(|divisor| !value_is_multiple(equal, divisor))
+        {
+            return Err(format!(
+                "Eq for field '{}' conflicts with MultipleOf",
+                field.name
+            ));
+        }
+    }
+    if let (Some(lower), Some(upper), Some(not_equal)) =
+        (field.lower, field.upper, field.rules.not_equal)
+    {
+        let same = lower.inclusive
+            && upper.inclusive
+            && bound_values_equal(lower.value, upper.value)
+            && bound_values_equal(lower.value, not_equal);
+        if same {
+            return Err(format!(
+                "bounds and Ne admit no value for field '{}'",
+                field.name
+            ));
+        }
+    }
+    if let (Some(lower), Some(upper), Some(divisor)) =
+        (field.lower, field.upper, field.rules.multiple_of)
+        && lower.inclusive
+        && upper.inclusive
+        && bound_values_equal(lower.value, upper.value)
+        && !value_is_multiple(lower.value, divisor)
+    {
+        return Err(format!(
+            "bounds and MultipleOf admit no value for field '{}'",
+            field.name
+        ));
+    }
+    Ok(())
+}
+
+fn bound_values_equal(left: BoundValue, right: BoundValue) -> bool {
+    match (left, right) {
+        (BoundValue::Integer(a), BoundValue::Integer(b)) => a == b,
+        (BoundValue::Signed(a), BoundValue::Signed(b)) => a == b,
+        (BoundValue::Float(a), BoundValue::Float(b)) => a == b,
+        (BoundValue::Boolean(a), BoundValue::Boolean(b)) => a == b,
+        _ => false,
+    }
+}
+
+fn value_satisfies_bound(value: BoundValue, bound: Bound, lower: bool) -> bool {
+    let ordering = match (value, bound.value) {
+        (BoundValue::Integer(a), BoundValue::Integer(b)) => a.cmp(&b),
+        (BoundValue::Signed(a), BoundValue::Signed(b)) => a.cmp(&b),
+        (BoundValue::Float(a), BoundValue::Float(b)) => {
+            a.partial_cmp(&b).expect("validated finite rule values")
+        }
+        (BoundValue::Boolean(a), BoundValue::Boolean(b)) => a.cmp(&b),
+        _ => return false,
+    };
+    if lower {
+        ordering.is_gt() || (ordering.is_eq() && bound.inclusive)
+    } else {
+        ordering.is_lt() || (ordering.is_eq() && bound.inclusive)
+    }
+}
+
+fn value_is_multiple(value: BoundValue, divisor: BoundValue) -> bool {
+    match (value, divisor) {
+        (BoundValue::Integer(value), BoundValue::Integer(divisor)) => value % divisor == 0,
+        (BoundValue::Signed(value), BoundValue::Signed(divisor)) => value % divisor == 0,
+        (BoundValue::Float(value), BoundValue::Float(divisor)) => float_is_multiple(value, divisor),
+        _ => false,
+    }
+}
+
+fn float_dyadic(value: f64) -> (u64, i32) {
+    let bits = value.abs().to_bits();
+    let exponent = ((bits >> 52) & 0x7ff) as i32;
+    let fraction = bits & ((1u64 << 52) - 1);
+    let (mut significand, mut power) = if exponent == 0 {
+        (fraction, -1074)
+    } else {
+        ((1u64 << 52) | fraction, exponent - 1023 - 52)
+    };
+    if significand != 0 {
+        let shift = significand.trailing_zeros();
+        significand >>= shift;
+        power += shift as i32;
+    }
+    (significand, power)
+}
+
+pub fn float_is_multiple(value: f64, divisor: f64) -> bool {
+    if value == 0.0 {
+        return true;
+    }
+    let (numerator, numerator_power) = float_dyadic(value);
+    let (denominator, denominator_power) = float_dyadic(divisor);
+    numerator_power >= denominator_power && numerator % denominator == 0
+}
+
 fn validate_bounds(field: &FieldSpec) -> Result<(), String> {
     for bound in [field.lower, field.upper].into_iter().flatten() {
         match (field.primitive, bound.value) {
             (PrimitiveType::UInt8, BoundValue::Integer(v)) if v <= u8::MAX as u64 => {}
+            (PrimitiveType::UInt16, BoundValue::Integer(v)) if v <= u16::MAX as u64 => {}
+            (PrimitiveType::UInt32, BoundValue::Integer(v)) if v <= u32::MAX as u64 => {}
             (PrimitiveType::UInt64, BoundValue::Integer(_)) => {}
+            (PrimitiveType::Int8, BoundValue::Signed(v)) if i8::try_from(v).is_ok() => {}
+            (PrimitiveType::Int16, BoundValue::Signed(v)) if i16::try_from(v).is_ok() => {}
+            (PrimitiveType::Int32, BoundValue::Signed(v)) if i32::try_from(v).is_ok() => {}
+            (PrimitiveType::Int64, BoundValue::Signed(_)) => {}
+            (PrimitiveType::Float32, BoundValue::Float(v))
+                if v.is_finite() && (v as f32) as f64 == v => {}
+            (PrimitiveType::Float32, BoundValue::Integer(v)) if (v as f32) as f64 == v as f64 => {}
+            (PrimitiveType::Float32, BoundValue::Signed(v)) if (v as f32) as f64 == v as f64 => {}
             (PrimitiveType::Float64, BoundValue::Float(v)) if v.is_finite() => {}
             (PrimitiveType::Float64, BoundValue::Integer(v)) if (v as f64) as u64 == v => {}
+            (PrimitiveType::Float64, BoundValue::Signed(v)) if (v as f64) as i64 == v => {}
+            (PrimitiveType::Bool, _) => {
+                return Err(format!(
+                    "Bool field '{}' cannot have numeric bounds",
+                    field.name
+                ));
+            }
             _ => {
                 return Err(format!(
                     "bound is not representable for field '{}'",
@@ -118,18 +372,18 @@ fn validate_bounds(field: &FieldSpec) -> Result<(), String> {
     }
 
     let one_sided_empty = match field.primitive {
-        PrimitiveType::UInt8 | PrimitiveType::UInt64 => {
+        PrimitiveType::UInt8 | PrimitiveType::UInt16 | PrimitiveType::UInt32 | PrimitiveType::UInt64 | PrimitiveType::Int8 | PrimitiveType::Int16 | PrimitiveType::Int32 | PrimitiveType::Int64 | PrimitiveType::Bool => {
             field.lower.is_some_and(|b| {
                 matches!(b.value, BoundValue::Integer(v) if !b.inclusive && v == if field.primitive == PrimitiveType::UInt8 { u8::MAX as u64 } else { u64::MAX })
             }) || field.upper.is_some_and(|b| {
                 matches!(b.value, BoundValue::Integer(0) if !b.inclusive)
             })
         }
-        PrimitiveType::Float64 => {
+        PrimitiveType::Float32 | PrimitiveType::Float64 => {
             field.lower.is_some_and(|b| {
-                matches!(b.value, BoundValue::Float(v) if !b.inclusive && !v.next_up().is_finite())
+                matches!(b.value, BoundValue::Float(v) if !b.inclusive && if field.primitive == PrimitiveType::Float32 { !(v as f32).next_up().is_finite() } else { !v.next_up().is_finite() })
             }) || field.upper.is_some_and(|b| {
-                matches!(b.value, BoundValue::Float(v) if !b.inclusive && !v.next_down().is_finite())
+                matches!(b.value, BoundValue::Float(v) if !b.inclusive && if field.primitive == PrimitiveType::Float32 { !(v as f32).next_down().is_finite() } else { !v.next_down().is_finite() })
             })
         }
     };
@@ -143,22 +397,57 @@ fn validate_bounds(field: &FieldSpec) -> Result<(), String> {
     if let (Some(lower), Some(upper)) = (field.lower, field.upper) {
         let empty = match (field.primitive, lower.value, upper.value) {
             (
-                PrimitiveType::UInt8 | PrimitiveType::UInt64,
+                PrimitiveType::UInt8
+                | PrimitiveType::UInt16
+                | PrimitiveType::UInt32
+                | PrimitiveType::UInt64,
                 BoundValue::Integer(lo),
                 BoundValue::Integer(hi),
             ) => lo > hi || (lo == hi && !(lower.inclusive && upper.inclusive)),
-            (PrimitiveType::Float64, BoundValue::Float(lo), BoundValue::Float(hi)) => {
-                !float_interval_nonempty(lo, lower.inclusive, hi, upper.inclusive)
+            (
+                PrimitiveType::Int8
+                | PrimitiveType::Int16
+                | PrimitiveType::Int32
+                | PrimitiveType::Int64,
+                BoundValue::Signed(lo),
+                BoundValue::Signed(hi),
+            ) => lo > hi || (lo == hi && !(lower.inclusive && upper.inclusive)),
+            (
+                PrimitiveType::Float32 | PrimitiveType::Float64,
+                BoundValue::Float(lo),
+                BoundValue::Float(hi),
+            ) => {
+                if field.primitive == PrimitiveType::Float32 {
+                    let first = if lower.inclusive {
+                        lo as f32
+                    } else {
+                        (lo as f32).next_up()
+                    };
+                    let last = if upper.inclusive {
+                        hi as f32
+                    } else {
+                        (hi as f32).next_down()
+                    };
+                    !first.is_finite() || !last.is_finite() || first > last
+                } else {
+                    !float_interval_nonempty(lo, lower.inclusive, hi, upper.inclusive)
+                }
             }
-            (PrimitiveType::Float64, BoundValue::Integer(lo), BoundValue::Float(hi)) => {
-                !float_interval_nonempty(lo as f64, lower.inclusive, hi, upper.inclusive)
-            }
-            (PrimitiveType::Float64, BoundValue::Float(lo), BoundValue::Integer(hi)) => {
-                !float_interval_nonempty(lo, lower.inclusive, hi as f64, upper.inclusive)
-            }
-            (PrimitiveType::Float64, BoundValue::Integer(lo), BoundValue::Integer(hi)) => {
-                !float_interval_nonempty(lo as f64, lower.inclusive, hi as f64, upper.inclusive)
-            }
+            (
+                PrimitiveType::Float32 | PrimitiveType::Float64,
+                BoundValue::Integer(lo),
+                BoundValue::Float(hi),
+            ) => !float_interval_nonempty(lo as f64, lower.inclusive, hi, upper.inclusive),
+            (
+                PrimitiveType::Float32 | PrimitiveType::Float64,
+                BoundValue::Float(lo),
+                BoundValue::Integer(hi),
+            ) => !float_interval_nonempty(lo, lower.inclusive, hi as f64, upper.inclusive),
+            (
+                PrimitiveType::Float32 | PrimitiveType::Float64,
+                BoundValue::Integer(lo),
+                BoundValue::Integer(hi),
+            ) => !float_interval_nonempty(lo as f64, lower.inclusive, hi as f64, upper.inclusive),
             _ => true,
         };
         if empty {
@@ -184,6 +473,17 @@ pub enum ErrorCode {
     NonFinite = 2,
     LowerBound = 3,
     UpperBound = 4,
+    NotEqual = 5,
+    ForbiddenValue = 6,
+    NotMultipleOf = 7,
+    TypeMismatch = 8,
+    OutOfRange = 9,
+    InvalidToken = 10,
+    PrecisionLoss = 11,
+    MissingField = 12,
+    InvalidRow = 13,
+    ExtraField = 14,
+    InvalidKey = 15,
 }
 
 impl ErrorCode {
@@ -193,6 +493,17 @@ impl ErrorCode {
             Self::NonFinite => "non_finite",
             Self::LowerBound => "lower_bound",
             Self::UpperBound => "upper_bound",
+            Self::NotEqual => "not_equal",
+            Self::ForbiddenValue => "forbidden_value",
+            Self::NotMultipleOf => "not_multiple_of",
+            Self::TypeMismatch => "type_mismatch",
+            Self::OutOfRange => "out_of_range",
+            Self::InvalidToken => "invalid_token",
+            Self::PrecisionLoss => "precision_loss",
+            Self::MissingField => "missing_field",
+            Self::InvalidRow => "invalid_row",
+            Self::ExtraField => "extra_field",
+            Self::InvalidKey => "invalid_key",
         }
     }
 }
@@ -328,43 +639,126 @@ impl Accumulator {
             return Err("record batch column count changed after schema preflight".into());
         }
 
-        for local_row in 0..batch.num_rows() {
-            let row = self.rows_examined + local_row as u64;
-            for view_index in 0..self.field_views.len() {
-                let field_index = self.field_views[view_index].index as usize;
-                let field = &schema.fields[field_index];
-                let array = batch.column(field_index);
-                if array.is_null(local_row) {
-                    if !field.nullable {
-                        self.record(row, field_index, ErrorCode::NullNotAllowed)?;
-                    }
-                    continue;
+        // Each field contributes at most one error per row. Check the worst-case
+        // addition once before using infallible per-column reductions.
+        let cells = batch_rows
+            .checked_mul(schema.fields.len() as u64)
+            .ok_or_else(|| "error count overflow".to_string())?;
+        self.error_count
+            .checked_add(cells)
+            .ok_or_else(|| "error count overflow".to_string())?;
+
+        macro_rules! scan_column {
+            ($array_type:ty, $convert:expr, $checker:ident, $array:ident, $field:ident, $field_index:ident) => {{
+                let values = $array
+                    .as_any()
+                    .downcast_ref::<$array_type>()
+                    .ok_or_else(|| {
+                        format!("physical {:?} array downcast failed", $field.primitive)
+                    })?;
+                let code =
+                    |value| $checker(($convert)(value), $field.lower, $field.upper, $field.rules);
+                self.scan_primitive(values, $field, $field_index, code);
+            }};
+        }
+
+        for view_index in 0..self.field_views.len() {
+            let field_index = self.field_views[view_index].index as usize;
+            let field = &schema.fields[field_index];
+            let array = batch.column(field_index);
+            match field.primitive {
+                PrimitiveType::UInt8 => scan_column!(
+                    UInt8Array,
+                    |v: u8| v as u64,
+                    check_integer,
+                    array,
+                    field,
+                    field_index
+                ),
+                PrimitiveType::UInt16 => {
+                    scan_column!(
+                        UInt16Array,
+                        |v: u16| v as u64,
+                        check_integer,
+                        array,
+                        field,
+                        field_index
+                    )
                 }
-                let code = match field.primitive {
-                    PrimitiveType::UInt8 => {
-                        let values = array
-                            .as_any()
-                            .downcast_ref::<UInt8Array>()
-                            .ok_or_else(|| "physical UInt8 array downcast failed".to_string())?;
-                        check_integer(values.value(local_row) as u64, field.lower, field.upper)
-                    }
-                    PrimitiveType::UInt64 => {
-                        let values = array
-                            .as_any()
-                            .downcast_ref::<UInt64Array>()
-                            .ok_or_else(|| "physical UInt64 array downcast failed".to_string())?;
-                        check_integer(values.value(local_row), field.lower, field.upper)
-                    }
-                    PrimitiveType::Float64 => {
-                        let values = array
-                            .as_any()
-                            .downcast_ref::<Float64Array>()
-                            .ok_or_else(|| "physical Float64 array downcast failed".to_string())?;
-                        check_float(values.value(local_row), field.lower, field.upper)
-                    }
-                };
-                if let Some(code) = code {
-                    self.record(row, field_index, code)?;
+                PrimitiveType::UInt32 => {
+                    scan_column!(
+                        UInt32Array,
+                        |v: u32| v as u64,
+                        check_integer,
+                        array,
+                        field,
+                        field_index
+                    )
+                }
+                PrimitiveType::UInt64 => scan_column!(
+                    UInt64Array,
+                    |v: u64| v,
+                    check_integer,
+                    array,
+                    field,
+                    field_index
+                ),
+                PrimitiveType::Int8 => scan_column!(
+                    Int8Array,
+                    |v: i8| v as i64,
+                    check_signed,
+                    array,
+                    field,
+                    field_index
+                ),
+                PrimitiveType::Int16 => scan_column!(
+                    Int16Array,
+                    |v: i16| v as i64,
+                    check_signed,
+                    array,
+                    field,
+                    field_index
+                ),
+                PrimitiveType::Int32 => scan_column!(
+                    Int32Array,
+                    |v: i32| v as i64,
+                    check_signed,
+                    array,
+                    field,
+                    field_index
+                ),
+                PrimitiveType::Int64 => scan_column!(
+                    Int64Array,
+                    |v: i64| v,
+                    check_signed,
+                    array,
+                    field,
+                    field_index
+                ),
+                PrimitiveType::Float32 => {
+                    scan_column!(
+                        Float32Array,
+                        |v: f32| v as f64,
+                        check_float,
+                        array,
+                        field,
+                        field_index
+                    )
+                }
+                PrimitiveType::Float64 => scan_column!(
+                    Float64Array,
+                    |v: f64| v,
+                    check_float,
+                    array,
+                    field,
+                    field_index
+                ),
+                PrimitiveType::Bool => {
+                    let values = array
+                        .as_any()
+                        .downcast_ref::<BooleanArray>()
+                        .ok_or_else(|| "physical Bool array downcast failed".to_string())?;
+                    self.scan_boolean(values, field, field_index);
                 }
             }
         }
@@ -372,21 +766,309 @@ impl Accumulator {
         Ok(())
     }
 
+    /// Once a position cannot improve the prefix, later positions in this column cannot either.
+    #[inline]
+    fn can_sample(&self, row: u64, field_index: usize) -> bool {
+        self.sample_limit != 0
+            && (self.samples.len() < self.sample_limit
+                || self
+                    .samples
+                    .last()
+                    .is_some_and(|last| (row, field_index as u32) < (last.row, last.field_index)))
+    }
+
+    fn sample(&mut self, row: u64, field_index: usize, code: ErrorCode) {
+        if !self.can_sample(row, field_index) {
+            return;
+        }
+        let sample = ErrorSample {
+            row,
+            field_index: field_index as u32,
+            code,
+            reserved: [0; 3],
+        };
+        if self.samples.len() == self.sample_limit {
+            self.samples.pop();
+        }
+        let at = self.samples.partition_point(|current| {
+            (current.row, current.field_index) <= (sample.row, sample.field_index)
+        });
+        self.samples.insert(at, sample);
+    }
+
+    #[cfg(test)]
     fn record(&mut self, row: u64, field_index: usize, code: ErrorCode) -> Result<(), String> {
         self.error_count = self
             .error_count
             .checked_add(1)
             .ok_or_else(|| "error count overflow".to_string())?;
-        if self.samples.len() < self.sample_limit {
-            self.samples.push(ErrorSample {
-                row,
-                field_index: u32::try_from(field_index)
-                    .map_err(|_| "field index exceeds supported range".to_string())?,
-                code,
-                reserved: [0; 3],
-            });
-        }
+        self.sample(row, field_index, code);
         Ok(())
+    }
+
+    fn null_run(&mut self, start: usize, end: usize, field: usize) {
+        self.error_count += (end - start) as u64;
+        for index in start..end {
+            let row = self.rows_examined + index as u64;
+            if !self.can_sample(row, field) {
+                break;
+            }
+            self.sample(row, field, ErrorCode::NullNotAllowed);
+        }
+    }
+
+    /// Count contiguous values without constructing diagnostics; only revisit failing tiles
+    /// while their positions can contribute to the global ordered prefix.
+    fn scan_values<T: Copy>(
+        &mut self,
+        values: &[T],
+        start: usize,
+        field: usize,
+        count: impl Fn(&[T]) -> usize,
+        code: impl Fn(T) -> Option<ErrorCode>,
+    ) {
+        const TILE: usize = 1024;
+        let mut offset = 0;
+        while offset < values.len()
+            && self.can_sample(self.rows_examined + (start + offset) as u64, field)
+        {
+            let end = offset.saturating_add(TILE).min(values.len());
+            let block = &values[offset..end];
+            let bad = count(block);
+            self.error_count += bad as u64;
+            if bad != 0 {
+                let mut remaining = bad;
+                for (index, &value) in block.iter().enumerate() {
+                    let row = self.rows_examined + (start + offset + index) as u64;
+                    if !self.can_sample(row, field) {
+                        break;
+                    }
+                    if let Some(reason) = code(value) {
+                        self.sample(row, field, reason);
+                        remaining -= 1;
+                        if remaining == 0 {
+                            break;
+                        }
+                    }
+                }
+            }
+            offset = end;
+        }
+        if offset < values.len() {
+            self.error_count += count(&values[offset..]) as u64;
+        }
+    }
+
+    fn scan_primitive<A>(
+        &mut self,
+        array: &arrow_array::PrimitiveArray<A>,
+        field: &FieldSpec,
+        index: usize,
+        code: impl Fn(A::Native) -> Option<ErrorCode> + Copy,
+    ) where
+        A: arrow_array::types::ArrowPrimitiveType,
+        A::Native: RangeKernel,
+    {
+        let values = array.values().as_ref();
+        let range = if field.rules == FieldRules::default() {
+            A::Native::range(field.lower, field.upper)
+        } else {
+            None
+        };
+        let count = |slice: &[A::Native]| match range {
+            Some((lo, hi)) => A::Native::count(slice, lo, hi),
+            None => slice
+                .iter()
+                .fold(0, |n, &value| n + usize::from(code(value).is_some())),
+        };
+        // Skip unconstrained integral payloads entirely, including nullable columns.
+        if range.is_some_and(|(lo, hi)| A::Native::full_domain(lo, hi)) {
+            if !field.nullable
+                && let Some(nulls) = array.nulls().filter(|n| n.null_count() != 0)
+            {
+                self.error_count += nulls.null_count() as u64;
+                let chunks = nulls.inner().bit_chunks();
+                for (word_index, word) in chunks.iter_padded().enumerate() {
+                    let start = word_index * 64;
+                    if !self.can_sample(self.rows_examined + start as u64, index) {
+                        break;
+                    }
+                    let mut bad = !word & low_bits((values.len() - start).min(64));
+                    while bad != 0 {
+                        let row =
+                            self.rows_examined + (start + bad.trailing_zeros() as usize) as u64;
+                        if !self.can_sample(row, index) {
+                            break;
+                        }
+                        self.sample(row, index, ErrorCode::NullNotAllowed);
+                        bad &= bad - 1;
+                    }
+                }
+            }
+            return;
+        }
+        // Read only valid payloads. For mostly-valid columns, long contiguous spans
+        // keep the same vectorizable reducer as the no-null path. Dense or fragmented
+        // validity uses bounded 64-bit words and visits only set (valid) bits.
+        if let Some(nulls) = array.nulls().filter(|n| n.null_count() != 0) {
+            if nulls.null_count() == values.len() {
+                if !field.nullable {
+                    self.null_run(0, values.len(), index);
+                }
+            } else if nulls.null_count() <= values.len() / 8 || {
+                // Density alone is insufficient: a clustered 50% mask still has
+                // long valid spans. Probe up to 16 words for run fragmentation.
+                let chunks = nulls.inner().bit_chunks();
+                let (runs, words) = chunks
+                    .iter_padded()
+                    .take(16)
+                    .fold((0, 0), |(runs, words), word| {
+                        (runs + (word & !(word << 1)).count_ones(), words + 1)
+                    });
+                runs <= 2 * words
+            } {
+                let mut previous = 0;
+                for (start, end) in nulls.valid_slices() {
+                    if !field.nullable {
+                        self.null_run(previous, start, index);
+                    }
+                    self.scan_values(&values[start..end], start, index, count, code);
+                    previous = end;
+                }
+                if !field.nullable {
+                    self.null_run(previous, values.len(), index);
+                }
+            } else {
+                let chunks = nulls.inner().bit_chunks();
+                for (word_index, word) in chunks.iter_padded().enumerate() {
+                    let start = word_index * 64;
+                    let end = start.saturating_add(64).min(values.len());
+                    let mask = low_bits(end - start);
+                    let valid = word & mask;
+                    if valid == mask {
+                        self.scan_values(&values[start..end], start, index, count, code);
+                        continue;
+                    }
+                    let null_bad = if field.nullable { 0 } else { mask & !valid };
+                    let values = &values[start..end];
+                    // Count before producing diagnostic codes. Select the typed
+                    // comparison once per word, and read only valid payloads.
+                    let numeric_bad = match range {
+                        Some((lo, hi)) => {
+                            count_valid_word(values, valid, |v| A::Native::bad(v, lo, hi))
+                        }
+                        None => count_valid_word(values, valid, |v| code(v).is_some()),
+                    };
+                    let bad = numeric_bad + null_bad.count_ones() as usize;
+                    self.error_count += bad as u64;
+                    if bad == 0 || !self.can_sample(self.rows_examined + start as u64, index) {
+                        continue;
+                    }
+                    // If numeric count is zero, examine null positions only. Otherwise
+                    // inspect valid and required-null positions to preserve row order.
+                    let mut candidates = if numeric_bad == 0 {
+                        null_bad
+                    } else {
+                        valid | null_bad
+                    };
+                    let mut remaining = bad;
+                    while candidates != 0 {
+                        let bit = candidates.trailing_zeros() as usize;
+                        let row = self.rows_examined + (start + bit) as u64;
+                        if !self.can_sample(row, index) {
+                            break;
+                        }
+                        let reason = if valid & (1u64 << bit) == 0 {
+                            Some(ErrorCode::NullNotAllowed)
+                        } else {
+                            code(values[bit])
+                        };
+                        if let Some(reason) = reason {
+                            self.sample(row, index, reason);
+                            remaining -= 1;
+                            if remaining == 0 {
+                                break;
+                            }
+                        }
+                        candidates &= candidates - 1;
+                    }
+                }
+            }
+        } else {
+            self.scan_values(values, 0, index, count, code);
+        }
+    }
+
+    fn scan_boolean(&mut self, array: &BooleanArray, field: &FieldSpec, index: usize) {
+        let false_code = check_bool(false, field.rules);
+        let true_code = check_bool(true, field.rules);
+        let values = array.values();
+        let nulls = array.nulls().filter(|n| n.null_count() != 0);
+        let mut scan = |start: usize, end: usize| {
+            // BooleanBuffer::slice is a borrowed buffer view, not expanded values.
+            let bad = match (false_code.is_some(), true_code.is_some()) {
+                (false, false) => 0,
+                (true, true) => end - start,
+                (false, true) => values.slice(start, end - start).count_set_bits(),
+                (true, false) => end - start - values.slice(start, end - start).count_set_bits(),
+            };
+            self.error_count += bad as u64;
+            if bad == 0 {
+                return;
+            }
+            for pos in start..end {
+                let row = self.rows_examined + pos as u64;
+                if !self.can_sample(row, index) {
+                    break;
+                }
+                if let Some(code) = if values.value(pos) {
+                    true_code
+                } else {
+                    false_code
+                } {
+                    self.sample(row, index, code);
+                }
+            }
+        };
+        if let Some(nulls) = nulls {
+            let value_chunks = values.bit_chunks();
+            let valid_chunks = nulls.inner().bit_chunks();
+            for (word_index, (value_word, valid_word)) in value_chunks
+                .iter_padded()
+                .zip(valid_chunks.iter_padded())
+                .enumerate()
+            {
+                let start = word_index * 64;
+                let mask = low_bits((values.len() - start).min(64));
+                let valid = valid_word & mask;
+                let mut bad = if field.nullable { 0 } else { !valid & mask };
+                if false_code.is_some() {
+                    bad |= !value_word & valid;
+                }
+                if true_code.is_some() {
+                    bad |= value_word & valid;
+                }
+                self.error_count += bad.count_ones() as u64;
+                while bad != 0 {
+                    let bit = bad.trailing_zeros() as usize;
+                    let row = self.rows_examined + (start + bit) as u64;
+                    if !self.can_sample(row, index) {
+                        break;
+                    }
+                    let reason = if valid & (1u64 << bit) == 0 {
+                        ErrorCode::NullNotAllowed
+                    } else if value_word & (1u64 << bit) != 0 {
+                        true_code.expect("true failure bit")
+                    } else {
+                        false_code.expect("false failure bit")
+                    };
+                    self.sample(row, index, reason);
+                    bad &= bad - 1;
+                }
+            }
+        } else {
+            scan(0, values.len());
+        }
     }
 
     pub fn finish(self, plan: WorkspacePlan) -> Result<ValidationReport, String> {
@@ -410,7 +1092,160 @@ impl Accumulator {
     }
 }
 
-fn check_integer(value: u64, lower: Option<Bound>, upper: Option<Bound>) -> Option<ErrorCode> {
+/// Range-only plans normalize exclusive endpoints to the first/last representable
+/// value. The slow scalar checker remains authoritative for diagnostic codes and
+/// for rule combinations; all ranges here are validated before entering the loop.
+#[inline]
+fn low_bits(len: usize) -> u64 {
+    if len == 64 {
+        u64::MAX
+    } else {
+        (1u64 << len) - 1
+    }
+}
+
+/// Count selected positions without touching null payloads. Regular alternating
+/// masks use a strided iterator; arbitrary words walk only their set bits.
+#[inline]
+fn count_valid_word<T: Copy>(values: &[T], valid: u64, bad: impl Fn(T) -> bool) -> usize {
+    if valid == 0 {
+        return 0;
+    }
+    let mask = low_bits(values.len());
+    const EVEN: u64 = 0x5555_5555_5555_5555;
+    if valid == mask & EVEN {
+        return values
+            .iter()
+            .step_by(2)
+            .fold(0, |n, &v| n + usize::from(bad(v)));
+    }
+    if valid == mask & !EVEN {
+        return values[1..]
+            .iter()
+            .step_by(2)
+            .fold(0, |n, &v| n + usize::from(bad(v)));
+    }
+    let mut bits = valid;
+    let mut count = 0;
+    while bits != 0 {
+        let bit = bits.trailing_zeros() as usize;
+        count += usize::from(bad(values[bit]));
+        bits &= bits - 1;
+    }
+    count
+}
+
+trait RangeKernel: Copy {
+    fn range(lower: Option<Bound>, upper: Option<Bound>) -> Option<(Self, Self)>;
+    fn count(values: &[Self], lo: Self, hi: Self) -> usize;
+    fn full_domain(lo: Self, hi: Self) -> bool;
+    fn bad(value: Self, lo: Self, hi: Self) -> bool;
+}
+
+macro_rules! integer_kernel {
+    ($t:ty, $u:ty, $variant:ident) => {
+        impl RangeKernel for $t {
+            fn range(lower: Option<Bound>, upper: Option<Bound>) -> Option<(Self, Self)> {
+                let lo = match lower {
+                    None => Self::MIN,
+                    Some(Bound {
+                        value: BoundValue::$variant(v),
+                        inclusive,
+                    }) => {
+                        let v = Self::try_from(v).ok()?;
+                        if inclusive { v } else { v.checked_add(1)? }
+                    }
+                    _ => return None,
+                };
+                let hi = match upper {
+                    None => Self::MAX,
+                    Some(Bound {
+                        value: BoundValue::$variant(v),
+                        inclusive,
+                    }) => {
+                        let v = Self::try_from(v).ok()?;
+                        if inclusive { v } else { v.checked_sub(1)? }
+                    }
+                    _ => return None,
+                };
+                (lo <= hi).then_some((lo, hi))
+            }
+            #[inline]
+            fn full_domain(lo: Self, hi: Self) -> bool {
+                lo == Self::MIN && hi == Self::MAX
+            }
+            #[inline]
+            fn bad(value: Self, lo: Self, hi: Self) -> bool {
+                (value.wrapping_sub(lo) as $u) > (hi.wrapping_sub(lo) as $u)
+            }
+            #[inline]
+            fn count(values: &[Self], lo: Self, hi: Self) -> usize {
+                if lo == Self::MIN && hi == Self::MAX {
+                    0
+                } else if lo == Self::MIN {
+                    values.iter().fold(0, |n, &v| n + usize::from(v > hi))
+                } else if hi == Self::MAX {
+                    values.iter().fold(0, |n, &v| n + usize::from(v < lo))
+                } else {
+                    let width = hi.wrapping_sub(lo) as $u;
+                    values.iter().fold(0, |n, &v| {
+                        n + usize::from((v.wrapping_sub(lo) as $u) > width)
+                    })
+                }
+            }
+        }
+    };
+}
+integer_kernel!(u8, u8, Integer);
+integer_kernel!(u16, u16, Integer);
+integer_kernel!(u32, u32, Integer);
+integer_kernel!(u64, u64, Integer);
+integer_kernel!(i8, u8, Signed);
+integer_kernel!(i16, u16, Signed);
+integer_kernel!(i32, u32, Signed);
+integer_kernel!(i64, u64, Signed);
+
+macro_rules! float_kernel {
+    ($t:ty) => {
+        impl RangeKernel for $t {
+            fn range(lower: Option<Bound>, upper: Option<Bound>) -> Option<(Self, Self)> {
+                let lo = lower.map_or(Self::MIN, |b| {
+                    let v = bound_as_float(b.value) as Self;
+                    if b.inclusive { v } else { v.next_up() }
+                });
+                let hi = upper.map_or(Self::MAX, |b| {
+                    let v = bound_as_float(b.value) as Self;
+                    if b.inclusive { v } else { v.next_down() }
+                });
+                (lo.is_finite() && hi.is_finite() && lo <= hi).then_some((lo, hi))
+            }
+            #[inline]
+            fn full_domain(_: Self, _: Self) -> bool {
+                false
+            }
+            #[inline]
+            fn bad(value: Self, lo: Self, hi: Self) -> bool {
+                !((value >= lo) & (value <= hi))
+            }
+            #[inline]
+            fn count(values: &[Self], lo: Self, hi: Self) -> usize {
+                // Both comparisons must hold, which rejects NaN and infinities.
+                values
+                    .iter()
+                    .fold(0, |n, &v| n + usize::from(!((v >= lo) & (v <= hi))))
+            }
+        }
+    };
+}
+float_kernel!(f32);
+float_kernel!(f64);
+
+fn check_integer(
+    value: u64,
+    lower: Option<Bound>,
+    upper: Option<Bound>,
+    rules: FieldRules,
+) -> Option<ErrorCode> {
     if let Some(bound) = lower {
         let BoundValue::Integer(limit) = bound.value else {
             return Some(ErrorCode::LowerBound);
@@ -427,10 +1262,69 @@ fn check_integer(value: u64, lower: Option<Bound>, upper: Option<Bound>) -> Opti
             return Some(ErrorCode::UpperBound);
         }
     }
+    if rules
+        .equal
+        .is_some_and(|expected| expected != BoundValue::Integer(value))
+    {
+        return Some(ErrorCode::NotEqual);
+    }
+    if rules.not_equal == Some(BoundValue::Integer(value)) {
+        return Some(ErrorCode::ForbiddenValue);
+    }
+    if let Some(BoundValue::Integer(divisor)) = rules.multiple_of
+        && !value.is_multiple_of(divisor)
+    {
+        return Some(ErrorCode::NotMultipleOf);
+    }
     None
 }
 
-fn check_float(value: f64, lower: Option<Bound>, upper: Option<Bound>) -> Option<ErrorCode> {
+#[allow(clippy::manual_is_multiple_of)]
+fn check_signed(
+    value: i64,
+    lower: Option<Bound>,
+    upper: Option<Bound>,
+    rules: FieldRules,
+) -> Option<ErrorCode> {
+    if let Some(bound) = lower {
+        let BoundValue::Signed(limit) = bound.value else {
+            return Some(ErrorCode::LowerBound);
+        };
+        if value < limit || (value == limit && !bound.inclusive) {
+            return Some(ErrorCode::LowerBound);
+        }
+    }
+    if let Some(bound) = upper {
+        let BoundValue::Signed(limit) = bound.value else {
+            return Some(ErrorCode::UpperBound);
+        };
+        if value > limit || (value == limit && !bound.inclusive) {
+            return Some(ErrorCode::UpperBound);
+        }
+    }
+    if rules
+        .equal
+        .is_some_and(|expected| expected != BoundValue::Signed(value))
+    {
+        return Some(ErrorCode::NotEqual);
+    }
+    if rules.not_equal == Some(BoundValue::Signed(value)) {
+        return Some(ErrorCode::ForbiddenValue);
+    }
+    if let Some(BoundValue::Signed(divisor)) = rules.multiple_of
+        && value % divisor != 0
+    {
+        return Some(ErrorCode::NotMultipleOf);
+    }
+    None
+}
+
+fn check_float(
+    value: f64,
+    lower: Option<Bound>,
+    upper: Option<Bound>,
+    rules: FieldRules,
+) -> Option<ErrorCode> {
     if !value.is_finite() {
         return Some(ErrorCode::NonFinite);
     }
@@ -446,13 +1340,118 @@ fn check_float(value: f64, lower: Option<Bound>, upper: Option<Bound>) -> Option
             return Some(ErrorCode::UpperBound);
         }
     }
+    if rules
+        .equal
+        .is_some_and(|expected| bound_as_float(expected) != value)
+    {
+        return Some(ErrorCode::NotEqual);
+    }
+    if rules
+        .not_equal
+        .is_some_and(|forbidden| bound_as_float(forbidden) == value)
+    {
+        return Some(ErrorCode::ForbiddenValue);
+    }
+    if let Some(BoundValue::Float(divisor)) = rules.multiple_of
+        && !float_is_multiple(value, divisor)
+    {
+        return Some(ErrorCode::NotMultipleOf);
+    }
+    None
+}
+
+fn check_bool(value: bool, rules: FieldRules) -> Option<ErrorCode> {
+    if rules
+        .equal
+        .is_some_and(|expected| expected != BoundValue::Boolean(value))
+    {
+        return Some(ErrorCode::NotEqual);
+    }
+    if rules.not_equal == Some(BoundValue::Boolean(value)) {
+        return Some(ErrorCode::ForbiddenValue);
+    }
     None
 }
 
 fn bound_as_float(bound: BoundValue) -> f64 {
     match bound {
         BoundValue::Integer(v) => v as f64,
+        BoundValue::Signed(v) => v as f64,
         BoundValue::Float(v) => v,
+        BoundValue::Boolean(v) => {
+            if v {
+                1.0
+            } else {
+                0.0
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ScalarValue {
+    Unsigned(u64),
+    Signed(i64),
+    Float(f64),
+    Boolean(bool),
+}
+
+/// Apply the compiled scalar contract after source parsing or coercion.
+pub fn check_scalar(field: &FieldSpec, value: ScalarValue) -> Option<ErrorCode> {
+    match (field.primitive, value) {
+        (PrimitiveType::UInt8, ScalarValue::Unsigned(value)) if value <= u8::MAX as u64 => {
+            check_integer(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::UInt16, ScalarValue::Unsigned(value)) if value <= u16::MAX as u64 => {
+            check_integer(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::UInt32, ScalarValue::Unsigned(value)) if value <= u32::MAX as u64 => {
+            check_integer(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::UInt64, ScalarValue::Unsigned(value)) => {
+            check_integer(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::Int8, ScalarValue::Signed(value)) if i8::try_from(value).is_ok() => {
+            check_signed(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::Int16, ScalarValue::Signed(value)) if i16::try_from(value).is_ok() => {
+            check_signed(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::Int32, ScalarValue::Signed(value)) if i32::try_from(value).is_ok() => {
+            check_signed(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::Int64, ScalarValue::Signed(value)) => {
+            check_signed(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::Float32, ScalarValue::Float(value)) => {
+            if !value.is_finite() {
+                Some(ErrorCode::NonFinite)
+            } else if value.abs() > f32::MAX as f64 {
+                Some(ErrorCode::OutOfRange)
+            } else {
+                let narrowed = value as f32;
+                if narrowed as f64 != value
+                    || (value == 0.0 && narrowed.is_sign_negative() != value.is_sign_negative())
+                {
+                    Some(ErrorCode::PrecisionLoss)
+                } else {
+                    check_float(value, field.lower, field.upper, field.rules)
+                }
+            }
+        }
+        (PrimitiveType::Float64, ScalarValue::Float(value)) => {
+            check_float(value, field.lower, field.upper, field.rules)
+        }
+        (PrimitiveType::Bool, ScalarValue::Boolean(value)) => check_bool(value, field.rules),
+        (
+            PrimitiveType::UInt8 | PrimitiveType::UInt16 | PrimitiveType::UInt32,
+            ScalarValue::Unsigned(_),
+        )
+        | (
+            PrimitiveType::Int8 | PrimitiveType::Int16 | PrimitiveType::Int32,
+            ScalarValue::Signed(_),
+        ) => Some(ErrorCode::OutOfRange),
+        _ => Some(ErrorCode::TypeMismatch),
     }
 }
 
@@ -585,6 +1584,19 @@ pub fn compare_schema(
     if issues.capacity() < max_errors {
         return Err("schema issue reservation is smaller than the requested cap".into());
     }
+    // Expected names are unique by construction. An exact ordered match has
+    // no possible mismatch issue, so bypass the detailed (potentially wide)
+    // diagnostic scan while retaining the same reservation and report.
+    if issues.is_empty()
+        && source.len() == expected.fields.len()
+        && source.iter().zip(&expected.fields).all(|(actual, field)| {
+            actual.name() == &field.name
+                && actual.data_type() == &field.primitive.arrow_type()
+                && !actual.metadata().contains_key("ARROW:extension:name")
+        })
+    {
+        return finish_schema_report(0, issues, plan);
+    }
     let mut add = |issue: SchemaIssue| -> Result<(), String> {
         issue_count = issue_count
             .checked_add(1)
@@ -701,6 +1713,14 @@ pub fn compare_schema(
         }
     }
 
+    finish_schema_report(issue_count, issues, plan)
+}
+
+fn finish_schema_report(
+    issue_count: u64,
+    issues: Vec<SchemaIssue>,
+    plan: SchemaPlan,
+) -> Result<SchemaReport, String> {
     let sample_bytes = issues.capacity() * size_of::<SchemaIssue>();
     let managed_bytes = plan
         .report_bytes
@@ -731,26 +1751,34 @@ fn unique_source_index(source: &[arrow_schema::FieldRef], name: &str) -> Option<
 fn primitive_name(primitive: PrimitiveType) -> &'static str {
     match primitive {
         PrimitiveType::UInt8 => "UInt8",
+        PrimitiveType::UInt16 => "UInt16",
+        PrimitiveType::UInt32 => "UInt32",
         PrimitiveType::UInt64 => "UInt64",
+        PrimitiveType::Int8 => "Int8",
+        PrimitiveType::Int16 => "Int16",
+        PrimitiveType::Int32 => "Int32",
+        PrimitiveType::Int64 => "Int64",
+        PrimitiveType::Float32 => "Float32",
         PrimitiveType::Float64 => "Float64",
+        PrimitiveType::Bool => "Boolean",
     }
 }
 
 fn data_type_name(data_type: &DataType) -> &'static str {
     match data_type {
         DataType::UInt8 => "UInt8",
+        DataType::UInt16 => "UInt16",
+        DataType::UInt32 => "UInt32",
         DataType::UInt64 => "UInt64",
-        DataType::Float64 => "Float64",
-        DataType::Null => "Null",
-        DataType::Boolean => "Boolean",
         DataType::Int8 => "Int8",
         DataType::Int16 => "Int16",
         DataType::Int32 => "Int32",
         DataType::Int64 => "Int64",
-        DataType::UInt16 => "UInt16",
-        DataType::UInt32 => "UInt32",
-        DataType::Float16 => "Float16",
         DataType::Float32 => "Float32",
+        DataType::Float64 => "Float64",
+        DataType::Null => "Null",
+        DataType::Boolean => "Boolean",
+        DataType::Float16 => "Float16",
         DataType::Utf8 => "Utf8",
         DataType::LargeUtf8 => "LargeUtf8",
         DataType::Binary => "Binary",
@@ -811,6 +1839,7 @@ mod tests {
             nullable,
             lower,
             upper,
+            rules: FieldRules::default(),
         }
     }
 
@@ -827,6 +1856,43 @@ mod tests {
                 + 100 * SAMPLE_BYTES
                 + SchemaPlan::for_cap(100).unwrap().required_bytes
         );
+    }
+
+    #[test]
+    fn phase_02_fixed_width_types_map_to_exact_arrow_types() {
+        let expected = [
+            (PrimitiveType::UInt8, DataType::UInt8),
+            (PrimitiveType::UInt16, DataType::UInt16),
+            (PrimitiveType::UInt32, DataType::UInt32),
+            (PrimitiveType::UInt64, DataType::UInt64),
+            (PrimitiveType::Int8, DataType::Int8),
+            (PrimitiveType::Int16, DataType::Int16),
+            (PrimitiveType::Int32, DataType::Int32),
+            (PrimitiveType::Int64, DataType::Int64),
+            (PrimitiveType::Float32, DataType::Float32),
+            (PrimitiveType::Float64, DataType::Float64),
+            (PrimitiveType::Bool, DataType::Boolean),
+        ];
+        for (primitive, arrow) in expected {
+            assert_eq!(
+                PrimitiveType::parse(match primitive {
+                    PrimitiveType::UInt8 => "UInt8",
+                    PrimitiveType::UInt16 => "UInt16",
+                    PrimitiveType::UInt32 => "UInt32",
+                    PrimitiveType::UInt64 => "UInt64",
+                    PrimitiveType::Int8 => "Int8",
+                    PrimitiveType::Int16 => "Int16",
+                    PrimitiveType::Int32 => "Int32",
+                    PrimitiveType::Int64 => "Int64",
+                    PrimitiveType::Float32 => "Float32",
+                    PrimitiveType::Float64 => "Float64",
+                    PrimitiveType::Bool => "Bool",
+                })
+                .unwrap(),
+                primitive
+            );
+            assert_eq!(primitive.arrow_type(), arrow);
+        }
     }
 
     #[test]
@@ -908,6 +1974,69 @@ mod tests {
                 (1, 1, ErrorCode::LowerBound),
             ]
         );
+    }
+
+    #[test]
+    fn bounded_samples_keep_earliest_row_major_errors_after_column_scan() {
+        let schema = CompiledSchema::new(vec![
+            field(
+                "a",
+                PrimitiveType::UInt8,
+                false,
+                Some(Bound {
+                    value: BoundValue::Integer(1),
+                    inclusive: true,
+                }),
+                None,
+            ),
+            field(
+                "b",
+                PrimitiveType::UInt8,
+                false,
+                Some(Bound {
+                    value: BoundValue::Integer(1),
+                    inclusive: true,
+                }),
+                None,
+            ),
+        ])
+        .unwrap();
+        let arrow_schema = Arc::new(Schema::new(vec![
+            Field::new("a", DataType::UInt8, false),
+            Field::new("b", DataType::UInt8, false),
+        ]));
+        // Column-major scanning encounters (row 2, field 0) before
+        // (row 0, field 1); the bounded prefix must still be row-major.
+        let batch = RecordBatch::try_new(
+            arrow_schema,
+            vec![
+                Arc::new(UInt8Array::from(vec![1, 1, 0])) as ArrayRef,
+                Arc::new(UInt8Array::from(vec![0, 1, 1])) as ArrayRef,
+            ],
+        )
+        .unwrap();
+        let plan = WorkspacePlan::for_schema(&schema, 1).unwrap();
+        let mut acc = Accumulator::try_new(schema.fields.len(), 1).unwrap();
+        acc.add_batch(&schema, &batch).unwrap();
+        let report = acc.finish(plan).unwrap();
+        assert_eq!(report.error_count, 2);
+        assert_eq!(
+            report
+                .samples
+                .iter()
+                .map(|e| (e.row, e.field_index, e.code))
+                .collect::<Vec<_>>(),
+            vec![(0, 1, ErrorCode::LowerBound)]
+        );
+    }
+
+    #[test]
+    fn exact_dyadic_float_multiple_handles_subnormals_and_signed_zero() {
+        assert!(float_is_multiple(0.5, 0.25));
+        assert!(!float_is_multiple(0.3, 0.1));
+        assert!(float_is_multiple(-0.0, f64::from_bits(1)));
+        assert!(float_is_multiple(f64::from_bits(1), f64::from_bits(1)));
+        assert!(!float_is_multiple(f64::from_bits(1), f64::from_bits(2)));
     }
 
     #[test]
