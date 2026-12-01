@@ -6,7 +6,7 @@ This is the repository README, including project and release status. The package
 
 Licanius checks existing Arrow tables and streams against a compiled Python schema. Its first release focuses on fixed-width numeric columns, nullability, numeric bounds, schema compatibility, and bounded error reports. It does not coerce values or rebuild rows.
 
-> **Release status:** Version 0.1.0 is an unpublished release candidate. The source is in this repository, and the tested candidate distributions are retained as a GitHub Actions artifact. The package has not been released to PyPI; the installation command below will work after publication.
+> **Release status:** Version 0.1.0 is not yet published to PyPI. The installation command below will work after release.
 
 ## Install
 
@@ -80,7 +80,7 @@ Licanius reports its managed native workspace separately from process RSS. In th
 
 ## Project status and roadmap
 
-The 0.1 candidate has passed the repository CI matrix and produced a tested candidate bundle. Publication remains pending release evidence review and the required maintainer publishing setup. Follow the [release gates](docs/RELEASING.md) for current evidence and status.
+The release workflow builds and tests distributions from the version tag, then publishes them to PyPI. Publication remains pending completion of the 0.1 phase gates and one-time PyPI setup. See [release steps and status](docs/RELEASING.md).
 
 The project plans 15 incremental 0.x releases. Later phases cover additional primitive types, optional coercion, strings and regex rules, nested models, native JSON/CSV paths, and optional FastAPI integration. These features are not part of 0.1. See the [roadmap](ROADMAP.md) for planned scope and gates; plans are not promises of shipped behavior or release dates.
 

@@ -5,7 +5,7 @@ import pytest
 
 from scripts.release_artifacts import (
     RELEASE_TARGETS, check_sdist, check_wheel, distribution_hashes, expected_license_files,
-    parse_approval, prepare, sha256, verify,
+    prepare, validate_release_maintainer, validate_tag, verify,
 )
 
 
@@ -33,17 +33,16 @@ def candidate(tmp_path):
     (directory / "licanius-0.1.0.tar.gz").write_bytes(b"source")
     bundle = tmp_path / "candidate"
     prepare(source, bundle, "abc", "0.1.0")
-    return bundle, sha256(bundle / "manifest.json")
+    return bundle
 
 
-def test_approved_candidate(candidate):
-    bundle, digest = candidate
-    verify(bundle, "abc", "0.1.0", digest)
+def test_release_bundle_verifies(candidate):
+    verify(candidate, "abc", "0.1.0")
 
 
-@pytest.mark.parametrize("change", ["wheel", "source", "extra", "missing", "manifest", "commit", "approval"])
+@pytest.mark.parametrize("change", ["wheel", "source", "extra", "missing", "manifest", "commit"])
 def test_candidate_rejects_changes(candidate, change):
-    bundle, digest = candidate
+    bundle = candidate
     wheel = next((bundle / "dist").glob("*.whl"))
     commit = "abc"
     if change == "wheel":
@@ -58,50 +57,26 @@ def test_candidate_rejects_changes(candidate, change):
         (bundle / "manifest.json").write_text("{}")
     elif change == "commit":
         commit = "different"
-    else:
-        digest = "0" * 64
     with pytest.raises(ValueError):
-        verify(bundle, commit, "0.1.0", digest)
+        verify(bundle, commit, "0.1.0")
 
 
-def test_annotated_approval():
-    digest = "a" * 64
-    message = f"Release v0.1.0\n\ncandidate-run: 123\nmanifest-sha256: {digest}"
-    assert parse_approval(message) == {"candidate-run": "123", "manifest-sha256": digest}
-    for invalid in ("", message + "\ncandidate-run: 456", message.replace("123", "abc"),
-                    message.replace(digest, "short")):
-        with pytest.raises(ValueError):
-            parse_approval(invalid)
-
-
-def test_release_tag(tmp_path, monkeypatch):
-    import subprocess
-
-    from scripts.release_artifacts import tag_approval
-
+def test_release_tag_matches_package_version(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-
-    def git(*args):
-        return subprocess.check_output(["git", *args], text=True).strip()
-
-    git("init", "-q")
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "0.1.0"\n')
     (tmp_path / "Cargo.toml").write_text('[workspace.package]\nversion = "0.1.0"\n')
-    git("add", ".")
-    git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "candidate")
-    git("tag", "v0.1.0")
-    with pytest.raises(ValueError, match="annotated"):
-        tag_approval("v0.1.0")
-    git("tag", "-d", "v0.1.0")
-    digest = "a" * 64
-    git("-c", "user.name=Test", "-c", "user.email=test@example.org", "tag", "-a",
-        "v0.1.0", "-m", f"candidate-run: 123\nmanifest-sha256: {digest}")
-    assert tag_approval("v0.1.0")["manifest-sha256"] == digest
-    with pytest.raises(ValueError, match="version"):
-        tag_approval("v0.2.0")
-    git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "--allow-empty", "-qm", "later")
-    with pytest.raises(ValueError, match="checked-out"):
-        tag_approval("v0.1.0")
+    validate_tag("v0.1.0")
+    with pytest.raises(ValueError, match="v0.1.0"):
+        validate_tag("v0.2.0")
+
+
+def test_release_requires_tagging_maintainer():
+    validate_release_maintainer("eddiethedean", "eddiethedean,release-helper")
+    validate_release_maintainer("RELEASE-HELPER", "eddiethedean, release-helper")
+    with pytest.raises(ValueError, match="allowlist"):
+        validate_release_maintainer("contributor", "eddiethedean,release-helper")
+    with pytest.raises(ValueError, match="allowlist"):
+        validate_release_maintainer("eddiethedean", "")
 
 
 @pytest.mark.parametrize("target, platform", WHEEL_PLATFORMS.items())
@@ -187,7 +162,7 @@ def test_sdist_rejects_incomplete_license_bundle(tmp_path, missing):
     "cp311-abi3-linux_aarch64",
 ])
 def test_wrong_abi_or_duplicate_target_rejected(candidate, tag):
-    bundle, _ = candidate
+    bundle = candidate
     dist = bundle / "dist"
     (dist / "licanius-0.1.0-cp311-abi3-win_arm64.whl").unlink()
     # Preserve the file count while replacing ARM64 with the wrong ABI or platform.

@@ -11,7 +11,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-005 | accepted (direction) | Exact counts, deterministic bounded prefix, managed workspace vs RSS separation. |
 | ADR-006 | accepted by delegated maintainer decision (ADR-022) | MIT for Licanius-authored code; copyright attribution in `LICENSE`. Publishing permissions remain ADR-012. |
 | ADR-007 | accepted baseline; release evidence pending | Toolchain and Arrow dependencies selected; 67-package lock graph and license/notice bundle recorded; Windows ARM64 producer claim narrowed by ADR-023. |
-| ADR-008 | implemented baseline; release evidence pending (ADR-019) | Public API, error codes/defaults, schema/value semantics and managed memory are implemented; candidate artifact checks remain pending. |
+| ADR-008 | implemented baseline; release evidence pending (ADR-019) | Public API, error codes/defaults, schema/value semantics and managed memory are implemented; tag-triggered release artifact checks remain. |
 | ADR-009 | pending 0.3 | Choose parallel/SIMD dispatch/pool policy by scalar parity and measured threshold; fallback required. |
 | ADR-010 | pending 0.4 | Large-report global quota strategy and encoded storage cache accounting. |
 | ADR-011 | pending 0.5+ | Variable-width/nested type semantics and bounded algorithm choices; scoped later rule model. |
@@ -22,7 +22,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-016 | accepted (direction) | Familiar declarative numeric, length, content, format and reusable type constraints with explicit semantics and phased gates (timing refined by ADR-017). |
 | ADR-017 | accepted | Fifteen sequential pre-1.0 release phases; preserve early coercion and FastAPI milestones, split later independent deliverables and redistribute gates. |
 | ADR-018 | accepted (direction) | Reusable nested model declarations and nested parity gates in 0.7–0.9; typed nested references in 0.12; later advanced shapes scoped separately. |
-| ADR-019 | accepted (implementation baseline) | 0.1 work packages, API/defaults, strict Arrow metadata and ownership, bounded diagnostics and release evidence; candidate and maintainer publishing steps remain. |
+| ADR-019 | accepted (implementation baseline) | 0.1 work packages, API/defaults, strict Arrow metadata and ownership, bounded diagnostics and release evidence; tag-based publishing and one-time PyPI setup remain. |
 | ADR-020 | accepted (direction) | Match Skarmory's eight release wheel targets and use CPython 3.11 stable ABI; verify exact artifacts and actual runtimes. |
 | ADR-021 | implemented on main | Initial strict Arrow validation, bounded report/workspace API, installed-wheel suite, cross-platform CI and advisory PyArrow/Polars benchmarks; remaining release gates are documented. |
 | ADR-022 | accepted | MIT license for Licanius-authored code; third-party licenses remain separate and are bundled from the locked dependency graph. |

@@ -5,12 +5,11 @@ on:
       - "v*.*.*"
 permissions:
   contents: read
+env:
+  RUSTUP_TOOLCHAIN: "1.96.0"
 jobs:
-  validate-tag:
+  validate:
     runs-on: ubuntu-latest
-    outputs:
-      candidate-run: ${{ steps.approval.outputs.candidate-run }}
-      manifest-sha256: ${{ steps.approval.outputs.manifest-sha256 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,62 +17,82 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Verify annotated tag and approval
-        id: approval
-        run: python scripts/release_artifacts.py tag "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+      - name: Check release tag and package versions
+        run: python scripts/release_artifacts.py check-tag "$GITHUB_REF_NAME"
+      - name: Check tagger is a release maintainer
+        env:
+          RELEASE_ACTOR: ${{ github.actor }}
+          RELEASE_MAINTAINERS: ${{ vars.RELEASE_MAINTAINERS || github.repository_owner }}
+        run: python scripts/release_artifacts.py check-maintainer "$RELEASE_ACTOR" "$RELEASE_MAINTAINERS"
+      - name: Check tagged commit is on main
+        run: |
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
   checks:
-    needs: validate-tag
+    needs: validate
     uses: ./.github/workflows/ci.yml
+    with:
+      upload_artifacts: true
 
-  publish:
-    needs: [validate-tag, checks]
+  source-distribution:
+    needs: validate
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Verify candidate workflow provenance
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CANDIDATE_RUN: ${{ needs.validate-tag.outputs.candidate-run }}
+      - name: Install Rust
+        run: rustup toolchain install 1.96.0 --profile minimal
+      - name: Install build and test tools
+        run: python -m pip install -r requirements-dev.txt
+      - name: Build source distribution
+        run: maturin sdist --out dist
+      - name: Verify source license bundle
+        run: python scripts/release_artifacts.py check-sdist dist/*.tar.gz
+      - name: Build and test from the source archive
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" > candidate-run.json
-          python - <<'PY'
-          import json
-          import os
-          import subprocess
-
-          run = json.load(open("candidate-run.json"))
-          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          if (
-              run["path"] != ".github/workflows/candidate.yml"
-              or run["event"] != "workflow_dispatch"
-              or run["head_branch"] != "main"
-              or run["head_sha"] != commit
-              or run["conclusion"] != "success"
-              or run["head_repository"]["full_name"] != os.environ["GITHUB_REPOSITORY"]
-          ):
-              raise SystemExit("Candidate run is not a successful main-branch build of the tagged commit")
-          PY
-      - name: Download approved candidate
-        uses: actions/download-artifact@v4
+          python -m pip install --no-deps --no-build-isolation dist/*.tar.gz
+          python -m pytest -q
+      - uses: actions/upload-artifact@v4
         with:
-          github-token: ${{ github.token }}
-          run-id: ${{ needs.validate-tag.outputs.candidate-run }}
-          name: candidate-distributions
-          path: candidate
-      - name: Verify exact approved artifact hashes
-        env:
-          APPROVED_HASH: ${{ needs.validate-tag.outputs.manifest-sha256 }}
-        run: python scripts/release_artifacts.py verify candidate "$APPROVED_HASH"
-      - name: Publish distributions to PyPI
+          name: dist-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: [checks, source-distribution]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    environment:
+      name: pypi
+      url: https://pypi.org/project/licanius/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: tested
+      - name: Assemble and verify release distributions
+        run: |
+          python scripts/release_artifacts.py prepare tested release
+          python scripts/release_artifacts.py verify release
+          cat release/manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-distributions
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           user: __token__
           password: ${{ secrets.PYPI_API_TOKEN }}
-          packages-dir: candidate/dist/
+          packages-dir: release/dist/

@@ -162,44 +162,24 @@ def prepare(source, bundle, commit, version):
     (bundle / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
 
 
-def verify(bundle, commit, version, approved_hash):
+def verify(bundle, commit, version):
     manifest_path = bundle / "manifest.json"
-    if sha256(manifest_path) != approved_hash:
-        raise ValueError("Manifest does not match the approved SHA-256")
     manifest = json.loads(manifest_path.read_text())
     expected = {"commit": commit, "version": version,
                 "files": distribution_hashes(bundle / "dist", version)}
     if manifest != expected:
-        raise ValueError("Candidate commit, version or distribution hashes differ")
+        raise ValueError("Release commit, version or distribution hashes differ")
 
 
-def parse_approval(message):
-    values = {}
-    for line in message.splitlines():
-        match = re.fullmatch(r"(candidate-run|manifest-sha256): (\S+)", line)
-        if match:
-            key, value = match.groups()
-            if key in values:
-                raise ValueError(f"Duplicate approval field: {key}")
-            values[key] = value
-    if not re.fullmatch(r"[1-9]\d*", values.get("candidate-run", "")):
-        raise ValueError("Missing or invalid candidate run ID")
-    if not re.fullmatch(r"[a-f0-9]{64}", values.get("manifest-sha256", "")):
-        raise ValueError("Missing or invalid approved manifest SHA-256")
-    return values
-
-
-def tag_approval(tag):
+def validate_tag(tag):
     if tag != f"v{release_version()}":
-        raise ValueError("Tag does not match the release version")
-    ref = f"refs/tags/{tag}"
-    if subprocess.check_output(["git", "cat-file", "-t", ref], text=True).strip() != "tag":
-        raise ValueError("Release requires an annotated tag")
-    target = subprocess.check_output(["git", "rev-parse", f"{ref}^{{commit}}"], text=True).strip()
-    if target != commit_sha():
-        raise ValueError("Tag must target the checked-out candidate")
-    message = subprocess.check_output(["git", "for-each-ref", "--format=%(contents)", ref], text=True)
-    return parse_approval(message)
+        raise ValueError(f"Tag must be v{release_version()}")
+
+
+def validate_release_maintainer(actor, allowlist):
+    allowed = {name.strip().casefold() for name in allowlist.split(",") if name.strip()}
+    if not allowed or actor.strip().casefold() not in allowed:
+        raise ValueError(f"Tagger {actor!r} is not in the release maintainer allowlist")
 
 
 def main():
@@ -216,9 +196,11 @@ def main():
     prepare_parser.add_argument("bundle", type=Path)
     verify_parser = sub.add_parser("verify")
     verify_parser.add_argument("bundle", type=Path)
-    verify_parser.add_argument("approved_hash")
-    tag_parser = sub.add_parser("tag")
+    tag_parser = sub.add_parser("check-tag")
     tag_parser.add_argument("tag")
+    maintainer_parser = sub.add_parser("check-maintainer")
+    maintainer_parser.add_argument("actor")
+    maintainer_parser.add_argument("allowlist")
     args = parser.parse_args()
     if args.command == "version":
         print(release_version())
@@ -231,10 +213,11 @@ def main():
         prepare(args.source, args.bundle, commit_sha(), release_version())
         print(sha256(args.bundle / "manifest.json"))
     elif args.command == "verify":
-        verify(args.bundle, commit_sha(), release_version(), args.approved_hash)
-    elif args.command == "tag":
-        for key, value in tag_approval(args.tag).items():
-            print(f"{key}={value}")
+        verify(args.bundle, commit_sha(), release_version())
+    elif args.command == "check-tag":
+        validate_tag(args.tag)
+    elif args.command == "check-maintainer":
+        validate_release_maintainer(args.actor, args.allowlist)
 
 
 if __name__ == "__main__":
