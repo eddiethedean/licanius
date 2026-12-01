@@ -1,7 +1,11 @@
+import tarfile
+import zipfile
+
 import pytest
 
 from scripts.release_artifacts import (
-    RELEASE_TARGETS, check_wheel, distribution_hashes, parse_approval, prepare, sha256, verify,
+    RELEASE_TARGETS, check_sdist, check_wheel, distribution_hashes, expected_license_files,
+    parse_approval, prepare, sha256, verify,
 )
 
 
@@ -103,9 +107,77 @@ def test_release_tag(tmp_path, monkeypatch):
 @pytest.mark.parametrize("target, platform", WHEEL_PLATFORMS.items())
 def test_matching_stable_abi_wheel(tmp_path, target, platform):
     assert WHEEL_PLATFORMS.keys() == RELEASE_TARGETS.keys()
-    wheel = tmp_path / f"licanius-0.0.0.dev0-cp311-abi3-{platform}.whl"
-    wheel.touch()
-    check_wheel(tmp_path, "0.0.0.dev0", target)
+    project = _license_tree(tmp_path / "project")
+    directory = tmp_path / "dist"
+    directory.mkdir()
+    wheel = directory / f"licanius-0.0.0.dev0-cp311-abi3-{platform}.whl"
+    _write_wheel(wheel, "0.0.0.dev0", project)
+    check_wheel(directory, "0.0.0.dev0", target, project)
+
+
+def test_wheel_rejects_incomplete_license_bundle(tmp_path):
+    project = _license_tree(tmp_path / "project")
+    directory = tmp_path / "dist"
+    directory.mkdir()
+    wheel = directory / "licanius-0.0.0.dev0-cp311-abi3-win_amd64.whl"
+    _write_wheel(wheel, "0.0.0.dev0", project, omit="LICENSES/third_party/dependency.txt")
+    with pytest.raises(ValueError, match="complete declared license bundle"):
+        check_wheel(directory, "0.0.0.dev0", "windows-x86_64", project)
+
+
+def _license_tree(project):
+    (project / "LICENSES/third_party").mkdir(parents=True)
+    (project / "LICENSE").write_text("project license\n")
+    (project / "LICENSES/THIRD-PARTY-NOTICES.md").write_text("third-party notices\n")
+    (project / "LICENSES/third_party/dependency.txt").write_text("dependency license\n")
+    return project
+
+
+def _metadata(project, version):
+    files = sorted(expected_license_files(project))
+    headers = [
+        "Metadata-Version: 2.4",
+        "Name: licanius",
+        f"Version: {version}",
+        "License-Expression: MIT",
+        *(f"License-File: {path}" for path in files),
+        "",
+    ]
+    return "\n".join(headers)
+
+
+def _write_wheel(path, version, project, omit=None):
+    dist_info = f"licanius-{version}.dist-info"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(f"{dist_info}/METADATA", _metadata(project, version))
+        for relative in expected_license_files(project) - ({omit} if omit else set()):
+            archive.write(project / relative, f"{dist_info}/licenses/{relative}")
+
+
+def _write_sdist(path, version, project, omit=None):
+    prefix = f"licanius-{version}/"
+    with tarfile.open(path, "w:gz") as archive:
+        pkg_info = project / "PKG-INFO"
+        pkg_info.write_text(_metadata(project, version))
+        archive.add(pkg_info, arcname=prefix + "PKG-INFO")
+        for relative in expected_license_files(project) - ({omit} if omit else set()):
+            archive.add(project / relative, arcname=prefix + relative)
+
+
+def test_sdist_carries_license_and_all_third_party_notices(tmp_path):
+    project = _license_tree(tmp_path / "project")
+    sdist = tmp_path / "licanius-0.1.0.tar.gz"
+    _write_sdist(sdist, "0.1.0", project)
+    check_sdist(sdist, "0.1.0", project)
+
+
+@pytest.mark.parametrize("missing", ["LICENSE", "LICENSES/third_party/dependency.txt"])
+def test_sdist_rejects_incomplete_license_bundle(tmp_path, missing):
+    project = _license_tree(tmp_path / "project")
+    sdist = tmp_path / "licanius-0.1.0.tar.gz"
+    _write_sdist(sdist, "0.1.0", project, omit=missing)
+    with pytest.raises(ValueError, match="complete declared license bundle"):
+        check_sdist(sdist, "0.1.0", project)
 
 
 @pytest.mark.parametrize("tag", [

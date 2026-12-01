@@ -6,7 +6,9 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import tarfile
 import tomllib
+import zipfile
 
 
 def sha256(path):
@@ -51,10 +53,87 @@ def wheel_target(path, version):
     raise ValueError(f"Unexpected wheel platform: {path.name}")
 
 
-def check_wheel(directory, version, target):
+def expected_license_files(project_root):
+    project_root = Path(project_root)
+    required = {"LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md"}
+    vendored_dir = project_root / "LICENSES" / "third_party"
+    if not vendored_dir.is_dir():
+        raise ValueError("Missing vendored third-party license directory")
+    expected = required | {
+        path.relative_to(project_root).as_posix()
+        for path in vendored_dir.iterdir()
+        if path.is_file()
+    }
+    if not expected <= {
+        path.relative_to(project_root).as_posix()
+        for path in project_root.rglob("*")
+        if path.is_file()
+    }:
+        raise ValueError("A required project license or notice file is missing")
+    return expected
+
+
+def _check_license_metadata(metadata, expected):
+    lines = metadata.splitlines()
+    expressions = [line.removeprefix("License-Expression: ")
+                   for line in lines if line.startswith("License-Expression: ")]
+    declared = {line.removeprefix("License-File: ")
+                for line in lines if line.startswith("License-File: ")}
+    if expressions != ["MIT"] or declared != expected:
+        raise ValueError("Distribution license metadata differs from the declared license bundle")
+
+
+def check_wheel_license_bundle(path, project_root=Path.cwd()):
+    expected = expected_license_files(project_root)
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        metadata_paths = [name for name in names if name.endswith(".dist-info/METADATA")]
+        if len(metadata_paths) != 1:
+            raise ValueError("Wheel must contain exactly one metadata file")
+        metadata_path = metadata_paths[0]
+        _check_license_metadata(archive.read(metadata_path).decode("utf-8"), expected)
+        license_prefix = metadata_path.rsplit("/", 1)[0] + "/licenses/"
+        present = {
+            name[len(license_prefix):]
+            for name in names
+            if name.startswith(license_prefix) and not name.endswith("/")
+        }
+        if present != expected:
+            raise ValueError("Wheel does not contain the complete declared license bundle")
+
+
+def check_sdist(path, version, project_root=Path.cwd()):
+    if path.name != f"licanius-{version}.tar.gz":
+        raise ValueError(f"Expected licanius-{version}.tar.gz")
+    expected = expected_license_files(project_root)
+    prefix = f"licanius-{version}/"
+    with tarfile.open(path, "r:gz") as archive:
+        members = archive.getmembers()
+        pkg_info = next(
+            (member for member in members if member.name == prefix + "PKG-INFO" and member.isfile()),
+            None,
+        )
+        if pkg_info is None:
+            raise ValueError("Source archive is missing PKG-INFO")
+        metadata = archive.extractfile(pkg_info).read().decode("utf-8")
+        _check_license_metadata(metadata, expected)
+        present = {
+            member.name[len(prefix):]
+            for member in members
+            if member.isfile()
+            and member.name.startswith(prefix)
+            and (member.name[len(prefix):] == "LICENSE"
+                 or member.name[len(prefix):].startswith("LICENSES/"))
+        }
+        if present != expected:
+            raise ValueError("Source archive does not contain the complete declared license bundle")
+
+
+def check_wheel(directory, version, target, project_root=Path.cwd()):
     wheels = list(directory.glob("*.whl"))
     if len(wheels) != 1 or wheel_target(wheels[0], version) != target:
         raise ValueError(f"Expected exactly one matching stable-ABI wheel for {target}")
+    check_wheel_license_bundle(wheels[0], project_root)
 
 
 def distribution_hashes(directory, version):
@@ -130,6 +209,8 @@ def main():
     wheel_parser = sub.add_parser("check-wheel")
     wheel_parser.add_argument("directory", type=Path)
     wheel_parser.add_argument("target", choices=RELEASE_TARGETS)
+    sdist_parser = sub.add_parser("check-sdist")
+    sdist_parser.add_argument("path", type=Path)
     prepare_parser = sub.add_parser("prepare")
     prepare_parser.add_argument("source", type=Path)
     prepare_parser.add_argument("bundle", type=Path)
@@ -144,6 +225,8 @@ def main():
     elif args.command == "check-wheel":
         version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
         check_wheel(args.directory, version, args.target)
+    elif args.command == "check-sdist":
+        check_sdist(args.path, release_version())
     elif args.command == "prepare":
         prepare(args.source, args.bundle, commit_sha(), release_version())
         print(sha256(args.bundle / "manifest.json"))
