@@ -27,8 +27,16 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-021 | implemented on main | Initial strict Arrow validation, bounded report/workspace API, installed-wheel suite, cross-platform CI and advisory PyArrow/Polars benchmarks; remaining release gates are documented. |
 | ADR-022 | accepted | MIT license for Licanius-authored code; third-party licenses remain separate and are bundled from the locked dependency graph. |
 | ADR-023 | accepted for 0.1 | Windows ARM64 is a package/API target; Arrow ingestion is outside the 0.1 support claim until a producer is verified there. |
+| ADR-024 | accepted (planning) | Explicit prototype optimization inventory and earlier typed serial/row foundations in 0.2, followed by measured kernel/parallel, encoded/report, text and HTTP improvements. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag/repository settings remain maintainer setup under ADR-012. Deferred decisions remain gates only at their target phase.
+
+### ADR-024 — 2026-11-30: explicit prototype performance and memory optimization plan
+
+- Context: a matched local benchmark found the v0.6 prototype substantially faster than the 0.1 serial implementation. Source inspection and cap-zero, empty-table and explicit-SIMD ablations point primarily to the architecture of the scan; 0.1 also reserves more schema diagnostic workspace under a richer contract. Several prototype mechanisms were described only broadly or omitted from the roadmap. The maintainer requested a complete optimization audit and plan update.
+- Decision: retain 0.1 as a scalar baseline and introduce portable typed column scans, pre-loop dispatch, count/sample separation, one-pass exact dictionary lookup and bounded compiled schema reuse in 0.2 (2H). Keep specialized kernels, adaptive validity, tiled prefix sampling, worker/pool tuning and optional build experiments in 0.3 (3G); encoded caches/run weighting and global quotas in 0.4 (4E); native parser, cache and output construction in 0.6 (6D); batch-level HTTP validation in 0.8 (8I). Maintain the approved fifteen phases, existing 3C target, and strict memory/ownership/error contracts. Record measured and unmeasured techniques separately in [OPTIMIZATIONS.md](OPTIMIZATIONS.md).
+- Consequence: each optimization has an explicit clean-project gate. Do not port the prototype wholesale, replace the reference oracle, weaken diagnostic precision or release evidence, or adopt experimental tuning constants as public guarantees. Preserve bounded scratch and compare like memory categories; optional tuning needs measured benefit and platform evidence.
+- Evidence: local matched benchmark and controlled ablations (raw records under `docs/releases/optimization-research/`). All new release gates remain pending.
 
 ### ADR-021 — 2026-11-30: initial 0.1 implementation and evidence
 

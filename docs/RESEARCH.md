@@ -47,6 +47,10 @@ Per-row Pydantic/msgspec discard reconstructed objects; bulk 500K Pydantic used 
 
 The owner retains the original prototype, raw JSON/CSV benchmark runs and build manifests separately. This ledger summarizes them for clean-room planning; new public claims require fresh reproductions from this repository and the released wheel hashes. Future independently measured findings belong in dated evidence records, not retrospective edits to research numbers.
 
+## 2026-11-30 — full optimization crosswalk and matched phase 0.1 experiment
+
+The [optimization inventory](OPTIMIZATIONS.md) maps the implemented prototype mechanisms, including the missing typed serial scan, to explicit roadmap scope and gates (2H, 3G, 4E, 6D and 8I). The local matched experiment and ablations show a substantial gap even with one worker and report cap zero, while replacing explicit NEON with the portable UInt64 kernel had little effect in this three-column workload. This motivates moving typed contiguous scanning and schema-aware row dispatch into 0.2, retaining 0.1 as the initial independent reference. 0.3 still introduces measured parallelism and deeper specialization. Full evidence is under `docs/releases/optimization-research/`; these observations are advisory, not release evidence or generalized speed claims.
+
 ## 2026-11-30 — v0.4 FastAPI prototype experiment
 
 The separate Licanius v0.4 proof of concept used a batch-level Pydantic v2 core-schema adapter to validate exact Python lists of dictionaries in Rust, then let FastAPI/Pydantic serialize the original objects. In 72 independent in-process ASGI request samples (macOS ARM64, CPython 3.11, FastAPI 0.141.1, Pydantic 2.13.4), a valid 500K-row response was 86.98 ms / 248.5 MiB peak RSS for the prototype, 796.19 ms / 495.2 MiB for Pydantic BaseModel, and 228.40 ms / 348.3 MiB for Pydantic TypedDict. The matched input latencies were 162.35, 786.09 and 299.99 ms respectively. The prototype's 85 Python tests passed; native workspace for the four-field example with cap 100 was 2,404 B, excluding the HTTP/JSON layers.
