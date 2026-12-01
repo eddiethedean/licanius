@@ -5,26 +5,27 @@ from pathlib import Path
 def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
-    assert len(examples) == 5
+    assert len(examples) == 2
 
-    # The two quickstarts can be followed independently. In particular the
-    # Python-only path must not depend on the Arrow example or its imports.
-    arrow = {"__name__": "__main__"}
-    rows = {"__name__": "__main__"}
-    for number, namespace in ((0, arrow), (1, rows), (2, rows), (3, arrow), (4, rows)):
+    # Each quickstart works independently, including the Python-only budget
+    # and explicit coercion example.
+    for number, expected in enumerate(("lower_bound", "2")):
+        namespace = {"__name__": "__main__"}
         exec(compile(examples[number], f"README.md example {number + 1}", "exec"), namespace)
-        output = capsys.readouterr().out.splitlines()
-        if number == 0:
-            assert output == ["False", "3", "1", "1 age lower_bound"]
-        elif number == 1:
-            assert output == ["False", "True"]
-        elif number == 2:
-            assert output == ["True", "False", "True"]
-        elif number == 3:
-            assert output == [str(arrow["arrow_estimate"].required_bytes)]
-        else:
-            assert output == [str(rows["row_estimate"].required_bytes)]
-    assert "table" not in rows and "pa" not in rows
+        assert capsys.readouterr().out.strip() == expected
+        assert ("pa" in namespace) == (number == 1)
+
+
+def test_readme_badges_and_hosted_guide_links():
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    badges = re.findall(r"\[!\[([^\]]+)\]\((https://[^)]+)\)\]\((https://[^)]+)\)", readme)
+    assert {name for name, _, _ in badges} == {
+        "PyPI version", "Documentation status", "CI status", "Python 3.11+",
+        "Native Rust", "MIT license",
+    }
+    assert "https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/" in readme
+    assert "https://licanius.readthedocs.io/en/latest/docs/API/" in readme
+    assert "https://licanius.readthedocs.io/en/latest/docs/guide/RESOURCES/" in readme
 
 
 def test_readme_benchmark_claims_match_versioned_evidence():
@@ -33,6 +34,7 @@ def test_readme_benchmark_claims_match_versioned_evidence():
 
     root = Path(__file__).resolve().parents[1]
     readme = (root / "README.md").read_text(encoding="utf-8")
+    benchmarks = (root / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
     evidence = json.loads((root / "docs/releases/0.2.0-local-preflight.json").read_text(encoding="utf-8"))
 
     def timing(case, engine):
@@ -53,7 +55,7 @@ def test_readme_benchmark_claims_match_versioned_evidence():
     ):
         cells = [f"{timing(case, engine):.3f} ms" for engine in arrow_engines]
         cells[1] = f"**{cells[1]}**"
-        assert "| " + " | ".join((label, *cells)) + " |" in readme
+        assert "| " + " | ".join((label, *cells)) + " |" in benchmarks
 
     row_engines = (
         ("Licanius: bounded report", "licanius_rows"),
@@ -69,7 +71,7 @@ def test_readme_benchmark_claims_match_versioned_evidence():
             elapsed = f"{timing(case, engine):.3f} ms"
             cells.extend([f"**{elapsed}**" if engine == "licanius_rows" else elapsed,
                           f"{rss(case, engine):.3f} MiB"])
-        assert "| " + " | ".join(cells) + " |" in readme
+        assert "| " + " | ".join(cells) + " |" in benchmarks
 
     for size in ("100K", "500K"):
         for rate in (0, 10, 100):
@@ -77,7 +79,11 @@ def test_readme_benchmark_claims_match_versioned_evidence():
             engines = ("licanius_report", "licanius_output", "pydantic_report",
                        "pydantic_output", "msgspec_report", "msgspec_output")
             cells = [f"{size} / {rate}%", *(f"{timing(case, e):.3f} ms" for e in engines)]
-            assert "| " + " | ".join(cells) + " |" in readme
+            assert "| " + " | ".join(cells) + " |" in benchmarks
+
+    for engine in ("licanius_rows", "pydantic_batch", "msgspec_batch"):
+        assert f"{timing('R-100K-valid', engine):.3f} ms" in readme
+        assert f"{rss('R-100K-valid', engine):.3f} MiB" in readme
 
     for engine in ("pyarrow", "polars"):
         ratio = timing("A-5M-valid", engine) / timing("A-5M-valid", "licanius_02")
@@ -85,12 +91,22 @@ def test_readme_benchmark_claims_match_versioned_evidence():
 
     prefix = "https://raw.githubusercontent.com/eddiethedean/licanius/"
     images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)
-    assert len(images) == 5
+    assert len(images) == 2
     for alt, sha, asset in images:
         assert alt and len(sha) == 40 and asset.startswith("docs/benchmark-graphics/phase-0.2.0-lines-")
         png = root / asset
         assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
         assert png.with_suffix(".svg").is_file()
+
+    # The complete guide retains all five charts even though the README
+    # highlights only the two Arrow charts.
+    guide_charts = re.findall(r"!\[([^\]]+)\]\((benchmark-graphics/[^)]+\.png)\)", benchmarks)
+    assert len(guide_charts) == 5
+    for alt, asset in guide_charts:
+        assert alt
+        path = root / "docs" / asset
+        assert path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+        assert path.with_suffix(".svg").is_file()
 
     coercion_svg = (root / "docs/benchmark-graphics/phase-0.2.0-lines-coercion-memory.svg").read_text(encoding="utf-8")
     values = {

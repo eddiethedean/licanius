@@ -105,6 +105,26 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
                 r"\]\(https://github\.com/eddiethedean/licanius/blob/(?:main|v[0-9.]+|[0-9a-f]{40})/([^#)\s]+)(#[^)\s]+)?\)",
                 local_guide_link, text,
             )
+            # The published README links to hosted documentation. Rewrite those
+            # links only in the staged homepage so tagged builds never jump
+            # from their own documentation version to /en/latest/.
+            def local_hosted_link(match: re.Match[str]) -> str:
+                slug, fragment = match.group(1), match.group(2) or ""
+                if not slug:
+                    candidates = ["README.md"]
+                elif slug.endswith("/"):
+                    candidates = [slug.rstrip("/") + ".md", slug + "README.md", slug + "index.md"]
+                else:
+                    candidates = [slug]
+                for target in candidates:
+                    if (destination / target).is_file():
+                        return f"]({target}{fragment})"
+                return match.group(0)
+
+            text = re.sub(
+                r"\]\(https://licanius\.readthedocs\.io/en/latest/([^#)\s]*)(#[^)\s]+)?\)",
+                local_hosted_link, text,
+            )
             # The PyPI README uses absolute immutable URLs. Serve the same
             # tracked graphics and the local interactive explorer on the site.
             text = re.sub(

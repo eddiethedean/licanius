@@ -22,7 +22,12 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[coercion guide](docs/guide/COERCION.md)" in home
     assert "[schema guide](docs/guide/SCHEMAS.md)" in home
     assert "[Contributing guidelines](CONTRIBUTING.md)" in home
-    assert "[raw peer data](https://github.com/" in home
+    assert "[Python records](docs/guide/ROWS.md)" in home
+    assert "[Arrow validation](docs/guide/ARROW.md)" in home
+    assert "[memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
+    assert "[Documentation](README.md)" in home
+    assert "[interactive explorer](docs/benchmark-graphics/phase-0.2.0-lines-explorer.html)" in home
+    assert "https://licanius.readthedocs.io/en/latest/" not in home
     frontmatter = json.loads(home.split("---", 2)[1])
     raw = json.loads((ROOT / "docs/releases/0.2.0-local-preflight.json").read_text(encoding="utf-8"))
 
