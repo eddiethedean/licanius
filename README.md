@@ -2,6 +2,8 @@
 
 **Strict, memory-bounded Arrow validation for Python, powered by Rust.**
 
+This is the repository README, including project and release status. The package description shown on PyPI is maintained separately in [README-PyPI.md](README-PyPI.md).
+
 Licanius checks existing Arrow tables and streams against a compiled Python schema. Its first release focuses on fixed-width numeric columns, nullability, numeric bounds, schema compatibility, and bounded error reports. It does not coerce values or rebuild rows.
 
 > **Release status:** Version 0.1.0 is an unpublished release candidate. The source is in this repository, and the tested candidate distributions are retained as a GitHub Actions artifact. The package has not been released to PyPI; the installation command below will work after publication.
