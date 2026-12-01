@@ -32,6 +32,20 @@ Declare all shapes, range rules, data generation/seeds, input physical/logical b
 
 When competitors change, pin versions and test each invalid rule, null, NaN/inf and exact boundary. Record unsupported cases and reasons rather than dropping them. All nine peers are planned where applicable; no artificial forced conversion within the timer unless a separate end-to-end ingestion case explicitly includes it.
 
+## Phase 0.1 baseline
+
+Use the Primitive schema (UInt64 id [1,1e9], UInt8 age [18,120], Float64 salary [0,1e9], all required and finite). Fix seed and record exact values/array layout. Generate independently prepared CPU Arrow and Polars inputs of matching semantics. Require these cases:
+
+| Workload ID | Rows and data | Evidence |
+|---|---|---|
+| P-5M-valid | 5M valid, id cycling 1 through 1e9, age 35, salary 1000.0 | Full call time and exact zero-count result, cap 100; common reference for 0.3 |
+| P-1M-invalid | 1M rows, id 0, age 0, salary -1.0 | Exactly 3M invalid cells, row-major detail prefix; cap 0/100 |
+| P-sparse-null | 1M rows, mixed nulls in declared nullable salary and sparse forbidden null/range/NaN/inf failures in deterministic positions, including last row | Independent exact count/prefix, null policy and sliced/chunked parity |
+| P-10K-valid | 10K valid, same schema | Warmed full-call latency; compile and first call separately |
+| P-memory | 100K, 1M and 5M valid; fixed cap 100 and three fields, single worker | Identical managed bytes with target ≤64 KiB; input bytes, input-ready RSS, sampled peak/HWM and delta |
+
+Time release wheels including public validation, all required counts, reported details and export overhead. Compare PyArrow compute exact masks/count over the same prepared Arrow arrays and native Polars exact expressions/count over matching Polars frames, with schema guard, required finite/null semantics and one configured thread where supported. Record effective threading. The peers' count-only baselines do not produce the ordered error prefix; label this difference, include cap-zero native cases where useful and verify counts against the independent oracle. Do not equate zero observed RSS delta with zero allocation. Record producer-export allocations separately and direct Polars support only after conformance. Follow the general measurement repetitions and evidence rules. No fixed speed multiplier for 0.1; this is the release baseline for later regressions and 0.3 performance targets.
+
 ## Phase 0.3 performance target
 
 Preregister P-5M-valid: five million rows in one CPU Arrow record batch, three required non-null columns with UInt64 id cycling 1 through 1e9, UInt8 age 35, Float64 salary 1000.0, rules as in Primitive above (finite salary). Input is prepared, touched and reused; cap 100. Compare the complete public Licanius validation call with exact count and empty detail to PyArrow compute over the same prepared Arrow arrays: inclusive comparisons, finite/null checks, and exact sum of invalid cells (no retained detail), with preflight schema guard. Set Arrow compute CPU thread count to 1; request one Licanius worker, record effective workers. The 2× target uses paired medians of this fixed comparison, without selecting another comparator after measuring. Report Polars native expression/count on an independently prepared equivalent Polars frame and Licanius on that frame, both with one requested/configured worker, as a separate comparison. For the 1.5× parallel target, run the same Arrow workload against 0.2.0 scalar, requesting four workers in 0.3.0; record machine and actual effective workers. Use the measurement repetitions below. Any change to workload, comparator, diagnostic obligations or threshold requires a documented prior plan revision or the existing explicit tradeoff process.

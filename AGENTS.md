@@ -1,6 +1,6 @@
 # Instructions for contributors and coding agents
 
-- Read ROADMAP.md, docs/CONTRACT.md and the relevant phase acceptance gates before implementing. This is a clean project; the old prototype is research, not implementation. Begin with phase 0.1, no speculative code for later phases.
+- Read ROADMAP.md, docs/CONTRACT.md and the relevant phase acceptance gates before implementing. This is a clean project; the old prototype is research, not implementation. Begin with phase 0.1 and P01–P07 in docs/phases/0.1.md, no speculative code for later phases.
 - Preserve strict default validation, explicit opt-in conversion semantics, independent oracle, deterministic bounded diagnostics, checked managed-workspace reservations, and Arrow ownership. Keep source data immutable and distinguish normalized output allocations from managed scratch. Unsupported inputs must fail explicitly. Avoid undocumented unsafe Rust.
 - Write targeted tests and verify on built/installed native package. Distinguish managed bytes, sampled RSS and process/producer memory. Do not infer speedups from microbenchmarks or unsupported comparison cases.
 - Amend planning docs when making a genuine design decision; do not treat proposed later features as implemented. Do not mark release gates passed without evidence.

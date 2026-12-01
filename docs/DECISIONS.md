@@ -11,7 +11,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-005 | accepted (direction) | Exact counts, deterministic bounded prefix, managed workspace vs RSS separation. |
 | ADR-006 | pending 0.1 | Owner selects project license, copyright attribution, package ownership and repository release permissions. |
 | ADR-007 | pending 0.1 | Confirm initial supported Python/OS/architecture matrix, minimum Rust/Python versions and exact Arrow dependency family. |
-| ADR-008 | pending 0.1 | Finalize public schema API/error codes/defaults, structural vs value semantics, memory categories. |
+| ADR-008 | pending 0.1 (baseline refined by ADR-019) | Verify public schema API/error codes/defaults, structural vs value semantics and memory categories against initial implementation. |
 | ADR-009 | pending 0.3 | Choose parallel/SIMD dispatch/pool policy by scalar parity and measured threshold; fallback required. |
 | ADR-010 | pending 0.4 | Large-report global quota strategy and encoded storage cache accounting. |
 | ADR-011 | pending 0.5+ | Variable-width/nested type semantics and bounded algorithm choices; scoped later rule model. |
@@ -22,6 +22,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-016 | accepted (direction) | Familiar declarative numeric, length, content, format and reusable type constraints with explicit semantics and phased gates (timing refined by ADR-017). |
 | ADR-017 | accepted | Fifteen sequential pre-1.0 release phases; preserve early coercion and FastAPI milestones, split later independent deliverables and redistribute gates. |
 | ADR-018 | accepted (direction) | Reusable nested model declarations and nested parity gates in 0.7–0.9; typed nested references in 0.12; later advanced shapes scoped separately. |
+| ADR-019 | accepted (implementation baseline) | 0.1 work packages, API/defaults, strict Arrow metadata and ownership, bounded diagnostics and release evidence; ADR-006/007/008/012 remain pending verification or owner action. |
 
 No license or publishing setup is assumed. Deferred decisions are gates only at their target phase; do useful implementation work independently.
 
@@ -88,3 +89,11 @@ Gate identifiers applicable after this planning revision are those in the curren
 - Decision (owner approved): support reusable nested ValidationModel and required-key TypedDict declarations, acyclic forward annotations, multidimensional lists, local aliases, per-element constraints and nullable containers/items in 0.7; add nested OpenAPI, typed request/response models and actual HTTP evidence in 0.8, native nested JSON and fused response output in 0.9, and explicit typed nested cross-field paths in 0.12. The [nested contract](CONTRACT.md#nested-models-07) includes the Order/Address/Product acceptance example. Prioritize discriminated unions, then scope typed mappings, recursive schemas and statically parameterized generics in later dedicated phases. Retain the approved 15-phase schedule; later features receive version assignments and gates via a future roadmap decision.
 - Consequences: compile reusable fixed schemas once; preserve strict/report-only identity, deterministic bounded typed error paths, active-path cycle detection, parent/child validation semantics, and bounded traversal workspace. Opt-in normalization must reuse unchanged subtrees and return no partial output. Advanced types and arbitrary model construction/default insertion are outside the current commitment.
 - Evidence: pending gates 7D–7E, 8H, 9G and 12D, alongside inherited universal and phase gates. Compare nested workloads to Pydantic BaseModel, Pydantic TypedDict and msgspec with matched semantics and explicit allocation/output differences; no nested speedup is yet measured.
+
+
+### ADR-019 — 2026-11-30: implementable 0.1 release baseline
+
+- Context: the first phase already had a bounded strict Arrow scope and six release gates but needed a work sequence, public contract defaults, fixed mismatch/report semantics, precise protocol selection and an explicit baseline benchmark.
+- Decision: adopt the [0.1 implementation plan](phases/0.1.md) as the work breakdown and implementation baseline. Use compile(), validate_many(), check_schema(), estimate_workspace() and report.raise_for_errors(); default cap 100 and managed budget 64 MiB. Exact declared types/ordered names; source nullable metadata flags do not override required value rules. Single-worker scalar checks, no requested conversion or fallback, finite CPU streams to exhaustion, stable primary errors and row-major cap. Schema-only metadata checks use separate export; exact counts and bounded error rendering. Keep producer/lifetime and allocation distinctions explicit.
+- Consequences: phase 0.1 retains its original scope and 1A–1F/U1–U9 gates. P01–P07 are reviewable internal increments. Dependency versions, stable exception mapping, concrete managed layout size and support evidence are finalized during implementation. Owner license/ownership and protected release/token decisions remain required before publication; no implementation or approval is claimed. Later phases and their gates remain unchanged.
+- Evidence: pending. The implementation plan defines the required proof including independent oracle, ownership, six installed wheels, source archive, benchmark/RSS evidence and approved release artifact hashes.

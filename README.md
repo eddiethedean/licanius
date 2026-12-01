@@ -20,7 +20,7 @@ Licanius is a planned Rust-first Python library for strict, high-throughput, mem
 
 | Release | Scope |
 |---|---|
-| 0.1.0 | Strict primitive Arrow validation and trustworthy ownership |
+| 0.1.0 | Strict primitive Arrow validation and trustworthy ownership ([implementation plan](docs/phases/0.1.md)) |
 | 0.2.0 | Complete fixed-width primitives, streaming, Python rows and basic optional coercion |
 | 0.3.0 | Measured parallelism, fused numeric kernels and SIMD |
 | 0.4.0 | Encoded Arrow data and globally bounded diagnostics |
