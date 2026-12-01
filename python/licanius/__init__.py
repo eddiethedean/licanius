@@ -7,6 +7,7 @@ import math
 import sys
 import types
 import typing
+import weakref
 from dataclasses import dataclass, fields
 from typing import Annotated, ClassVar, get_args, get_origin, get_type_hints
 
@@ -117,12 +118,22 @@ class UInt8:
     """Exact Arrow uint8 values."""
 
 
+class UInt16: """Exact Arrow uint16 values."""
+class UInt32: """Exact Arrow uint32 values."""
 class UInt64:
     """Exact Arrow uint64 values."""
 
 
+class Int8: """Exact Arrow int8 values."""
+class Int16: """Exact Arrow int16 values."""
+class Int32: """Exact Arrow int32 values."""
+class Int64: """Exact Arrow int64 values."""
+class Float32: """Exact Arrow float32 values."""
 class Float64:
     """Exact Arrow float64 values."""
+
+
+class Bool: """Exact Arrow boolean values."""
 
 
 class _NumericConstraint:
@@ -181,6 +192,13 @@ class Max(_NumericConstraint):
 @dataclass(frozen=True, slots=True)
 class Nullable:
     """Mark a field as accepting Arrow null slots."""
+
+
+@dataclass(frozen=True, slots=True)
+class Column:
+    """Map a declared field to an existing external column name."""
+
+    name: str
 
 
 PositiveFloat = Annotated[Float64, Gt(0.0)]
@@ -331,7 +349,7 @@ def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
     for item in metadata:
         if isinstance(item, Nullable):
             nullable = True
-        elif not isinstance(item, (Gt, Ge, Lt, Le, Range, Min, Max)):
+        elif not isinstance(item, (Gt, Ge, Lt, Le, Range, Min, Max, Column)):
             raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
     return annotation, nullable, metadata
 
@@ -339,8 +357,12 @@ def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
 def _int_endpoint(value: object, primitive: type[object], name: str) -> int:
     if type(value) is not int:
         raise SchemaError(f"{name} bounds require an exact Python int")
-    maximum = 255 if primitive is UInt8 else (1 << 64) - 1
-    if value < 0 or value > maximum:
+    if primitive in (UInt8, UInt16, UInt32, UInt64):
+        minimum, maximum = 0, (1 << {UInt8: 8, UInt16: 16, UInt32: 32, UInt64: 64}[primitive]) - 1
+    else:
+        bits = {Int8: 8, Int16: 16, Int32: 32, Int64: 64}[primitive]
+        minimum, maximum = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+    if value < minimum or value > maximum:
         raise SchemaError(f"{name} bound is outside the {primitive.__name__} domain")
     return value
 
@@ -366,11 +388,15 @@ def _compile_field(name: str, annotation: object) -> tuple[str, bool, tuple[str,
     annotation, nullable, metadata = _bound_items(annotation)
     if annotation is float:
         primitive: type[object] = Float64
-    elif annotation in (UInt8, UInt64, Float64):
+    elif annotation is int:
+        primitive = Int64
+    elif annotation is bool:
+        primitive = Bool
+    elif annotation in (UInt8, UInt16, UInt32, UInt64, Int8, Int16, Int32, Int64, Float32, Float64, Bool):
         primitive = annotation
     else:
         raise SchemaError(
-            f"field {name!r} uses unsupported type {annotation!r}; phase 0.1 supports UInt8, UInt64, Float64, and float"
+            f"field {name!r} uses unsupported type {annotation!r}; phase 0.2 supports fixed-width integer, float, and Bool types"
         )
 
     lower: tuple[object, bool] | None = None
@@ -378,13 +404,13 @@ def _compile_field(name: str, annotation: object) -> tuple[str, bool, tuple[str,
 
     def add_lower(value: object, inclusive: bool) -> None:
         nonlocal lower
-        endpoint: object = _float_endpoint(value, name) if primitive is Float64 else _int_endpoint(value, primitive, name)
+        endpoint: object = _float_endpoint(value, name) if primitive in (Float32, Float64) else _int_endpoint(value, primitive, name)
         if lower is None or endpoint > lower[0] or (endpoint == lower[0] and not inclusive):
             lower = (endpoint, inclusive)
 
     def add_upper(value: object, inclusive: bool) -> None:
         nonlocal upper
-        endpoint: object = _float_endpoint(value, name) if primitive is Float64 else _int_endpoint(value, primitive, name)
+        endpoint: object = _float_endpoint(value, name) if primitive in (Float32, Float64) else _int_endpoint(value, primitive, name)
         if upper is None or endpoint < upper[0] or (endpoint == upper[0] and not inclusive):
             upper = (endpoint, inclusive)
 
@@ -399,6 +425,8 @@ def _compile_field(name: str, annotation: object) -> tuple[str, bool, tuple[str,
         elif isinstance(rule, Min): add_lower(rule.value, True)
         elif isinstance(rule, Max): add_upper(rule.value, True)
 
+    if primitive is Bool and (lower is not None or upper is not None):
+        raise SchemaError(f"Bool field {name!r} does not support numeric comparison bounds")
     encode = lambda item: None if item is None else (str(item[0]), item[1])
     return primitive.__name__, nullable, encode(lower), encode(upper)
 
@@ -411,6 +439,9 @@ class ValidationModel:
 
     @classmethod
     def compile(cls) -> CompiledSchema:
+        cached = _SCHEMA_CACHE.get(cls)
+        if cached is not None:
+            return cached
         if cls is ValidationModel:
             raise SchemaError("ValidationModel itself has no fields")
         if cls.__bases__ != (ValidationModel,):
@@ -430,6 +461,7 @@ class ValidationModel:
         except (NameError, TypeError, SyntaxError) as error:
             raise SchemaError(f"could not resolve schema annotations: {error}") from error
         fields = []
+        declared_names = []
         for name in declared:
             annotation = resolved.get(name)
             if annotation is None:
@@ -438,19 +470,40 @@ class ValidationModel:
                 continue
             if name in cls.__dict__:
                 raise SchemaError(f"defaults are not supported for validation field {name!r}")
-            fields.append((name, *_compile_field(name, annotation)))
+            _base, _nullable, metadata = _bound_items(annotation)
+            mapped = [item.name for item in metadata if isinstance(item, Column)]
+            if len(mapped) > 1 and any(item != mapped[0] for item in mapped[1:]):
+                raise SchemaError(f"field {name!r} has conflicting Column mappings")
+            external = mapped[0] if mapped else name
+            if type(external) is not str or not external:
+                raise SchemaError(f"Column mapping for {name!r} must be a nonempty exact str")
+            fields.append((external, *_compile_field(name, annotation)))
+            declared_names.append(name)
         if not fields:
             raise SchemaError("a ValidationModel must declare at least one supported field")
         try:
             native = _native.NativeSchema(fields)
         except BaseException as error:
             raise SchemaError(str(error)) from error
-        return CompiledSchema(native, tuple(item[0] for item in fields), cls.__name__)
+        external_names = [item[0] for item in fields]
+        if len(set(external_names)) != len(external_names):
+            raise SchemaError("Column mappings must be unique within a model")
+        compiled = CompiledSchema(native, tuple(declared_names), cls.__name__)
+        _SCHEMA_CACHE[cls] = compiled
+        return compiled
+
+    @classmethod
+    def clear_schema_cache(cls) -> None:
+        """Forget this model's compiled snapshot; existing snapshots remain usable."""
+        _SCHEMA_CACHE.pop(cls, None)
+
+
+_SCHEMA_CACHE: weakref.WeakKeyDictionary[type[ValidationModel], CompiledSchema] = weakref.WeakKeyDictionary()
 
 
 __all__ = [
-    "CompiledSchema", "ValidationModel", "UInt8", "UInt64", "Float64", "Gt", "Ge",
-    "Lt", "Le", "Range", "Min", "Max", "Nullable", "PositiveFloat",
+    "CompiledSchema", "ValidationModel", "UInt8", "UInt16", "UInt32", "UInt64", "Int8", "Int16", "Int32", "Int64", "Float32", "Float64", "Bool", "Gt", "Ge",
+    "Lt", "Le", "Range", "Min", "Max", "Nullable", "Column", "PositiveFloat",
     "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat", "ValidationReport",
     "ValidationIssue", "SchemaReport", "SchemaIssue", "WorkspaceEstimate", "LicaniusError",
     "SchemaError", "InvalidOptionError", "UnsupportedInputError", "SchemaMismatchError",

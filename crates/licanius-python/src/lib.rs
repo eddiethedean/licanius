@@ -73,7 +73,7 @@ impl NativeSchema {
             output.set_item("field_view_bytes", plan.field_view_bytes)?;
             output.set_item("sample_bytes", plan.sample_bytes)?;
             output.set_item("schema_bytes", plan.schema_bytes)?;
-            output.set_item("estimate", "exact_for_matching_0_1_schemas")?;
+            output.set_item("estimate", "exact_for_matching_declared_schemas")?;
             Ok(output.into())
         })
     }
@@ -232,18 +232,33 @@ fn parse_bound(
     let Some((value, inclusive)) = bound else {
         return Ok(None);
     };
-    let parsed = match primitive {
-        PrimitiveType::UInt8 | PrimitiveType::UInt64 => BoundValue::Integer(
-            value
-                .parse::<u64>()
-                .map_err(|_| PyValueError::new_err("integer bound is outside UInt64 domain"))?,
-        ),
-        PrimitiveType::Float64 => BoundValue::Float(
-            value
-                .parse::<f64>()
-                .map_err(|_| PyValueError::new_err("invalid Float64 bound"))?,
-        ),
-    };
+    let parsed =
+        match primitive {
+            PrimitiveType::UInt8
+            | PrimitiveType::UInt16
+            | PrimitiveType::UInt32
+            | PrimitiveType::UInt64 => BoundValue::Integer(
+                value
+                    .parse::<u64>()
+                    .map_err(|_| PyValueError::new_err("integer bound is outside UInt64 domain"))?,
+            ),
+            PrimitiveType::Int8
+            | PrimitiveType::Int16
+            | PrimitiveType::Int32
+            | PrimitiveType::Int64 => BoundValue::Signed(value.parse::<i64>().map_err(|_| {
+                PyValueError::new_err("signed integer bound is outside Int64 domain")
+            })?),
+            PrimitiveType::Float32 | PrimitiveType::Float64 => BoundValue::Float(
+                value
+                    .parse::<f64>()
+                    .map_err(|_| PyValueError::new_err("invalid Float64 bound"))?,
+            ),
+            PrimitiveType::Bool => {
+                return Err(PyValueError::new_err(
+                    "Bool fields do not accept numeric bounds",
+                ));
+            }
+        };
     Ok(Some(NumericBound {
         value: parsed,
         inclusive,

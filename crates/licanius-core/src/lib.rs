@@ -4,7 +4,10 @@
 //! and bitmaps remain borrowed through Arrow Rust's imported array buffers.
 #![forbid(unsafe_code)]
 
-use arrow_array::{Array, Float64Array, RecordBatch, UInt8Array, UInt64Array};
+use arrow_array::{
+    Array, BooleanArray, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Int64Array,
+    RecordBatch, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
+};
 use arrow_schema::{DataType, Schema};
 use std::collections::HashSet;
 use std::mem::size_of;
@@ -15,25 +18,49 @@ pub const SAMPLE_BYTES: usize = size_of::<ErrorSample>();
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrimitiveType {
     UInt8,
+    UInt16,
+    UInt32,
     UInt64,
+    Int8,
+    Int16,
+    Int32,
+    Int64,
+    Float32,
     Float64,
+    Bool,
 }
 
 impl PrimitiveType {
     pub fn parse(value: &str) -> Result<Self, String> {
         match value {
             "UInt8" => Ok(Self::UInt8),
+            "UInt16" => Ok(Self::UInt16),
+            "UInt32" => Ok(Self::UInt32),
             "UInt64" => Ok(Self::UInt64),
+            "Int8" => Ok(Self::Int8),
+            "Int16" => Ok(Self::Int16),
+            "Int32" => Ok(Self::Int32),
+            "Int64" => Ok(Self::Int64),
+            "Float32" => Ok(Self::Float32),
             "Float64" => Ok(Self::Float64),
-            _ => Err(format!("unsupported 0.1 primitive type: {value}")),
+            "Bool" => Ok(Self::Bool),
+            _ => Err(format!("unsupported fixed-width primitive type: {value}")),
         }
     }
 
     pub fn arrow_type(self) -> DataType {
         match self {
             Self::UInt8 => DataType::UInt8,
+            Self::UInt16 => DataType::UInt16,
+            Self::UInt32 => DataType::UInt32,
             Self::UInt64 => DataType::UInt64,
+            Self::Int8 => DataType::Int8,
+            Self::Int16 => DataType::Int16,
+            Self::Int32 => DataType::Int32,
+            Self::Int64 => DataType::Int64,
+            Self::Float32 => DataType::Float32,
             Self::Float64 => DataType::Float64,
+            Self::Bool => DataType::Boolean,
         }
     }
 }
@@ -41,6 +68,7 @@ impl PrimitiveType {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BoundValue {
     Integer(u64),
+    Signed(i64),
     Float(f64),
 }
 
@@ -105,9 +133,26 @@ fn validate_bounds(field: &FieldSpec) -> Result<(), String> {
     for bound in [field.lower, field.upper].into_iter().flatten() {
         match (field.primitive, bound.value) {
             (PrimitiveType::UInt8, BoundValue::Integer(v)) if v <= u8::MAX as u64 => {}
+            (PrimitiveType::UInt16, BoundValue::Integer(v)) if v <= u16::MAX as u64 => {}
+            (PrimitiveType::UInt32, BoundValue::Integer(v)) if v <= u32::MAX as u64 => {}
             (PrimitiveType::UInt64, BoundValue::Integer(_)) => {}
+            (PrimitiveType::Int8, BoundValue::Signed(v)) if i8::try_from(v).is_ok() => {}
+            (PrimitiveType::Int16, BoundValue::Signed(v)) if i16::try_from(v).is_ok() => {}
+            (PrimitiveType::Int32, BoundValue::Signed(v)) if i32::try_from(v).is_ok() => {}
+            (PrimitiveType::Int64, BoundValue::Signed(_)) => {}
+            (PrimitiveType::Float32, BoundValue::Float(v))
+                if v.is_finite() && (v as f32) as f64 == v => {}
+            (PrimitiveType::Float32, BoundValue::Integer(v)) if (v as f32) as f64 == v as f64 => {}
+            (PrimitiveType::Float32, BoundValue::Signed(v)) if (v as f32) as f64 == v as f64 => {}
             (PrimitiveType::Float64, BoundValue::Float(v)) if v.is_finite() => {}
             (PrimitiveType::Float64, BoundValue::Integer(v)) if (v as f64) as u64 == v => {}
+            (PrimitiveType::Float64, BoundValue::Signed(v)) if (v as f64) as i64 == v => {}
+            (PrimitiveType::Bool, _) => {
+                return Err(format!(
+                    "Bool field '{}' cannot have numeric bounds",
+                    field.name
+                ));
+            }
             _ => {
                 return Err(format!(
                     "bound is not representable for field '{}'",
@@ -118,18 +163,18 @@ fn validate_bounds(field: &FieldSpec) -> Result<(), String> {
     }
 
     let one_sided_empty = match field.primitive {
-        PrimitiveType::UInt8 | PrimitiveType::UInt64 => {
+        PrimitiveType::UInt8 | PrimitiveType::UInt16 | PrimitiveType::UInt32 | PrimitiveType::UInt64 | PrimitiveType::Int8 | PrimitiveType::Int16 | PrimitiveType::Int32 | PrimitiveType::Int64 | PrimitiveType::Bool => {
             field.lower.is_some_and(|b| {
                 matches!(b.value, BoundValue::Integer(v) if !b.inclusive && v == if field.primitive == PrimitiveType::UInt8 { u8::MAX as u64 } else { u64::MAX })
             }) || field.upper.is_some_and(|b| {
                 matches!(b.value, BoundValue::Integer(0) if !b.inclusive)
             })
         }
-        PrimitiveType::Float64 => {
+        PrimitiveType::Float32 | PrimitiveType::Float64 => {
             field.lower.is_some_and(|b| {
-                matches!(b.value, BoundValue::Float(v) if !b.inclusive && !v.next_up().is_finite())
+                matches!(b.value, BoundValue::Float(v) if !b.inclusive && if field.primitive == PrimitiveType::Float32 { !(v as f32).next_up().is_finite() } else { !v.next_up().is_finite() })
             }) || field.upper.is_some_and(|b| {
-                matches!(b.value, BoundValue::Float(v) if !b.inclusive && !v.next_down().is_finite())
+                matches!(b.value, BoundValue::Float(v) if !b.inclusive && if field.primitive == PrimitiveType::Float32 { !(v as f32).next_down().is_finite() } else { !v.next_down().is_finite() })
             })
         }
     };
@@ -143,22 +188,57 @@ fn validate_bounds(field: &FieldSpec) -> Result<(), String> {
     if let (Some(lower), Some(upper)) = (field.lower, field.upper) {
         let empty = match (field.primitive, lower.value, upper.value) {
             (
-                PrimitiveType::UInt8 | PrimitiveType::UInt64,
+                PrimitiveType::UInt8
+                | PrimitiveType::UInt16
+                | PrimitiveType::UInt32
+                | PrimitiveType::UInt64,
                 BoundValue::Integer(lo),
                 BoundValue::Integer(hi),
             ) => lo > hi || (lo == hi && !(lower.inclusive && upper.inclusive)),
-            (PrimitiveType::Float64, BoundValue::Float(lo), BoundValue::Float(hi)) => {
-                !float_interval_nonempty(lo, lower.inclusive, hi, upper.inclusive)
+            (
+                PrimitiveType::Int8
+                | PrimitiveType::Int16
+                | PrimitiveType::Int32
+                | PrimitiveType::Int64,
+                BoundValue::Signed(lo),
+                BoundValue::Signed(hi),
+            ) => lo > hi || (lo == hi && !(lower.inclusive && upper.inclusive)),
+            (
+                PrimitiveType::Float32 | PrimitiveType::Float64,
+                BoundValue::Float(lo),
+                BoundValue::Float(hi),
+            ) => {
+                if field.primitive == PrimitiveType::Float32 {
+                    let first = if lower.inclusive {
+                        lo as f32
+                    } else {
+                        (lo as f32).next_up()
+                    };
+                    let last = if upper.inclusive {
+                        hi as f32
+                    } else {
+                        (hi as f32).next_down()
+                    };
+                    !first.is_finite() || !last.is_finite() || first > last
+                } else {
+                    !float_interval_nonempty(lo, lower.inclusive, hi, upper.inclusive)
+                }
             }
-            (PrimitiveType::Float64, BoundValue::Integer(lo), BoundValue::Float(hi)) => {
-                !float_interval_nonempty(lo as f64, lower.inclusive, hi, upper.inclusive)
-            }
-            (PrimitiveType::Float64, BoundValue::Float(lo), BoundValue::Integer(hi)) => {
-                !float_interval_nonempty(lo, lower.inclusive, hi as f64, upper.inclusive)
-            }
-            (PrimitiveType::Float64, BoundValue::Integer(lo), BoundValue::Integer(hi)) => {
-                !float_interval_nonempty(lo as f64, lower.inclusive, hi as f64, upper.inclusive)
-            }
+            (
+                PrimitiveType::Float32 | PrimitiveType::Float64,
+                BoundValue::Integer(lo),
+                BoundValue::Float(hi),
+            ) => !float_interval_nonempty(lo as f64, lower.inclusive, hi, upper.inclusive),
+            (
+                PrimitiveType::Float32 | PrimitiveType::Float64,
+                BoundValue::Float(lo),
+                BoundValue::Integer(hi),
+            ) => !float_interval_nonempty(lo, lower.inclusive, hi as f64, upper.inclusive),
+            (
+                PrimitiveType::Float32 | PrimitiveType::Float64,
+                BoundValue::Integer(lo),
+                BoundValue::Integer(hi),
+            ) => !float_interval_nonempty(lo as f64, lower.inclusive, hi as f64, upper.inclusive),
             _ => true,
         };
         if empty {
@@ -348,12 +428,68 @@ impl Accumulator {
                             .ok_or_else(|| "physical UInt8 array downcast failed".to_string())?;
                         check_integer(values.value(local_row) as u64, field.lower, field.upper)
                     }
+                    PrimitiveType::UInt16 => {
+                        let values = array
+                            .as_any()
+                            .downcast_ref::<UInt16Array>()
+                            .ok_or_else(|| "physical UInt16 array downcast failed".to_string())?;
+                        check_integer(values.value(local_row) as u64, field.lower, field.upper)
+                    }
+                    PrimitiveType::UInt32 => {
+                        let values = array
+                            .as_any()
+                            .downcast_ref::<UInt32Array>()
+                            .ok_or_else(|| "physical UInt32 array downcast failed".to_string())?;
+                        check_integer(values.value(local_row) as u64, field.lower, field.upper)
+                    }
                     PrimitiveType::UInt64 => {
                         let values = array
                             .as_any()
                             .downcast_ref::<UInt64Array>()
                             .ok_or_else(|| "physical UInt64 array downcast failed".to_string())?;
                         check_integer(values.value(local_row), field.lower, field.upper)
+                    }
+                    PrimitiveType::Int8 => {
+                        let values = array
+                            .as_any()
+                            .downcast_ref::<Int8Array>()
+                            .ok_or_else(|| "physical Int8 array downcast failed".to_string())?;
+                        check_signed(values.value(local_row) as i64, field.lower, field.upper)
+                    }
+                    PrimitiveType::Int16 => {
+                        let values = array
+                            .as_any()
+                            .downcast_ref::<Int16Array>()
+                            .ok_or_else(|| "physical Int16 array downcast failed".to_string())?;
+                        check_signed(values.value(local_row) as i64, field.lower, field.upper)
+                    }
+                    PrimitiveType::Int32 => {
+                        let values = array
+                            .as_any()
+                            .downcast_ref::<Int32Array>()
+                            .ok_or_else(|| "physical Int32 array downcast failed".to_string())?;
+                        check_signed(values.value(local_row) as i64, field.lower, field.upper)
+                    }
+                    PrimitiveType::Int64 => {
+                        let values = array
+                            .as_any()
+                            .downcast_ref::<Int64Array>()
+                            .ok_or_else(|| "physical Int64 array downcast failed".to_string())?;
+                        check_signed(values.value(local_row), field.lower, field.upper)
+                    }
+                    PrimitiveType::Float32 => {
+                        let values = array
+                            .as_any()
+                            .downcast_ref::<Float32Array>()
+                            .ok_or_else(|| "physical Float32 array downcast failed".to_string())?;
+                        check_float(values.value(local_row) as f64, field.lower, field.upper)
+                    }
+                    PrimitiveType::Bool => {
+                        let _values = array
+                            .as_any()
+                            .downcast_ref::<BooleanArray>()
+                            .ok_or_else(|| "physical Bool array downcast failed".to_string())?;
+                        None
                     }
                     PrimitiveType::Float64 => {
                         let values = array
@@ -430,6 +566,26 @@ fn check_integer(value: u64, lower: Option<Bound>, upper: Option<Bound>) -> Opti
     None
 }
 
+fn check_signed(value: i64, lower: Option<Bound>, upper: Option<Bound>) -> Option<ErrorCode> {
+    if let Some(bound) = lower {
+        let BoundValue::Signed(limit) = bound.value else {
+            return Some(ErrorCode::LowerBound);
+        };
+        if value < limit || (value == limit && !bound.inclusive) {
+            return Some(ErrorCode::LowerBound);
+        }
+    }
+    if let Some(bound) = upper {
+        let BoundValue::Signed(limit) = bound.value else {
+            return Some(ErrorCode::UpperBound);
+        };
+        if value > limit || (value == limit && !bound.inclusive) {
+            return Some(ErrorCode::UpperBound);
+        }
+    }
+    None
+}
+
 fn check_float(value: f64, lower: Option<Bound>, upper: Option<Bound>) -> Option<ErrorCode> {
     if !value.is_finite() {
         return Some(ErrorCode::NonFinite);
@@ -452,6 +608,7 @@ fn check_float(value: f64, lower: Option<Bound>, upper: Option<Bound>) -> Option
 fn bound_as_float(bound: BoundValue) -> f64 {
     match bound {
         BoundValue::Integer(v) => v as f64,
+        BoundValue::Signed(v) => v as f64,
         BoundValue::Float(v) => v,
     }
 }
@@ -731,26 +888,34 @@ fn unique_source_index(source: &[arrow_schema::FieldRef], name: &str) -> Option<
 fn primitive_name(primitive: PrimitiveType) -> &'static str {
     match primitive {
         PrimitiveType::UInt8 => "UInt8",
+        PrimitiveType::UInt16 => "UInt16",
+        PrimitiveType::UInt32 => "UInt32",
         PrimitiveType::UInt64 => "UInt64",
+        PrimitiveType::Int8 => "Int8",
+        PrimitiveType::Int16 => "Int16",
+        PrimitiveType::Int32 => "Int32",
+        PrimitiveType::Int64 => "Int64",
+        PrimitiveType::Float32 => "Float32",
         PrimitiveType::Float64 => "Float64",
+        PrimitiveType::Bool => "Boolean",
     }
 }
 
 fn data_type_name(data_type: &DataType) -> &'static str {
     match data_type {
         DataType::UInt8 => "UInt8",
+        DataType::UInt16 => "UInt16",
+        DataType::UInt32 => "UInt32",
         DataType::UInt64 => "UInt64",
-        DataType::Float64 => "Float64",
-        DataType::Null => "Null",
-        DataType::Boolean => "Boolean",
         DataType::Int8 => "Int8",
         DataType::Int16 => "Int16",
         DataType::Int32 => "Int32",
         DataType::Int64 => "Int64",
-        DataType::UInt16 => "UInt16",
-        DataType::UInt32 => "UInt32",
-        DataType::Float16 => "Float16",
         DataType::Float32 => "Float32",
+        DataType::Float64 => "Float64",
+        DataType::Null => "Null",
+        DataType::Boolean => "Boolean",
+        DataType::Float16 => "Float16",
         DataType::Utf8 => "Utf8",
         DataType::LargeUtf8 => "LargeUtf8",
         DataType::Binary => "Binary",
@@ -827,6 +992,43 @@ mod tests {
                 + 100 * SAMPLE_BYTES
                 + SchemaPlan::for_cap(100).unwrap().required_bytes
         );
+    }
+
+    #[test]
+    fn phase_02_fixed_width_types_map_to_exact_arrow_types() {
+        let expected = [
+            (PrimitiveType::UInt8, DataType::UInt8),
+            (PrimitiveType::UInt16, DataType::UInt16),
+            (PrimitiveType::UInt32, DataType::UInt32),
+            (PrimitiveType::UInt64, DataType::UInt64),
+            (PrimitiveType::Int8, DataType::Int8),
+            (PrimitiveType::Int16, DataType::Int16),
+            (PrimitiveType::Int32, DataType::Int32),
+            (PrimitiveType::Int64, DataType::Int64),
+            (PrimitiveType::Float32, DataType::Float32),
+            (PrimitiveType::Float64, DataType::Float64),
+            (PrimitiveType::Bool, DataType::Boolean),
+        ];
+        for (primitive, arrow) in expected {
+            assert_eq!(
+                PrimitiveType::parse(match primitive {
+                    PrimitiveType::UInt8 => "UInt8",
+                    PrimitiveType::UInt16 => "UInt16",
+                    PrimitiveType::UInt32 => "UInt32",
+                    PrimitiveType::UInt64 => "UInt64",
+                    PrimitiveType::Int8 => "Int8",
+                    PrimitiveType::Int16 => "Int16",
+                    PrimitiveType::Int32 => "Int32",
+                    PrimitiveType::Int64 => "Int64",
+                    PrimitiveType::Float32 => "Float32",
+                    PrimitiveType::Float64 => "Float64",
+                    PrimitiveType::Bool => "Bool",
+                })
+                .unwrap(),
+                primitive
+            );
+            assert_eq!(primitive.arrow_type(), arrow);
+        }
     }
 
     #[test]
