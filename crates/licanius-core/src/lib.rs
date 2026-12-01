@@ -70,6 +70,14 @@ pub enum BoundValue {
     Integer(u64),
     Signed(i64),
     Float(f64),
+    Boolean(bool),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct FieldRules {
+    pub equal: Option<BoundValue>,
+    pub not_equal: Option<BoundValue>,
+    pub multiple_of: Option<BoundValue>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -85,6 +93,7 @@ pub struct FieldSpec {
     pub nullable: bool,
     pub lower: Option<Bound>,
     pub upper: Option<Bound>,
+    pub rules: FieldRules,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -109,6 +118,7 @@ impl CompiledSchema {
                 return Err(format!("duplicate field name: {}", field.name));
             }
             validate_bounds(field)?;
+            validate_rules(field)?;
         }
         Ok(Self { fields })
     }
@@ -127,6 +137,184 @@ impl CompiledSchema {
                 .collect::<Vec<_>>(),
         ))
     }
+}
+
+fn validate_rules(field: &FieldSpec) -> Result<(), String> {
+    let check = |value: BoundValue| -> bool {
+        match (field.primitive, value) {
+            (PrimitiveType::UInt8, BoundValue::Integer(v)) => v <= u8::MAX as u64,
+            (PrimitiveType::UInt16, BoundValue::Integer(v)) => v <= u16::MAX as u64,
+            (PrimitiveType::UInt32, BoundValue::Integer(v)) => v <= u32::MAX as u64,
+            (PrimitiveType::UInt64, BoundValue::Integer(_)) => true,
+            (PrimitiveType::Int8, BoundValue::Signed(v)) => i8::try_from(v).is_ok(),
+            (PrimitiveType::Int16, BoundValue::Signed(v)) => i16::try_from(v).is_ok(),
+            (PrimitiveType::Int32, BoundValue::Signed(v)) => i32::try_from(v).is_ok(),
+            (PrimitiveType::Int64, BoundValue::Signed(_)) => true,
+            (PrimitiveType::Float32, BoundValue::Float(v)) => {
+                v.is_finite() && (v as f32) as f64 == v
+            }
+            (PrimitiveType::Float32, BoundValue::Integer(v)) => (v as f32) as f64 == v as f64,
+            (PrimitiveType::Float32, BoundValue::Signed(v)) => (v as f32) as f64 == v as f64,
+            (PrimitiveType::Float64, BoundValue::Float(v)) => v.is_finite(),
+            (PrimitiveType::Float64, BoundValue::Integer(v)) => (v as f64) as u64 == v,
+            (PrimitiveType::Float64, BoundValue::Signed(v)) => (v as f64) as i64 == v,
+            (PrimitiveType::Bool, BoundValue::Boolean(_)) => true,
+            _ => false,
+        }
+    };
+    for value in [
+        field.rules.equal,
+        field.rules.not_equal,
+        field.rules.multiple_of,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !check(value) {
+            return Err(format!(
+                "constraint value is not representable for field '{}'",
+                field.name
+            ));
+        }
+    }
+    if field.primitive == PrimitiveType::Bool && field.rules.multiple_of.is_some() {
+        return Err(format!(
+            "Bool field '{}' does not support MultipleOf",
+            field.name
+        ));
+    }
+    if let Some(divisor) = field.rules.multiple_of {
+        let positive = match divisor {
+            BoundValue::Integer(v) => v > 0,
+            BoundValue::Signed(v) => v > 0,
+            BoundValue::Float(v) => v.is_finite() && v > 0.0,
+            BoundValue::Boolean(_) => false,
+        };
+        if !positive {
+            return Err(format!(
+                "MultipleOf for field '{}' must be strictly positive",
+                field.name
+            ));
+        }
+    }
+    if let (Some(equal), Some(not_equal)) = (field.rules.equal, field.rules.not_equal)
+        && equal == not_equal
+    {
+        return Err(format!("Eq and Ne conflict for field '{}'", field.name));
+    }
+    if let Some(equal) = field.rules.equal {
+        if field
+            .lower
+            .is_some_and(|bound| !value_satisfies_bound(equal, bound, true))
+            || field
+                .upper
+                .is_some_and(|bound| !value_satisfies_bound(equal, bound, false))
+        {
+            return Err(format!(
+                "Eq for field '{}' conflicts with its bounds",
+                field.name
+            ));
+        }
+        if field
+            .rules
+            .multiple_of
+            .is_some_and(|divisor| !value_is_multiple(equal, divisor))
+        {
+            return Err(format!(
+                "Eq for field '{}' conflicts with MultipleOf",
+                field.name
+            ));
+        }
+    }
+    if let (Some(lower), Some(upper), Some(not_equal)) =
+        (field.lower, field.upper, field.rules.not_equal)
+    {
+        let same = lower.inclusive
+            && upper.inclusive
+            && bound_values_equal(lower.value, upper.value)
+            && bound_values_equal(lower.value, not_equal);
+        if same {
+            return Err(format!(
+                "bounds and Ne admit no value for field '{}'",
+                field.name
+            ));
+        }
+    }
+    if let (Some(lower), Some(upper), Some(divisor)) =
+        (field.lower, field.upper, field.rules.multiple_of)
+        && lower.inclusive
+        && upper.inclusive
+        && bound_values_equal(lower.value, upper.value)
+        && !value_is_multiple(lower.value, divisor)
+    {
+        return Err(format!(
+            "bounds and MultipleOf admit no value for field '{}'",
+            field.name
+        ));
+    }
+    Ok(())
+}
+
+fn bound_values_equal(left: BoundValue, right: BoundValue) -> bool {
+    match (left, right) {
+        (BoundValue::Integer(a), BoundValue::Integer(b)) => a == b,
+        (BoundValue::Signed(a), BoundValue::Signed(b)) => a == b,
+        (BoundValue::Float(a), BoundValue::Float(b)) => a == b,
+        (BoundValue::Boolean(a), BoundValue::Boolean(b)) => a == b,
+        _ => false,
+    }
+}
+
+fn value_satisfies_bound(value: BoundValue, bound: Bound, lower: bool) -> bool {
+    let ordering = match (value, bound.value) {
+        (BoundValue::Integer(a), BoundValue::Integer(b)) => a.cmp(&b),
+        (BoundValue::Signed(a), BoundValue::Signed(b)) => a.cmp(&b),
+        (BoundValue::Float(a), BoundValue::Float(b)) => {
+            a.partial_cmp(&b).expect("validated finite rule values")
+        }
+        (BoundValue::Boolean(a), BoundValue::Boolean(b)) => a.cmp(&b),
+        _ => return false,
+    };
+    if lower {
+        ordering.is_gt() || (ordering.is_eq() && bound.inclusive)
+    } else {
+        ordering.is_lt() || (ordering.is_eq() && bound.inclusive)
+    }
+}
+
+fn value_is_multiple(value: BoundValue, divisor: BoundValue) -> bool {
+    match (value, divisor) {
+        (BoundValue::Integer(value), BoundValue::Integer(divisor)) => value % divisor == 0,
+        (BoundValue::Signed(value), BoundValue::Signed(divisor)) => value % divisor == 0,
+        (BoundValue::Float(value), BoundValue::Float(divisor)) => float_is_multiple(value, divisor),
+        _ => false,
+    }
+}
+
+fn float_dyadic(value: f64) -> (u64, i32) {
+    let bits = value.abs().to_bits();
+    let exponent = ((bits >> 52) & 0x7ff) as i32;
+    let fraction = bits & ((1u64 << 52) - 1);
+    let (mut significand, mut power) = if exponent == 0 {
+        (fraction, -1074)
+    } else {
+        ((1u64 << 52) | fraction, exponent - 1023 - 52)
+    };
+    if significand != 0 {
+        let shift = significand.trailing_zeros();
+        significand >>= shift;
+        power += shift as i32;
+    }
+    (significand, power)
+}
+
+fn float_is_multiple(value: f64, divisor: f64) -> bool {
+    if value == 0.0 {
+        return true;
+    }
+    let (numerator, numerator_power) = float_dyadic(value);
+    let (denominator, denominator_power) = float_dyadic(divisor);
+    numerator_power >= denominator_power && numerator % denominator == 0
 }
 
 fn validate_bounds(field: &FieldSpec) -> Result<(), String> {
@@ -264,6 +452,9 @@ pub enum ErrorCode {
     NonFinite = 2,
     LowerBound = 3,
     UpperBound = 4,
+    NotEqual = 5,
+    ForbiddenValue = 6,
+    NotMultipleOf = 7,
 }
 
 impl ErrorCode {
@@ -273,6 +464,9 @@ impl ErrorCode {
             Self::NonFinite => "non_finite",
             Self::LowerBound => "lower_bound",
             Self::UpperBound => "upper_bound",
+            Self::NotEqual => "not_equal",
+            Self::ForbiddenValue => "forbidden_value",
+            Self::NotMultipleOf => "not_multiple_of",
         }
     }
 }
@@ -408,99 +602,142 @@ impl Accumulator {
             return Err("record batch column count changed after schema preflight".into());
         }
 
-        for local_row in 0..batch.num_rows() {
-            let row = self.rows_examined + local_row as u64;
-            for view_index in 0..self.field_views.len() {
-                let field_index = self.field_views[view_index].index as usize;
-                let field = &schema.fields[field_index];
-                let array = batch.column(field_index);
-                if array.is_null(local_row) {
-                    if !field.nullable {
-                        self.record(row, field_index, ErrorCode::NullNotAllowed)?;
+        macro_rules! scan_column {
+            ($array_type:ty, $convert:expr, $checker:ident, $array:ident, $field:ident, $field_index:ident) => {{
+                let values = $array
+                    .as_any()
+                    .downcast_ref::<$array_type>()
+                    .ok_or_else(|| {
+                        format!("physical {:?} array downcast failed", $field.primitive)
+                    })?;
+                for local_row in 0..batch.num_rows() {
+                    let row = self.rows_examined + local_row as u64;
+                    if $array.is_null(local_row) {
+                        if !$field.nullable {
+                            self.record(row, $field_index, ErrorCode::NullNotAllowed)?;
+                        }
+                    } else if let Some(code) = $checker(
+                        ($convert)(values.value(local_row)),
+                        $field.lower,
+                        $field.upper,
+                        $field.rules,
+                    ) {
+                        self.record(row, $field_index, code)?;
                     }
-                    continue;
                 }
-                let code = match field.primitive {
-                    PrimitiveType::UInt8 => {
-                        let values = array
-                            .as_any()
-                            .downcast_ref::<UInt8Array>()
-                            .ok_or_else(|| "physical UInt8 array downcast failed".to_string())?;
-                        check_integer(values.value(local_row) as u64, field.lower, field.upper)
+            }};
+        }
+
+        for view_index in 0..self.field_views.len() {
+            let field_index = self.field_views[view_index].index as usize;
+            let field = &schema.fields[field_index];
+            let array = batch.column(field_index);
+            match field.primitive {
+                PrimitiveType::UInt8 => scan_column!(
+                    UInt8Array,
+                    |v: u8| v as u64,
+                    check_integer,
+                    array,
+                    field,
+                    field_index
+                ),
+                PrimitiveType::UInt16 => {
+                    scan_column!(
+                        UInt16Array,
+                        |v: u16| v as u64,
+                        check_integer,
+                        array,
+                        field,
+                        field_index
+                    )
+                }
+                PrimitiveType::UInt32 => {
+                    scan_column!(
+                        UInt32Array,
+                        |v: u32| v as u64,
+                        check_integer,
+                        array,
+                        field,
+                        field_index
+                    )
+                }
+                PrimitiveType::UInt64 => scan_column!(
+                    UInt64Array,
+                    |v: u64| v,
+                    check_integer,
+                    array,
+                    field,
+                    field_index
+                ),
+                PrimitiveType::Int8 => scan_column!(
+                    Int8Array,
+                    |v: i8| v as i64,
+                    check_signed,
+                    array,
+                    field,
+                    field_index
+                ),
+                PrimitiveType::Int16 => scan_column!(
+                    Int16Array,
+                    |v: i16| v as i64,
+                    check_signed,
+                    array,
+                    field,
+                    field_index
+                ),
+                PrimitiveType::Int32 => scan_column!(
+                    Int32Array,
+                    |v: i32| v as i64,
+                    check_signed,
+                    array,
+                    field,
+                    field_index
+                ),
+                PrimitiveType::Int64 => scan_column!(
+                    Int64Array,
+                    |v: i64| v,
+                    check_signed,
+                    array,
+                    field,
+                    field_index
+                ),
+                PrimitiveType::Float32 => {
+                    scan_column!(
+                        Float32Array,
+                        |v: f32| v as f64,
+                        check_float,
+                        array,
+                        field,
+                        field_index
+                    )
+                }
+                PrimitiveType::Float64 => scan_column!(
+                    Float64Array,
+                    |v: f64| v,
+                    check_float,
+                    array,
+                    field,
+                    field_index
+                ),
+                PrimitiveType::Bool => {
+                    let values = array
+                        .as_any()
+                        .downcast_ref::<BooleanArray>()
+                        .ok_or_else(|| "physical Bool array downcast failed".to_string())?;
+                    for local_row in 0..batch.num_rows() {
+                        if array.is_null(local_row) {
+                            if !field.nullable {
+                                self.record(
+                                    self.rows_examined + local_row as u64,
+                                    field_index,
+                                    ErrorCode::NullNotAllowed,
+                                )?;
+                            }
+                        } else if let Some(code) = check_bool(values.value(local_row), field.rules)
+                        {
+                            self.record(self.rows_examined + local_row as u64, field_index, code)?;
+                        }
                     }
-                    PrimitiveType::UInt16 => {
-                        let values = array
-                            .as_any()
-                            .downcast_ref::<UInt16Array>()
-                            .ok_or_else(|| "physical UInt16 array downcast failed".to_string())?;
-                        check_integer(values.value(local_row) as u64, field.lower, field.upper)
-                    }
-                    PrimitiveType::UInt32 => {
-                        let values = array
-                            .as_any()
-                            .downcast_ref::<UInt32Array>()
-                            .ok_or_else(|| "physical UInt32 array downcast failed".to_string())?;
-                        check_integer(values.value(local_row) as u64, field.lower, field.upper)
-                    }
-                    PrimitiveType::UInt64 => {
-                        let values = array
-                            .as_any()
-                            .downcast_ref::<UInt64Array>()
-                            .ok_or_else(|| "physical UInt64 array downcast failed".to_string())?;
-                        check_integer(values.value(local_row), field.lower, field.upper)
-                    }
-                    PrimitiveType::Int8 => {
-                        let values = array
-                            .as_any()
-                            .downcast_ref::<Int8Array>()
-                            .ok_or_else(|| "physical Int8 array downcast failed".to_string())?;
-                        check_signed(values.value(local_row) as i64, field.lower, field.upper)
-                    }
-                    PrimitiveType::Int16 => {
-                        let values = array
-                            .as_any()
-                            .downcast_ref::<Int16Array>()
-                            .ok_or_else(|| "physical Int16 array downcast failed".to_string())?;
-                        check_signed(values.value(local_row) as i64, field.lower, field.upper)
-                    }
-                    PrimitiveType::Int32 => {
-                        let values = array
-                            .as_any()
-                            .downcast_ref::<Int32Array>()
-                            .ok_or_else(|| "physical Int32 array downcast failed".to_string())?;
-                        check_signed(values.value(local_row) as i64, field.lower, field.upper)
-                    }
-                    PrimitiveType::Int64 => {
-                        let values = array
-                            .as_any()
-                            .downcast_ref::<Int64Array>()
-                            .ok_or_else(|| "physical Int64 array downcast failed".to_string())?;
-                        check_signed(values.value(local_row), field.lower, field.upper)
-                    }
-                    PrimitiveType::Float32 => {
-                        let values = array
-                            .as_any()
-                            .downcast_ref::<Float32Array>()
-                            .ok_or_else(|| "physical Float32 array downcast failed".to_string())?;
-                        check_float(values.value(local_row) as f64, field.lower, field.upper)
-                    }
-                    PrimitiveType::Bool => {
-                        let _values = array
-                            .as_any()
-                            .downcast_ref::<BooleanArray>()
-                            .ok_or_else(|| "physical Bool array downcast failed".to_string())?;
-                        None
-                    }
-                    PrimitiveType::Float64 => {
-                        let values = array
-                            .as_any()
-                            .downcast_ref::<Float64Array>()
-                            .ok_or_else(|| "physical Float64 array downcast failed".to_string())?;
-                        check_float(values.value(local_row), field.lower, field.upper)
-                    }
-                };
-                if let Some(code) = code {
-                    self.record(row, field_index, code)?;
                 }
             }
         }
@@ -513,14 +750,31 @@ impl Accumulator {
             .error_count
             .checked_add(1)
             .ok_or_else(|| "error count overflow".to_string())?;
-        if self.samples.len() < self.sample_limit {
-            self.samples.push(ErrorSample {
+        if self.sample_limit > 0 {
+            let sample = ErrorSample {
                 row,
                 field_index: u32::try_from(field_index)
                     .map_err(|_| "field index exceeds supported range".to_string())?,
                 code,
                 reserved: [0; 3],
-            });
+            };
+            let key = (sample.row, sample.field_index);
+            if self.samples.len() < self.sample_limit {
+                let at = self
+                    .samples
+                    .partition_point(|current| (current.row, current.field_index) <= key);
+                self.samples.insert(at, sample);
+            } else if self
+                .samples
+                .last()
+                .is_some_and(|last| key < (last.row, last.field_index))
+            {
+                self.samples.pop();
+                let at = self
+                    .samples
+                    .partition_point(|current| (current.row, current.field_index) <= key);
+                self.samples.insert(at, sample);
+            }
         }
         Ok(())
     }
@@ -546,7 +800,12 @@ impl Accumulator {
     }
 }
 
-fn check_integer(value: u64, lower: Option<Bound>, upper: Option<Bound>) -> Option<ErrorCode> {
+fn check_integer(
+    value: u64,
+    lower: Option<Bound>,
+    upper: Option<Bound>,
+    rules: FieldRules,
+) -> Option<ErrorCode> {
     if let Some(bound) = lower {
         let BoundValue::Integer(limit) = bound.value else {
             return Some(ErrorCode::LowerBound);
@@ -563,10 +822,30 @@ fn check_integer(value: u64, lower: Option<Bound>, upper: Option<Bound>) -> Opti
             return Some(ErrorCode::UpperBound);
         }
     }
+    if rules
+        .equal
+        .is_some_and(|expected| expected != BoundValue::Integer(value))
+    {
+        return Some(ErrorCode::NotEqual);
+    }
+    if rules.not_equal == Some(BoundValue::Integer(value)) {
+        return Some(ErrorCode::ForbiddenValue);
+    }
+    if let Some(BoundValue::Integer(divisor)) = rules.multiple_of
+        && !value.is_multiple_of(divisor)
+    {
+        return Some(ErrorCode::NotMultipleOf);
+    }
     None
 }
 
-fn check_signed(value: i64, lower: Option<Bound>, upper: Option<Bound>) -> Option<ErrorCode> {
+#[allow(clippy::manual_is_multiple_of)]
+fn check_signed(
+    value: i64,
+    lower: Option<Bound>,
+    upper: Option<Bound>,
+    rules: FieldRules,
+) -> Option<ErrorCode> {
     if let Some(bound) = lower {
         let BoundValue::Signed(limit) = bound.value else {
             return Some(ErrorCode::LowerBound);
@@ -583,10 +862,29 @@ fn check_signed(value: i64, lower: Option<Bound>, upper: Option<Bound>) -> Optio
             return Some(ErrorCode::UpperBound);
         }
     }
+    if rules
+        .equal
+        .is_some_and(|expected| expected != BoundValue::Signed(value))
+    {
+        return Some(ErrorCode::NotEqual);
+    }
+    if rules.not_equal == Some(BoundValue::Signed(value)) {
+        return Some(ErrorCode::ForbiddenValue);
+    }
+    if let Some(BoundValue::Signed(divisor)) = rules.multiple_of
+        && value % divisor != 0
+    {
+        return Some(ErrorCode::NotMultipleOf);
+    }
     None
 }
 
-fn check_float(value: f64, lower: Option<Bound>, upper: Option<Bound>) -> Option<ErrorCode> {
+fn check_float(
+    value: f64,
+    lower: Option<Bound>,
+    upper: Option<Bound>,
+    rules: FieldRules,
+) -> Option<ErrorCode> {
     if !value.is_finite() {
         return Some(ErrorCode::NonFinite);
     }
@@ -602,6 +900,36 @@ fn check_float(value: f64, lower: Option<Bound>, upper: Option<Bound>) -> Option
             return Some(ErrorCode::UpperBound);
         }
     }
+    if rules
+        .equal
+        .is_some_and(|expected| bound_as_float(expected) != value)
+    {
+        return Some(ErrorCode::NotEqual);
+    }
+    if rules
+        .not_equal
+        .is_some_and(|forbidden| bound_as_float(forbidden) == value)
+    {
+        return Some(ErrorCode::ForbiddenValue);
+    }
+    if let Some(BoundValue::Float(divisor)) = rules.multiple_of
+        && !float_is_multiple(value, divisor)
+    {
+        return Some(ErrorCode::NotMultipleOf);
+    }
+    None
+}
+
+fn check_bool(value: bool, rules: FieldRules) -> Option<ErrorCode> {
+    if rules
+        .equal
+        .is_some_and(|expected| expected != BoundValue::Boolean(value))
+    {
+        return Some(ErrorCode::NotEqual);
+    }
+    if rules.not_equal == Some(BoundValue::Boolean(value)) {
+        return Some(ErrorCode::ForbiddenValue);
+    }
     None
 }
 
@@ -610,6 +938,13 @@ fn bound_as_float(bound: BoundValue) -> f64 {
         BoundValue::Integer(v) => v as f64,
         BoundValue::Signed(v) => v as f64,
         BoundValue::Float(v) => v,
+        BoundValue::Boolean(v) => {
+            if v {
+                1.0
+            } else {
+                0.0
+            }
+        }
     }
 }
 
@@ -976,6 +1311,7 @@ mod tests {
             nullable,
             lower,
             upper,
+            rules: FieldRules::default(),
         }
     }
 
@@ -1110,6 +1446,69 @@ mod tests {
                 (1, 1, ErrorCode::LowerBound),
             ]
         );
+    }
+
+    #[test]
+    fn bounded_samples_keep_earliest_row_major_errors_after_column_scan() {
+        let schema = CompiledSchema::new(vec![
+            field(
+                "a",
+                PrimitiveType::UInt8,
+                false,
+                Some(Bound {
+                    value: BoundValue::Integer(1),
+                    inclusive: true,
+                }),
+                None,
+            ),
+            field(
+                "b",
+                PrimitiveType::UInt8,
+                false,
+                Some(Bound {
+                    value: BoundValue::Integer(1),
+                    inclusive: true,
+                }),
+                None,
+            ),
+        ])
+        .unwrap();
+        let arrow_schema = Arc::new(Schema::new(vec![
+            Field::new("a", DataType::UInt8, false),
+            Field::new("b", DataType::UInt8, false),
+        ]));
+        // Column-major scanning encounters (row 2, field 0) before
+        // (row 0, field 1); the bounded prefix must still be row-major.
+        let batch = RecordBatch::try_new(
+            arrow_schema,
+            vec![
+                Arc::new(UInt8Array::from(vec![1, 1, 0])) as ArrayRef,
+                Arc::new(UInt8Array::from(vec![0, 1, 1])) as ArrayRef,
+            ],
+        )
+        .unwrap();
+        let plan = WorkspacePlan::for_schema(&schema, 1).unwrap();
+        let mut acc = Accumulator::try_new(schema.fields.len(), 1).unwrap();
+        acc.add_batch(&schema, &batch).unwrap();
+        let report = acc.finish(plan).unwrap();
+        assert_eq!(report.error_count, 2);
+        assert_eq!(
+            report
+                .samples
+                .iter()
+                .map(|e| (e.row, e.field_index, e.code))
+                .collect::<Vec<_>>(),
+            vec![(0, 1, ErrorCode::LowerBound)]
+        );
+    }
+
+    #[test]
+    fn exact_dyadic_float_multiple_handles_subnormals_and_signed_zero() {
+        assert!(float_is_multiple(0.5, 0.25));
+        assert!(!float_is_multiple(0.3, 0.1));
+        assert!(float_is_multiple(-0.0, f64::from_bits(1)));
+        assert!(float_is_multiple(f64::from_bits(1), f64::from_bits(1)));
+        assert!(!float_is_multiple(f64::from_bits(1), f64::from_bits(2)));
     }
 
     #[test]

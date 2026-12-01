@@ -95,11 +95,19 @@ def test_optional_row_coercion_returns_copy_on_write_output():
     unchanged = [{"count": 1, "enabled": True, "ratio": 1.5}]
     report, output = schema.coerce_rows(unchanged)
     assert report.valid and output is unchanged
-    source = [{"count": "2", "enabled": "true", "ratio": "0.5"}]
+    before = {"count": 1, "enabled": True, "ratio": 1.0}
+    converted = {"count": "2", "enabled": "true", "ratio": "0.5"}
+    after = {"count": 3, "enabled": False, "ratio": 3.0}
+    source = [before, converted, after]
     report, output = schema.coerce_rows(source)
     assert report.valid
-    assert output == [{"count": 2, "enabled": True, "ratio": 0.5}]
-    assert output is not source and source[0]["count"] == "2"
+    assert output == [before, {"count": 2, "enabled": True, "ratio": 0.5}, after]
+    assert output is not source and source[1]["count"] == "2"
+    assert output[0] is before and output[1] is not converted and output[2] is after
+    invalid = [converted, {"count": "bad", "enabled": True, "ratio": 1.0}]
+    report, output = schema.coerce_rows(invalid)
+    assert not report.valid and output is None
+    assert invalid[0] is converted and invalid[0]["count"] == "2"
 
 
 def test_row_coercion_rejects_precision_loss_overflow_and_boolean_substitution():
@@ -118,3 +126,83 @@ def test_row_coercion_rejects_precision_loss_overflow_and_boolean_substitution()
         [{"count": True, "weight": float("inf"), "active": "yes"}], coerce=True
     )
     assert [issue.code for issue in report.errors] == ["type_mismatch", "non_finite", "invalid_token"]
+
+
+def test_row_coercion_uses_stable_source_error_codes_and_token_grammar():
+    class Row(ValidationModel):
+        count: int
+        active: bool
+        ratio: float
+
+    report = Row.compile().validate_rows(
+        [
+            {"count": 1.5, "active": 2, "ratio": "++1"},
+            {"count": float("nan"), "active": "true", "ratio": "1e999"},
+        ],
+        coerce=True,
+    )
+    assert [issue.code for issue in report.errors] == [
+        "precision_loss", "out_of_range", "invalid_token", "non_finite", "non_finite"
+    ]
+
+
+def test_row_extra_key_display_is_bounded_and_surrogate_safe():
+    class Row(ValidationModel):
+        value: int
+
+    long_key = "x" * 1000
+    report = Row.compile().validate_row({"value": 1, long_key: None, "bad\ud800": None})
+    assert report.error_count == 2
+    assert report.errors[0].code == "extra_field"
+    assert len(report.errors[0].field.encode("utf-8")) <= 256
+    assert report.errors[1].code == "extra_field"
+    assert "�" in report.errors[1].field
+
+
+def test_row_iterator_releases_previous_values_and_preserves_producer_cause():
+    import gc
+    import weakref
+
+    from licanius import ProducerError
+
+    class Value:
+        pass
+
+    class Row(ValidationModel):
+        value: int
+
+    reference = None
+
+    def rows():
+        nonlocal reference
+        item = Value()
+        reference = weakref.ref(item)
+        yield {"value": item}
+        del item
+        gc.collect()
+        assert reference() is None
+        raise LookupError("producer detail")
+
+    with pytest.raises(ProducerError) as error:
+        Row.compile().validate_rows(rows())
+    assert isinstance(error.value.__cause__, LookupError)
+
+
+def test_invalid_row_options_are_rejected_before_iteration():
+    from licanius import InvalidOptionError
+
+    class Source:
+        called = False
+
+        def __iter__(self):
+            self.called = True
+            raise AssertionError("must not iterate")
+
+    source = Source()
+
+    class Row(ValidationModel):
+        value: int
+
+    with pytest.raises(InvalidOptionError):
+        Row.compile().validate_rows(source, max_errors=-1)
+    assert not source.called

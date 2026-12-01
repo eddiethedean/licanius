@@ -4,8 +4,8 @@ use arrow_array::ffi_stream::RecordBatchStreamReader;
 use arrow_array::{Array, RecordBatch, RecordBatchOptions, RecordBatchReader, StructArray};
 use arrow_schema::Schema;
 use licanius_core::{
-    Accumulator, Bound as NumericBound, BoundValue, CompiledSchema, FieldSpec, PrimitiveType,
-    SchemaPlan, WorkspacePlan, compare_schema, reserve_schema_issues,
+    Accumulator, Bound as NumericBound, BoundValue, CompiledSchema, FieldRules, FieldSpec,
+    PrimitiveType, SchemaPlan, WorkspacePlan, compare_schema, reserve_schema_issues,
 };
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyMemoryError, PyTypeError, PyValueError};
@@ -23,8 +23,23 @@ create_exception!(_native, NativeCountOverflowError, PyException);
 create_exception!(_native, NativeLimitExceededError, PyException);
 
 type BoundDeclaration = Option<(String, bool)>;
-type NativeFieldDeclaration = (String, String, bool, BoundDeclaration, BoundDeclaration);
-type NativeFieldDescriptor = (String, String, bool, BoundDeclaration, BoundDeclaration);
+type NativeRuleDeclaration = (String, String);
+type NativeFieldDeclaration = (
+    String,
+    String,
+    bool,
+    BoundDeclaration,
+    BoundDeclaration,
+    Vec<NativeRuleDeclaration>,
+);
+type NativeFieldDescriptor = (
+    String,
+    String,
+    bool,
+    BoundDeclaration,
+    BoundDeclaration,
+    Vec<NativeRuleDeclaration>,
+);
 
 struct StreamValidationContext<'a> {
     schema: &'a CompiledSchema,
@@ -49,16 +64,32 @@ impl NativeSchema {
         compiled
             .try_reserve_exact(fields.len())
             .map_err(|_| PyMemoryError::new_err("could not allocate compiled schema fields"))?;
-        for (name, primitive_name, nullable, lower, upper) in fields {
+        for (name, primitive_name, nullable, lower, upper, rules) in fields {
             let primitive = PrimitiveType::parse(&primitive_name).map_err(PyValueError::new_err)?;
             let lower = parse_bound(lower, primitive)?;
             let upper = parse_bound(upper, primitive)?;
+            let mut compiled_rules = FieldRules::default();
+            for (kind, value) in rules {
+                let parsed = parse_rule_value(&value, primitive)?;
+                let target = match kind.as_str() {
+                    "eq" => &mut compiled_rules.equal,
+                    "ne" => &mut compiled_rules.not_equal,
+                    "multiple_of" => &mut compiled_rules.multiple_of,
+                    _ => return Err(PyValueError::new_err("unknown numeric constraint")),
+                };
+                if target.replace(parsed).is_some() {
+                    return Err(PyValueError::new_err(
+                        "duplicate compiled numeric constraint",
+                    ));
+                }
+            }
             compiled.push(FieldSpec {
                 name,
                 primitive,
                 nullable,
                 lower,
                 upper,
+                rules: compiled_rules,
             });
         }
         let schema = CompiledSchema::new(compiled).map_err(PyValueError::new_err)?;
@@ -76,16 +107,36 @@ impl NativeSchema {
                             BoundValue::Integer(v) => v.to_string(),
                             BoundValue::Signed(v) => v.to_string(),
                             BoundValue::Float(v) => v.to_string(),
+                            BoundValue::Boolean(v) => v.to_string(),
                         };
                         (value, bound.inclusive)
                     })
                 };
+                let rules = [
+                    ("eq", field.rules.equal),
+                    ("ne", field.rules.not_equal),
+                    ("multiple_of", field.rules.multiple_of),
+                ]
+                .into_iter()
+                .filter_map(|(kind, value)| {
+                    value.map(|value| {
+                        let value = match value {
+                            BoundValue::Integer(v) => v.to_string(),
+                            BoundValue::Signed(v) => v.to_string(),
+                            BoundValue::Float(v) => v.to_string(),
+                            BoundValue::Boolean(v) => v.to_string(),
+                        };
+                        (kind.to_string(), value)
+                    })
+                })
+                .collect();
                 (
                     field.name.clone(),
                     format!("{:?}", field.primitive),
                     field.nullable,
                     encode(field.lower),
                     encode(field.upper),
+                    rules,
                 )
             })
             .collect()
@@ -299,6 +350,36 @@ fn parse_bound(
         value: parsed,
         inclusive,
     }))
+}
+
+fn parse_rule_value(value: &str, primitive: PrimitiveType) -> PyResult<BoundValue> {
+    match primitive {
+        PrimitiveType::UInt8
+        | PrimitiveType::UInt16
+        | PrimitiveType::UInt32
+        | PrimitiveType::UInt64 => value
+            .parse::<u64>()
+            .map(BoundValue::Integer)
+            .map_err(|_| PyValueError::new_err("invalid unsigned numeric constraint")),
+        PrimitiveType::Int8
+        | PrimitiveType::Int16
+        | PrimitiveType::Int32
+        | PrimitiveType::Int64 => value
+            .parse::<i64>()
+            .map(BoundValue::Signed)
+            .map_err(|_| PyValueError::new_err("invalid signed numeric constraint")),
+        PrimitiveType::Float32 | PrimitiveType::Float64 => value
+            .parse::<f64>()
+            .map(BoundValue::Float)
+            .map_err(|_| PyValueError::new_err("invalid floating numeric constraint")),
+        PrimitiveType::Bool => match value {
+            "true" => Ok(BoundValue::Boolean(true)),
+            "false" => Ok(BoundValue::Boolean(false)),
+            _ => Err(PyValueError::new_err(
+                "Bool Eq/Ne constraints require true or false",
+            )),
+        },
+    }
 }
 
 fn validate_stream(
