@@ -114,7 +114,7 @@ jobs:
             python: "3.11"
             compatibility: ""
           - name: macos-aarch64
-            runner: macos-15
+            runner: macos-26
             target: aarch64-apple-darwin
             architecture: arm64
             python: "3.11"
@@ -159,6 +159,11 @@ jobs:
             args+=(--zig --compatibility "$COMPATIBILITY")
           else
             args+=(--interpreter python)
+          fi
+          # Keep the existing Apple Silicon wheel deployment baseline when the
+          # hosted macOS runner image changes.
+          if [[ "$TARGET" == aarch64-apple-darwin ]]; then
+            export MACOSX_DEPLOYMENT_TARGET=11.0
           fi
           maturin build --release --locked --target "$TARGET" --out dist "${args[@]}"
       - name: Verify wheel platform and stable ABI
