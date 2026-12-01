@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="864pt" height="540pt" viewBox="0 0 864 540" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 540 
+L 864 540 
+L 864 0 
+L 0 0 
+z
+" style="fill: #101d30"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 155.52 367.2 
+L 786.24 367.2 
+L 786.24 205.2 
+L 155.52 205.2 
+z
+" style="fill: #101d30"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1">
+      <path d="M 155.52 367.2 
+L 155.52 205.2 
+" clip-path="url(#p13c2255114)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_2"/>
+     <g id="text_1">
+      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="155.52" y="384.317187" transform="rotate(-0 155.52 384.317187)">0</text>
+     </g>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_3">
+      <path d="M 284.501595 367.2 
+L 284.501595 205.2 
+" clip-path="url(#p13c2255114)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_4"/>
+     <g id="text_2">
+      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="284.501595" y="384.317187" transform="rotate(-0 284.501595 384.317187)">10</text>
+     </g>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_5">
+      <path d="M 413.48319 367.2 
+L 413.48319 205.2 
+" clip-path="url(#p13c2255114)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_6"/>
+     <g id="text_3">
+      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="413.48319" y="384.317187" transform="rotate(-0 413.48319 384.317187)">20</text>
+     </g>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_7">
+      <path d="M 542.464785 367.2 
+L 542.464785 205.2 
+" clip-path="url(#p13c2255114)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_8"/>
+     <g id="text_4">
+      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="542.464785" y="384.317187" transform="rotate(-0 542.464785 384.317187)">30</text>
+     </g>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_9">
+      <path d="M 671.44638 367.2 
+L 671.44638 205.2 
+" clip-path="url(#p13c2255114)" style="fill: none; stroke: #31455f; stroke-width: 0.7; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_10"/>
+     <g id="text_5">
+      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="671.44638" y="384.317187" transform="rotate(-0 671.44638 384.317187)">40</text>
+     </g>
+    </g>
+    <g id="text_6">
+     <text style="font-size: 10px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #9cb1cb" x="470.88" y="398.798437" transform="rotate(-0 470.88 398.798437)">Sampled RSS increase above input-ready baseline (MiB) · lower is better</text>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_11"/>
+     <g id="text_7">
+      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #9cb1cb" x="147.52" y="232.548498" transform="rotate(-0 147.52 232.548498)">Licanius</text>
+     </g>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_12"/>
+     <g id="text_8">
+      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #9cb1cb" x="147.52" y="290.758594" transform="rotate(-0 147.52 290.758594)">PyArrow</text>
+     </g>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_13"/>
+     <g id="text_9">
+      <text style="font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #9cb1cb" x="147.52" y="348.969627" transform="rotate(-0 147.52 348.969627)">Polars</text>
+     </g>
+    </g>
+   </g>
+   <g id="patch_3">
+    <path d="M 155.52 212.563636 
+L 155.923067 212.563636 
+L 155.923067 243.415235 
+L 155.52 243.415235 
+z
+" clip-path="url(#p13c2255114)" style="fill: #43e6b5"/>
+   </g>
+   <g id="text_10">
+    <text style="font-weight: 700; font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f5f8ff" x="168.241817" y="231.366897" transform="rotate(-0 168.241817 231.366897)">32 KiB</text>
+   </g>
+   <g id="patch_4">
+    <path d="M 155.52 270.774201 
+L 648.068466 270.774201 
+L 648.068466 301.625799 
+L 155.52 301.625799 
+z
+" clip-path="url(#p13c2255114)" style="fill: #8fa9d9"/>
+   </g>
+   <g id="text_11">
+    <text style="font-weight: 700; font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f5f8ff" x="660.387216" y="289.577461" transform="rotate(-0 660.387216 289.577461)">38.19 MiB</text>
+   </g>
+   <g id="patch_5">
+    <path d="M 155.52 328.984765 
+L 648.27 328.984765 
+L 648.27 359.836364 
+L 155.52 359.836364 
+z
+" clip-path="url(#p13c2255114)" style="fill: #f2ac68"/>
+   </g>
+   <g id="text_12">
+    <text style="font-weight: 700; font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f5f8ff" x="660.58875" y="347.788025" transform="rotate(-0 660.58875 347.788025)">38.20 MiB</text>
+   </g>
+  </g>
+  <g id="text_13">
+   <text style="font-weight: 700; font-size: 12px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #43e6b5" x="56.16" y="32.4" transform="rotate(-0 56.16 32.4)">LICANIUS  /  MEMORY</text>
+  </g>
+  <g id="text_14">
+   <text style="font-weight: 700; font-size: 29px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f5f8ff" x="56.16" y="78.3" transform="rotate(-0 56.16 78.3)">55 KiB of managed workspace</text>
+  </g>
+  <g id="text_15">
+   <text style="font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #9cb1cb" x="56.16" y="113.4" transform="rotate(-0 56.16 113.4)">56,224 bytes across every measured workload (10K to 5M rows).</text>
+  </g>
+  <g id="text_16">
+   <text style="font-weight: 700; font-size: 17px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #f5f8ff" x="56.16" y="167.4" transform="rotate(-0 56.16 167.4)">5 million valid rows  •  extra sampled process memory</text>
+  </g>
+  <g id="text_17">
+   <text style="font-weight: 700; font-size: 13px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #43e6b5" x="56.16" y="423.9" transform="rotate(-0 56.16 423.9)">Managed capacity and sampled RSS are separate measurements.</text>
+  </g>
+  <g id="text_18">
+   <text style="font-size: 11px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #9cb1cb" x="56.16" y="459" transform="rotate(-0 56.16 459)">Local 0.1.0 release-profile benchmark • macOS ARM64 • one worker • 3 primitive fields • cap 100</text>
+  </g>
+  <g id="text_19">
+   <text style="font-size: 10px; font-family: 'DejaVu Sans'; fill: #9cb1cb" transform="translate(56.16 473.7)">RSS median of 3 fresh processes; ~1 ms in-process sampling may miss transient peaks.</text>
+   <text style="font-size: 10px; font-family: 'DejaVu Sans'; fill: #9cb1cb" transform="translate(56.16 488.7)">Input preparation excluded; baseline counts do not retain ordered diagnostic samples.</text>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p13c2255114">
+   <rect x="155.52" y="205.2" width="630.72" height="162"/>
+  </clipPath>
+ </defs>
+</svg>
