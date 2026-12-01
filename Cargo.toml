@@ -8,6 +8,7 @@ edition = "2024"
 rust-version = "1.96"
 repository = "https://github.com/eddiethedean/licanius"
 license = "MIT"
+description = "Rust-first strict validation for compatible Arrow data"
 publish = false
 
 [profile.release]

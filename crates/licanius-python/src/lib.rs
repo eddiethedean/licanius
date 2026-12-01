@@ -21,6 +21,18 @@ create_exception!(_native, NativeSchemaMismatchError, PyException);
 create_exception!(_native, NativeProducerError, PyException);
 create_exception!(_native, NativeCountOverflowError, PyException);
 
+type BoundDeclaration = Option<(String, bool)>;
+type NativeFieldDeclaration = (String, String, bool, BoundDeclaration, BoundDeclaration);
+
+struct StreamValidationContext<'a> {
+    schema: &'a CompiledSchema,
+    max_errors: usize,
+    plan: WorkspacePlan,
+    schema_plan: SchemaPlan,
+    schema_issues: Vec<licanius_core::SchemaIssue>,
+    peak_managed_bytes: usize,
+}
+
 #[pyclass(module = "licanius._native", frozen)]
 struct NativeSchema {
     schema: CompiledSchema,
@@ -29,15 +41,7 @@ struct NativeSchema {
 #[pymethods]
 impl NativeSchema {
     #[new]
-    fn new(
-        fields: Vec<(
-            String,
-            String,
-            bool,
-            Option<(String, bool)>,
-            Option<(String, bool)>,
-        )>,
-    ) -> PyResult<Self> {
+    fn new(fields: Vec<NativeFieldDeclaration>) -> PyResult<Self> {
         let mut compiled = Vec::new();
         compiled
             .try_reserve_exact(fields.len())
@@ -61,7 +65,7 @@ impl NativeSchema {
     fn estimate_workspace(&self, max_errors: usize) -> PyResult<Py<PyDict>> {
         validate_count(max_errors)?;
         let plan = WorkspacePlan::for_schema(&self.schema, max_errors)
-            .map_err(|e| NativeInvalidOptionError::new_err(e))?;
+            .map_err(NativeInvalidOptionError::new_err)?;
         Python::attach(|py| {
             let output = PyDict::new(py);
             output.set_item("required_bytes", plan.required_bytes)?;
@@ -84,7 +88,7 @@ impl NativeSchema {
     ) -> PyResult<Py<PyDict>> {
         validate_count(max_errors)?;
         let plan = WorkspacePlan::for_schema(&self.schema, max_errors)
-            .map_err(|e| NativeInvalidOptionError::new_err(e))?;
+            .map_err(NativeInvalidOptionError::new_err)?;
         if plan.required_bytes > memory_budget {
             return Err(memory_budget_error(py, plan.required_bytes, memory_budget));
         }
@@ -92,9 +96,9 @@ impl NativeSchema {
             .map_err(|_| memory_budget_error(py, plan.required_bytes, memory_budget))?;
         let accumulator_bytes = accumulator
             .managed_bytes()
-            .map_err(|e| NativeInvalidOptionError::new_err(e))?;
+            .map_err(NativeInvalidOptionError::new_err)?;
         let schema_plan =
-            SchemaPlan::for_cap(max_errors).map_err(|e| NativeInvalidOptionError::new_err(e))?;
+            SchemaPlan::for_cap(max_errors).map_err(NativeInvalidOptionError::new_err)?;
         let schema_issues = reserve_schema_issues(max_errors)
             .map_err(|_| memory_budget_error(py, plan.required_bytes, memory_budget))?;
         let schema_bytes = schema_plan
@@ -116,18 +120,19 @@ impl NativeSchema {
             let mut accumulator = accumulator;
             if let Ok(method) = source.getattr("__arrow_c_stream__") {
                 let capsule = method.call0()?;
-                let result = validate_stream(
+                validate_stream(
                     py,
                     capsule.as_any(),
-                    &self.schema,
-                    max_errors,
-                    plan,
-                    schema_plan,
-                    schema_issues,
-                    actual_bytes,
+                    StreamValidationContext {
+                        schema: &self.schema,
+                        max_errors,
+                        plan,
+                        schema_plan,
+                        schema_issues,
+                        peak_managed_bytes: actual_bytes,
+                    },
                     accumulator,
-                );
-                result
+                )
             } else {
                 match source.getattr("__arrow_c_array__") {
                     Ok(method) => {
@@ -143,7 +148,7 @@ impl NativeSchema {
                             schema_plan,
                             schema_issues,
                         )
-                        .map_err(|e| NativeMemoryBudgetError::new_err(e))?;
+                        .map_err(NativeMemoryBudgetError::new_err)?;
                         if report.issue_count > 0 {
                             return Err(schema_mismatch(py, report));
                         }
@@ -188,8 +193,7 @@ impl NativeSchema {
         memory_budget: usize,
     ) -> PyResult<Py<PyDict>> {
         validate_count(max_errors)?;
-        let plan =
-            SchemaPlan::for_cap(max_errors).map_err(|e| NativeInvalidOptionError::new_err(e))?;
+        let plan = SchemaPlan::for_cap(max_errors).map_err(NativeInvalidOptionError::new_err)?;
         let issues = reserve_schema_issues(max_errors)
             .map_err(|_| memory_budget_error(py, plan.required_bytes, memory_budget))?;
         let actual_required = plan
@@ -249,15 +253,22 @@ fn parse_bound(
 fn validate_stream(
     py: Python<'_>,
     capsule: &Bound<'_, PyAny>,
-    schema: &CompiledSchema,
-    max_errors: usize,
-    plan: WorkspacePlan,
-    schema_plan: SchemaPlan,
-    schema_issues: Vec<licanius_core::SchemaIssue>,
-    peak_managed_bytes: usize,
+    context: StreamValidationContext<'_>,
     mut accumulator: Accumulator,
 ) -> PyResult<Py<PyDict>> {
+    let StreamValidationContext {
+        schema,
+        max_errors,
+        plan,
+        schema_plan,
+        schema_issues,
+        peak_managed_bytes,
+    } = context;
     let pointer = capsule_pointer(capsule, b"arrow_array_stream\0", py)?;
+    // SAFETY: `capsule_pointer` has verified an Arrow stream capsule and the
+    // Arrow C Stream contract requires its pointer to reference a live,
+    // initialized FFI_ArrowArrayStream for the duration of this import. The
+    // Rust reader takes ownership by nulling the producer release callback.
     let mut reader = unsafe { RecordBatchStreamReader::from_raw(pointer.cast()) }
         .map_err(|e| NativeProducerError::new_err(e.to_string()))?;
     let actual_schema = reader.schema();
@@ -295,6 +306,9 @@ fn import_schema_capsule(py: Python<'_>, capsule: &Bound<'_, PyAny>) -> PyResult
 
 fn take_schema_capsule(py: Python<'_>, capsule: &Bound<'_, PyAny>) -> PyResult<FFI_ArrowSchema> {
     let pointer = capsule_pointer(capsule, b"arrow_schema\0", py)?;
+    // SAFETY: the validated Arrow schema capsule owns a live initialized
+    // FFI_ArrowSchema; Arrow's `from_raw` moves it out and clears its release
+    // callback in the capsule so that exactly one owner releases it.
     Ok(unsafe { FFI_ArrowSchema::from_raw(pointer.cast()) })
 }
 
@@ -304,7 +318,13 @@ fn import_array(
     ffi_schema: &FFI_ArrowSchema,
 ) -> PyResult<RecordBatch> {
     let array_pointer = capsule_pointer(array_capsule, b"arrow_array\0", py)?;
+    // SAFETY: the validated Arrow array capsule owns a live initialized
+    // FFI_ArrowArray under the Arrow C Data contract. `from_raw` transfers its
+    // release callback to this Rust value and clears the capsule's callback.
     let ffi_array = unsafe { FFI_ArrowArray::from_raw(array_pointer.cast()) };
+    // SAFETY: `ffi_array` and `ffi_schema` were exported by the same
+    // `__arrow_c_array__` call, satisfy the C Data layout contract, and remain
+    // alive for this import. `from_ffi` consumes the array owner exactly once.
     let data = unsafe { from_ffi(ffi_array, ffi_schema) }
         .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))?;
     let root = StructArray::from(data);
@@ -348,6 +368,10 @@ fn capsule_pointer(
             "Arrow protocol did not return a PyCapsule",
         ));
     }
+    // SAFETY: PyCapsule_GetPointer is called only for an actual PyCapsule, and
+    // `expected_name` is one of this adapter's static NUL-terminated protocol
+    // names. A non-null pointer is still trusted only as an Arrow protocol
+    // object; arbitrary or malformed native addresses cannot be validated.
     let pointer =
         unsafe { pyo3::ffi::PyCapsule_GetPointer(capsule.as_ptr(), expected_name.as_ptr().cast()) };
     if pointer.is_null() {
