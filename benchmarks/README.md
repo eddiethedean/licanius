@@ -64,3 +64,18 @@ python benchmarks/plot_phase_02.py \
 ```
 
 The generated assets are `phase-0.2-candidate-arrow-runtime`, `phase-0.2-candidate-arrow-memory`, `phase-0.2-candidate-python-rows`, `phase-0.2-candidate-coercion-runtime` and `phase-0.2-candidate-coercion-memory`, each in SVG and PNG. Managed workspace is reported separately from sampled RSS. RSS cases include prepared inputs and imported runtimes in their baseline; the external sampler can miss short peaks.
+
+### Before/after and prototype comparison
+
+`compare_prototype.py` reproduces the matched optimization study in [`phase-0.2-prototype-comparison.json`](../docs/releases/phase-0.2-prototype-comparison.json). Install the two stable-ABI Phase 0.2 wheels (before and after), the original POC 0.6 CPython 3.11 wheel, and a separate POC build with `simd::select()` forced to return `(portable, "portable-ablation")`, each in a separate target directory. Use the exact wheel hashes in the JSON. Run with Python 3.11 and the pinned benchmark dependencies:
+
+```bash
+python benchmarks/compare_prototype.py \
+  --site phase02_before=/path/to/before-site --wheel phase02_before=/path/to/before.whl \
+  --site phase02=/path/to/optimized-site --wheel phase02=/path/to/optimized.whl \
+  --site poc=/path/to/poc-site --wheel poc=/path/to/poc.whl \
+  --site portable=/path/to/portable-site --wheel portable=/path/to/portable.whl \
+  --output /tmp/prototype-comparison.json
+```
+
+The comparison runs 3 fresh timing processes per case (2 warmups, 5 calls) and one independent first-call RSS process; verification takes place after timing and the memory sampling handshake. Use `--cases` to select a workload subset. The POC has a coarser error code vocabulary and a different Python ABI, so comparisons check counts and ordered row/field positions and record both sets of codes. The `phase02_before` and `phase02` reports also match the exact expected primary code. The full peer benchmark used to regenerate the README is still run with `run_phase_02.py` and `plot_phase_02.py` above; the previous peer measurements are preserved in `docs/releases/phase-0.2-preoptimization-local.json`.

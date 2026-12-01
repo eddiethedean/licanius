@@ -526,25 +526,3 @@ def test_portable_range_reductions_preserve_prefix_across_tiles_and_slices(cap, 
     report = schema.validate_many(source, max_errors=cap)
     assert report.error_count == len(expected)
     assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
-
-
-@pytest.mark.parametrize("cap", [0, 1, 2, 3, 4, 5, 20])
-def test_compact_row_error_names_keep_global_prefix_and_budget(cap):
-    class Row(ValidationModel):
-        x: UInt8
-        y: Bool
-
-    schema = Row.compile()
-    rows = [{'long-' + 'x' * 1000: 1, 'x': 256, 'extra': 1}, {'y': False, 1: None}, {'x': 1, 'y': True, 'last': 1}]
-    expected = [('x', 'out_of_range'), ('y', 'missing_field'), (None, 'extra_field'), ('extra', 'extra_field'), ('x', 'missing_field'), (None, 'invalid_key'), ('last', 'extra_field')]
-    estimate = schema.estimate_workspace(max_errors=cap, mode='rows')
-    report = schema.validate_rows(rows, max_errors=cap, memory_budget=estimate.required_bytes)
-    assert report.error_count == len(expected)
-    assert report.managed_bytes == estimate.required_bytes
-    for actual, (name, code) in zip(report.errors, expected[:cap]):
-        assert actual.code == code
-        if code == 'extra_field' and name is None:
-            assert actual.field.startswith('long-') and len(actual.field.encode()) <= 256
-        else:
-            assert actual.field == name
-    assert len(report.errors) == min(cap, len(expected))

@@ -6,9 +6,9 @@ Licanius is a Rust-powered Python library for checking fixed-width numeric and b
 
 > **Phase 0.2 is in development.** The Python-row and coercion APIs shown below are unreleased changes in this branch. PyPI 0.1.0 includes strict Arrow validation only; these features will be available in the 0.2.0 release after its gates pass.
 
-![Phase 0.2 candidate Arrow memory evidence: 56,224 managed bytes at 100K, 1M and 5M rows; sampled RSS increase on 5M rows was 0.89 MiB for Licanius, 43.84 MiB for PyArrow and 2.75 MiB for Polars](https://raw.githubusercontent.com/eddiethedean/licanius/v0.2.0/docs/benchmark-graphics/phase-0.2-candidate-arrow-memory.svg)
+![Phase 0.2 candidate Arrow memory evidence: 56,224 managed bytes at 100K, 1M and 5M rows](https://raw.githubusercontent.com/eddiethedean/licanius/v0.2.0/docs/benchmark-graphics/phase-0.2-candidate-arrow-memory.svg)
 
-The 0.2 candidate uses the same **56,224 bytes of managed Rust workspace** from 100,000 to 5 million rows in the tested three-column Arrow workload. One separate process sampled the RSS increase during five-million-row validation at 0.89 MiB for Licanius, 43.84 MiB for PyArrow compute and 2.75 MiB for Polars expressions. These single RSS samples vary between runs and are distinct from managed workspace; see [the full benchmark notes](#phase-02-candidate-performance-and-memory) for the method, comparison limits and slower workloads.
+The 0.2 candidate validates five million fixed-width Arrow rows in **1.899 ms** with the same **56,224 bytes of managed Rust workspace** from 100,000 to five million rows. One separate process sampled the RSS increase at 1.000 MiB for Licanius, 43.734 MiB for PyArrow compute and 44.922 MiB for Polars expressions. These are local synthetic measurements with distinct output obligations and one RSS sample per engine; see [the full benchmark notes](#phase-02-candidate-performance-and-memory).
 
 [Documentation](https://github.com/eddiethedean/licanius/blob/v0.2.0/docs/CONTRACT.md) · [Benchmarks](https://github.com/eddiethedean/licanius/blob/v0.2.0/docs/PERFORMANCE.md) · [Roadmap](https://github.com/eddiethedean/licanius/blob/v0.2.0/ROADMAP.md) · [GitHub](https://github.com/eddiethedean/licanius)
 
@@ -203,7 +203,7 @@ Schema mismatches, unsupported inputs, producer failures, invalid limits and ins
 
 ## Phase 0.2 candidate performance and memory
 
-These are local release-profile measurements of the Phase 0.2 candidate, not published-release certification. The candidate wheel still has package metadata version `0.1.0`; it was built from source commit `906d6c32e78fcf7e068db91e7418b66a95ce64ed` and has SHA-256 `c4c9a11fe9043925231200f621301e2ec3e3551b8b57ff460bded11f5b94fd02`. The physical host was an Apple M4 Pro Mac mini with 24 GiB RAM, running macOS 26.7.3 and CPython 3.11.14. Timings use three fresh processes, two warmups and five calls per process; each RSS result is one separate first-call process with external 0.5 ms sampling.
+These are local release-profile measurements of the optimized Phase 0.2 candidate, not published-release certification. The candidate wheel still has package metadata version `0.1.0`; it was built from source commit `f4834e596fcc03e22afc4bc445f0fb9695534e5c` and has SHA-256 `7ea3c198366963214d685cfc91a279383a1e34dcd25f5bced5a0b01b4e27ad17`. The physical host was an Apple M4 Pro Mac mini with 24 GiB RAM, running macOS 26.7.3 and CPython 3.11.14. Timings use three fresh processes, two warmups and five calls per process; each RSS result is one separate first-call process with external 0.5 ms sampling.
 
 ### Arrow validation
 
@@ -211,32 +211,38 @@ These are local release-profile measurements of the Phase 0.2 candidate, not pub
 
 | Prepared Arrow workload | 0.1.0 | 0.2 candidate | PyArrow compute | Polars expressions |
 |---|---:|---:|---:|---:|
-| 100K valid rows | 1.156 ms | 0.994 ms | 0.466 ms | 0.786 ms |
-| 1M valid rows | 11.606 ms | 9.075 ms | 3.895 ms | 2.773 ms |
-| 1M invalid rows, 3M failed cells | 12.112 ms | 12.380 ms | 4.033 ms | 2.882 ms |
-| 5M valid rows | 57.318 ms | 46.744 ms | 43.890 ms | 25.684 ms |
+| 100K valid rows | 1.236 ms | 0.048 ms | 0.460 ms | 0.696 ms |
+| 1M valid rows | 11.442 ms | 0.395 ms | 3.789 ms | 2.658 ms |
+| 1M invalid rows, 3M failed cells | 11.784 ms | 0.454 ms | 4.068 ms | 3.227 ms |
+| 5M valid rows | 57.047 ms | 1.899 ms | 39.471 ms | 21.462 ms |
 
-The candidate improves the valid Arrow scans over 0.1 in these cases, while the 1M-invalid scan is effectively unchanged. PyArrow and Polars are faster on all four. The Licanius calls retain up to 100 ordered details; PyArrow and Polars return exact counts without those samples, so diagnostic obligations differ.
+The optimized candidate is faster than the 0.1 wheel and both native expression baselines on these four workloads. For 5M valid rows, the measured median is **20.8× faster than PyArrow compute and 11.3× faster than Polars expressions**. Licanius retains up to 100 ordered details; PyArrow and Polars return exact counts without those samples, so diagnostic obligations differ.
 
 ![Managed workspace and separately sampled RSS for the Arrow validation workload](https://raw.githubusercontent.com/eddiethedean/licanius/v0.2.0/docs/benchmark-graphics/phase-0.2-candidate-arrow-memory.svg)
 
-For the three-column, 100-error-cap workload, the candidate reserved 56,224 managed bytes at 100K, 1M and 5M rows. In the separate 5M valid-row RSS sample, increase was 0.891 MiB for the candidate, 1.406 MiB for 0.1, 43.844 MiB for PyArrow and 2.750 MiB for Polars. RSS is not the managed-memory budget; one sample per case can vary and may miss short peaks, and peer RSS includes temporary expression results.
+For the three-column, 100-error-cap workload, the candidate reserved 56,224 managed bytes at 100K, 1M and 5M rows. In the separate 5M valid-row RSS sample, increase was 1.000 MiB for the candidate, 1.031 MiB for 0.1, 43.734 MiB for PyArrow and 44.922 MiB for Polars. RSS is not the managed-memory budget; one sample per case can vary and may miss short peaks, and peer RSS includes temporary expression results.
 
 ### Python rows and optional coercion
 
 ![Runtime and sampled RSS comparison for strict validation of 100K Python records](https://raw.githubusercontent.com/eddiethedean/licanius/v0.2.0/docs/benchmark-graphics/phase-0.2-candidate-python-rows.svg)
 
-For 100K valid strict rows, Licanius report-only took 9.009 ms. Pydantic took 98.652 ms when returning a list of models and 69.798 ms when constructing and discarding one model at a time. msgspec took 5.774 ms when returning a Struct list and 17.369 ms when constructing and discarding per row. These outputs differ: Licanius returns a bounded report without rebuilding rows, while batch peers return model/Struct objects. The discard comparisons check acceptance but do not benchmark equivalent invalid-error reports. One-process RSS increases were 0.047 MiB for Licanius, 47.031 MiB for Pydantic's model list, 6.406 MiB for msgspec's Struct list, 0.203 MiB for Pydantic discard and 0.156 MiB for msgspec discard.
+For 100K valid strict rows, Licanius report-only took 8.492 ms. Pydantic took 103.934 ms when returning a list of models and 70.095 ms when constructing and discarding one model at a time. msgspec took 5.519 ms when returning a Struct list and 16.992 ms when constructing and discarding per row. These outputs differ: Licanius returns a bounded report without rebuilding rows, while batch peers return model/Struct objects. The discard comparisons check acceptance but do not benchmark equivalent invalid-error reports. One-process RSS increases were 0.047 MiB for Licanius, 48.234 MiB for Pydantic’s model list, 6.375 MiB for msgspec’s Struct list, 0.172 MiB for Pydantic discard and 0.172 MiB for msgspec discard.
 
 ![Runtime comparison of report-only coercion and retained normalized output at three string-conversion rates](https://raw.githubusercontent.com/eddiethedean/licanius/v0.2.0/docs/benchmark-graphics/phase-0.2-candidate-coercion-runtime.svg)
 
-At 100K rows, report-only Licanius coercion took 8.797, 9.275 and 13.869 ms with 0%, 10% and 100% of rows converted from strings. Explicit canonical-dictionary output took 9.116, 11.492 and 23.905 ms. The matching Pydantic report-only loop took 71.940, 70.860 and 75.821 ms; its retained model-list path took 92.170, 90.380 and 108.966 ms. msgspec's report-only discard loop took 17.386, 17.507 and 21.294 ms, and its Struct-list output path took 5.472, 6.046 and 9.128 ms. msgspec is faster for retained Struct output; the Licanius report and canonical dictionaries have different output semantics.
+At 100K rows, `report` means Licanius returns a bounded report; Pydantic and msgspec validate one row at a time and discard the returned object. `output` means normalized dictionaries, BaseModels or Structs respectively. The indicated percent of rows has all four fields represented as strings. msgspec remains faster at retained Struct output; the representations and full diagnostic obligations differ.
+
+| String-converted rows | Licanius report | Licanius dict output | Pydantic report | Pydantic model list | msgspec report | msgspec Struct list |
+|---|---:|---:|---:|---:|---:|---:|
+| 0% | 8.450 ms | 9.241 ms | 71.713 ms | 101.868 ms | 17.898 ms | 5.541 ms |
+| 10% | 9.193 ms | 10.567 ms | 72.566 ms | 103.369 ms | 17.893 ms | 5.967 ms |
+| 100% | 12.319 ms | 22.312 ms | 74.695 ms | 94.163 ms | 20.398 ms | 8.749 ms |
 
 ![Separately sampled RSS increase for coercion report-only and retained outputs](https://raw.githubusercontent.com/eddiethedean/licanius/v0.2.0/docs/benchmark-graphics/phase-0.2-candidate-coercion-memory.svg)
 
-Licanius managed workspace measured 56,160 bytes for report-only coercion and 56,224 bytes for output staging in all three conversion cases. That excludes Python output objects. At 100% conversion, sampled RSS increase was 0.016 MiB for report-only Licanius, 25.219 MiB for a list of canonical dictionaries, 54.703 MiB for Pydantic models, and 13.078 MiB for msgspec Structs. With 0% converted rows, `coerce_rows()` reuses the source list by identity. These are separate single-process first-call RSS samples, not allocation totals.
+Licanius managed workspace measured 32,356 bytes for report-only coercion and 32,420 bytes for output staging in all three conversion cases. That excludes Python output objects. At 100% conversion, sampled RSS increase was 0.078 MiB for report-only Licanius, 25.375 MiB for a list of canonical dictionaries, 54.422 MiB for Pydantic models, and 13.078 MiB for msgspec Structs. With 0% converted rows, `coerce_rows()` reuses the source list by identity. These are separate single-process first-call RSS samples, not allocation totals.
 
-The complete [raw benchmark evidence](https://github.com/eddiethedean/licanius/blob/v0.2.0/docs/releases/phase-0.2-local-candidate.json) contains all 117 timing process runs and 27 RSS runs, per-process samples, artifact hashes, environment versions and result checks. The [reproduction guide](https://github.com/eddiethedean/licanius/blob/v0.2.0/benchmarks/README.md) includes the build, install, timing and plotting commands. This desktop run is advisory rather than isolated-host certification. It does not establish a general speed multiplier or show that Licanius is faster than every competitor.
+The complete [raw benchmark evidence](https://github.com/eddiethedean/licanius/blob/v0.2.0/docs/releases/phase-0.2-local-candidate.json) contains 117 timing process runs and 27 separate RSS runs. The [prototype comparison](https://github.com/eddiethedean/licanius/blob/v0.2.0/docs/releases/phase-0.2-prototype-comparison.json) and [reproduction guide](https://github.com/eddiethedean/licanius/blob/v0.2.0/benchmarks/README.md) include additional before/after results and commands. These are synthetic desktop workloads, not isolated-host release certification or a general claim of superiority.
 
 ## Compatibility and scope
 
