@@ -844,34 +844,8 @@ def test_arrow_stream_release_callback_runs_once_after_producer_error(employee_s
     assert calls == [1]
 
 
-@pytest.mark.parametrize("limit,expected_pulls,producer_fails", [(0, 1, False), (1, 2, False), (1, 2, True), (2, 3, False)])
-def test_arrow_limit_probe_releases_stream_and_every_returned_batch_once(
-    employee_schema, limit, expected_pulls, producer_fails
-):
-    from licanius import LimitExceededError
-
-    table = employee_table()
-    batch = table.to_batches()[0]
-    empty = batch.slice(0, 0)
-    pulls = []
-
-    def batches():
-        pulls.append("empty")
-        yield empty
-        pulls.append("second")
-        if producer_fails:
-            raise RuntimeError("probe failure")
-        yield batch
-        pulls.append("third")
-        yield batch
-        raise AssertionError("source drained after limit probe")
-
-    reader = pa.RecordBatchReader.from_batches(batch.schema, batches())
-    exported = reader.__arrow_c_stream__()
-    stream_calls, stream_callback = _count_arrow_capsule_release(
-        exported, b"arrow_array_stream", _CArrowArrayStream
-    )
-
+def _count_arrow_stream_batch_releases(exported):
+    """Count releases of each live array returned by a valid stream."""
     get_pointer = ctypes.pythonapi.PyCapsule_GetPointer
     get_pointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
     get_pointer.restype = ctypes.c_void_p
@@ -899,6 +873,37 @@ def test_arrow_limit_probe_releases_stream_and_every_returned_batch_once(
 
     wrapped_next = get_next_type(count_next)
     raw_stream.get_next = ctypes.cast(wrapped_next, ctypes.c_void_p).value
+    return records, wrapped_next
+
+
+@pytest.mark.parametrize("limit,expected_pulls,producer_fails", [(0, 1, False), (1, 2, False), (1, 2, True), (2, 3, False)])
+def test_arrow_limit_probe_releases_stream_and_every_returned_batch_once(
+    employee_schema, limit, expected_pulls, producer_fails
+):
+    from licanius import LimitExceededError
+
+    table = employee_table()
+    batch = table.to_batches()[0]
+    empty = batch.slice(0, 0)
+    pulls = []
+
+    def batches():
+        pulls.append("empty")
+        yield empty
+        pulls.append("second")
+        if producer_fails:
+            raise RuntimeError("probe failure")
+        yield batch
+        pulls.append("third")
+        yield batch
+        raise AssertionError("source drained after limit probe")
+
+    reader = pa.RecordBatchReader.from_batches(batch.schema, batches())
+    exported = reader.__arrow_c_stream__()
+    stream_calls, stream_callback = _count_arrow_capsule_release(
+        exported, b"arrow_array_stream", _CArrowArrayStream
+    )
+    records, wrapped_next = _count_arrow_stream_batch_releases(exported)
 
     class StreamOnly:
         def __arrow_c_stream__(self, requested_schema=None):
@@ -936,6 +941,7 @@ def test_arrow_stream_rejects_null_record_roots_and_releases_owner(max_batches):
     calls, release_callback = _count_arrow_capsule_release(
         exported, b"arrow_array_stream", _CArrowArrayStream
     )
+    records, wrapped_next = _count_arrow_stream_batch_releases(exported)
 
     class StreamOnly:
         def __arrow_c_stream__(self):
@@ -948,7 +954,8 @@ def test_arrow_stream_rejects_null_record_roots_and_releases_owner(max_batches):
         with pytest.raises(LimitExceededError):
             schema.validate_many(StreamOnly(), max_batches=max_batches)
     assert calls == [1]
-    assert release_callback
+    assert [count for count, _ in records] == [[1], [1]]
+    assert release_callback and wrapped_next
 
 
 def test_native_arrow_scan_observes_interrupt_and_releases_owner(employee_schema):
