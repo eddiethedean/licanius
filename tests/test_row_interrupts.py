@@ -1,0 +1,60 @@
+import itertools
+import operator
+import signal
+import sys
+
+import pytest
+
+from licanius import UInt64, ValidationModel
+
+
+class Event(ValidationModel):
+    id: UInt64
+    unchanged: UInt64
+
+
+@pytest.mark.skipif(not hasattr(signal, "ITIMER_VIRTUAL"), reason="requires a POSIX CPU timer")
+@pytest.mark.parametrize("coerce_output", [False, True])
+def test_native_row_scan_observes_keyboard_interrupt(coerce_output):
+    schema = Event.compile()
+    if coerce_output:
+        unchanged = int("1125899906842641")
+        row = {"id": "12345", "unchanged": unchanged}
+        row_count = 1_000_000
+        rows = [row] * row_count
+        validate = schema.coerce_rows
+        original_references = sys.getrefcount(unchanged)
+        output_counts = []
+    else:
+        row = {"id": 1, "unchanged": 0}
+        row_count = 20_000_000
+        # A native iterator lets us check how far the scan went without Python
+        # bytecode running between rows and handling the signal on its own.
+        rows = itertools.repeat(row, row_count)
+        validate = schema.validate_rows
+
+    def interrupt(signum, frame):
+        if coerce_output:
+            # Every normalized dictionary retains the original unchanged value.
+            output_counts.append(sys.getrefcount(unchanged) - original_references)
+        raise KeyboardInterrupt
+
+    handler = signal.signal(signal.SIGVTALRM, interrupt)
+    timer = signal.setitimer(signal.ITIMER_VIRTUAL, 0)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            signal.setitimer(signal.ITIMER_VIRTUAL, 0.02)
+            validate(rows, max_errors=0)
+    finally:
+        signal.setitimer(signal.ITIMER_VIRTUAL, 0)
+        signal.signal(signal.SIGVTALRM, handler)
+        signal.setitimer(signal.ITIMER_VIRTUAL, *timer)
+
+    if coerce_output:
+        assert len(output_counts) == 1
+        assert 0 < output_counts[0] < row_count
+        assert sys.getrefcount(unchanged) == original_references
+        assert rows[0] is rows[-1] is row
+        assert row == {"id": "12345", "unchanged": unchanged}
+    else:
+        assert 0 < operator.length_hint(rows) < row_count

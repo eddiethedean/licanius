@@ -1,0 +1,240 @@
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import math
+from pathlib import Path
+import platform
+import random
+import sys
+from typing import Annotated
+
+import pyarrow as pa
+import pytest
+
+from licanius import (
+    Bool, Eq, FailureCount, Float64, InvalidOptionError, MemoryBudgetError, MultipleOf,
+    Ne, Range, SchemaMismatchError, UInt8, UInt64, ValidationIssue, ValidationModel,
+)
+
+
+class Primitive(ValidationModel):
+    id: Annotated[UInt64, Range(1, 1000)]
+    age: Annotated[UInt8, Range(18, 120)]
+    salary: Annotated[Float64, Range(0.0, 100.0)]
+
+
+def make_batch(ids, ages, salaries):
+    return pa.record_batch(
+        [pa.array(ids, pa.uint64()), pa.array(ages, pa.uint8()), pa.array(salaries, pa.float64())],
+        names=["id", "age", "salary"],
+    )
+
+
+def primitive_code(field, value):
+    if value is None:
+        return "null_not_allowed"
+    if field == 2 and not math.isfinite(value):
+        return "non_finite"
+    lo, hi = [(1, 1000), (18, 120), (0.0, 100.0)][field]
+    return "lower_bound" if value < lo else "upper_bound" if value > hi else None
+
+
+@pytest.fixture(scope="module")
+def parallel_data():
+    count = 2_100_109
+    ids = [0 if i % 97 == 0 else 1001 if i % 211 == 0 else 8 for i in range(count)]
+    ages = [None if i % 3 == 0 else 123 if i % 31 == 0 else 31 for i in range(count)]
+    salaries = [-0.0 if i % 7 else math.nan if i % 11 else math.inf for i in range(count)]
+    start = 13
+    values = ids[start:], ages[start:], salaries[start:]
+    groups = Counter()
+    prefix = []
+    names = ("id", "age", "salary")
+    for row, record in enumerate(zip(*values)):
+        for field, value in enumerate(record):
+            code = primitive_code(field, value)
+            if code:
+                groups[field, code] += 1
+                if len(prefix) < 1500:
+                    prefix.append(ValidationIssue(row, field, names[field], code))
+    summary = tuple(FailureCount(f, names[f], code, n) for (f, code), n in sorted(groups.items()))
+    return make_batch(ids, ages, salaries).slice(start), prefix, summary
+
+
+@pytest.mark.parametrize("workers", [1, 2, 4, 8])
+@pytest.mark.parametrize("cap", [0, 1, 100, 1500])
+def test_parallel_arrow_matches_independent_ordered_oracle(parallel_data, workers, cap):
+    batch, prefix, summary = parallel_data
+    schema = Primitive.compile()
+    for summarize in (False, True):
+        estimate = schema.estimate_workspace(workers=workers, max_errors=cap, summarize=summarize)
+        report = schema.validate_many(
+            batch, workers=workers, max_errors=cap, summarize=summarize,
+            memory_budget=estimate.required_bytes,
+        )
+        assert report.rows_examined == batch.num_rows
+        assert report.error_count == sum(g.count for g in summary)
+        assert report.errors == tuple(prefix[:cap])
+        assert report.failure_summary == (summary if summarize else None)
+        assert not report.valid and report.truncated
+        assert report.requested_workers == workers
+        assert 1 <= report.effective_workers <= estimate.effective_workers_upper_bound
+        assert report.managed_bytes == estimate.required_bytes == sum(dict(report.capacities).values())
+        assert report.managed_bytes <= 128 * 1024 or cap > 100
+        if workers == 1 or cap > 1024:
+            assert report.effective_workers == 1
+
+
+def test_parallel_stream_prefix_survives_repeated_and_concurrent_calls(parallel_data):
+    batch, prefix, summary = parallel_data
+    schema = Primitive.compile()
+    midpoint = batch.num_rows // 2
+    chunks = [batch.slice(0, 0), batch.slice(0, 17), batch.slice(17, midpoint - 17),
+              batch.slice(midpoint), batch.slice(0, 0)]
+
+    def validate(workers):
+        reader = pa.RecordBatchReader.from_batches(batch.schema, chunks)
+        return schema.validate_many(reader, workers=workers, summarize=True)
+
+    with ThreadPoolExecutor(3) as clients:
+        reports = list(clients.map(validate, [4, 8, 2, 4, 8, 2]))
+    for report in reports:
+        assert report.rows_examined == batch.num_rows
+        assert report.errors == tuple(prefix[:100])
+        assert report.failure_summary == summary
+    for first, second in zip(reports, reports[3:]):
+        assert first == second
+        assert first.effective_workers == second.effective_workers
+        assert first.simd_backends == second.simd_backends
+
+
+@pytest.mark.parametrize("options", [
+    {"workers": True}, {"workers": 0}, {"workers": 65}, {"workers": 1.0}, {"summarize": 1},
+    {"max_errors": sys.maxsize},
+])
+def test_invalid_options_leave_producer_untouched(options):
+    class Producer:
+        @property
+        def __arrow_c_stream__(self):
+            pytest.fail("producer accessed during option preflight")
+
+    schema = Primitive.compile()
+    with pytest.raises(InvalidOptionError):
+        schema.validate_many(Producer(), **options)
+    with pytest.raises(InvalidOptionError):
+        schema.estimate_workspace(**options)
+
+
+@pytest.mark.parametrize("cap", [0, 100, 1025])
+def test_arrow_workspace_preflight_and_stable_empty_capacity(cap):
+    schema = Primitive.compile()
+    estimate = schema.estimate_workspace(workers=8, summarize=True, max_errors=cap)
+    if cap > 1024:
+        assert estimate.effective_workers_upper_bound == 1
+        assert "exact" in estimate.estimate
+    else:
+        assert estimate.effective_workers_upper_bound == 8
+        assert "conservative" in estimate.estimate
+
+    class Producer:
+        @property
+        def __arrow_c_array__(self):
+            pytest.fail("producer accessed during budget preflight")
+
+    for budget in (0, estimate.required_bytes - 1):
+        with pytest.raises(MemoryBudgetError) as caught:
+            schema.validate_many(Producer(), workers=8, summarize=True, max_errors=cap, memory_budget=budget)
+        assert caught.value.required_bytes == estimate.required_bytes
+        assert caught.value.budget_bytes == budget
+
+    for length in (0, 1, 101):
+        batch = make_batch([1] * length, [18] * length, [0.0] * length)
+        report = schema.validate_many(batch, workers=8, summarize=True, max_errors=cap,
+                                      memory_budget=estimate.required_bytes)
+        assert report.valid and report.failure_summary == ()
+        assert report.effective_workers == min(length, 1)
+        assert report.simd_backends == (("portable",) if length else ())
+        assert report.managed_bytes == estimate.required_bytes
+    with pytest.raises(SchemaMismatchError):
+        schema.validate_many(pa.record_batch([pa.array([1])], names=["wrong"]),
+                             workers=8, summarize=True)
+
+
+def test_vacuous_fields_skip_kernels_even_with_nullable_payloads():
+    class Vacuous(ValidationModel):
+        value: UInt64 | None
+        flag: Bool
+
+    batch = pa.record_batch([pa.array([None, 0], pa.uint64()), pa.array([False, True])],
+                            names=["value", "flag"])
+    for summarize in (False, True):
+        report = Vacuous.compile().validate_many(batch, workers=64, summarize=summarize)
+        assert report.valid and report.effective_workers == 1
+        assert report.simd_backends == ()
+
+
+def test_linux_x86_avx2_backend_matches_unsigned_scalar_oracle():
+    if sys.platform != "linux" or platform.machine() != "x86_64":
+        pytest.skip("requires a Linux x86-64 runner")
+    flags = next((line.split(":", 1)[1].split() for line in Path("/proc/cpuinfo").read_text().splitlines()
+                  if line.startswith("flags") and ":" in line), ())
+    if "avx2" not in flags:
+        pytest.skip("runner does not expose AVX2")
+
+    low, high = 2**63 - 11, 2**63 + 17
+
+    class Unsigned(ValidationModel):
+        value: Annotated[UInt64, Range(low, high)]
+
+    extremes = [0, low - 1, low, 2**63, high, high + 1, 2**64 - 1]
+    values = [extremes[i % len(extremes)] for i in range(401)]
+    batch = pa.record_batch([pa.array(values, pa.uint64())], names=["value"])
+    compiled = Unsigned.compile()
+    for offset in range(16):
+        length = 256 + offset
+        expected = [
+            ValidationIssue(row, 0, "value", "lower_bound" if value < low else "upper_bound")
+            for row, value in enumerate(values[offset:offset + length])
+            if not low <= value <= high
+        ]
+        report = compiled.validate_many(batch.slice(offset, length), max_errors=100)
+        assert report.simd_backends == ("avx2",)
+        assert report.error_count == len(expected)
+        assert report.errors == tuple(expected[:100])
+
+
+def test_offsets_validity_density_and_combined_rules_against_scalar_oracle():
+    class Mixed(ValidationModel):
+        v: Annotated[UInt64, Range(1, 255), Ne(7), MultipleOf(2)]
+        b: Annotated[Bool, Eq(True)] | None
+
+    rng = random.Random(371114)
+    for layout in ("clustered", "alternating", "sparse", "all_null", "all_valid"):
+        ids = [rng.choice([0, 1, 2, 7, 254, 255, 256, 2**64 - 1]) for _ in range(401)]
+        flags = [rng.choice([False, True]) for _ in ids]
+        for k in range(len(ids)):
+            if (layout == "clustered" and k < 96
+                or layout == "alternating" and k % 2
+                or layout == "sparse" and k % 97 == 0
+                or layout == "all_null"):
+                ids[k] = None
+                flags[-1-k] = None
+        batch = pa.record_batch([pa.array(ids, pa.uint64()), pa.array(flags, pa.bool_())], names=["v", "b"])
+        for offset in range(64):
+            count = 273 + offset % 16
+            issues = []
+            for row, (v, b) in enumerate(zip(ids[offset:offset+count], flags[offset:offset+count])):
+                code = ("null_not_allowed" if v is None else "lower_bound" if v < 1 else
+                        "upper_bound" if v > 255 else "forbidden_value" if v == 7 else
+                        "not_multiple_of" if v % 2 else None)
+                if code:
+                    issues.append(ValidationIssue(row, 0, "v", code))
+                if b is False:
+                    issues.append(ValidationIssue(row, 1, "b", "not_equal"))
+            groups = Counter((e.field_index, e.field, e.code) for e in issues)
+            for summarize in (False, True):
+                report = Mixed.compile().validate_many(batch.slice(offset, count), workers=4,
+                                                      summarize=summarize, max_errors=100)
+                assert report.error_count == len(issues)
+                assert report.errors == tuple(issues[:100])
+                expected = tuple(FailureCount(*g, n) for g, n in sorted(groups.items()))
+                assert report.failure_summary == (expected if summarize else None)

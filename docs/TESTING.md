@@ -54,9 +54,9 @@ Keep Python row fixtures independent of Arrow producer fixtures so row support r
 
 The exact `v0.2.0` release commit `c9460bf100dbd2331497bcbb0d73571eb849f3d7` passed [17 main CI checks](https://github.com/eddiethedean/licanius/actions/runs/46769117065) and [21 required tag release jobs](https://github.com/eddiethedean/licanius/actions/runs/46770004628), covering eight platforms, Python 3.11–3.14 where supported, source-archive rebuild, documentation, bundle verification and PyPI publishing. All nine published artifacts matched the CI manifest. Independent download and installation of the published macOS ARM64 wheel passed all 295 Python tests; the local release preflight passed all 12 Rust tests, formatting and Clippy. See [release evidence](releases/0.2.0.md).
 
-## Phase 0.3 planned verification
+## Phase 0.3 verification
 
-The [0.3 plan](phases/0.3.md) covers 3A–3G before implementation. Add forced-portable and native-ISA fixtures on actual x86_64 and ARM64 hardware, deterministic partition/prefix equivalence, checked worker/summary workspace boundaries before export, release-callback ownership and worker join behavior, invalid/missing/null Python rows (serial), summary cap-zero parity, and concurrent calls with stable source buffers. Run the published 0.2 baseline on the same host; preserve exact report semantics, disclose fail-fast or retained-output peer differences, and do not treat sampled row indices as a full invalid-row list. The release gate requires real cross-platform wheels and refreshed measured benchmark documentation.
+The [0.3 plan](phases/0.3.md) defines 3A–3G. The Rust fixture compares native and forced-portable UInt64 counts at all vector tails and offsets, against an independent scalar comparison. The installed wheel tests exercise deterministic partition/prefix equivalence, checked worker/summary workspace boundaries before export, release-callback ownership and worker join behavior, invalid/missing/null Python rows (serial), summary cap-zero parity, and concurrent calls with stable source buffers. Run the published 0.2 baseline on the same host; preserve exact report semantics, disclose fail-fast or retained-output peer differences, and do not treat sampled row indices as a full invalid-row list. The release gate requires real cross-platform wheels and refreshed measured benchmark documentation.
 
 ## Method
 

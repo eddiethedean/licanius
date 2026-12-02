@@ -767,8 +767,10 @@ def _count_arrow_capsule_release(capsule, capsule_name, layout):
 
 @pytest.mark.parametrize("protocol", ["array", "stream"])
 @pytest.mark.parametrize("reject_schema", [False, True])
-def test_arrow_release_callbacks_run_exactly_once(protocol, reject_schema, employee_schema):
-    batch = employee_table().to_batches()[0]
+@pytest.mark.parametrize("workers", [1, 4])
+def test_arrow_release_callbacks_run_exactly_once(protocol, reject_schema, employee_schema, workers):
+    size = 1_050_000 if workers > 1 else 3
+    batch = employee_table([1] * size, [30] * size, [10.0] * size).to_batches()[0]
     if reject_schema:
         batch = batch.rename_columns(["wrong_name", "age", "salary"])
     callbacks = []
@@ -804,9 +806,9 @@ def test_arrow_release_callbacks_run_exactly_once(protocol, reject_schema, emplo
     callbacks.extend(callback for _, callback in calls)
     if reject_schema:
         with pytest.raises(SchemaMismatchError):
-            employee_schema.validate_many(source)
+            employee_schema.validate_many(source, workers=workers)
     else:
-        assert employee_schema.validate_many(source).rows_examined == batch.num_rows
+        assert employee_schema.validate_many(source, workers=workers).rows_examined == batch.num_rows
 
     del source, exported, batch
     callbacks.clear()
@@ -814,8 +816,10 @@ def test_arrow_release_callbacks_run_exactly_once(protocol, reject_schema, emplo
     assert [count[0] for count, _ in calls] == [1] * len(calls)
 
 
-def test_arrow_stream_release_callback_runs_once_after_producer_error(employee_schema):
-    table = employee_table()
+@pytest.mark.parametrize("workers", [1, 4])
+def test_arrow_stream_release_callback_runs_once_after_producer_error(employee_schema, workers):
+    size = 1_050_000 if workers > 1 else 3
+    table = employee_table([1] * size, [30] * size, [10.0] * size)
 
     def batches():
         yield table.to_batches()[0]
@@ -833,11 +837,43 @@ def test_arrow_stream_release_callback_runs_once_after_producer_error(employee_s
 
     source = StreamOnly()
     with pytest.raises(ProducerError, match="instrumented stream failure"):
-        employee_schema.validate_many(source)
+        employee_schema.validate_many(source, workers=workers)
 
     del source, exported, reader, table, callback
     gc.collect()
     assert calls == [1]
+
+
+def _count_arrow_stream_batch_releases(exported):
+    """Count releases of each live array returned by a valid stream."""
+    get_pointer = ctypes.pythonapi.PyCapsule_GetPointer
+    get_pointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
+    get_pointer.restype = ctypes.c_void_p
+    raw_stream = _CArrowArrayStream.from_address(get_pointer(exported, b"arrow_array_stream"))
+    get_next_type = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+    release_type = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
+    original_get_next = get_next_type(raw_stream.get_next)
+    records = []
+
+    def count_next(stream, out):
+        status = original_get_next(stream, out)
+        raw = _CArrowArray.from_address(out)
+        if status == 0 and raw.release:
+            original_release = release_type(raw.release)
+            count = [0]
+
+            def release(address):
+                count[0] += 1
+                original_release(address)
+
+            wrapper = release_type(release)
+            records.append((count, wrapper))
+            raw.release = ctypes.cast(wrapper, ctypes.c_void_p).value
+        return status
+
+    wrapped_next = get_next_type(count_next)
+    raw_stream.get_next = ctypes.cast(wrapped_next, ctypes.c_void_p).value
+    return records, wrapped_next
 
 
 @pytest.mark.parametrize("limit,expected_pulls,producer_fails", [(0, 1, False), (1, 2, False), (1, 2, True), (2, 3, False)])
@@ -867,34 +903,7 @@ def test_arrow_limit_probe_releases_stream_and_every_returned_batch_once(
     stream_calls, stream_callback = _count_arrow_capsule_release(
         exported, b"arrow_array_stream", _CArrowArrayStream
     )
-
-    get_pointer = ctypes.pythonapi.PyCapsule_GetPointer
-    get_pointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
-    get_pointer.restype = ctypes.c_void_p
-    raw_stream = _CArrowArrayStream.from_address(get_pointer(exported, b"arrow_array_stream"))
-    get_next_type = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
-    release_type = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
-    original_get_next = get_next_type(raw_stream.get_next)
-    records = []
-
-    def count_next(stream, out):
-        status = original_get_next(stream, out)
-        raw = _CArrowArray.from_address(out)
-        if status == 0 and raw.release:
-            original_release = release_type(raw.release)
-            count = [0]
-
-            def release(address):
-                count[0] += 1
-                original_release(address)
-
-            wrapper = release_type(release)
-            records.append((count, wrapper))
-            raw.release = ctypes.cast(wrapper, ctypes.c_void_p).value
-        return status
-
-    wrapped_next = get_next_type(count_next)
-    raw_stream.get_next = ctypes.cast(wrapped_next, ctypes.c_void_p).value
+    records, wrapped_next = _count_arrow_stream_batch_releases(exported)
 
     class StreamOnly:
         def __arrow_c_stream__(self, requested_schema=None):
@@ -912,3 +921,82 @@ def test_arrow_limit_probe_releases_stream_and_every_returned_batch_once(
     assert all(count == [1] for count, _ in records)
     # Retain ctypes callback objects until the owned Arrow stream was released.
     assert stream_callback and wrapped_next
+
+
+@pytest.mark.parametrize("max_batches", [None, 1])
+def test_arrow_stream_rejects_null_record_roots_and_releases_owner(max_batches):
+    from licanius import LimitExceededError, UnsupportedInputError
+
+    class Event(ValidationModel):
+        id: UInt64
+
+    values = pa.array([10, 11, 12], type=pa.uint64())
+    valid = pa.StructArray.from_arrays([values], names=["id"])
+    masked = pa.StructArray.from_arrays(
+        [values], names=["id"], mask=pa.array([False, True, False])
+    ).slice(1, 2)
+    schema = Event.compile()
+    assert schema.validate_many(pa.chunked_array([valid])).rows_examined == len(valid)
+    exported = pa.chunked_array([valid, masked]).__arrow_c_stream__()
+    calls, release_callback = _count_arrow_capsule_release(
+        exported, b"arrow_array_stream", _CArrowArrayStream
+    )
+    records, wrapped_next = _count_arrow_stream_batch_releases(exported)
+
+    class StreamOnly:
+        def __arrow_c_stream__(self):
+            return exported
+
+    if max_batches is None:
+        with pytest.raises(UnsupportedInputError, match="record root may not contain null rows"):
+            schema.validate_many(StreamOnly())
+    else:
+        with pytest.raises(LimitExceededError):
+            schema.validate_many(StreamOnly(), max_batches=max_batches)
+    assert calls == [1]
+    assert [count for count, _ in records] == [[1], [1]]
+    assert release_callback and wrapped_next
+
+
+def test_native_arrow_scan_observes_interrupt_and_releases_owner(employee_schema):
+    import _thread
+    import sys
+    from threading import Event, Thread
+
+    size = 1_300_000
+    batch = employee_table([1] * size, [30] * size, [10.0] * size).to_batches()[0]
+    exported = batch.__arrow_c_array__()
+    calls, release_callback = _count_arrow_capsule_release(exported[1], b"arrow_array", _CArrowArray)
+    exported_to_native = Event()
+    ready = Event()
+
+    class ArrayOnly:
+        def __arrow_c_array__(self):
+            exported_to_native.set()
+            return exported
+
+    def interrupt():
+        ready.set()
+        if exported_to_native.wait(timeout=5):
+            _thread.interrupt_main()
+
+    thread = Thread(target=interrupt)
+    switch_interval = sys.getswitchinterval()
+    try:
+        # Keep the exporter and native import on the same Python timeslice.
+        # The waiting thread can run when the scan releases the GIL.
+        sys.setswitchinterval(10.0)
+        thread.start()
+        assert ready.wait(timeout=5)
+        returned = False
+        with pytest.raises(KeyboardInterrupt):
+            employee_schema.validate_many(ArrayOnly(), workers=4, summarize=True)
+            returned = True
+            thread.join(timeout=5)
+        assert not returned
+    finally:
+        sys.setswitchinterval(switch_interval)
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert calls == [1]
+    assert release_callback

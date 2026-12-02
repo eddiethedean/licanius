@@ -1,0 +1,1633 @@
+{
+  "source_commit": "e0e2c7fe150ac6bc9fe811061bdb0646769ce17f",
+  "artifacts": {
+    "candidate": {
+      "filename": "licanius-0.3.0-cp311-abi3-macosx_11_0_arm64.whl",
+      "sha256": "984faa0192c9c0eda869ba56ad76737f3efe6229f68567c985f674023b794069"
+    },
+    "published": {
+      "filename": "licanius-0.2.0-cp311-abi3-macosx_11_0_arm64.whl",
+      "sha256": "e946cc0557bb01776f69ed4e05fa29d16e59daf36ac4433379cf485390408304"
+    },
+    "portable": {
+      "filename": "licanius-0.3.0-cp311-abi3-macosx_11_0_arm64.whl",
+      "sha256": "1f05af8aeacb6961deb06d49287920b88aa69b8f17f05182e8828d9b38c653a5"
+    }
+  },
+  "cpu": "Apple M4 Pro Mac mini (Mac16,11)",
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "python": "3.11.14",
+  "dependencies": {
+    "pyarrow": "23.0.1",
+    "numpy": "2.4.3",
+    "polars": "1.39.3",
+    "psutil": "7.2.2",
+    "pydantic": "2.13.4",
+    "msgspec": "0.20.0"
+  },
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)\nbinary: rustc\ncommit-hash: ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96\ncommit-date: 2026-05-25\nhost: aarch64-apple-darwin\nrelease: 1.96.0\nLLVM version: 22.1.2",
+  "load_start": [
+    4.26025390625,
+    3.34033203125,
+    3.150390625
+  ],
+  "processes": 9,
+  "warmups": 2,
+  "repetitions": 7,
+  "seed": 302,
+  "runs": [
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "published",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        43000.0,
+        21959.0,
+        20958.0,
+        18708.0,
+        18125.0,
+        21083.0,
+        18667.0
+      ],
+      "median_ns": 20958.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56160,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 32,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 1,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104431616,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 103055360,
+      "rss_external_peak_bytes": 104153088,
+      "rss_external_delta_bytes": 1097728,
+      "rss_external_samples": 16,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "published",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        4749.34375,
+        4251.296875,
+        4164.0625,
+        4150.390625,
+        4131.515625,
+        4121.734375,
+        4041.015625
+      ],
+      "median_ns": 4150.390625,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56224,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 96,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 0,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104202240,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 102842368,
+      "rss_external_peak_bytes": 103940096,
+      "rss_external_delta_bytes": 1097728,
+      "rss_external_samples": 17,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "candidate-1",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        5996.09375,
+        5313.796875,
+        5032.546875,
+        5014.328125,
+        5080.734375,
+        4969.40625,
+        5000.0
+      ],
+      "median_ns": 5032.546875,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 0,
+        "backends": []
+      },
+      "rss_hwm_bytes": 104398848,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 103022592,
+      "rss_external_peak_bytes": 103383040,
+      "rss_external_delta_bytes": 360448,
+      "rss_external_samples": 17,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "candidate-1",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        45958.0,
+        23667.0,
+        22958.0,
+        20125.0,
+        19542.0,
+        24042.0,
+        20250.0
+      ],
+      "median_ns": 22958.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 1,
+        "backends": [
+          "portable"
+        ]
+      },
+      "rss_hwm_bytes": 104628224,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 103268352,
+      "rss_external_peak_bytes": 104497152,
+      "rss_external_delta_bytes": 1228800,
+      "rss_external_samples": 16,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "candidate-1",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        46625.0,
+        23667.0,
+        22917.0,
+        20209.0,
+        19458.0,
+        23834.0,
+        20292.0
+      ],
+      "median_ns": 22917.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 1,
+        "backends": [
+          "portable"
+        ]
+      },
+      "rss_hwm_bytes": 104873984,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 103514112,
+      "rss_external_peak_bytes": 104742912,
+      "rss_external_delta_bytes": 1228800,
+      "rss_external_samples": 16,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "candidate-1",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        6352.21875,
+        5494.78125,
+        5038.421875,
+        5137.359375,
+        5205.078125,
+        5257.171875,
+        5151.6875
+      ],
+      "median_ns": 5205.078125,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 0,
+        "backends": []
+      },
+      "rss_hwm_bytes": 104333312,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 102940672,
+      "rss_external_peak_bytes": 103415808,
+      "rss_external_delta_bytes": 475136,
+      "rss_external_samples": 19,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "published",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        4705.734375,
+        4167.96875,
+        4082.671875,
+        4096.34375,
+        4085.28125,
+        4107.421875,
+        4138.015625
+      ],
+      "median_ns": 4107.421875,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56224,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 96,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 0,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104497152,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 103137280,
+      "rss_external_peak_bytes": 104251392,
+      "rss_external_delta_bytes": 1114112,
+      "rss_external_samples": 18,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "published",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        59875.0,
+        24500.0,
+        24750.0,
+        19333.0,
+        18417.0,
+        21667.0,
+        19041.0
+      ],
+      "median_ns": 21667.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56160,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 32,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 1,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104546304,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 103170048,
+      "rss_external_peak_bytes": 104415232,
+      "rss_external_delta_bytes": 1245184,
+      "rss_external_samples": 17,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "candidate-1",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        65791.0,
+        27333.0,
+        24459.0,
+        21208.0,
+        20916.0,
+        27334.0,
+        20958.0
+      ],
+      "median_ns": 24459.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 1,
+        "backends": [
+          "portable"
+        ]
+      },
+      "rss_hwm_bytes": 104857600,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 103497728,
+      "rss_external_peak_bytes": 104841216,
+      "rss_external_delta_bytes": 1343488,
+      "rss_external_samples": 17,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "published",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        47791.0,
+        23166.0,
+        23291.0,
+        19000.0,
+        18375.0,
+        22125.0,
+        19333.0
+      ],
+      "median_ns": 22125.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56160,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 32,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 1,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104775680,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 103399424,
+      "rss_external_peak_bytes": 104775680,
+      "rss_external_delta_bytes": 1376256,
+      "rss_external_samples": 17,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "published",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        5024.734375,
+        4390.625,
+        4267.578125,
+        4274.09375,
+        4233.078125,
+        4287.109375,
+        4311.859375
+      ],
+      "median_ns": 4287.109375,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56224,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 96,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 0,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104333312,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 102973440,
+      "rss_external_peak_bytes": 104054784,
+      "rss_external_delta_bytes": 1081344,
+      "rss_external_samples": 18,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "candidate-1",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        5876.296875,
+        5341.140625,
+        5168.625,
+        5180.984375,
+        5067.703125,
+        5321.609375,
+        5242.1875
+      ],
+      "median_ns": 5242.1875,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 0,
+        "backends": []
+      },
+      "rss_hwm_bytes": 104546304,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 103153664,
+      "rss_external_peak_bytes": 103514112,
+      "rss_external_delta_bytes": 360448,
+      "rss_external_samples": 18,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "published",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        50958.0,
+        22458.0,
+        21958.0,
+        19250.0,
+        18709.0,
+        21833.0,
+        19167.0
+      ],
+      "median_ns": 21833.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56160,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 32,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 1,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104693760,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 3,
+      "rss_external_baseline_bytes": 103317504,
+      "rss_external_peak_bytes": 104693760,
+      "rss_external_delta_bytes": 1376256,
+      "rss_external_samples": 19,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "candidate-1",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        63417.0,
+        27417.0,
+        24584.0,
+        21000.0,
+        20375.0,
+        24834.0,
+        20958.0
+      ],
+      "median_ns": 24584.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 1,
+        "backends": [
+          "portable"
+        ]
+      },
+      "rss_hwm_bytes": 104988672,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 3,
+      "rss_external_baseline_bytes": 103628800,
+      "rss_external_peak_bytes": 104988672,
+      "rss_external_delta_bytes": 1359872,
+      "rss_external_samples": 17,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "candidate-1",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        6022.78125,
+        5378.90625,
+        5171.875,
+        5075.515625,
+        5118.484375,
+        5212.25,
+        5115.890625
+      ],
+      "median_ns": 5171.875,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 0,
+        "backends": []
+      },
+      "rss_hwm_bytes": 104497152,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 3,
+      "rss_external_baseline_bytes": 103088128,
+      "rss_external_peak_bytes": 103399424,
+      "rss_external_delta_bytes": 311296,
+      "rss_external_samples": 18,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "published",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        5269.53125,
+        4565.109375,
+        4365.234375,
+        4294.921875,
+        4268.234375,
+        4303.390625,
+        4380.203125
+      ],
+      "median_ns": 4365.234375,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56224,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 96,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 0,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104202240,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 3,
+      "rss_external_baseline_bytes": 102825984,
+      "rss_external_peak_bytes": 103923712,
+      "rss_external_delta_bytes": 1097728,
+      "rss_external_samples": 18,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "candidate-1",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        58417.0,
+        24875.0,
+        26750.0,
+        21541.0,
+        20000.0,
+        24292.0,
+        20708.0
+      ],
+      "median_ns": 24292.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 1,
+        "backends": [
+          "portable"
+        ]
+      },
+      "rss_hwm_bytes": 104873984,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 4,
+      "rss_external_baseline_bytes": 103497728,
+      "rss_external_peak_bytes": 104628224,
+      "rss_external_delta_bytes": 1130496,
+      "rss_external_samples": 17,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "published",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        4887.375,
+        4423.828125,
+        4220.703125,
+        4255.859375,
+        4233.71875,
+        4240.890625,
+        4281.90625
+      ],
+      "median_ns": 4255.859375,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56224,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 96,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 0,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104251392,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 4,
+      "rss_external_baseline_bytes": 102891520,
+      "rss_external_peak_bytes": 103956480,
+      "rss_external_delta_bytes": 1064960,
+      "rss_external_samples": 18,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "candidate-1",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        6109.375,
+        5378.90625,
+        5055.984375,
+        5128.265625,
+        5089.84375,
+        4986.984375,
+        5028.640625
+      ],
+      "median_ns": 5089.84375,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 0,
+        "backends": []
+      },
+      "rss_hwm_bytes": 104333312,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 4,
+      "rss_external_baseline_bytes": 102973440,
+      "rss_external_peak_bytes": 103186432,
+      "rss_external_delta_bytes": 212992,
+      "rss_external_samples": 20,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "published",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        46250.0,
+        23167.0,
+        21667.0,
+        19000.0,
+        20208.0,
+        21834.0,
+        19042.0
+      ],
+      "median_ns": 21667.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56160,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 32,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 1,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104824832,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 4,
+      "rss_external_baseline_bytes": 103432192,
+      "rss_external_peak_bytes": 104579072,
+      "rss_external_delta_bytes": 1146880,
+      "rss_external_samples": 17,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "published",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        68708.0,
+        27500.0,
+        24083.0,
+        20375.0,
+        19625.0,
+        22791.0,
+        19125.0
+      ],
+      "median_ns": 22791.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56160,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 32,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 1,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104759296,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 5,
+      "rss_external_baseline_bytes": 103383040,
+      "rss_external_peak_bytes": 104628224,
+      "rss_external_delta_bytes": 1245184,
+      "rss_external_samples": 17,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "candidate-1",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        46291.0,
+        24084.0,
+        23125.0,
+        20417.0,
+        19459.0,
+        23958.0,
+        20416.0
+      ],
+      "median_ns": 23125.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 1,
+        "backends": [
+          "portable"
+        ]
+      },
+      "rss_hwm_bytes": 104808448,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 5,
+      "rss_external_baseline_bytes": 103448576,
+      "rss_external_peak_bytes": 104808448,
+      "rss_external_delta_bytes": 1359872,
+      "rss_external_samples": 16,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "candidate-1",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        5817.046875,
+        5281.90625,
+        5156.25,
+        5100.90625,
+        5141.28125,
+        5056.0,
+        5039.71875
+      ],
+      "median_ns": 5141.28125,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 0,
+        "backends": []
+      },
+      "rss_hwm_bytes": 104824832,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 5,
+      "rss_external_baseline_bytes": 103432192,
+      "rss_external_peak_bytes": 103759872,
+      "rss_external_delta_bytes": 327680,
+      "rss_external_samples": 19,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "published",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        4943.359375,
+        4393.234375,
+        4331.375,
+        4300.78125,
+        4267.578125,
+        4332.03125,
+        4285.15625
+      ],
+      "median_ns": 4331.375,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56224,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 96,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 0,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104939520,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 5,
+      "rss_external_baseline_bytes": 103563264,
+      "rss_external_peak_bytes": 104497152,
+      "rss_external_delta_bytes": 933888,
+      "rss_external_samples": 18,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "published",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        4876.953125,
+        4321.609375,
+        4218.09375,
+        4202.46875,
+        4170.578125,
+        4257.15625,
+        4175.125
+      ],
+      "median_ns": 4218.09375,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56224,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 96,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 0,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104448000,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 6,
+      "rss_external_baseline_bytes": 103071744,
+      "rss_external_peak_bytes": 104169472,
+      "rss_external_delta_bytes": 1097728,
+      "rss_external_samples": 17,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "candidate-1",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        5749.359375,
+        5326.171875,
+        5035.15625,
+        5152.34375,
+        5134.765625,
+        5052.734375,
+        5013.671875
+      ],
+      "median_ns": 5134.765625,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 0,
+        "backends": []
+      },
+      "rss_hwm_bytes": 104513536,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 6,
+      "rss_external_baseline_bytes": 103120896,
+      "rss_external_peak_bytes": 103350272,
+      "rss_external_delta_bytes": 229376,
+      "rss_external_samples": 17,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "candidate-1",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        52041.0,
+        24750.0,
+        23458.0,
+        22167.0,
+        19917.0,
+        24459.0,
+        20833.0
+      ],
+      "median_ns": 23458.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 1,
+        "backends": [
+          "portable"
+        ]
+      },
+      "rss_hwm_bytes": 104792064,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 6,
+      "rss_external_baseline_bytes": 103432192,
+      "rss_external_peak_bytes": 104792064,
+      "rss_external_delta_bytes": 1359872,
+      "rss_external_samples": 18,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "published",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        71167.0,
+        25958.0,
+        23459.0,
+        20083.0,
+        19292.0,
+        21792.0,
+        19291.0
+      ],
+      "median_ns": 21792.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56160,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 32,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 1,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104824832,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 6,
+      "rss_external_baseline_bytes": 103448576,
+      "rss_external_peak_bytes": 104218624,
+      "rss_external_delta_bytes": 770048,
+      "rss_external_samples": 19,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "published",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        5169.28125,
+        4263.671875,
+        4100.265625,
+        4066.40625,
+        4029.296875,
+        4194.015625,
+        4164.703125
+      ],
+      "median_ns": 4164.703125,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56224,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 96,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 0,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104710144,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 7,
+      "rss_external_baseline_bytes": 103350272,
+      "rss_external_peak_bytes": 104464384,
+      "rss_external_delta_bytes": 1114112,
+      "rss_external_samples": 18,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "candidate-1",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        51917.0,
+        24708.0,
+        23292.0,
+        20500.0,
+        20417.0,
+        24375.0,
+        20625.0
+      ],
+      "median_ns": 23292.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 1,
+        "backends": [
+          "portable"
+        ]
+      },
+      "rss_hwm_bytes": 104742912,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 7,
+      "rss_external_baseline_bytes": 103383040,
+      "rss_external_peak_bytes": 104579072,
+      "rss_external_delta_bytes": 1196032,
+      "rss_external_samples": 16,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "candidate-1",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        5815.09375,
+        5103.515625,
+        4979.828125,
+        4927.078125,
+        5020.171875,
+        4944.0,
+        4949.21875
+      ],
+      "median_ns": 4979.828125,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 0,
+        "backends": []
+      },
+      "rss_hwm_bytes": 104480768,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 7,
+      "rss_external_baseline_bytes": 103120896,
+      "rss_external_peak_bytes": 103383040,
+      "rss_external_delta_bytes": 262144,
+      "rss_external_samples": 18,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "published",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        50042.0,
+        22959.0,
+        21834.0,
+        19000.0,
+        18584.0,
+        23458.0,
+        19333.0
+      ],
+      "median_ns": 21834.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56160,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 32,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 1,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104513536,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 7,
+      "rss_external_baseline_bytes": 103104512,
+      "rss_external_peak_bytes": 104333312,
+      "rss_external_delta_bytes": 1228800,
+      "rss_external_samples": 16,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "published",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        4833.328125,
+        4328.125,
+        4228.515625,
+        4235.015625,
+        4199.875,
+        4289.0625,
+        4231.125
+      ],
+      "median_ns": 4235.015625,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56224,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 96,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 0,
+        "backends": null
+      },
+      "rss_hwm_bytes": 105512960,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 8,
+      "rss_external_baseline_bytes": 104153088,
+      "rss_external_peak_bytes": 105234432,
+      "rss_external_delta_bytes": 1081344,
+      "rss_external_samples": 17,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "candidate-1",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        53250.0,
+        24333.0,
+        25541.0,
+        20583.0,
+        19833.0,
+        24250.0,
+        20541.0
+      ],
+      "median_ns": 24250.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 1,
+        "backends": [
+          "portable"
+        ]
+      },
+      "rss_hwm_bytes": 104677376,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 8,
+      "rss_external_baseline_bytes": 103301120,
+      "rss_external_peak_bytes": 104546304,
+      "rss_external_delta_bytes": 1245184,
+      "rss_external_samples": 17,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "arrow:0:valid:100",
+      "engine": "candidate-1",
+      "calls_per_sample": 64,
+      "rows": 0,
+      "requested_workers": 1,
+      "max_errors": 100,
+      "summarize": false,
+      "input_logical_bytes": 0,
+      "layout": "one CPU Arrow record batch",
+      "contract": "full count and bounded ordered details",
+      "timings_ns": [
+        5850.25,
+        5110.6875,
+        5099.609375,
+        5005.859375,
+        5024.734375,
+        4947.265625,
+        4938.140625
+      ],
+      "median_ns": 5024.734375,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 55904,
+        "capacities": {
+          "report": 248,
+          "primitive_field_views": 0,
+          "sample_records": 1600,
+          "schema_compatibility": 54056
+        },
+        "effective_workers": 0,
+        "backends": []
+      },
+      "rss_hwm_bytes": 104595456,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 8,
+      "rss_external_baseline_bytes": 103219200,
+      "rss_external_peak_bytes": 103530496,
+      "rss_external_delta_bytes": 311296,
+      "rss_external_samples": 17,
+      "rss_external_interval_ms": 1
+    },
+    {
+      "phase": "result",
+      "scenario": "width:100000:1:range",
+      "engine": "published",
+      "calls_per_sample": 1,
+      "rows": 100000,
+      "width": 1,
+      "rules": "range",
+      "requested_workers": 1,
+      "input_logical_bytes": 100000,
+      "contract": "full bounded report on a sliced batch",
+      "timings_ns": [
+        43667.0,
+        22291.0,
+        21459.0,
+        18791.0,
+        18375.0,
+        21375.0,
+        18792.0
+      ],
+      "median_ns": 21375.0,
+      "verification": {
+        "error_count": 0,
+        "samples": 0,
+        "managed_bytes": 56160,
+        "capacities": {
+          "report": 264,
+          "primitive_field_views": 32,
+          "sample_records": 1600,
+          "schema_compatibility": 54264
+        },
+        "effective_workers": 1,
+        "backends": null
+      },
+      "rss_hwm_bytes": 104873984,
+      "concurrent_individual_ns": [],
+      "fresh_process_index": 8,
+      "rss_external_baseline_bytes": 103497728,
+      "rss_external_peak_bytes": 104742912,
+      "rss_external_delta_bytes": 1245184,
+      "rss_external_samples": 16,
+      "rss_external_interval_ms": 1
+    }
+  ],
+  "load_end": [
+    3.90673828125,
+    3.306640625,
+    3.1416015625
+  ],
+  "paired_median_changes": {
+    "arrow:0:valid:100": 0.19596145020651679,
+    "width:100000:1:range": 0.09542895314438393
+  }
+}

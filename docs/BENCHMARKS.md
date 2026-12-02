@@ -1,12 +1,26 @@
 # Benchmark results
 
-Licanius is designed to validate existing data quickly with predictable managed native workspace. These measured results are specific to the 0.2.0 benchmark build, workloads and reporting contracts, not a claim about every competitor or dataset. The charts below use the final 0.2.0 peer benchmark matrix; the earlier [paired regression check](releases/0.2.0-review-followup.json) and [original peer data](releases/0.2.0-local-preflight.json) remain available.
+Compare complete validation calls on prepared Arrow data and Python records. Each table identifies the measured workload and reporting contract.
 
-[Open the interactive benchmark explorer →](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html){ .md-button .md-button--primary }
+<div class="lc-doc-cards" markdown="block">
 
-Hover, tap, or use the keyboard to compare exact measured values by size. Highlight individual implementation families, expand the numerical tables, or download each chart’s exact data as CSV. The tables below summarize the same measurements. The explorer also includes every plotted size and scenario.
+-   **Licanius 0.3.0**
 
-## Measurement context
+    Native worker scaling, exact summaries, paired AVX2 and portable measurements, and the 100M-row stress case.
+
+    [Read the release evidence](releases/0.3.0.md) · [Browse the 0.3.0 data](benchmark-graphics/phase-0.3.0-explorer.html)
+
+-   **Published 0.2.0**
+
+    Arrow, strict Python records, coercion, and native DataFrame comparisons. The explorer supports keyboard navigation and CSV downloads.
+
+    [Explore 0.2.0 results](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html)
+
+</div>
+
+## Historical 0.2.0 comparisons
+
+### Measurement context
 
 The original Arrow and Python-row results below come from a local, hardened release-profile 0.2.0 pre-publication benchmark run against the actual 0.1.0 wheel downloaded from PyPI: Apple M4 Pro Mac mini, 24 GiB RAM, macOS 26.7.3, CPython 3.11.14, one configured worker. Timings are medians of three fresh process medians, with two warmups and five calls each. Input creation and schema compilation are outside the timer. Each RSS figure is a separate first-call sample with external 0.5 ms polling. An earlier independent [Linux VM run](releases/0.2.0-linux-peer-matrix.json) also measured the pre-hardening manylinux wheel; the figures below are specifically from the Mac.
 

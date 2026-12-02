@@ -345,12 +345,16 @@ def test_cache_does_not_keep_model_class_or_source_records_alive():
     import gc
     import weakref
 
+    from licanius import _SCHEMA_CACHE
+
     model = type("Dynamic", (ValidationModel,), {"__annotations__": {"n": int}})
     ref = weakref.ref(model)
     compiled = model.compile()
+    cache_key = next(key for key in _SCHEMA_CACHE if key() is model)
     del model
     gc.collect()
     assert ref() is None
+    assert cache_key not in _SCHEMA_CACHE
     assert compiled.validate_row({"n": 1}).valid
 
     class BadValue:
@@ -621,6 +625,43 @@ def test_compilation_cache_is_serialized_and_snapshot_is_immutable(monkeypatch):
     assert a.validate_row({"value": 1}).valid
 
 
+@pytest.mark.parametrize("strict_first", [False, True])
+def test_schema_cache_distinguishes_equal_models_and_clears_by_identity(strict_first):
+    from licanius import Ge
+
+    class ByName(type):
+        def __eq__(cls, other):
+            return isinstance(other, ByName) and cls.__name__ == other.__name__
+
+        def __hash__(cls):
+            return hash(cls.__name__)
+
+    loose = ByName("Event", (ValidationModel,), {"__annotations__": {"id": UInt64}})
+    strict = ByName("Event", (ValidationModel,), {"__annotations__": {"id": Annotated[UInt64, Ge(10)]}})
+    assert loose is not strict and loose == strict
+    for model in (strict, loose) if strict_first else (loose, strict):
+        model.compile()
+
+    loose_schema = loose.compile()
+    strict_schema = strict.compile()
+    assert loose_schema is not strict_schema
+    assert loose_schema.validate_row({"id": 1}).valid
+    assert strict_schema.validate_row({"id": 1}).errors[0].code == "lower_bound"
+    strict.clear_schema_cache()
+    assert loose.compile() is loose_schema
+    assert strict.compile() is not strict_schema
+
+
+def test_schema_cache_does_not_hash_the_model():
+    class Unhashable(type):
+        __hash__ = None
+
+    class Event(ValidationModel, metaclass=Unhashable):
+        id: UInt64
+
+    assert Event.compile() is Event.compile()
+
+
 def test_unknown_unicode_key_keeps_bounded_report_and_exact_matching():
     from licanius import Column
 
@@ -638,3 +679,127 @@ def test_unknown_unicode_key_keeps_bounded_report_and_exact_matching():
     assert report.errors[0].code == "extra_field"
     assert report.errors[0].field.endswith("…")
     assert len(report.errors[0].field.encode("utf-8")) <= 256
+
+
+@pytest.mark.parametrize("cap", [0, 1, 100, 1100])
+@pytest.mark.parametrize("coerce", [False, True])
+def test_grouped_row_counts_cover_uncapped_primary_issues_and_output(cap, coerce):
+    from licanius import Column, FailureCount, Ge, UInt8, ValidationModel
+
+    class SummaryModel(ValidationModel):
+        level: Annotated[UInt8, Column("long_" + "🧪" * 85), Ge(10)]
+        live: bool
+
+    name = "long_" + "🧪" * 85
+    rows = [
+        {name: "12", "live": "true"},
+        {name: "0", "live": None, "extra": 1, 9: True},
+        {"live": False, "other": 1},
+        object(),
+        {name: 300, "live": True},
+    ]
+    model = SummaryModel.compile()
+    report = model.validate_rows(iter(rows), max_errors=cap, summarize=True, coerce=coerce)
+    rendered = "long_" + "🧪" * 62 + "…"
+    expected = (
+        ((FailureCount(0, rendered, "lower_bound", 1),) if coerce else ())
+        + (FailureCount(0, rendered, "missing_field", 1), FailureCount(0, rendered, "out_of_range", 1))
+        + (() if coerce else (FailureCount(0, rendered, "type_mismatch", 2),))
+        + (FailureCount(1, "live", "null_not_allowed", 1),)
+        + (() if coerce else (FailureCount(1, "live", "type_mismatch", 1),))
+        + (FailureCount(None, None, "extra_field", 2), FailureCount(None, None, "invalid_key", 1),
+           FailureCount(None, None, "invalid_row", 1))
+    )
+    assert report.failure_summary == expected
+    assert report.error_count == sum(group.count for group in expected)
+    off = model.validate_rows(rows, max_errors=cap, coerce=coerce)
+    assert (report.error_count, report.errors) == (off.error_count, off.errors)
+    assert off.failure_summary is None
+    assert report.requested_workers == report.effective_workers == 1
+    assert report.simd_backends == ()
+    assert report.managed_bytes - off.managed_bytes == dict(report.capacities)["failure_summary"]
+    if coerce:
+        normalized_report, output = model.coerce_rows(rows, max_errors=cap, summarize=True)
+        assert output is None
+        assert normalized_report.failure_summary == expected
+        valid_source = [{name: 12, "live": True}]
+        valid_report, output = model.coerce_rows(valid_source, summarize=True)
+        assert valid_report.failure_summary == () and output is valid_source
+    assert model.validate_row({}, summarize=True).failure_summary == (
+        FailureCount(0, rendered, "missing_field", 1), FailureCount(1, "live", "missing_field", 1),
+    )
+    empty = model.validate_rows([], summarize=True)
+    assert empty.effective_workers == 0 and empty.failure_summary == ()
+
+
+def test_summary_options_and_budget_fail_before_iteration():
+    from licanius import InvalidOptionError, MemoryBudgetError, ValidationModel
+
+    class Record(ValidationModel):
+        value: int
+
+    class Untouched:
+        def __iter__(self):
+            pytest.fail("iterated before option or workspace validation")
+
+    schema = Record.compile()
+    plan = schema.estimate_workspace(mode="rows", summarize=True)
+    with pytest.raises(InvalidOptionError):
+        schema.estimate_workspace(mode="rows", workers=2)
+    with pytest.raises(InvalidOptionError):
+        schema.validate_rows(Untouched(), summarize=1)
+    with pytest.raises(MemoryBudgetError) as caught:
+        schema.validate_rows(Untouched(), summarize=True, memory_budget=plan.required_bytes - 1)
+    assert caught.value.required_bytes == plan.required_bytes
+    report = schema.validate_rows([{}], summarize=True, memory_budget=plan.required_bytes)
+    assert report.managed_bytes == plan.required_bytes == sum(dict(report.capacities).values())
+
+
+def test_legacy_validation_report_construction_and_execution_metadata_equality():
+    from dataclasses import replace
+    from licanius import ValidationReport, WorkspaceEstimate
+
+    report = ValidationReport(0, 0, (), True, False, 0, ())
+    assert report.effective_workers is None and report.failure_summary is None
+    assert report == replace(report, requested_workers=4, effective_workers=0)
+    estimate = WorkspaceEstimate(0, (), "exact")
+    assert estimate.requested_workers == estimate.effective_workers_upper_bound == 1
+
+
+def test_published_report_and_estimate_pickles_restore_with_execution_defaults():
+    import base64
+    from dataclasses import asdict
+    import pickle
+
+    # Protocol 4 pickle from the published 0.2.0 macOS ARM64 wheel for
+    # validate_rows([{"id": -1}]) and estimate_workspace() on id: UInt64.
+    stored = base64.b64decode(
+        "gASVWQEAAAAAAACMCGxpY2FuaXVzlIwQVmFsaWRhdGlvblJlcG9ydJSTlCmBlF2UKEsBSwFoAIwP"
+        "VmFsaWRhdGlvbklzc3VllJOUKYGUXZQoSwBLAIwCaWSUjAxvdXRfb2ZfcmFuZ2WUZWKFlImJTWl+"
+        "KIwGcmVwb3J0lEughpSMD3Jvd19maWVsZF9zbG90c5RLAYaUjA5zYW1wbGVfcmVjb3Jkc5RNgAyG"
+        "lIwRZXh0cmFfa2V5X3NhbXBsZXOUTUhxhpSMFHNjaGVtYV9jb21wYXRpYmlsaXR5lEsAhpR0lGVi"
+        "aACMEVdvcmtzcGFjZUVzdGltYXRllJOUKYGUXZQoTWDbKGgMTQgBhpSMFXByaW1pdGl2ZV9maWVs"
+        "ZF92aWV3c5RLIIaUaBBNQAaGlGgUTfjThpR0lIwjZXhhY3RfZm9yX21hdGNoaW5nX2RlY2xhcmVk"
+        "X3NjaGVtYXOUZWKGlC4="
+    )
+    report, estimate = pickle.loads(stored)
+    assert report.error_count == 1 and report.errors[0].code == "out_of_range"
+    assert report.managed_bytes == 32_361 and estimate.required_bytes == 56_160
+    assert report.requested_workers == estimate.requested_workers == 1
+    assert report.effective_workers is None and report.failure_summary is None
+    assert report.simd_backends == estimate.worker_assumptions == ()
+    assert estimate.effective_workers_upper_bound == 1
+
+    class Record(ValidationModel):
+        id: UInt64
+
+    schema = Record.compile()
+    current = (
+        schema.validate_rows([{"id": -1}], summarize=True),
+        schema.estimate_workspace(workers=4, summarize=True),
+    )
+    for original in (report, estimate, *current):
+        restored = pickle.loads(pickle.dumps(original))
+        assert repr(restored) == repr(original)
+        assert hash(restored) == hash(original)
+        assert asdict(restored) == asdict(original)

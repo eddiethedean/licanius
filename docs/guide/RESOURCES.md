@@ -29,6 +29,8 @@ else:
 - `memory_budget=64 * 1024**2`: native capacity in bytes, default 64 MiB. Known insufficient reservations fail before export or iteration; metadata-dependent Arrow mismatch processing may need additional capacity or fail within the supplied budget.
 - `estimate_workspace(max_errors=..., mode=...)`: choose `arrow` for `validate_many`, `rows` for strict row validation, `rows_coerce` for report-only conversion, or `rows_output` for normalized output. Matching-input estimates use the checked reservation planner; inspect `required_bytes`, `categories`, and `estimate`. Metadata-only `check_schema` uses its own report capacity.
 
+When Arrow field names or order differ, 0.3.0 reserves a name index sized to the supplied and declared schemas. Mismatch reports include this capacity as `schema_name_lookup`. Matching ordered names, including a type-only mismatch, require no name index.
+
 !!! warning "Managed bytes are not process RAM"
     The budget excludes compiled schemas, original source data, producer/export allocations, Python report objects, normalized output, and allocator/runtime overhead. RSS measures process memory and sampled peaks can miss short-lived allocations. A workspace estimate is not an RSS prediction or a hard process RAM limit.
 
@@ -41,3 +43,28 @@ else:
 Ordinary invalid records or values return `ValidationReport` rather than throwing. Check `valid`, `rows_examined`, `error_count`, `errors`, `truncated`, and `managed_bytes`. Error rows are global zero-based indices; field indices refer to declaration order. The retained prefix is deterministic and does not include input values. `report.raise_for_errors()` raises `ValidationError` with the same report, without rescanning.
 
 Arrow schema incompatibility, unsupported inputs, invalid arguments, resource exhaustion and producer errors are exceptions, not ordinary invalid-data reports. The [API reference](../API.md) lists all fields, codes and exceptions.
+
+## Exact failure summaries
+
+In 0.3.0, `summarize=True` counts each primary code for each declared field and groups non-field errors by code. Use it on Arrow, strict records, coercibility checks or normalized-output calls.
+
+```python
+from licanius import FailureCount, UInt8, ValidationModel
+
+class Reading(ValidationModel):
+    percent: UInt8
+
+schema = Reading.compile()
+report = schema.validate_rows([{}, {"percent": 278}, {"percent": 2, "extra": True}],
+                              max_errors=0, summarize=True)
+assert report.error_count == 3 and report.truncated and report.errors == ()
+assert report.failure_summary == (
+    FailureCount(0, "percent", "missing_field", 1),
+    FailureCount(0, "percent", "out_of_range", 1),
+    FailureCount(None, None, "extra_field", 1),
+)
+```
+
+Before using the sample indices to classify records, check `report.truncated`. A truncated report can omit affected rows, and a single row can contribute several issues. Use per-row or bounded batches with complete diagnostics when every row must be classified.
+
+Pass `summarize=True` to both the workspace estimate and the matching validation call. For Arrow, also pass the same `workers` ceiling. Reservations include fixed counter slots and, when parallel scheduling is eligible, partition sample buffers and join handles. Thread stacks, scheduler runtime allocations, producer memory, and returned Python objects are outside managed capacity.

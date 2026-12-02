@@ -11,7 +11,7 @@ import threading
 import types
 import typing
 import weakref
-from dataclasses import dataclass, fields
+from dataclasses import MISSING, dataclass, field, fields
 from typing import Annotated, ClassVar, get_args, get_origin, get_type_hints
 
 from . import _native
@@ -36,6 +36,10 @@ class LimitExceededError(LicaniusError):
         self.limit_name = limit_name
         self.limit = limit
         super().__init__(f"{limit_name} exceeded ({limit})")
+
+    def __reduce__(self):
+        state = {**self.__dict__, "args": self.args}
+        return type(self), (self.limit_name, self.limit), state
 
 
 class UnsupportedInputError(LicaniusError):
@@ -69,6 +73,10 @@ class SchemaMismatchError(UnsupportedInputError):
         self.report = report
         super().__init__(f"Arrow schema has {report.issue_count} compatibility issue(s)")
 
+    def __reduce__(self):
+        state = {**self.__dict__, "args": self.args}
+        return type(self), (self.report,), state
+
 
 class MemoryBudgetError(LicaniusError, MemoryError):
     """The planned native call workspace exceeds the explicit per-call budget."""
@@ -78,6 +86,10 @@ class MemoryBudgetError(LicaniusError, MemoryError):
         self.budget_bytes = budget_bytes
         detail = "unknown" if required_bytes is None else str(required_bytes)
         super().__init__(f"managed workspace requires {detail} bytes; budget is {budget_bytes} bytes")
+
+    def __reduce__(self):
+        state = {**self.__dict__, "args": self.args}
+        return type(self), (self.required_bytes, self.budget_bytes), state
 
 
 class CountOverflowError(LicaniusError, OverflowError):
@@ -95,6 +107,10 @@ class ValidationError(LicaniusError):
         self.report = report
         super().__init__(f"validation found {report.error_count} issue(s)")
 
+    def __reduce__(self):
+        state = {**self.__dict__, "args": self.args}
+        return type(self), (self.report,), state
+
 
 @dataclass(frozen=True, slots=True)
 class ValidationIssue:
@@ -102,6 +118,16 @@ class ValidationIssue:
     field_index: int | None
     field: str | None
     code: str
+
+
+@dataclass(frozen=True, slots=True)
+class FailureCount:
+    """An exact count of a primary error code for one declared field or row shape."""
+
+    field_index: int | None
+    field: str | None
+    code: str
+    count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +140,14 @@ class ValidationReport:
     managed_bytes: int
     capacities: tuple[tuple[str, int], ...]
 
+    requested_workers: int = field(default=1, compare=False)
+    effective_workers: int | None = field(default=None, compare=False)
+    simd_backends: tuple[str, ...] = field(default=(), compare=False)
+    failure_summary: tuple[FailureCount, ...] | None = None
+
+    def __setstate__(self, state: list[object]) -> None:
+        _restore_report_state(self, state)
+
     def raise_for_errors(self) -> None:
         if not self.valid:
             raise ValidationError(self)
@@ -124,6 +158,22 @@ class WorkspaceEstimate:
     required_bytes: int
     categories: tuple[tuple[str, int], ...]
     estimate: str
+    requested_workers: int = 1
+    effective_workers_upper_bound: int = 1
+    worker_assumptions: tuple[str, ...] = ()
+
+    def __setstate__(self, state: list[object]) -> None:
+        _restore_report_state(self, state)
+
+
+def _restore_report_state(report: ValidationReport | WorkspaceEstimate, state: list[object]) -> None:
+    # Frozen, slotted dataclasses pickle field values in declaration order.
+    # The published 0.2.0 objects omit the appended execution fields.
+    for index, slot in enumerate(fields(report)):
+        value = state[index] if index < len(state) else slot.default
+        if value is MISSING:
+            raise ValueError(f"serialized report is missing {slot.name}")
+        object.__setattr__(report, slot.name, value)
 
 
 class UInt8:
@@ -221,11 +271,22 @@ class Nullable:
     """Mark a field as accepting Arrow null slots."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class Column:
     """Map a declared field to an existing external column name."""
 
     name: str
+
+    def __eq__(self, other: object) -> bool:
+        if type(self) is not type(other):
+            return NotImplemented
+        if type(self.name) is str and type(other.name) is str:
+            return self.name == other.name
+        return self.name is other.name
+
+    def __hash__(self) -> int:
+        # Annotated caching must not let a non-exact name reuse a valid alias.
+        return hash(self.name) if type(self.name) is str else id(self.name)
 
 
 PositiveFloat = Annotated[Float64, Gt(0.0)]
@@ -244,21 +305,38 @@ def _option_int(name: str, value: object) -> int:
     return value
 
 
-def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
-    is_row_report = data.get("row_mode", False)
+def _workers_option(workers: object) -> int:
+    if type(workers) is not int or not 1 <= workers <= 64:
+        raise InvalidOptionError("workers must be a Python int between 1 and 64")
+    return workers
+
+
+def _summary_option(summarize: object) -> None:
+    if type(summarize) is not bool:
+        raise InvalidOptionError("summarize must be an exact bool")
+
+
+def _capacities(data: dict[str, typing.Any], *, rows: bool) -> tuple[tuple[str, int], ...]:
     capacities = [
         ("report", data["report_bytes"]),
-        (
-            "row_field_slots" if is_row_report else "primitive_field_views",
-            data["field_view_bytes"],
-        ),
+        ("row_field_slots" if rows else "primitive_field_views", data["field_view_bytes"]),
         ("sample_records", data["sample_bytes"]),
     ]
-    if is_row_report:
+    if rows:
         capacities.append(("extra_key_samples", data["extra_sample_bytes"]))
         if data["conversion_bytes"]:
             capacities.append(("conversion_values", data["conversion_bytes"]))
     capacities.append(("schema_compatibility", data["schema_bytes"]))
+    if data.get("partition_bytes"):
+        capacities.append(("worker_partitions", data["partition_bytes"]))
+        capacities.append(("worker_handles", data["scheduler_bytes"]))
+    if data.get("summary_bytes"):
+        capacities.append(("failure_summary", data["summary_bytes"]))
+    return tuple(capacities)
+
+
+def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
+    summary = data.get("failure_summary")
     return ValidationReport(
         rows_examined=data["rows_examined"],
         error_count=data["error_count"],
@@ -266,21 +344,28 @@ def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
         valid=data["valid"],
         truncated=data["truncated"],
         managed_bytes=data["managed_bytes"],
-        capacities=tuple(capacities),
+        capacities=_capacities(data, rows=data.get("row_mode", False)),
+        requested_workers=data.get("requested_workers", 1),
+        effective_workers=data["effective_workers"],
+        simd_backends=data.get("simd_backends", ()),
+        failure_summary=None if summary is None else tuple(FailureCount(*item) for item in summary),
     )
 
 
 def _schema_report_from_native(data: dict[str, typing.Any]) -> SchemaReport:
+    capacities = (
+        ("schema_report", data["report_bytes"]),
+        ("schema_issue_samples", data["sample_bytes"]),
+    )
+    if data.get("schema_name_lookup_bytes"):
+        capacities += (("schema_name_lookup", data["schema_name_lookup_bytes"]),)
     return SchemaReport(
         issue_count=data["issue_count"],
         issues=tuple(SchemaIssue(**item) for item in data["issues"]),
         valid=data["valid"],
         truncated=data["truncated"],
         managed_bytes=data["managed_bytes"],
-        capacities=(
-            ("schema_report", data["report_bytes"]),
-            ("schema_issue_samples", data["sample_bytes"]),
-        ),
+        capacities=capacities,
     )
 
 
@@ -337,28 +422,41 @@ class CompiledSchema:
     def __delattr__(self, name: str) -> None:
         raise AttributeError("CompiledSchema instances are immutable")
 
-    def estimate_workspace(self, *, max_errors: int = 100, mode: str = "arrow") -> WorkspaceEstimate:
+    def estimate_workspace(
+        self,
+        *,
+        max_errors: int = 100,
+        mode: str = "arrow",
+        workers: int = 1,
+        summarize: bool = False,
+    ) -> WorkspaceEstimate:
         cap = _option_int("max_errors", max_errors)
+        workers = _workers_option(workers)
+        _summary_option(summarize)
         if type(mode) is not str or mode not in {"arrow", "rows", "rows_coerce", "rows_output"}:
             raise InvalidOptionError("mode must be arrow, rows, rows_coerce, or rows_output")
+        if mode != "arrow" and workers != 1:
+            raise InvalidOptionError("row modes require workers=1")
         try:
-            data = self._native_schema.estimate_workspace(cap, mode=mode)
+            data = self._native_schema.estimate_workspace(cap, mode=mode, workers=workers, summarize=summarize)
         except Exception as error:
             raise _translate_native_error(error) from error
-        categories = [
-            ("report", data["report_bytes"]),
-            (
-                "row_field_slots" if mode != "arrow" else "primitive_field_views",
-                data["field_view_bytes"],
-            ),
-            ("sample_records", data["sample_bytes"]),
-        ]
+        bound = data["effective_workers_upper_bound"]
         if mode != "arrow":
-            categories.append(("extra_key_samples", data["extra_sample_bytes"]))
-            if data["conversion_bytes"]:
-                categories.append(("conversion_values", data["conversion_bytes"]))
-        categories.append(("schema_compatibility", data["schema_bytes"]))
-        return WorkspaceEstimate(data["required_bytes"], tuple(categories), data["estimate"])
+            assumptions = ("Python record traversal is serial",)
+        elif workers == 1:
+            assumptions = ("One requested Arrow partition",)
+        elif bound == 1:
+            assumptions = ("Arrow detail caps above 1024 use serial execution",)
+        else:
+            assumptions = (
+                "Reserve for the requested maximum before Arrow export",
+                "Effective Arrow partitions depend on host availability and per-batch work",
+            )
+        return WorkspaceEstimate(
+            data["required_bytes"], _capacities(data, rows=mode != "arrow"),
+            data["estimate"], workers, bound, assumptions,
+        )
 
     def check_schema(
         self,
@@ -385,14 +483,19 @@ class CompiledSchema:
         max_errors: int = 100,
         memory_budget: int = 64 * 1024**2,
         max_batches: int | None = None,
+        workers: int = 1,
+        summarize: bool = False,
     ) -> ValidationReport:
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
+        workers = _workers_option(workers)
+        _summary_option(summarize)
         if max_batches is not None:
             max_batches = _option_int("max_batches", max_batches)
         try:
             data = self._native_schema.validate_many(
-                source, max_errors=cap, memory_budget=budget, max_batches=max_batches
+                source, max_errors=cap, memory_budget=budget, max_batches=max_batches,
+                workers=workers, summarize=summarize
             )
         except MemoryError:
             raise
@@ -400,14 +503,15 @@ class CompiledSchema:
             raise _translate_native_error(error) from error
         return _report_from_native(data)
 
-    def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False) -> ValidationReport:
+    def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False, summarize: bool = False) -> ValidationReport:
+        _summary_option(summarize)
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
         if type(coerce) is not bool:
             raise InvalidOptionError("coerce must be an exact bool")
         try:
             data = self._native_schema.validate_row(
-                row, max_errors=cap, memory_budget=budget, coerce=coerce
+                row, max_errors=cap, memory_budget=budget, coerce=coerce, summarize=summarize
             )
         except MemoryError:
             raise
@@ -415,7 +519,8 @@ class CompiledSchema:
             raise _translate_native_error(error) from error
         return _report_from_native(data)
 
-    def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, coerce: bool = False) -> ValidationReport:
+    def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> ValidationReport:
+        _summary_option(summarize)
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
         if max_rows is not None:
@@ -429,6 +534,7 @@ class CompiledSchema:
                 memory_budget=budget,
                 max_rows=max_rows,
                 coerce=coerce,
+                summarize=summarize,
             )
         except MemoryError:
             raise
@@ -436,9 +542,10 @@ class CompiledSchema:
             raise _translate_native_error(error) from error
         return _report_from_native(data)
 
-    def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None) -> tuple[ValidationReport, list[dict[str, object]] | None]:
+    def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, summarize: bool = False) -> tuple[ValidationReport, list[dict[str, object]] | None]:
         if type(rows) is not list:
             raise UnsupportedInputError("coerce_rows requires an exact list of dictionaries")
+        _summary_option(summarize)
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
         if max_rows is not None:
@@ -449,6 +556,7 @@ class CompiledSchema:
                 max_errors=cap,
                 memory_budget=budget,
                 max_rows=max_rows,
+                summarize=summarize,
             )
         except MemoryError:
             raise
@@ -479,7 +587,9 @@ def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
     for item in metadata:
         if isinstance(item, Nullable):
             nullable = True
-        elif not isinstance(item, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf, Column)):
+        elif type(item) is not Column and not isinstance(
+            item, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf)
+        ):
             raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
     return annotation, nullable, metadata
 
@@ -636,11 +746,12 @@ class ValidationModel:
 
     @classmethod
     def compile(cls) -> CompiledSchema:
-        cached = _SCHEMA_CACHE.get(cls)
+        key = _ModelRef(cls)
+        cached = _SCHEMA_CACHE.get(key)
         if cached is not None:
             return cached
         with _SCHEMA_CACHE_LOCK:
-            cached = _SCHEMA_CACHE.get(cls)
+            cached = _SCHEMA_CACHE.get(key)
             if cached is not None:
                 return cached
             return cls._compile_uncached()
@@ -676,16 +787,17 @@ class ValidationModel:
             if name in cls.__dict__:
                 raise SchemaError(f"defaults are not supported for validation field {name!r}")
             _base, _nullable, metadata = _bound_items(annotation)
-            mapped = [item.name for item in metadata if isinstance(item, Column)]
-            if len(mapped) > 1 and any(item != mapped[0] for item in mapped[1:]):
+            mapped = [item.name for item in metadata if type(item) is Column] or [name]
+            for mapped_name in mapped:
+                if type(mapped_name) is not str or not mapped_name:
+                    raise SchemaError(f"Column mapping for {name!r} must be a nonempty exact str")
+                try:
+                    mapped_name.encode("utf-8")
+                except UnicodeEncodeError as error:
+                    raise SchemaError(f"Column mapping for {name!r} must be valid UTF-8") from error
+            external = mapped[0]
+            if any(item != external for item in mapped[1:]):
                 raise SchemaError(f"field {name!r} has conflicting Column mappings")
-            external = mapped[0] if mapped else name
-            if type(external) is not str or not external:
-                raise SchemaError(f"Column mapping for {name!r} must be a nonempty exact str")
-            try:
-                external.encode("utf-8")
-            except UnicodeEncodeError as error:
-                raise SchemaError(f"Column mapping for {name!r} must be valid UTF-8") from error
             fields.append((external, *_compile_field(name, annotation)))
             declared_names.append(name)
         if not fields:
@@ -700,18 +812,46 @@ class ValidationModel:
         if len(set(external_names)) != len(external_names):
             raise SchemaError("Column mappings must be unique within a model")
         compiled = CompiledSchema(native, tuple(declared_names), cls.__name__)
-        _SCHEMA_CACHE[cls] = compiled
+        _SCHEMA_CACHE[_ModelRef(cls, _discard_schema)] = compiled
         return compiled
 
     @classmethod
     def clear_schema_cache(cls) -> None:
         """Forget this model's compiled snapshot; existing snapshots remain usable."""
         with _SCHEMA_CACHE_LOCK:
-            _SCHEMA_CACHE.pop(cls, None)
+            _SCHEMA_CACHE.pop(_ModelRef(cls), None)
+
+
+class _ModelRef(weakref.ref):
+    """A cache key that never calls the model's metaclass comparison methods."""
+
+    __slots__ = ("_identity",)
+
+    def __new__(cls, model: type[ValidationModel], on_collect=None):
+        ref = super().__new__(cls, model, on_collect)
+        ref._identity = id(model)
+        return ref
+
+    def __hash__(self) -> int:
+        return self._identity
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, _ModelRef):
+            return NotImplemented
+        if self is other:
+            return True
+        model = self()
+        # A collected reference only compares equal to itself. Its callback
+        # cannot evict a newer key even if Python reuses the model's address.
+        return model is not None and model is other()
 
 
 _SCHEMA_CACHE_LOCK = threading.RLock()
-_SCHEMA_CACHE: weakref.WeakKeyDictionary[type[ValidationModel], CompiledSchema] = weakref.WeakKeyDictionary()
+_SCHEMA_CACHE: dict[_ModelRef, CompiledSchema] = {}
+
+
+def _discard_schema(key: _ModelRef) -> None:
+    _SCHEMA_CACHE.pop(key, None)
 
 
 __all__ = [
@@ -719,7 +859,7 @@ __all__ = [
     "Lt", "Le", "Range", "Min", "Max", "Eq", "Ne", "MultipleOf", "Nullable", "Column", "PositiveFloat",
     "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat", "PositiveInt", "NonNegativeInt",
     "NegativeInt", "NonPositiveInt", "ValidationReport",
-    "ValidationIssue", "SchemaReport", "SchemaIssue", "WorkspaceEstimate", "LicaniusError",
+    "ValidationIssue", "FailureCount", "SchemaReport", "SchemaIssue", "WorkspaceEstimate", "LicaniusError",
     "SchemaError", "InvalidOptionError", "UnsupportedInputError", "SchemaMismatchError",
     "MemoryBudgetError", "CountOverflowError", "ProducerError", "ValidationError", "LimitExceededError",
 ]

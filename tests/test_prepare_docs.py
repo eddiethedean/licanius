@@ -26,21 +26,25 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Arrow validation](docs/guide/ARROW.md)" in home
     assert "[memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
     assert "[Documentation](README.md)" in home
-    assert "[interactive explorer](docs/benchmark-graphics/phase-0.2.0-branded-lines-explorer.html)" in home
+    assert "[interactive explorer](docs/benchmark-graphics/phase-0.3.0-explorer.html)" in home
     assert "https://licanius.readthedocs.io/en/latest/" not in home
     frontmatter = json.loads(home.split("---", 2)[1])
-    raw = json.loads((ROOT / "docs/releases/0.2.0-final-peer-matrix.json").read_text(encoding="utf-8"))
+    assert frontmatter["hide"] == ["navigation", "toc"]
+    assert home.index("## Install") < home.index("## Performance and memory at a glance")
+    assert home.count('<div class="lc-readme-duplicate" markdown data-search-exclude>') == 2
+    raw = json.loads((ROOT / "docs/releases/0.3.0-macos-arm64.json").read_text(encoding="utf-8"))
 
     def median_ms(scenario, engine):
         return statistics.median(r["median_ns"] for r in raw["timing_runs"]
                                  if r["scenario"] == scenario and r["engine"] == engine) / 1e6
 
-    managed = next(r["managed_bytes"] for r in raw["timing_runs"]
-                   if r["scenario"] == "A-5M-valid" and r["engine"] == "licanius_02")
+    primary = "arrow:5000000:valid:100"
+    managed = next(r["verification"]["managed_bytes"] for r in raw["timing_runs"]
+                   if r["scenario"] == primary and r["engine"] == "candidate-4")
     assert [c["value"] for c in frontmatter["licanius_cards"]] == [
-        f"{median_ms('A-5M-valid', 'licanius_02'):.3f} ms",
+        f"{median_ms(primary, 'candidate-4'):.3f} ms",
         f"{managed:,} bytes",
-        f"{median_ms('R-100K-valid', 'licanius_rows'):.3f} ms",
+        f"{median_ms('rows:100000:valid:100', 'candidate-1'):.3f} ms",
     ]
     assert (destination / "docs/assets/licanius.css").is_file()
     assert (destination / "docs/assets/licanius-mark.svg").is_file()
@@ -48,12 +52,14 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     for asset in ("licanius-mark.png", "licanius-logo-dark.svg", "licanius-logo-light.svg",
                   "licanius-logo-dark.png", "licanius-logo-light.png"):
         assert (destination / "docs/assets" / asset).is_file()
-    assert "](docs/benchmark-graphics/phase-0.2.0-branded-lines-arrow-runtime.png)" in home
+    assert "](docs/benchmark-graphics/phase-0.3.0-arrow.png)" in home
     for path in ("ROADMAP.md", "CHANGELOG.md", "docs/CONTRACT.md",
                  "docs/API.md", "docs/guide/SCHEMAS.md", "docs/guide/ARROW.md",
                  "docs/guide/ROWS.md", "docs/guide/COERCION.md", "docs/guide/RESOURCES.md",
                  "docs/benchmark-graphics/phase-0.2.0-branded-lines-explorer.html",
                  "docs/releases/0.2.0-final-peer-matrix.json",
+                 "docs/releases/0.3.0.md", "docs/releases/0.3.0-macos-arm64.json",
+                 "docs/benchmark-graphics/phase-0.3.0-explorer.html",
                  "docs/releases/0.2.0-release-manifest.json",
                  "docs/releases/0.2.0-pypi-verification.json",
                  "docs/releases/0.2.0-published-invalid-rows.json", "docs/phases/0.3.md",
@@ -111,7 +117,7 @@ def test_homepage_code_example_is_executable(capsys):
     assert example is not None
     code = html.unescape(re.sub(r"<[^>]+>", "", example.group(1)))
     exec(compile(code, "documentation homepage example", "exec"), {})
-    assert capsys.readouterr().out == "True\n"
+    assert capsys.readouterr().out == "1\n"
 
 
 @pytest.mark.parametrize("path", [
@@ -147,7 +153,16 @@ def test_reference_documents_all_public_names_and_report_fields():
 
         method = getattr(licanius.CompiledSchema, name)
         assert f"### {name}\n" in reference
-        block = reference.split(f"### {name}\n", 1)[1].split("```text\n", 1)[1].split("```", 1)[0]
+        section = reference.split(f"### {name}\n", 1)[1].split("\n##", 1)[0]
+        blocks = re.findall(r"```text\n(.*?)```", section, re.S)
+        if name == "check_schema":
+            assert len(blocks) == 1
+        else:
+            assert re.findall(r'^=== "(.*?)"$', section, re.M) == ["0.3.0", "0.2.0"]
+            assert len(blocks) == 2
+            assert "workers=" not in blocks[1]
+            assert "summarize=" not in blocks[1]
+        block = blocks[0]
         for parameter in inspect.signature(method).parameters.values():
             if parameter.name != "self":
                 assert parameter.name in block, f"Missing parameter: {name}.{parameter.name}"

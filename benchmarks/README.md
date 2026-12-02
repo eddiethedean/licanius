@@ -180,3 +180,35 @@ python benchmarks/run_invalid_rows.py --package-path "$PWD/baseline-site" \
 ```
 
 Run against the appropriate current wheel and a distinct output file for 0.3 evidence; never overwrite the retained 0.2 record. Same 500K prepared dictionaries, one defect per affected row, 1% range/missing/null separately and 10% mixed; full-scan variants verify exact counts and bounded diagnostic prefix. msgspec batch only verifies first-error rejection and is labeled separately. See [published baseline methodology](../docs/PERFORMANCE.md#published-020-invalid-python-records-baseline).
+
+## Phase 0.3 release measurements
+
+Install the candidate, the exact published 0.2.0 wheel for the test host, and optionally a forced-portable candidate into separate target directories. Build the latter with `maturin build --release --locked --features pyo3/abi3-py311,licanius-core/portable-only`. The runner verifies the installed files against each supplied wheel.
+
+```sh
+python benchmarks/run_phase_03.py \
+  --candidate-wheel "$candidate_wheel" --candidate-site "$candidate_site" \
+  --published-wheel "$published_wheel" --published-site "$published_site" \
+  --portable-wheel "$portable_wheel" --portable-site "$portable_site" \
+  --groups arrow rows row-key-layouts scheduling peers widths stress --output 0.3.0-macos-arm64.json
+python benchmarks/plot_phase_03.py 0.3.0-macos-arm64.json docs/benchmark-graphics
+```
+
+Omit the two portable arguments if that artifact is unavailable. The `stress` group allocates a 1.7 GB input and runs only when selected. Each round runs fresh worker processes in a seeded shuffled order. The runner records two warmups, five timed calls, checked counts and prefixes, workspace categories, effective workers, backend selection, external RSS and process high-water memory. Cold samples are retained separately. Source setup stays outside the timer, and any native Polars export inside a call is identified in the layout field.
+
+For the native x86-64 comparison, run `--groups simd` with both release-profile builds or apply the `phase-0.3-evidence` label to the release PR. Record the actual selected backend in each run. The [0.3.0 release record](../docs/releases/0.3.0.md) links the retained hashes and results.
+
+The [Phase 0.3 acceptance protocol](../docs/PERFORMANCE.md#phase-03-performance-target) specifies the fixed PyArrow and published-wheel comparisons.
+
+Run `--groups row-key-layouts` on its own to compare runtime-created keys, shuffled insertion order, and both together. The group tests 100K and 500K records in valid, mixed-invalid, coercion, and normalized-output workloads. It verifies ordered diagnostics and summary counts, and checks that normalized dictionaries retain the original key objects.
+
+Run the isolated kernel comparisons separately from the published-wheel matrix. Use a new build directory for the nine release-profile variants.
+
+```sh
+python benchmarks/phase03_kernel_ablation.py \
+  --ref 1de7e0380f71b4e6b7c2972a8dae676614af5a84 \
+  --build-dir benchmarks/results/phase-0.3-kernel-builds \
+  --output benchmarks/results/phase-0.3-kernel-ablation.json
+```
+
+The harness varies one implementation choice at a time in archived copies of the candidate source. It checks installed package bytes against each wheel and verifies exact counts and ordered prefixes outside the timer. The [candidate record](../docs/releases/phase-0.3-candidate.md#isolated-kernel-comparisons) links the measured results.

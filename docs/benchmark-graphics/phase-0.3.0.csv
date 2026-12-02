@@ -1,0 +1,293 @@
+workload,engine,rows,median_ms,min_ms,max_ms,processes,requested,effective,managed_bytes,sampled_peak_rss_bytes,sampled_initial_rss_bytes,sampled_rss_increase_bytes,backends,layout,contract
+arrow:0:valid:100,candidate-1,0,0.004634765625,0.00456184375,0.00537890625,3,1,0,55904,104235008,102858752,1359872,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:0:valid:100,candidate-4,0,0.005390625,0.005231765625,0.00621028125,3,4,0,62752,104136704,102973440,1163264,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:0:valid:100,candidate-8,0,0.005533859375,0.005424484375,0.0069889375,3,8,0,69600,104448000,103383040,1064960,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:0:valid:100,published,0,0.0042265625,0.00406315625,0.004658203125,3,1,0,56224,104513536,103137280,1359872,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:100000000:valid:100,candidate-8,100000000,11.877,8.572834,12.323708,3,8,8,69600,1804058624,1803583488,245760,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:100000000:valid:100,candidate-8-summary,100000000,18.651375,12.258542,27.504916,3,8,8,72840,1804582912,1803436032,950272,portable,one CPU Arrow record batch,full count and bounded ordered details
+arrow:100000000:valid:100,read-8,100000000,7.112792,7.05825,7.491458,3,8,,,1804304384,1803911168,393216,,prepared NumPy views,"physical-width NumPy sums, no validation"
+arrow:1000000:all-null:100,candidate-1,1000000,0.277667,0.248541,0.352958,3,1,1,55904,123715584,122372096,1343488,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:all-null:100,candidate-4,1000000,0.215459,0.192792,0.263458,3,4,2,62752,122650624,122454016,196608,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:all-null:100,published,1000000,0.263125,0.2515,0.303959,3,1,1,56224,123469824,122208256,1343488,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:alternating:100,candidate-1,1000000,0.436416,0.426333,0.56375,3,1,1,55904,122994688,122437632,557056,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:alternating:100,candidate-4,1000000,0.330125,0.258291,0.419792,3,4,3,62752,123879424,122650624,1359872,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:alternating:100,published,1000000,0.454666,0.441209,0.496875,3,1,1,56224,122322944,122060800,196608,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:clustered:100,candidate-1,1000000,0.344542,0.3355,0.381791,3,1,1,55904,123502592,122322944,1179648,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:clustered:100,candidate-4,1000000,0.258417,0.223459,0.306333,3,4,3,62752,122535936,122372096,180224,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:clustered:100,published,1000000,0.33825,0.314667,0.379667,3,1,1,56224,123273216,122159104,1212416,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:dense:0,candidate-1,1000000,0.386459,0.372,0.409083,3,1,1,304,122142720,121044992,1081344,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:dense:0,candidate-4,1000000,0.257,0.1985,0.352917,3,4,4,752,121454592,121176064,327680,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:dense:0,published,1000000,0.377625,0.361625,0.481833,3,1,1,624,121978880,120930304,1097728,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:dense:1,candidate-1,1000000,0.392542,0.380375,0.44725,3,1,1,860,122257408,121192448,1064960,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:dense:1,candidate-4,1000000,0.213417,0.193083,0.363167,3,4,4,1372,121733120,120848384,999424,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:dense:1,published,1000000,0.383208,0.344042,0.413417,3,1,1,1180,121765888,120684544,1081344,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:dense:100,candidate-1,1000000,0.424375,0.395833,0.475792,3,1,1,55904,121536512,120881152,262144,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:dense:100,candidate-4,1000000,0.27175,0.226125,0.47525,3,4,4,62752,122126336,121176064,950272,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:dense:100,candidate-4-summary,1000000,0.343,0.31225,0.615458,3,4,4,64552,122077184,121110528,1146880,portable,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:dense:100,polars-1,1000000,2.499416,2.404375,3.614792,3,1,,,164773888,163938304,737280,,independently prepared native Polars frame,schema guard and full invalid cell counts
+arrow:1000000:dense:100,published,1000000,0.417292,0.406125,0.466583,3,1,1,56224,121634816,120782848,753664,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:dense:100,pyarrow,1000000,3.809917,3.760459,4.324459,3,1,,,131350528,131186688,163840,,one CPU Arrow record batch,schema guard and full invalid cell counts
+arrow:1000000:dense:2048,candidate-1,1000000,1.343709,1.316458,1.415834,3,1,1,1138992,122978304,121634816,1359872,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:dense:2048,candidate-4,1000000,1.317458,1.299375,1.380917,3,4,1,1138992,122847232,121585664,1343488,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:dense:2048,published,1000000,1.328417,1.274167,1.39,3,1,1,1139312,121667584,121470976,262144,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nonfinite:0,candidate-1,1000000,0.382667,0.370083,0.428458,3,1,1,304,122077184,120897536,1064960,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nonfinite:0,candidate-4,1000000,0.259125,0.198458,0.332791,3,4,4,752,121241600,120979456,294912,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nonfinite:0,published,1000000,0.386708,0.372792,0.439791,3,1,1,624,121683968,121012224,1048576,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nonfinite:1,candidate-1,1000000,0.382125,0.360833,0.465208,3,1,1,860,122028032,121143296,1064960,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nonfinite:1,candidate-4,1000000,0.25175,0.223166,0.340291,3,4,4,1372,121585664,121077760,507904,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nonfinite:1,published,1000000,0.385667,0.374041,0.451834,3,1,1,1180,121929728,121208832,1064960,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nonfinite:100,candidate-1,1000000,0.445667,0.430416,0.49775,3,1,1,55904,121307136,120815616,524288,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nonfinite:100,candidate-4,1000000,0.306208,0.25825,0.411792,3,4,4,62752,122388480,121012224,1409024,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nonfinite:100,candidate-4-summary,1000000,0.40275,0.336042,0.650583,3,4,4,64552,121962496,121077760,1081344,portable,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nonfinite:100,polars-1,1000000,2.739042,2.610959,3.814167,3,1,,,165068800,163938304,1032192,,independently prepared native Polars frame,schema guard and full invalid cell counts
+arrow:1000000:nonfinite:100,published,1000000,0.438125,0.397625,0.715709,3,1,1,56224,121569280,120897536,671744,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nonfinite:100,pyarrow,1000000,3.8655,3.769083,4.242834,3,1,,,132071424,131186688,1064960,,one CPU Arrow record batch,schema guard and full invalid cell counts
+arrow:1000000:nonfinite:2048,candidate-1,1000000,1.522334,1.510791,1.775209,3,1,1,1138992,122208256,121815040,360448,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nonfinite:2048,candidate-4,1000000,1.514334,1.491833,1.579834,3,4,1,1138992,122011648,121503744,491520,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nonfinite:2048,published,1000000,1.544208,1.53075,1.664334,3,1,1,1139312,121667584,121487360,180224,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nullable:0,candidate-1,1000000,0.389834,0.352166,0.435458,3,1,1,304,123289600,122191872,1064960,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nullable:0,candidate-4,1000000,0.238417,0.191917,0.343333,3,4,4,752,122748928,122404864,311296,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nullable:0,published,1000000,0.4015,0.347042,0.55075,3,1,1,624,123060224,122257408,770048,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nullable:1,candidate-1,1000000,0.395917,0.379875,0.451334,3,1,1,860,123371520,122339328,1032192,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nullable:1,candidate-4,1000000,0.2445,0.209042,0.354625,3,4,4,1372,122748928,122535936,212992,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nullable:1,published,1000000,0.388916,0.380916,0.465334,3,1,1,1180,123076608,122044416,1064960,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nullable:100,candidate-1,1000000,0.432084,0.406459,0.455458,3,1,1,55904,122617856,122060800,491520,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nullable:100,candidate-4,1000000,0.352083,0.263125,0.511,3,4,4,62752,123699200,122585088,1130496,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nullable:100,candidate-4-summary,1000000,1.075792,0.949041,1.500167,3,4,4,64552,123011072,122372096,540672,portable,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nullable:100,polars-1,1000000,2.856541,2.789208,3.812917,3,1,,,168542208,167395328,1228800,,independently prepared native Polars frame,schema guard and full invalid cell counts
+arrow:1000000:nullable:100,published,1000000,0.42975,0.41025,0.512708,3,1,1,56224,122486784,121962496,540672,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nullable:100,pyarrow,1000000,3.864667,3.787709,4.270375,3,1,,,133103616,132349952,688128,,one CPU Arrow record batch,schema guard and full invalid cell counts
+arrow:1000000:nullable:2048,candidate-1,1000000,0.698458,0.668959,0.766167,3,1,1,1138992,123305984,122945536,458752,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nullable:2048,candidate-4,1000000,0.709625,0.704042,0.774834,3,4,1,1138992,122961920,122732544,180224,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:nullable:2048,published,1000000,0.7255,0.696584,0.770042,3,1,1,1139312,122961920,122748928,196608,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:sparse:0,candidate-1,1000000,0.377084,0.369667,0.436666,3,1,1,304,121815040,120782848,1064960,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:sparse:0,candidate-4,1000000,0.218042,0.205167,0.374875,3,4,4,752,121159680,120684544,360448,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:sparse:0,published,1000000,0.382333,0.372625,0.488292,3,1,1,624,121733120,120651776,1064960,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:sparse:1,candidate-1,1000000,0.387333,0.3445,0.420958,3,1,1,860,121569280,120520704,1048576,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:sparse:1,candidate-4,1000000,0.249625,0.214041,0.338208,3,4,4,1372,121470976,120799232,638976,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:sparse:1,published,1000000,0.386375,0.373208,0.428625,3,1,1,1180,121585664,120537088,1064960,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:sparse:100,candidate-1,1000000,0.428125,0.391375,0.461417,3,1,1,55904,121143296,120602624,622592,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:sparse:100,candidate-4,1000000,0.313792,0.248042,0.387333,3,4,4,62752,122159104,120782848,1507328,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:sparse:100,candidate-4-summary,1000000,0.4935,0.367833,2.896458,3,4,4,64552,121339904,120782848,294912,portable,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:sparse:100,polars-1,1000000,3.216125,2.628458,5.788375,3,1,,,164937728,163725312,671744,,independently prepared native Polars frame,schema guard and full invalid cell counts
+arrow:1000000:sparse:100,published,1000000,0.464625,0.396,0.519041,3,1,1,56224,120979456,120258560,720896,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:sparse:100,pyarrow,1000000,3.770375,3.755875,4.041458,3,1,,,131399680,130744320,655360,,one CPU Arrow record batch,schema guard and full invalid cell counts
+arrow:1000000:sparse:2048,candidate-1,1000000,1.474291,1.432958,1.739292,3,1,1,1138992,122880000,121815040,1179648,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:sparse:2048,candidate-4,1000000,1.490833,1.433792,1.528375,3,4,1,1138992,122355712,121602048,819200,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:sparse:2048,published,1000000,1.513541,1.480583,1.705375,3,1,1,1139312,122028032,121421824,655360,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:valid:100,candidate-1,1000000,0.387958,0.373667,0.413416,3,1,1,55904,121356288,120291328,1064960,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:valid:100,candidate-2,1000000,0.266541,0.253416,0.341083,3,2,2,59328,121536512,120487936,999424,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:valid:100,candidate-4,1000000,0.250833,0.214084,0.348375,3,4,4,62752,120963072,120651776,311296,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:valid:100,candidate-4-chunked,1000000,0.393625,0.381542,0.418959,3,4,1,62752,121339904,120455168,1048576,"portable, neon",4 streamed batches including an empty batch,full count and bounded ordered details
+arrow:1000000:valid:100,candidate-8,1000000,0.242917,0.21825,0.384833,3,8,4,69600,121470976,120602624,1015808,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:valid:100,candidate-8-summary,1000000,0.346375,0.289833,0.482083,3,8,4,72840,121782272,120553472,1228800,portable,one CPU Arrow record batch,full count and bounded ordered details
+arrow:1000000:valid:100,published,1000000,0.384875,0.37525,0.458583,3,1,1,56224,121274368,120209408,1064960,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:100000:valid:100,candidate-1,100000,0.048917,0.043416,0.072833,3,1,1,55904,106217472,105005056,1196032,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:100000:valid:100,candidate-1-frame,100000,0.048792,0.044166,0.091375,3,1,1,55904,136757248,135593984,1163264,"portable, neon",independently prepared native Polars frame,full count and bounded ordered details
+arrow:100000:valid:100,candidate-2,100000,0.055916,0.048584,0.122,3,2,1,59328,106299392,105119744,1196032,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:100000:valid:100,candidate-4,100000,0.052041,0.043875,0.074333,3,4,1,62752,106217472,105054208,1163264,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:100000:valid:100,candidate-4-chunked,100000,0.076333,0.072542,0.113167,3,4,1,62752,106020864,104923136,1081344,"portable, neon",21 streamed batches including an empty batch,full count and bounded ordered details
+arrow:100000:valid:100,candidate-8,100000,0.050584,0.047083,0.106458,3,8,1,69600,106315776,105234432,1097728,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:100000:valid:100,candidate-8-summary,100000,0.085875,0.080334,0.1065,3,8,1,72840,106233856,105152512,1064960,portable,one CPU Arrow record batch,full count and bounded ordered details
+arrow:100000:valid:100,polars-1,100000,0.660125,0.625292,0.788125,3,1,,,141492224,140247040,1146880,,independently prepared native Polars frame,schema guard and full invalid cell counts
+arrow:100000:valid:100,published,100000,0.046875,0.041125,0.074458,3,1,1,56224,106217472,104988672,1212416,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:100000:valid:100,pyarrow,100000,0.45275,0.433958,0.514084,3,1,,,107446272,107053056,360448,,one CPU Arrow record batch,schema guard and full invalid cell counts
+arrow:10000:valid:100,candidate-1,10000,0.010774078125,0.010666671875,0.011643875,3,1,1,55904,104415232,103350272,1081344,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:10000:valid:100,candidate-1-frame,10000,0.008854828125,0.008359375,0.0104453125,3,1,1,55904,135168000,133693440,1474560,"portable, neon",independently prepared native Polars frame,full count and bounded ordered details
+arrow:10000:valid:100,candidate-2,10000,0.01165234375,0.011403,0.012985671875,3,2,1,59328,103776256,103366656,409600,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:10000:valid:100,candidate-4,10000,0.011802078125,0.011703765625,0.012916671875,3,4,1,62752,103596032,103284736,376832,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:10000:valid:100,candidate-4-chunked,10000,0.01271940625,0.012419265625,0.013901046875,3,4,1,62752,103448576,103104512,262144,"portable, neon",3 streamed batches including an empty batch,full count and bounded ordered details
+arrow:10000:valid:100,candidate-8,10000,0.01199284375,0.011926421875,0.014210296875,3,8,1,69600,103546880,103333888,212992,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:10000:valid:100,candidate-8-summary,10000,0.01601496875,0.015794265625,0.0170514375,3,8,1,72840,104153088,103415808,835584,portable,one CPU Arrow record batch,full count and bounded ordered details
+arrow:10000:valid:100,polars-1,10000,0.1225,0.118817703125,0.131984375,3,1,,,138543104,137658368,901120,,independently prepared native Polars frame,schema guard and full invalid cell counts
+arrow:10000:valid:100,published,10000,0.010363921875,0.01011328125,0.01266471875,3,1,1,56224,104251392,103170048,1130496,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:10000:valid:100,pyarrow,10000,0.11138215625,0.1089733125,0.1162174375,3,1,,,105922560,104480768,1196032,,one CPU Arrow record batch,schema guard and full invalid cell counts
+arrow:5000000:valid:100,candidate-1,5000000,1.926291,1.804459,1.954417,3,1,1,55904,189218816,188497920,622592,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:5000000:valid:100,candidate-1-frame,5000000,1.920875,1.890458,2.172666,3,1,1,55904,219774976,218906624,999424,"portable, neon",independently prepared native Polars frame,full count and bounded ordered details
+arrow:5000000:valid:100,candidate-12,5000000,0.769667,0.682083,1.018417,3,12,12,76448,189005824,188530688,245760,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:5000000:valid:100,candidate-2,5000000,1.048958,1.008625,1.287125,3,2,2,59328,189530112,188645376,884736,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:5000000:valid:100,candidate-4,5000000,0.80275,0.695042,1.040375,3,4,4,62752,188743680,188547072,212992,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:5000000:valid:100,candidate-4-chunked,5000000,1.935625,1.899459,1.957292,3,4,1,62752,189038592,188383232,606208,"portable, neon",16 streamed batches including an empty batch,full count and bounded ordered details
+arrow:5000000:valid:100,candidate-4-concurrent,5000000,1.00175,0.901125,1.316875,3,4,4,62752,189841408,188743680,1114112,"portable, neon","one CPU Arrow record batch, shared by two concurrent calls",full count and bounded ordered details
+arrow:5000000:valid:100,candidate-4-frame,5000000,0.86025,0.66925,1.012958,3,4,4,62752,221003776,219660288,1507328,"portable, neon",independently prepared native Polars frame,full count and bounded ordered details
+arrow:5000000:valid:100,candidate-4-large-chunked,5000000,0.849834,0.779333,1.114459,3,4,4,62752,189693952,188350464,1376256,"portable, neon",6 streamed batches including an empty batch,full count and bounded ordered details
+arrow:5000000:valid:100,candidate-4-summary,5000000,1.178209,1.136458,1.380709,3,4,4,64552,189693952,188514304,1097728,portable,one CPU Arrow record batch,full count and bounded ordered details
+arrow:5000000:valid:100,candidate-6,5000000,0.77825,0.611083,2.193375,3,6,6,66176,189202432,188874752,327680,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:5000000:valid:100,candidate-8,5000000,0.649708,0.520209,0.935542,3,8,8,69600,189628416,188514304,901120,"portable, neon",one CPU Arrow record batch,full count and bounded ordered details
+arrow:5000000:valid:100,candidate-8-summary,5000000,0.835417,0.78125,1.266792,3,8,8,72840,190070784,188760064,1409024,portable,one CPU Arrow record batch,full count and bounded ordered details
+arrow:5000000:valid:100,polars-1,5000000,20.652416,20.011458,20.921708,3,1,,,265388032,225361920,40026112,,independently prepared native Polars frame,schema guard and full invalid cell counts
+arrow:5000000:valid:100,polars-4,5000000,8.671834,8.365542,8.928959,3,4,,,324681728,233734144,90947584,,independently prepared native Polars frame,schema guard and full invalid cell counts
+arrow:5000000:valid:100,portable-1,5000000,1.907208,1.900084,1.959625,3,1,1,55904,189349888,188366848,917504,portable,one CPU Arrow record batch,full count and bounded ordered details
+arrow:5000000:valid:100,portable-4,5000000,0.7845,0.672541,0.939583,3,4,4,62752,189530112,188776448,753664,portable,one CPU Arrow record batch,full count and bounded ordered details
+arrow:5000000:valid:100,published,5000000,1.9125,1.885417,1.92675,3,1,1,56224,189136896,188334080,901120,,one CPU Arrow record batch,full count and bounded ordered details
+arrow:5000000:valid:100,pyarrow,5000000,36.904334,36.724334,41.675666,3,1,,,233488384,193478656,40009728,,one CPU Arrow record batch,schema guard and full invalid cell counts
+arrow:5000000:valid:100,read-1,5000000,1.078833,1.066209,1.231208,3,1,,,188203008,187842560,376832,,prepared NumPy views,"physical-width NumPy sums, no validation"
+arrow:5000000:valid:100,read-12,5000000,0.575292,0.496958,0.672833,3,12,,,189693952,188416000,1359872,,prepared NumPy views,"physical-width NumPy sums, no validation"
+arrow:5000000:valid:100,read-2,5000000,0.630042,0.620042,0.671583,3,2,,,189087744,187842560,1212416,,prepared NumPy views,"physical-width NumPy sums, no validation"
+arrow:5000000:valid:100,read-4,5000000,0.595833,0.46325,0.645583,3,4,,,189333504,187990016,1343488,,prepared NumPy views,"physical-width NumPy sums, no validation"
+arrow:5000000:valid:100,read-6,5000000,0.513,0.410292,0.627417,3,6,,,188252160,188121088,180224,,prepared NumPy views,"physical-width NumPy sums, no validation"
+arrow:5000000:valid:100,read-8,5000000,0.556833,0.407625,0.630708,3,8,,,189251584,188203008,81920,,prepared NumPy views,"physical-width NumPy sums, no validation"
+rows:100000:coerce+runtime-shuffled:100,candidate-1,100000,12.098292,11.918458,16.387375,3,1,1,32396,81379328,81346560,32768,,prepared Python dictionaries,full bounded report
+rows:100000:coerce+runtime-shuffled:100,candidate-1-summary,100000,12.139875,11.799125,13.370958,3,1,1,32996,81444864,81444864,65536,,prepared Python dictionaries,full bounded report
+rows:100000:coerce+runtime-shuffled:100,published,100000,11.749541,11.578208,12.162708,3,1,1,32364,81248256,81084416,16384,,prepared Python dictionaries,full bounded report
+rows:100000:coerce+runtime:100,candidate-1,100000,11.717166,11.570834,12.173792,3,1,1,32396,81428480,81428480,0,,prepared Python dictionaries,full bounded report
+rows:100000:coerce+runtime:100,candidate-1-summary,100000,12.030708,11.642,12.509542,3,1,1,32996,81412096,81379328,81920,,prepared Python dictionaries,full bounded report
+rows:100000:coerce+runtime:100,published,100000,11.210542,11.0,11.960708,3,1,1,32364,81215488,80953344,81920,,prepared Python dictionaries,full bounded report
+rows:100000:coerce+shuffled:100,candidate-1,100000,9.137833,9.079708,9.47975,3,1,1,32396,55541760,55525376,0,,prepared Python dictionaries,full bounded report
+rows:100000:coerce+shuffled:100,candidate-1-summary,100000,9.16325,8.9665,9.499375,3,1,1,32996,55836672,55820288,32768,,prepared Python dictionaries,full bounded report
+rows:100000:coerce+shuffled:100,published,100000,8.999375,8.810375,9.346875,3,1,1,32364,55836672,55640064,81920,,prepared Python dictionaries,full bounded report
+rows:100000:coerce:100,candidate-1,100000,8.970708,8.775625,9.748459,3,1,1,32396,55721984,55721984,0,,prepared Python dictionaries,full bounded report
+rows:100000:coerce:100,candidate-1-summary,100000,9.122541,8.87525,9.347625,3,1,1,32996,55967744,55820288,196608,,prepared Python dictionaries,full bounded report
+rows:100000:coerce:100,msgspec-coerce,100000,8.591042,8.380584,9.253625,3,1,,,80445440,68845568,11599872,,prepared Python dictionaries,retained Structs or fail-fast on the first invalid record
+rows:100000:coerce:100,published,100000,8.889167,8.696959,9.088292,3,1,1,32364,55672832,55574528,114688,,prepared Python dictionaries,full bounded report
+rows:100000:coerce:100,pydantic-coerce,100000,86.164292,80.493083,96.629666,3,1,,,125042688,69779456,55263232,,prepared Python dictionaries,retained models or full error collection
+rows:100000:missing:100,candidate-1,100000,4.908792,4.878584,5.211333,3,1,1,32396,52641792,52576256,16384,,prepared Python dictionaries,full bounded report
+rows:100000:missing:100,candidate-1-summary,100000,4.973125,4.847708,5.251,3,1,1,32996,52625408,52625408,0,,prepared Python dictionaries,full bounded report
+rows:100000:missing:100,published,100000,4.96225,4.779083,5.114167,3,1,1,32364,52461568,52412416,16384,,prepared Python dictionaries,full bounded report
+rows:100000:mixed+runtime-shuffled:100,candidate-1,100000,8.047833,7.909708,8.665791,3,1,1,32396,78020608,77873152,0,,prepared Python dictionaries,full bounded report
+rows:100000:mixed+runtime-shuffled:100,candidate-1-summary,100000,8.190667,8.059708,8.727292,3,1,1,32996,78118912,78102528,32768,,prepared Python dictionaries,full bounded report
+rows:100000:mixed+runtime-shuffled:100,published,100000,7.502917,7.413041,7.801791,3,1,1,32364,77971456,77905920,0,,prepared Python dictionaries,full bounded report
+rows:100000:mixed+runtime:100,candidate-1,100000,7.6615,7.552334,8.020334,3,1,1,32396,78184448,78086144,81920,,prepared Python dictionaries,full bounded report
+rows:100000:mixed+runtime:100,candidate-1-summary,100000,7.903542,7.677959,8.280125,3,1,1,32996,78135296,78069760,409600,,prepared Python dictionaries,full bounded report
+rows:100000:mixed+runtime:100,published,100000,7.293291,7.121458,7.39575,3,1,1,32364,77905920,77889536,16384,,prepared Python dictionaries,full bounded report
+rows:100000:mixed+shuffled:100,candidate-1,100000,5.234958,5.105292,5.315709,3,1,1,32396,52625408,52609024,65536,,prepared Python dictionaries,full bounded report
+rows:100000:mixed+shuffled:100,candidate-1-summary,100000,5.1375,5.043,5.449,3,1,1,32996,52576256,52576256,0,,prepared Python dictionaries,full bounded report
+rows:100000:mixed+shuffled:100,published,100000,5.186292,4.991916,5.457709,3,1,1,32364,52396032,52396032,16384,,prepared Python dictionaries,full bounded report
+rows:100000:mixed:0,candidate-1,100000,5.078625,4.949334,5.282417,3,1,1,196,52756480,52543488,65536,,prepared Python dictionaries,full bounded report
+rows:100000:mixed:0,candidate-1-summary,100000,5.044167,4.898792,5.170375,3,1,1,796,52690944,52559872,114688,,prepared Python dictionaries,full bounded report
+rows:100000:mixed:0,published,100000,4.953792,4.880042,5.4105,3,1,1,164,52101120,52019200,81920,,prepared Python dictionaries,full bounded report
+rows:100000:mixed:1,candidate-1,100000,5.015875,4.90275,5.124167,3,1,1,518,52559872,52477952,65536,,prepared Python dictionaries,full bounded report
+rows:100000:mixed:1,candidate-1-summary,100000,4.996666,4.709583,5.264542,3,1,1,1118,52576256,52510720,16384,,prepared Python dictionaries,full bounded report
+rows:100000:mixed:1,published,100000,5.058166,4.908958,5.506125,3,1,1,486,52494336,52363264,81920,,prepared Python dictionaries,full bounded report
+rows:100000:mixed:100,candidate-1,100000,5.041334,4.968667,5.198541,3,1,1,32396,52297728,52297728,0,,prepared Python dictionaries,full bounded report
+rows:100000:mixed:100,candidate-1-summary,100000,5.109208,4.876708,5.246,3,1,1,32996,52609024,52527104,65536,,prepared Python dictionaries,full bounded report
+rows:100000:mixed:100,published,100000,5.00125,4.939167,5.042708,3,1,1,32364,52396032,52019200,360448,,prepared Python dictionaries,full bounded report
+rows:100000:null:100,candidate-1,100000,5.028042,4.887542,5.103583,3,1,1,32396,52674560,52543488,131072,,prepared Python dictionaries,full bounded report
+rows:100000:null:100,candidate-1-summary,100000,4.960834,4.847416,5.835292,3,1,1,32996,52969472,52674560,65536,,prepared Python dictionaries,full bounded report
+rows:100000:null:100,published,100000,4.913166,4.780875,5.366,3,1,1,32364,52445184,52396032,65536,,prepared Python dictionaries,full bounded report
+rows:100000:output+runtime-shuffled:100,candidate-1,100000,22.134416,21.598417,23.2675,3,1,1,32460,107937792,84295680,23576576,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:100000:output+runtime-shuffled:100,candidate-1-summary,100000,22.580125,22.176334,24.368625,3,1,1,33060,108101632,84213760,23822336,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:100000:output+runtime-shuffled:100,published,100000,22.043666,21.224917,23.891125,3,1,1,32428,108216320,84049920,23756800,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:100000:output+runtime:100,candidate-1,100000,23.321083,22.346625,24.100417,3,1,1,32460,107921408,84131840,23756800,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:100000:output+runtime:100,candidate-1-summary,100000,23.423208,22.643541,23.853917,3,1,1,33060,107888640,84295680,23658496,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:100000:output+runtime:100,published,100000,21.917541,21.650708,23.947,3,1,1,32428,107806720,84049920,23707648,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:100000:output+shuffled:100,candidate-1,100000,17.540084,17.246417,18.091959,3,1,1,32460,81936384,57688064,23937024,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:100000:output+shuffled:100,candidate-1-summary,100000,17.865625,17.241083,18.551334,3,1,1,33060,82345984,58015744,24330240,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:100000:output+shuffled:100,published,100000,17.586416,17.179083,20.530667,3,1,1,32428,82083840,57819136,24281088,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:100000:output:100,candidate-1,100000,16.343792,15.822875,17.295417,3,1,1,32460,82034688,57720832,24313856,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:100000:output:100,candidate-1-summary,100000,16.356583,15.868542,16.919875,3,1,1,33060,82100224,57966592,24100864,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:100000:output:100,published,100000,16.037708,15.769375,17.033459,3,1,1,32428,81739776,57458688,24281088,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:100000:range:100,candidate-1,100000,5.039959,4.883375,5.237042,3,1,1,32396,52625408,52576256,16384,,prepared Python dictionaries,full bounded report
+rows:100000:range:100,candidate-1-summary,100000,4.927834,4.8415,5.184209,3,1,1,32996,52363264,52363264,16384,,prepared Python dictionaries,full bounded report
+rows:100000:range:100,published,100000,5.01275,4.885958,5.212958,3,1,1,32364,52019200,51970048,32768,,prepared Python dictionaries,full bounded report
+rows:100000:valid+runtime-shuffled:100,candidate-1,100000,7.906792,7.803875,8.287917,3,1,1,32396,78315520,78233600,0,,prepared Python dictionaries,full bounded report
+rows:100000:valid+runtime-shuffled:100,candidate-1-summary,100000,7.939958,7.872958,8.398167,3,1,1,32996,78135296,78036992,98304,,prepared Python dictionaries,full bounded report
+rows:100000:valid+runtime-shuffled:100,published,100000,7.614334,7.340625,7.79475,3,1,1,32364,78086144,78086144,0,,prepared Python dictionaries,full bounded report
+rows:100000:valid+runtime:100,candidate-1,100000,7.625458,7.500708,8.12225,3,1,1,32396,78331904,78168064,98304,,prepared Python dictionaries,full bounded report
+rows:100000:valid+runtime:100,candidate-1-summary,100000,7.852333,7.633708,7.984917,3,1,1,32996,78299136,78299136,0,,prepared Python dictionaries,full bounded report
+rows:100000:valid+runtime:100,published,100000,7.254209,7.103666,7.429958,3,1,1,32364,77955072,77955072,0,,prepared Python dictionaries,full bounded report
+rows:100000:valid+shuffled:100,candidate-1,100000,5.028208,4.884625,5.147959,3,1,1,32396,52412416,52314112,32768,,prepared Python dictionaries,full bounded report
+rows:100000:valid+shuffled:100,candidate-1-summary,100000,4.978667,4.946334,5.08975,3,1,1,32996,52740096,52477952,376832,,prepared Python dictionaries,full bounded report
+rows:100000:valid+shuffled:100,published,100000,5.181583,5.087708,5.4635,3,1,1,32364,52314112,52314112,0,,prepared Python dictionaries,full bounded report
+rows:100000:valid:100,candidate-1,100000,4.8565,4.823625,5.22975,3,1,1,32396,52625408,52609024,0,,prepared Python dictionaries,full bounded report
+rows:100000:valid:100,candidate-1-summary,100000,4.930083,4.827125,5.245167,3,1,1,32996,52559872,52559872,81920,,prepared Python dictionaries,full bounded report
+rows:100000:valid:100,published,100000,4.89,4.82725,5.291458,3,1,1,32364,52281344,52281344,0,,prepared Python dictionaries,full bounded report
+rows:500000:coerce+runtime-shuffled:100,candidate-1,500000,60.766333,59.444667,64.021584,3,1,1,32396,292552704,292536320,0,,prepared Python dictionaries,full bounded report
+rows:500000:coerce+runtime-shuffled:100,candidate-1-summary,500000,60.277917,59.527,63.377375,3,1,1,32996,292356096,292356096,65536,,prepared Python dictionaries,full bounded report
+rows:500000:coerce+runtime-shuffled:100,published,500000,58.992542,58.115416,72.349875,3,1,1,32364,292175872,292175872,0,,prepared Python dictionaries,full bounded report
+rows:500000:coerce+runtime:100,candidate-1,500000,59.769125,59.182875,61.5605,3,1,1,32396,292585472,292569088,0,,prepared Python dictionaries,full bounded report
+rows:500000:coerce+runtime:100,candidate-1-summary,500000,59.115334,58.099125,61.566875,3,1,1,32996,292552704,292487168,0,,prepared Python dictionaries,full bounded report
+rows:500000:coerce+runtime:100,published,500000,56.67025,55.126167,61.242875,3,1,1,32364,292487168,292470784,16384,,prepared Python dictionaries,full bounded report
+rows:500000:coerce+shuffled:100,candidate-1,500000,46.323125,45.030541,47.9355,3,1,1,32396,163971072,163971072,0,,prepared Python dictionaries,full bounded report
+rows:500000:coerce+shuffled:100,candidate-1-summary,500000,45.594875,44.7805,46.79575,3,1,1,32996,164118528,164118528,0,,prepared Python dictionaries,full bounded report
+rows:500000:coerce+shuffled:100,published,500000,45.614375,44.718041,47.066417,3,1,1,32364,163905536,163905536,0,,prepared Python dictionaries,full bounded report
+rows:500000:coerce:100,candidate-1,500000,45.077417,44.46175,47.342375,3,1,1,32396,164200448,164052992,344064,,prepared Python dictionaries,full bounded report
+rows:500000:coerce:100,candidate-1-summary,500000,45.144083,44.480833,46.431958,3,1,1,32996,164200448,164134912,409600,,prepared Python dictionaries,full bounded report
+rows:500000:coerce:100,published,500000,46.259166,44.316541,58.045459,3,1,1,32364,163889152,163807232,114688,,prepared Python dictionaries,full bounded report
+rows:500000:missing:100,candidate-1,500000,24.703625,24.453625,26.236667,3,1,1,32396,148127744,147963904,65536,,prepared Python dictionaries,full bounded report
+rows:500000:missing:100,candidate-1-summary,500000,25.170041,24.5115,26.514458,3,1,1,32996,148226048,148029440,196608,,prepared Python dictionaries,full bounded report
+rows:500000:missing:100,msgspec-batch,500000,0.25325,0.244291,0.279958,3,1,,,163184640,163184640,0,,prepared Python dictionaries,retained Structs or fail-fast on the first invalid record
+rows:500000:missing:100,msgspec-discard,500000,96.53675,95.133709,101.059166,3,1,,,159154176,158892032,0,,prepared Python dictionaries,full scan; constructs and discards each valid object; counts invalid records
+rows:500000:missing:100,published,500000,25.096459,24.623667,26.721708,3,1,1,32364,147963904,147881984,81920,,prepared Python dictionaries,full bounded report
+rows:500000:missing:100,pydantic-batch,500000,644.831417,580.949333,678.69925,3,1,,,412155904,165167104,246988800,,prepared Python dictionaries,retained models or full error collection
+rows:500000:missing:100,pydantic-discard,500000,289.847417,286.153958,295.101916,3,1,,,159154176,159121408,0,,prepared Python dictionaries,full scan; constructs and discards each valid object; counts invalid records
+rows:500000:mixed+runtime-shuffled:100,candidate-1,500000,39.253083,38.834833,41.336333,3,1,1,32396,275546112,275480576,16384,,prepared Python dictionaries,full bounded report
+rows:500000:mixed+runtime-shuffled:100,candidate-1-summary,500000,40.553166,39.988833,42.472584,3,1,1,32996,275202048,275202048,98304,,prepared Python dictionaries,full bounded report
+rows:500000:mixed+runtime-shuffled:100,published,500000,38.510792,37.301917,39.730875,3,1,1,32364,275283968,275283968,0,,prepared Python dictionaries,full bounded report
+rows:500000:mixed+runtime:100,candidate-1,500000,38.685458,38.255125,41.208042,3,1,1,32396,275513344,275513344,0,,prepared Python dictionaries,full bounded report
+rows:500000:mixed+runtime:100,candidate-1-summary,500000,40.066875,38.992125,41.471042,3,1,1,32996,275529728,275431424,114688,,prepared Python dictionaries,full bounded report
+rows:500000:mixed+runtime:100,published,500000,36.5425,35.778208,37.534666,3,1,1,32364,275496960,275333120,163840,,prepared Python dictionaries,full bounded report
+rows:500000:mixed+shuffled:100,candidate-1,500000,25.990166,25.449917,26.98975,3,1,1,32396,148045824,147931136,114688,,prepared Python dictionaries,full bounded report
+rows:500000:mixed+shuffled:100,candidate-1-summary,500000,26.010042,25.654708,27.913292,3,1,1,32996,147980288,147963904,16384,,prepared Python dictionaries,full bounded report
+rows:500000:mixed+shuffled:100,published,500000,25.785375,25.544959,26.581209,3,1,1,32364,147619840,147554304,16384,,prepared Python dictionaries,full bounded report
+rows:500000:mixed:0,candidate-1,500000,25.034166,24.710292,26.289042,3,1,1,196,147898368,147898368,0,,prepared Python dictionaries,full bounded report
+rows:500000:mixed:0,candidate-1-summary,500000,24.711208,24.475959,25.526125,3,1,1,796,147898368,147898368,32768,,prepared Python dictionaries,full bounded report
+rows:500000:mixed:0,published,500000,25.437709,24.989791,26.058167,3,1,1,164,147881984,147701760,311296,,prepared Python dictionaries,full bounded report
+rows:500000:mixed:1,candidate-1,500000,24.88025,24.558584,26.205083,3,1,1,518,147996672,147898368,0,,prepared Python dictionaries,full bounded report
+rows:500000:mixed:1,candidate-1-summary,500000,25.191625,24.726334,30.050458,3,1,1,1118,148209664,148013056,0,,prepared Python dictionaries,full bounded report
+rows:500000:mixed:1,published,500000,25.24775,24.74625,26.135958,3,1,1,486,147783680,147767296,0,,prepared Python dictionaries,full bounded report
+rows:500000:mixed:100,candidate-1,500000,25.171292,24.941625,26.359334,3,1,1,32396,148127744,148029440,65536,,prepared Python dictionaries,full bounded report
+rows:500000:mixed:100,candidate-1-summary,500000,25.268875,24.650917,25.680583,3,1,1,32996,148078592,148045824,16384,,prepared Python dictionaries,full bounded report
+rows:500000:mixed:100,msgspec-batch,500000,0.260417,0.240209,0.289583,3,1,,,163069952,163069952,0,,prepared Python dictionaries,retained Structs or fail-fast on the first invalid record
+rows:500000:mixed:100,msgspec-discard,500000,109.747292,107.981542,116.769042,3,1,,,159088640,159023104,0,,prepared Python dictionaries,full scan; constructs and discards each valid object; counts invalid records
+rows:500000:mixed:100,published,500000,25.479958,24.984333,26.467792,3,1,1,32364,147947520,147881984,65536,,prepared Python dictionaries,full bounded report
+rows:500000:mixed:100,pydantic-batch,500000,591.609875,528.785667,639.359292,3,1,,,442433536,183255040,259063808,,prepared Python dictionaries,retained models or full error collection
+rows:500000:mixed:100,pydantic-discard,500000,303.760375,300.101,326.2885,3,1,,,159203328,159137792,65536,,prepared Python dictionaries,full scan; constructs and discards each valid object; counts invalid records
+rows:500000:null:100,candidate-1,500000,24.650666,24.479708,26.181166,3,1,1,32396,148094976,148013056,65536,,prepared Python dictionaries,full bounded report
+rows:500000:null:100,candidate-1-summary,500000,24.6605,24.351166,25.53725,3,1,1,32996,148013056,148013056,0,,prepared Python dictionaries,full bounded report
+rows:500000:null:100,published,500000,24.740375,24.54275,24.972583,3,1,1,32364,147849216,147849216,0,,prepared Python dictionaries,full bounded report
+rows:500000:output+runtime-shuffled:100,candidate-1,500000,111.757417,109.705084,119.294625,3,1,1,32460,425459712,298303488,127090688,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:500000:output+runtime-shuffled:100,candidate-1-summary,500000,111.786167,110.047667,117.4665,3,1,1,33060,425345024,298254336,127090688,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:500000:output+runtime-shuffled:100,published,500000,109.654916,107.716083,113.125291,3,1,1,32428,426967040,298106880,128663552,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:500000:output+runtime:100,candidate-1,500000,116.522916,114.100458,122.203625,3,1,1,32460,427458560,298385408,127074304,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:500000:output+runtime:100,candidate-1-summary,500000,116.588125,115.232958,119.858084,3,1,1,33060,425050112,298254336,127041536,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:500000:output+runtime:100,published,500000,111.665708,110.309917,113.379958,3,1,1,32428,425000960,298139648,126861312,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:500000:output+shuffled:100,candidate-1,500000,90.06875,88.089542,122.937,3,1,1,32460,296878080,169312256,127565824,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:500000:output+shuffled:100,candidate-1-summary,500000,89.246667,87.048333,94.395667,3,1,1,33060,298680320,169312256,127565824,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:500000:output+shuffled:100,published,500000,86.646375,85.652208,90.735458,3,1,1,32428,296534016,169197568,127533056,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:500000:output:100,candidate-1,500000,83.251,82.253625,84.316625,3,1,1,32460,296288256,168853504,127434752,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:500000:output:100,candidate-1-summary,500000,82.285958,81.521667,86.120917,3,1,1,33060,296222720,169099264,127238144,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:500000:output:100,published,500000,80.906167,79.260875,81.338583,3,1,1,32428,296714240,169082880,127516672,,prepared Python dictionaries,full bounded report; retained normalized dictionaries
+rows:500000:range:100,candidate-1,500000,24.934958,24.8735,26.10275,3,1,1,32396,148111360,148111360,0,,prepared Python dictionaries,full bounded report
+rows:500000:range:100,candidate-1-summary,500000,24.8985,24.509917,26.002,3,1,1,32996,148062208,148029440,32768,,prepared Python dictionaries,full bounded report
+rows:500000:range:100,published,500000,24.81625,24.515042,25.6305,3,1,1,32364,147816448,147800064,0,,prepared Python dictionaries,full bounded report
+rows:500000:valid+runtime-shuffled:100,candidate-1,500000,39.819792,39.409083,41.196667,3,1,1,32396,276561920,276463616,98304,,prepared Python dictionaries,full bounded report
+rows:500000:valid+runtime-shuffled:100,candidate-1-summary,500000,40.031583,39.426959,42.061375,3,1,1,32996,276561920,276480000,0,,prepared Python dictionaries,full bounded report
+rows:500000:valid+runtime-shuffled:100,published,500000,38.056542,36.625959,40.232334,3,1,1,32364,276185088,276185088,0,,prepared Python dictionaries,full bounded report
+rows:500000:valid+runtime:100,candidate-1,500000,39.094708,37.5445,40.598334,3,1,1,32396,276447232,276447232,0,,prepared Python dictionaries,full bounded report
+rows:500000:valid+runtime:100,candidate-1-summary,500000,38.398333,37.873459,40.797125,3,1,1,32996,276578304,276578304,65536,,prepared Python dictionaries,full bounded report
+rows:500000:valid+runtime:100,published,500000,37.378833,35.888792,39.581083,3,1,1,32364,276463616,276332544,81920,,prepared Python dictionaries,full bounded report
+rows:500000:valid+shuffled:100,candidate-1,500000,25.508875,25.071709,26.094083,3,1,1,32396,147783680,147734528,0,,prepared Python dictionaries,full bounded report
+rows:500000:valid+shuffled:100,candidate-1-summary,500000,25.399375,24.925458,29.368209,3,1,1,32996,147980288,147980288,0,,prepared Python dictionaries,full bounded report
+rows:500000:valid+shuffled:100,published,500000,25.5125,25.195958,29.450042,3,1,1,32364,148078592,147849216,278528,,prepared Python dictionaries,full bounded report
+rows:500000:valid:100,candidate-1,500000,24.465708,24.273416,27.145792,3,1,1,32396,147947520,147914752,49152,,prepared Python dictionaries,full bounded report
+rows:500000:valid:100,candidate-1-summary,500000,24.928833,24.528958,30.413417,3,1,1,32996,148078592,147980288,98304,,prepared Python dictionaries,full bounded report
+rows:500000:valid:100,msgspec-batch,500000,26.233666,25.783958,28.28375,3,1,,,194969600,163610624,31358976,,prepared Python dictionaries,retained Structs or fail-fast on the first invalid record
+rows:500000:valid:100,msgspec-discard,500000,95.598125,93.633542,99.021167,3,1,,,159039488,159039488,0,,prepared Python dictionaries,full scan; constructs and discards each valid object; counts invalid records
+rows:500000:valid:100,published,500000,24.816375,24.521667,25.096208,3,1,1,32364,147832832,147832832,0,,prepared Python dictionaries,full bounded report
+rows:500000:valid:100,pydantic-batch,500000,609.368875,574.393458,667.161959,3,1,,,417562624,168361984,249200640,,prepared Python dictionaries,retained models or full error collection
+rows:500000:valid:100,pydantic-discard,500000,292.695958,289.053416,295.805208,3,1,,,159252480,159186944,65536,,prepared Python dictionaries,full scan; constructs and discards each valid object; counts invalid records
+width:100000:11:combined,candidate-1,100000,1.632041,1.6025,1.842375,3,1,1,55904,108625920,108281856,770048,portable,,full bounded report on a sliced batch
+width:100000:11:combined,candidate-4,100000,0.577833,0.534541,0.889625,3,4,4,62752,108560384,107675648,884736,portable,,full bounded report on a sliced batch
+width:100000:11:combined,published,100000,1.738916,1.589625,1.918875,3,1,1,56480,108052480,107298816,753664,,,full bounded report on a sliced batch
+width:100000:11:range,candidate-1,100000,0.143875,0.131291,0.20225,3,1,1,55904,107888640,107495424,540672,"portable, neon",,full bounded report on a sliced batch
+width:100000:11:range,candidate-4,100000,0.1495,0.136583,0.1945,3,4,1,62752,107872256,107397120,622592,"portable, neon",,full bounded report on a sliced batch
+width:100000:11:range,published,100000,0.146084,0.128416,0.195541,3,1,1,56480,107692032,107184128,507904,,,full bounded report on a sliced batch
+width:100000:16:combined,candidate-1,100000,2.280709,2.212458,2.846,3,1,1,55904,109248512,109051904,196608,portable,,full bounded report on a sliced batch
+width:100000:16:combined,candidate-4,100000,0.728292,0.698125,1.399667,3,4,4,62752,109608960,109117440,409600,portable,,full bounded report on a sliced batch
+width:100000:16:combined,published,100000,2.354209,2.289167,2.393125,3,1,1,56640,109166592,108969984,196608,,,full bounded report on a sliced batch
+width:100000:16:range,candidate-1,100000,0.207958,0.190708,0.352708,3,1,1,55904,109150208,108937216,163840,"portable, neon",,full bounded report on a sliced batch
+width:100000:16:range,candidate-4,100000,0.209958,0.201375,0.398541,3,4,1,62752,109363200,109133824,163840,"portable, neon",,full bounded report on a sliced batch
+width:100000:16:range,published,100000,0.206417,0.196792,0.253291,3,1,1,56640,109166592,108855296,311296,,,full bounded report on a sliced batch
+width:100000:1:combined,candidate-1,100000,0.131833,0.126417,0.159958,3,1,1,55904,104267776,103596032,655360,portable,,full bounded report on a sliced batch
+width:100000:1:combined,candidate-4,100000,0.133042,0.122625,0.190417,3,4,1,62752,103858176,103481344,638976,portable,,full bounded report on a sliced batch
+width:100000:1:combined,published,100000,0.134542,0.117125,0.169042,3,1,1,56160,103940096,103235584,704512,,,full bounded report on a sliced batch
+width:100000:1:range,candidate-1,100000,0.020459,0.017167,0.077375,3,1,1,55904,105037824,103743488,1359872,portable,,full bounded report on a sliced batch
+width:100000:1:range,candidate-4,100000,0.022916,0.019209,0.071125,3,4,1,62752,104693760,103333888,1359872,portable,,full bounded report on a sliced batch
+width:100000:1:range,published,100000,0.020084,0.0165,0.059,3,1,1,56160,104579072,103235584,1376256,,,full bounded report on a sliced batch
+width:100000:3:combined,candidate-1,100000,0.386583,0.38275,0.473,3,1,1,55904,104693760,103612416,1064960,portable,,full bounded report on a sliced batch
+width:100000:3:combined,candidate-4,100000,0.384,0.355167,0.496167,3,4,1,62752,104660992,103841792,1097728,portable,,full bounded report on a sliced batch
+width:100000:3:combined,published,100000,0.38575,0.342833,0.990584,3,1,1,56224,104792064,103579648,1212416,,,full bounded report on a sliced batch
+width:100000:3:range,candidate-1,100000,0.050166,0.042666,0.079,3,1,1,55904,104857600,103727104,1146880,portable,,full bounded report on a sliced batch
+width:100000:3:range,candidate-4,100000,0.048125,0.043125,0.098333,3,4,1,62752,104939520,103759872,1179648,portable,,full bounded report on a sliced batch
+width:100000:3:range,published,100000,0.045083,0.0415,0.078625,3,1,1,56224,104546304,103366656,1212416,,,full bounded report on a sliced batch

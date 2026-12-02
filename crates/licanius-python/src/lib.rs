@@ -1,24 +1,33 @@
 //! Thin PyO3 adapter. All C Data ownership transitions live in this crate.
-use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema, from_ffi};
-use arrow_array::ffi_stream::RecordBatchStreamReader;
-use arrow_array::{Array, RecordBatch, RecordBatchOptions, RecordBatchReader, StructArray};
-use arrow_schema::Schema;
+use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema, from_ffi_and_data_type};
+use arrow_array::ffi_stream::FFI_ArrowArrayStream;
+use arrow_array::{Array, RecordBatch, RecordBatchOptions, StructArray};
+use arrow_schema::{DataType, Schema};
 use licanius_core::{
-    Accumulator, Bound as NumericBound, BoundValue, BoundedText, CompiledSchema, ErrorCode,
-    FieldRules, FieldSpec, PrimitiveType, ScalarValue, SchemaPlan, WorkspacePlan, check_scalar,
-    compare_schema, reserve_schema_issues,
+    ArrowExecution, Bound as NumericBound, BoundValue, BoundedText, CompiledSchema, ErrorCode,
+    FailureCounts, FieldRules, FieldSpec, PrimitiveType, ScalarValue, SchemaBudget,
+    SchemaComparisonError, SchemaPlan, WorkspacePlan, check_scalar, compare_schema,
+    reserve_schema_issues,
 };
 use pyo3::create_exception;
 use pyo3::exceptions::{PyAttributeError, PyException, PyMemoryError, PyTypeError, PyValueError};
+use pyo3::ffi;
+use pyo3::intern;
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
 use pyo3::types::{
     PyAny, PyBool, PyBoolMethods, PyBytes, PyCapsule, PyDict, PyFloat, PyFloatMethods, PyInt,
-    PyList, PySlice, PyString, PyTuple,
+    PyIterator, PyList, PySlice, PyString, PyTuple, PyType,
 };
 use std::collections::HashMap;
 use std::mem::size_of;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+
+mod arrow_metadata;
+mod arrow_stream;
+use arrow_metadata::import_record_schema;
+use arrow_stream::RecordStream;
 
 create_exception!(_native, NativeInvalidOptionError, PyValueError);
 create_exception!(_native, NativeMemoryBudgetError, PyException);
@@ -62,6 +71,7 @@ struct RowCounters {
 
 struct RowWorkspace {
     counters: RowCounters,
+    summary: Option<FailureCounts>,
     samples: Vec<RowIssue>,
     extras: Vec<RowIssue>,
     codes: Vec<Option<ErrorCode>>,
@@ -86,10 +96,16 @@ struct RowValidationConfig<'a, 'py> {
     coerce: bool,
     build_output: bool,
     single: bool,
+    summarize: bool,
 }
 
 impl RowWorkspace {
-    fn try_new(field_count: usize, max_errors: usize, output: bool) -> Result<Self, String> {
+    fn try_new(
+        field_count: usize,
+        max_errors: usize,
+        output: bool,
+        summarize: bool,
+    ) -> Result<Self, String> {
         let mut samples = Vec::new();
         samples
             .try_reserve_exact(max_errors)
@@ -114,6 +130,11 @@ impl RowWorkspace {
                 .map_err(|_| "could not reserve row conversion slots".to_string())?;
             conversions.resize_with(field_count, || None);
         }
+        let summary = if summarize {
+            Some(FailureCounts::try_new(field_count, true)?)
+        } else {
+            None
+        };
         let managed_bytes = size_of::<Self>()
             .checked_add(
                 samples
@@ -146,12 +167,14 @@ impl RowWorkspace {
                         .checked_mul(size_of::<Option<ScalarValue>>())?,
                 )
             })
+            .and_then(|n| n.checked_add(summary.as_ref().map_or(0, FailureCounts::bytes)))
             .ok_or_else(|| "workspace size overflow".to_string())?;
         Ok(Self {
             counters: RowCounters {
                 rows_examined: 0,
                 error_count: 0,
             },
+            summary,
             samples,
             extras,
             codes,
@@ -219,11 +242,17 @@ struct RowWorkspaceLayout {
     sample_bytes: usize,
     extra_sample_bytes: usize,
     conversion_bytes: usize,
+    summary_bytes: usize,
     required_bytes: usize,
 }
 
 impl RowWorkspaceLayout {
-    fn new(field_count: usize, max_errors: usize, output: bool) -> Result<Self, String> {
+    fn new(
+        field_count: usize,
+        max_errors: usize,
+        output: bool,
+        summarize: bool,
+    ) -> Result<Self, String> {
         let report_bytes = size_of::<RowWorkspace>();
         let field_slot_bytes = field_count
             .checked_mul(size_of::<Option<ErrorCode>>())
@@ -241,11 +270,17 @@ impl RowWorkspaceLayout {
         } else {
             0
         };
+        let summary_bytes = if summarize {
+            FailureCounts::required_bytes(field_count, true)?
+        } else {
+            0
+        };
         let required_bytes = report_bytes
             .checked_add(field_slot_bytes)
             .and_then(|value| value.checked_add(sample_bytes))
             .and_then(|value| value.checked_add(extra_sample_bytes))
             .and_then(|value| value.checked_add(conversion_bytes))
+            .and_then(|value| value.checked_add(summary_bytes))
             .ok_or_else(|| "workspace size overflow".to_string())?;
         Ok(Self {
             report_bytes,
@@ -253,6 +288,7 @@ impl RowWorkspaceLayout {
             sample_bytes,
             extra_sample_bytes,
             conversion_bytes,
+            summary_bytes,
             required_bytes,
         })
     }
@@ -262,10 +298,10 @@ struct StreamValidationContext<'a> {
     schema: &'a CompiledSchema,
     max_errors: usize,
     max_batches: Option<usize>,
+    memory_budget: usize,
     plan: WorkspacePlan,
     schema_plan: SchemaPlan,
     schema_issues: Vec<licanius_core::SchemaIssue>,
-    peak_managed_bytes: usize,
 }
 
 #[pyclass(module = "licanius._native", frozen)]
@@ -329,9 +365,9 @@ impl NativeSchema {
         let schema = CompiledSchema::new(compiled).map_err(PyValueError::new_err)?;
         let mut row_rules = Vec::new();
         row_rules
-            .try_reserve_exact(schema.fields.len())
+            .try_reserve_exact(schema.fields().len())
             .map_err(|_| PyMemoryError::new_err("could not reserve compiled row rules"))?;
-        for field in &schema.fields {
+        for field in schema.fields() {
             row_rules.push(RowRule::compile(field));
         }
         // The map contains addresses of owned schema keys only, never caller
@@ -349,7 +385,7 @@ impl NativeSchema {
             None
         };
         let max_field_name_chars = schema
-            .fields
+            .fields()
             .iter()
             .map(|field| field.name.chars().count())
             .max()
@@ -365,7 +401,7 @@ impl NativeSchema {
 
     fn field_descriptors(&self) -> Vec<NativeFieldDescriptor> {
         self.schema
-            .fields
+            .fields()
             .iter()
             .map(|field| {
                 let encode = |bound: Option<NumericBound>| {
@@ -409,17 +445,28 @@ impl NativeSchema {
             .collect()
     }
 
-    #[pyo3(signature = (max_errors=100, mode="arrow"))]
-    fn estimate_workspace(&self, max_errors: usize, mode: &str) -> PyResult<Py<PyDict>> {
+    #[pyo3(signature = (max_errors=100, mode="arrow", workers=1, summarize=false))]
+    fn estimate_workspace(
+        &self,
+        max_errors: usize,
+        mode: &str,
+        workers: usize,
+        summarize: bool,
+    ) -> PyResult<Py<PyDict>> {
         validate_count(max_errors)?;
+        if mode != "arrow" && workers != 1 {
+            return Err(NativeInvalidOptionError::new_err(
+                "row modes require workers=1",
+            ));
+        }
         let row_layout = match mode {
             "arrow" => None,
             "rows" | "rows_coerce" => Some(
-                RowWorkspaceLayout::new(self.schema.fields.len(), max_errors, false)
+                RowWorkspaceLayout::new(self.schema.fields().len(), max_errors, false, summarize)
                     .map_err(NativeInvalidOptionError::new_err)?,
             ),
             "rows_output" => Some(
-                RowWorkspaceLayout::new(self.schema.fields.len(), max_errors, true)
+                RowWorkspaceLayout::new(self.schema.fields().len(), max_errors, true, summarize)
                     .map_err(NativeInvalidOptionError::new_err)?,
             ),
             _ => {
@@ -430,7 +477,7 @@ impl NativeSchema {
         };
         let arrow_plan = if row_layout.is_none() {
             Some(
-                WorkspacePlan::for_schema(&self.schema, max_errors)
+                WorkspacePlan::new(self.schema.fields().len(), max_errors, workers, summarize)
                     .map_err(NativeInvalidOptionError::new_err)?,
             )
         } else {
@@ -446,7 +493,21 @@ impl NativeSchema {
                 output.set_item("extra_sample_bytes", 0)?;
                 output.set_item("conversion_bytes", 0)?;
                 output.set_item("schema_bytes", plan.schema_bytes)?;
-                output.set_item("estimate", "exact_for_matching_declared_schemas")?;
+                output.set_item("summary_bytes", plan.summary_bytes)?;
+                output.set_item("partition_bytes", plan.partition_bytes)?;
+                output.set_item("scheduler_bytes", plan.scheduler_bytes)?;
+                output.set_item(
+                    "effective_workers_upper_bound",
+                    plan.effective_workers_upper_bound,
+                )?;
+                output.set_item(
+                    "estimate",
+                    if plan.effective_workers_upper_bound > 1 {
+                        "conservative_for_requested_workers"
+                    } else {
+                        "exact_for_matching_declared_schemas"
+                    },
+                )?;
             } else if let Some(layout) = row_layout {
                 output.set_item("required_bytes", layout.required_bytes)?;
                 output.set_item("report_bytes", layout.report_bytes)?;
@@ -455,6 +516,8 @@ impl NativeSchema {
                 output.set_item("extra_sample_bytes", layout.extra_sample_bytes)?;
                 output.set_item("conversion_bytes", layout.conversion_bytes)?;
                 output.set_item("schema_bytes", 0)?;
+                output.set_item("summary_bytes", layout.summary_bytes)?;
+                output.set_item("effective_workers_upper_bound", 1)?;
                 output.set_item("estimate", "exact_for_reserved_rust_vectors")?;
             }
             output.set_item("mode", mode)?;
@@ -462,26 +525,25 @@ impl NativeSchema {
         })
     }
 
-    #[pyo3(signature = (source, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_batches=None))]
+    #[pyo3(signature = (source, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_batches=None, workers=1, summarize=false))]
     fn validate_many(
         &self,
-        py: Python<'_>,
         source: &Bound<'_, PyAny>,
         max_errors: usize,
         memory_budget: usize,
         max_batches: Option<usize>,
+        workers: usize,
+        summarize: bool,
     ) -> PyResult<Py<PyDict>> {
+        let py = source.py();
         validate_count(max_errors)?;
-        let plan = WorkspacePlan::for_schema(&self.schema, max_errors)
+        let plan = WorkspacePlan::new(self.schema.fields().len(), max_errors, workers, summarize)
             .map_err(NativeInvalidOptionError::new_err)?;
         if plan.required_bytes > memory_budget {
             return Err(memory_budget_error(py, plan.required_bytes, memory_budget));
         }
-        let accumulator = Accumulator::try_new(self.schema.fields.len(), max_errors)
+        let execution = ArrowExecution::try_new(self.schema.fields().len(), max_errors, plan)
             .map_err(|_| memory_budget_error(py, plan.required_bytes, memory_budget))?;
-        let accumulator_bytes = accumulator
-            .managed_bytes()
-            .map_err(NativeInvalidOptionError::new_err)?;
         let schema_plan =
             SchemaPlan::for_cap(max_errors).map_err(NativeInvalidOptionError::new_err)?;
         let schema_issues = reserve_schema_issues(max_errors)
@@ -495,15 +557,15 @@ impl NativeSchema {
                     .ok_or_else(|| NativeInvalidOptionError::new_err("workspace size overflow"))?,
             )
             .ok_or_else(|| NativeInvalidOptionError::new_err("workspace size overflow"))?;
-        let actual_bytes = accumulator_bytes
-            .checked_add(schema_bytes)
-            .ok_or_else(|| NativeInvalidOptionError::new_err("workspace size overflow"))?;
-        if actual_bytes > memory_budget {
-            return Err(memory_budget_error(py, actual_bytes, memory_budget));
+        let plan = execution
+            .actual_plan(schema_bytes)
+            .map_err(NativeInvalidOptionError::new_err)?;
+        if plan.required_bytes > memory_budget {
+            return Err(memory_budget_error(py, plan.required_bytes, memory_budget));
         }
         let work = AssertUnwindSafe(|| {
-            let mut accumulator = accumulator;
-            let stream = optional_protocol(source, "__arrow_c_stream__", py)?;
+            let mut execution = execution;
+            let stream = optional_protocol(source, intern!(py, "__arrow_c_stream__"))?;
             if let Some(method) = stream {
                 let capsule = method.call0()?;
                 validate_stream(
@@ -513,29 +575,34 @@ impl NativeSchema {
                         schema: &self.schema,
                         max_errors,
                         max_batches,
+                        memory_budget,
                         plan,
                         schema_plan,
                         schema_issues,
-                        peak_managed_bytes: actual_bytes,
                     },
-                    accumulator,
+                    execution,
                 )
             } else {
-                match optional_protocol(source, "__arrow_c_array__", py)? {
+                match optional_protocol(source, intern!(py, "__arrow_c_array__"))? {
                     Some(method) => {
                         let result = method.call0()?;
                         let (schema_capsule, array_capsule) = unpack_capsule_pair(&result)?;
                         let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
-                        let arrow_schema = Schema::try_from(&ffi_schema)
-                            .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))?;
+                        let arrow_schema = import_record_schema(&ffi_schema, |error| {
+                            NativeUnsupportedInputError::new_err(error.to_string())
+                        })?;
                         let report = compare_schema(
                             &self.schema,
                             &arrow_schema,
                             max_errors,
                             schema_plan,
                             schema_issues,
+                            SchemaBudget {
+                                other_bytes: plan.required_bytes - plan.schema_bytes,
+                                limit: memory_budget,
+                            },
                         )
-                        .map_err(map_core_error)?;
+                        .map_err(|error| map_schema_error(py, error))?;
                         if report.issue_count > 0 {
                             return Err(schema_mismatch(py, report));
                         }
@@ -544,18 +611,9 @@ impl NativeSchema {
                                 "max_batches exceeded (0)",
                             ));
                         }
-                        let batch = import_array(py, &array_capsule, &ffi_schema)?;
-                        accumulator
-                            .add_batch(&self.schema, &batch)
-                            .map_err(map_core_error)?;
-                        let report = accumulator.finish(plan).map_err(map_core_error)?;
-                        validation_report_to_dict(
-                            py,
-                            report,
-                            &self.schema.fields,
-                            actual_bytes,
-                            schema_bytes,
-                        )
+                        let batch = import_array(py, &array_capsule, arrow_schema)?;
+                        scan_arrow_batch(py, &self.schema, &batch, &mut execution)?;
+                        validation_report_to_dict(py, execution.finish(plan), self.schema.fields())
                     }
                     None => Err(NativeUnsupportedInputError::new_err(
                         "source implements neither __arrow_c_stream__ nor __arrow_c_array__",
@@ -571,16 +629,17 @@ impl NativeSchema {
         }
     }
 
-    #[pyo3(signature = (rows, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_rows=None, coerce=false))]
+    #[pyo3(signature = (rows, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_rows=None, coerce=false, summarize=false))]
     fn validate_rows(
         &self,
-        py: Python<'_>,
         rows: &Bound<'_, PyAny>,
         max_errors: usize,
         memory_budget: usize,
         max_rows: Option<usize>,
         coerce: bool,
+        summarize: bool,
     ) -> PyResult<Py<PyDict>> {
+        let py = rows.py();
         validate_count(max_errors)?;
         let (report, _) = run_row_validation(
             rows,
@@ -597,12 +656,13 @@ impl NativeSchema {
                 coerce,
                 build_output: false,
                 single: false,
+                summarize,
             },
         )?;
         Ok(report)
     }
 
-    #[pyo3(signature = (row, *, max_errors=100, memory_budget=64 * 1024 * 1024, coerce=false))]
+    #[pyo3(signature = (row, *, max_errors=100, memory_budget=64 * 1024 * 1024, coerce=false, summarize=false))]
     fn validate_row(
         &self,
         py: Python<'_>,
@@ -610,6 +670,7 @@ impl NativeSchema {
         max_errors: usize,
         memory_budget: usize,
         coerce: bool,
+        summarize: bool,
     ) -> PyResult<Py<PyDict>> {
         validate_count(max_errors)?;
         let (report, _) = run_row_validation(
@@ -627,12 +688,13 @@ impl NativeSchema {
                 coerce,
                 build_output: false,
                 single: true,
+                summarize,
             },
         )?;
         Ok(report)
     }
 
-    #[pyo3(signature = (rows, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_rows=None))]
+    #[pyo3(signature = (rows, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_rows=None, summarize=false))]
     fn coerce_rows(
         &self,
         py: Python<'_>,
@@ -640,6 +702,7 @@ impl NativeSchema {
         max_errors: usize,
         memory_budget: usize,
         max_rows: Option<usize>,
+        summarize: bool,
     ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
         validate_count(max_errors)?;
         run_row_validation(
@@ -657,6 +720,7 @@ impl NativeSchema {
                 coerce: true,
                 build_output: true,
                 single: false,
+                summarize,
             },
         )
     }
@@ -688,13 +752,26 @@ impl NativeSchema {
         if actual_required > memory_budget {
             return Err(memory_budget_error(py, actual_required, memory_budget));
         }
-        let method = optional_protocol(metadata, "__arrow_c_schema__", py)?.ok_or_else(|| {
-            NativeUnsupportedInputError::new_err("metadata does not implement __arrow_c_schema__")
-        })?;
+        let method =
+            optional_protocol(metadata, intern!(py, "__arrow_c_schema__"))?.ok_or_else(|| {
+                NativeUnsupportedInputError::new_err(
+                    "metadata does not implement __arrow_c_schema__",
+                )
+            })?;
         let schema_capsule = method.call0()?;
         let arrow_schema = import_schema_capsule(py, schema_capsule.as_any())?;
-        let report = compare_schema(&self.schema, &arrow_schema, max_errors, plan, issues)
-            .map_err(map_core_error)?;
+        let report = compare_schema(
+            &self.schema,
+            &arrow_schema,
+            max_errors,
+            plan,
+            issues,
+            SchemaBudget {
+                other_bytes: 0,
+                limit: memory_budget,
+            },
+        )
+        .map_err(|error| map_schema_error(py, error))?;
         schema_report_to_dict(py, report)
     }
 }
@@ -703,18 +780,109 @@ impl NativeSchema {
 /// declared property/descriptor raising AttributeError is still a failure.
 fn optional_protocol<'py>(
     source: &Bound<'py, PyAny>,
-    name: &str,
-    py: Python<'py>,
+    name: &Bound<'py, PyString>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
+    // The getter can add or remove a declaration while it runs.
+    let was_declared = arrow_protocol_is_declared(source, name)?;
     match source.getattr(name) {
         Ok(method) => Ok(Some(method)),
-        Err(error) if error.is_instance_of::<PyAttributeError>(py) => {
-            match source.get_type().getattr(name) {
-                Err(missing) if missing.is_instance_of::<PyAttributeError>(py) => Ok(None),
-                _ => Err(error),
-            }
+        Err(error)
+            if !was_declared
+                && error.is_instance_of::<PyAttributeError>(source.py())
+                && !arrow_protocol_is_declared(source, name)? =>
+        {
+            Ok(None)
         }
         Err(error) => Err(error),
+    }
+}
+
+fn arrow_protocol_is_declared(
+    source: &Bound<'_, PyAny>,
+    name: &Bound<'_, PyString>,
+) -> PyResult<bool> {
+    if protocol_namespace(&source.get_type(), name)?.is_some() {
+        return Ok(true);
+    }
+    // Ordinary attribute lookup on a class also searches that class's MRO.
+    match source.cast::<PyType>() {
+        Ok(class) => Ok(protocol_namespace(class, name)?.is_some()),
+        Err(_) => Ok(false),
+    }
+}
+
+fn protocol_namespace<'py>(
+    class: &Bound<'py, PyType>,
+    name: &Bound<'py, PyString>,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    // Bind the built-in getters once. Read the current MRO and namespaces
+    // on each lookup so producer mutations are observed without binding
+    // their protocol descriptors.
+    static TYPE_GETTERS: PyOnceLock<(Py<PyAny>, Py<PyAny>)> = PyOnceLock::new();
+    let py = class.py();
+    let (get_mro, get_namespace) = TYPE_GETTERS.get_or_try_init(py, || -> PyResult<_> {
+        let namespace = py.get_type::<PyType>().getattr("__dict__")?;
+        Ok((
+            namespace.get_item("__mro__")?.getattr("__get__")?.unbind(),
+            namespace.get_item("__dict__")?.getattr("__get__")?.unbind(),
+        ))
+    })?;
+    let mro = get_mro.bind(py).call1((class,))?.cast_into::<PyTuple>()?;
+    for base in mro.iter() {
+        let namespace = get_namespace.bind(py).call1((base,))?;
+        if namespace.contains(name)? {
+            return Ok(Some(namespace));
+        }
+    }
+    Ok(None)
+}
+
+fn row_iterator<'py>(source: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyIterator>> {
+    let unsupported = || NativeUnsupportedInputError::new_err("rows must be iterable");
+    let iter_name = intern!(source.py(), "__iter__");
+    if let Some(namespace) = protocol_namespace(&source.get_type(), iter_name)? {
+        let method = namespace.get_item(iter_name)?;
+        if method.is_none() {
+            return Err(unsupported());
+        }
+        // CPython's iterator slot can replace a descriptor binding failure
+        // with a generic TypeError. Bind the actual special method just once.
+        let py = source.py();
+        let descriptor_type = method.get_type();
+        // SAFETY: this is a live PyType and a stable ABI slot identifier.
+        let slot =
+            unsafe { ffi::PyType_GetSlot(descriptor_type.as_type_ptr(), ffi::Py_tp_descr_get) };
+        let bound = if slot.is_null() {
+            method
+        } else {
+            // SAFETY: Py_tp_descr_get has the descrgetfunc signature. The
+            // descriptor, instance and type stay alive and Python is attached.
+            // The slot returns a new reference or NULL with the original error.
+            let get: ffi::descrgetfunc = unsafe { std::mem::transmute(slot) };
+            let owner = source.get_type();
+            unsafe {
+                Bound::from_owned_ptr_or_err(
+                    py,
+                    get(method.as_ptr(), source.as_ptr(), owner.as_ptr()),
+                )?
+            }
+        };
+        return bound
+            .call0()?
+            .cast_into::<PyIterator>()
+            .map_err(|_| PyTypeError::new_err("__iter__ returned a non-iterator"));
+    }
+    match source.try_iter() {
+        Err(error) if error.is_instance_of::<PyTypeError>(source.py()) => {
+            let getitem_name = intern!(source.py(), "__getitem__");
+            if let Some(namespace) = protocol_namespace(&source.get_type(), getitem_name)?
+                && !namespace.get_item(getitem_name)?.is_none()
+            {
+                return Err(error);
+            }
+            Err(unsupported())
+        }
+        result => result,
     }
 }
 
@@ -1342,8 +1510,8 @@ fn bounded_extra_name(py: Python<'_>, key: &Bound<'_, PyAny>) -> Option<BoundedT
 }
 
 fn lookup_compiled_field(schema: &CompiledSchema, name: &str) -> Option<usize> {
-    if schema.fields.len() <= 8 {
-        schema.fields.iter().position(|field| field.name == name)
+    if schema.fields().len() <= 8 {
+        schema.fields().iter().position(|field| field.name == name)
     } else {
         schema.field_index(name)
     }
@@ -1367,7 +1535,7 @@ fn box_scalar(py: Python<'_>, value: ScalarValue) -> PyResult<Bound<'_, PyAny>> 
     }
 }
 
-fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
+fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     config: &RowValidationConfig<'_, 'py>,
     row: &Bound<'py, PyAny>,
     row_number: u64,
@@ -1385,13 +1553,21 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
                 code: ErrorCode::InvalidRow,
             })
             .map_err(map_core_error)?;
+        if SUMMARY {
+            workspace
+                .summary
+                .as_mut()
+                .expect("enabled summary")
+                .add(None, ErrorCode::InvalidRow, 1)
+                .map_err(map_core_error)?;
+        }
         return Ok(RowScanResult {
             valid: false,
             changed_row: None,
         });
     };
     let mut extra_count = 0u64;
-    let mut missing = config.schema.fields.len();
+    let mut missing = config.schema.fields().len();
     let mut invalid = 0usize;
     let mut schema_order = true;
     let mut all_keys_identical = true;
@@ -1449,7 +1625,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
                 string.to_str().ok().and_then(|name| {
                     if config
                         .schema
-                        .fields
+                        .fields()
                         .get(position)
                         .is_some_and(|field| field.name == name)
                     {
@@ -1466,7 +1642,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
         };
         if let Some(index) = index {
             schema_order &= position == index;
-            let field = &config.schema.fields[index];
+            let field = &config.schema.fields()[index];
             let (code, replacement) = if value.is_none() {
                 ((!field.nullable).then_some(ErrorCode::NullNotAllowed), None)
             } else {
@@ -1480,11 +1656,21 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
             missing -= 1; // exact string keys in a dict are unique
             invalid += usize::from(code.is_some());
         } else {
-            workspace.extra_sample(
-                row_number,
-                key.is_exact_instance_of::<PyString>().then_some(&key),
-                py,
-            )?;
+            let string_key = key.is_exact_instance_of::<PyString>();
+            if SUMMARY {
+                let code = if string_key {
+                    ErrorCode::ExtraField
+                } else {
+                    ErrorCode::InvalidKey
+                };
+                workspace
+                    .summary
+                    .as_mut()
+                    .expect("enabled summary")
+                    .add(None, code, 1)
+                    .map_err(map_core_error)?;
+            }
+            workspace.extra_sample(row_number, string_key.then_some(&key), py)?;
             extra_count = extra_count
                 .checked_add(1)
                 .ok_or_else(|| NativeCountOverflowError::new_err("row issue count overflow"))?;
@@ -1507,6 +1693,14 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
         .checked_add(field_errors)
         .and_then(|n| n.checked_add(extra_count))
         .ok_or_else(|| NativeCountOverflowError::new_err("validation error count overflow"))?;
+    if SUMMARY && field_errors != 0 {
+        let summary = workspace.summary.as_mut().expect("enabled summary");
+        for (index, code) in workspace.codes.iter().enumerate() {
+            if let Some(code) = code {
+                summary.add(Some(index), *code, 1).map_err(map_core_error)?;
+            }
+        }
+    }
     if field_errors != 0 && workspace.samples.len() < workspace.max_errors {
         for (index, code) in workspace.codes.iter().enumerate() {
             if workspace.samples.len() == workspace.max_errors {
@@ -1531,7 +1725,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
 
     // A row must be fully validated before any output dictionary is allocated.
     let changed_row = if OUTPUT && build_output && row_valid && changed_count != 0 {
-        if all_keys_identical && changed_count == config.schema.fields.len() {
+        if all_keys_identical && changed_count == config.schema.fields().len() {
             let changed = PyDict::new(py);
             for (key, conversion) in config.field_keys.iter().zip(&workspace.conversions) {
                 // Every slot is present and changed, and original key identity was verified.
@@ -1539,7 +1733,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
                 changed.set_item(key.bind(py), box_scalar(py, value)?)?;
             }
             Some(changed)
-        } else if schema_order && changed_count > config.schema.fields.len() / 2 {
+        } else if schema_order && changed_count > config.schema.fields().len() / 2 {
             // Dense changes: create the final dictionary once after complete
             // validation, retaining the original key objects and order.
             let changed = PyDict::new(py);
@@ -1579,7 +1773,7 @@ fn row_report_to_dict(
     let errors = PyList::empty(py);
     for issue in &workspace.samples {
         if let Some(index) = issue.field_index {
-            let field = BoundedText::<256>::new(&schema.fields[index as usize].name);
+            let field = BoundedText::<256>::new(&schema.fields()[index as usize].name);
             errors.append((
                 issue.row,
                 issue.field_index,
@@ -1622,6 +1816,17 @@ fn row_report_to_dict(
     )?;
     output.set_item("schema_bytes", 0)?;
     output.set_item("row_mode", true)?;
+    output.set_item(
+        "effective_workers",
+        usize::from(workspace.counters.rows_examined != 0),
+    )?;
+    if let Some(summary) = &workspace.summary {
+        output.set_item("summary_bytes", summary.bytes())?;
+        output.set_item(
+            "failure_summary",
+            render_failure_summary(py, summary, schema.fields())?,
+        )?;
+    }
     Ok(output.into())
 }
 
@@ -1629,15 +1834,18 @@ fn run_row_validation<'py>(
     source: &Bound<'py, PyAny>,
     config: RowValidationConfig<'_, 'py>,
 ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
-    match (config.coerce, config.build_output) {
-        (false, false) => run_row_validation_mode::<false, false>(source, config),
-        (true, false) => run_row_validation_mode::<true, false>(source, config),
-        (true, true) => run_row_validation_mode::<true, true>(source, config),
-        (false, true) => unreachable!("output requires coercion"),
+    match (config.coerce, config.build_output, config.summarize) {
+        (false, false, false) => run_row_validation_mode::<false, false, false>(source, config),
+        (true, false, false) => run_row_validation_mode::<true, false, false>(source, config),
+        (true, true, false) => run_row_validation_mode::<true, true, false>(source, config),
+        (false, false, true) => run_row_validation_mode::<false, false, true>(source, config),
+        (true, false, true) => run_row_validation_mode::<true, false, true>(source, config),
+        (true, true, true) => run_row_validation_mode::<true, true, true>(source, config),
+        (false, true, _) => unreachable!("output requires coercion"),
     }
 }
 
-fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool>(
+fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     source: &Bound<'py, PyAny>,
     config: RowValidationConfig<'_, 'py>,
 ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
@@ -1678,8 +1886,9 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool>(
             "max_rows exceeded ({limit})"
         )));
     }
-    let requested = RowWorkspaceLayout::new(schema.fields.len(), max_errors, build_output)
-        .map_err(NativeInvalidOptionError::new_err)?;
+    let requested =
+        RowWorkspaceLayout::new(schema.fields().len(), max_errors, build_output, SUMMARY)
+            .map_err(NativeInvalidOptionError::new_err)?;
     if requested.required_bytes > memory_budget {
         return Err(memory_budget_error(
             py,
@@ -1687,8 +1896,9 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool>(
             memory_budget,
         ));
     }
-    let mut workspace = RowWorkspace::try_new(schema.fields.len(), max_errors, build_output)
-        .map_err(|_| memory_budget_error(py, requested.required_bytes, memory_budget))?;
+    let mut workspace =
+        RowWorkspace::try_new(schema.fields().len(), max_errors, build_output, SUMMARY)
+            .map_err(|_| memory_budget_error(py, requested.required_bytes, memory_budget))?;
     if workspace.managed_bytes > memory_budget {
         return Err(memory_budget_error(
             py,
@@ -1701,30 +1911,17 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool>(
     let mut output_active = build_output;
     let mut iterator = if single {
         None
+    } else if source_list.is_some() {
+        Some(source.try_iter()?)
     } else {
-        match source.try_iter() {
-            Ok(iterator) => Some(iterator),
-            Err(error) if error.is_instance_of::<PyTypeError>(py) => {
-                // A TypeError raised by an existing iteration protocol is a
-                // producer failure, not evidence that the source lacks one.
-                let source_type = source.get_type();
-                let declares_iterator = ["__iter__", "__getitem__"].iter().any(|name| {
-                    source_type
-                        .getattr(*name)
-                        .is_ok_and(|method| !method.is_none())
-                });
-                if declares_iterator {
-                    return Err(error);
-                }
-                return Err(NativeUnsupportedInputError::new_err(
-                    "rows must be iterable",
-                ));
-            }
-            Err(error) => return Err(error),
-        }
+        Some(row_iterator(source)?)
     };
+    const ROW_SIGNAL_CHECK_INTERVAL: usize = 1024;
     let mut row_number = 0usize;
     loop {
+        if row_number.is_multiple_of(ROW_SIGNAL_CHECK_INTERVAL) {
+            py.check_signals()?;
+        }
         let row = if single {
             if row_number > 0 {
                 break;
@@ -1754,8 +1951,13 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool>(
         };
         let row_index = u64::try_from(row_number)
             .map_err(|_| NativeCountOverflowError::new_err("row index overflow"))?;
-        let scanned =
-            scan_row::<COERCE, OUTPUT>(&config, &row, row_index, output_active, &mut workspace)?;
+        let scanned = scan_row::<COERCE, OUTPUT, SUMMARY>(
+            &config,
+            &row,
+            row_index,
+            output_active,
+            &mut workspace,
+        )?;
         if output_active {
             if !scanned.valid {
                 output_active = false;
@@ -1798,6 +2000,7 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool>(
             .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
         drop(row);
     }
+    py.check_signals()?;
     let report = row_report_to_dict(py, &workspace, schema, workspace.managed_bytes)?;
     let normalized = if !build_output || workspace.counters.error_count > 0 {
         None
@@ -1818,24 +2021,24 @@ fn validate_stream(
     py: Python<'_>,
     capsule: &Bound<'_, PyAny>,
     context: StreamValidationContext<'_>,
-    mut accumulator: Accumulator,
+    mut execution: ArrowExecution,
 ) -> PyResult<Py<PyDict>> {
     let StreamValidationContext {
         schema,
         max_errors,
         max_batches,
+        memory_budget,
         plan,
         schema_plan,
         schema_issues,
-        peak_managed_bytes,
     } = context;
     let pointer = capsule_pointer(capsule, b"arrow_array_stream\0", py)?;
     // SAFETY: `capsule_pointer` has verified an Arrow stream capsule and the
     // Arrow C Stream contract requires its pointer to reference a live,
-    // initialized FFI_ArrowArrayStream for the duration of this import. The
-    // Rust reader takes ownership by nulling the producer release callback.
-    let mut reader = unsafe { RecordBatchStreamReader::from_raw(pointer.cast()) }
-        .map_err(|e| NativeProducerError::new_err(e.to_string()))?;
+    // initialized FFI_ArrowArrayStream for the duration of this import. Moving
+    // it into Rust clears the capsule's producer release callback.
+    let stream = unsafe { FFI_ArrowArrayStream::from_raw(pointer.cast()) };
+    let mut reader = RecordStream::try_new(stream)?;
     let actual_schema = reader.schema();
     let report = compare_schema(
         schema,
@@ -1843,49 +2046,59 @@ fn validate_stream(
         max_errors,
         schema_plan,
         schema_issues,
+        SchemaBudget {
+            other_bytes: plan.required_bytes - plan.schema_bytes,
+            limit: memory_budget,
+        },
     )
-    .map_err(map_core_error)?;
+    .map_err(|error| map_schema_error(py, error))?;
     if report.issue_count > 0 {
         return Err(schema_mismatch(py, report));
     }
     let mut batches = 0usize;
     loop {
-        if max_batches.is_some_and(|limit| batches >= limit) {
-            match reader.next() {
-                None => break,
-                Some(Ok(_extra)) => {
-                    return Err(NativeLimitExceededError::new_err(format!(
-                        "max_batches exceeded ({})",
-                        max_batches.unwrap_or_default()
-                    )));
-                }
-                Some(Err(error)) => return Err(NativeProducerError::new_err(error.to_string())),
+        py.check_signals()?;
+        if let Some(limit) = max_batches.filter(|&limit| batches >= limit) {
+            if reader.probe_batch()? {
+                return Err(NativeLimitExceededError::new_err(format!(
+                    "max_batches exceeded ({limit})"
+                )));
             }
+            break;
         }
-        let Some(batch) = reader.next() else {
+        let Some(batch) = reader.next_batch()? else {
             break;
         };
-        let batch = batch.map_err(|e| NativeProducerError::new_err(e.to_string()))?;
-        accumulator
-            .add_batch(schema, &batch)
-            .map_err(map_core_error)?;
+        scan_arrow_batch(py, schema, &batch, &mut execution)?;
         batches = batches
             .checked_add(1)
             .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
     }
-    let report = accumulator.finish(plan).map_err(map_core_error)?;
-    validation_report_to_dict(
-        py,
-        report,
-        &schema.fields,
-        peak_managed_bytes,
-        plan.schema_bytes,
-    )
+    py.check_signals()?;
+    validation_report_to_dict(py, execution.finish(plan), schema.fields())
+}
+
+fn scan_arrow_batch(
+    py: Python<'_>,
+    schema: &CompiledSchema,
+    batch: &RecordBatch,
+    execution: &mut ArrowExecution,
+) -> PyResult<()> {
+    // The scoped native operation borrows the imported batch. All tasks
+    // complete before detach returns and before the attached owner can drop.
+    py.check_signals()?;
+    if batch.num_rows() != 0 {
+        py.detach(|| execution.add_batch(schema, batch))
+            .map_err(map_core_error)?;
+    }
+    py.check_signals()
 }
 
 fn import_schema_capsule(py: Python<'_>, capsule: &Bound<'_, PyAny>) -> PyResult<Schema> {
     let ffi_schema = take_schema_capsule(py, capsule)?;
-    Schema::try_from(&ffi_schema).map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))
+    import_record_schema(&ffi_schema, |error| {
+        NativeUnsupportedInputError::new_err(error.to_string())
+    })
 }
 
 fn take_schema_capsule(py: Python<'_>, capsule: &Bound<'_, PyAny>) -> PyResult<FFI_ArrowSchema> {
@@ -1915,7 +2128,7 @@ fn ensure_live_array(array: &FFI_ArrowArray) -> Result<(), &'static str> {
 fn import_array(
     py: Python<'_>,
     array_capsule: &Bound<'_, PyAny>,
-    ffi_schema: &FFI_ArrowSchema,
+    schema: Schema,
 ) -> PyResult<RecordBatch> {
     let array_pointer = capsule_pointer(array_capsule, b"arrow_array\0", py)?;
     // SAFETY: the validated Arrow array capsule owns a live initialized
@@ -1923,26 +2136,31 @@ fn import_array(
     // release callback to this Rust value and clears the capsule's callback.
     let ffi_array = unsafe { FFI_ArrowArray::from_raw(array_pointer.cast()) };
     ensure_live_array(&ffi_array).map_err(NativeUnsupportedInputError::new_err)?;
-    // SAFETY: `ffi_array` and `ffi_schema` were exported by the same
-    // `__arrow_c_array__` call, satisfy the C Data layout contract, and remain
-    // alive for this import. `from_ffi` consumes the array owner exactly once.
-    let data = unsafe { from_ffi(ffi_array, ffi_schema) }
+    let data_type = DataType::Struct(schema.fields().clone());
+    // SAFETY: the validated record schema and array came from the same C
+    // Data export, so their physical layouts agree. The import takes ownership
+    // of the array and releases it exactly once.
+    let data = unsafe { from_ffi_and_data_type(ffi_array, data_type) }
         .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))?;
     let root = StructArray::from(data);
+    ensure_nonnull_record_root(&root)?;
+    let row_count = root.len();
+    let (_, columns, _) = root.into_parts();
+    RecordBatch::try_new_with_options(
+        Arc::new(schema),
+        columns,
+        &RecordBatchOptions::new().with_row_count(Some(row_count)),
+    )
+    .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))
+}
+
+fn ensure_nonnull_record_root(root: &StructArray) -> PyResult<()> {
     if root.null_count() != 0 {
         return Err(NativeUnsupportedInputError::new_err(
             "Arrow record root may not contain null rows",
         ));
     }
-    let row_count = root.len();
-    let (fields, columns, _nulls) = root.into_parts();
-    let record_schema = Arc::new(Schema::new(fields));
-    RecordBatch::try_new_with_options(
-        record_schema,
-        columns,
-        &RecordBatchOptions::new().with_row_count(Some(row_count)),
-    )
-    .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))
+    Ok(())
 }
 
 fn unpack_capsule_pair<'py>(
@@ -1988,8 +2206,6 @@ fn validation_report_to_dict(
     py: Python<'_>,
     report: licanius_core::ValidationReport,
     fields: &[FieldSpec],
-    peak_managed_bytes: usize,
-    schema_bytes: usize,
 ) -> PyResult<Py<PyDict>> {
     let output = PyDict::new(py);
     output.set_item("rows_examined", report.rows_examined)?;
@@ -1999,11 +2215,31 @@ fn validation_report_to_dict(
         "truncated",
         report.error_count > report.samples.len() as u64,
     )?;
-    output.set_item("managed_bytes", peak_managed_bytes)?;
-    output.set_item("report_bytes", report.report_bytes)?;
-    output.set_item("field_view_bytes", report.field_view_bytes)?;
-    output.set_item("sample_bytes", report.sample_bytes)?;
-    output.set_item("schema_bytes", schema_bytes)?;
+    let plan = report.plan;
+    output.set_item("managed_bytes", plan.required_bytes)?;
+    output.set_item("report_bytes", plan.report_bytes)?;
+    output.set_item("field_view_bytes", plan.field_view_bytes)?;
+    output.set_item("sample_bytes", plan.sample_bytes)?;
+    output.set_item("schema_bytes", plan.schema_bytes)?;
+    if plan.partition_bytes != 0 {
+        output.set_item("partition_bytes", plan.partition_bytes)?;
+        output.set_item("scheduler_bytes", plan.scheduler_bytes)?;
+    }
+    if plan.requested_workers != 1 {
+        output.set_item("requested_workers", plan.requested_workers)?;
+    }
+    output.set_item("effective_workers", report.effective_workers)?;
+    let backends = report.simd_backends();
+    if !backends.is_empty() {
+        output.set_item("simd_backends", PyTuple::new(py, backends.iter().copied())?)?;
+    }
+    if let Some(summary) = &report.summary {
+        output.set_item("summary_bytes", plan.summary_bytes)?;
+        output.set_item(
+            "failure_summary",
+            render_failure_summary(py, summary, fields)?,
+        )?;
+    }
     let errors = PyList::empty(py);
     for sample in report.samples {
         errors.append((
@@ -2017,6 +2253,24 @@ fn validation_report_to_dict(
     Ok(output.into())
 }
 
+fn render_failure_summary<'py>(
+    py: Python<'py>,
+    summary: &FailureCounts,
+    fields: &[FieldSpec],
+) -> PyResult<Bound<'py, PyList>> {
+    let output = PyList::empty(py);
+    for (index, code, count) in summary.entries() {
+        let name = index.map(|index| BoundedText::<256>::new(&fields[index].name));
+        output.append((
+            index,
+            name.as_ref().map(BoundedText::as_str),
+            code.as_str(),
+            count,
+        ))?;
+    }
+    Ok(output)
+}
+
 fn schema_report_to_dict(
     py: Python<'_>,
     report: licanius_core::SchemaReport,
@@ -2028,6 +2282,10 @@ fn schema_report_to_dict(
     output.set_item("managed_bytes", report.managed_bytes)?;
     output.set_item("report_bytes", report.report_bytes)?;
     output.set_item("sample_bytes", report.sample_bytes)?;
+    let lookup_bytes = report.managed_bytes - report.report_bytes - report.sample_bytes;
+    if lookup_bytes != 0 {
+        output.set_item("schema_name_lookup_bytes", lookup_bytes)?;
+    }
     let issues = PyList::empty(py);
     for issue in report.issues {
         let item = PyDict::new(py);
@@ -2067,6 +2325,16 @@ fn memory_budget_error(py: Python<'_>, required: usize, budget: usize) -> PyErr 
     let _ = error.value(py).setattr("required_bytes", required);
     let _ = error.value(py).setattr("budget_bytes", budget);
     error
+}
+
+fn map_schema_error(py: Python<'_>, error: SchemaComparisonError) -> PyErr {
+    match error {
+        SchemaComparisonError::Core(error) => map_core_error(error),
+        SchemaComparisonError::MemoryBudget {
+            required_bytes,
+            budget_bytes,
+        } => memory_budget_error(py, required_bytes, budget_bytes),
+    }
 }
 
 fn map_core_error(error: String) -> PyErr {

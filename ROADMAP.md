@@ -1,6 +1,6 @@
 # Licanius release roadmap
 
-Published feature baseline: **[0.2.0](https://pypi.org/project/licanius/0.2.0/)** (2026-12-01). Phases 0.1 and 0.2 have been published; 0.3 is the next planned feature release and 0.3 through 0.15 describe future gated work. See the [0.2.0 API reference](docs/API.md) for supported functionality and the [0.2.0 release record](docs/releases/0.2.0.md) for the actual gate and publication evidence. The 15 planned feature releases run from 0.1.0 through 0.15.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
+Published feature baseline: **[0.2.0](https://pypi.org/project/licanius/0.2.0/)** (2026-12-01). Phases 0.1 and 0.2 have been published. Phase 0.3 is prepared for release, and phases 0.4 through 0.15 remain planned. See the [API reference](docs/API.md), [0.2.0 release record](docs/releases/0.2.0.md), and [0.3.0 release evidence](docs/releases/0.3.0.md). The 15 planned feature releases run from 0.1.0 through 0.15.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
 
 ## Universal gates U1–U9 (every phase)
 
@@ -71,7 +71,7 @@ Phase gates:
 
 Depends on 0.2.0. Outcome: competitive throughput without a dataset-sized mask.
 
-The [detailed 0.3 implementation plan](docs/phases/0.3.md) specifies additive APIs, call-owned worker lifecycle, exact summaries, portable SIMD policy, seven work packages, benchmark/README deliverables and release gates. Status: planned; 0.2.0 is the frozen published baseline.
+The [detailed 0.3 implementation plan](docs/phases/0.3.md) specifies additive APIs, call-owned worker lifecycle, exact summaries, portable SIMD policy, seven work packages, benchmark/README deliverables and release gates. The Phase 0.3 features are implemented in the repository build. Release acceptance is open and 0.2.0 is the frozen published baseline.
 
 Scope:
 - Fused type-specialized null/range/finite checks; native parallel partitioning, adaptive work estimates and serial threshold.
@@ -242,4 +242,4 @@ GPU, persistent validation attestations or trusted statistics skipping, distribu
 
 ## Next work
 
-The next feature phase is [0.3.0](#030--measured-native-parallelism-and-fused-numeric-kernels): measured native parallelism and fused numeric kernels. Preserve the 0.2.0 serial baseline, strict validation, bounded workspace and deterministic diagnostics. Do not port the proof of concept wholesale or mark gates complete based on past measurements.
+Complete the maintainer tagging and publication steps for [0.3.0](docs/releases/0.3.0.md). Phase 0.4 remains planned and depends on the 0.3.0 release.

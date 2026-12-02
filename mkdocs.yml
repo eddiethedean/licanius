@@ -38,6 +38,7 @@ theme:
     - search.highlight
     - search.suggest
     - content.code.copy
+    - content.tabs.link
 
 extra_css:
   - docs/assets/licanius.css
@@ -56,6 +57,8 @@ markdown_extensions:
   - pymdownx.highlight:
       anchor_linenums: true
   - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
 
 validation:
   nav:
@@ -72,8 +75,8 @@ not_in_nav: |
   /docs/releases/TEMPLATE.md
 
 nav:
-  - Home and quick start: README.md
-  - User guide:
+  - Overview: README.md
+  - Guides:
       - Define schemas and constraints: docs/guide/SCHEMAS.md
       - Arrow validation: docs/guide/ARROW.md
       - Python records: docs/guide/ROWS.md
@@ -81,12 +84,14 @@ nav:
       - Memory, limits, and diagnostics: docs/guide/RESOURCES.md
   - API reference: docs/API.md
   - Performance:
-      - Benchmarks and interactive charts: docs/BENCHMARKS.md
-      - Performance and memory methodology: docs/PERFORMANCE.md
+      - Benchmark results: docs/BENCHMARKS.md
+      - Measurement protocol: docs/PERFORMANCE.md
   - Project:
       - Roadmap: ROADMAP.md
       - Changelog: CHANGELOG.md
       - Release evidence:
+          - Phase 0.3.0: docs/releases/0.3.0.md
+          - Phase 0.3 candidate: docs/releases/phase-0.3-candidate.md
           - Phase 0.2.0: docs/releases/0.2.0.md
           - Optimization research: docs/releases/optimization-research/README.md
   - Development:
