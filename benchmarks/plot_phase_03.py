@@ -135,7 +135,7 @@ def explorer(table, directory):
         writer.writerows(table.values())
     page = """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Licanius Licanius 0.3.0 measurements</title>
+<title>Licanius 0.3.0 measurements</title>
 <style>
 :root{color-scheme:light dark}body{font:1rem system-ui;max-width:85rem;margin:2rem auto;padding:0 1rem}
 input{font:inherit;max-width:95%;padding:.4rem}main{overflow:auto}td,th{text-align:left;padding:.5rem;border-bottom:1px solid #8886}
