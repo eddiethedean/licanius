@@ -1813,8 +1813,12 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool, const SU
             Err(error) => return Err(error),
         }
     };
+    const ROW_SIGNAL_CHECK_INTERVAL: usize = 1024;
     let mut row_number = 0usize;
     loop {
+        if row_number.is_multiple_of(ROW_SIGNAL_CHECK_INTERVAL) {
+            py.check_signals()?;
+        }
         let row = if single {
             if row_number > 0 {
                 break;
@@ -1893,6 +1897,7 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool, const SU
             .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
         drop(row);
     }
+    py.check_signals()?;
     let report = row_report_to_dict(py, &workspace, schema, workspace.managed_bytes)?;
     let normalized = if !build_output || workspace.counters.error_count > 0 {
         None
