@@ -1,5 +1,10 @@
 from argparse import Namespace
+from io import StringIO
+import json
 from pathlib import Path
+import subprocess
+import sys
+from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
@@ -9,7 +14,6 @@ import licanius
 
 @pytest.fixture
 def benchmark(monkeypatch):
-    pytest.importorskip("psutil", reason="Phase 0.3 benchmark dependency")
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
     import run_phase_03
 
@@ -46,3 +50,87 @@ def test_wheel_check_rejects_an_extra_native_module(benchmark, tmp_path):
 
     with pytest.raises(ValueError, match="contains a native module absent from"):
         benchmark.check_artifact(package.parent, wheel)
+
+
+@pytest.mark.parametrize(
+    ("scenario", "engine"),
+    [
+        ("rows:100:valid:100", "typo-engine"),
+        ("arrow:100:valid:100", "pyarrow"),
+        ("arrow:100:unknown:100", "candidate-1"),
+        ("rows:100:valid:100", "candidate-4"),
+        ("width:100:0:range", "candidate-1"),
+    ],
+)
+def test_refactor_cli_rejects_invalid_cases_before_opening_wheels(benchmark, monkeypatch, tmp_path, scenario, engine):
+    import run_refactor_comparison
+
+    def unexpected_artifact(*args):
+        pytest.fail("invalid benchmark cases should be rejected before checking wheels")
+
+    monkeypatch.setattr(run_refactor_comparison, "check_artifact", unexpected_artifact)
+    output = tmp_path / "evidence.json"
+    args = ["run_refactor_comparison.py", "--output", str(output)]
+    for build in ("baseline", "candidate"):
+        args.extend((f"--{build}-wheel", "missing.whl", f"--{build}-site", "missing", f"--{build}-commit", "test"))
+    monkeypatch.setattr(sys, "argv", [*args, "--case", scenario, engine])
+
+    with pytest.raises(SystemExit) as error:
+        run_refactor_comparison.main()
+    assert error.value.code == 2
+    assert not output.exists()
+
+
+def test_optimized_worker_still_checks_reports_and_waits_for_start(benchmark):
+    code = r"""
+import io
+import sys
+from argparse import Namespace
+from types import SimpleNamespace
+
+sys.path.insert(0, sys.argv[1])
+from run_phase_03 import report_verifier, worker
+import run_phase_03
+
+report = SimpleNamespace(rows_examined=1, error_count=7, valid=False, truncated=True,
+                         errors=(), capacities=(), managed_bytes=0)
+try:
+    report_verifier(1, {}, [], 1, ("x",), False)(report)
+except RuntimeError:
+    pass
+else:
+    sys.exit("optimized verifier accepted the wrong error count")
+
+def unexpected_call():
+    sys.exit("optimized worker started timing without START")
+
+run_phase_03.prepare = lambda *args: (unexpected_call, None, {"rows": 1}, None)
+sys.stdin = io.StringIO("STOP\n")
+try:
+    worker(Namespace(package_path=None, scenario="rows:1:valid:1",
+                     engine="candidate-1", warmups=0, repetitions=1))
+except RuntimeError as error:
+    if "did not release" not in str(error):
+        raise
+else:
+    sys.exit("optimized worker accepted an invalid start command")
+"""
+    subprocess.run([sys.executable, "-O", "-c", code, str(Path(benchmark.__file__).parent)], check=True)
+
+
+def test_concurrent_worker_records_timings_outside_verification(benchmark, monkeypatch, capsys):
+    report_fields = {"error_count": 1, "second_call": {"error_count": 1}}
+
+    def verify(pair):
+        return {**report_fields, "individual_ns": pair}
+
+    monkeypatch.setattr(benchmark, "prepare", lambda *args: (lambda: [10, 20], verify, {"rows": 1}, None))
+    monkeypatch.setattr(sys, "stdin", StringIO("START\n"))
+    monkeypatch.setitem(sys.modules, "psutil", SimpleNamespace(
+        Process=lambda: SimpleNamespace(memory_info=lambda: SimpleNamespace(peak_wset=1024)),
+    ))
+    benchmark.worker(Namespace(package_path=None, scenario="arrow:1:valid:1",
+                               engine="candidate-4-concurrent", warmups=0, repetitions=2))
+    result = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert result["verification"] == report_fields
+    assert result["concurrent_individual_ns"] == [[10, 20], [10, 20]]

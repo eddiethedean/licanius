@@ -8,10 +8,11 @@ import os
 from pathlib import Path
 import platform
 import random
+import re
 import statistics
 
 from run_phase_02 import command_version, cpu_model, parent_run
-from run_phase_03 import SEED, check_artifact
+from run_phase_03 import SEED, check_artifact, parse_scenario
 
 
 CASES = (
@@ -41,6 +42,23 @@ CASES = (
     ("rows:500000:mixed+runtime-shuffled+iterable:100", "candidate-1-summary"),
 )
 
+ENGINE_MODES = {
+    "arrow": {"", "summary", "chunked", "large-chunked", "concurrent", "frame"},
+    "rows": {"", "summary"},
+    "width": {""},
+}
+
+
+def validate_case(scenario, engine):
+    category, _, _, _ = parse_scenario(scenario)
+    match = re.fullmatch(r"candidate-([1-9][0-9]?)(?:-([a-z-]+))?", engine)
+    if match is None:
+        raise ValueError(f"refactor comparisons require a Licanius candidate engine, got {engine!r}")
+    workers = int(match[1])
+    mode = match[2] or ""
+    if workers > 64 or (category == "rows" and workers != 1) or mode not in ENGINE_MODES[category]:
+        raise ValueError(f"unsupported engine {engine!r} for {category} scenarios")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -54,6 +72,13 @@ def main():
     args = parser.parse_args()
     if args.processes < 1:
         parser.error("--processes must be positive")
+
+    cases = list(args.case or CASES)
+    for scenario, engine in cases:
+        try:
+            validate_case(scenario, engine)
+        except ValueError as error:
+            parser.error(f"{scenario!r} with {engine!r}: {error}")
 
     worker = Path(__file__).with_name("run_phase_03.py").resolve()
     sites = {"baseline": args.baseline_site.resolve(), "candidate": args.candidate_site.resolve()}
@@ -80,10 +105,9 @@ def main():
         "pairs": [],
     }
     env = {
-        **os.environ, "POLARS_MAX_THREADS": "1", "OMP_NUM_THREADS": "1",
+        **os.environ, "OMP_NUM_THREADS": "1",
         "OPENBLAS_NUM_THREADS": "1", "PYTHONHASHSEED": "0",
     }
-    cases = list(args.case or CASES)
     shuffle = random.Random(SEED)
     ratios = {tuple(case): [] for case in cases}
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -92,8 +116,10 @@ def main():
         for scenario, engine in cases:
             order = list(sites)
             shuffle.shuffle(order)
+            polars_threads = engine.split("-")[1] if engine.endswith("-frame") else "1"
+            worker_env = {**env, "POLARS_MAX_THREADS": polars_threads}
             runs = {
-                key: parent_run(worker, scenario, engine, str(sites[key]), index, 2, 5, 1, env)
+                key: parent_run(worker, scenario, engine, str(sites[key]), index, 2, 5, 1, worker_env)
                 for key in order
             }
             if runs["baseline"]["verification"] != runs["candidate"]["verification"]:

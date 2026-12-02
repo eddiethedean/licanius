@@ -94,6 +94,78 @@ fn exclusive_float_endpoints_reject_empty_representable_interval() {
 }
 
 #[test]
+fn integer_operands_on_float_fields_apply_to_scalar_and_arrow_scans() {
+    let mut spec = field(
+        "x",
+        PrimitiveType::Float64,
+        false,
+        Some(Bound {
+            value: BoundValue::Signed(-4),
+            inclusive: true,
+        }),
+        None,
+    );
+    spec.rules.multiple_of = Some(BoundValue::Integer(2));
+    let schema = CompiledSchema::new(vec![spec]).unwrap();
+    let values = [-6.0, -4.0, 3.0, 4.0];
+    let expected = [
+        Some(ErrorCode::LowerBound),
+        None,
+        Some(ErrorCode::NotMultipleOf),
+        None,
+    ];
+    for (value, code) in values.into_iter().zip(expected) {
+        assert_eq!(
+            check_scalar(&schema.fields()[0], ScalarValue::Float(value)),
+            code
+        );
+    }
+
+    let batch = RecordBatch::try_new(
+        schema.arrow_schema(),
+        vec![Arc::new(Float64Array::from(values.to_vec()))],
+    )
+    .unwrap();
+    let plan = WorkspacePlan::for_schema(&schema, 4).unwrap();
+    let mut execution = ArrowExecution::try_new(1, 4, plan).unwrap();
+    execution.add_batch(&schema, &batch).unwrap();
+    let report = execution.finish(plan);
+    assert_eq!(report.error_count, 2);
+    assert_eq!(
+        report
+            .samples
+            .iter()
+            .map(|sample| (sample.row, sample.code))
+            .collect::<Vec<_>>(),
+        [(0, ErrorCode::LowerBound), (2, ErrorCode::NotMultipleOf)],
+    );
+}
+
+#[test]
+fn float32_conflict_checks_compare_normalized_operands() {
+    let inclusive = |value| {
+        Some(Bound {
+            value,
+            inclusive: true,
+        })
+    };
+    let mut spec = field(
+        "x",
+        PrimitiveType::Float32,
+        false,
+        inclusive(BoundValue::Signed(4)),
+        inclusive(BoundValue::Float(4.0)),
+    );
+    spec.rules.equal = Some(BoundValue::Integer(4));
+    spec.rules.multiple_of = Some(BoundValue::Signed(2));
+    assert!(CompiledSchema::new(vec![spec.clone()]).is_ok());
+
+    spec.rules.not_equal = Some(BoundValue::Float(4.0));
+    let error = CompiledSchema::new(vec![spec]).unwrap_err();
+    assert!(error.contains("Eq and Ne conflict"));
+}
+
+#[test]
 fn independent_scalar_scan_preserves_row_major_primary_errors_and_counts() {
     let schema = CompiledSchema::new(vec![
         field(

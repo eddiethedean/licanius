@@ -187,10 +187,6 @@ fn parse_row_scalar(
                 .map(|value| (ScalarValue::Boolean(value), None))
                 .map_err(|_| ErrorCode::TypeMismatch);
         }
-        if coerce && value.is_exact_instance_of::<PyString>() {
-            let parsed = parse_text_scalar(value, primitive)?;
-            return Ok((parsed, Some(parsed)));
-        }
         if coerce && value.is_exact_instance_of::<PyInt>() {
             let integer = value.extract::<i64>().map_err(|_| ErrorCode::OutOfRange)?;
             return match integer {
@@ -214,10 +210,6 @@ fn parse_row_scalar(
             };
             return Ok((parsed, None));
         }
-        if coerce && value.is_exact_instance_of::<PyString>() {
-            let parsed = parse_text_scalar(value, primitive)?;
-            return Ok((parsed, Some(parsed)));
-        }
         if coerce && value.is_exact_instance_of::<PyFloat>() {
             let number = value
                 .extract::<f64>()
@@ -240,10 +232,6 @@ fn parse_row_scalar(
         }
         let parsed = float_for_target(number, primitive)?;
         return Ok((parsed, None));
-    }
-    if coerce && value.is_exact_instance_of::<PyString>() {
-        let parsed = parse_text_scalar(value, primitive)?;
-        return Ok((parsed, Some(parsed)));
     }
     if coerce && value.is_exact_instance_of::<PyInt>() {
         let number = if let Ok(signed) = value.extract::<i64>() {
@@ -344,16 +332,6 @@ fn float_to_integer(value: f64, primitive: PrimitiveType) -> Result<ScalarValue,
     } else {
         Ok(ScalarValue::Signed(value as i64))
     }
-}
-
-fn parse_text_scalar(
-    value: &Bound<'_, PyAny>,
-    primitive: PrimitiveType,
-) -> Result<ScalarValue, ErrorCode> {
-    let string = value
-        .cast_exact::<PyString>()
-        .map_err(|_| ErrorCode::InvalidToken)?;
-    parse_text_string(string, primitive)
 }
 
 fn parse_text_string(

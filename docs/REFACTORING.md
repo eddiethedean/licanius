@@ -50,11 +50,11 @@ Public Python classes and methods are defined in the package façade so source i
 
 The Rust workspace uses `CoreError` for planning and execution failures. The Python binding maps those variants to the existing public exception classes. Arrow metadata comparison carries the requested and available byte counts when it can compute the reservation. Row and batch limit errors carry the limit as structured data.
 
-Range-only plans share endpoint preparation after schema validation. Arrow consumes the prepared ranges directly. The Python adapter converts them to its compact typed row dispatch during compilation. The independent scalar and conversion oracles cover signed and unsigned extrema, exclusive bounds, adjacent floats, and combined rules.
+The core converts exactly representable integer rule operands for float fields to the field's floating-point representation before checking for conflicts. Range-only plans share endpoint preparation after schema validation. Arrow consumes the prepared ranges directly. The Python adapter converts them to its compact typed row dispatch during compilation. The independent scalar and conversion oracles cover signed and unsigned extrema, exclusive bounds, adjacent floats, and combined rules.
 
 ## Refactor measurements
 
-The current harness verifies the Python package and native extension imports before timing. Row cases require a recognized benchmark pattern.
+The current harness verifies the Python package and native extension imports before timing. Paired cases require a valid workload and a Licanius engine on both sides. Correctness checks also run under Python optimization. Concurrent timings are recorded separately from the reports checked for equality.
 
 Two local release-profile wheels were built with Rust 1.96.0 and Maturin 1.14.1. The comparison used an Apple M4 Pro Mac mini, CPython 3.11.14, NumPy 2.4.3, PyArrow 23.0.1, and psutil 7.2.2. The refactor engine is at `06946d58cff2f1f75bb564ca97d850bf8800b87b`. The harness verifies installed files against the wheels and checks each report against the Phase 0.3 workload oracle. Three fresh-process pairs per case used two warmups and five samples per process, with order shuffled within pairs. [Harness](../benchmarks/run_refactor_comparison.py) · [Raw paired evidence](refactor-macos-arm64.json)
 
