@@ -18,7 +18,20 @@ dfbe6e94d42c924b3f834c854a3690d08759644d8b4262a945871b58ca6a282f  licanius-0.3.0
 cb122fb86d4ddf63d353344a9da55105ae3cc0128fc7b2d9d009ba9c4969c659  licanius-0.3.0.tar.gz
 ```
 
-Use the installed-wheel suite for both sides of the comparison. The compatibility tests cover public package identities, call signatures, report fields including execution metadata, and itemized workspace and structured errors. The existing independent oracles, ownership fixtures, published 0.2.0 pickle fixtures, and process-pool exception tests remain part of the gate.
+### Reproduce compatibility checks
+
+Install the original and refactored wheels into separate environments with the pinned test dependencies from `requirements-test.txt`. The original wheel uses the suite from the baseline test revision. Its public compatibility tests check class identities, signatures, reports, workspace, and structured errors. Run those same compatibility tests against the refactored wheel.
+
+From the repository root, extract the baseline test sources. Set `baseline_python` and `refactor_python` to the absolute paths of the two environments' Python executables.
+
+```sh
+baseline_tests=$(mktemp -d "${TMPDIR:-/tmp}/licanius-baseline-tests.XXXXXXXX")
+git archive 7c0906e --format=tar | tar -xf - -C "$baseline_tests"
+(cd "$baseline_tests" && "$baseline_python" -m pytest -q)
+(cd "$baseline_tests" && "$refactor_python" -m pytest -q tests/test_refactor_compatibility.py)
+```
+
+Run `"$refactor_python" -m pytest -q` from the current checkout for the full refactor suite, including independent oracle, ownership and pickle fixtures. Each full suite uses the cache and compiler internals of its own revision. The current suite also covers pickles saved by earlier refactor builds.
 
 ## Review sequence
 
