@@ -7,12 +7,33 @@ import pytest
 import licanius
 
 
+# Captured from the pre-tag 0.3.0 baseline wheel documented in docs/REFACTORING.md.
+PHASE_03_EXPORTS = (
+    "CompiledSchema", "ValidationModel",
+    "UInt8", "UInt16", "UInt32", "UInt64", "Int8", "Int16", "Int32", "Int64",
+    "Float32", "Float64", "Bool",
+    "Gt", "Ge", "Lt", "Le", "Range", "Min", "Max", "Eq", "Ne", "MultipleOf", "Nullable", "Column",
+    "PositiveFloat", "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat",
+    "PositiveInt", "NonNegativeInt", "NegativeInt", "NonPositiveInt",
+    "ValidationReport", "ValidationIssue", "FailureCount", "SchemaReport", "SchemaIssue",
+    "WorkspaceEstimate", "LicaniusError", "SchemaError", "InvalidOptionError",
+    "UnsupportedInputError", "SchemaMismatchError", "MemoryBudgetError", "CountOverflowError",
+    "ProducerError", "ValidationError", "LimitExceededError",
+)
+PHASE_03_METHODS = {
+    "CompiledSchema": ("estimate_workspace", "check_schema", "validate_many", "validate_row",
+                       "validate_rows", "coerce_rows"),
+    "ValidationReport": ("raise_for_errors",),
+}
+
+
 class Model(licanius.ValidationModel):
     x: licanius.UInt8
 
 
 def test_public_types_support_source_lookup_and_original_pickle_names():
-    for name in licanius.__all__:
+    assert sorted(licanius.__all__) == sorted(PHASE_03_EXPORTS)
+    for name in PHASE_03_EXPORTS:
         value = getattr(licanius, name)
         if isinstance(value, type):
             assert value.__module__ == "licanius"
@@ -22,11 +43,13 @@ def test_public_types_support_source_lookup_and_original_pickle_names():
 
 
 def test_unbound_public_methods_pickle_through_the_package():
-    for owner in (licanius.CompiledSchema, licanius.ValidationReport):
-        for name, method in vars(owner).items():
-            if not name.startswith("_") and isfunction(method):
-                assert method.__module__ == "licanius"
-                assert pickle.loads(pickle.dumps(method)) is method
+    for owner_name, names in PHASE_03_METHODS.items():
+        owner = getattr(licanius, owner_name)
+        for name in names:
+            method = getattr(owner, name)
+            assert isfunction(method)
+            assert method.__module__ == "licanius"
+            assert pickle.loads(pickle.dumps(method)) is method
 
 
 @pytest.mark.parametrize(

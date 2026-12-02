@@ -774,6 +774,7 @@ def test_arrow_release_callbacks_run_exactly_once(protocol, reject_schema, emplo
     if reject_schema:
         batch = batch.rename_columns(["wrong_name", "age", "salary"])
     callbacks = []
+    records = []
 
     if protocol == "array":
         exported = batch.__arrow_c_array__()
@@ -795,13 +796,14 @@ def test_arrow_release_callbacks_run_exactly_once(protocol, reject_schema, emplo
                 exported, b"arrow_array_stream", _CArrowArrayStream
             )
         ]
+        records, wrapped_next = _count_arrow_stream_batch_releases(exported)
 
         class StreamOnly:
             def __arrow_c_stream__(self, requested_schema=None):
                 return exported
 
         source = StreamOnly()
-        callbacks.append(reader)
+        callbacks.extend((reader, wrapped_next))
 
     callbacks.extend(callback for _, callback in calls)
     if reject_schema:
@@ -809,6 +811,13 @@ def test_arrow_release_callbacks_run_exactly_once(protocol, reject_schema, emplo
             employee_schema.validate_many(source, workers=workers)
     else:
         assert employee_schema.validate_many(source, workers=workers).rows_examined == batch.num_rows
+
+    if protocol == "array":
+        # A schema rejection consumes the schema and leaves the array with its caller.
+        assert [count[0] for count, _ in calls] == [1, int(not reject_schema)]
+    else:
+        assert calls[0][0] == [1]
+        assert [count for count, _ in records] == ([] if reject_schema else [[1]])
 
     del source, exported, batch
     callbacks.clear()
@@ -830,6 +839,7 @@ def test_arrow_stream_release_callback_runs_once_after_producer_error(employee_s
     calls, callback = _count_arrow_capsule_release(
         exported, b"arrow_array_stream", _CArrowArrayStream
     )
+    records, wrapped_next = _count_arrow_stream_batch_releases(exported)
 
     class StreamOnly:
         def __arrow_c_stream__(self, requested_schema=None):
@@ -838,8 +848,10 @@ def test_arrow_stream_release_callback_runs_once_after_producer_error(employee_s
     source = StreamOnly()
     with pytest.raises(ProducerError, match="instrumented stream failure"):
         employee_schema.validate_many(source, workers=workers)
+    assert calls == [1]
+    assert [count for count, _ in records] == [[1]]
 
-    del source, exported, reader, table, callback
+    del source, exported, reader, table, callback, wrapped_next
     gc.collect()
     assert calls == [1]
 

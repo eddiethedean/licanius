@@ -220,7 +220,36 @@ mod tests {
     use super::*;
     use crate::{Bound, BoundValue, ErrorCode, ErrorSample, FieldRules, FieldSpec};
     use arrow_array::{ArrayRef, UInt64Array};
-    use std::sync::Arc;
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
+
+    #[test]
+    fn executor_shutdown_joins_workers_before_returning() {
+        let (allow_exit, wait_for_exit) = mpsc::channel();
+        let (worker_exited, exited) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            wait_for_exit.recv().unwrap();
+            let _ = worker_exited.send(());
+        });
+        let executor = Executor {
+            pool: None,
+            threads: vec![worker],
+        };
+        let (about_to_stop, stopping) = mpsc::sync_channel(0);
+        let (shutdown_result, finished) = mpsc::channel();
+        let shutdown = thread::spawn(move || {
+            about_to_stop.send(()).unwrap();
+            drop(executor);
+            shutdown_result.send(exited.try_recv().is_ok()).unwrap();
+        });
+
+        stopping.recv_timeout(Duration::from_secs(5)).unwrap();
+        let before_worker_exit = finished.recv_timeout(Duration::from_millis(250));
+        allow_exit.send(()).unwrap();
+        shutdown.join().unwrap();
+        assert_eq!(before_worker_exit, Err(mpsc::RecvTimeoutError::Timeout));
+        assert_eq!(finished.try_recv(), Ok(true));
+    }
 
     #[test]
     fn partitioned_stream_matches_scalar_oracle_and_grows_pool() {
@@ -290,6 +319,8 @@ mod tests {
         for workers in [1, 2, 4, 8] {
             let plan = WorkspacePlan::new(4, CAP, workers, true).unwrap();
             let mut execution = ArrowExecution::try_new(4, CAP, plan).unwrap();
+            let available = thread::available_parallelism().map_or(1, |count| count.get());
+            assert_eq!(execution.max_workers, workers.min(available));
             // Exercise actual worker threads even when CI restricts CPU availability.
             execution.max_workers = workers;
             execution.add_batch(&schema, &first).unwrap();
