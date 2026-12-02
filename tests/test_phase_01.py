@@ -918,6 +918,39 @@ def test_arrow_limit_probe_releases_stream_and_every_returned_batch_once(
     assert stream_callback and wrapped_next
 
 
+@pytest.mark.parametrize("max_batches", [None, 1])
+def test_arrow_stream_rejects_null_record_roots_and_releases_owner(max_batches):
+    from licanius import LimitExceededError, UnsupportedInputError
+
+    class Event(ValidationModel):
+        id: UInt64
+
+    values = pa.array([10, 11, 12], type=pa.uint64())
+    valid = pa.StructArray.from_arrays([values], names=["id"])
+    masked = pa.StructArray.from_arrays(
+        [values], names=["id"], mask=pa.array([False, True, False])
+    ).slice(1, 2)
+    schema = Event.compile()
+    assert schema.validate_many(pa.chunked_array([valid])).rows_examined == len(valid)
+    exported = pa.chunked_array([valid, masked]).__arrow_c_stream__()
+    calls, release_callback = _count_arrow_capsule_release(
+        exported, b"arrow_array_stream", _CArrowArrayStream
+    )
+
+    class StreamOnly:
+        def __arrow_c_stream__(self):
+            return exported
+
+    if max_batches is None:
+        with pytest.raises(UnsupportedInputError, match="record root may not contain null rows"):
+            schema.validate_many(StreamOnly())
+    else:
+        with pytest.raises(LimitExceededError):
+            schema.validate_many(StreamOnly(), max_batches=max_batches)
+    assert calls == [1]
+    assert release_callback
+
+
 def test_native_arrow_scan_observes_interrupt_and_releases_owner(employee_schema):
     import _thread
     import sys
