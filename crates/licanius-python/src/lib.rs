@@ -10,10 +10,11 @@ use licanius_core::{
 };
 use pyo3::create_exception;
 use pyo3::exceptions::{PyAttributeError, PyException, PyMemoryError, PyTypeError, PyValueError};
+use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::{
     PyAny, PyBool, PyBoolMethods, PyBytes, PyCapsule, PyDict, PyFloat, PyFloatMethods, PyInt,
-    PyList, PySlice, PyString, PyTuple,
+    PyIterator, PyList, PySlice, PyString, PyTuple, PyType,
 };
 use std::collections::HashMap;
 use std::mem::size_of;
@@ -757,12 +758,79 @@ fn optional_protocol<'py>(
     match source.getattr(name) {
         Ok(method) => Ok(Some(method)),
         Err(error) if error.is_instance_of::<PyAttributeError>(py) => {
-            match source.get_type().getattr(name) {
-                Err(missing) if missing.is_instance_of::<PyAttributeError>(py) => Ok(None),
-                _ => Err(error),
+            if declared_protocol(source, name)?.is_some() {
+                Err(error)
+            } else {
+                Ok(None)
             }
         }
         Err(error) => Err(error),
+    }
+}
+
+fn declared_protocol<'py>(
+    source: &Bound<'py, PyAny>,
+    name: &str,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    // Read the actual MRO and namespaces through type's built-in descriptors.
+    // Looking up the protocol on the class would invoke the producer's descriptor again.
+    let type_dict = source.py().get_type::<PyType>().getattr("__dict__")?;
+    let mro = type_dict
+        .get_item("__mro__")?
+        .call_method1("__get__", (source.get_type(),))?
+        .cast_into::<PyTuple>()?;
+    let dict_descriptor = type_dict.get_item("__dict__")?;
+    for base in mro.iter() {
+        let namespace = dict_descriptor.call_method1("__get__", (base,))?;
+        if namespace.contains(name)? {
+            return namespace.get_item(name).map(Some);
+        }
+    }
+    Ok(None)
+}
+
+fn row_iterator<'py>(source: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyIterator>> {
+    let unsupported = || NativeUnsupportedInputError::new_err("rows must be iterable");
+    if let Some(method) = declared_protocol(source, "__iter__")? {
+        if method.is_none() {
+            return Err(unsupported());
+        }
+        // CPython's iterator slot can replace a descriptor binding failure
+        // with a generic TypeError. Bind the actual special method just once.
+        let py = source.py();
+        let descriptor_type = method.get_type();
+        // SAFETY: this is a live PyType and a stable ABI slot identifier.
+        let slot =
+            unsafe { ffi::PyType_GetSlot(descriptor_type.as_type_ptr(), ffi::Py_tp_descr_get) };
+        let bound = if slot.is_null() {
+            method
+        } else {
+            // SAFETY: Py_tp_descr_get has the descrgetfunc signature. The
+            // descriptor, instance and type stay alive and Python is attached.
+            // The slot returns a new reference or NULL with the original error.
+            let get: ffi::descrgetfunc = unsafe { std::mem::transmute(slot) };
+            let owner = source.get_type();
+            unsafe {
+                Bound::from_owned_ptr_or_err(
+                    py,
+                    get(method.as_ptr(), source.as_ptr(), owner.as_ptr()),
+                )?
+            }
+        };
+        return bound
+            .call0()?
+            .cast_into::<PyIterator>()
+            .map_err(|_| PyTypeError::new_err("__iter__ returned a non-iterator"));
+    }
+    match source.try_iter() {
+        Err(error) if error.is_instance_of::<PyTypeError>(source.py()) => {
+            if declared_protocol(source, "__getitem__")?.is_some_and(|item| !item.is_none()) {
+                Err(error)
+            } else {
+                Err(unsupported())
+            }
+        }
+        result => result,
     }
 }
 
@@ -1791,27 +1859,10 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool, const SU
     let mut output_active = build_output;
     let mut iterator = if single {
         None
+    } else if source_list.is_some() {
+        Some(source.try_iter()?)
     } else {
-        match source.try_iter() {
-            Ok(iterator) => Some(iterator),
-            Err(error) if error.is_instance_of::<PyTypeError>(py) => {
-                // A TypeError raised by an existing iteration protocol is a
-                // producer failure, not evidence that the source lacks one.
-                let source_type = source.get_type();
-                let declares_iterator = ["__iter__", "__getitem__"].iter().any(|name| {
-                    source_type
-                        .getattr(*name)
-                        .is_ok_and(|method| !method.is_none())
-                });
-                if declares_iterator {
-                    return Err(error);
-                }
-                return Err(NativeUnsupportedInputError::new_err(
-                    "rows must be iterable",
-                ));
-            }
-            Err(error) => return Err(error),
-        }
+        Some(row_iterator(source)?)
     };
     let mut row_number = 0usize;
     loop {
