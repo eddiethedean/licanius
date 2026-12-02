@@ -53,6 +53,14 @@ def matrix(groups, portable):
     if portable:
         add("arrow", "arrow:5000000:valid:100", "portable-1", "portable-4")
 
+    if portable:
+        for rows, pattern in ((5_000_000, "valid"), (1_000_000, "sparse")):
+            for cap in (0, 100):
+                add("simd", f"arrow:{rows}:{pattern}:{cap}",
+                    "candidate-1", "portable-1", "candidate-4", "portable-4")
+        add("simd", "arrow:5000000:valid:100", "published", "pyarrow",
+            "polars-1", "candidate-1-frame", "polars-4", "candidate-4-frame")
+
     add("scheduling", "arrow:5000000:valid:100",
         *(f"candidate-{w}" for w in WORKERS), *(f"read-{w}" for w in WORKERS),
         "candidate-4-chunked", "candidate-4-concurrent")
@@ -501,7 +509,7 @@ def main():
     parser.add_argument("--warmups", type=int, default=2)
     parser.add_argument("--repetitions", type=int, default=5)
     parser.add_argument("--groups", nargs="+",
-                        choices=("arrow", "rows", "row-key-layouts", "scheduling", "stress", "peers", "widths"),
+                        choices=("arrow", "rows", "row-key-layouts", "scheduling", "stress", "peers", "widths", "simd"),
                         default=("arrow", "rows", "row-key-layouts", "scheduling", "peers", "widths"))
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()

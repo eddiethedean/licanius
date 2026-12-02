@@ -354,3 +354,66 @@ jobs:
           path: evidence/
           if-no-files-found: error
           retention-days: 30
+
+
+  phase-03-evidence:
+    name: Phase 0.3 native x86-64 benchmark evidence
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'phase-0.3-evidence')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned tools and verify AVX2
+        run: |
+          test "$(uname -m)" = x86_64
+          grep -qw avx2 /proc/cpuinfo
+          rustup toolchain install 1.96.0 --profile minimal
+          python -m pip install -r requirements-benchmark.txt
+      - name: Build and install matched release-profile wheels
+        run: |
+          evidence="$RUNNER_TEMP/phase-0.3-evidence"
+          mkdir -p "$evidence"
+          lscpu > "$evidence/cpu.txt"
+          git rev-parse HEAD > "$evidence/commit.txt"
+          sha256sum Cargo.lock > "$evidence/cargo-lock-sha256.txt"
+          python -m pip download --no-deps --only-binary=:all: --dest "$evidence/published" licanius==0.2.0
+          maturin build --release --locked --interpreter python --out "$evidence/default"
+          maturin build --release --locked --interpreter python --features pyo3/abi3-py311,licanius-core/portable-only --out "$evidence/portable"
+          for variant in published default portable; do
+            python -m pip install --no-deps --target "$RUNNER_TEMP/$variant-site" "$evidence/$variant/"*.whl
+          done
+      - name: Compare AVX2 and portable backends
+        run: |
+          evidence="$RUNNER_TEMP/phase-0.3-evidence"
+          python benchmarks/run_phase_03.py --groups simd \
+            --candidate-site "$RUNNER_TEMP/default-site" --candidate-wheel "$evidence/default/"*.whl \
+            --portable-site "$RUNNER_TEMP/portable-site" --portable-wheel "$evidence/portable/"*.whl \
+            --published-site "$RUNNER_TEMP/published-site" --published-wheel "$evidence/published/"*.whl \
+            --output "$evidence/linux-x86-64.json"
+          python - "$evidence/linux-x86-64.json" <<'PY_VERIFY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as source:
+              runs = json.load(source)["timing_runs"]
+          for engine in ("candidate-1", "candidate-4", "portable-1", "portable-4"):
+              primary = [
+                  run for run in runs
+                  if run["engine"] == engine and run["scenario"] == "arrow:5000000:valid:100"
+              ]
+              assert len(primary) == 3
+              expected = "portable" if engine.startswith("portable-") else "avx2"
+              assert all(expected in run["verification"]["backends"] for run in primary), primary
+              if expected == "portable":
+                  assert all(run["verification"]["backends"] == ["portable"] for run in primary)
+          PY_VERIFY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase-0.3-native-x86-64-evidence
+          path: ${{ runner.temp }}/phase-0.3-evidence/
+          if-no-files-found: error
+          retention-days: 30
