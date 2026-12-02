@@ -7,9 +7,9 @@ version = "0.3.0"
 edition = "2024"
 rust-version = "1.96"
 repository = "https://github.com/eddiethedean/licanius"
-license = "MIT"
+license-file = "LICENSE"
 description = "Rust-first validation for Arrow data and Python records"
-publish = false
+publish = ["crates-io"]
 
 [profile.release]
 opt-level = 3
