@@ -80,7 +80,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
-      LICANIUS_TEST_REQUIRE_PARALLEL: ${{ (matrix.name == 'manylinux-x86_64' || matrix.name == 'macos-aarch64') && '1' || '0' }}
+      LICANIUS_TEST_REQUIRE_PARALLEL: ${{ matrix.name != 'windows-arm64' && '1' || '0' }}
     strategy:
       fail-fast: false
       matrix:
@@ -243,18 +243,23 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/stress-reports"
+          musl_status=0
           for image in python:3.11-alpine3.22 python:3.14-alpine; do
             docker run --rm --mount "type=bind,source=$PWD,target=/project,readonly" \
               --mount "type=bind,source=$RUNNER_TEMP/stress-reports,target=/reports" \
+              -e LICANIUS_TEST_REQUIRE_PARALLEL \
               -e "STRESS_REPORT=/reports/${image#*:}.xml" -w /project "$image" sh -ec '
               apk add --no-cache git
               python -m pip install -r requirements-test.txt
               python -m pip install --no-deps dist/*.whl
-              python -m pytest -q -p no:cacheprovider
+              pytest_status=0
+              python -m pytest -q -p no:cacheprovider || pytest_status=$?
               python -m pytest -q -p no:cacheprovider --junitxml="$STRESS_REPORT" \
-                tests/stress/stress_rows.py tests/stress/stress_arrow.py
-            '
+                tests/stress/stress_rows.py tests/stress/stress_arrow.py || pytest_status=$?
+              exit "$pytest_status"
+            ' || musl_status=$?
           done
+          exit "$musl_status"
       - name: Upload stress-test results
         if: ${{ always() }}
         uses: actions/upload-artifact@v4

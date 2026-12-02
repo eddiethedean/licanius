@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import gc
-import ctypes
 import math
 import random
 import weakref
@@ -9,6 +8,14 @@ from typing import Annotated, ClassVar
 
 import pyarrow as pa
 import pytest
+
+from arrow_ffi import (
+    _CArrowArray,
+    _CArrowArrayStream,
+    _CArrowSchema,
+    _count_arrow_capsule_release,
+    _count_arrow_stream_batch_releases,
+)
 
 from licanius import (
     CountOverflowError,
@@ -706,65 +713,6 @@ def test_zero_copy_stream_ownership_does_not_keep_memory_pool_allocation(employe
     assert pool.bytes_allocated() == 0
 
 
-class _CArrowArray(ctypes.Structure):
-    _fields_ = [
-        ("length", ctypes.c_int64),
-        ("null_count", ctypes.c_int64),
-        ("offset", ctypes.c_int64),
-        ("n_buffers", ctypes.c_int64),
-        ("n_children", ctypes.c_int64),
-        ("buffers", ctypes.c_void_p),
-        ("children", ctypes.c_void_p),
-        ("dictionary", ctypes.c_void_p),
-        ("release", ctypes.c_void_p),
-        ("private_data", ctypes.c_void_p),
-    ]
-
-
-class _CArrowSchema(ctypes.Structure):
-    _fields_ = [
-        ("format", ctypes.c_void_p),
-        ("name", ctypes.c_void_p),
-        ("metadata", ctypes.c_void_p),
-        ("flags", ctypes.c_int64),
-        ("n_children", ctypes.c_int64),
-        ("children", ctypes.c_void_p),
-        ("dictionary", ctypes.c_void_p),
-        ("release", ctypes.c_void_p),
-        ("private_data", ctypes.c_void_p),
-    ]
-
-
-class _CArrowArrayStream(ctypes.Structure):
-    _fields_ = [
-        ("get_schema", ctypes.c_void_p),
-        ("get_next", ctypes.c_void_p),
-        ("get_last_error", ctypes.c_void_p),
-        ("release", ctypes.c_void_p),
-        ("private_data", ctypes.c_void_p),
-    ]
-
-
-def _count_arrow_capsule_release(capsule, capsule_name, layout):
-    """Wrap a valid producer callback to count release without changing its work."""
-    get_pointer = ctypes.pythonapi.PyCapsule_GetPointer
-    get_pointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
-    get_pointer.restype = ctypes.c_void_p
-    pointer = get_pointer(capsule, capsule_name)
-    raw = layout.from_address(pointer)
-    release_type = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
-    original_release = release_type(raw.release)
-    calls = [0]
-
-    def counted_release(address):
-        calls[0] += 1
-        original_release(address)
-
-    wrapper = release_type(counted_release)
-    raw.release = ctypes.cast(wrapper, ctypes.c_void_p).value
-    return calls, wrapper
-
-
 @pytest.mark.parametrize("protocol", ["array", "stream"])
 @pytest.mark.parametrize("reject_schema", [False, True])
 @pytest.mark.parametrize("workers", [1, 4])
@@ -854,38 +802,6 @@ def test_arrow_stream_release_callback_runs_once_after_producer_error(employee_s
     del source, exported, reader, table, callback, wrapped_next
     gc.collect()
     assert calls == [1]
-
-
-def _count_arrow_stream_batch_releases(exported):
-    """Count releases of each live array returned by a valid stream."""
-    get_pointer = ctypes.pythonapi.PyCapsule_GetPointer
-    get_pointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
-    get_pointer.restype = ctypes.c_void_p
-    raw_stream = _CArrowArrayStream.from_address(get_pointer(exported, b"arrow_array_stream"))
-    get_next_type = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
-    release_type = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
-    original_get_next = get_next_type(raw_stream.get_next)
-    records = []
-
-    def count_next(stream, out):
-        status = original_get_next(stream, out)
-        raw = _CArrowArray.from_address(out)
-        if status == 0 and raw.release:
-            original_release = release_type(raw.release)
-            count = [0]
-
-            def release(address):
-                count[0] += 1
-                original_release(address)
-
-            wrapper = release_type(release)
-            records.append((count, wrapper))
-            raw.release = ctypes.cast(wrapper, ctypes.c_void_p).value
-        return status
-
-    wrapped_next = get_next_type(count_next)
-    raw_stream.get_next = ctypes.cast(wrapped_next, ctypes.c_void_p).value
-    return records, wrapped_next
 
 
 @pytest.mark.parametrize("limit,expected_pulls,producer_fails", [(0, 1, False), (1, 2, False), (1, 2, True), (2, 3, False)])

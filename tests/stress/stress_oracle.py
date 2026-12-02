@@ -33,12 +33,21 @@ def periodic_failures(pattern, spans, cap):
 
 
 def assert_report(report, row_count, prefix, summary, estimate):
-    assert report.rows_examined == row_count
-    assert report.error_count == sum(group.count for group in summary)
-    assert report.valid == (report.error_count == 0)
-    assert report.truncated == (report.error_count > len(prefix))
-    assert report.errors == prefix
-    assert report.failure_summary == summary
-    assert report.managed_bytes == estimate.required_bytes
-    assert report.capacities == estimate.categories
-    assert report.managed_bytes == sum(size for _, size in report.capacities)
+    error_count = sum(group.count for group in summary)
+    expected = {
+        "rows_examined": row_count,
+        "error_count": error_count,
+        "valid": error_count == 0,
+        "truncated": error_count > len(prefix),
+        "errors": prefix,
+        "failure_summary": summary,
+        "managed_bytes": estimate.required_bytes,
+        "capacities": estimate.categories,
+    }
+    for field, value in expected.items():
+        actual = getattr(report, field)
+        if actual != value:
+            raise AssertionError(f"{field}: expected {value!r}, got {actual!r}")
+    capacity_bytes = sum(size for _, size in report.capacities)
+    if report.managed_bytes != capacity_bytes:
+        raise AssertionError(f"managed_bytes: expected capacity sum {capacity_bytes}, got {report.managed_bytes}")

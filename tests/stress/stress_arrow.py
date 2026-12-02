@@ -5,6 +5,7 @@ import gc
 import hashlib
 from itertools import cycle
 import os
+from threading import Barrier
 from typing import Annotated
 
 import pyarrow as pa
@@ -108,7 +109,7 @@ class ArrowId(ValidationModel):
     id: Annotated[UInt64, Range(1, 100)]
 
 
-def verify_stream_recovery(schema, pool):
+def verify_stream_recovery(schema, pool, first_pull, track_arrow_stream):
     row_count = 1_100_003
     batch = pa.record_batch([pa.array([7] * row_count, type=pa.uint64(), memory_pool=pool)], names=["id"])
     estimate = schema.estimate_workspace(workers=2, max_errors=1, summarize=True)
@@ -117,33 +118,38 @@ def verify_stream_recovery(schema, pool):
         pulls = []
 
         def batches():
+            first_pull.wait()
             for i in range(3):
                 pulls.append(i)
                 if mode == "producer_error" and i == 2:
                     raise RuntimeError("stress producer failed")
                 yield batch
 
-        reader = pa.RecordBatchReader.from_batches(batch.schema, batches())
+        source = track_arrow_stream(pa.RecordBatchReader.from_batches(batch.schema, batches()))
+        assert not pulls
         if mode == "limited":
             with pytest.raises(LimitExceededError) as caught:
-                schema.validate_many(reader, max_batches=1, **options)
+                schema.validate_many(source, max_batches=1, **options)
             assert (caught.value.limit_name, caught.value.limit) == ("max_batches", 1)
             assert pulls == [0, 1]
         elif mode == "producer_error":
             with pytest.raises(ProducerError, match="stress producer failed"):
-                schema.validate_many(reader, **options)
+                schema.validate_many(source, **options)
             assert pulls == [0, 1, 2]
         else:
-            report = schema.validate_many(reader, **options)
+            report = schema.validate_many(source, **options)
             assert_report(report, 3 * row_count, (), (), estimate)
             assert pulls == [0, 1, 2]
+        assert source.stream_releases == 1
+        assert source.batch_releases == ((1, 1, 1) if mode == "valid" else (1, 1))
 
 
-def test_concurrent_arrow_streams_release_buffers_after_errors_and_limits():
+def test_concurrent_arrow_streams_release_buffers_after_errors_and_limits(track_arrow_stream):
     schema = ArrowId.compile()
     pools = [pa.proxy_memory_pool(pa.default_memory_pool()) for _ in range(3)]
+    first_pull = Barrier(len(pools), timeout=30)
     with ThreadPoolExecutor(max_workers=len(pools)) as clients:
-        futures = [clients.submit(verify_stream_recovery, schema, pool) for pool in pools]
+        futures = [clients.submit(verify_stream_recovery, schema, pool, first_pull, track_arrow_stream) for pool in pools]
         for future in futures:
             future.result(timeout=120)
     gc.collect()
