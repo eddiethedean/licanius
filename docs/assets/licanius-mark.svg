@@ -1,12 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <defs>
-    <linearGradient id="surface" x1="4" y1="4" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#20D6C4"/>
-      <stop offset="1" stop-color="#087F8C"/>
-    </linearGradient>
-  </defs>
-  <rect x="3" y="3" width="58" height="58" rx="15" fill="url(#surface)"/>
-  <path d="M20 15H29V40H44V49H20V15Z" fill="#0B1726"/>
-  <path d="M34 28L39 33L49 22" stroke="#F6FFFD" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M11 52H52" stroke="#E8FFFB" stroke-opacity=".34" stroke-width="1" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title"><title id="title">Licanius sword validation mark</title><defs>
+ <linearGradient id="surface" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+  <stop offset="0" stop-color="#53E8D3"/><stop offset=".55" stop-color="#16C8BA"/><stop offset="1" stop-color="#087F8C"/>
+ </linearGradient>
+</defs>
+<rect x="4" y="4" width="120" height="120" rx="28" fill="url(#surface)"/>
+<rect x="5" y="5" width="118" height="118" rx="27" stroke="#D1FFF7" stroke-opacity=".32" stroke-width="2" fill="none"/>
+<!-- Sword: blade, crossguard, grip and diamond pommel -->
+<path d="M64 14 80 35V69L73 77H55L48 69V35Z" fill="#0B1726"/>
+<path d="M64 14 80 35V69L73 77H64Z" fill="#153C4A"/>
+<path d="M32 71 45 76H83L96 71V83L82 90H72V105L64 114 56 105V90H46L32 83Z" fill="#0B1726"/>
+<path d="M56 90H72V105L64 114V94H56Z" fill="#153C4A"/>
+<path d="M55 51 62 58 74 43" stroke="#F6FFFD" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
 </svg>
