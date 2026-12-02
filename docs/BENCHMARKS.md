@@ -1,8 +1,14 @@
 # Benchmark results
 
-Compare complete validation calls on prepared Arrow data and Python records. Each published table identifies the workload and reporting contract. Candidate results come from a separate measurement series.
+Compare complete validation calls on prepared Arrow data and Python records. Each table identifies the measured workload and reporting contract.
 
 <div class="lc-doc-cards" markdown="block">
+
+-   **Licanius 0.3.0**
+
+    Native worker scaling, exact summaries, paired AVX2 and portable measurements, and the 100M-row stress case.
+
+    [Read the release evidence](releases/0.3.0.md) · [Browse the 0.3.0 data](benchmark-graphics/phase-0.3.0-explorer.html)
 
 -   **Published 0.2.0**
 
@@ -10,15 +16,11 @@ Compare complete validation calls on prepared Arrow data and Python records. Eac
 
     [Explore 0.2.0 results](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html)
 
--   **Phase 0.3 candidate**
-
-    Native worker scaling, exact summaries, the published-wheel comparison, and the 100M-row stress run.
-
-    [Read the candidate evidence](releases/phase-0.3-candidate.md) · [Browse the candidate data](benchmark-graphics/phase-0.3-candidate-explorer.html)
-
 </div>
 
-## Measurement context
+## Historical 0.2.0 comparisons
+
+### Measurement context
 
 The original Arrow and Python-row results below come from a local, hardened release-profile 0.2.0 pre-publication benchmark run against the actual 0.1.0 wheel downloaded from PyPI: Apple M4 Pro Mac mini, 24 GiB RAM, macOS 26.7.3, CPython 3.11.14, one configured worker. Timings are medians of three fresh process medians, with two warmups and five calls each. Input creation and schema compilation are outside the timer. Each RSS figure is a separate first-call sample with external 0.5 ms polling. An earlier independent [Linux VM run](releases/0.2.0-linux-peer-matrix.json) also measured the pre-hardening manylinux wheel; the figures below are specifically from the Mac.
 

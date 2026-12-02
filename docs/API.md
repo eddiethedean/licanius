@@ -1,6 +1,6 @@
 # API reference
 
-Licanius 0.2.0 is the published release. Select **Phase 0.3 candidate** on a method to see its signature in the repository build. The affected tabs move together. PyArrow is optional and is only needed when you use it as an Arrow producer.
+The reference shows the 0.3.0 interface first and includes 0.2.0 signatures where they differ. The version tabs move together. PyArrow is optional and is only needed when you use it as an Arrow producer.
 
 | Task | Method |
 |---|---|
@@ -10,7 +10,7 @@ Licanius 0.2.0 is the published release. Select **Phase 0.3 candidate** on a met
 | Check Arrow metadata without scanning values | [check_schema](#check_schema) |
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). Follow the [Phase 0.3 candidate record](releases/phase-0.3-candidate.md) for CI and release status.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). Follow the [0.3.0 release record](releases/0.3.0.md) for CI and release status.
 
 ## Models and descriptors
 
@@ -37,72 +37,72 @@ Construct using `Model.compile()`. `fields` is the tuple of declared Python fiel
 
 ### validate_many
 
-=== "0.2.0 published"
-
-    ```text
-    validate_many(source, *, max_errors=100, memory_budget=64 * 1024**2,
-                  max_batches=None) -> ValidationReport
-    ```
-
-=== "Phase 0.3 candidate"
+=== "0.3.0"
 
     ```text
     validate_many(source, *, max_errors=100, memory_budget=64 * 1024**2,
                   max_batches=None, workers=1, summarize=False) -> ValidationReport
     ```
 
+=== "0.2.0"
+
+    ```text
+    validate_many(source, *, max_errors=100, memory_budget=64 * 1024**2,
+                  max_batches=None) -> ValidationReport
+    ```
+
 Strict CPU Arrow validation of matching existing data. Returns a frozen report on completion. Structural mismatch raises rather than yielding a data report. Consumes a one-pass stream to exhaustion subject to `max_batches` (includes empty batches). See [Arrow validation](guide/ARROW.md).
 
 ### validate_row
 
-=== "0.2.0 published"
-
-    ```text
-    validate_row(row, *, max_errors=100, memory_budget=64 * 1024**2,
-                 coerce=False) -> ValidationReport
-    ```
-
-=== "Phase 0.3 candidate"
+=== "0.3.0"
 
     ```text
     validate_row(row, *, max_errors=100, memory_budget=64 * 1024**2,
                  coerce=False, summarize=False) -> ValidationReport
     ```
 
+=== "0.2.0"
+
+    ```text
+    validate_row(row, *, max_errors=100, memory_budget=64 * 1024**2,
+                 coerce=False) -> ValidationReport
+    ```
+
 Validate one record with the same shape and value semantics as a one-item row batch. Zero-based row index is 0. An individual malformed record yields an invalid report.
 
 ### validate_rows
 
-=== "0.2.0 published"
-
-    ```text
-    validate_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
-                  max_rows=None, coerce=False) -> ValidationReport
-    ```
-
-=== "Phase 0.3 candidate"
+=== "0.3.0"
 
     ```text
     validate_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
                   max_rows=None, coerce=False, summarize=False) -> ValidationReport
     ```
 
+=== "0.2.0"
+
+    ```text
+    validate_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
+                  max_rows=None, coerce=False) -> ValidationReport
+    ```
+
 Validate a finite iterable of records without collecting or reconstructing it. `coerce=True` checks converted native values without returning converted Python objects. An unsupported top-level collection raises; malformed items and key/field errors are reported. See [Python records](guide/ROWS.md).
 
 ### coerce_rows
 
-=== "0.2.0 published"
-
-    ```text
-    coerce_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
-                max_rows=None) -> tuple[ValidationReport, list[dict[str, object]] | None]
-    ```
-
-=== "Phase 0.3 candidate"
+=== "0.3.0"
 
     ```text
     coerce_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
                 max_rows=None, summarize=False) -> tuple[ValidationReport, list[dict[str, object]] | None]
+    ```
+
+=== "0.2.0"
+
+    ```text
+    coerce_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
+                max_rows=None) -> tuple[ValidationReport, list[dict[str, object]] | None]
     ```
 
 Require an exact list, validate with explicit coercion, and return canonical dictionaries on success. Return the input list by identity if no conversions are needed; otherwise copy only changed dictionaries into a new list. Invalid input returns `(report, None)`; unsupported top-level inputs and resource failures raise. See [coercion](guide/COERCION.md).
@@ -118,16 +118,16 @@ Metadata-only Arrow compatibility, using an available schema exporter such as `t
 
 ### estimate_workspace
 
-=== "0.2.0 published"
-
-    ```text
-    estimate_workspace(*, max_errors=100, mode="arrow") -> WorkspaceEstimate
-    ```
-
-=== "Phase 0.3 candidate"
+=== "0.3.0"
 
     ```text
     estimate_workspace(*, max_errors=100, mode="arrow", workers=1, summarize=False) -> WorkspaceEstimate
+    ```
+
+=== "0.2.0"
+
+    ```text
+    estimate_workspace(*, max_errors=100, mode="arrow") -> WorkspaceEstimate
     ```
 
 Estimate native capacity through the same checked planner as validation; modes are `arrow`, `rows`, `rows_coerce`, and `rows_output`. Pass the same cap, worker ceiling and summary setting as validation. Estimates are exact for known serial reservations and conservative for adaptive worker requests. The estimate covers reserved capacity in bytes.
@@ -251,8 +251,8 @@ All package-defined exceptions derive from `LicaniusError`. Ordinary invalid val
 
 Native allocation failures and interpreter interruptions may propagate standard Python exceptions. No partial success report is returned for failed operations.
 
-In the Phase 0.3 candidate, `SchemaMismatchError`, `MemoryBudgetError`, `LimitExceededError`, and `ValidationError` preserve their structured attributes when serialized through Python process pools.
+In 0.3.0, `SchemaMismatchError`, `MemoryBudgetError`, `LimitExceededError`, and `ValidationError` preserve their structured attributes when serialized through Python process pools.
 
 ## Release scope
 
-The published 0.2.0 release supports flat fixed-width numeric/Boolean data and explicit Python scalar coercion. The repository build adds native Arrow scheduling and summary options for Phase 0.3. See the [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) for later phases.
+Licanius 0.3.0 supports flat fixed-width numeric and Boolean data, native Arrow scheduling, exact optional summaries, and explicit Python scalar coercion. See the [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) for later phases.

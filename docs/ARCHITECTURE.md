@@ -1,6 +1,6 @@
 # Architecture and implementation
 
-This document describes the published 0.2.0 baseline and the Phase 0.3 repository implementation. For the public interface, see the [API reference](API.md). Phase 0.2 release evidence and limitations are retained in the [release record](releases/0.2.0.md).
+This document describes Licanius 0.3.0 and its 0.2.0 baseline. For the public interface, see the [API reference](API.md). Phase 0.2 release evidence and limitations are retained in the [release record](releases/0.2.0.md).
 
 ## Layer boundaries
 
@@ -40,6 +40,7 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | crates/licanius-core/src/simd.rs | Runtime feature detection and contiguous UInt64 reducers |
 | crates/licanius-core/src/summary.rs | Fixed-domain counters and ordered summary iteration |
 | crates/licanius-python/src/lib.rs | PyO3 entry points, Arrow capsule ownership, native Python record checks, scalar coercion and normalized output |
+| crates/licanius-python/src/arrow_metadata.rs and arrow_stream.rs | Arrow extension markers, schema import and stream ownership |
 | python/licanius | current declarative API, type aliases, immutable reports and estimates |
 | crates/licanius-core/src/schema (future split) | expanded immutable fields, rules, type descriptors, storage metadata |
 | crates/licanius-core/src/validation (future split) | reference and optimized kernels |

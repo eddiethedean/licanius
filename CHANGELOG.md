@@ -1,11 +1,16 @@
 # Changelog
 
-## Unreleased — Phase 0.3
+## 0.3.0
 
 - Add adaptive native workers for CPU Arrow validation with deterministic partition-local samples and a pre-export workspace bound.
 - Add runtime-selected UInt64 range kernels and portable fallbacks, with requested/effective worker and selected-backend metadata.
 - Add opt-in exact failure summaries for Arrow and Python records, including explicit coercion, independent of the detail cap.
-- Add installed-wheel parity and ownership tests and a fresh-process benchmark comparing the repository build to the published 0.2.0 wheel.
+- Verify portable and native backends on installed wheels and record paired release-profile benchmarks against the published 0.2.0 wheel.
+- Harden Arrow record-root validation, preserve declared producer failures, and budget name lookup during wide schema mismatches.
+- Preserve structured exceptions across process pools, including caller-edited messages, and keep compiled schema caching keyed by model identity.
+- Observe main-thread interrupts during native row scans and discard provisional normalized output.
+- Require exact `Column` metadata and validate every repeated name before comparing mappings.
+- Document the measured workloads, compatibility details, and distribution verification in the [0.3.0 release record](docs/releases/0.3.0.md).
 
 ## 0.2.0 — 2026-12-01
 

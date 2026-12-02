@@ -52,7 +52,7 @@ Use `typing.Annotated` to combine rules. Constraints run against the declared re
 
 ## Names, nullability, and cache
 
-Every declared field is required, including nullable fields. `Column("Employee ID")` changes the expected source name, not the original data. Source names must be nonempty, valid UTF-8, and unique. Use `Column` directly in annotations. Its subclasses raise `SchemaError` during compilation in the Phase 0.3 candidate. Arrow columns follow declaration order; Python dictionary order does not affect acceptance.
+Every declared field is required, including nullable fields. `Column("Employee ID")` changes the expected source name, not the original data. Source names must be nonempty, valid UTF-8, and unique. Use `Column` directly in annotations. Its subclasses raise `SchemaError` during compilation in 0.3.0. Arrow columns follow declaration order; Python dictionary order does not affect acceptance.
 
 Compiled schemas are immutable and cached per model class. If you change declarations or their referenced types, call `Model.clear_schema_cache()` before compiling again; previously compiled objects remain snapshots. Validation models cannot be instantiated as data objects, and field defaults, model inheritance beyond the base, arbitrary unions and nested structures are not supported in 0.2.0. String values may be converted to numeric/boolean targets, but declared string fields are not supported yet.
 

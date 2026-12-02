@@ -18,7 +18,7 @@ Licanius is a Rust-powered Python validation library for existing Arrow data and
 ## Install
 
 ```bash
-python -m pip install "licanius>=0.2.0"
+python -m pip install "licanius>=0.3.0"
 ```
 
 For Arrow examples, also install the optional producer `pyarrow`. Licanius does not require it for Python record validation.
@@ -65,7 +65,8 @@ class Event(ValidationModel):
 schema = Event.compile()
 table = pa.table({"id": pa.array([1, 2, 0], type=pa.uint64())})
 assert schema.check_schema(table.schema).valid
-report = schema.validate_many(table)
+report = schema.validate_many(table, workers=4, summarize=True)
+assert report.failure_summary[0].count == 1
 assert report.rows_examined == 3 and report.error_count == 1
 print(report.errors[0].row)  # 2 (zero-based)
 ```
@@ -74,23 +75,17 @@ For more examples, explore the [schema guide](https://licanius.readthedocs.io/en
 
 ## Performance and memory at a glance
 
-| **1.728 ms** | **56,224 bytes** | **4.525 ms** |
+| **0.803 ms** | **62,752 bytes** | **4.856 ms** |
 |:---:|:---:|:---:|
-| Validate 5M Arrow rows | Managed workspace for 100K–5M Arrow rows | Validate 100K Python records |
+| Validate 5M Arrow rows with four workers | Managed Arrow workspace at cap 100, four workers | Validate 100K Python records |
 
-![Line graph of Arrow validation runtime at 100K, 1M and 5M rows for Licanius 0.2.0, PyArrow and Polars](https://raw.githubusercontent.com/eddiethedean/licanius/2b83dd89d498009abf9a722d345687d0eb00c30d/docs/benchmark-graphics/phase-0.2.0-branded-lines-arrow-runtime.png)
+![Arrow validation latency, worker scaling, managed workspace, and sampled process RSS](https://raw.githubusercontent.com/eddiethedean/licanius/1f99f811eb45f1b710b9990a55c2fb0c728cd3ac/docs/benchmark-graphics/phase-0.3.0-arrow.png)
 
-On the measured five-million-row Arrow workload, Licanius was **20.8× faster than PyArrow compute** and **11.8× faster than native Polars expressions**. It retains up to 100 ordered error details; the baselines return exact counts without ordered details.
+On the prepared five-million-row Arrow workload, the paired latency ratio was **19.16×** against single-thread PyArrow compute with one Licanius worker and **2.38×** against the published 0.2.0 wheel with four workers. Matching Polars expressions took 20.652 ms with one thread, and Licanius took 1.921 ms on the same frame layout with one worker. The peer comparators return exact counts. Licanius also retains up to 100 ordered error details.
 
-![Line graphs of managed Arrow workspace and separately sampled process RSS from 100K to 5M rows](https://raw.githubusercontent.com/eddiethedean/licanius/2b83dd89d498009abf9a722d345687d0eb00c30d/docs/benchmark-graphics/phase-0.2.0-branded-lines-arrow-memory.png)
+![Python record validation, summary overhead, and optional coercion latency](https://raw.githubusercontent.com/eddiethedean/licanius/1f99f811eb45f1b710b9990a55c2fb0c728cd3ac/docs/benchmark-graphics/phase-0.3.0-rows.png)
 
-The three-column Arrow schema used 56,224 bytes of managed workspace at all three measured sizes with `max_errors=100`. **Managed workspace is not total process RAM:** source data, producer allocations, Python objects, normalized output and allocator overhead are outside that budget.
-
-On 100K strict Python records, report-only Licanius took **4.525 ms** and **0.078 MiB** sampled RSS increase. Retained Pydantic models took 75.499 ms / 48.438 MiB; retained msgspec Structs took 4.856 ms / 6.828 MiB. The output representations and reporting obligations differ.
-
-Additional matched-layout comparisons against **Pandera, Patito, FrameLaw, Great Expectations and Soda** include varied data and 1% invalid inputs: [see the expanded benchmark charts](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#expanded-comparisons-dataframe-and-data-quality-frameworks).
-
-These are synthetic, single-worker measurements of the hardened release-profile 0.2.0 build before publication, on an Apple M4 Pro. They are not universal speedup or RAM guarantees. See the [full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) for timing and RSS tables, Pydantic, msgspec, Pandera, Patito, FrameLaw, Great Expectations and Soda comparisons, coercion results, raw data and the [interactive explorer](https://licanius.readthedocs.io/en/latest/docs/benchmark-graphics/phase-0.2.0-branded-lines-explorer.html).
+Measurements use release-profile wheels on an Apple M4 Pro. Managed workspace covers reserved engine capacity. Process RSS includes producer and runtime allocations, and normalization allocates requested output separately. See the [full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/), [release evidence](https://licanius.readthedocs.io/en/latest/docs/releases/0.3.0/), and [interactive explorer](https://licanius.readthedocs.io/en/latest/docs/benchmark-graphics/phase-0.3.0-explorer.html).
 
 ## Why Licanius?
 
@@ -103,11 +98,9 @@ These are synthetic, single-worker measurements of the hardened release-profile 
 
 ## Compatibility
 
-0.2.0 supports flat fixed-width numeric and Boolean schemas, compatible CPU Arrow tables/batches/streams, and exact Python dictionaries. Wheels target Linux (glibc/musl), macOS and Windows on x86-64 and ARM64; Windows ARM64 Arrow producer support is not yet established. Direct Polars ingestion, string fields, nested models, raw JSON/CSV, parallel workers and FastAPI are later roadmap features. See the [platform matrix](https://licanius.readthedocs.io/en/latest/docs/RELEASING/#python-wheel-targets) and [roadmap](https://licanius.readthedocs.io/en/latest/ROADMAP/) for details.
+0.3.0 supports flat fixed-width numeric and Boolean schemas, compatible CPU Arrow tables, batches and streams, and exact Python dictionaries. Arrow calls accept a native worker ceiling. Exact field and code summaries are opt-in on Arrow and Python record calls. Defaults use one worker with summaries disabled.
 
-### Phase 0.3 development build
-
-The repository build adds native Arrow worker requests and exact field/code summaries for Arrow and Python records. Existing calls use one worker and keep summaries disabled by default. The published install command above selects the released interface. The [Phase 0.3 release candidate](https://github.com/eddiethedean/licanius/pull/3) passed the eight-target CI matrix. SIMD throughput review and release approval remain open. See the [Phase 0.3 plan](https://licanius.readthedocs.io/en/latest/docs/phases/0.3/), [candidate API](https://licanius.readthedocs.io/en/latest/docs/API/), and [benchmark evidence](https://licanius.readthedocs.io/en/latest/docs/releases/phase-0.3-candidate/).
+Wheels target Linux (glibc/musl), macOS and Windows on x86-64 and ARM64. Windows ARM64 supports Python records. See the [platform matrix](https://licanius.readthedocs.io/en/latest/docs/RELEASING/#python-wheel-targets) and [roadmap](https://licanius.readthedocs.io/en/latest/ROADMAP/).
 
 ## Documentation and contributing
 

@@ -81,13 +81,23 @@ def test_readme_benchmark_claims_match_versioned_evidence():
             cells = [f"{size} / {rate}%", *(f"{timing(case, e):.3f} ms" for e in engines)]
             assert "| " + " | ".join(cells) + " |" in benchmarks
 
-    for engine in ("licanius_rows", "pydantic_batch", "msgspec_batch"):
-        assert f"{timing('R-100K-valid', engine):.3f} ms" in readme
-        assert f"{rss('R-100K-valid', engine):.3f} MiB" in readme
+    release = json.loads((root / "docs/releases/0.3.0-macos-arm64.json").read_text(encoding="utf-8"))
+    runs = {
+        (r["scenario"], r["engine"], r["fresh_process_index"]): r
+        for r in release["timing_runs"]
+    }
+    primary = "arrow:5000000:valid:100"
+    rounds = range(release["configuration"]["processes"])
 
-    for engine in ("pyarrow", "polars"):
-        ratio = timing("A-5M-valid", engine) / timing("A-5M-valid", "licanius_02")
-        assert f"**{ratio:.1f}× faster" in readme
+    def samples(scenario, engine):
+        return [runs[scenario, engine, i]["median_ns"] for i in rounds]
+
+    for baseline, current in (("pyarrow", "candidate-1"), ("published", "candidate-4")):
+        ratio = statistics.median(a / b for a, b in zip(samples(primary, baseline), samples(primary, current)))
+        assert f"**{ratio:.2f}×**" in readme
+
+    for engine in ("polars-1", "candidate-1-frame"):
+        assert f"{statistics.median(samples(primary, engine)) / 1e6:.3f} ms" in readme
 
     prefix = "https://raw.githubusercontent.com/eddiethedean/licanius/"
     images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)
@@ -98,7 +108,7 @@ def test_readme_benchmark_claims_match_versioned_evidence():
     chart_images = [image for image in images if image[2].startswith("docs/benchmark-graphics/")]
     assert len(images) == 3 and len(chart_images) == 2
     for alt, sha, asset in chart_images:
-        assert alt and len(sha) == 40 and asset.startswith("docs/benchmark-graphics/phase-0.2.0-branded-lines-")
+        assert alt and len(sha) == 40 and asset.startswith("docs/benchmark-graphics/phase-0.3.0-")
         png = root / asset
         assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
         assert png.with_suffix(".svg").is_file()
@@ -230,3 +240,29 @@ def test_branded_benchmark_charts_expose_measured_highlights_and_controls():
         assert f'data-focus="{family}"' in explorer
     assert explorer.count('data-export="') == 9
     assert explorer.count("<details>") == 9
+
+
+def test_phase_03_release_explorer_matches_raw_timings():
+    import csv
+    import json
+    import statistics
+
+    root = Path(__file__).resolve().parents[1]
+    raw = json.loads((root / "docs/releases/0.3.0-macos-arm64.json").read_text(encoding="utf-8"))
+    groups = {}
+    for run in raw["timing_runs"]:
+        groups.setdefault((run["scenario"], run["engine"]), []).append(run)
+
+    graphics = root / "docs/benchmark-graphics"
+    with (graphics / "phase-0.3.0.csv").open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert len(rows) == len(groups)
+    assert {(row["workload"], row["engine"]) for row in rows} == set(groups)
+    for row in rows:
+        runs = groups[row["workload"], row["engine"]]
+        assert float(row["median_ms"]) == statistics.median(r["median_ns"] for r in runs) / 1e6
+        managed = runs[0]["verification"].get("managed_bytes")
+        assert row["managed_bytes"] == ("" if managed is None else str(managed))
+    explorer = (graphics / "phase-0.3.0-explorer.html").read_text(encoding="utf-8")
+    assert 'href="phase-0.3.0.csv" download' in explorer
+    assert explorer.count("<tr title=") == len(rows)
