@@ -126,9 +126,9 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
                 local_hosted_link, text,
             )
             # The PyPI README uses absolute immutable URLs. Serve the same
-            # tracked graphics and the local interactive explorer on the site.
+            # tracked graphics, logo assets and the local interactive explorer on the site.
             text = re.sub(
-                r"https://raw\.githubusercontent\.com/eddiethedean/licanius/[0-9a-f]{40}/(docs/benchmark-graphics/[^)\s]+)",
+                r"https://raw\.githubusercontent\.com/eddiethedean/licanius/[0-9a-f]{40}/(docs/(?:benchmark-graphics|assets)/[^)\s]+)",
                 lambda m: m.group(1) if (destination / m.group(1)).is_file() else m.group(0),
                 text,
             )

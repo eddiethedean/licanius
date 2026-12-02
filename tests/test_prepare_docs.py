@@ -44,6 +44,10 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     ]
     assert (destination / "docs/assets/licanius.css").is_file()
     assert (destination / "docs/assets/licanius-mark.svg").is_file()
+    assert "![Licanius sword logo](docs/assets/licanius-mark.png)" in home
+    for asset in ("licanius-mark.png", "licanius-logo-dark.svg", "licanius-logo-light.svg",
+                  "licanius-logo-dark.png", "licanius-logo-light.png"):
+        assert (destination / "docs/assets" / asset).is_file()
     assert "](docs/benchmark-graphics/phase-0.2.0-branded-lines-arrow-runtime.png)" in home
     for path in ("ROADMAP.md", "CHANGELOG.md", "docs/CONTRACT.md",
                  "docs/API.md", "docs/guide/SCHEMAS.md", "docs/guide/ARROW.md",

@@ -91,8 +91,13 @@ def test_readme_benchmark_claims_match_versioned_evidence():
 
     prefix = "https://raw.githubusercontent.com/eddiethedean/licanius/"
     images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)
-    assert len(images) == 2
-    for alt, sha, asset in images:
+    logo, = [image for image in images if image[2] == "docs/assets/licanius-mark.png"]
+    assert logo[0] == "Licanius sword logo"
+    assert (root / logo[2]).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert "sword validation mark" in (root / "docs/assets/licanius-mark.svg").read_text(encoding="utf-8")
+    chart_images = [image for image in images if image[2].startswith("docs/benchmark-graphics/")]
+    assert len(images) == 3 and len(chart_images) == 2
+    for alt, sha, asset in chart_images:
         assert alt and len(sha) == 40 and asset.startswith("docs/benchmark-graphics/phase-0.2.0-branded-lines-")
         png = root / asset
         assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
