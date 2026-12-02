@@ -36,6 +36,8 @@ Arrow validation remains strict when using multiple workers. Use the [Python coe
 
 ## Native partitions
 
+This example requires the 0.3.0 candidate. For the published wheel, see the [stable Arrow guide](https://licanius.readthedocs.io/en/stable/docs/guide/ARROW/).
+
 Pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Small batches, low-work layouts and detail caps above 1024 use serial execution. A request is a ceiling. `report.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.simd_backends` identifies the kernels that actually ran, including the portable fallback.
 
 ```python

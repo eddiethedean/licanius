@@ -22,9 +22,9 @@ Run `python scripts/prepare_docs.py` again after editing source Markdown or addi
 
 ## Visual design
 
-The public guide lives in `docs/guide/` and the versioned public API reference is `docs/API.md`. Keep the root README quick starts compatible with the supported release, and put future proposals in the engineering contract, roadmap, or phase plans. The project README uses absolute Read the Docs links so they also work on PyPI. Staging rewrites these destinations to local guide pages in the selected documentation version, while preserving immutable benchmark images and historical evidence links.
+The public guide lives in `docs/guide/` and the versioned public API reference is `docs/API.md`. Keep the README quick start compatible with the published wheel and label examples that require a candidate. Put future proposals in the engineering contract, roadmap, or phase plans. Package metadata and published README links use `/en/stable/`. The README uses absolute links for PyPI. Staging resolves its `/en/latest/` links within the build and preserves the `/en/stable/` links so readers can reach the published guides from a candidate preview.
 
-The site presentation lives in `docs_theme/main.html` and `docs/assets/licanius.css`; the original vector mark is `docs/assets/licanius-mark.svg`. The homepage places the quick start and guide links ahead of the benchmark detail. The API reference uses linked version tabs for changed signatures, with the published signature selected on first load. The canonical README and benchmark data remain the factual source, and the homepage code example and metric cards are tested.
+The site presentation lives in `docs_theme/main.html` and `docs/assets/licanius.css`. The original vector mark is `docs/assets/licanius-mark.svg`. The homepage places the quick start and guide links ahead of the benchmark detail. The candidate API reference opens on the 0.3.0 tab and links to the stable reference. The canonical README and benchmark data supply the homepage example and metric cards.
 
 ## Read the Docs setup (one time)
 

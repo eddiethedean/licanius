@@ -45,7 +45,9 @@ Use `typing.Annotated` to combine rules. Constraints run against the declared re
 | `Nullable()` | Allow a present null (also `T | None` or `Optional[T]`) |
 | `Column(name)` | Exact external Arrow column or Python dictionary key |
 
-`PositiveInt`, `NegativeInt`, `NonNegativeInt`, and `NonPositiveInt` expand to `Int64` plus a zero bound. Their `Float` counterparts expand to `Float64`. Further rules may be combined with these aliases. Booleans accept only `Eq`, `Ne`, and nullability as value rules. Numeric endpoints must be representable in the target width, and integer endpoints must be exact integers. Contradictory bounds and incompatible rules raise `SchemaError` during compilation. Repeated bounds intersect; identical rules normalize. Only one distinct `Eq`, `Ne`, and `MultipleOf` per field is supported.
+`PositiveInt`, `NegativeInt`, `NonNegativeInt`, and `NonPositiveInt` expand to `Int64` plus a zero bound. Their `Float` counterparts expand to `Float64`. Further rules may be combined with these aliases. Booleans accept only `Eq`, `Ne`, and nullability as value rules. Numeric endpoints must be representable in the target width, and integer endpoints must be exact integers. Repeated bounds intersect and identical rules normalize. Each field supports one distinct rule of each kind among `Eq`, `Ne`, and `MultipleOf`.
+
+Compilation raises `SchemaError` for empty representable intervals, an `Eq` that conflicts with a bound, `Ne`, or `MultipleOf`, and a singleton interval excluded by `Ne` or `MultipleOf`. Validation enforces all compiled rules. For example, `UInt8` with `Range(1, 2)` and `MultipleOf(3)` compiles, then rejects every input value.
 
 !!! note "Floating-point divisibility"
     `MultipleOf` evaluates exact represented binary values, without tolerance. Float64 `0.3` is not a multiple of `0.1`, but `0.5` is a multiple of `0.25`.

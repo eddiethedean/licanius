@@ -1,6 +1,6 @@
 # API reference
 
-The reference shows the 0.3.0 interface first and includes 0.2.0 signatures where they differ. The version tabs move together. PyArrow is optional and is only needed when you use it as an Arrow producer.
+This reference opens on the 0.3.0 candidate interface. Select the 0.2.0 tab to read the published signatures or open the [stable API reference](https://licanius.readthedocs.io/en/stable/docs/API/). The version tabs move together. PyArrow is optional and is only needed when you use it as an Arrow producer.
 
 | Task | Method |
 |---|---|

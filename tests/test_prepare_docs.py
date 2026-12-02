@@ -1,3 +1,4 @@
+import hashlib
 import html
 import json
 import re
@@ -15,17 +16,17 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert (destination / MARKER).is_file()
     assert (ROOT / "README.md").read_bytes() == original_readme
     home = (destination / "README.md").read_text(encoding="utf-8")
-    assert "[API reference](docs/API.md)" in home
+    assert "[API reference](https://licanius.readthedocs.io/en/stable/docs/API/)" in home
+    assert "[0.3.0 candidate API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
     assert "[roadmap](ROADMAP.md)" in home
     assert "[platform matrix](docs/RELEASING.md#python-wheel-targets)" in home
-    assert "[coercion guide](docs/guide/COERCION.md)" in home
-    assert "[schema guide](docs/guide/SCHEMAS.md)" in home
+    assert "[coercion guide](https://licanius.readthedocs.io/en/stable/docs/guide/COERCION/)" in home
+    assert "[schema guide](https://licanius.readthedocs.io/en/stable/docs/guide/SCHEMAS/)" in home
     assert "[Contributing guidelines](CONTRIBUTING.md)" in home
-    assert "[Python records](docs/guide/ROWS.md)" in home
-    assert "[Arrow validation](docs/guide/ARROW.md)" in home
-    assert "[memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
-    assert "[Documentation](README.md)" in home
+    assert "[Arrow workers](docs/guide/ARROW.md#native-partitions)" in home
+    assert "[failure summaries](docs/guide/RESOURCES.md#exact-failure-summaries)" in home
+    assert "[Documentation](https://licanius.readthedocs.io/en/stable/)" in home
     assert "[interactive explorer](docs/benchmark-graphics/phase-0.3.0-explorer.html)" in home
     assert "https://licanius.readthedocs.io/en/latest/" not in home
     frontmatter = json.loads(home.split("---", 2)[1])
@@ -59,6 +60,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
                  "docs/benchmark-graphics/phase-0.2.0-branded-lines-explorer.html",
                  "docs/releases/0.2.0-final-peer-matrix.json",
                  "docs/releases/0.3.0.md", "docs/releases/0.3.0-macos-arm64.json",
+                 "docs/releases/0.3.0-pre-tag-manifest.json",
                  "docs/benchmark-graphics/phase-0.3.0-explorer.html",
                  "docs/releases/0.2.0-release-manifest.json",
                  "docs/releases/0.2.0-pypi-verification.json",
@@ -77,6 +79,10 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert verification["all_hashes_match_ci_manifest"]
     assert verification["required_ci_jobs_passed"] == 21
     assert verification["independently_retrieved_wheel"]["python_tests_passed"] == 295
+    candidate_manifest = (destination / "docs/releases/0.3.0-pre-tag-manifest.json").read_bytes()
+    candidate_record = (destination / "docs/releases/0.3.0.md").read_text(encoding="utf-8")
+    assert hashlib.sha256(candidate_manifest).hexdigest() in candidate_record
+    assert len(json.loads(candidate_manifest)["files"]) == 9
     row_baseline = json.loads((destination / "docs/releases/0.2.0-published-invalid-rows.json").read_text(encoding="utf-8"))
     assert manifest["files"][row_baseline["wheel"]] == row_baseline["wheel_sha256"]
     assert len(row_baseline["timing_runs"]) == 75 and len(row_baseline["rss_runs"]) == 25

@@ -24,8 +24,9 @@ def test_readme_badges_and_hosted_guide_links():
         "Native Rust", "MIT license",
     }
     assert "https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/" in readme
+    assert "https://licanius.readthedocs.io/en/stable/docs/API/" in readme
     assert "https://licanius.readthedocs.io/en/latest/docs/API/" in readme
-    assert "https://licanius.readthedocs.io/en/latest/docs/guide/RESOURCES/" in readme
+    assert "https://licanius.readthedocs.io/en/latest/docs/guide/RESOURCES/#exact-failure-summaries" in readme
 
 
 def test_readme_benchmark_claims_match_versioned_evidence():

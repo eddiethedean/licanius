@@ -3,7 +3,7 @@
 ![Licanius sword logo](https://raw.githubusercontent.com/eddiethedean/licanius/719054e1a0ac4d2b800b64d014ba84ed77b13e82/docs/assets/licanius-mark.png)
 
 [![PyPI version](https://img.shields.io/pypi/v/licanius?label=PyPI&logo=pypi&logoColor=white&color=087f8c)](https://pypi.org/project/licanius/)
-[![Documentation status](https://readthedocs.org/projects/licanius/badge/?version=latest)](https://licanius.readthedocs.io/en/latest/)
+[![Documentation status](https://readthedocs.org/projects/licanius/badge/?version=stable)](https://licanius.readthedocs.io/en/stable/)
 [![CI status](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://licanius.readthedocs.io/en/latest/docs/RELEASING/#python-wheel-targets)
 [![Native Rust](https://img.shields.io/badge/Rust-native-CE412B?logo=rust&logoColor=white)](https://licanius.readthedocs.io/en/latest/docs/ARCHITECTURE/)
@@ -13,15 +13,15 @@
 
 Licanius is a Rust-powered Python validation library for existing Arrow data and Python records. Define a schema, compile it once, and validate large datasets with exact failure counts, bounded diagnostics, and no implicit reconstruction.
 
-[Documentation](https://licanius.readthedocs.io/en/latest/) · [API reference](https://licanius.readthedocs.io/en/latest/docs/API/) · [Benchmarks](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) · [Roadmap](https://licanius.readthedocs.io/en/latest/ROADMAP/)
+[Documentation](https://licanius.readthedocs.io/en/stable/) · [API reference](https://licanius.readthedocs.io/en/stable/docs/API/) · [Benchmarks](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) · [Roadmap](https://licanius.readthedocs.io/en/latest/ROADMAP/)
 
 ## Install
 
 ```bash
-python -m pip install "licanius>=0.3.0"
+python -m pip install licanius
 ```
 
-For Arrow examples, also install the optional producer `pyarrow`. Licanius does not require it for Python record validation.
+The quick start works with the published 0.2.0 wheel and the 0.3.0 candidate. Install the optional producer with `python -m pip install pyarrow` to run the Arrow example.
 
 ## Quick start
 
@@ -65,13 +65,22 @@ class Event(ValidationModel):
 schema = Event.compile()
 table = pa.table({"id": pa.array([1, 2, 0], type=pa.uint64())})
 assert schema.check_schema(table.schema).valid
-report = schema.validate_many(table, workers=4, summarize=True)
-assert report.failure_summary[0].count == 1
+report = schema.validate_many(table)
 assert report.rows_examined == 3 and report.error_count == 1
 print(report.errors[0].row)  # 2 (zero-based)
 ```
 
-For more examples, explore the [schema guide](https://licanius.readthedocs.io/en/latest/docs/guide/SCHEMAS/), [Python records](https://licanius.readthedocs.io/en/latest/docs/guide/ROWS/), [Arrow validation](https://licanius.readthedocs.io/en/latest/docs/guide/ARROW/), [coercion guide](https://licanius.readthedocs.io/en/latest/docs/guide/COERCION/), and [memory, limits and diagnostics](https://licanius.readthedocs.io/en/latest/docs/guide/RESOURCES/).
+Find more examples in the published [schema guide](https://licanius.readthedocs.io/en/stable/docs/guide/SCHEMAS/), [Python records guide](https://licanius.readthedocs.io/en/stable/docs/guide/ROWS/), [Arrow guide](https://licanius.readthedocs.io/en/stable/docs/guide/ARROW/), [coercion guide](https://licanius.readthedocs.io/en/stable/docs/guide/COERCION/), and [memory and diagnostics guide](https://licanius.readthedocs.io/en/stable/docs/guide/RESOURCES/).
+
+## Try the 0.3.0 candidate
+
+To try native Arrow workers and exact failure summaries before publication, build and install the pre-tag candidate in a separate Python 3.11+ environment with Git and Rust installed. The source pins Rust 1.96.0 through `rust-toolchain.toml`.
+
+```bash
+python -m pip install "licanius @ git+https://github.com/eddiethedean/licanius.git@6e744894c463f0c845302fc4a986e06ff355fada"
+```
+
+See the candidate examples for [Arrow workers](https://licanius.readthedocs.io/en/latest/docs/guide/ARROW/#native-partitions) and [failure summaries](https://licanius.readthedocs.io/en/latest/docs/guide/RESOURCES/#exact-failure-summaries).
 
 ## Performance and memory at a glance
 
@@ -85,7 +94,7 @@ On the prepared five-million-row Arrow workload, the paired latency ratio was **
 
 ![Python record validation, summary overhead, and optional coercion latency](https://raw.githubusercontent.com/eddiethedean/licanius/1f99f811eb45f1b710b9990a55c2fb0c728cd3ac/docs/benchmark-graphics/phase-0.3.0-rows.png)
 
-Measurements use release-profile wheels on an Apple M4 Pro. Managed workspace covers reserved engine capacity. Process RSS includes producer and runtime allocations, and normalization allocates requested output separately. See the [full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/), [release evidence](https://licanius.readthedocs.io/en/latest/docs/releases/0.3.0/), and [interactive explorer](https://licanius.readthedocs.io/en/latest/docs/benchmark-graphics/phase-0.3.0-explorer.html).
+Measurements use 0.3.0 candidate wheels built in release mode on an Apple M4 Pro. Managed workspace covers reserved engine capacity. Process RSS includes producer and runtime allocations, and normalization allocates requested output separately. See the [full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/), [release evidence](https://licanius.readthedocs.io/en/latest/docs/releases/0.3.0/), and [interactive explorer](https://licanius.readthedocs.io/en/latest/docs/benchmark-graphics/phase-0.3.0-explorer.html).
 
 ## Why Licanius?
 
@@ -98,13 +107,13 @@ Measurements use release-profile wheels on an Apple M4 Pro. Managed workspace co
 
 ## Compatibility
 
-0.3.0 supports flat fixed-width numeric and Boolean schemas, compatible CPU Arrow tables, batches and streams, and exact Python dictionaries. Arrow calls accept a native worker ceiling. Exact field and code summaries are opt-in on Arrow and Python record calls. Defaults use one worker with summaries disabled.
+Licanius supports flat fixed-width numeric and Boolean schemas, compatible CPU Arrow tables, batches and streams, and exact Python dictionaries. The 0.3.0 candidate adds an Arrow worker ceiling and opt-in field and code summaries for Arrow and Python records. Defaults use one worker with summaries disabled.
 
 Wheels target Linux (glibc/musl), macOS and Windows on x86-64 and ARM64. Windows ARM64 supports Python records. See the [platform matrix](https://licanius.readthedocs.io/en/latest/docs/RELEASING/#python-wheel-targets) and [roadmap](https://licanius.readthedocs.io/en/latest/ROADMAP/).
 
 ## Documentation and contributing
 
-- [Full API reference](https://licanius.readthedocs.io/en/latest/docs/API/)
+- [Published API reference](https://licanius.readthedocs.io/en/stable/docs/API/) · [0.3.0 candidate API reference](https://licanius.readthedocs.io/en/latest/docs/API/)
 - [Performance methodology](https://licanius.readthedocs.io/en/latest/docs/PERFORMANCE/)
 - [Contributing guidelines](https://licanius.readthedocs.io/en/latest/CONTRIBUTING/) · [Changelog](https://licanius.readthedocs.io/en/latest/CHANGELOG/) · [Issues](https://github.com/eddiethedean/licanius/issues)
 
