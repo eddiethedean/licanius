@@ -758,29 +758,42 @@ fn optional_protocol<'py>(
     name: &str,
     py: Python<'py>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
+    // The getter can add or remove a declaration while it runs.
+    let was_declared = arrow_protocol_is_declared(source, name)?;
     match source.getattr(name) {
         Ok(method) => Ok(Some(method)),
-        Err(error) if error.is_instance_of::<PyAttributeError>(py) => {
-            if declared_protocol(source, name)?.is_some() {
-                Err(error)
-            } else {
-                Ok(None)
-            }
+        Err(error)
+            if !was_declared
+                && error.is_instance_of::<PyAttributeError>(py)
+                && !arrow_protocol_is_declared(source, name)? =>
+        {
+            Ok(None)
         }
         Err(error) => Err(error),
     }
 }
 
+fn arrow_protocol_is_declared(source: &Bound<'_, PyAny>, name: &str) -> PyResult<bool> {
+    if declared_protocol(&source.get_type(), name)?.is_some() {
+        return Ok(true);
+    }
+    // Ordinary attribute lookup on a class also searches that class's MRO.
+    match source.cast::<PyType>() {
+        Ok(class) => Ok(declared_protocol(class, name)?.is_some()),
+        Err(_) => Ok(false),
+    }
+}
+
 fn declared_protocol<'py>(
-    source: &Bound<'py, PyAny>,
+    class: &Bound<'py, PyType>,
     name: &str,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
-    // Read the actual MRO and namespaces through type's built-in descriptors.
-    // Looking up the protocol on the class would invoke the producer's descriptor again.
-    let type_dict = source.py().get_type::<PyType>().getattr("__dict__")?;
+    // Read the actual MRO and namespaces through type's built-in descriptors
+    // without binding the producer's protocol descriptor.
+    let type_dict = class.py().get_type::<PyType>().getattr("__dict__")?;
     let mro = type_dict
         .get_item("__mro__")?
-        .call_method1("__get__", (source.get_type(),))?
+        .call_method1("__get__", (class,))?
         .cast_into::<PyTuple>()?;
     let dict_descriptor = type_dict.get_item("__dict__")?;
     for base in mro.iter() {
@@ -794,7 +807,7 @@ fn declared_protocol<'py>(
 
 fn row_iterator<'py>(source: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyIterator>> {
     let unsupported = || NativeUnsupportedInputError::new_err("rows must be iterable");
-    if let Some(method) = declared_protocol(source, "__iter__")? {
+    if let Some(method) = declared_protocol(&source.get_type(), "__iter__")? {
         if method.is_none() {
             return Err(unsupported());
         }
@@ -827,7 +840,9 @@ fn row_iterator<'py>(source: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyIterat
     }
     match source.try_iter() {
         Err(error) if error.is_instance_of::<PyTypeError>(source.py()) => {
-            if declared_protocol(source, "__getitem__")?.is_some_and(|item| !item.is_none()) {
+            if declared_protocol(&source.get_type(), "__getitem__")?
+                .is_some_and(|item| !item.is_none())
+            {
                 Err(error)
             } else {
                 Err(unsupported())
