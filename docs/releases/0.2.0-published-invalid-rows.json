@@ -1,0 +1,3254 @@
+{
+  "hardware": "macOS-26.7.3-arm64-arm-64bit",
+  "cpu": "Apple M4 Pro Mac mini",
+  "python": "3.11.14",
+  "ram_bytes": 25769803776,
+  "wheel": "licanius-0.2.0-cp311-abi3-macosx_11_0_arm64.whl",
+  "wheel_sha256": "e946cc0557bb01776f69ed4e05fa29d16e59daf36ac4433379cf485390408304",
+  "timing_runs": [
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        24190042,
+        23780916,
+        23687125,
+        23773708,
+        23746958
+      ],
+      "median_ns": 23773708,
+      "verification": {
+        "error_count": 0,
+        "sampled_errors": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 147767296,
+      "rss_external_peak_bytes": 147767296,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 183,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        23504958,
+        23752958,
+        23751125,
+        23568333,
+        23658750
+      ],
+      "median_ns": 23658750,
+      "verification": {
+        "error_count": 0,
+        "sampled_errors": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 147570688,
+      "rss_external_peak_bytes": 147570688,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 182,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        23074125,
+        23413666,
+        23719542,
+        23489834,
+        24298125
+      ],
+      "median_ns": 23489834,
+      "verification": {
+        "error_count": 0,
+        "sampled_errors": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 147652608,
+      "rss_external_peak_bytes": 147652608,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 181,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        290895792,
+        297308292,
+        287201167,
+        290297709,
+        289335291
+      ],
+      "median_ns": 290297709,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157548544,
+      "rss_external_peak_bytes": 157597696,
+      "rss_external_delta_bytes": 49152,
+      "rss_external_samples": 1953,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        290333209,
+        288439167,
+        291792708,
+        286774750,
+        287519083
+      ],
+      "median_ns": 288439167,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 157597696,
+      "rss_external_peak_bytes": 157597696,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 1942,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        283933458,
+        286189458,
+        286746375,
+        286482167,
+        286494750
+      ],
+      "median_ns": 286482167,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 157564928,
+      "rss_external_peak_bytes": 157564928,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 1921,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        607909542,
+        621947208,
+        673228959,
+        589626458,
+        633561166
+      ],
+      "median_ns": 621947208,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 167329792,
+      "rss_external_peak_bytes": 416038912,
+      "rss_external_delta_bytes": 248709120,
+      "rss_external_samples": 4340,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        593311167,
+        594785208,
+        640074500,
+        550048416,
+        592939375
+      ],
+      "median_ns": 593311167,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 167313408,
+      "rss_external_peak_bytes": 416022528,
+      "rss_external_delta_bytes": 248709120,
+      "rss_external_samples": 4118,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        590596625,
+        619880334,
+        686489500,
+        586079792,
+        626581292
+      ],
+      "median_ns": 619880334,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 167067648,
+      "rss_external_peak_bytes": 415776768,
+      "rss_external_delta_bytes": 248709120,
+      "rss_external_samples": 4321,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        91279292,
+        93134417,
+        92786542,
+        93928709,
+        93600542
+      ],
+      "median_ns": 93134417,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157515776,
+      "rss_external_peak_bytes": 157515776,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 647,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        91613166,
+        91318000,
+        93262875,
+        93280833,
+        92737834
+      ],
+      "median_ns": 92737834,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 157401088,
+      "rss_external_peak_bytes": 157401088,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 643,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        90711667,
+        91119042,
+        93034500,
+        94031875,
+        95214458
+      ],
+      "median_ns": 93034500,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 157663232,
+      "rss_external_peak_bytes": 157663232,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 649,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        25689333,
+        25810000,
+        25449291,
+        25457667,
+        25476208
+      ],
+      "median_ns": 25476208,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 163184640,
+      "rss_external_peak_bytes": 193593344,
+      "rss_external_delta_bytes": 30408704,
+      "rss_external_samples": 236,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        25253375,
+        25632708,
+        25522125,
+        25522708,
+        25695417
+      ],
+      "median_ns": 25522708,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 163315712,
+      "rss_external_peak_bytes": 193724416,
+      "rss_external_delta_bytes": 30408704,
+      "rss_external_samples": 234,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        25417958,
+        25373000,
+        25645250,
+        25559833,
+        25477458
+      ],
+      "median_ns": 25477458,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 163233792,
+      "rss_external_peak_bytes": 193642496,
+      "rss_external_delta_bytes": 30408704,
+      "rss_external_samples": 236,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        23779167,
+        23805333,
+        23825291,
+        23899458,
+        23883916
+      ],
+      "median_ns": 23825291,
+      "verification": {
+        "error_count": 5000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 147636224,
+      "rss_external_peak_bytes": 147668992,
+      "rss_external_delta_bytes": 32768,
+      "rss_external_samples": 182,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        23183667,
+        23835917,
+        23813500,
+        23807375,
+        23679083
+      ],
+      "median_ns": 23807375,
+      "verification": {
+        "error_count": 5000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 148209664,
+      "rss_external_peak_bytes": 148209664,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 180,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        24055291,
+        23507542,
+        23222000,
+        23609625,
+        23751916
+      ],
+      "median_ns": 23609625,
+      "verification": {
+        "error_count": 5000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 148176896,
+      "rss_external_peak_bytes": 148176896,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 180,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        294446708,
+        291143000,
+        293257291,
+        292840167,
+        292241000
+      ],
+      "median_ns": 292840167,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157679616,
+      "rss_external_peak_bytes": 157696000,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 1967,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        292660625,
+        292264583,
+        295149750,
+        292099958,
+        291680208
+      ],
+      "median_ns": 292264583,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 157679616,
+      "rss_external_peak_bytes": 157696000,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 1966,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        283319416,
+        281910042,
+        282725208,
+        283842084,
+        281553250
+      ],
+      "median_ns": 282725208,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 158089216,
+      "rss_external_peak_bytes": 158105600,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 1899,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        627612958,
+        637766500,
+        647726875,
+        563873417,
+        610967458
+      ],
+      "median_ns": 627612958,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 163823616,
+      "rss_external_peak_bytes": 411222016,
+      "rss_external_delta_bytes": 247398400,
+      "rss_external_samples": 4098,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        609652250,
+        641345250,
+        654112959,
+        568379458,
+        613419583
+      ],
+      "median_ns": 613419583,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 164003840,
+      "rss_external_peak_bytes": 410697728,
+      "rss_external_delta_bytes": 246693888,
+      "rss_external_samples": 4106,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        607311667,
+        631146375,
+        646854125,
+        561145917,
+        611675208
+      ],
+      "median_ns": 611675208,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 164052992,
+      "rss_external_peak_bytes": 410746880,
+      "rss_external_delta_bytes": 246693888,
+      "rss_external_samples": 4069,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        94452042,
+        94129542,
+        95814792,
+        95349375,
+        95986625
+      ],
+      "median_ns": 95349375,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 158072832,
+      "rss_external_peak_bytes": 158089216,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 661,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        96795500,
+        96197792,
+        97253416,
+        94877833,
+        94218708
+      ],
+      "median_ns": 96197792,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 158105600,
+      "rss_external_peak_bytes": 158121984,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 666,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        98349833,
+        99059417,
+        103473500,
+        100390167,
+        99080750
+      ],
+      "median_ns": 99080750,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 158056448,
+      "rss_external_peak_bytes": 158072832,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 693,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        254375,
+        245333,
+        249083,
+        245541,
+        244583
+      ],
+      "median_ns": 245541,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 99,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 162136064,
+      "rss_external_peak_bytes": 162152448,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 33,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        256583,
+        245167,
+        248666,
+        245084,
+        244042
+      ],
+      "median_ns": 245167,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 99,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 162103296,
+      "rss_external_peak_bytes": 162119680,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 33,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        252666,
+        244833,
+        248750,
+        245458,
+        244209
+      ],
+      "median_ns": 245458,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 99,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 162054144,
+      "rss_external_peak_bytes": 162070528,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 33,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        24343667,
+        24397000,
+        24394750,
+        23902250,
+        23675792
+      ],
+      "median_ns": 24343667,
+      "verification": {
+        "error_count": 5000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 147783680,
+      "rss_external_peak_bytes": 147783680,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 184,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        23754500,
+        24545292,
+        24299583,
+        24372583,
+        24428959
+      ],
+      "median_ns": 24372583,
+      "verification": {
+        "error_count": 5000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 148144128,
+      "rss_external_peak_bytes": 148144128,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 185,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        23434083,
+        24332292,
+        24493292,
+        24544125,
+        24476041
+      ],
+      "median_ns": 24476041,
+      "verification": {
+        "error_count": 5000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 147718144,
+      "rss_external_peak_bytes": 147718144,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 185,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        294219458,
+        292572791,
+        292896834,
+        291616833,
+        298413792
+      ],
+      "median_ns": 292896834,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 158023680,
+      "rss_external_peak_bytes": 158040064,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 1974,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        300480834,
+        298749875,
+        300016833,
+        298548167,
+        300524208
+      ],
+      "median_ns": 300016833,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 157745152,
+      "rss_external_peak_bytes": 157761536,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 2012,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        304586917,
+        302561167,
+        299291583,
+        295805792,
+        299166625
+      ],
+      "median_ns": 299291583,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 158023680,
+      "rss_external_peak_bytes": 158040064,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 2015,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        642396208,
+        664269667,
+        661651041,
+        578144208,
+        636046416
+      ],
+      "median_ns": 642396208,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 164364288,
+      "rss_external_peak_bytes": 411074560,
+      "rss_external_delta_bytes": 246710272,
+      "rss_external_samples": 4235,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        614631417,
+        645313750,
+        660969125,
+        578304583,
+        621505834
+      ],
+      "median_ns": 621505834,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 164036608,
+      "rss_external_peak_bytes": 411435008,
+      "rss_external_delta_bytes": 247398400,
+      "rss_external_samples": 4153,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        600837375,
+        618694208,
+        641276708,
+        576853375,
+        617465000
+      ],
+      "median_ns": 617465000,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 164118528,
+      "rss_external_peak_bytes": 411516928,
+      "rss_external_delta_bytes": 247398400,
+      "rss_external_samples": 4068,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        93094583,
+        93448834,
+        94551291,
+        96111583,
+        96346541
+      ],
+      "median_ns": 94551291,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 158023680,
+      "rss_external_peak_bytes": 158040064,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 658,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        93435791,
+        96420167,
+        95584000,
+        95470292,
+        93967459
+      ],
+      "median_ns": 95470292,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 157990912,
+      "rss_external_peak_bytes": 158007296,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 659,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        93536542,
+        93205209,
+        92472583,
+        94440208,
+        97050542
+      ],
+      "median_ns": 93536542,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 158007296,
+      "rss_external_peak_bytes": 158023680,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 654,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        255959,
+        244792,
+        248458,
+        244958,
+        243958
+      ],
+      "median_ns": 244958,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 99,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 162054144,
+      "rss_external_peak_bytes": 162070528,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 33,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        252541,
+        245250,
+        248459,
+        245542,
+        244458
+      ],
+      "median_ns": 245542,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 99,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 162004992,
+      "rss_external_peak_bytes": 162021376,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 33,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        158708,
+        245125,
+        244708,
+        250083,
+        243958
+      ],
+      "median_ns": 244708,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 99,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 162054144,
+      "rss_external_peak_bytes": 162070528,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 33,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        24387875,
+        24564458,
+        24788000,
+        24717625,
+        24482125
+      ],
+      "median_ns": 24564458,
+      "verification": {
+        "error_count": 5000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 148078592,
+      "rss_external_peak_bytes": 148078592,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 187,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        23970542,
+        24117375,
+        24162750,
+        24198666,
+        24155875
+      ],
+      "median_ns": 24155875,
+      "verification": {
+        "error_count": 5000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 148111360,
+      "rss_external_peak_bytes": 148144128,
+      "rss_external_delta_bytes": 32768,
+      "rss_external_samples": 184,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        23867125,
+        24412250,
+        24457875,
+        24496833,
+        24472125
+      ],
+      "median_ns": 24457875,
+      "verification": {
+        "error_count": 5000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 148242432,
+      "rss_external_peak_bytes": 148258816,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 185,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        299954292,
+        298595375,
+        298555458,
+        298369125,
+        299137583
+      ],
+      "median_ns": 298595375,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 158023680,
+      "rss_external_peak_bytes": 158040064,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 2008,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        292284416,
+        291785583,
+        291768916,
+        289309833,
+        288587834
+      ],
+      "median_ns": 291768916,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 158154752,
+      "rss_external_peak_bytes": 158203904,
+      "rss_external_delta_bytes": 49152,
+      "rss_external_samples": 1953,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        293565541,
+        292383959,
+        292935666,
+        292352959,
+        292657542
+      ],
+      "median_ns": 292657542,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 158105600,
+      "rss_external_peak_bytes": 158121984,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 1966,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        621481667,
+        650933042,
+        661789750,
+        581077750,
+        628796833
+      ],
+      "median_ns": 628796833,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 164036608,
+      "rss_external_peak_bytes": 411435008,
+      "rss_external_delta_bytes": 247398400,
+      "rss_external_samples": 4182,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        630435500,
+        653638709,
+        666575208,
+        588859041,
+        638293583
+      ],
+      "median_ns": 638293583,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 163954688,
+      "rss_external_peak_bytes": 410648576,
+      "rss_external_delta_bytes": 246693888,
+      "rss_external_samples": 4233,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        617731083,
+        644049333,
+        687487958,
+        589577625,
+        632265875
+      ],
+      "median_ns": 632265875,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 164052992,
+      "rss_external_peak_bytes": 410746880,
+      "rss_external_delta_bytes": 246693888,
+      "rss_external_samples": 4217,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        96643542,
+        97165959,
+        98633750,
+        96231500,
+        95693291
+      ],
+      "median_ns": 96643542,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157958144,
+      "rss_external_peak_bytes": 157974528,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 672,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        96074375,
+        95862125,
+        95732000,
+        97781250,
+        97844125
+      ],
+      "median_ns": 96074375,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 157974528,
+      "rss_external_peak_bytes": 157990912,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 671,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        97110375,
+        96982875,
+        96758042,
+        95849667,
+        96774625
+      ],
+      "median_ns": 96774625,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 158105600,
+      "rss_external_peak_bytes": 158121984,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 671,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        252792,
+        244834,
+        248916,
+        245000,
+        259209
+      ],
+      "median_ns": 248916,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 99,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 162152448,
+      "rss_external_peak_bytes": 162168832,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 34,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        251875,
+        244458,
+        247917,
+        245250,
+        243584
+      ],
+      "median_ns": 245250,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 99,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 161710080,
+      "rss_external_peak_bytes": 161726464,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 34,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        252834,
+        245625,
+        249042,
+        245250,
+        244250
+      ],
+      "median_ns": 245625,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 99,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 162086912,
+      "rss_external_peak_bytes": 162103296,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 33,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        24201542,
+        24500416,
+        24698875,
+        24756583,
+        24699208
+      ],
+      "median_ns": 24698875,
+      "verification": {
+        "error_count": 50000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 152453120,
+      "rss_external_peak_bytes": 152453120,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 188,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        24467042,
+        25121125,
+        25187459,
+        25041625,
+        25161750
+      ],
+      "median_ns": 25121125,
+      "verification": {
+        "error_count": 50000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 152436736,
+      "rss_external_peak_bytes": 152436736,
+      "rss_external_delta_bytes": 0,
+      "rss_external_samples": 191,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "licanius",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        25186875,
+        24811166,
+        24871042,
+        24860834,
+        24617500
+      ],
+      "median_ns": 24860834,
+      "verification": {
+        "error_count": 50000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 152010752,
+      "rss_external_peak_bytes": 152027136,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 190,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        311446708,
+        308396500,
+        309063208,
+        306982958,
+        309708208
+      ],
+      "median_ns": 309063208,
+      "verification": {
+        "error_count": 50000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 162889728,
+      "rss_external_peak_bytes": 162906112,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 2076,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        297590125,
+        298569958,
+        296888708,
+        298502417,
+        297838875
+      ],
+      "median_ns": 297838875,
+      "verification": {
+        "error_count": 50000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 161923072,
+      "rss_external_peak_bytes": 161939456,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 2001,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "pydantic-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        303418833,
+        300806542,
+        303939959,
+        301422042,
+        303252792
+      ],
+      "median_ns": 303252792,
+      "verification": {
+        "error_count": 50000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 162349056,
+      "rss_external_peak_bytes": 162365440,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 2032,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        605588458,
+        573428458,
+        590929583,
+        595664750,
+        586213292
+      ],
+      "median_ns": 590929583,
+      "verification": {
+        "error_count": 50000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 186302464,
+      "rss_external_peak_bytes": 444514304,
+      "rss_external_delta_bytes": 258211840,
+      "rss_external_samples": 3942,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        637103458,
+        589106917,
+        596992125,
+        594458333,
+        612536500
+      ],
+      "median_ns": 596992125,
+      "verification": {
+        "error_count": 50000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 186335232,
+      "rss_external_peak_bytes": 445792256,
+      "rss_external_delta_bytes": 259457024,
+      "rss_external_samples": 4050,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "pydantic-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        625004750,
+        606709625,
+        595318541,
+        592891750,
+        587366833
+      ],
+      "median_ns": 595318541,
+      "verification": {
+        "error_count": 50000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 186302464,
+      "rss_external_peak_bytes": 445743104,
+      "rss_external_delta_bytes": 259440640,
+      "rss_external_samples": 4041,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        113674875,
+        113113833,
+        113186833,
+        112830125,
+        114890416
+      ],
+      "median_ns": 113186833,
+      "verification": {
+        "error_count": 50000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 162316288,
+      "rss_external_peak_bytes": 162332672,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 785,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        111148875,
+        109097292,
+        109150583,
+        109024167,
+        109185375
+      ],
+      "median_ns": 109150583,
+      "verification": {
+        "error_count": 50000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 162463744,
+      "rss_external_peak_bytes": 162480128,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 756,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "msgspec-discard",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        108876292,
+        108148000,
+        108421709,
+        106565709,
+        106628458
+      ],
+      "median_ns": 108148000,
+      "verification": {
+        "error_count": 50000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 162349056,
+      "rss_external_peak_bytes": 162365440,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 745,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        249666,
+        240250,
+        243625,
+        253666,
+        239000
+      ],
+      "median_ns": 243625,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 9,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 166445056,
+      "rss_external_peak_bytes": 166461440,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 34,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        254209,
+        240334,
+        244167,
+        243667,
+        239833
+      ],
+      "median_ns": 243667,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 9,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 1,
+      "rss_external_baseline_bytes": 166363136,
+      "rss_external_peak_bytes": 166379520,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 33,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "msgspec-batch",
+      "warmups": 2,
+      "repetitions": 5,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        247000,
+        239500,
+        242917,
+        240083,
+        238792
+      ],
+      "median_ns": 240083,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 9,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 2,
+      "rss_external_baseline_bytes": 165871616,
+      "rss_external_peak_bytes": 165888000,
+      "rss_external_delta_bytes": 16384,
+      "rss_external_samples": 35,
+      "rss_external_interval_ms": 0.5
+    }
+  ],
+  "rss_runs": [
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "licanius",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        24655625
+      ],
+      "median_ns": 24655625,
+      "verification": {
+        "error_count": 0,
+        "sampled_errors": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 147324928,
+      "rss_external_peak_bytes": 147374080,
+      "rss_external_delta_bytes": 49152,
+      "rss_external_samples": 57,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "pydantic-discard",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        289960750
+      ],
+      "median_ns": 289960750,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157483008,
+      "rss_external_peak_bytes": 157663232,
+      "rss_external_delta_bytes": 180224,
+      "rss_external_samples": 418,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "pydantic-batch",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        596477792
+      ],
+      "median_ns": 596477792,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157384704,
+      "rss_external_peak_bytes": 413827072,
+      "rss_external_delta_bytes": 256442368,
+      "rss_external_samples": 859,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "msgspec-discard",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        93919500
+      ],
+      "median_ns": 93919500,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157499392,
+      "rss_external_peak_bytes": 157597696,
+      "rss_external_delta_bytes": 98304,
+      "rss_external_samples": 158,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "valid",
+      "engine": "msgspec-batch",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 0,
+      "defect_counts": {},
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        26334084
+      ],
+      "median_ns": 26334084,
+      "verification": {
+        "error_count": 0,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157548544,
+      "rss_external_peak_bytes": 193740800,
+      "rss_external_delta_bytes": 36192256,
+      "rss_external_samples": 75,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "licanius",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        23466208
+      ],
+      "median_ns": 23466208,
+      "verification": {
+        "error_count": 5000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 148078592,
+      "rss_external_peak_bytes": 148144128,
+      "rss_external_delta_bytes": 65536,
+      "rss_external_samples": 55,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "pydantic-discard",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        287183542
+      ],
+      "median_ns": 287183542,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157597696,
+      "rss_external_peak_bytes": 157777920,
+      "rss_external_delta_bytes": 180224,
+      "rss_external_samples": 412,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "pydantic-batch",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        624253458
+      ],
+      "median_ns": 624253458,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157876224,
+      "rss_external_peak_bytes": 410566656,
+      "rss_external_delta_bytes": 252690432,
+      "rss_external_samples": 856,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "msgspec-discard",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        93265959
+      ],
+      "median_ns": 93265959,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157974528,
+      "rss_external_peak_bytes": 158105600,
+      "rss_external_delta_bytes": 131072,
+      "rss_external_samples": 155,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "range-1%",
+      "engine": "msgspec-batch",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "lower_bound": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        502917
+      ],
+      "median_ns": 502917,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 99,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157859840,
+      "rss_external_peak_bytes": 162037760,
+      "rss_external_delta_bytes": 4177920,
+      "rss_external_samples": 32,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "licanius",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        23630167
+      ],
+      "median_ns": 23630167,
+      "verification": {
+        "error_count": 5000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 147619840,
+      "rss_external_peak_bytes": 147685376,
+      "rss_external_delta_bytes": 65536,
+      "rss_external_samples": 56,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "pydantic-discard",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        293837250
+      ],
+      "median_ns": 293837250,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157958144,
+      "rss_external_peak_bytes": 158105600,
+      "rss_external_delta_bytes": 147456,
+      "rss_external_samples": 422,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "pydantic-batch",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        608823541
+      ],
+      "median_ns": 608823541,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157515776,
+      "rss_external_peak_bytes": 410075136,
+      "rss_external_delta_bytes": 252559360,
+      "rss_external_samples": 839,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "msgspec-discard",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        94770709
+      ],
+      "median_ns": 94770709,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157958144,
+      "rss_external_peak_bytes": 158089216,
+      "rss_external_delta_bytes": 131072,
+      "rss_external_samples": 158,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "missing-1%",
+      "engine": "msgspec-batch",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "missing_field": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        481417
+      ],
+      "median_ns": 481417,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 99,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157908992,
+      "rss_external_peak_bytes": 162086912,
+      "rss_external_delta_bytes": 4177920,
+      "rss_external_samples": 33,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "licanius",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        25226500
+      ],
+      "median_ns": 25226500,
+      "verification": {
+        "error_count": 5000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 148094976,
+      "rss_external_peak_bytes": 148160512,
+      "rss_external_delta_bytes": 65536,
+      "rss_external_samples": 58,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "pydantic-discard",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        292621375
+      ],
+      "median_ns": 292621375,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157990912,
+      "rss_external_peak_bytes": 158203904,
+      "rss_external_delta_bytes": 212992,
+      "rss_external_samples": 419,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "pydantic-batch",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        622462792
+      ],
+      "median_ns": 622462792,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157876224,
+      "rss_external_peak_bytes": 410025984,
+      "rss_external_delta_bytes": 252149760,
+      "rss_external_samples": 854,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "msgspec-discard",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        96855250
+      ],
+      "median_ns": 96855250,
+      "verification": {
+        "error_count": 5000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157925376,
+      "rss_external_peak_bytes": 158056448,
+      "rss_external_delta_bytes": 131072,
+      "rss_external_samples": 161,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "null-1%",
+      "engine": "msgspec-batch",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 5000,
+      "defect_counts": {
+        "null_not_allowed": 5000
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        495125
+      ],
+      "median_ns": 495125,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 99,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 157925376,
+      "rss_external_peak_bytes": 162103296,
+      "rss_external_delta_bytes": 4177920,
+      "rss_external_samples": 32,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "licanius",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "licanius_version": "0.2.0",
+      "managed_bytes": 32364,
+      "contract": "full scan; exact failure count; ordered bounded report",
+      "timings_ns": [
+        25447458
+      ],
+      "median_ns": 25447458,
+      "verification": {
+        "error_count": 50000,
+        "sampled_errors": 100,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 152453120,
+      "rss_external_peak_bytes": 152502272,
+      "rss_external_delta_bytes": 49152,
+      "rss_external_samples": 59,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "pydantic-discard",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        296867917
+      ],
+      "median_ns": 296867917,
+      "verification": {
+        "error_count": 50000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 162332672,
+      "rss_external_peak_bytes": 162496512,
+      "rss_external_delta_bytes": 163840,
+      "rss_external_samples": 427,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "pydantic-batch",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full batch; builds retained models on success or full error collection on failure",
+      "timings_ns": [
+        596419709
+      ],
+      "median_ns": 596419709,
+      "verification": {
+        "error_count": 50000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 161824768,
+      "rss_external_peak_bytes": 403292160,
+      "rss_external_delta_bytes": 241467392,
+      "rss_external_samples": 824,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "msgspec-discard",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "full scan; count invalid records; construct and immediately discard each valid model/Struct",
+      "timings_ns": [
+        107837291
+      ],
+      "median_ns": 107837291,
+      "verification": {
+        "error_count": 50000,
+        "rows_examined": 500000
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 162283520,
+      "rss_external_peak_bytes": 162414592,
+      "rss_external_delta_bytes": 131072,
+      "rss_external_samples": 175,
+      "rss_external_interval_ms": 0.5
+    },
+    {
+      "phase": "result",
+      "scenario": "mixed-10%",
+      "engine": "msgspec-batch",
+      "warmups": 0,
+      "repetitions": 1,
+      "rows": 500000,
+      "expected_errors": 50000,
+      "defect_counts": {
+        "lower_bound": 16667,
+        "missing_field": 16667,
+        "null_not_allowed": 16666
+      },
+      "pydantic_version": "2.13.4",
+      "msgspec_version": "0.20.0",
+      "contract": "batch convert; retained Structs on success; fails at first invalid record on failure",
+      "timings_ns": [
+        467708
+      ],
+      "median_ns": 467708,
+      "verification": {
+        "rejected": true,
+        "first_error_row": 9,
+        "all_errors_counted": false
+      },
+      "fresh_process_index": 0,
+      "rss_external_baseline_bytes": 162267136,
+      "rss_external_peak_bytes": 166428672,
+      "rss_external_delta_bytes": 4161536,
+      "rss_external_samples": 32,
+      "rss_external_interval_ms": 0.5
+    }
+  ],
+  "processes_per_case": 3,
+  "warmups": 2,
+  "repetitions": 5,
+  "rss_interval_ms": 0.5,
+  "rows": 500000,
+  "notes": "One defect per affected row; each error rate evenly distributed. Separate first-call RSS process. Prepared dictionaries, import/schema preparation excluded."
+}

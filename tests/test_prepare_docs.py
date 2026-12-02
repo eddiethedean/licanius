@@ -55,7 +55,9 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
                  "docs/benchmark-graphics/phase-0.2.0-branded-lines-explorer.html",
                  "docs/releases/0.2.0-final-peer-matrix.json",
                  "docs/releases/0.2.0-release-manifest.json",
-                 "docs/releases/0.2.0-pypi-verification.json", "benchmarks/README.md"):
+                 "docs/releases/0.2.0-pypi-verification.json",
+                 "docs/releases/0.2.0-published-invalid-rows.json", "docs/phases/0.3.md",
+                 "benchmarks/run_invalid_rows.py", "benchmarks/README.md"):
         assert (destination / path).is_file()
     assert (destination / "docs/releases/0.2.0-linux-environment/index.md").is_file()
     evidence = (destination / "docs/releases/0.2.0.md").read_text(encoding="utf-8")
@@ -69,6 +71,15 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert verification["all_hashes_match_ci_manifest"]
     assert verification["required_ci_jobs_passed"] == 21
     assert verification["independently_retrieved_wheel"]["python_tests_passed"] == 295
+    row_baseline = json.loads((destination / "docs/releases/0.2.0-published-invalid-rows.json").read_text(encoding="utf-8"))
+    assert manifest["files"][row_baseline["wheel"]] == row_baseline["wheel_sha256"]
+    assert len(row_baseline["timing_runs"]) == 75 and len(row_baseline["rss_runs"]) == 25
+    for run in row_baseline["timing_runs"] + row_baseline["rss_runs"]:
+        if run["engine"] == "licanius":
+            assert run["managed_bytes"] == 32_364
+            assert run["verification"]["error_count"] == run["expected_errors"]
+            assert run["verification"]["rows_examined"] == 500_000
+            assert run["verification"]["sampled_errors"] == min(100, run["expected_errors"])
     notices = (destination / "LICENSES/THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")
     assert "](third_party/" in notices
     assert "](LICENSES/third_party/" not in notices

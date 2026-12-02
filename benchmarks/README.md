@@ -167,3 +167,16 @@ python -c 'import json; from pathlib import Path; names=("polars","patito","gx",
 ```
 
 Each suite compares one or more frameworks on their supported representation with an independently timed Licanius baseline. All valid fixtures contain varied ages and salaries; the 1M invalid fixture corrupts three fields in every hundredth row. Thirteen boundary/null/nonfinite probes run before the benchmark. The default protocol is three fresh timing processes, two warmups, five calls, and a separate first-call RSS process per case (0.5 ms external sampling). Use the same hardware and report output/error-contract differences rather than pooling cross-layout ratios.
+
+### Published 0.2.0 Python invalid/missing baseline (for phase 0.3)
+
+Run a matched five-scenario matrix against the actual published wheel using the benchmark-only dependencies. The supplied installed site must match the exact wheel; the runner verifies packaged files and records its SHA-256.
+
+```bash
+python -m pip download --no-deps --only-binary=:all: --dest baseline licanius==0.2.0
+python -m pip install --no-deps --target baseline-site baseline/*.whl
+python benchmarks/run_invalid_rows.py --package-path "$PWD/baseline-site" \
+  --wheel baseline/*.whl --out docs/releases/0.2.0-published-invalid-rows.json
+```
+
+Run against the appropriate current wheel and a distinct output file for 0.3 evidence; never overwrite the retained 0.2 record. Same 500K prepared dictionaries, one defect per affected row, 1% range/missing/null separately and 10% mixed; full-scan variants verify exact counts and bounded diagnostic prefix. msgspec batch only verifies first-error rejection and is labeled separately. See [published baseline methodology](../docs/PERFORMANCE.md#published-020-invalid-python-records-baseline).

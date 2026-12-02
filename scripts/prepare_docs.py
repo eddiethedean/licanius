@@ -91,7 +91,7 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
             guide_paths = {
                 "docs/API.md", "docs/CONTRACT.md", "docs/BENCHMARKS.md",
                 "docs/guide/SCHEMAS.md", "docs/guide/COERCION.md",
-                "docs/RELEASING.md", "docs/phases/0.2.md", "ROADMAP.md",
+                "docs/RELEASING.md", "docs/phases/0.2.md", "docs/phases/0.3.md", "ROADMAP.md",
                 "CONTRIBUTING.md", "LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md",
             }
 

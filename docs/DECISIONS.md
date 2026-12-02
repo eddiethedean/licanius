@@ -12,7 +12,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-006 | accepted by delegated maintainer decision (ADR-022) | MIT for Licanius-authored code; copyright attribution in `LICENSE`. Publishing permissions remain ADR-012. |
 | ADR-007 | accepted baseline; release evidence pending | Toolchain and Arrow dependencies selected; 67-package lock graph and license/notice bundle recorded; Windows ARM64 producer claim narrowed by ADR-023. |
 | ADR-008 | implemented baseline; release evidence pending (ADR-019) | Public API, error codes/defaults, schema/value semantics and managed memory are implemented; tag-triggered release artifact checks remain. |
-| ADR-009 | pending 0.3 | Choose parallel/SIMD dispatch/pool policy by scalar parity and measured threshold; fallback required. |
+| ADR-009 | 0.3 plan refined; implementation pending (ADR-027) | Choose parallel/SIMD dispatch/pool policy by scalar parity and measured threshold; fallback required. |
 | ADR-010 | pending 0.4 | Large-report global quota strategy and encoded storage cache accounting. |
 | ADR-011 | pending 0.5+ | Variable-width/nested type semantics and bounded algorithm choices; scoped later rule model. |
 | ADR-012 | release configuration verified; 0.2.0 published (ADR-026) | Project-scoped PyPI API token (`PYPI_API_TOKEN`), approved candidate manifest, release matrix and protected tag/maintainer approval setup. |
@@ -30,8 +30,16 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-024 | accepted (planning) | Explicit prototype optimization inventory and earlier typed serial/row foundations in 0.2, followed by measured kernel/parallel, encoded/report, text and HTTP improvements. |
 | ADR-025 | released in 0.2.0 | Phase 0.2 API, row/error contract, strict dyadic divisibility, bounded coercion and portable serial execution. See the release record for evidence. |
 | ADR-026 | accepted | Shared non-publishing candidate CI/release rehearsal, protected owner-only release tag creation, and separate isolated benchmark job. |
+| ADR-027 | planned 0.3 baseline | Explicit Arrow workers, call-owned lifecycle, measured SIMD/fallback, opt-in exact summaries, and published-artifact regression plan. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-027 — 2026-12-01: phase 0.3 execution and report baseline
+
+- Context: validated 0.2.0 is published; prototype research and published-wheel mixed-invalid Python benchmarks show the importance of bounded details, full counts, and workload-specific claims.
+- Decision (planning): default serial Arrow execution with explicit requested workers 1–64; call-owned batch-local row partitions, deterministic reduction, checked pre-export reservation, measured SIMD dispatch with portable fallback, and explicit exact field/code summaries. Python dictionaries stay serial; full invalid-row selection and persistent pools are not implicit parts of the phase.
+- Evidence gate: preserve the preregistered 3C comparison and target; run staged optimizer and current-published-wheel regression matrices, then the full release and documentation gates. No feature marked implemented until evidence exists.
+- Detailed plan: [Phase 0.3](phases/0.3.md), [performance protocol](PERFORMANCE.md#phase-03-performance-target), and [published row baseline](releases/0.2.0-published-invalid-rows.json).
 
 ### ADR-026 — 2026-12-01: candidate rehearsal and protected release tags
 
