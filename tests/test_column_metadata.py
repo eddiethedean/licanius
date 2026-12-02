@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import Annotated
 
 import pytest
@@ -6,6 +7,11 @@ from licanius import Column, SchemaError, UInt64, ValidationModel
 
 
 class Name(str):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class DataclassColumn(Column):
     pass
 
 
@@ -43,3 +49,31 @@ def test_every_repeated_column_mapping_requires_an_exact_string():
     with pytest.raises(SchemaError, match="nonempty exact str"):
         model_for(Annotated[UInt64, good, bad]).compile()
     assert model_for(Annotated[UInt64, good, Column(name)]).compile().validate_row({name: 1}).valid
+
+
+@pytest.mark.parametrize("invalid_first", [False, True])
+def test_annotated_cache_cannot_admit_column_subclasses(invalid_first):
+    name = f"subclass_reference_{invalid_first}"
+    valid = DataclassColumn(name)
+    invalid = DataclassColumn(Name(name))
+    mappings = (invalid, valid) if invalid_first else (valid, invalid)
+    for mapping in mappings:
+        annotation = Annotated[UInt64, mapping]
+        with pytest.raises(SchemaError, match="unsupported field metadata: DataclassColumn"):
+            model_for(annotation).compile()
+
+    assert model_for(Annotated[UInt64, Column(name)]).compile().validate_row({name: 1}).valid
+
+
+@pytest.mark.parametrize("invalid_first", [False, True])
+def test_every_repeated_column_mapping_requires_valid_utf8(invalid_first):
+    good = Column("external")
+    bad = Column("\ud800")
+    mappings = (bad, good) if invalid_first else (good, bad)
+    with pytest.raises(SchemaError, match="must be valid UTF-8"):
+        model_for(Annotated[UInt64, *mappings]).compile()
+
+
+def test_distinct_valid_column_mappings_conflict():
+    with pytest.raises(SchemaError, match="conflicting Column mappings"):
+        model_for(Annotated[UInt64, Column("external"), Column("other")]).compile()

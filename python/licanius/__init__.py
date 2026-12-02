@@ -568,7 +568,9 @@ def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
     for item in metadata:
         if isinstance(item, Nullable):
             nullable = True
-        elif not isinstance(item, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf, Column)):
+        elif type(item) is not Column and not isinstance(
+            item, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf)
+        ):
             raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
     return annotation, nullable, metadata
 
@@ -765,16 +767,17 @@ class ValidationModel:
             if name in cls.__dict__:
                 raise SchemaError(f"defaults are not supported for validation field {name!r}")
             _base, _nullable, metadata = _bound_items(annotation)
-            mapped = [item.name for item in metadata if isinstance(item, Column)]
-            external = mapped[0] if mapped else name
-            if any(type(item) is not str or not item for item in mapped or (external,)):
-                raise SchemaError(f"Column mapping for {name!r} must be a nonempty exact str")
+            mapped = [item.name for item in metadata if type(item) is Column] or [name]
+            for mapped_name in mapped:
+                if type(mapped_name) is not str or not mapped_name:
+                    raise SchemaError(f"Column mapping for {name!r} must be a nonempty exact str")
+                try:
+                    mapped_name.encode("utf-8")
+                except UnicodeEncodeError as error:
+                    raise SchemaError(f"Column mapping for {name!r} must be valid UTF-8") from error
+            external = mapped[0]
             if any(item != external for item in mapped[1:]):
                 raise SchemaError(f"field {name!r} has conflicting Column mappings")
-            try:
-                external.encode("utf-8")
-            except UnicodeEncodeError as error:
-                raise SchemaError(f"Column mapping for {name!r} must be valid UTF-8") from error
             fields.append((external, *_compile_field(name, annotation)))
             declared_names.append(name)
         if not fields:
