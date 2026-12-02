@@ -1,7 +1,7 @@
 //! Thin PyO3 adapter. All C Data ownership transitions live in this crate.
 use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema, from_ffi};
-use arrow_array::ffi_stream::RecordBatchStreamReader;
-use arrow_array::{Array, RecordBatch, RecordBatchOptions, RecordBatchReader, StructArray};
+use arrow_array::ffi_stream::FFI_ArrowArrayStream;
+use arrow_array::{Array, RecordBatch, RecordBatchOptions, StructArray};
 use arrow_schema::Schema;
 use licanius_core::{
     ArrowExecution, Bound as NumericBound, BoundValue, BoundedText, CompiledSchema, ErrorCode,
@@ -19,6 +19,9 @@ use std::collections::HashMap;
 use std::mem::size_of;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+
+mod arrow_stream;
+use arrow_stream::RecordStream;
 
 create_exception!(_native, NativeInvalidOptionError, PyValueError);
 create_exception!(_native, NativeMemoryBudgetError, PyException);
@@ -1926,10 +1929,10 @@ fn validate_stream(
     let pointer = capsule_pointer(capsule, b"arrow_array_stream\0", py)?;
     // SAFETY: `capsule_pointer` has verified an Arrow stream capsule and the
     // Arrow C Stream contract requires its pointer to reference a live,
-    // initialized FFI_ArrowArrayStream for the duration of this import. The
-    // Rust reader takes ownership by nulling the producer release callback.
-    let mut reader = unsafe { RecordBatchStreamReader::from_raw(pointer.cast()) }
-        .map_err(|e| NativeProducerError::new_err(e.to_string()))?;
+    // initialized FFI_ArrowArrayStream for the duration of this import. Moving
+    // it into Rust clears the capsule's producer release callback.
+    let stream = unsafe { FFI_ArrowArrayStream::from_raw(pointer.cast()) };
+    let mut reader = RecordStream::try_new(stream)?;
     let actual_schema = reader.schema();
     let report = compare_schema(
         schema,
@@ -1945,22 +1948,17 @@ fn validate_stream(
     let mut batches = 0usize;
     loop {
         py.check_signals()?;
-        if max_batches.is_some_and(|limit| batches >= limit) {
-            match reader.next() {
-                None => break,
-                Some(Ok(_extra)) => {
-                    return Err(NativeLimitExceededError::new_err(format!(
-                        "max_batches exceeded ({})",
-                        max_batches.unwrap_or_default()
-                    )));
-                }
-                Some(Err(error)) => return Err(NativeProducerError::new_err(error.to_string())),
+        if let Some(limit) = max_batches.filter(|&limit| batches >= limit) {
+            if reader.probe_batch()? {
+                return Err(NativeLimitExceededError::new_err(format!(
+                    "max_batches exceeded ({limit})"
+                )));
             }
+            break;
         }
-        let Some(batch) = reader.next() else {
+        let Some(batch) = reader.next_batch()? else {
             break;
         };
-        let batch = batch.map_err(|e| NativeProducerError::new_err(e.to_string()))?;
         scan_arrow_batch(py, schema, &batch, &mut execution)?;
         batches = batches
             .checked_add(1)
@@ -2032,11 +2030,7 @@ fn import_array(
     let data = unsafe { from_ffi(ffi_array, ffi_schema) }
         .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))?;
     let root = StructArray::from(data);
-    if root.null_count() != 0 {
-        return Err(NativeUnsupportedInputError::new_err(
-            "Arrow record root may not contain null rows",
-        ));
-    }
+    ensure_nonnull_record_root(&root)?;
     let row_count = root.len();
     let (fields, columns, _nulls) = root.into_parts();
     let record_schema = Arc::new(Schema::new(fields));
@@ -2046,6 +2040,15 @@ fn import_array(
         &RecordBatchOptions::new().with_row_count(Some(row_count)),
     )
     .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))
+}
+
+fn ensure_nonnull_record_root(root: &StructArray) -> PyResult<()> {
+    if root.null_count() != 0 {
+        return Err(NativeUnsupportedInputError::new_err(
+            "Arrow record root may not contain null rows",
+        ));
+    }
+    Ok(())
 }
 
 fn unpack_capsule_pair<'py>(
