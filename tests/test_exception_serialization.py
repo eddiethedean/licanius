@@ -26,17 +26,31 @@ def validate_invalid_event():
     Event.compile().validate_row({"id": -1}).raise_for_errors()
 
 
-@pytest.mark.parametrize("error", [
-    LimitExceededError("max_rows", 20),
-    MemoryBudgetError(100, 10),
-    MemoryBudgetError(None, 10),
-    SchemaMismatchError(SchemaReport(1, (SchemaIssue("missing_field", "id"),), False, False, 0, ())),
-    ValidationError(ValidationReport(
-        1, 1, (ValidationIssue(0, 0, "id", "out_of_range"),), False, False, 0, ()
-    )),
-])
-def test_structured_exception_pickle_round_trip(error):
+@pytest.mark.parametrize("customize_message", [False, True], ids=["default", "customized"])
+@pytest.mark.parametrize(
+    ("error_type", "constructor_args"),
+    [
+        (LimitExceededError, ("max_rows", 20)),
+        (MemoryBudgetError, (100, 10)),
+        (MemoryBudgetError, (None, 10)),
+        (
+            SchemaMismatchError,
+            (SchemaReport(1, (SchemaIssue("missing_field", "id"),), False, False, 0, ()),),
+        ),
+        (
+            ValidationError,
+            (ValidationReport(
+                1, 1, (ValidationIssue(0, 0, "id", "out_of_range"),), False, False, 0, ()
+            ),),
+        ),
+    ],
+)
+def test_structured_exception_pickle_round_trip(error_type, constructor_args, customize_message):
+    error = error_type(*constructor_args)
+    if customize_message:
+        error.args = (f"while importing events: {error}",)
     error.context = "caller-owned state"
+    error.add_note("input batch 3")
     restored = pickle.loads(pickle.dumps(error))
     assert type(restored) is type(error)
     assert restored.args == error.args

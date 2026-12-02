@@ -38,7 +38,8 @@ class LimitExceededError(LicaniusError):
         super().__init__(f"{limit_name} exceeded ({limit})")
 
     def __reduce__(self):
-        return type(self), (self.limit_name, self.limit), self.__dict__
+        state = {**self.__dict__, "args": self.args}
+        return type(self), (self.limit_name, self.limit), state
 
 
 class UnsupportedInputError(LicaniusError):
@@ -73,7 +74,8 @@ class SchemaMismatchError(UnsupportedInputError):
         super().__init__(f"Arrow schema has {report.issue_count} compatibility issue(s)")
 
     def __reduce__(self):
-        return type(self), (self.report,), self.__dict__
+        state = {**self.__dict__, "args": self.args}
+        return type(self), (self.report,), state
 
 
 class MemoryBudgetError(LicaniusError, MemoryError):
@@ -86,7 +88,8 @@ class MemoryBudgetError(LicaniusError, MemoryError):
         super().__init__(f"managed workspace requires {detail} bytes; budget is {budget_bytes} bytes")
 
     def __reduce__(self):
-        return type(self), (self.required_bytes, self.budget_bytes), self.__dict__
+        state = {**self.__dict__, "args": self.args}
+        return type(self), (self.required_bytes, self.budget_bytes), state
 
 
 class CountOverflowError(LicaniusError, OverflowError):
@@ -105,7 +108,8 @@ class ValidationError(LicaniusError):
         super().__init__(f"validation found {report.error_count} issue(s)")
 
     def __reduce__(self):
-        return type(self), (self.report,), self.__dict__
+        state = {**self.__dict__, "args": self.args}
+        return type(self), (self.report,), state
 
 
 @dataclass(frozen=True, slots=True)
