@@ -41,7 +41,10 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | crates/licanius-core/src/summary.rs | Fixed-domain counters and ordered summary iteration |
 | crates/licanius-python/src/lib.rs | PyO3 entry points, Arrow capsule ownership, native Python record checks, scalar coercion and normalized output |
 | crates/licanius-python/src/arrow_metadata.rs and arrow_stream.rs | Arrow extension markers, schema import and stream ownership |
-| python/licanius | current declarative API, type aliases, immutable reports and estimates |
+| python/licanius/__init__.py | Public package exports and stable identities for pickle |
+| python/licanius/_declarations.py and _results.py | Scalar declarations, annotations, immutable reports and estimates, and public exceptions |
+| python/licanius/_schema.py and _compiler.py | Public schema methods and ordered, strict annotation compilation |
+| python/licanius/_schema_cache.py and _bridge.py | Weak identity-based schema caching and conversion of native results and exceptions |
 | crates/licanius-core/src/schema (future split) | expanded immutable fields, rules, type descriptors, storage metadata |
 | crates/licanius-core/src/validation (future split) | reference and optimized kernels |
 | Dedicated coercion module (future split) | Canonical scalar text/numeric conversion and checked target rules; current Python adapter implements conversion |
