@@ -89,12 +89,25 @@ The mixed strict case counted all 50,000 issues and retained the first 100 detai
 
 Pydantic and msgspec per-row comparisons construct and discard valid objects and count invalid records. Bulk Pydantic collects errors or returns retained models. Bulk msgspec returns retained Structs on valid input and stops at the first invalid record. The raw data and explorer label those differences.
 
+### Runtime-created and shuffled record keys
+
+The [review follow-up](phase-0.3-row-key-layouts.json) compares the published 0.2.0 wheel with the rebuilt candidate from [commit `2bf00ea`](https://github.com/eddiethedean/licanius/commit/2bf00ead79887a17733829fd76de9056c5236244). It records 216 timed and 48 first-call fresh-process runs on an Apple M4 Pro Mac mini with CPython 3.11.14. The cases cover 100K and 500K records with valid, mixed-invalid, coercion, and normalized-output workloads. The benchmark prepares the keys outside the timer and verifies ordered details, grouped counts when requested, and key identity in normalized output.
+
+| 500K mixed records, cap 100 | Published 0.2.0 | Candidate | Candidate with summaries |
+|---|---:|---:|---:|
+| Runtime-created keys | 36.755 ms | 38.784 ms | 39.434 ms |
+| Shuffled insertion order | 26.110 ms | 25.971 ms | 26.336 ms |
+| Runtime-created keys and shuffled order | 38.210 ms | 40.481 ms | 40.130 ms |
+
+The largest paired median default regression across these cases was 7.6%, on 500K valid records with runtime-created keys. These are matched comparisons at cap 100. The raw record includes both wheel hashes, timings, workspace capacities, and separately sampled RSS.
+
 ## Acceptance and verification
 
 The local source archive passed the release artifact check. Its rebuilt, separately installed macOS ARM64 wheel passed all 339 Python tests. The archive SHA-256 is `d748df2fd8c594f3355626f8541062ba7a89492f95dc617c471151e07c254b7c` and the rebuilt wheel SHA-256 is `ed72fcc18873ce1000ca9cab35a0d5c2d7323f8a005a6d2ec6c2960975a32e62`. Strict MkDocs, Rust formatting and Clippy checks passed.
 
 - The installed ARM64 candidate passed 339 integration tests on CPython 3.11.14 and 63 dependency-free package and row tests on CPython 3.14. The forced-portable wheel passed 71 focused Arrow and row tests. The Rust workspace passed 14 tests, the forced-portable core passed 12 tests, and nine README and guide examples ran against the installed candidate.
 - Local evidence covers ARM64 scalar and native parity, exact summary reconciliation, capacity bounds, source stability, release callbacks, stream failures, and interrupts at batch boundaries. The fixed 3C timing targets were met on this host.
+- The review follow-up installed wheel passed 340 Python tests with one Linux-only skip. The Rust workspace passed 15 tests, including scalar-oracle parity with actual 1, 2, 4 and 8 partitions and pool growth across stream batches.
 - The [first PR CI run](https://github.com/eddiethedean/licanius/actions/runs/46792587965) passed all 19 required jobs, including the eight-target wheel matrix, source rebuild, documentation build and candidate bundle assembly. The [candidate manifest](phase-0.3-pr3-manifest.json) identifies the PR merge commit `dbebae6dc17406c9f9630a671044cf3c845582c7` for branch head `1de7e0380f71b4e6b7c2972a8dae676614af5a84`. A separate download matched all nine distribution hashes and passed the wheel license and source archive checks.
 - The [installed manylinux x86-64 wheel job](https://github.com/eddiethedean/licanius/actions/runs/46792587965/job/143158479639) passed 340 tests on both CPython 3.11 and 3.14. The suite exercised AVX2 on sliced UInt64 ranges crossing the signed boundary and verified the selected backend, exact count and ordered prefix at every vector tail.
 - Native SIMD throughput remains a release decision. The ARM64 comparisons found no repeatable incremental gain over the portable kernel, and the x86-64 CI run establishes correctness and backend selection. A paired native x86-64 throughput comparison and maintainer release approval remain open.
