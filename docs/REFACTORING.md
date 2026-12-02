@@ -23,7 +23,7 @@ Use the installed-wheel suite for both sides of the comparison. The compatibilit
 ## Review sequence
 
 1. Pin the compatibility baseline and test it against the original installed wheel.
-2. Separate Python declarations, schema compilation, cache, and native result translation.
+2. Separate Python schema compilation, caching, and native result translation from the public declarations.
 3. Isolate the Arrow adapter, with explicit ownership at each import boundary.
 4. Separate Python row traversal, exact scalar parsing and coercion, and copy-on-write output.
 5. Separate core schema compilation, diagnostics, kernels, workspace planning, and metadata comparison.
@@ -33,11 +33,15 @@ The [validation contract](CONTRACT.md) and [Phase 0.3 gates](phases/0.3.md#8-rel
 
 ## Implementation decisions
 
+Public Python classes and methods are defined in the package façade so source inspection and pickle resolve through `licanius`. The private modules still resolve callables saved by earlier refactor builds.
+
 The Rust workspace uses `CoreError` for planning and execution failures. The Python binding maps those variants to the existing public exception classes. Arrow metadata comparison carries the requested and available byte counts when it can compute the reservation. Row and batch limit errors carry the limit as structured data.
 
 Range-only plans share endpoint preparation after schema validation. Arrow consumes the prepared ranges directly. The Python adapter converts them to its compact typed row dispatch during compilation. The independent scalar and conversion oracles cover signed and unsigned extrema, exclusive bounds, adjacent floats, and combined rules.
 
 ## Refactor measurements
+
+The current harness verifies the Python package and native extension imports before timing. Row cases require a recognized benchmark pattern.
 
 Two local release-profile wheels were built with Rust 1.96.0 and Maturin 1.14.1. The comparison used an Apple M4 Pro Mac mini, CPython 3.11.14, NumPy 2.4.3, PyArrow 23.0.1, and psutil 7.2.2. The refactor engine is at `06946d58cff2f1f75bb564ca97d850bf8800b87b`. The harness verifies installed files against the wheels and checks each report against the Phase 0.3 workload oracle. Three fresh-process pairs per case used two warmups and five samples per process, with order shuffled within pairs. [Harness](../benchmarks/run_refactor_comparison.py) · [Raw paired evidence](refactor-macos-arm64.json)
 

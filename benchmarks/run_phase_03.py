@@ -7,6 +7,7 @@ import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import gc
+from importlib.machinery import EXTENSION_SUFFIXES
 from importlib.metadata import version
 import json
 import os
@@ -30,6 +31,8 @@ WORKERS = (1, 2, 4, 6, 8, 12)
 FIELDS = ("employee_id", "age", "salary")
 ROWS_FIELDS = (*FIELDS, "active")
 KEY_LAYOUTS = ("runtime", "shuffled", "runtime-shuffled")
+ROW_PATTERNS = ("valid", "range", "missing", "null", "mixed", "coerce", "output")
+NATIVE_MODULE_FILES = tuple(f"_native{suffix}" for suffix in EXTENSION_SUFFIXES)
 
 
 def matrix(groups, portable):
@@ -74,7 +77,7 @@ def matrix(groups, portable):
     add("scheduling", "arrow:5000000:valid:100", "candidate-4-large-chunked")
 
     for n in (100_000, 500_000):
-        for pattern in ("valid", "range", "missing", "null", "mixed", "coerce", "output"):
+        for pattern in ROW_PATTERNS:
             add("rows", f"rows:{n}:{pattern}:100", "published", "candidate-1", "candidate-1-summary")
         for cap in (0, 1):
             add("rows", f"rows:{n}:mixed:{cap}", "published", "candidate-1", "candidate-1-summary")
@@ -291,13 +294,18 @@ def arrow_case(n, pattern, cap, engine):
 
 
 def rows_case(n, case, cap, engine):
-    import licanius
-
     iterable = case.endswith("+iterable")
     case = case.removesuffix("+iterable")
     pattern, _, key_layout = case.partition("+")
+    if pattern not in ROW_PATTERNS:
+        raise ValueError(f"unknown Python record pattern: {pattern}")
+    if key_layout and key_layout not in KEY_LAYOUTS:
+        raise ValueError(f"unknown Python record key layout: {key_layout}")
     if iterable and (pattern == "output" or engine.startswith(("pydantic", "msgspec"))):
         raise ValueError("iterable scenarios require a Licanius report-only call")
+
+    import licanius
+
     input_rows = make_rows(n, 100 if pattern in ("coerce", "output") else 0)
     groups = Counter()
     prefix = []
@@ -318,8 +326,6 @@ def rows_case(n, case, cap, engine):
             if len(prefix) < cap:
                 prefix.append((row, field, code))
     if key_layout:
-        if key_layout not in KEY_LAYOUTS:
-            raise ValueError(f"unknown Python record key layout: {key_layout}")
         order = list(ROWS_FIELDS)
         if "shuffled" in key_layout:
             random.Random(SEED).shuffle(order)
@@ -457,7 +463,20 @@ def prepare(scenario, engine):
 
 def worker(args):
     if args.package_path:
-        sys.path.insert(0, args.package_path)
+        site = Path(args.package_path).resolve()
+        sys.path.insert(0, str(site))
+
+        import licanius
+        from licanius import _native
+
+        expected = site / "licanius"
+        # Python startup hooks can import a different install before sys.path changes.
+        for module, names in ((licanius, ("__init__.py",)), (_native, NATIVE_MODULE_FILES)):
+            loaded_from = getattr(module, "__file__", None)
+            if loaded_from is None or Path(loaded_from).resolve() not in {expected / name for name in names}:
+                raise RuntimeError(
+                    f"expected {module.__name__} in {expected}, loaded from {loaded_from}"
+                )
     call, verify, metadata, executor = prepare(args.scenario, args.engine)
     try:
         for _ in range(args.warmups):
@@ -500,6 +519,9 @@ def check_artifact(site, wheel):
         files = [name for name in archive.namelist() if name.startswith("licanius/") and not name.endswith("/")]
         if not files or any((site / name).read_bytes() != archive.read(name) for name in files):
             raise ValueError(f"{site} differs from {wheel}")
+        for name in NATIVE_MODULE_FILES:
+            if f"licanius/{name}" not in files and (site / "licanius" / name).is_file():
+                raise ValueError(f"{site} contains a native module absent from {wheel}: {name}")
     return {"filename": wheel.name, "sha256": file_sha256(wheel)}
 
 
