@@ -255,11 +255,22 @@ class Nullable:
     """Mark a field as accepting Arrow null slots."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, eq=False)
 class Column:
     """Map a declared field to an existing external column name."""
 
     name: str
+
+    def __eq__(self, other: object) -> bool:
+        if type(self) is not type(other):
+            return NotImplemented
+        if type(self.name) is str and type(other.name) is str:
+            return self.name == other.name
+        return self.name is other.name
+
+    def __hash__(self) -> int:
+        # Annotated caching must not let a non-exact name reuse a valid alias.
+        return hash(self.name) if type(self.name) is str else id(self.name)
 
 
 PositiveFloat = Annotated[Float64, Gt(0.0)]
@@ -755,11 +766,11 @@ class ValidationModel:
                 raise SchemaError(f"defaults are not supported for validation field {name!r}")
             _base, _nullable, metadata = _bound_items(annotation)
             mapped = [item.name for item in metadata if isinstance(item, Column)]
-            if len(mapped) > 1 and any(item != mapped[0] for item in mapped[1:]):
-                raise SchemaError(f"field {name!r} has conflicting Column mappings")
             external = mapped[0] if mapped else name
-            if type(external) is not str or not external:
+            if any(type(item) is not str or not item for item in mapped or (external,)):
                 raise SchemaError(f"Column mapping for {name!r} must be a nonempty exact str")
+            if any(item != external for item in mapped[1:]):
+                raise SchemaError(f"field {name!r} has conflicting Column mappings")
             try:
                 external.encode("utf-8")
             except UnicodeEncodeError as error:
