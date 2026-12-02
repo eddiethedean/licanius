@@ -293,7 +293,11 @@ def arrow_case(n, pattern, cap, engine):
 def rows_case(n, case, cap, engine):
     import licanius
 
+    iterable = case.endswith("+iterable")
+    case = case.removesuffix("+iterable")
     pattern, _, key_layout = case.partition("+")
+    if iterable and (pattern == "output" or engine.startswith(("pydantic", "msgspec"))):
+        raise ValueError("iterable scenarios require a Licanius report-only call")
     input_rows = make_rows(n, 100 if pattern in ("coerce", "output") else 0)
     groups = Counter()
     prefix = []
@@ -333,6 +337,7 @@ def rows_case(n, case, cap, engine):
     summarize = engine.endswith("-summary")
     metadata = {"rows": n, "requested_workers": 1, "max_errors": cap, "summarize": summarize,
                 "layout": "prepared Python dictionaries", "key_layout": key_layout or "reused",
+                "source": "one-pass iterator" if iterable else "exact list",
                 "contract": "full bounded report"}
     if engine.startswith(("pydantic", "msgspec")):
         return rows_peer(input_rows, engine, sum(groups.values()), prefix, metadata)
@@ -355,7 +360,9 @@ def rows_case(n, case, cap, engine):
                 assert all(a is b for a, b in zip(output[index], input_rows[index], strict=True))
             return verify_report(report)
     else:
-        call = lambda: schema.validate_rows(input_rows, coerce=pattern == "coerce", **options)
+        call = lambda: schema.validate_rows(
+            iter(input_rows) if iterable else input_rows, coerce=pattern == "coerce", **options,
+        )
         verify = verify_report
     return call, verify, metadata, None
 

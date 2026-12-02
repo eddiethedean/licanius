@@ -1,0 +1,302 @@
+//! Checked reservation and bounded diagnostics for a Python row call.
+use licanius_core::{BoundedText, CompiledSchema, ErrorCode, FailureCounts, ScalarValue};
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList, PySlice, PyString};
+use std::mem::size_of;
+
+use crate::reports::render_failure_summary;
+
+#[derive(Clone)]
+pub(super) struct RowIssue {
+    pub(super) row: u64,
+    pub(super) field_index: Option<u32>,
+    pub(super) extra_name: Option<u32>,
+    pub(super) code: ErrorCode,
+}
+
+pub(super) struct RowCounters {
+    pub(super) rows_examined: u64,
+    pub(super) error_count: u64,
+}
+
+pub(super) struct RowWorkspace {
+    pub(super) counters: RowCounters,
+    pub(super) summary: Option<FailureCounts>,
+    pub(super) samples: Vec<RowIssue>,
+    pub(super) extras: Vec<RowIssue>,
+    pub(super) codes: Vec<Option<ErrorCode>>,
+    pub(super) extra_names: Vec<BoundedText<256>>,
+    pub(super) conversions: Vec<Option<ScalarValue>>,
+    pub(super) managed_bytes: usize,
+    pub(super) max_errors: usize,
+    pub(super) wide_key_reuse: bool,
+}
+
+impl RowWorkspace {
+    pub(super) fn try_new(
+        field_count: usize,
+        max_errors: usize,
+        output: bool,
+        summarize: bool,
+    ) -> Result<Self, String> {
+        let mut samples = Vec::new();
+        samples
+            .try_reserve_exact(max_errors)
+            .map_err(|_| "could not reserve row error samples".to_string())?;
+        let mut extras = Vec::new();
+        extras
+            .try_reserve_exact(max_errors)
+            .map_err(|_| "could not reserve row extra-key samples".to_string())?;
+        let mut codes = Vec::new();
+        codes
+            .try_reserve_exact(field_count)
+            .map_err(|_| "could not reserve row field slots".to_string())?;
+        codes.resize(field_count, Some(ErrorCode::MissingField));
+        let mut extra_names = Vec::new();
+        extra_names
+            .try_reserve_exact(max_errors)
+            .map_err(|_| "could not reserve extra-key names".to_string())?;
+        let mut conversions = Vec::new();
+        if output {
+            conversions
+                .try_reserve_exact(field_count)
+                .map_err(|_| "could not reserve row conversion slots".to_string())?;
+            conversions.resize_with(field_count, || None);
+        }
+        let summary = if summarize {
+            Some(FailureCounts::try_new(field_count, true)?)
+        } else {
+            None
+        };
+        let managed_bytes = size_of::<Self>()
+            .checked_add(
+                samples
+                    .capacity()
+                    .checked_mul(size_of::<RowIssue>())
+                    .ok_or_else(|| "workspace size overflow".to_string())?,
+            )
+            .and_then(|value| {
+                value
+                    .checked_add(extras.capacity().checked_mul(size_of::<RowIssue>())?)
+                    .and_then(|value| {
+                        value.checked_add(
+                            extra_names
+                                .capacity()
+                                .checked_mul(size_of::<BoundedText<256>>())?,
+                        )
+                    })
+            })
+            .and_then(|value| {
+                value.checked_add(
+                    codes
+                        .capacity()
+                        .checked_mul(size_of::<Option<ErrorCode>>())?,
+                )
+            })
+            .and_then(|value| {
+                value.checked_add(
+                    conversions
+                        .capacity()
+                        .checked_mul(size_of::<Option<ScalarValue>>())?,
+                )
+            })
+            .and_then(|n| n.checked_add(summary.as_ref().map_or(0, FailureCounts::bytes)))
+            .ok_or_else(|| "workspace size overflow".to_string())?;
+        Ok(Self {
+            counters: RowCounters {
+                rows_examined: 0,
+                error_count: 0,
+            },
+            summary,
+            samples,
+            extras,
+            codes,
+            extra_names,
+            conversions,
+            managed_bytes,
+            max_errors,
+            wide_key_reuse: false,
+        })
+    }
+
+    pub(super) fn record(&mut self, issue: RowIssue) -> Result<(), String> {
+        self.counters.error_count = self
+            .counters
+            .error_count
+            .checked_add(1)
+            .ok_or_else(|| "validation error count overflow".to_string())?;
+        if self.samples.len() < self.max_errors {
+            self.samples.push(issue);
+        }
+        Ok(())
+    }
+
+    pub(super) fn clear_row(&mut self, output: bool) {
+        self.codes.fill(Some(ErrorCode::MissingField));
+        if output {
+            self.conversions.fill(None);
+        }
+        self.extras.clear();
+    }
+
+    pub(super) fn extra_sample(
+        &mut self,
+        row: u64,
+        key: Option<&Bound<'_, PyAny>>,
+        py: Python<'_>,
+    ) -> PyResult<()> {
+        if self.extras.len() >= self.max_errors - self.samples.len() {
+            return Ok(());
+        }
+        let extra_name = key.and_then(|key| bounded_extra_name(py, key)).map(|name| {
+            // Only retained or pending extras get a name slot. Together they cannot exceed cap.
+            let index = self.extra_names.len() as u32;
+            self.extra_names.push(name);
+            index
+        });
+        self.extras.push(RowIssue {
+            row,
+            field_index: None,
+            extra_name,
+            code: if key.is_some() {
+                ErrorCode::ExtraField
+            } else {
+                ErrorCode::InvalidKey
+            },
+        });
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct RowWorkspaceLayout {
+    pub(crate) report_bytes: usize,
+    pub(crate) field_slot_bytes: usize,
+    pub(crate) sample_bytes: usize,
+    pub(crate) extra_sample_bytes: usize,
+    pub(crate) conversion_bytes: usize,
+    pub(crate) summary_bytes: usize,
+    pub(crate) required_bytes: usize,
+}
+
+impl RowWorkspaceLayout {
+    pub(crate) fn new(
+        field_count: usize,
+        max_errors: usize,
+        output: bool,
+        summarize: bool,
+    ) -> Result<Self, String> {
+        let report_bytes = size_of::<RowWorkspace>();
+        let field_slot_bytes = field_count
+            .checked_mul(size_of::<Option<ErrorCode>>())
+            .ok_or_else(|| "workspace size overflow".to_string())?;
+        let sample_bytes = max_errors
+            .checked_mul(size_of::<RowIssue>())
+            .ok_or_else(|| "workspace size overflow".to_string())?;
+        let extra_sample_bytes = max_errors
+            .checked_mul(size_of::<BoundedText<256>>() + size_of::<RowIssue>())
+            .ok_or_else(|| "workspace size overflow".to_string())?;
+        let conversion_bytes = if output {
+            field_count
+                .checked_mul(size_of::<Option<ScalarValue>>())
+                .ok_or_else(|| "workspace size overflow".to_string())?
+        } else {
+            0
+        };
+        let summary_bytes = if summarize {
+            FailureCounts::required_bytes(field_count, true)?
+        } else {
+            0
+        };
+        let required_bytes = report_bytes
+            .checked_add(field_slot_bytes)
+            .and_then(|value| value.checked_add(sample_bytes))
+            .and_then(|value| value.checked_add(extra_sample_bytes))
+            .and_then(|value| value.checked_add(conversion_bytes))
+            .and_then(|value| value.checked_add(summary_bytes))
+            .ok_or_else(|| "workspace size overflow".to_string())?;
+        Ok(Self {
+            report_bytes,
+            field_slot_bytes,
+            sample_bytes,
+            extra_sample_bytes,
+            conversion_bytes,
+            summary_bytes,
+            required_bytes,
+        })
+    }
+}
+
+fn bounded_extra_name(py: Python<'_>, key: &Bound<'_, PyAny>) -> Option<BoundedText<256>> {
+    let prefix = key.get_item(PySlice::new(py, 0, 257, 1)).ok()?;
+    let prefix = prefix.cast::<PyString>().ok()?;
+    let display = prefix.to_string_lossy();
+    Some(BoundedText::new(&display))
+}
+
+pub(super) fn row_report_to_dict(
+    py: Python<'_>,
+    workspace: &RowWorkspace,
+    schema: &CompiledSchema,
+    managed_bytes: usize,
+) -> PyResult<Py<PyDict>> {
+    let output = PyDict::new(py);
+    let errors = PyList::empty(py);
+    for issue in &workspace.samples {
+        if let Some(index) = issue.field_index {
+            let field = BoundedText::<256>::new(&schema.fields()[index as usize].name);
+            errors.append((
+                issue.row,
+                issue.field_index,
+                Some(field.as_str()),
+                issue.code.as_str(),
+            ))?;
+        } else {
+            let field = issue
+                .extra_name
+                .map(|index| workspace.extra_names[index as usize].as_str());
+            errors.append((issue.row, issue.field_index, field, issue.code.as_str()))?;
+        }
+    }
+    output.set_item("rows_examined", workspace.counters.rows_examined)?;
+    output.set_item("error_count", workspace.counters.error_count)?;
+    output.set_item("errors", errors)?;
+    output.set_item("valid", workspace.counters.error_count == 0)?;
+    output.set_item(
+        "truncated",
+        workspace.counters.error_count > workspace.samples.len() as u64,
+    )?;
+    output.set_item("managed_bytes", managed_bytes)?;
+    output.set_item("report_bytes", size_of::<RowWorkspace>())?;
+    output.set_item(
+        "field_view_bytes",
+        workspace.codes.capacity() * size_of::<Option<ErrorCode>>(),
+    )?;
+    output.set_item(
+        "sample_bytes",
+        workspace.samples.capacity() * size_of::<RowIssue>(),
+    )?;
+    output.set_item(
+        "extra_sample_bytes",
+        workspace.extras.capacity() * size_of::<RowIssue>()
+            + workspace.extra_names.capacity() * size_of::<BoundedText<256>>(),
+    )?;
+    output.set_item(
+        "conversion_bytes",
+        workspace.conversions.capacity() * size_of::<Option<ScalarValue>>(),
+    )?;
+    output.set_item("schema_bytes", 0)?;
+    output.set_item("row_mode", true)?;
+    output.set_item(
+        "effective_workers",
+        usize::from(workspace.counters.rows_examined != 0),
+    )?;
+    if let Some(summary) = &workspace.summary {
+        output.set_item("summary_bytes", summary.bytes())?;
+        output.set_item(
+            "failure_summary",
+            render_failure_summary(py, summary, schema.fields())?,
+        )?;
+    }
+    Ok(output.into())
+}
