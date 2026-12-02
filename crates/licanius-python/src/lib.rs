@@ -1,8 +1,8 @@
 //! Thin PyO3 adapter. All C Data ownership transitions live in this crate.
-use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema, from_ffi};
+use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema, from_ffi_and_data_type};
 use arrow_array::ffi_stream::FFI_ArrowArrayStream;
 use arrow_array::{Array, RecordBatch, RecordBatchOptions, StructArray};
-use arrow_schema::Schema;
+use arrow_schema::{DataType, Schema};
 use licanius_core::{
     ArrowExecution, Bound as NumericBound, BoundValue, BoundedText, CompiledSchema, ErrorCode,
     FailureCounts, FieldRules, FieldSpec, PrimitiveType, ScalarValue, SchemaPlan, WorkspacePlan,
@@ -20,7 +20,9 @@ use std::mem::size_of;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
+mod arrow_metadata;
 mod arrow_stream;
+use arrow_metadata::import_record_schema;
 use arrow_stream::RecordStream;
 
 create_exception!(_native, NativeInvalidOptionError, PyValueError);
@@ -580,9 +582,9 @@ impl NativeSchema {
                         let result = method.call0()?;
                         let (schema_capsule, array_capsule) = unpack_capsule_pair(&result)?;
                         let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
-                        let arrow_schema = Schema::try_from(&ffi_schema)
-                            .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))?;
-                        ensure_plain_record_schema(&arrow_schema)?;
+                        let arrow_schema = import_record_schema(&ffi_schema, |error| {
+                            NativeUnsupportedInputError::new_err(error.to_string())
+                        })?;
                         let report = compare_schema(
                             &self.schema,
                             &arrow_schema,
@@ -599,7 +601,7 @@ impl NativeSchema {
                                 "max_batches exceeded (0)",
                             ));
                         }
-                        let batch = import_array(py, &array_capsule, &ffi_schema)?;
+                        let batch = import_array(py, &array_capsule, arrow_schema)?;
                         scan_arrow_batch(py, &self.schema, &batch, &mut execution)?;
                         validation_report_to_dict(py, execution.finish(plan), self.schema.fields())
                     }
@@ -1935,7 +1937,6 @@ fn validate_stream(
     let stream = unsafe { FFI_ArrowArrayStream::from_raw(pointer.cast()) };
     let mut reader = RecordStream::try_new(stream)?;
     let actual_schema = reader.schema();
-    ensure_plain_record_schema(actual_schema.as_ref())?;
     let report = compare_schema(
         schema,
         actual_schema.as_ref(),
@@ -1986,21 +1987,11 @@ fn scan_arrow_batch(
     py.check_signals()
 }
 
-fn ensure_plain_record_schema(schema: &Schema) -> PyResult<()> {
-    if schema.metadata().contains_key("ARROW:extension:name") {
-        return Err(NativeUnsupportedInputError::new_err(
-            "Arrow record root may not be an extension type",
-        ));
-    }
-    Ok(())
-}
-
 fn import_schema_capsule(py: Python<'_>, capsule: &Bound<'_, PyAny>) -> PyResult<Schema> {
     let ffi_schema = take_schema_capsule(py, capsule)?;
-    let schema = Schema::try_from(&ffi_schema)
-        .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))?;
-    ensure_plain_record_schema(&schema)?;
-    Ok(schema)
+    import_record_schema(&ffi_schema, |error| {
+        NativeUnsupportedInputError::new_err(error.to_string())
+    })
 }
 
 fn take_schema_capsule(py: Python<'_>, capsule: &Bound<'_, PyAny>) -> PyResult<FFI_ArrowSchema> {
@@ -2030,7 +2021,7 @@ fn ensure_live_array(array: &FFI_ArrowArray) -> Result<(), &'static str> {
 fn import_array(
     py: Python<'_>,
     array_capsule: &Bound<'_, PyAny>,
-    ffi_schema: &FFI_ArrowSchema,
+    schema: Schema,
 ) -> PyResult<RecordBatch> {
     let array_pointer = capsule_pointer(array_capsule, b"arrow_array\0", py)?;
     // SAFETY: the validated Arrow array capsule owns a live initialized
@@ -2038,18 +2029,18 @@ fn import_array(
     // release callback to this Rust value and clears the capsule's callback.
     let ffi_array = unsafe { FFI_ArrowArray::from_raw(array_pointer.cast()) };
     ensure_live_array(&ffi_array).map_err(NativeUnsupportedInputError::new_err)?;
-    // SAFETY: `ffi_array` and `ffi_schema` were exported by the same
-    // `__arrow_c_array__` call, satisfy the C Data layout contract, and remain
-    // alive for this import. `from_ffi` consumes the array owner exactly once.
-    let data = unsafe { from_ffi(ffi_array, ffi_schema) }
+    let data_type = DataType::Struct(schema.fields().clone());
+    // SAFETY: the validated record schema and array came from the same C
+    // Data export, so their physical layouts agree. The import takes ownership
+    // of the array and releases it exactly once.
+    let data = unsafe { from_ffi_and_data_type(ffi_array, data_type) }
         .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))?;
     let root = StructArray::from(data);
     ensure_nonnull_record_root(&root)?;
     let row_count = root.len();
-    let (fields, columns, _nulls) = root.into_parts();
-    let record_schema = Arc::new(Schema::new(fields));
+    let (_, columns, _) = root.into_parts();
     RecordBatch::try_new_with_options(
-        record_schema,
+        Arc::new(schema),
         columns,
         &RecordBatchOptions::new().with_row_count(Some(row_count)),
     )

@@ -23,7 +23,7 @@ assert (report.errors[0].row, report.errors[0].code) == (1, "lower_bound")
 
 - Use compatible flat CPU Arrow tables, record batches, or finite streams exporting `__arrow_c_stream__` or `__arrow_c_array__`. Stream export is preferred when both are available; no implicit fallback or conversion schema is requested.
 - Physical types, column names and order must match exactly. Names are case-sensitive; missing, extra, or duplicate columns reject. A nullable metadata flag does not change the declared value-nullability rule.
-- A record root must be a plain struct without null rows. Extension types are unsupported at the root and in child fields. Encoded children, nested types, GPU/device-only exports and raw pointer integers are not supported. Direct Polars input is not supported in 0.2.0.
+- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. Encoded children, nested types, GPU/device-only exports and raw pointer integers are not supported. Direct Polars input is not supported in 0.2.0.
 - Licanius consumes one batch at a time and releases its acquired ownership on return or failure. Keep all buffers stable (including writable aliases) throughout validation. The caller and producer must not mutate them concurrently. Exporters may allocate while exposing buffers; zero-copy applies to compatible buffers received by Licanius, not to arbitrary producer conversion or to all process allocations.
 
 ## Preflight and limits
