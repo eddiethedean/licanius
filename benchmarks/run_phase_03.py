@@ -107,6 +107,17 @@ def arrow_input(n, pattern):
             ids[-1] = 0
             groups[0, "lower_bound"] += 1
             defects.append((n - 1, 0, "lower_bound"))
+    elif pattern == "late":
+        ages[-1] = 0
+        channel(1, "lower_bound", range(n - 1, n))
+    elif pattern == "interleaved":
+        # Early later-column failures displace retained failures in the first column.
+        ids[n // 2::3] = 0
+        ages[1::5] = 121
+        salaries[2::7] = np.nan
+        channel(0, "lower_bound", range(n // 2, n, 3))
+        channel(1, "upper_bound", range(1, n, 5))
+        channel(2, "non_finite", range(2, n, 7))
     elif pattern == "nullable":
         mask = np.zeros(n, dtype=bool)
         mask[::997] = True
@@ -220,7 +231,12 @@ def arrow_case(n, pattern, cap, engine):
         metadata["contract"] = "schema guard and full invalid cell counts"
         return call, verify_count, metadata, None
 
-    schema = build_licanius_model(licanius, with_active=False)
+    if pattern == "full-domain":
+        declarations = dict(zip(FIELDS, (licanius.UInt64, licanius.UInt8, licanius.Float64)))
+        model = type("FullDomain", (licanius.ValidationModel,), {"__annotations__": declarations})
+        schema = model.compile()
+    else:
+        schema = build_licanius_model(licanius, with_active=False)
     options = {"max_errors": cap}
     if engine != "published":
         options.update(workers=requested, summarize=summarize)

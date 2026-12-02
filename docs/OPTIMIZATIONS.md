@@ -71,6 +71,8 @@ Gates **3A–3G**. Carry the published 0.2 foundation forward and keep the scala
 
 Test all steps individually against the independently downloaded 0.2.0 baseline as well as the combined build, including diagnostic caps and null density, varied bit offsets, field widths/constraint shapes, short streams of tiny chunks, cold/warm pools, and 100M rows where practical. Keep 3C's preregistered comparator and target; measure worker plateau separately. Research-only candidates: manual prefetch, cache-line padding, ELF BOLT on profiled Linux, and ISA-specific failure masks for other widths; promote only with an ADR and evidence, not as presumed wins.
 
+The [candidate's isolated comparisons](releases/phase-0.3-candidate.md#isolated-kernel-comparisons) cover the 256/1024/4096 tile sizes, alternative bitmap traversal, full-domain scanning, split integer bounds and linear prefix search. They support retaining the 1024-element tile, adaptive validity handling and binary prefix search. Explicit NEON and portable timings overlapped on the ARM64 host. The [installed-wheel AVX2 tests](releases/phase-0.3-candidate.md#acceptance-and-verification) establish x86-64 correctness and backend selection while the throughput comparison remains open.
+
 ## 0.4 — encoded layouts and large reports
 
 Gates **4A–4E**:

@@ -76,4 +76,21 @@ The local source archive passed the release artifact check. Its rebuilt, separat
 
 - The installed ARM64 candidate passed 339 integration tests on CPython 3.11.14 and 63 dependency-free package and row tests on CPython 3.14. The forced-portable wheel passed 71 focused Arrow and row tests. The Rust workspace passed 14 tests, the forced-portable core passed 12 tests, and nine README and guide examples ran against the installed candidate.
 - Local evidence covers ARM64 scalar and native parity, exact summary reconciliation, capacity bounds, source stability, release callbacks, stream failures, and interrupts at batch boundaries. The fixed 3C timing targets were met on this host.
-- The release gates still require actual AVX2 execution on native x86-64, the full eight-target wheel matrix, further isolated tuning evidence, and approved artifact publication and post-publication verification. The existing PR workflow exercises the installed candidate on the eight build targets. The separate Phase 0.3 benchmark runner compares the candidate against the independently verified published baseline.
+- The [first PR CI run](https://github.com/eddiethedean/licanius/actions/runs/46792587965) passed all 19 required jobs, including the eight-target wheel matrix, source rebuild, documentation build and candidate bundle assembly. The [candidate manifest](phase-0.3-pr3-manifest.json) identifies the PR merge commit `dbebae6dc17406c9f9630a671044cf3c845582c7` for branch head `1de7e0380f71b4e6b7c2972a8dae676614af5a84`. A separate download matched all nine distribution hashes and passed the wheel license and source archive checks.
+- The [installed manylinux x86-64 wheel job](https://github.com/eddiethedean/licanius/actions/runs/46792587965/job/143158479639) passed 340 tests on both CPython 3.11 and 3.14. The suite exercised AVX2 on sliced UInt64 ranges crossing the signed boundary and verified the selected backend, exact count and ordered prefix at every vector tail.
+- Native SIMD throughput remains a release decision. The ARM64 comparisons found no repeatable incremental gain over the portable kernel, and the x86-64 CI run establishes correctness and backend selection. A paired native x86-64 throughput comparison and maintainer release approval remain open.
+
+## Isolated kernel comparisons
+
+Nine release-profile wheel variants were built from the committed [PR head](https://github.com/eddiethedean/licanius/commit/1de7e0380f71b4e6b7c2972a8dae676614af5a84) and installed separately. The [raw comparison](phase-0.3-kernel-ablation.json) contains 384 fresh-process runs across 128 case/build combinations. Each case verified the same exact primary count and capped prefix across variants.
+
+| Policy and workload | Candidate behavior | Comparison | Paired latency ratio, comparison / candidate |
+|---|---:|---:|---:|
+| Skip full-domain integer payloads, 5M rows, cap 100 | 0.796 ms | 5.856 ms with general integer scanning | 7.36× |
+| Adaptive validity, 1M alternating nulls, cap 100 | 0.451 ms | 2.474 ms with forced valid spans | 5.32× |
+| Adaptive validity, 1M clustered nulls, cap 100 | 0.341 ms | 0.362 ms with forced bitmap words | 1.09× |
+| Fused integer range, 5M valid, cap 100, forced portable | 1.918 ms | 2.735 ms with separate lower and upper reductions | 1.43× |
+| Binary prefix insertion, 1M interleaved failures, cap 1024, four workers | 0.749 ms | 1.022 ms with linear insertion search | 1.40× |
+| Explicit NEON versus forced portable, 5M valid, cap 100 | 1.925 ms | 1.918 ms with forced portable | 0.99× |
+
+The 256- and 4096-element tiles traded small gains on some cases for worse results elsewhere. The largest paired regression for the 4096-element tile was 13.5% on interleaved failures at four workers. The candidate keeps the 1024-element tile, adaptive validity traversal and binary prefix insertion. Cap-zero controls accompany the sampled cases. Native reducer tests used checked all-valid, all-null, clustered and fragmented layouts with unchanged workspace bounds.

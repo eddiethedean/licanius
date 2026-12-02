@@ -197,3 +197,14 @@ python benchmarks/plot_phase_03.py phase-0.3-candidate.json docs/benchmark-graph
 Omit the two portable arguments if that artifact is unavailable. The `stress` group allocates a 1.7 GB input and runs only when selected. Each round runs fresh worker processes in a seeded shuffled order. The runner records two warmups, five timed calls, checked counts and prefixes, workspace categories, effective workers, backend selection, external RSS and process high-water memory. Cold samples are retained separately. Source setup stays outside the timer, and any native Polars export inside a call is identified in the layout field.
 
 The [Phase 0.3 acceptance protocol](../docs/PERFORMANCE.md#phase-03-performance-target) specifies the fixed PyArrow and published-wheel comparisons.
+
+Run the isolated kernel comparisons separately from the published-wheel matrix. Use a new build directory for the nine release-profile variants.
+
+```sh
+python benchmarks/phase03_kernel_ablation.py \
+  --ref 1de7e0380f71b4e6b7c2972a8dae676614af5a84 \
+  --build-dir benchmarks/results/phase-0.3-kernel-builds \
+  --output benchmarks/results/phase-0.3-kernel-ablation.json
+```
+
+The harness varies one implementation choice at a time in archived copies of the candidate source. It checks installed package bytes against each wheel and verifies exact counts and ordered prefixes outside the timer. The [candidate record](../docs/releases/phase-0.3-candidate.md#isolated-kernel-comparisons) links the measured results.
