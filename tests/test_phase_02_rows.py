@@ -345,12 +345,16 @@ def test_cache_does_not_keep_model_class_or_source_records_alive():
     import gc
     import weakref
 
+    from licanius import _SCHEMA_CACHE
+
     model = type("Dynamic", (ValidationModel,), {"__annotations__": {"n": int}})
     ref = weakref.ref(model)
     compiled = model.compile()
+    cache_key = next(key for key in _SCHEMA_CACHE if key() is model)
     del model
     gc.collect()
     assert ref() is None
+    assert cache_key not in _SCHEMA_CACHE
     assert compiled.validate_row({"n": 1}).valid
 
     class BadValue:
