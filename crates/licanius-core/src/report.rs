@@ -1,0 +1,254 @@
+//! Validation counts, ordered bounded samples, and diagnostic text.
+use std::mem::size_of;
+
+use crate::{FailureCounts, WorkspacePlan};
+
+pub const SAMPLE_BYTES: usize = size_of::<ErrorSample>();
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ErrorCode {
+    NullNotAllowed = 1,
+    NonFinite = 2,
+    LowerBound = 3,
+    UpperBound = 4,
+    NotEqual = 5,
+    ForbiddenValue = 6,
+    NotMultipleOf = 7,
+    TypeMismatch = 8,
+    OutOfRange = 9,
+    InvalidToken = 10,
+    PrecisionLoss = 11,
+    MissingField = 12,
+    InvalidRow = 13,
+    ExtraField = 14,
+    InvalidKey = 15,
+}
+
+impl ErrorCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NullNotAllowed => "null_not_allowed",
+            Self::NonFinite => "non_finite",
+            Self::LowerBound => "lower_bound",
+            Self::UpperBound => "upper_bound",
+            Self::NotEqual => "not_equal",
+            Self::ForbiddenValue => "forbidden_value",
+            Self::NotMultipleOf => "not_multiple_of",
+            Self::TypeMismatch => "type_mismatch",
+            Self::OutOfRange => "out_of_range",
+            Self::InvalidToken => "invalid_token",
+            Self::PrecisionLoss => "precision_loss",
+            Self::MissingField => "missing_field",
+            Self::InvalidRow => "invalid_row",
+            Self::ExtraField => "extra_field",
+            Self::InvalidKey => "invalid_key",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(C)]
+pub struct ErrorSample {
+    pub row: u64,
+    pub field_index: u32,
+    pub code: ErrorCode,
+    pub reserved: [u8; 3],
+}
+
+#[derive(Debug)]
+pub(crate) struct Accumulator {
+    pub(crate) samples: Vec<ErrorSample>,
+    pub(crate) sample_limit: usize,
+    pub(crate) error_count: u64,
+    pub(crate) rows_examined: u64,
+    pub(crate) summary: Option<FailureCounts>,
+    pub(crate) backends: u8,
+}
+
+impl Accumulator {
+    pub(crate) fn try_new(max_errors: usize) -> Result<Self, String> {
+        let mut samples = Vec::new();
+        samples
+            .try_reserve_exact(max_errors)
+            .map_err(|_| "could not reserve the requested error sample capacity".to_string())?;
+        Ok(Self {
+            samples,
+            sample_limit: max_errors,
+            error_count: 0,
+            rows_examined: 0,
+            summary: None,
+            backends: 0,
+        })
+    }
+
+    pub(crate) fn sample_capacity_bytes(&self) -> Result<usize, String> {
+        self.samples
+            .capacity()
+            .checked_mul(size_of::<ErrorSample>())
+            .ok_or_else(|| "workspace size overflow".to_string())
+    }
+
+    pub(crate) fn reset(&mut self, base: u64, cap: usize) {
+        self.rows_examined = base;
+        self.error_count = 0;
+        self.sample_limit = cap;
+        self.samples.clear();
+        self.backends = 0;
+        if let Some(summary) = &mut self.summary {
+            summary.clear();
+        }
+    }
+
+    pub(crate) fn merge(&mut self, local: &Self) -> Result<(), String> {
+        self.error_count = self
+            .error_count
+            .checked_add(local.error_count)
+            .ok_or_else(|| "error count overflow".to_string())?;
+        let retained = local
+            .samples
+            .len()
+            .min(self.sample_limit - self.samples.len());
+        self.samples.extend_from_slice(&local.samples[..retained]);
+        self.backends |= local.backends;
+        if let (Some(total), Some(local)) = (&mut self.summary, &local.summary) {
+            total.merge(local)?;
+        }
+        Ok(())
+    }
+
+    /// Once a position cannot improve the prefix, later positions in this column cannot either.
+    #[inline]
+    pub(crate) fn can_sample(&self, row: u64, field_index: usize) -> bool {
+        self.sample_limit != 0
+            && (self.samples.len() < self.sample_limit
+                || self
+                    .samples
+                    .last()
+                    .is_some_and(|last| (row, field_index as u32) < (last.row, last.field_index)))
+    }
+
+    pub(crate) fn sample(&mut self, row: u64, field_index: usize, code: ErrorCode) {
+        if !self.can_sample(row, field_index) {
+            return;
+        }
+        let sample = ErrorSample {
+            row,
+            field_index: field_index as u32,
+            code,
+            reserved: [0; 3],
+        };
+        if self.samples.len() == self.sample_limit {
+            self.samples.pop();
+        }
+        let at = self.samples.partition_point(|current| {
+            (current.row, current.field_index) <= (sample.row, sample.field_index)
+        });
+        self.samples.insert(at, sample);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn record(
+        &mut self,
+        row: u64,
+        field_index: usize,
+        code: ErrorCode,
+    ) -> Result<(), String> {
+        self.error_count = self
+            .error_count
+            .checked_add(1)
+            .ok_or_else(|| "error count overflow".to_string())?;
+        self.sample(row, field_index, code);
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn finish(self, plan: WorkspacePlan) -> Result<ValidationReport, String> {
+        Ok(ValidationReport {
+            rows_examined: self.rows_examined,
+            error_count: self.error_count,
+            samples: self.samples,
+            summary: self.summary,
+            backends: self.backends,
+            effective_workers: usize::from(self.rows_examined != 0),
+            plan,
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct ValidationReport {
+    pub rows_examined: u64,
+    pub error_count: u64,
+    pub samples: Vec<ErrorSample>,
+    pub summary: Option<FailureCounts>,
+    pub(crate) backends: u8,
+    pub effective_workers: usize,
+    pub plan: WorkspacePlan,
+}
+
+impl ValidationReport {
+    pub fn simd_backends(&self) -> &'static [&'static str] {
+        const BACKENDS: [&[&str]; 8] = [
+            &[],
+            &["portable"],
+            &["neon"],
+            &["portable", "neon"],
+            &["avx2"],
+            &["portable", "avx2"],
+            &["neon", "avx2"],
+            &["portable", "neon", "avx2"],
+        ];
+        BACKENDS[self.backends as usize]
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundedText<const N: usize> {
+    bytes: [u8; N],
+    len: u16,
+}
+
+impl<const N: usize> BoundedText<N> {
+    pub fn new(value: &str) -> Self {
+        let truncated = value.len() > N;
+        let limit = if truncated { N.saturating_sub(3) } else { N };
+        let mut end = value.len().min(limit);
+        while !value.is_char_boundary(end) {
+            end -= 1;
+        }
+        let mut bytes = [0; N];
+        bytes[..end].copy_from_slice(&value.as_bytes()[..end]);
+        if truncated && N >= 3 {
+            bytes[end..end + 3].copy_from_slice("…".as_bytes());
+            end += 3;
+        }
+        Self {
+            bytes,
+            len: end as u16,
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..self.len as usize])
+            .expect("bounded text copies valid UTF-8")
+    }
+}
+
+pub fn bounded_text(value: &str, max_bytes: usize) -> String {
+    if value.len() <= max_bytes {
+        return value.to_owned();
+    }
+    const MARKER: &str = "…";
+    let usable = max_bytes.saturating_sub(MARKER.len());
+    let mut end = usable.min(value.len());
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut out = String::with_capacity(end + MARKER.len());
+    out.push_str(&value[..end]);
+    if max_bytes >= MARKER.len() {
+        out.push_str(MARKER);
+    }
+    out
+}

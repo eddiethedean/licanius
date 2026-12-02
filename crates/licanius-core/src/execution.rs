@@ -1,89 +1,10 @@
-use crate::{
-    Accumulator, CompiledSchema, FIELD_VIEW_BYTES, FailureCounts, PrimitiveType,
-    REPORT_FIXED_BYTES, SAMPLE_BYTES, SchemaPlan, ValidationReport,
-};
+use crate::report::Accumulator;
+use crate::{CompiledSchema, FailureCounts, PrimitiveType, ValidationReport, WorkspacePlan};
 use arrow_array::RecordBatch;
 use rayon::prelude::*;
-use std::mem::size_of;
 use std::thread::{self, JoinHandle};
 
-pub const MAX_WORKERS: usize = 64;
-pub const PARALLEL_SAMPLE_CAP: usize = 1024;
 const MIN_PARTITION_BYTES: usize = 4 * 1024 * 1024;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WorkspacePlan {
-    pub report_bytes: usize,
-    pub field_view_bytes: usize,
-    pub sample_bytes: usize,
-    pub schema_bytes: usize,
-    pub partition_bytes: usize,
-    pub scheduler_bytes: usize,
-    pub summary_bytes: usize,
-    pub required_bytes: usize,
-    pub requested_workers: usize,
-    pub effective_workers_upper_bound: usize,
-    summarize: bool,
-}
-
-impl WorkspacePlan {
-    #[cfg(test)]
-    pub fn for_schema(schema: &CompiledSchema, max_errors: usize) -> Result<Self, String> {
-        Self::new(schema.fields.len(), max_errors, 1, false)
-    }
-
-    pub fn new(
-        fields: usize,
-        max_errors: usize,
-        workers: usize,
-        summarize: bool,
-    ) -> Result<Self, String> {
-        if !(1..=MAX_WORKERS).contains(&workers) {
-            return Err("workers must be between 1 and 64".into());
-        }
-        let bound = if max_errors > PARALLEL_SAMPLE_CAP {
-            1
-        } else {
-            workers
-        };
-        let locals = if bound > 1 { bound } else { 0 };
-        let report_bytes = REPORT_FIXED_BYTES;
-        let schema_bytes = SchemaPlan::for_cap(max_errors)?.required_bytes;
-        let planned = (|| {
-            let sample_bytes = max_errors.checked_mul(SAMPLE_BYTES)?;
-            let partition_bytes =
-                locals.checked_mul(size_of::<Accumulator>().checked_add(sample_bytes)?)?;
-            let scheduler_bytes = locals.checked_mul(size_of::<JoinHandle<()>>())?;
-            let summary_bytes = if summarize {
-                FailureCounts::required_bytes(fields, false)
-                    .ok()?
-                    .checked_mul(1 + locals)?
-            } else {
-                0
-            };
-            let required_bytes = report_bytes
-                .checked_add(sample_bytes)?
-                .checked_add(schema_bytes)?
-                .checked_add(partition_bytes)?
-                .checked_add(scheduler_bytes)?
-                .checked_add(summary_bytes)?;
-            Some(Self {
-                report_bytes,
-                field_view_bytes: FIELD_VIEW_BYTES,
-                sample_bytes,
-                schema_bytes,
-                partition_bytes,
-                scheduler_bytes,
-                summary_bytes,
-                required_bytes,
-                requested_workers: workers,
-                effective_workers_upper_bound: bound,
-                summarize,
-            })
-        })();
-        planned.ok_or_else(|| "workspace size overflow".to_string())
-    }
-}
 
 #[derive(Default)]
 struct Executor {
@@ -179,35 +100,13 @@ impl ArrowExecution {
     }
 
     pub fn actual_plan(&self, schema_bytes: usize) -> Result<WorkspacePlan, String> {
-        let mut plan = self.plan;
-        plan.schema_bytes = schema_bytes;
-        plan.sample_bytes = self.total.sample_capacity_bytes()?;
-        plan.partition_bytes = self.partitions.capacity() * size_of::<Accumulator>();
-        plan.summary_bytes = self.total.summary.as_ref().map_or(0, FailureCounts::bytes);
-        plan.scheduler_bytes = self.executor.threads.capacity() * size_of::<JoinHandle<()>>();
-        for local in &self.partitions {
-            plan.partition_bytes = plan
-                .partition_bytes
-                .checked_add(local.sample_capacity_bytes()?)
-                .ok_or_else(|| "workspace size overflow".to_string())?;
-            plan.summary_bytes = plan
-                .summary_bytes
-                .checked_add(local.summary.as_ref().map_or(0, FailureCounts::bytes))
-                .ok_or_else(|| "workspace size overflow".to_string())?;
-        }
-        plan.required_bytes = [
-            plan.report_bytes,
-            plan.field_view_bytes,
-            plan.sample_bytes,
-            plan.schema_bytes,
-            plan.partition_bytes,
-            plan.scheduler_bytes,
-            plan.summary_bytes,
-        ]
-        .into_iter()
-        .try_fold(0usize, usize::checked_add)
-        .ok_or_else(|| "workspace size overflow".to_string())?;
-        Ok(plan)
+        self.plan.with_reservations(
+            &self.total,
+            &self.partitions,
+            self.partitions.capacity(),
+            self.executor.threads.capacity(),
+            schema_bytes,
+        )
     }
 
     pub fn add_batch(
@@ -277,9 +176,9 @@ impl ArrowExecution {
 fn estimated_work(schema: &CompiledSchema, batch: &RecordBatch) -> usize {
     let rows = batch.num_rows();
     schema
-        .fields
+        .fields()
         .iter()
-        .zip(&schema.arrow_rules)
+        .zip(schema.arrow_rules())
         .zip(batch.columns())
         .fold(0usize, |total, ((field, rule), array)| {
             let nulls = array.null_count();

@@ -1,6 +1,6 @@
 # Architecture and implementation
 
-This document describes Licanius 0.3.0 and its 0.2.0 baseline. For the public interface, see the [API reference](API.md). Phase 0.2 release evidence and limitations are retained in the [release record](releases/0.2.0.md).
+This document describes Licanius 0.3.0 and its 0.2.0 baseline. See the [API reference](API.md) for public behavior, the [refactor record](REFACTORING.md) for source changes, and the [0.2.0 release record](releases/0.2.0.md) for earlier evidence.
 
 ## Layer boundaries
 
@@ -35,10 +35,13 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 
 | Location | Responsibility |
 |---|---|
-| crates/licanius-core/src/lib.rs | Primitive schema and numeric rules, typed Arrow batch scan, bounded reports and workspace plan |
-| crates/licanius-core/src/execution.rs | Checked Arrow reservation, worker scheduling, joined batch-local scans and prefix reduction |
+| crates/licanius-core/src/lib.rs | Core crate exports |
+| crates/licanius-core/src/schema.rs and numeric.rs | Immutable primitive schema and canonical numeric checks |
+| crates/licanius-core/src/arrow_kernels.rs and execution.rs | Typed Arrow batch scans, scheduling, joined batch-local scans, and ordered partition reduction |
+| crates/licanius-core/src/report.rs and summary.rs | Checked counts, ordered bounded samples and summaries, and diagnostic text |
+| crates/licanius-core/src/workspace.rs | Checked workspace formulas and accounting for reserved capacities |
+| crates/licanius-core/src/schema_match.rs | Arrow metadata compatibility and bounded explanations |
 | crates/licanius-core/src/simd.rs | Runtime feature detection and contiguous UInt64 reducers |
-| crates/licanius-core/src/summary.rs | Fixed-domain counters and ordered summary iteration |
 | crates/licanius-python/src/lib.rs | PyO3 entry points and translation of compiled schema declarations |
 | crates/licanius-python/src/arrow/ | Arrow metadata preflight, capsule ownership, and one-batch-at-a-time execution |
 | crates/licanius-python/src/rows/ | Serial row traversal, strict scalar checks and coercion, bounded row diagnostics, and copy-on-write output |
@@ -47,13 +50,7 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | python/licanius/_declarations.py and _results.py | Scalar declarations, annotations, immutable reports and estimates, and public exceptions |
 | python/licanius/_schema.py and _compiler.py | Public schema methods and ordered, strict annotation compilation |
 | python/licanius/_schema_cache.py and _bridge.py | Weak identity-based schema caching and conversion of native results and exceptions |
-| crates/licanius-core/src/schema (future split) | expanded immutable fields, rules, type descriptors, storage metadata |
-| crates/licanius-core/src/validation (future split) | reference and optimized kernels |
-| Dedicated coercion module (future split) | Canonical scalar text/numeric conversion and checked target rules; current Python adapter implements conversion |
 | crates/licanius-core/src/text (0.6+) | bounded JSON/CSV readers; Arrow string adapters in 0.10 share coercion kernels |
-| crates/licanius-core/src/report (future split) | checked counts, ordered bounded samples, record layout |
-| crates/licanius-core/src/workspace (future split) | capacity calculations, reservations, accounting |
-| crates/licanius-core/src/arrow (future split) | approved owned Arrow batch views and physical storage adapters |
 | tests | Installed-wheel integration and Rust unit tests; independent row/coercion and Arrow oracles |
 | benchmarks | Synthetic Arrow and Python peer/optimization benchmarks; measured evidence and limitations in the release record |
 
