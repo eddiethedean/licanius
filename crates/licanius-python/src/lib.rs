@@ -5,8 +5,9 @@ use arrow_array::{Array, RecordBatch, RecordBatchOptions, StructArray};
 use arrow_schema::{DataType, Schema};
 use licanius_core::{
     ArrowExecution, Bound as NumericBound, BoundValue, BoundedText, CompiledSchema, ErrorCode,
-    FailureCounts, FieldRules, FieldSpec, PrimitiveType, ScalarValue, SchemaPlan, WorkspacePlan,
-    check_scalar, compare_schema, reserve_schema_issues,
+    FailureCounts, FieldRules, FieldSpec, PrimitiveType, ScalarValue, SchemaBudget,
+    SchemaComparisonError, SchemaPlan, WorkspacePlan, check_scalar, compare_schema,
+    reserve_schema_issues,
 };
 use pyo3::create_exception;
 use pyo3::exceptions::{PyAttributeError, PyException, PyMemoryError, PyTypeError, PyValueError};
@@ -295,6 +296,7 @@ struct StreamValidationContext<'a> {
     schema: &'a CompiledSchema,
     max_errors: usize,
     max_batches: Option<usize>,
+    memory_budget: usize,
     plan: WorkspacePlan,
     schema_plan: SchemaPlan,
     schema_issues: Vec<licanius_core::SchemaIssue>,
@@ -571,6 +573,7 @@ impl NativeSchema {
                         schema: &self.schema,
                         max_errors,
                         max_batches,
+                        memory_budget,
                         plan,
                         schema_plan,
                         schema_issues,
@@ -592,8 +595,12 @@ impl NativeSchema {
                             max_errors,
                             schema_plan,
                             schema_issues,
+                            SchemaBudget {
+                                other_bytes: plan.required_bytes - plan.schema_bytes,
+                                limit: memory_budget,
+                            },
                         )
-                        .map_err(map_core_error)?;
+                        .map_err(|error| map_schema_error(py, error))?;
                         if report.issue_count > 0 {
                             return Err(schema_mismatch(py, report));
                         }
@@ -748,8 +755,18 @@ impl NativeSchema {
         })?;
         let schema_capsule = method.call0()?;
         let arrow_schema = import_schema_capsule(py, schema_capsule.as_any())?;
-        let report = compare_schema(&self.schema, &arrow_schema, max_errors, plan, issues)
-            .map_err(map_core_error)?;
+        let report = compare_schema(
+            &self.schema,
+            &arrow_schema,
+            max_errors,
+            plan,
+            issues,
+            SchemaBudget {
+                other_bytes: 0,
+                limit: memory_budget,
+            },
+        )
+        .map_err(|error| map_schema_error(py, error))?;
         schema_report_to_dict(py, report)
     }
 }
@@ -1991,6 +2008,7 @@ fn validate_stream(
         schema,
         max_errors,
         max_batches,
+        memory_budget,
         plan,
         schema_plan,
         schema_issues,
@@ -2009,8 +2027,12 @@ fn validate_stream(
         max_errors,
         schema_plan,
         schema_issues,
+        SchemaBudget {
+            other_bytes: plan.required_bytes - plan.schema_bytes,
+            limit: memory_budget,
+        },
     )
-    .map_err(map_core_error)?;
+    .map_err(|error| map_schema_error(py, error))?;
     if report.issue_count > 0 {
         return Err(schema_mismatch(py, report));
     }
@@ -2241,6 +2263,10 @@ fn schema_report_to_dict(
     output.set_item("managed_bytes", report.managed_bytes)?;
     output.set_item("report_bytes", report.report_bytes)?;
     output.set_item("sample_bytes", report.sample_bytes)?;
+    let lookup_bytes = report.managed_bytes - report.report_bytes - report.sample_bytes;
+    if lookup_bytes != 0 {
+        output.set_item("schema_name_lookup_bytes", lookup_bytes)?;
+    }
     let issues = PyList::empty(py);
     for issue in report.issues {
         let item = PyDict::new(py);
@@ -2280,6 +2306,16 @@ fn memory_budget_error(py: Python<'_>, required: usize, budget: usize) -> PyErr 
     let _ = error.value(py).setattr("required_bytes", required);
     let _ = error.value(py).setattr("budget_bytes", budget);
     error
+}
+
+fn map_schema_error(py: Python<'_>, error: SchemaComparisonError) -> PyErr {
+    match error {
+        SchemaComparisonError::Core(error) => map_core_error(error),
+        SchemaComparisonError::MemoryBudget {
+            required_bytes,
+            budget_bytes,
+        } => memory_budget_error(py, required_bytes, budget_bytes),
+    }
 }
 
 fn map_core_error(error: String) -> PyErr {
