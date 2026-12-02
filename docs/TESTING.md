@@ -60,6 +60,21 @@ The [0.3 plan](phases/0.3.md) defines 3A–3G. The Rust fixture compares native 
 
 The manylinux x86-64 and macOS ARM64 wheel jobs set `LICANIUS_TEST_REQUIRE_PARALLEL=1` to require multiple effective workers on large batches. Installed-wheel tests check AVX2 and NEON dispatch against the scalar oracle on applicable hosts. The lifecycle fixtures check worker shutdown and release of consumed Arrow owners before control returns to Python.
 
+## Installed-wheel stress tests
+
+The release wheel matrix runs stress tests on all eight targets. The two musllinux wheels run them inside the matching architecture's Alpine containers on CPython 3.11 and 3.14. The other targets use the build interpreter. Windows ARM64 runs the dependency-free row tests. The other seven targets run both the row and Arrow suites. Each target uploads JUnit results as `stress-results-<target>`.
+
+- The row suite checks one million streamed records with exact counts and bounded samples, a one-item limit probe, and copy-on-write normalization across 160,000 records. It also checks late normalization failure and repeated report and exception round trips through a spawned process pool.
+- The Arrow suite checks serial and parallel 100-million-row streams using offset slices of one reusable backing batch. It checks exact counts, ordered diagnostics, fixed managed workspace, one-byte-short budgets, and unmodified buffers. Concurrent streams also verify recovery and buffer release after producer failures and batch limits.
+
+Run both suites with the release wheel installed and the pinned test dependencies available.
+
+```sh
+python -m pytest -q tests/stress/stress_rows.py tests/stress/stress_arrow.py
+```
+
+Run only `tests/stress/stress_rows.py` for the Windows ARM64 selection. The stress cases use deterministic inputs and correctness assertions. They record managed workspace through the public API. Dedicated performance runs measure throughput and sampled RSS.
+
 ## Method
 
 Unit tests in the Python-independent core, integration tests against installed wheels, and differential/property tests with a deliberately simple oracle not sharing hot-loop logic. Record seeds when random tests fail and retain reproductions. For streams, generate multiple partition/chunk/slice permutations of the same data; in 0.1 test observed exhaustion, empty batches and failure after valid batches with exactly-once release. In phase 0.2, exercise no-limit finite sources and limits of zero, below, exactly at and above finite source length. Use bounded tests with endless row and batch generators (including endless empty batches). Count pulls, assert at most one probe beyond the validation limit, verify the extra item is never validated and any acquired Arrow batch is released exactly once. A successful report must represent observed exhaustion; over-limit cases raise the documented exception and return no partial report. Test producer errors during the probe and invalid limit options rejected before consumption. Test producer errors with conforming buffers and rejected metadata; do not dereference arbitrary invalid locations. Use sanitizer/Miri/fuzzing where supported by the boundary being tested; document what cannot be tested in each environment.
