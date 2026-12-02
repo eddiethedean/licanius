@@ -71,7 +71,7 @@ Phase gates:
 
 Depends on 0.2.0. Outcome: competitive throughput without a dataset-sized mask.
 
-The [detailed 0.3 implementation plan](docs/phases/0.3.md) specifies additive APIs, call-owned worker lifecycle, exact summaries, portable SIMD policy, seven work packages, benchmark/README deliverables and release gates. Status: planned; 0.2.0 is the frozen published baseline.
+The [detailed 0.3 implementation plan](docs/phases/0.3.md) specifies additive APIs, call-owned worker lifecycle, exact summaries, portable SIMD policy, seven work packages, benchmark/README deliverables and release gates. The Phase 0.3 features are implemented in the repository build. Release acceptance is open and 0.2.0 is the frozen published baseline.
 
 Scope:
 - Fused type-specialized null/range/finite checks; native parallel partitioning, adaptive work estimates and serial threshold.

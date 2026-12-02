@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — Phase 0.3
+
+- Add adaptive native workers for CPU Arrow validation with deterministic partition-local samples and a pre-export workspace bound.
+- Add runtime-selected UInt64 range kernels and portable fallbacks, with requested/effective worker and selected-backend metadata.
+- Add opt-in exact failure summaries for Arrow and Python records, including explicit coercion, independent of the detail cap.
+- Add installed-wheel parity and ownership tests and a fresh-process benchmark comparing the repository build to the published 0.2.0 wheel.
+
 ## 0.2.0 — 2026-12-01
 
 - Published [Licanius 0.2.0 on PyPI](https://pypi.org/project/licanius/0.2.0/) from [`v0.2.0`](https://github.com/eddiethedean/licanius/releases/tag/v0.2.0). All 21 required release CI jobs passed, and all nine distribution hashes and the installed macOS ARM64 wheel were independently verified. See the [release record](docs/releases/0.2.0.md).

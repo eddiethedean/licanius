@@ -87,6 +87,7 @@ nav:
       - Roadmap: ROADMAP.md
       - Changelog: CHANGELOG.md
       - Release evidence:
+          - Phase 0.3 candidate: docs/releases/phase-0.3-candidate.md
           - Phase 0.2.0: docs/releases/0.2.0.md
           - Optimization research: docs/releases/optimization-research/README.md
   - Development:

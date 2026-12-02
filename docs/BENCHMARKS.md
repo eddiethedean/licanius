@@ -6,6 +6,8 @@ Licanius is designed to validate existing data quickly with predictable managed 
 
 Hover, tap, or use the keyboard to compare exact measured values by size. Highlight individual implementation families, expand the numerical tables, or download each chart’s exact data as CSV. The tables below summarize the same measurements. The explorer also includes every plotted size and scenario.
 
+The [Phase 0.3 candidate results](releases/phase-0.3-candidate.md) cover native worker scaling, the published 0.2.0 baseline, exact summaries and the 100M-row stress run.
+
 ## Measurement context
 
 The original Arrow and Python-row results below come from a local, hardened release-profile 0.2.0 pre-publication benchmark run against the actual 0.1.0 wheel downloaded from PyPI: Apple M4 Pro Mac mini, 24 GiB RAM, macOS 26.7.3, CPython 3.11.14, one configured worker. Timings are medians of three fresh process medians, with two warmups and five calls each. Input creation and schema compilation are outside the timer. Each RSS figure is a separate first-call sample with external 0.5 ms polling. An earlier independent [Linux VM run](releases/0.2.0-linux-peer-matrix.json) also measured the pre-hardening manylinux wheel; the figures below are specifically from the Mac.

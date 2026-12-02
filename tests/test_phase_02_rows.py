@@ -638,3 +638,88 @@ def test_unknown_unicode_key_keeps_bounded_report_and_exact_matching():
     assert report.errors[0].code == "extra_field"
     assert report.errors[0].field.endswith("…")
     assert len(report.errors[0].field.encode("utf-8")) <= 256
+
+
+@pytest.mark.parametrize("cap", [0, 1, 100, 1100])
+@pytest.mark.parametrize("coerce", [False, True])
+def test_grouped_row_counts_cover_uncapped_primary_issues_and_output(cap, coerce):
+    from licanius import Column, FailureCount, Ge, UInt8, ValidationModel
+
+    class SummaryModel(ValidationModel):
+        level: Annotated[UInt8, Column("long_" + "🧪" * 85), Ge(10)]
+        live: bool
+
+    name = "long_" + "🧪" * 85
+    rows = [
+        {name: "12", "live": "true"},
+        {name: "0", "live": None, "extra": 1, 9: True},
+        {"live": False, "other": 1},
+        object(),
+        {name: 300, "live": True},
+    ]
+    model = SummaryModel.compile()
+    report = model.validate_rows(iter(rows), max_errors=cap, summarize=True, coerce=coerce)
+    rendered = "long_" + "🧪" * 62 + "…"
+    expected = (
+        ((FailureCount(0, rendered, "lower_bound", 1),) if coerce else ())
+        + (FailureCount(0, rendered, "missing_field", 1), FailureCount(0, rendered, "out_of_range", 1))
+        + (() if coerce else (FailureCount(0, rendered, "type_mismatch", 2),))
+        + (FailureCount(1, "live", "null_not_allowed", 1),)
+        + (() if coerce else (FailureCount(1, "live", "type_mismatch", 1),))
+        + (FailureCount(None, None, "extra_field", 2), FailureCount(None, None, "invalid_key", 1),
+           FailureCount(None, None, "invalid_row", 1))
+    )
+    assert report.failure_summary == expected
+    assert report.error_count == sum(group.count for group in expected)
+    off = model.validate_rows(rows, max_errors=cap, coerce=coerce)
+    assert (report.error_count, report.errors) == (off.error_count, off.errors)
+    assert off.failure_summary is None
+    assert report.requested_workers == report.effective_workers == 1
+    assert report.simd_backends == ()
+    assert report.managed_bytes - off.managed_bytes == dict(report.capacities)["failure_summary"]
+    if coerce:
+        normalized_report, output = model.coerce_rows(rows, max_errors=cap, summarize=True)
+        assert output is None
+        assert normalized_report.failure_summary == expected
+        valid_source = [{name: 12, "live": True}]
+        valid_report, output = model.coerce_rows(valid_source, summarize=True)
+        assert valid_report.failure_summary == () and output is valid_source
+    assert model.validate_row({}, summarize=True).failure_summary == (
+        FailureCount(0, rendered, "missing_field", 1), FailureCount(1, "live", "missing_field", 1),
+    )
+    empty = model.validate_rows([], summarize=True)
+    assert empty.effective_workers == 0 and empty.failure_summary == ()
+
+
+def test_summary_options_and_budget_fail_before_iteration():
+    from licanius import InvalidOptionError, MemoryBudgetError, ValidationModel
+
+    class Record(ValidationModel):
+        value: int
+
+    class Untouched:
+        def __iter__(self):
+            pytest.fail("iterated before option or workspace validation")
+
+    schema = Record.compile()
+    plan = schema.estimate_workspace(mode="rows", summarize=True)
+    with pytest.raises(InvalidOptionError):
+        schema.estimate_workspace(mode="rows", workers=2)
+    with pytest.raises(InvalidOptionError):
+        schema.validate_rows(Untouched(), summarize=1)
+    with pytest.raises(MemoryBudgetError) as caught:
+        schema.validate_rows(Untouched(), summarize=True, memory_budget=plan.required_bytes - 1)
+    assert caught.value.required_bytes == plan.required_bytes
+    report = schema.validate_rows([{}], summarize=True, memory_budget=plan.required_bytes)
+    assert report.managed_bytes == plan.required_bytes == sum(dict(report.capacities).values())
+
+
+def test_legacy_validation_report_construction_and_execution_metadata_equality():
+    from dataclasses import replace
+    from licanius import ValidationReport, WorkspaceEstimate
+
+    report = ValidationReport(0, 0, (), True, False, 0, ())
+    assert report.effective_workers is None and report.failure_summary is None
+    assert report == replace(report, requested_workers=4, effective_workers=0)
+    estimate = WorkspaceEstimate(0, (), "exact")
+    assert estimate.requested_workers == estimate.effective_workers_upper_bound == 1

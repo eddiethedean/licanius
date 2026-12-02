@@ -1,6 +1,6 @@
 # Architecture and implementation
 
-This document describes the 0.2.0 architecture and distinguishes proposed extensions. For the public interface, see the [API reference](API.md). Phase 0.2 release evidence and limitations are retained in the [release record](releases/0.2.0.md).
+This document describes the published 0.2.0 baseline and the Phase 0.3 repository implementation. For the public interface, see the [API reference](API.md). Phase 0.2 release evidence and limitations are retained in the [release record](releases/0.2.0.md).
 
 ## Layer boundaries
 
@@ -25,7 +25,7 @@ Rust core: typed Arrow scans        Native scalar checks and optional output
               Python report / requested output
 ```
 
-The core crate is Python-independent and owns eleven primitive descriptors, compiled numeric rules, typed serial Arrow scans, checked counters, bounded report samples and workspace planning. The PyO3 crate owns Arrow C Data/Stream capsule transfer, exact Python dictionary validation, scalar coercion, copy-on-write normalized output and error mapping. The Python package compiles ordered declarations, aliases, nullability, constraints and external names, caches immutable schemas by model class, and adapts native reports. It has no PyArrow or Polars runtime dependency. Arrow Rust array/schema crates are pinned in `Cargo.lock` with the FFI feature enabled; Rayon is not included. The [0.2 phase plan](phases/0.2.md) records implementation details.
+The core crate is Python-independent and owns eleven primitive descriptors, compiled numeric rules, typed serial Arrow scans, checked counters, bounded report samples and workspace planning. The PyO3 crate owns Arrow C Data/Stream capsule transfer, exact Python dictionary validation, scalar coercion, copy-on-write normalized output and error mapping. The Python package compiles ordered declarations, aliases, nullability, constraints and external names, caches immutable schemas by model class, and adapts native reports. It has no PyArrow or Polars runtime dependency. Arrow Rust array/buffer/schema crates are pinned in `Cargo.lock`. Phase 0.3 uses a pinned, call-owned Rayon executor for adaptive Arrow partitioning. The [0.2 phase plan](phases/0.2.md) records implementation details.
 
 The planned 0.7 compiler will build immutable fixed-schema struct/list descriptors from reusable ValidationModel and supported TypedDict declarations. Share compiled acyclic child schemas, resolve forward annotations once, and retain local alias/nullability/constraint metadata at each reference. Reject unresolved or recursive schema graphs. Use the same descriptors for Arrow and exact Python nested values; maintain bounded depth-first traversal state, typed path segments and checked counters per worker. Null/invalid parents suppress inaccessible descendants; a valid container with a failed length rule still validates accessible children. Track active ancestors only for Python object cycles and allow shared acyclic subobjects. Strict/report-only leaves and containers remain untouched; explicit Python normalization reuses unchanged subtrees and copies modified ancestor paths. Account output separately.
 
@@ -36,6 +36,9 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | Location | Responsibility |
 |---|---|
 | crates/licanius-core/src/lib.rs | Primitive schema and numeric rules, typed Arrow batch scan, bounded reports and workspace plan |
+| crates/licanius-core/src/execution.rs | Checked Arrow reservation, worker scheduling, joined batch-local scans and prefix reduction |
+| crates/licanius-core/src/simd.rs | Runtime feature detection and contiguous UInt64 reducers |
+| crates/licanius-core/src/summary.rs | Fixed-domain counters and ordered summary iteration |
 | crates/licanius-python/src/lib.rs | PyO3 entry points, Arrow capsule ownership, native Python record checks, scalar coercion and normalized output |
 | python/licanius | current declarative API, type aliases, immutable reports and estimates |
 | crates/licanius-core/src/schema (future split) | expanded immutable fields, rules, type descriptors, storage metadata |
@@ -48,7 +51,7 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | tests | Installed-wheel integration and Rust unit tests; independent row/coercion and Arrow oracles |
 | benchmarks | Synthetic Arrow and Python peer/optimization benchmarks; measured evidence and limitations in the release record |
 
-0.2.0 supports all eleven fixed-width numeric/Boolean descriptors, strict CPU Arrow and exact Python dictionary validation, explicit Python scalar coercion, capped deterministic diagnostics and mode-specific matching-input workspace estimates. Only the explicit normalized output operation can reconstruct changed dictionaries. Nested or encoded Arrow and parallel workers remain future work.
+0.2.0 supports all eleven fixed-width numeric/Boolean descriptors, strict CPU Arrow and exact Python dictionary validation, explicit Python scalar coercion, capped deterministic diagnostics and mode-specific matching-input workspace estimates. Only the explicit normalized output operation can reconstruct changed dictionaries. Phase 0.3 adds parallel Arrow partitions and optional failure summaries on both validation paths.
 
 ## Ownership and FFI
 
@@ -68,7 +71,7 @@ Coercion uses target-native temporary scalars and the same bounded report/worksp
 
 ## Dispatch and data paths
 
-The 0.1 row-wise scan is the straightforward reference. 0.2 implements a portable typed column engine with type/rule dispatch outside the hot loop, count reductions separated from bounded ordered sampling, and a matching-schema fast path without weakening pre-export budget checks. In 0.3 specialize full-domain, one-sided and two-sided bounds and finite floats, adaptive bitmap words and tiles, per-partition bounded samples and lazy workers. Null bitmap handling must respect bit offsets, all valid/null/mixed chunks and suppress null payload values. Tile sample when it can improve prefix; continue count through all data. SIMD loads use complete initialized in-bounds vectors and scalar remainder; parity with scalar on every architecture; portable builds use runtime detection, never unsafe fast-math. Adaptive worker planning based on real touched bytes/chunks, threshold measured against spawn overhead. Planned 0.3 workers are call-owned, partition one imported batch by contiguous row ranges, join before releasing owners, and never call Python while scanning. The [phase plan](phases/0.3.md#5-execution-planner-and-ownership) fixes pre-export reservation and optional grouped failure counters. In 0.4 use physical run/key work estimates, bounded dense/direct-mapped dictionary tables and global report quotas. See [the optimization inventory](OPTIMIZATIONS.md) for the implementation detail and evidence gates.
+The 0.1 row-wise scan is the straightforward reference. 0.2 implements a portable typed column engine with type/rule dispatch outside the hot loop, count reductions separated from bounded ordered sampling, and a matching-schema fast path without weakening pre-export budget checks. In 0.3 specialize full-domain, one-sided and two-sided bounds and finite floats, adaptive bitmap words and tiles, per-partition bounded samples and lazy workers. Null bitmap handling must respect bit offsets, all valid/null/mixed chunks and suppress null payload values. Tile sample when it can improve prefix; continue count through all data. SIMD loads use complete initialized in-bounds vectors and scalar remainder; parity with scalar on every architecture; portable builds use runtime detection, never unsafe fast-math. Adaptive worker planning based on real touched bytes/chunks, threshold measured against spawn overhead. Phase 0.3 workers are call-owned, partition one imported batch by contiguous row ranges, join before releasing owners, and never call Python while scanning. The [phase plan](phases/0.3.md#5-execution-planner-and-ownership) fixes pre-export reservation and optional grouped failure counters. In 0.4 use physical run/key work estimates, bounded dense/direct-mapped dictionary tables and global report quotas. See [the optimization inventory](OPTIMIZATIONS.md) for the implementation detail and evidence gates.
 
 Row model validates existing exact dicts in one traversal, with schema-width reusable presence/code scratch, verified positional lookup and compiled small/wide fallback. Specialize strict and report-only paths to avoid conversion or boxing work. Bound retained compiled schemas and key metadata; Python object path retains GIL and does not promise parallelism. No dynamic Python callbacks on hot native buffers.
 

@@ -105,6 +105,10 @@ For more examples, explore the [schema guide](https://licanius.readthedocs.io/en
 
 0.2.0 supports flat fixed-width numeric and Boolean schemas, compatible CPU Arrow tables/batches/streams, and exact Python dictionaries. Wheels target Linux (glibc/musl), macOS and Windows on x86-64 and ARM64; Windows ARM64 Arrow producer support is not yet established. Direct Polars ingestion, string fields, nested models, raw JSON/CSV, parallel workers and FastAPI are later roadmap features. See the [platform matrix](https://licanius.readthedocs.io/en/latest/docs/RELEASING/#python-wheel-targets) and [roadmap](https://licanius.readthedocs.io/en/latest/ROADMAP/) for details.
 
+### Phase 0.3 development build
+
+The repository build adds native Arrow worker requests and exact field/code summaries for Arrow and Python records. Existing calls use one worker and keep summaries disabled by default. The published install command above selects the released interface. See the [Phase 0.3 plan](https://licanius.readthedocs.io/en/latest/docs/phases/0.3/) the [development API](https://licanius.readthedocs.io/en/latest/docs/API/), and [candidate benchmark evidence](https://licanius.readthedocs.io/en/latest/docs/releases/phase-0.3-candidate/).
+
 ## Documentation and contributing
 
 - [Full API reference](https://licanius.readthedocs.io/en/latest/docs/API/)

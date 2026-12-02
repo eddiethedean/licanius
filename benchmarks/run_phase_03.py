@@ -1,0 +1,524 @@
+#!/usr/bin/env python3
+"""Paired fresh-process benchmarks for Phase 0.3 release-shaped wheels."""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import gc
+from importlib.metadata import version
+import json
+import os
+from pathlib import Path
+import platform
+import random
+import statistics
+import sys
+import time
+from zipfile import ZipFile
+
+import psutil
+
+from run_phase_02 import (
+    build_licanius_model, command_version, cpu_model, file_sha256, make_rows,
+    parent_run, polars_count, pyarrow_count,
+)
+
+SEED = 371114
+WORKERS = (1, 2, 4, 6, 8, 12)
+FIELDS = ("employee_id", "age", "salary")
+ROWS_FIELDS = (*FIELDS, "active")
+
+
+def matrix(groups, portable):
+    cells = []
+
+    def add(group, scenario, *engines):
+        if group in groups:
+            cells.extend((group, scenario, engine) for engine in engines)
+
+    for n in (0, 10_000, 100_000, 1_000_000, 5_000_000):
+        add("arrow", f"arrow:{n}:valid:100", "published", "candidate-1", "candidate-4", "candidate-8")
+    for cap in (0, 1, 100, 2048):
+        for pattern in ("dense", "sparse", "nullable", "nonfinite"):
+            add("arrow", f"arrow:1000000:{pattern}:{cap}", "published", "candidate-1", "candidate-4")
+    for pattern in ("dense", "sparse", "nullable", "nonfinite"):
+        add("arrow", f"arrow:1000000:{pattern}:100", "pyarrow", "polars-1",
+            "candidate-4-summary")
+    for n in (10_000, 100_000, 5_000_000):
+        add("arrow", f"arrow:{n}:valid:100", "pyarrow", "polars-1", "candidate-1-frame")
+    add("arrow", "arrow:5000000:valid:100", "polars-4", "candidate-4-frame", "candidate-4-summary")
+    if portable:
+        add("arrow", "arrow:5000000:valid:100", "portable-1", "portable-4")
+
+    add("scheduling", "arrow:5000000:valid:100",
+        *(f"candidate-{w}" for w in WORKERS), *(f"read-{w}" for w in WORKERS),
+        "candidate-4-chunked", "candidate-4-concurrent")
+    for n in (10_000, 100_000, 1_000_000):
+        add("scheduling", f"arrow:{n}:valid:100", "candidate-2", "candidate-4-chunked")
+    for pattern in ("clustered", "alternating", "all-null"):
+        add("scheduling", f"arrow:1000000:{pattern}:100", "published", "candidate-1", "candidate-4")
+    add("stress", "arrow:100000000:valid:100", "candidate-8", "candidate-8-summary", "read-8")
+    for n in (10_000, 100_000, 1_000_000, 5_000_000):
+        add("stress", f"arrow:{n}:valid:100", "candidate-8-summary")
+    add("scheduling", "arrow:5000000:valid:100", "candidate-4-large-chunked")
+
+    for n in (100_000, 500_000):
+        for pattern in ("valid", "range", "missing", "null", "mixed", "coerce", "output"):
+            add("rows", f"rows:{n}:{pattern}:100", "published", "candidate-1", "candidate-1-summary")
+        for cap in (0, 1):
+            add("rows", f"rows:{n}:mixed:{cap}", "published", "candidate-1", "candidate-1-summary")
+    for pattern in ("valid", "missing", "mixed"):
+        add("peers", f"rows:500000:{pattern}:100", "pydantic-discard", "pydantic-batch",
+            "msgspec-discard", "msgspec-batch")
+    add("peers", "rows:100000:coerce:100", "pydantic-coerce", "msgspec-coerce")
+    for width in (1, 3, 11, 16):
+        for rules in ("range", "combined"):
+            add("widths", f"width:100000:{width}:{rules}", "published", "candidate-1", "candidate-4")
+    # Each scenario/engine combination is sampled once per randomized round.
+    return list({(scenario, engine): group for group, scenario, engine in cells}.items())
+
+
+def arrow_input(n, pattern):
+    import numpy as np
+
+    ids = np.arange(1, n + 1, dtype=np.uint64)
+    ages = np.full(n, 35, dtype=np.uint8)
+    salaries = np.full(n, 1000.0, dtype=np.float64)
+    mask = None
+    groups = Counter()
+    defects = []
+
+    def channel(field, code, rows):
+        groups[field, code] = len(rows)
+        defects.extend((row, field, code) for row in rows[:2048])
+
+    if pattern == "dense":
+        ids.fill(0)
+        ages.fill(0)
+        salaries.fill(-1.0)
+        for field in range(3):
+            channel(field, "lower_bound", range(n))
+    elif pattern == "sparse":
+        ids[99::100] = 0
+        channel(0, "lower_bound", range(99, n, 100))
+        if (n - 1) % 100 != 99:
+            ids[-1] = 0
+            groups[0, "lower_bound"] += 1
+            defects.append((n - 1, 0, "lower_bound"))
+    elif pattern == "nullable":
+        mask = np.zeros(n, dtype=bool)
+        mask[::997] = True
+        salaries[-1] = -1.0
+        mask[-1] = False
+        channel(2, "null_not_allowed", range(0, n - 1, 997))
+        channel(2, "lower_bound", range(n - 1, n))
+    elif pattern == "nonfinite":
+        salaries[::211] = np.inf
+        salaries[1::211] = np.nan
+        for offset in (0, 1):
+            indices = range(offset, n, 211)
+            groups[2, "non_finite"] += len(indices)
+            defects.extend((row, 2, "non_finite") for row in indices[:2048])
+    elif pattern in ("clustered", "alternating", "all-null"):
+        mask = np.zeros(n, dtype=bool)
+        affected = {
+            "clustered": range(n // 4, (3 * n) // 4),
+            "alternating": range(0, n, 2),
+            "all-null": range(n),
+        }[pattern]
+        mask[affected.start:affected.stop:affected.step] = True
+        channel(2, "null_not_allowed", affected)
+    return (ids, ages, salaries), mask, groups, sorted(defects)
+
+
+def read_reduction(arrays, workers):
+    def reduce_chunk(chunk):
+        # Sum in each physical type. Integer wrap is intentional here.
+        return tuple(a.sum(dtype=a.dtype).item() for a in chunk)
+
+    if workers == 1:
+        return lambda: reduce_chunk(arrays), None
+    executor = ThreadPoolExecutor(workers)
+    rows = len(arrays[0])
+    chunks = [
+        tuple(a[rows*i//workers:rows*(i+1)//workers] for a in arrays)
+        for i in range(workers)
+    ]
+    return lambda: tuple(executor.map(reduce_chunk, chunks)), executor
+
+
+def report_verifier(n, groups, prefix, cap, fields, summarize):
+    count = sum(groups.values())
+    expected_prefix = [(r, f, fields[f], code) for r, f, code in prefix[:cap]]
+    expected_summary = [(f, fields[f], code, total) for (f, code), total in sorted(groups.items())]
+
+    def verify(report):
+        assert report.rows_examined == n and report.error_count == count
+        assert report.valid == (count == 0) and report.truncated == (count > cap)
+        assert [(e.row, e.field_index, e.field, e.code) for e in report.errors] == expected_prefix
+        if summarize:
+            assert [(g.field_index, g.field, g.code, g.count) for g in report.failure_summary] == expected_summary
+        else:
+            assert getattr(report, "failure_summary", None) is None
+        capacities = dict(report.capacities)
+        assert report.managed_bytes == sum(capacities.values())
+        return {
+            "error_count": count, "samples": len(report.errors), "managed_bytes": report.managed_bytes,
+            "capacities": capacities, "effective_workers": getattr(report, "effective_workers", 1 if n else 0),
+            "backends": getattr(report, "simd_backends", None),
+        }
+
+    return verify
+
+
+def arrow_case(n, pattern, cap, engine):
+    import licanius
+    import pyarrow as pa
+
+    arrays, mask, groups, prefix = arrow_input(n, pattern)
+    batch = pa.RecordBatch.from_arrays(
+        [pa.array(arrays[0]), pa.array(arrays[1]), pa.array(arrays[2], mask=mask)], FIELDS,
+    )
+    requested = int(engine.split("-")[1]) if "-" in engine and engine != "pyarrow" and engine != "published" else 1
+    summarize = engine.endswith("-summary")
+    metadata = {"rows": n, "requested_workers": requested, "max_errors": cap,
+                "summarize": summarize, "input_logical_bytes": batch.nbytes,
+                "layout": "one CPU Arrow record batch", "contract": "full count and bounded ordered details"}
+    if engine.startswith("read-"):
+        call, executor = read_reduction(arrays, requested)
+        expected = call()
+
+        def verify_read(result):
+            assert result == expected
+            return {"read_reduction": result}
+
+        metadata.update(contract="physical-width NumPy sums, no validation", layout="prepared NumPy views")
+        # Bound method captured in the closure retains the executor for the case.
+        return call, verify_read, metadata, executor
+
+    frame = None
+    if engine.startswith("polars") or engine.endswith("-frame"):
+        import polars as pl
+
+        assert pl.thread_pool_size() == requested
+        frame = pl.DataFrame({name: array for name, array in zip(FIELDS, arrays)})
+        if mask is not None:
+            frame = frame.with_columns(pl.when(pl.Series(mask)).then(None).otherwise(pl.col("salary")).alias("salary"))
+        metadata["layout"] = "independently prepared native Polars frame"
+
+    if engine == "pyarrow" or engine.startswith("polars"):
+        pa.set_cpu_count(1)
+        table = pa.Table.from_batches([batch])
+        call = (lambda: pyarrow_count(table)) if engine == "pyarrow" else (lambda: polars_count(frame))
+
+        def verify_count(count):
+            assert count == sum(groups.values())
+            return {"error_count": count}
+
+        metadata["contract"] = "schema guard and full invalid cell counts"
+        return call, verify_count, metadata, None
+
+    schema = build_licanius_model(licanius, with_active=False)
+    options = {"max_errors": cap}
+    if engine != "published":
+        options.update(workers=requested, summarize=summarize)
+    executor = None
+    verify = report_verifier(n, groups, prefix, cap, FIELDS, summarize)
+    if engine.endswith("-chunked"):
+        if engine.endswith("-large-chunked"):
+            stride = 1_100_003
+        else:
+            stride = 5_000 if n < 1_000_000 else 350_003
+        chunks = [batch.slice(0, 0), *(batch.slice(i, stride) for i in range(0, n, stride))]
+        metadata["layout"] = f"{len(chunks)} streamed batches including an empty batch"
+        call = lambda: schema.validate_many(pa.RecordBatchReader.from_batches(batch.schema, chunks), **options)
+    elif engine.endswith("-concurrent"):
+        executor = ThreadPoolExecutor(2)
+        verify_report = verify
+
+        def validate(_):
+            started = time.perf_counter_ns()
+            report = schema.validate_many(batch, **options)
+            return report, time.perf_counter_ns() - started
+
+        def verify_pair(pair):
+            return {**verify_report(pair[0][0]), "second_call": verify_report(pair[1][0]),
+                    "individual_ns": [pair[0][1], pair[1][1]]}
+
+        metadata["layout"] += ", shared by two concurrent calls"
+        call = lambda: tuple(executor.map(validate, range(2)))
+        verify = verify_pair
+    elif frame is not None:
+        if hasattr(frame, "__arrow_c_stream__") or hasattr(frame, "__arrow_c_array__"):
+            call = lambda: schema.validate_many(frame, **options)
+        else:
+            metadata["layout"] += ", to_arrow export inside timer"
+            call = lambda: schema.validate_many(frame.to_arrow(), **options)
+    else:
+        call = lambda: schema.validate_many(batch, **options)
+    return call, verify, metadata, executor
+
+
+def rows_case(n, pattern, cap, engine):
+    import licanius
+
+    input_rows = make_rows(n, 100 if pattern in ("coerce", "output") else 0)
+    groups = Counter()
+    prefix = []
+    if pattern in ("range", "missing", "null", "mixed"):
+        step = 10 if pattern == "mixed" else 100
+        for index, row in enumerate(range(step - 1, n, step)):
+            defect = ("range", "missing", "null")[index % 3] if pattern == "mixed" else pattern
+            if defect == "range":
+                input_rows[row]["age"] = 0
+                field, code = 1, "lower_bound"
+            elif defect == "missing":
+                del input_rows[row]["age"]
+                field, code = 1, "missing_field"
+            else:
+                input_rows[row]["salary"] = None
+                field, code = 2, "null_not_allowed"
+            groups[field, code] += 1
+            if len(prefix) < cap:
+                prefix.append((row, field, code))
+    summarize = engine.endswith("-summary")
+    metadata = {"rows": n, "requested_workers": 1, "max_errors": cap, "summarize": summarize,
+                "layout": "prepared Python dictionaries", "contract": "full bounded report"}
+    if engine.startswith(("pydantic", "msgspec")):
+        return rows_peer(input_rows, engine, sum(groups.values()), prefix, metadata)
+
+    schema = build_licanius_model(licanius, with_active=True)
+    options = {"max_errors": cap}
+    if engine != "published":
+        options["summarize"] = summarize
+    verify_report = report_verifier(n, groups, prefix, cap, ROWS_FIELDS, summarize)
+    if pattern == "output":
+        metadata["contract"] += "; retained normalized dictionaries"
+        call = lambda: schema.coerce_rows(input_rows, **options)
+
+        def verify(result):
+            report, output = result
+            assert output is not input_rows and len(output) == n
+            for index in {0, n // 2, n - 1}:
+                assert output[index] == {"employee_id": index + 1, "age": 35, "salary": 1000.0, "active": True}
+                assert input_rows[index]["age"] == "35"
+            return verify_report(report)
+    else:
+        call = lambda: schema.validate_rows(input_rows, coerce=pattern == "coerce", **options)
+        verify = verify_report
+    return call, verify, metadata, None
+
+
+def rows_peer(rows, engine, expected, prefix, metadata):
+    import msgspec
+    import pydantic
+
+    from run_phase_02 import build_peers
+
+    peers = build_peers()
+    count = len(rows)
+    is_pydantic = engine.startswith("pydantic")
+    exc_type = pydantic.ValidationError if is_pydantic else msgspec.ValidationError
+    if engine.endswith("-discard"):
+        one = (peers["pydantic_strict_row"].model_validate if is_pydantic else
+               lambda row: msgspec.convert(row, type=peers["msgspec_row"], strict=True))
+
+        def call():
+            bad = 0
+            for row in rows:
+                try:
+                    one(row)
+                except exc_type:
+                    bad += 1
+            return bad
+
+        def verify(result):
+            assert result == expected
+            return {"invalid_records": result}
+
+        metadata["contract"] = "full scan; constructs and discards each valid object; counts invalid records"
+    else:
+        coerce = engine.endswith("-coerce")
+        if is_pydantic:
+            adapter = peers["pydantic_lax_adapter" if coerce else "pydantic_strict_adapter"]
+            convert = lambda: adapter.validate_python(rows, strict=not coerce)
+        else:
+            convert = lambda: msgspec.convert(rows, type=peers["msgspec_type"], strict=not coerce)
+
+        def call():
+            try:
+                return convert()
+            except exc_type as caught:
+                return caught
+
+        def verify(result):
+            if not expected:
+                assert len(result) == count
+                return {"rows_returned": len(result)}
+            assert isinstance(result, exc_type)
+            if is_pydantic:
+                assert result.error_count() == expected
+                return {"error_count": expected}
+            assert f"$[{prefix[0][0]}]" in str(result)
+            return {"failed_fast_at_row": prefix[0][0]}
+
+        metadata["contract"] = ("retained models or full error collection" if is_pydantic else
+                                 "retained Structs or fail-fast on the first invalid record")
+    return call, verify, metadata, None
+
+
+def prepare(scenario, engine):
+    category, size, shape, cap = scenario.split(":")
+    if category == "arrow":
+        return arrow_case(int(size), shape, int(cap), engine)
+    if category == "rows":
+        return rows_case(int(size), shape, int(cap), engine)
+
+    import licanius
+    import numpy as np
+    import pyarrow as pa
+    from phase02_release_matrix import WIDTHS, model, wide_declarations
+
+    rows, width, rules = int(size), int(shape), cap
+    declarations = wide_declarations(licanius, width, rules)
+    columns = []
+    for i in range(width):
+        kind = WIDTHS[i % len(WIDTHS)]
+        dtype = np.bool_ if kind == "Bool" else getattr(np, kind.lower())
+        columns.append(pa.array(np.full(rows + 7, True if kind == "Bool" else 4, dtype=dtype)).slice(7))
+    names = list(declarations)
+    batch = pa.RecordBatch.from_arrays(columns, names)
+    schema = model(licanius, declarations).compile()
+    requested = 1 if engine == "published" else int(engine.split("-")[1])
+    options = {} if engine == "published" else {"workers": requested}
+    return (lambda: schema.validate_many(batch, **options),
+            report_verifier(rows, {}, [], 100, names, False),
+            {"rows": rows, "width": width, "rules": rules, "requested_workers": requested,
+             "input_logical_bytes": batch.nbytes, "contract": "full bounded report on a sliced batch"}, None)
+
+
+def worker(args):
+    if args.package_path:
+        sys.path.insert(0, args.package_path)
+    call, verify, metadata, executor = prepare(args.scenario, args.engine)
+    try:
+        for _ in range(args.warmups):
+            verify(call())
+        gc.collect()
+        # Calibrate the tiny public calls while keeping first-call RSS separate.
+        tiny = args.scenario.startswith("arrow:") and metadata["rows"] <= 10_000
+        calls_per_sample = 64 if tiny and args.warmups else 1
+        print(json.dumps({"phase": "ready", "scenario": args.scenario, "engine": args.engine,
+                          "calls_per_sample": calls_per_sample, **metadata}), flush=True)
+        assert sys.stdin.readline().strip() == "START"
+        timings = []
+        individual = []
+        for _ in range(args.repetitions):
+            start = time.perf_counter_ns()
+            for _ in range(calls_per_sample):
+                value = call()
+            timings.append((time.perf_counter_ns() - start) / calls_per_sample)
+            verified = verify(value)
+            if "individual_ns" in verified:
+                individual.append(verified["individual_ns"])
+            del value
+        hwm = getattr(psutil.Process().memory_info(), "peak_wset", None)
+        try:
+            import resource
+        except ImportError:
+            pass
+        else:
+            hwm = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+        print(json.dumps({"phase": "result", "timings_ns": timings, "median_ns": statistics.median(timings),
+                          "verification": verified, "rss_hwm_bytes": hwm, "concurrent_individual_ns": individual}),
+              flush=True)
+    finally:
+        if executor is not None:
+            executor.shutdown()
+
+
+def check_artifact(site, wheel):
+    with ZipFile(wheel) as archive:
+        files = [name for name in archive.namelist() if name.startswith("licanius/") and not name.endswith("/")]
+        if not files or any((site / name).read_bytes() != archive.read(name) for name in files):
+            raise ValueError(f"{site} differs from {wheel}")
+    return {"filename": wheel.name, "sha256": file_sha256(wheel)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--worker", action="store_true")
+    parser.add_argument("--scenario")
+    parser.add_argument("--engine")
+    parser.add_argument("--package-path")
+    for variant in ("candidate", "published", "portable"):
+        parser.add_argument(f"--{variant}-site", type=Path)
+        parser.add_argument(f"--{variant}-wheel", type=Path)
+    parser.add_argument("--processes", type=int, default=3)
+    parser.add_argument("--warmups", type=int, default=2)
+    parser.add_argument("--repetitions", type=int, default=5)
+    parser.add_argument("--groups", nargs="+", choices=("arrow", "rows", "scheduling", "stress", "peers", "widths"),
+                        default=("arrow", "rows", "scheduling", "peers", "widths"))
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    if args.warmups < 0 or args.repetitions < 1 or args.processes < 1:
+        parser.error("invalid repetition counts")
+    if args.worker:
+        return worker(args)
+    artifacts = {}
+    for variant in ("candidate", "published", "portable"):
+        site, wheel = getattr(args, f"{variant}_site"), getattr(args, f"{variant}_wheel")
+        if variant == "portable" and site is None and wheel is None:
+            continue
+        if site is None or wheel is None:
+            parser.error(f"--{variant}-site and --{variant}-wheel must be supplied together")
+        artifacts[variant] = check_artifact(site, wheel)
+    published_manifest = Path(__file__).resolve().parents[1] / "docs/releases/0.2.0-pypi-verification.json"
+    verified_hashes = json.loads(published_manifest.read_text(encoding="utf-8"))["published_artifact_hashes"]
+    baseline = artifacts["published"]
+    if verified_hashes.get(baseline["filename"]) != baseline["sha256"]:
+        parser.error("the baseline does not match an independently verified 0.2.0 release wheel")
+    if args.output is None:
+        parser.error("--output is required")
+    configuration = {"processes": args.processes, "warmups": args.warmups, "repetitions": args.repetitions,
+                     "shuffle_seed": SEED, "rss_interval_ms": 1, "groups": args.groups}
+    evidence = {"configuration": configuration, "artifacts": artifacts, "platform": platform.platform(),
+                "cpu": cpu_model(), "ram_bytes": psutil.virtual_memory().total, "logical_cpus": psutil.cpu_count(),
+                "python": platform.python_version(), "rustc": command_version(["rustc", "-Vv"]),
+                "checkout_base": command_version(["git", "rev-parse", "HEAD"]),
+                "dependencies": {pkg: version(pkg) for pkg in ("pyarrow", "numpy", "polars", "psutil", "pydantic", "msgspec")},
+                "load_start": os.getloadavg() if hasattr(os, "getloadavg") else None,
+                "timing_runs": [], "cold_runs": []}
+    cases = matrix(args.groups, "portable" in artifacts)
+    rng = random.Random(SEED)
+    if not cases:
+        parser.error("no benchmark cases selected")
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+
+    def save():
+        args.output.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+
+    for index in range(args.processes):
+        rng.shuffle(cases)
+        for (scenario, engine), group in cases:
+            variant = engine.split("-")[0] if engine.startswith(("published", "portable")) else "candidate"
+            site = getattr(args, f"{variant}_site")
+            polars_threads = engine.split("-")[1] if engine.startswith("polars") or engine.endswith("-frame") else "1"
+            env = {**os.environ, "POLARS_MAX_THREADS": polars_threads, "OMP_NUM_THREADS": "1",
+                   "OPENBLAS_NUM_THREADS": "1"}
+            record = parent_run(Path(__file__).resolve(), scenario, engine, str(site), index, args.warmups,
+                                args.repetitions, 1, env)
+            evidence["timing_runs"].append({**record, "group": group})
+            if index == 0 and scenario.split(":")[-1] == "100" and engine in ("published", "candidate-1", "candidate-4", "candidate-8"):
+                cold = parent_run(Path(__file__).resolve(), scenario, engine, str(site), index, 0, 1, 1, env)
+                evidence["cold_runs"].append({**cold, "group": group})
+            save()
+            print(f"{index + 1}/{args.processes} {scenario} {engine}", flush=True)
+    evidence["load_end"] = os.getloadavg() if hasattr(os, "getloadavg") else None
+    save()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,6 +1,6 @@
 # Dependency and license inventory
 
-This snapshot reflects the locked Rust graph used for the 0.1 implementation. It was generated from `cargo metadata --format-version 1 --locked` on 2026-11-30. Cargo returned license metadata for all 67 registry packages in the resolved graph. The chosen upstream license option and copied source license/notice files are recorded in [the bundled third-party inventory](../LICENSES/THIRD-PARTY-NOTICES.md).
+This snapshot reflects the locked Rust graph used by the Phase 0.3 repository build. It was generated from `cargo metadata --format-version 1 --locked` on 2026-12-01. Cargo returned license metadata for all 73 registry packages in the resolved graph. The chosen upstream license option and copied source license/notice files are recorded in [the bundled third-party inventory](../LICENSES/THIRD-PARTY-NOTICES.md).
 
 ## Direct dependencies
 
@@ -8,6 +8,8 @@ This snapshot reflects the locked Rust graph used for the 0.1 implementation. It
 |---|---:|---|
 | `arrow-array` | `60.1.0` | `default-features = false`, `ffi` feature enabled |
 | `arrow-schema` | `60.1.0` | `default-features = false` |
+| `arrow-buffer` | `60.2.0` | Direct use of the already-locked bitmap iterators |
+| `rayon` | `1.12.0` | Call-owned pool and scoped native batch tasks |
 | `pyo3` | `0.29.0` | `extension-module`; build enables `abi3-py311` |
 | `licanius-core` | workspace | Internal Python-independent validation crate |
 
@@ -33,7 +35,11 @@ This snapshot reflects the locked Rust graph used for the 0.1 implementation. It
 | `const-random` | `0.1.20` | `MIT OR Apache-2.0` |
 | `const-random-macro` | `0.1.18` | `MIT OR Apache-2.0` |
 | `core-foundation-sys` | `0.8.7` | `MIT OR Apache-2.0` |
+| `crossbeam-deque` | `0.8.8` | `MIT OR Apache-2.0` |
+| `crossbeam-epoch` | `0.9.21` | `MIT OR Apache-2.0` |
+| `crossbeam-utils` | `0.8.23` | `MIT OR Apache-2.0` |
 | `crunchy` | `0.2.4` | `MIT` |
+| `either` | `1.19.0` | `MIT OR Apache-2.0` |
 | `find-msvc-tools` | `0.1.16` | `MIT OR Apache-2.0` |
 | `futures-core` | `0.3.34` | `MIT OR Apache-2.0` |
 | `futures-task` | `0.3.34` | `MIT OR Apache-2.0` |
@@ -63,6 +69,8 @@ This snapshot reflects the locked Rust graph used for the 0.1 implementation. It
 | `pyo3-macros-backend` | `0.29.0` | `MIT OR Apache-2.0` |
 | `quote` | `1.0.47` | `MIT OR Apache-2.0` |
 | `r-efi` | `6.0.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` |
+| `rayon` | `1.12.0` | `MIT OR Apache-2.0` |
+| `rayon-core` | `1.13.0` | `MIT OR Apache-2.0` |
 | `rustversion` | `1.0.23` | `MIT OR Apache-2.0` |
 | `shlex` | `2.0.1` | `MIT OR Apache-2.0` |
 | `slab` | `0.4.12` | `MIT` |

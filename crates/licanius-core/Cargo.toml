@@ -8,6 +8,12 @@ license.workspace = true
 description.workspace = true
 publish.workspace = true
 
+[features]
+# Internal parity and benchmark build. Published wheels use runtime dispatch.
+portable-only = []
+
 [dependencies]
 arrow-array = { version = "=60.1.0", default-features = false, features = ["ffi"] }
+arrow-buffer = { version = "=60.2.0", default-features = false }
 arrow-schema = { version = "=60.1.0", default-features = false }
+rayon = "=1.12.0"

@@ -41,3 +41,28 @@ else:
 Ordinary invalid records or values return `ValidationReport` rather than throwing. Check `valid`, `rows_examined`, `error_count`, `errors`, `truncated`, and `managed_bytes`. Error rows are global zero-based indices; field indices refer to declaration order. The retained prefix is deterministic and does not include input values. `report.raise_for_errors()` raises `ValidationError` with the same report, without rescanning.
 
 Arrow schema incompatibility, unsupported inputs, invalid arguments, resource exhaustion and producer errors are exceptions, not ordinary invalid-data reports. The [API reference](../API.md) lists all fields, codes and exceptions.
+
+## Exact failure summaries
+
+In the Phase 0.3 repository build, `summarize=True` counts each primary code for each declared field and groups non-field errors by code. Use it on Arrow, strict records, coercibility checks or normalized-output calls.
+
+```python
+from licanius import FailureCount, UInt8, ValidationModel
+
+class Reading(ValidationModel):
+    percent: UInt8
+
+schema = Reading.compile()
+report = schema.validate_rows([{}, {"percent": 278}, {"percent": 2, "extra": True}],
+                              max_errors=0, summarize=True)
+assert report.error_count == 3 and report.truncated and report.errors == ()
+assert report.failure_summary == (
+    FailureCount(0, "percent", "missing_field", 1),
+    FailureCount(0, "percent", "out_of_range", 1),
+    FailureCount(None, None, "extra_field", 1),
+)
+```
+
+Before using the sample indices to classify records, check `report.truncated`. A truncated report can omit affected rows, and a single row can contribute several issues. Use per-row or bounded batches with complete diagnostics when every row must be classified.
+
+Pass `summarize=True` to both the workspace estimate and the matching validation call. For Arrow, also pass the same `workers` ceiling. Reservations include fixed counter slots and, when parallel scheduling is eligible, partition sample buffers and join handles. Thread stacks, scheduler runtime allocations, producer memory, and returned Python objects are outside managed capacity.

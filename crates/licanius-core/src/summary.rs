@@ -1,0 +1,114 @@
+use crate::ErrorCode;
+use std::mem::size_of;
+
+// Presentation order is independent of the discriminants used for indexing.
+const CODES: [ErrorCode; 15] = [
+    ErrorCode::ExtraField,
+    ErrorCode::ForbiddenValue,
+    ErrorCode::InvalidKey,
+    ErrorCode::InvalidRow,
+    ErrorCode::InvalidToken,
+    ErrorCode::LowerBound,
+    ErrorCode::MissingField,
+    ErrorCode::NonFinite,
+    ErrorCode::NotEqual,
+    ErrorCode::NotMultipleOf,
+    ErrorCode::NullNotAllowed,
+    ErrorCode::OutOfRange,
+    ErrorCode::PrecisionLoss,
+    ErrorCode::TypeMismatch,
+    ErrorCode::UpperBound,
+];
+
+type Group = [u64; CODES.len()];
+
+#[derive(Debug)]
+pub struct FailureCounts {
+    groups: Vec<Group>,
+    field_count: usize,
+}
+
+impl FailureCounts {
+    pub fn required_bytes(fields: usize, include_non_field: bool) -> Result<usize, String> {
+        fields
+            .checked_add(usize::from(include_non_field))
+            .and_then(|n| n.checked_mul(size_of::<Group>()))
+            .ok_or_else(|| "workspace size overflow".to_string())
+    }
+
+    pub fn try_new(fields: usize, include_non_field: bool) -> Result<Self, String> {
+        let slots = Self::required_bytes(fields, include_non_field)? / size_of::<Group>();
+        let mut groups = Vec::new();
+        groups
+            .try_reserve_exact(slots)
+            .map_err(|_| "could not reserve failure summary counters".to_string())?;
+        groups.resize(slots, [0; CODES.len()]);
+        Ok(Self {
+            groups,
+            field_count: fields,
+        })
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.groups.capacity() * size_of::<Group>()
+    }
+
+    #[inline]
+    pub fn add(&mut self, field: Option<usize>, code: ErrorCode, count: u64) -> Result<(), String> {
+        let slot = &mut self.groups[field.unwrap_or(self.field_count)][code as usize - 1];
+        *slot = slot
+            .checked_add(count)
+            .ok_or_else(|| "failure summary count overflow".to_string())?;
+        Ok(())
+    }
+
+    pub(crate) fn merge(&mut self, other: &Self) -> Result<(), String> {
+        for (target, source) in self.groups.iter_mut().zip(&other.groups) {
+            for (target, source) in target.iter_mut().zip(source) {
+                *target = target
+                    .checked_add(*source)
+                    .ok_or_else(|| "failure summary count overflow".to_string())?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.groups.fill([0; CODES.len()]);
+    }
+
+    pub fn entries(&self) -> impl Iterator<Item = (Option<usize>, ErrorCode, u64)> + '_ {
+        self.groups
+            .iter()
+            .enumerate()
+            .flat_map(move |(field, group)| {
+                CODES.into_iter().filter_map(move |code| {
+                    let count = group[code as usize - 1];
+                    (count != 0).then_some((
+                        (field < self.field_count).then_some(field),
+                        code,
+                        count,
+                    ))
+                })
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summary_increase_and_merge_fail_on_overflow() {
+        let mut total = FailureCounts::try_new(1, true).unwrap();
+        total.add(Some(0), ErrorCode::LowerBound, u64::MAX).unwrap();
+        assert!(total.add(Some(0), ErrorCode::LowerBound, 1).is_err());
+        let mut next = FailureCounts::try_new(1, true).unwrap();
+        next.add(Some(0), ErrorCode::LowerBound, 1).unwrap();
+        assert!(total.merge(&next).is_err());
+        assert_eq!(
+            total.entries().collect::<Vec<_>>(),
+            [(Some(0), ErrorCode::LowerBound, u64::MAX)],
+        );
+    }
+}

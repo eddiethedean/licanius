@@ -767,8 +767,10 @@ def _count_arrow_capsule_release(capsule, capsule_name, layout):
 
 @pytest.mark.parametrize("protocol", ["array", "stream"])
 @pytest.mark.parametrize("reject_schema", [False, True])
-def test_arrow_release_callbacks_run_exactly_once(protocol, reject_schema, employee_schema):
-    batch = employee_table().to_batches()[0]
+@pytest.mark.parametrize("workers", [1, 4])
+def test_arrow_release_callbacks_run_exactly_once(protocol, reject_schema, employee_schema, workers):
+    size = 1_050_000 if workers > 1 else 3
+    batch = employee_table([1] * size, [30] * size, [10.0] * size).to_batches()[0]
     if reject_schema:
         batch = batch.rename_columns(["wrong_name", "age", "salary"])
     callbacks = []
@@ -804,9 +806,9 @@ def test_arrow_release_callbacks_run_exactly_once(protocol, reject_schema, emplo
     callbacks.extend(callback for _, callback in calls)
     if reject_schema:
         with pytest.raises(SchemaMismatchError):
-            employee_schema.validate_many(source)
+            employee_schema.validate_many(source, workers=workers)
     else:
-        assert employee_schema.validate_many(source).rows_examined == batch.num_rows
+        assert employee_schema.validate_many(source, workers=workers).rows_examined == batch.num_rows
 
     del source, exported, batch
     callbacks.clear()
@@ -814,8 +816,10 @@ def test_arrow_release_callbacks_run_exactly_once(protocol, reject_schema, emplo
     assert [count[0] for count, _ in calls] == [1] * len(calls)
 
 
-def test_arrow_stream_release_callback_runs_once_after_producer_error(employee_schema):
-    table = employee_table()
+@pytest.mark.parametrize("workers", [1, 4])
+def test_arrow_stream_release_callback_runs_once_after_producer_error(employee_schema, workers):
+    size = 1_050_000 if workers > 1 else 3
+    table = employee_table([1] * size, [30] * size, [10.0] * size)
 
     def batches():
         yield table.to_batches()[0]
@@ -833,7 +837,7 @@ def test_arrow_stream_release_callback_runs_once_after_producer_error(employee_s
 
     source = StreamOnly()
     with pytest.raises(ProducerError, match="instrumented stream failure"):
-        employee_schema.validate_many(source)
+        employee_schema.validate_many(source, workers=workers)
 
     del source, exported, reader, table, callback
     gc.collect()
@@ -912,3 +916,47 @@ def test_arrow_limit_probe_releases_stream_and_every_returned_batch_once(
     assert all(count == [1] for count, _ in records)
     # Retain ctypes callback objects until the owned Arrow stream was released.
     assert stream_callback and wrapped_next
+
+
+def test_native_arrow_scan_observes_interrupt_and_releases_owner(employee_schema):
+    import _thread
+    import sys
+    from threading import Event, Thread
+
+    size = 1_300_000
+    batch = employee_table([1] * size, [30] * size, [10.0] * size).to_batches()[0]
+    exported = batch.__arrow_c_array__()
+    calls, release_callback = _count_arrow_capsule_release(exported[1], b"arrow_array", _CArrowArray)
+    exported_to_native = Event()
+    ready = Event()
+
+    class ArrayOnly:
+        def __arrow_c_array__(self):
+            exported_to_native.set()
+            return exported
+
+    def interrupt():
+        ready.set()
+        if exported_to_native.wait(timeout=5):
+            _thread.interrupt_main()
+
+    thread = Thread(target=interrupt)
+    switch_interval = sys.getswitchinterval()
+    try:
+        # Keep the exporter and native import on the same Python timeslice.
+        # The waiting thread can run when the scan releases the GIL.
+        sys.setswitchinterval(10.0)
+        thread.start()
+        assert ready.wait(timeout=5)
+        returned = False
+        with pytest.raises(KeyboardInterrupt):
+            employee_schema.validate_many(ArrayOnly(), workers=4, summarize=True)
+            returned = True
+            thread.join(timeout=5)
+        assert not returned
+    finally:
+        sys.setswitchinterval(switch_interval)
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert calls == [1]
+    assert release_callback

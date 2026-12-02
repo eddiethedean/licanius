@@ -11,7 +11,7 @@ import threading
 import types
 import typing
 import weakref
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from typing import Annotated, ClassVar, get_args, get_origin, get_type_hints
 
 from . import _native
@@ -105,6 +105,16 @@ class ValidationIssue:
 
 
 @dataclass(frozen=True, slots=True)
+class FailureCount:
+    """An exact count of a primary error code for one declared field or row shape."""
+
+    field_index: int | None
+    field: str | None
+    code: str
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
 class ValidationReport:
     rows_examined: int
     error_count: int
@@ -113,6 +123,11 @@ class ValidationReport:
     truncated: bool
     managed_bytes: int
     capacities: tuple[tuple[str, int], ...]
+
+    requested_workers: int = field(default=1, compare=False)
+    effective_workers: int | None = field(default=None, compare=False)
+    simd_backends: tuple[str, ...] = field(default=(), compare=False)
+    failure_summary: tuple[FailureCount, ...] | None = None
 
     def raise_for_errors(self) -> None:
         if not self.valid:
@@ -124,6 +139,9 @@ class WorkspaceEstimate:
     required_bytes: int
     categories: tuple[tuple[str, int], ...]
     estimate: str
+    requested_workers: int = 1
+    effective_workers_upper_bound: int = 1
+    worker_assumptions: tuple[str, ...] = ()
 
 
 class UInt8:
@@ -244,21 +262,38 @@ def _option_int(name: str, value: object) -> int:
     return value
 
 
-def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
-    is_row_report = data.get("row_mode", False)
+def _workers_option(workers: object) -> int:
+    if type(workers) is not int or not 1 <= workers <= 64:
+        raise InvalidOptionError("workers must be a Python int between 1 and 64")
+    return workers
+
+
+def _summary_option(summarize: object) -> None:
+    if type(summarize) is not bool:
+        raise InvalidOptionError("summarize must be an exact bool")
+
+
+def _capacities(data: dict[str, typing.Any], *, rows: bool) -> tuple[tuple[str, int], ...]:
     capacities = [
         ("report", data["report_bytes"]),
-        (
-            "row_field_slots" if is_row_report else "primitive_field_views",
-            data["field_view_bytes"],
-        ),
+        ("row_field_slots" if rows else "primitive_field_views", data["field_view_bytes"]),
         ("sample_records", data["sample_bytes"]),
     ]
-    if is_row_report:
+    if rows:
         capacities.append(("extra_key_samples", data["extra_sample_bytes"]))
         if data["conversion_bytes"]:
             capacities.append(("conversion_values", data["conversion_bytes"]))
     capacities.append(("schema_compatibility", data["schema_bytes"]))
+    if data.get("partition_bytes"):
+        capacities.append(("worker_partitions", data["partition_bytes"]))
+        capacities.append(("worker_handles", data["scheduler_bytes"]))
+    if data.get("summary_bytes"):
+        capacities.append(("failure_summary", data["summary_bytes"]))
+    return tuple(capacities)
+
+
+def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
+    summary = data.get("failure_summary")
     return ValidationReport(
         rows_examined=data["rows_examined"],
         error_count=data["error_count"],
@@ -266,7 +301,11 @@ def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
         valid=data["valid"],
         truncated=data["truncated"],
         managed_bytes=data["managed_bytes"],
-        capacities=tuple(capacities),
+        capacities=_capacities(data, rows=data.get("row_mode", False)),
+        requested_workers=data.get("requested_workers", 1),
+        effective_workers=data["effective_workers"],
+        simd_backends=data.get("simd_backends", ()),
+        failure_summary=None if summary is None else tuple(FailureCount(*item) for item in summary),
     )
 
 
@@ -337,28 +376,41 @@ class CompiledSchema:
     def __delattr__(self, name: str) -> None:
         raise AttributeError("CompiledSchema instances are immutable")
 
-    def estimate_workspace(self, *, max_errors: int = 100, mode: str = "arrow") -> WorkspaceEstimate:
+    def estimate_workspace(
+        self,
+        *,
+        max_errors: int = 100,
+        mode: str = "arrow",
+        workers: int = 1,
+        summarize: bool = False,
+    ) -> WorkspaceEstimate:
         cap = _option_int("max_errors", max_errors)
+        workers = _workers_option(workers)
+        _summary_option(summarize)
         if type(mode) is not str or mode not in {"arrow", "rows", "rows_coerce", "rows_output"}:
             raise InvalidOptionError("mode must be arrow, rows, rows_coerce, or rows_output")
+        if mode != "arrow" and workers != 1:
+            raise InvalidOptionError("row modes require workers=1")
         try:
-            data = self._native_schema.estimate_workspace(cap, mode=mode)
+            data = self._native_schema.estimate_workspace(cap, mode=mode, workers=workers, summarize=summarize)
         except Exception as error:
             raise _translate_native_error(error) from error
-        categories = [
-            ("report", data["report_bytes"]),
-            (
-                "row_field_slots" if mode != "arrow" else "primitive_field_views",
-                data["field_view_bytes"],
-            ),
-            ("sample_records", data["sample_bytes"]),
-        ]
+        bound = data["effective_workers_upper_bound"]
         if mode != "arrow":
-            categories.append(("extra_key_samples", data["extra_sample_bytes"]))
-            if data["conversion_bytes"]:
-                categories.append(("conversion_values", data["conversion_bytes"]))
-        categories.append(("schema_compatibility", data["schema_bytes"]))
-        return WorkspaceEstimate(data["required_bytes"], tuple(categories), data["estimate"])
+            assumptions = ("Python record traversal is serial",)
+        elif workers == 1:
+            assumptions = ("One requested Arrow partition",)
+        elif bound == 1:
+            assumptions = ("Arrow detail caps above 1024 use serial execution",)
+        else:
+            assumptions = (
+                "Reserve for the requested maximum before Arrow export",
+                "Effective Arrow partitions depend on host availability and per-batch work",
+            )
+        return WorkspaceEstimate(
+            data["required_bytes"], _capacities(data, rows=mode != "arrow"),
+            data["estimate"], workers, bound, assumptions,
+        )
 
     def check_schema(
         self,
@@ -385,14 +437,19 @@ class CompiledSchema:
         max_errors: int = 100,
         memory_budget: int = 64 * 1024**2,
         max_batches: int | None = None,
+        workers: int = 1,
+        summarize: bool = False,
     ) -> ValidationReport:
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
+        workers = _workers_option(workers)
+        _summary_option(summarize)
         if max_batches is not None:
             max_batches = _option_int("max_batches", max_batches)
         try:
             data = self._native_schema.validate_many(
-                source, max_errors=cap, memory_budget=budget, max_batches=max_batches
+                source, max_errors=cap, memory_budget=budget, max_batches=max_batches,
+                workers=workers, summarize=summarize
             )
         except MemoryError:
             raise
@@ -400,14 +457,15 @@ class CompiledSchema:
             raise _translate_native_error(error) from error
         return _report_from_native(data)
 
-    def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False) -> ValidationReport:
+    def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False, summarize: bool = False) -> ValidationReport:
+        _summary_option(summarize)
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
         if type(coerce) is not bool:
             raise InvalidOptionError("coerce must be an exact bool")
         try:
             data = self._native_schema.validate_row(
-                row, max_errors=cap, memory_budget=budget, coerce=coerce
+                row, max_errors=cap, memory_budget=budget, coerce=coerce, summarize=summarize
             )
         except MemoryError:
             raise
@@ -415,7 +473,8 @@ class CompiledSchema:
             raise _translate_native_error(error) from error
         return _report_from_native(data)
 
-    def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, coerce: bool = False) -> ValidationReport:
+    def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> ValidationReport:
+        _summary_option(summarize)
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
         if max_rows is not None:
@@ -429,6 +488,7 @@ class CompiledSchema:
                 memory_budget=budget,
                 max_rows=max_rows,
                 coerce=coerce,
+                summarize=summarize,
             )
         except MemoryError:
             raise
@@ -436,9 +496,10 @@ class CompiledSchema:
             raise _translate_native_error(error) from error
         return _report_from_native(data)
 
-    def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None) -> tuple[ValidationReport, list[dict[str, object]] | None]:
+    def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, summarize: bool = False) -> tuple[ValidationReport, list[dict[str, object]] | None]:
         if type(rows) is not list:
             raise UnsupportedInputError("coerce_rows requires an exact list of dictionaries")
+        _summary_option(summarize)
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
         if max_rows is not None:
@@ -449,6 +510,7 @@ class CompiledSchema:
                 max_errors=cap,
                 memory_budget=budget,
                 max_rows=max_rows,
+                summarize=summarize,
             )
         except MemoryError:
             raise
@@ -719,7 +781,7 @@ __all__ = [
     "Lt", "Le", "Range", "Min", "Max", "Eq", "Ne", "MultipleOf", "Nullable", "Column", "PositiveFloat",
     "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat", "PositiveInt", "NonNegativeInt",
     "NegativeInt", "NonPositiveInt", "ValidationReport",
-    "ValidationIssue", "SchemaReport", "SchemaIssue", "WorkspaceEstimate", "LicaniusError",
+    "ValidationIssue", "FailureCount", "SchemaReport", "SchemaIssue", "WorkspaceEstimate", "LicaniusError",
     "SchemaError", "InvalidOptionError", "UnsupportedInputError", "SchemaMismatchError",
     "MemoryBudgetError", "CountOverflowError", "ProducerError", "ValidationError", "LimitExceededError",
 ]

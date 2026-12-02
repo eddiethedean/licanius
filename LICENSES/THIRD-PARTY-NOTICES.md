@@ -1,9 +1,9 @@
 # Third-party license and notice inventory
 
 Generated from the locked Cargo dependency graph by `scripts/collect_dependency_licenses.py`.
-Each dependency's upstream license and notice files are copied into the adjacent crate/version directory.
+Upstream license and notice files are stored by content hash in the adjacent third_party directory.
 For SPDX expressions with alternatives, this project selects MIT when available; mandatory `AND` terms are retained.
-The inventory is for the 0.1 release graph and must be regenerated when `Cargo.lock` changes.
+Regenerate this inventory when `Cargo.lock` changes.
 
 | Crate | Version | Cargo license expression | Selected option | Included upstream files |
 |---|---:|---|---|---|
@@ -23,7 +23,11 @@ The inventory is for the 0.1 release graph and must be regenerated when `Cargo.l
 | `const-random` | `0.1.20` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`ff8f68cb076caf8c-LICENSE-MIT`](LICENSES/third_party/ff8f68cb076caf8c-LICENSE-MIT) |
 | `const-random-macro` | `0.1.18` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`ff8f68cb076caf8c-LICENSE-MIT`](LICENSES/third_party/ff8f68cb076caf8c-LICENSE-MIT) |
 | `core-foundation-sys` | `0.8.7` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`62065228e42caebc-LICENSE-MIT`](LICENSES/third_party/62065228e42caebc-LICENSE-MIT) |
+| `crossbeam-deque` | `0.8.8` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`5734ed989dfca1f6-LICENSE-MIT`](LICENSES/third_party/5734ed989dfca1f6-LICENSE-MIT) |
+| `crossbeam-epoch` | `0.9.21` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`5734ed989dfca1f6-LICENSE-MIT`](LICENSES/third_party/5734ed989dfca1f6-LICENSE-MIT) |
+| `crossbeam-utils` | `0.8.23` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`5734ed989dfca1f6-LICENSE-MIT`](LICENSES/third_party/5734ed989dfca1f6-LICENSE-MIT) |
 | `crunchy` | `0.2.4` | `MIT` | `MIT` | [`3eab77734a181b2a-LICENSE`](LICENSES/third_party/3eab77734a181b2a-LICENSE) |
+| `either` | `1.19.0` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`7576269ea71f767b-LICENSE-MIT`](LICENSES/third_party/7576269ea71f767b-LICENSE-MIT) |
 | `find-msvc-tools` | `0.1.16` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`378f5840b258e277-LICENSE-MIT`](LICENSES/third_party/378f5840b258e277-LICENSE-MIT) |
 | `futures-core` | `0.3.34` | `MIT OR Apache-2.0` | `MIT` | [`275c491d6d116055-LICENSE-APACHE`](LICENSES/third_party/275c491d6d116055-LICENSE-APACHE), [`6652c868f35dfe5e-LICENSE-MIT`](LICENSES/third_party/6652c868f35dfe5e-LICENSE-MIT) |
 | `futures-task` | `0.3.34` | `MIT OR Apache-2.0` | `MIT` | [`275c491d6d116055-LICENSE-APACHE`](LICENSES/third_party/275c491d6d116055-LICENSE-APACHE), [`6652c868f35dfe5e-LICENSE-MIT`](LICENSES/third_party/6652c868f35dfe5e-LICENSE-MIT) |
@@ -53,6 +57,8 @@ The inventory is for the 0.1 release graph and must be regenerated when `Cargo.l
 | `pyo3-macros-backend` | `0.29.0` | `MIT OR Apache-2.0` | `MIT` | [`32c76dbe0e73d791-LICENSE-APACHE`](LICENSES/third_party/32c76dbe0e73d791-LICENSE-APACHE), [`afcbe3b2e6b37172-LICENSE-MIT`](LICENSES/third_party/afcbe3b2e6b37172-LICENSE-MIT) |
 | `quote` | `1.0.47` | `MIT OR Apache-2.0` | `MIT` | [`62c7a1e35f564068-LICENSE-APACHE`](LICENSES/third_party/62c7a1e35f564068-LICENSE-APACHE), [`23f18e03dc49df91-LICENSE-MIT`](LICENSES/third_party/23f18e03dc49df91-LICENSE-MIT) |
 | `r-efi` | `6.0.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` | `MIT` | [`d027e91dbc9cdbb2-AUTHORS`](LICENSES/third_party/d027e91dbc9cdbb2-AUTHORS) |
+| `rayon` | `1.12.0` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`0621878e61f0d0fd-LICENSE-MIT`](LICENSES/third_party/0621878e61f0d0fd-LICENSE-MIT) |
+| `rayon-core` | `1.13.0` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`0621878e61f0d0fd-LICENSE-MIT`](LICENSES/third_party/0621878e61f0d0fd-LICENSE-MIT) |
 | `rustversion` | `1.0.23` | `MIT OR Apache-2.0` | `MIT` | [`62c7a1e35f564068-LICENSE-APACHE`](LICENSES/third_party/62c7a1e35f564068-LICENSE-APACHE), [`23f18e03dc49df91-LICENSE-MIT`](LICENSES/third_party/23f18e03dc49df91-LICENSE-MIT) |
 | `shlex` | `2.0.1` | `MIT OR Apache-2.0` | `MIT` | [`553fffcd9b1cb158-LICENSE-APACHE`](LICENSES/third_party/553fffcd9b1cb158-LICENSE-APACHE), [`4455bf75a9115410-LICENSE-MIT`](LICENSES/third_party/4455bf75a9115410-LICENSE-MIT) |
 | `slab` | `0.4.12` | `MIT` | `MIT` | [`8ce0830173fdac60-LICENSE`](LICENSES/third_party/8ce0830173fdac60-LICENSE) |
