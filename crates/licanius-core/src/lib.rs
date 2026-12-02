@@ -5,6 +5,7 @@
 #![deny(unsafe_code)]
 
 mod arrow_kernels;
+mod error;
 mod execution;
 mod numeric;
 mod report;
@@ -14,8 +15,9 @@ mod simd;
 mod summary;
 mod workspace;
 
+pub use error::CoreError;
 pub use execution::ArrowExecution;
-pub use numeric::{ScalarValue, check_scalar, float_is_multiple};
+pub use numeric::{PreparedRule, ScalarValue, check_scalar, float_is_multiple};
 pub use report::{
     BoundedText, ErrorCode, ErrorSample, SAMPLE_BYTES, ValidationReport, bounded_text,
 };

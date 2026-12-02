@@ -1,8 +1,5 @@
 //! Canonical Python scalar checks and explicit conversion to the declared type.
-use licanius_core::{
-    Bound as NumericBound, BoundValue, ErrorCode, FieldRules, FieldSpec, PrimitiveType,
-    ScalarValue, check_scalar,
-};
+use licanius_core::{ErrorCode, FieldSpec, PreparedRule, PrimitiveType, ScalarValue, check_scalar};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBoolMethods, PyFloat, PyFloatMethods, PyInt, PyString};
 
@@ -36,94 +33,26 @@ fn range_code<T: PartialOrd>(value: T, lo: T, hi: T) -> Option<ErrorCode> {
     }
 }
 
-impl RowRule {
-    pub(crate) fn compile(field: &FieldSpec) -> Self {
-        if field.primitive == PrimitiveType::Bool {
-            return Self::Bool(
-                check_scalar(field, ScalarValue::Boolean(false)),
-                check_scalar(field, ScalarValue::Boolean(true)),
-            );
-        }
-        if field.rules != FieldRules::default() {
-            return Self::General;
-        }
-        macro_rules! integer {
-            ($t:ty, $bound:ident, $variant:ident) => {{
-                let lo = match field.lower {
-                    None => Some(<$t>::MIN),
-                    Some(NumericBound {
-                        value: BoundValue::$bound(v),
-                        inclusive,
-                    }) => <$t>::try_from(v)
-                        .ok()
-                        .and_then(|v| if inclusive { Some(v) } else { v.checked_add(1) }),
-                    _ => None,
-                };
-                let hi = match field.upper {
-                    None => Some(<$t>::MAX),
-                    Some(NumericBound {
-                        value: BoundValue::$bound(v),
-                        inclusive,
-                    }) => <$t>::try_from(v)
-                        .ok()
-                        .and_then(|v| if inclusive { Some(v) } else { v.checked_sub(1) }),
-                    _ => None,
-                };
-                match (lo, hi) {
-                    (Some(lo), Some(hi)) if lo <= hi => Self::$variant(lo, hi),
-                    _ => Self::General,
-                }
-            }};
-        }
-        macro_rules! float {
-            ($t:ty, $variant:ident) => {{
-                // Native compilation canonicalizes floating endpoints to Float.
-                // Retain the general checker for any alternate representation.
-                let lo = match field.lower {
-                    None => Some(<$t>::MIN),
-                    Some(NumericBound {
-                        value: BoundValue::Float(v),
-                        inclusive,
-                    }) => {
-                        let v = v as $t;
-                        Some(if inclusive { v } else { v.next_up() })
-                    }
-                    _ => None,
-                };
-                let hi = match field.upper {
-                    None => Some(<$t>::MAX),
-                    Some(NumericBound {
-                        value: BoundValue::Float(v),
-                        inclusive,
-                    }) => {
-                        let v = v as $t;
-                        Some(if inclusive { v } else { v.next_down() })
-                    }
-                    _ => None,
-                };
-                match (lo, hi) {
-                    (Some(lo), Some(hi)) if lo.is_finite() && hi.is_finite() && lo <= hi => {
-                        Self::$variant(lo, hi)
-                    }
-                    _ => Self::General,
-                }
-            }};
-        }
-        match field.primitive {
-            PrimitiveType::UInt8 => integer!(u8, Integer, U8),
-            PrimitiveType::UInt16 => integer!(u16, Integer, U16),
-            PrimitiveType::UInt32 => integer!(u32, Integer, U32),
-            PrimitiveType::UInt64 => integer!(u64, Integer, U64),
-            PrimitiveType::Int8 => integer!(i8, Signed, I8),
-            PrimitiveType::Int16 => integer!(i16, Signed, I16),
-            PrimitiveType::Int32 => integer!(i32, Signed, I32),
-            PrimitiveType::Int64 => integer!(i64, Signed, I64),
-            PrimitiveType::Float32 => float!(f32, F32),
-            PrimitiveType::Float64 => float!(f64, F64),
-            PrimitiveType::Bool => unreachable!("Bool handled above"),
+impl From<PreparedRule> for RowRule {
+    fn from(rule: PreparedRule) -> Self {
+        match rule {
+            PreparedRule::UInt8(Some((lo, hi))) => Self::U8(lo, hi),
+            PreparedRule::UInt16(Some((lo, hi))) => Self::U16(lo, hi),
+            PreparedRule::UInt32(Some((lo, hi))) => Self::U32(lo, hi),
+            PreparedRule::UInt64(Some((lo, hi))) => Self::U64(lo, hi),
+            PreparedRule::Int8(Some((lo, hi))) => Self::I8(lo, hi),
+            PreparedRule::Int16(Some((lo, hi))) => Self::I16(lo, hi),
+            PreparedRule::Int32(Some((lo, hi))) => Self::I32(lo, hi),
+            PreparedRule::Int64(Some((lo, hi))) => Self::I64(lo, hi),
+            PreparedRule::Float32(Some((lo, hi))) => Self::F32(lo, hi),
+            PreparedRule::Float64(Some((lo, hi))) => Self::F64(lo, hi),
+            PreparedRule::Bool(false_code, true_code) => Self::Bool(false_code, true_code),
+            _ => Self::General,
         }
     }
+}
 
+impl RowRule {
     #[inline]
     fn strict(self, value: &Bound<'_, PyAny>) -> Option<ErrorCode> {
         macro_rules! integer {

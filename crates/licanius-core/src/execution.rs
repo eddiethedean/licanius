@@ -1,3 +1,4 @@
+use crate::CoreError;
 use crate::report::Accumulator;
 use crate::{CompiledSchema, FailureCounts, PrimitiveType, ValidationReport, WorkspacePlan};
 use arrow_array::RecordBatch;
@@ -28,7 +29,7 @@ impl Executor {
         }
     }
 
-    fn start(&mut self, workers: usize) -> Result<&rayon::ThreadPool, String> {
+    fn start(&mut self, workers: usize) -> Result<&rayon::ThreadPool, CoreError> {
         if self
             .pool
             .as_ref()
@@ -44,7 +45,7 @@ impl Executor {
                         Ok(())
                     })
                     .build()
-                    .map_err(|_| "could not start native Arrow workers".to_string())?,
+                    .map_err(|_| CoreError::Execution("could not start native Arrow workers"))?,
             );
         }
         Ok(self.pool.as_ref().expect("worker pool started"))
@@ -61,7 +62,7 @@ pub struct ArrowExecution {
 }
 
 impl ArrowExecution {
-    pub fn try_new(fields: usize, cap: usize, plan: WorkspacePlan) -> Result<Self, String> {
+    pub fn try_new(fields: usize, cap: usize, plan: WorkspacePlan) -> Result<Self, CoreError> {
         let mut total = Accumulator::try_new(cap)?;
         let bound = plan.effective_workers_upper_bound;
         let locals = if bound > 1 { bound } else { 0 };
@@ -74,11 +75,11 @@ impl ArrowExecution {
         let mut executor = Executor::default();
         partitions
             .try_reserve_exact(locals)
-            .map_err(|_| "could not reserve Arrow partitions".to_string())?;
+            .map_err(|_| CoreError::Reservation("could not reserve Arrow partitions"))?;
         executor
             .threads
             .try_reserve_exact(locals)
-            .map_err(|_| "could not reserve Arrow worker handles".to_string())?;
+            .map_err(|_| CoreError::Reservation("could not reserve Arrow worker handles"))?;
         if plan.summarize {
             total.summary = Some(FailureCounts::try_new(fields, false)?);
         }
@@ -99,7 +100,7 @@ impl ArrowExecution {
         })
     }
 
-    pub fn actual_plan(&self, schema_bytes: usize) -> Result<WorkspacePlan, String> {
+    pub fn actual_plan(&self, schema_bytes: usize) -> Result<WorkspacePlan, CoreError> {
         self.plan.with_reservations(
             &self.total,
             &self.partitions,
@@ -113,7 +114,7 @@ impl ArrowExecution {
         &mut self,
         schema: &CompiledSchema,
         batch: &RecordBatch,
-    ) -> Result<(), String> {
+    ) -> Result<(), CoreError> {
         let final_rows = self.total.preflight_batch(schema, batch)?;
         let rows = batch.num_rows();
         if rows == 0 {
@@ -178,7 +179,7 @@ fn estimated_work(schema: &CompiledSchema, batch: &RecordBatch) -> usize {
     schema
         .fields()
         .iter()
-        .zip(schema.arrow_rules())
+        .zip(schema.prepared_rules())
         .zip(batch.columns())
         .fold(0usize, |total, ((field, rule), array)| {
             let nulls = array.null_count();

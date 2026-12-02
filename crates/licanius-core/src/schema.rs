@@ -3,8 +3,7 @@ use arrow_schema::{DataType, Schema};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::arrow_kernels::ArrowRule;
-use crate::numeric::{bound_as_float, float_is_multiple};
+use crate::numeric::{PreparedRule, bound_as_float, float_is_multiple};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrimitiveType {
@@ -91,7 +90,7 @@ pub struct FieldSpec {
 pub struct CompiledSchema {
     fields: Vec<FieldSpec>,
     lookup: Option<HashMap<String, usize>>,
-    arrow_rules: Vec<ArrowRule>,
+    prepared_rules: Vec<PreparedRule>,
 }
 
 impl CompiledSchema {
@@ -126,15 +125,15 @@ impl CompiledSchema {
         } else {
             None
         };
-        let mut arrow_rules = Vec::new();
-        arrow_rules
+        let mut prepared_rules = Vec::new();
+        prepared_rules
             .try_reserve_exact(fields.len())
             .map_err(|_| "could not reserve compiled Arrow rules".to_string())?;
-        arrow_rules.extend(fields.iter().map(ArrowRule::compile));
+        prepared_rules.extend(fields.iter().map(PreparedRule::compile));
         Ok(Self {
             fields,
             lookup,
-            arrow_rules,
+            prepared_rules,
         })
     }
 
@@ -142,8 +141,8 @@ impl CompiledSchema {
         &self.fields
     }
 
-    pub(crate) fn arrow_rules(&self) -> &[ArrowRule] {
-        &self.arrow_rules
+    pub fn prepared_rules(&self) -> &[PreparedRule] {
+        &self.prepared_rules
     }
 
     pub fn field_index(&self, name: &str) -> Option<usize> {

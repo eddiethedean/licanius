@@ -282,14 +282,14 @@ fn synthetic_row_and_error_counters_fail_closed_on_overflow() {
     rows.rows_examined = u64::MAX;
     assert_eq!(
         rows.add_batch(&schema, &batch).unwrap_err(),
-        "row count overflow"
+        CoreError::CountOverflow("row count overflow")
     );
 
     let mut errors = Accumulator::try_new(0).unwrap();
     errors.error_count = u64::MAX;
     assert_eq!(
         errors.record(0, 0, ErrorCode::LowerBound).unwrap_err(),
-        "error count overflow"
+        CoreError::CountOverflow("error count overflow")
     );
 }
 

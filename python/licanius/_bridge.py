@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import typing
 
 from . import _native
@@ -86,8 +85,7 @@ def _bounded_error_text(error: BaseException) -> str:
 
 def _translate_native_error(error: BaseException) -> LicaniusError:
     if isinstance(error, _native.NativeLimitExceededError):
-        match = re.search(r"(max_batches|max_rows) exceeded \((\d+)\)", str(error))
-        return LimitExceededError(match.group(1), int(match.group(2))) if match else LimitExceededError("unknown", 0)
+        return LimitExceededError(getattr(error, "limit_name", "unknown"), getattr(error, "limit", 0))
     if isinstance(error, _native.NativeMemoryBudgetError):
         return MemoryBudgetError(
             getattr(error, "required_bytes", None),

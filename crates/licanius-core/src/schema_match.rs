@@ -2,6 +2,7 @@
 use arrow_schema::{DataType, Schema};
 use std::mem::size_of;
 
+use crate::CoreError;
 use crate::{BoundedText, CompiledSchema, FieldSpec, PrimitiveType, SchemaBudget, SchemaPlan};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,15 +49,15 @@ pub struct SchemaReport {
 
 #[derive(Debug)]
 pub enum SchemaComparisonError {
-    Core(String),
+    Core(CoreError),
     MemoryBudget {
         required_bytes: usize,
         budget_bytes: usize,
     },
 }
 
-impl From<String> for SchemaComparisonError {
-    fn from(error: String) -> Self {
+impl From<CoreError> for SchemaComparisonError {
+    fn from(error: CoreError) -> Self {
         Self::Core(error)
     }
 }
@@ -68,11 +69,11 @@ struct SchemaDiagnostics {
 }
 
 impl SchemaDiagnostics {
-    fn add(&mut self, issue: impl FnOnce() -> SchemaIssue) -> Result<(), String> {
+    fn add(&mut self, issue: impl FnOnce() -> SchemaIssue) -> Result<(), CoreError> {
         self.count = self
             .count
             .checked_add(1)
-            .ok_or_else(|| "schema issue count overflow".to_string())?;
+            .ok_or(CoreError::CountOverflow("schema issue count overflow"))?;
         if self.issues.len() < self.cap {
             self.issues.push(issue());
         }
@@ -85,7 +86,7 @@ impl SchemaDiagnostics {
         field: &FieldSpec,
         source_index: usize,
         actual: &arrow_schema::Field,
-    ) -> Result<(), String> {
+    ) -> Result<(), CoreError> {
         if actual.data_type() != &field.primitive.arrow_type()
             || actual.metadata().contains_key("ARROW:extension:name")
         {
@@ -112,23 +113,25 @@ pub fn compare_schema(
 ) -> Result<SchemaReport, SchemaComparisonError> {
     let source = actual.fields();
     if issues.capacity() < max_errors {
-        return Err("schema issue reservation is smaller than the requested cap"
-            .to_string()
-            .into());
+        return Err(CoreError::Execution(
+            "schema issue reservation is smaller than the requested cap",
+        )
+        .into());
     }
     if source.len() > u32::MAX as usize {
-        return Err("source field count exceeds the supported u32 index domain"
-            .to_string()
-            .into());
+        return Err(CoreError::Execution(
+            "source field count exceeds the supported u32 index domain",
+        )
+        .into());
     }
     let sample_bytes = issues
         .capacity()
         .checked_mul(SCHEMA_ISSUE_BYTES)
-        .ok_or_else(|| "workspace size overflow".to_string())?;
+        .ok_or(CoreError::WorkspaceOverflow)?;
     let report_bytes = plan
         .report_bytes
         .checked_add(sample_bytes)
-        .ok_or_else(|| "workspace size overflow".to_string())?;
+        .ok_or(CoreError::WorkspaceOverflow)?;
     budget.required(report_bytes, 0)?;
     let mut diagnostics = SchemaDiagnostics {
         count: 0,
@@ -157,7 +160,7 @@ pub fn compare_schema(
         issues: diagnostics.issues,
         managed_bytes: report_bytes
             .checked_add(scratch_bytes)
-            .ok_or_else(|| "workspace size overflow".to_string())?,
+            .ok_or(CoreError::WorkspaceOverflow)?,
         report_bytes: plan.report_bytes,
         sample_bytes,
     })
@@ -186,14 +189,14 @@ enum DeclarationMatch {
     },
 }
 
-fn name_workspace_bytes(source: usize, declared: usize) -> Result<usize, String> {
+fn name_workspace_bytes(source: usize, declared: usize) -> Result<usize, CoreError> {
     source
         .checked_mul(size_of::<SourcePosition>())
         .and_then(|source_bytes| {
             let declaration_bytes = declared.checked_mul(size_of::<DeclarationMatch>())?;
             source_bytes.checked_add(declaration_bytes)
         })
-        .ok_or_else(|| "workspace size overflow".to_string())
+        .ok_or(CoreError::WorkspaceOverflow)
 }
 
 fn compare_schema_names(

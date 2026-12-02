@@ -1,28 +1,25 @@
 //! Thin PyO3 adapter. All C Data ownership transitions live in this crate.
 use licanius_core::{
     Bound as NumericBound, BoundValue, CompiledSchema, FieldRules, FieldSpec, PrimitiveType,
-    SchemaComparisonError, WorkspacePlan,
+    WorkspacePlan,
 };
-use pyo3::create_exception;
-use pyo3::exceptions::{PyException, PyMemoryError, PyValueError};
+use pyo3::exceptions::{PyMemoryError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyString};
 use std::collections::HashMap;
 
 mod arrow;
+mod errors;
 mod protocol;
 mod reports;
 mod rows;
 
-use rows::{RowRule, RowValidationConfig, RowWorkspaceLayout, run_row_validation};
-
-create_exception!(_native, NativeInvalidOptionError, PyValueError);
-create_exception!(_native, NativeMemoryBudgetError, PyException);
-create_exception!(_native, NativeUnsupportedInputError, PyException);
-create_exception!(_native, NativeSchemaMismatchError, PyException);
-create_exception!(_native, NativeProducerError, PyException);
-create_exception!(_native, NativeCountOverflowError, PyException);
-create_exception!(_native, NativeLimitExceededError, PyException);
+use errors::{
+    NativeCountOverflowError, NativeInvalidOptionError, NativeLimitExceededError,
+    NativeMemoryBudgetError, NativeProducerError, NativeSchemaMismatchError,
+    NativeUnsupportedInputError, invalid_option,
+};
+use rows::{RowInput, RowRule, RowValidationConfig, RowWorkspaceLayout, RowWorkspaceMode};
 
 type BoundDeclaration = Option<(String, bool)>;
 type NativeRuleDeclaration = (String, String);
@@ -106,9 +103,7 @@ impl NativeSchema {
         row_rules
             .try_reserve_exact(schema.fields().len())
             .map_err(|_| PyMemoryError::new_err("could not reserve compiled row rules"))?;
-        for field in schema.fields() {
-            row_rules.push(RowRule::compile(field));
-        }
+        row_rules.extend(schema.prepared_rules().iter().copied().map(RowRule::from));
         // The map contains addresses of owned schema keys only, never caller
         // keys. Equality with a live schema object proves exact string identity.
         let field_key_index = if field_keys.len() > 8 {
@@ -198,66 +193,72 @@ impl NativeSchema {
                 "row modes require workers=1",
             ));
         }
-        let row_layout = match mode {
-            "arrow" => None,
-            "rows" | "rows_coerce" => Some(
-                RowWorkspaceLayout::new(self.schema.fields().len(), max_errors, false, summarize)
-                    .map_err(NativeInvalidOptionError::new_err)?,
+        enum Estimate {
+            Arrow(WorkspacePlan),
+            Rows(RowWorkspaceLayout),
+        }
+        let fields = self.schema.fields().len();
+        let estimate = match mode {
+            "arrow" => Estimate::Arrow(
+                WorkspacePlan::new(fields, max_errors, workers, summarize)
+                    .map_err(invalid_option)?,
             ),
-            "rows_output" => Some(
-                RowWorkspaceLayout::new(self.schema.fields().len(), max_errors, true, summarize)
-                    .map_err(NativeInvalidOptionError::new_err)?,
-            ),
+            "rows" | "rows_coerce" | "rows_output" => {
+                let mode = if mode == "rows_output" {
+                    RowWorkspaceMode::Normalize
+                } else {
+                    RowWorkspaceMode::Report
+                };
+                Estimate::Rows(
+                    RowWorkspaceLayout::new(fields, max_errors, mode, summarize)
+                        .map_err(invalid_option)?,
+                )
+            }
             _ => {
                 return Err(NativeInvalidOptionError::new_err(
                     "mode must be arrow, rows, rows_coerce, or rows_output",
                 ));
             }
         };
-        let arrow_plan = if row_layout.is_none() {
-            Some(
-                WorkspacePlan::new(self.schema.fields().len(), max_errors, workers, summarize)
-                    .map_err(NativeInvalidOptionError::new_err)?,
-            )
-        } else {
-            None
-        };
         Python::attach(|py| {
             let output = PyDict::new(py);
-            if let Some(plan) = arrow_plan {
-                output.set_item("required_bytes", plan.required_bytes)?;
-                output.set_item("report_bytes", plan.report_bytes)?;
-                output.set_item("field_view_bytes", plan.field_view_bytes)?;
-                output.set_item("sample_bytes", plan.sample_bytes)?;
-                output.set_item("extra_sample_bytes", 0)?;
-                output.set_item("conversion_bytes", 0)?;
-                output.set_item("schema_bytes", plan.schema_bytes)?;
-                output.set_item("summary_bytes", plan.summary_bytes)?;
-                output.set_item("partition_bytes", plan.partition_bytes)?;
-                output.set_item("scheduler_bytes", plan.scheduler_bytes)?;
-                output.set_item(
-                    "effective_workers_upper_bound",
-                    plan.effective_workers_upper_bound,
-                )?;
-                output.set_item(
-                    "estimate",
-                    if plan.effective_workers_upper_bound > 1 {
-                        "conservative_for_requested_workers"
-                    } else {
-                        "exact_for_matching_declared_schemas"
-                    },
-                )?;
-            } else if let Some(layout) = row_layout {
-                output.set_item("required_bytes", layout.required_bytes)?;
-                output.set_item("report_bytes", layout.report_bytes)?;
-                output.set_item("field_view_bytes", layout.field_slot_bytes)?;
-                output.set_item("sample_bytes", layout.sample_bytes)?;
-                output.set_item("extra_sample_bytes", layout.extra_sample_bytes)?;
-                output.set_item("conversion_bytes", layout.conversion_bytes)?;
-                output.set_item("schema_bytes", 0)?;
-                output.set_item("summary_bytes", layout.summary_bytes)?;
-                output.set_item("effective_workers_upper_bound", 1)?;
-                output.set_item("estimate", "exact_for_reserved_rust_vectors")?;
+            match estimate {
+                Estimate::Arrow(plan) => {
+                    output.set_item("required_bytes", plan.required_bytes)?;
+                    output.set_item("report_bytes", plan.report_bytes)?;
+                    output.set_item("field_view_bytes", plan.field_view_bytes)?;
+                    output.set_item("sample_bytes", plan.sample_bytes)?;
+                    output.set_item("extra_sample_bytes", 0)?;
+                    output.set_item("conversion_bytes", 0)?;
+                    output.set_item("schema_bytes", plan.schema_bytes)?;
+                    output.set_item("summary_bytes", plan.summary_bytes)?;
+                    output.set_item("partition_bytes", plan.partition_bytes)?;
+                    output.set_item("scheduler_bytes", plan.scheduler_bytes)?;
+                    output.set_item(
+                        "effective_workers_upper_bound",
+                        plan.effective_workers_upper_bound,
+                    )?;
+                    output.set_item(
+                        "estimate",
+                        if plan.effective_workers_upper_bound > 1 {
+                            "conservative_for_requested_workers"
+                        } else {
+                            "exact_for_matching_declared_schemas"
+                        },
+                    )?;
+                }
+                Estimate::Rows(layout) => {
+                    output.set_item("required_bytes", layout.required_bytes)?;
+                    output.set_item("report_bytes", layout.report_bytes)?;
+                    output.set_item("field_view_bytes", layout.field_slot_bytes)?;
+                    output.set_item("sample_bytes", layout.sample_bytes)?;
+                    output.set_item("extra_sample_bytes", layout.extra_sample_bytes)?;
+                    output.set_item("conversion_bytes", layout.conversion_bytes)?;
+                    output.set_item("schema_bytes", 0)?;
+                    output.set_item("summary_bytes", layout.summary_bytes)?;
+                    output.set_item("effective_workers_upper_bound", 1)?;
+                    output.set_item("estimate", "exact_for_reserved_rust_vectors")?;
+                }
             }
             output.set_item("mode", mode)?;
             Ok(output.into())
@@ -277,11 +278,15 @@ impl NativeSchema {
         arrow::validate_many(
             &self.schema,
             source,
-            max_errors,
-            memory_budget,
-            max_batches,
-            workers,
-            summarize,
+            arrow::ArrowRequest {
+                metadata: arrow::SchemaRequest {
+                    max_errors,
+                    memory_budget,
+                },
+                max_batches,
+                workers,
+                summarize,
+            },
         )
     }
 
@@ -295,33 +300,17 @@ impl NativeSchema {
         coerce: bool,
         summarize: bool,
     ) -> PyResult<Py<PyDict>> {
-        let py = rows.py();
         validate_count(max_errors)?;
-        let (report, _) = run_row_validation(
-            rows,
-            RowValidationConfig {
-                py,
-                schema: &self.schema,
-                field_keys: &self.field_keys,
-                field_key_index: &self.field_key_index,
-                max_field_name_chars: self.max_field_name_chars,
-                row_rules: &self.row_rules,
-                max_errors,
-                memory_budget,
-                max_rows,
-                coerce,
-                build_output: false,
-                single: false,
-                summarize,
-            },
-        )?;
-        Ok(report)
+        rows::validate(
+            RowInput::Many { rows, max_rows },
+            self.row_config(max_errors, memory_budget, summarize),
+            coerce,
+        )
     }
 
     #[pyo3(signature = (row, *, max_errors=100, memory_budget=64 * 1024 * 1024, coerce=false, summarize=false))]
     fn validate_row(
         &self,
-        py: Python<'_>,
         row: &Bound<'_, PyAny>,
         max_errors: usize,
         memory_budget: usize,
@@ -329,31 +318,16 @@ impl NativeSchema {
         summarize: bool,
     ) -> PyResult<Py<PyDict>> {
         validate_count(max_errors)?;
-        let (report, _) = run_row_validation(
-            row,
-            RowValidationConfig {
-                py,
-                schema: &self.schema,
-                field_keys: &self.field_keys,
-                field_key_index: &self.field_key_index,
-                max_field_name_chars: self.max_field_name_chars,
-                row_rules: &self.row_rules,
-                max_errors,
-                memory_budget,
-                max_rows: Some(1),
-                coerce,
-                build_output: false,
-                single: true,
-                summarize,
-            },
-        )?;
-        Ok(report)
+        rows::validate(
+            RowInput::Single(row),
+            self.row_config(max_errors, memory_budget, summarize),
+            coerce,
+        )
     }
 
     #[pyo3(signature = (rows, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_rows=None, summarize=false))]
     fn coerce_rows(
         &self,
-        py: Python<'_>,
         rows: &Bound<'_, PyAny>,
         max_errors: usize,
         memory_budget: usize,
@@ -361,35 +335,53 @@ impl NativeSchema {
         summarize: bool,
     ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
         validate_count(max_errors)?;
-        run_row_validation(
+        let rows = rows.cast_exact::<PyList>().map_err(|_| {
+            NativeUnsupportedInputError::new_err(
+                "coerce_rows requires an exact list of dictionaries",
+            )
+        })?;
+        rows::normalize(
             rows,
-            RowValidationConfig {
-                py,
-                schema: &self.schema,
-                field_keys: &self.field_keys,
-                field_key_index: &self.field_key_index,
-                max_field_name_chars: self.max_field_name_chars,
-                row_rules: &self.row_rules,
-                max_errors,
-                memory_budget,
-                max_rows,
-                coerce: true,
-                build_output: true,
-                single: false,
-                summarize,
-            },
+            max_rows,
+            self.row_config(max_errors, memory_budget, summarize),
         )
     }
 
     #[pyo3(signature = (metadata, *, max_errors=100, memory_budget=64 * 1024 * 1024))]
     fn check_schema(
         &self,
-        py: Python<'_>,
         metadata: &Bound<'_, PyAny>,
         max_errors: usize,
         memory_budget: usize,
     ) -> PyResult<Py<PyDict>> {
-        arrow::check_schema(&self.schema, py, metadata, max_errors, memory_budget)
+        arrow::check_schema(
+            &self.schema,
+            metadata,
+            arrow::SchemaRequest {
+                max_errors,
+                memory_budget,
+            },
+        )
+    }
+}
+
+impl NativeSchema {
+    fn row_config(
+        &self,
+        max_errors: usize,
+        memory_budget: usize,
+        summarize: bool,
+    ) -> RowValidationConfig<'_> {
+        RowValidationConfig {
+            schema: &self.schema,
+            field_keys: &self.field_keys,
+            field_key_index: &self.field_key_index,
+            max_field_name_chars: self.max_field_name_chars,
+            row_rules: &self.row_rules,
+            max_errors,
+            memory_budget,
+            summarize,
+        }
     }
 }
 
@@ -469,36 +461,6 @@ fn parse_rule_value(value: &str, primitive: PrimitiveType) -> PyResult<BoundValu
                 "Bool Eq/Ne constraints require true or false",
             )),
         },
-    }
-}
-
-fn memory_budget_error(py: Python<'_>, required: usize, budget: usize) -> PyErr {
-    let error = NativeMemoryBudgetError::new_err(format!(
-        "managed workspace requires {required} bytes; budget is {budget} bytes"
-    ));
-    let _ = error.value(py).setattr("required_bytes", required);
-    let _ = error.value(py).setattr("budget_bytes", budget);
-    error
-}
-
-fn map_schema_error(py: Python<'_>, error: SchemaComparisonError) -> PyErr {
-    match error {
-        SchemaComparisonError::Core(error) => map_core_error(error),
-        SchemaComparisonError::MemoryBudget {
-            required_bytes,
-            budget_bytes,
-        } => memory_budget_error(py, required_bytes, budget_bytes),
-    }
-}
-
-fn map_core_error(error: String) -> PyErr {
-    if error.contains("count overflow") || error.contains("issue count overflow") {
-        NativeCountOverflowError::new_err(error)
-    } else if error.contains("workspace") || error.contains("capacity") || error.contains("reserve")
-    {
-        NativeMemoryBudgetError::new_err(error)
-    } else {
-        NativeProducerError::new_err(error)
     }
 }
 

@@ -36,7 +36,7 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | Location | Responsibility |
 |---|---|
 | crates/licanius-core/src/lib.rs | Core crate exports |
-| crates/licanius-core/src/schema.rs and numeric.rs | Immutable primitive schema and canonical numeric checks |
+| crates/licanius-core/src/schema.rs and numeric.rs | Immutable primitive schema, shared preparation of representable ranges, and canonical numeric checks |
 | crates/licanius-core/src/arrow_kernels.rs and execution.rs | Typed Arrow batch scans, scheduling, joined batch-local scans, and ordered partition reduction |
 | crates/licanius-core/src/report.rs and summary.rs | Checked counts, ordered bounded samples and summaries, and diagnostic text |
 | crates/licanius-core/src/workspace.rs | Checked workspace formulas and accounting for reserved capacities |
@@ -45,7 +45,7 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | crates/licanius-python/src/lib.rs | PyO3 entry points and translation of compiled schema declarations |
 | crates/licanius-python/src/arrow/ | Arrow metadata preflight, capsule ownership, and one-batch-at-a-time execution |
 | crates/licanius-python/src/rows/ | Serial row traversal, strict scalar checks and coercion, bounded row diagnostics, and copy-on-write output |
-| crates/licanius-python/src/protocol.rs and reports.rs | Protocol discovery and Python-facing native diagnostics |
+| crates/licanius-python/src/protocol.rs, errors.rs, and reports.rs | Protocol discovery and translation of typed native failures and reports |
 | python/licanius/__init__.py | Public package exports and stable identities for pickle |
 | python/licanius/_declarations.py and _results.py | Scalar declarations, annotations, immutable reports and estimates, and public exceptions |
 | python/licanius/_schema.py and _compiler.py | Public schema methods and ordered, strict annotation compilation |
