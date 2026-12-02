@@ -65,7 +65,7 @@ def test_metadata_name_workspace_budget_exact_fit_and_one_byte_short():
     assert schema.check_schema(metadata, memory_budget=report.managed_bytes) == report
 
 
-@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("stream", [False, True], ids=["c-array", "c-stream"])
 def test_validation_budgets_name_lookup_alongside_scan_workspace(stream):
     schema = Expected.compile()
     metadata = mismatched_metadata()
@@ -74,13 +74,17 @@ def test_validation_budgets_name_lookup_alongside_scan_workspace(stream):
     budget = schema.estimate_workspace(workers=4, summarize=True).required_bytes
     budget += dict(report.capacities)["schema_name_lookup"]
 
+    class ArrayOnly:
+        def __arrow_c_array__(self):
+            return batch.__arrow_c_array__()
+
     def source():
         if stream:
             def no_batches():
                 pytest.fail("schema mismatch must be detected before pulling batches")
                 yield batch
             return pa.RecordBatchReader.from_batches(batch.schema, no_batches())
-        return batch
+        return ArrayOnly()
 
     with pytest.raises(MemoryBudgetError) as short:
         schema.validate_many(source(), workers=4, summarize=True, memory_budget=budget - 1)
