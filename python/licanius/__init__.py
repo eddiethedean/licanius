@@ -11,7 +11,7 @@ import threading
 import types
 import typing
 import weakref
-from dataclasses import dataclass, field, fields
+from dataclasses import MISSING, dataclass, field, fields
 from typing import Annotated, ClassVar, get_args, get_origin, get_type_hints
 
 from . import _native
@@ -129,6 +129,9 @@ class ValidationReport:
     simd_backends: tuple[str, ...] = field(default=(), compare=False)
     failure_summary: tuple[FailureCount, ...] | None = None
 
+    def __setstate__(self, state: list[object]) -> None:
+        _restore_report_state(self, state)
+
     def raise_for_errors(self) -> None:
         if not self.valid:
             raise ValidationError(self)
@@ -142,6 +145,19 @@ class WorkspaceEstimate:
     requested_workers: int = 1
     effective_workers_upper_bound: int = 1
     worker_assumptions: tuple[str, ...] = ()
+
+    def __setstate__(self, state: list[object]) -> None:
+        _restore_report_state(self, state)
+
+
+def _restore_report_state(report: ValidationReport | WorkspaceEstimate, state: list[object]) -> None:
+    # Frozen, slotted dataclasses pickle field values in declaration order.
+    # The published 0.2.0 objects omit the appended execution fields.
+    for index, slot in enumerate(fields(report)):
+        value = state[index] if index < len(state) else slot.default
+        if value is MISSING:
+            raise ValueError(f"serialized report is missing {slot.name}")
+        object.__setattr__(report, slot.name, value)
 
 
 class UInt8:

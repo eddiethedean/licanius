@@ -107,7 +107,7 @@ pub struct FieldSpec {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompiledSchema {
-    pub fields: Vec<FieldSpec>,
+    fields: Vec<FieldSpec>,
     lookup: Option<HashMap<String, usize>>,
     arrow_rules: Vec<ArrowRule>,
 }
@@ -154,6 +154,10 @@ impl CompiledSchema {
             lookup,
             arrow_rules,
         })
+    }
+
+    pub fn fields(&self) -> &[FieldSpec] {
+        &self.fields
     }
 
     pub fn field_index(&self, name: &str) -> Option<usize> {

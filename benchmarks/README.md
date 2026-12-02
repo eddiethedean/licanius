@@ -190,13 +190,15 @@ python benchmarks/run_phase_03.py \
   --candidate-wheel "$candidate_wheel" --candidate-site "$candidate_site" \
   --published-wheel "$published_wheel" --published-site "$published_site" \
   --portable-wheel "$portable_wheel" --portable-site "$portable_site" \
-  --groups arrow rows scheduling peers widths stress --output phase-0.3-candidate.json
+  --groups arrow rows row-key-layouts scheduling peers widths stress --output phase-0.3-candidate.json
 python benchmarks/plot_phase_03.py phase-0.3-candidate.json docs/benchmark-graphics
 ```
 
 Omit the two portable arguments if that artifact is unavailable. The `stress` group allocates a 1.7 GB input and runs only when selected. Each round runs fresh worker processes in a seeded shuffled order. The runner records two warmups, five timed calls, checked counts and prefixes, workspace categories, effective workers, backend selection, external RSS and process high-water memory. Cold samples are retained separately. Source setup stays outside the timer, and any native Polars export inside a call is identified in the layout field.
 
 The [Phase 0.3 acceptance protocol](../docs/PERFORMANCE.md#phase-03-performance-target) specifies the fixed PyArrow and published-wheel comparisons.
+
+Run `--groups row-key-layouts` on its own to compare runtime-created keys, shuffled insertion order, and both together. The group tests 100K and 500K records in valid, mixed-invalid, coercion, and normalized-output workloads. It verifies ordered diagnostics and summary counts, and checks that normalized dictionaries retain the original key objects.
 
 Run the isolated kernel comparisons separately from the published-wheel matrix. Use a new build directory for the nine release-profile variants.
 

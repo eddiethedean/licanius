@@ -189,6 +189,8 @@ A `SchemaIssue` has `code: str`, `name: str`, `declaration_index: int | None`, `
 
 Phase 0.3 appends the new fields after the existing positional fields. Report representation includes them. Worker and backend metadata are excluded from dataclass equality. Equality still includes managed capacity and the optional summary.
 
+Pickled reports and workspace estimates from 0.2.0 load with their original fields and the defaults for the new fields.
+
 A `FailureCount` has `field_index: int | None`, `field: str | None`, `code: str`, and `count: int`. Entries contain only nonzero counts, ordered by declaration index and then code. Non-field issues use `None` for both index and name and appear last, ordered by code. The sum of the group counts equals `error_count` at every cap. A valid summary-enabled report carries an empty tuple. Use [memory, limits and diagnostics](guide/RESOURCES.md#exact-failure-summaries) for examples.
 
 | `WorkspaceEstimate` field | Meaning |

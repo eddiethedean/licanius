@@ -314,3 +314,110 @@ fn estimated_work(schema: &CompiledSchema, batch: &RecordBatch) -> usize {
                 .saturating_add(validity_work)
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Bound, BoundValue, ErrorCode, ErrorSample, FieldRules, FieldSpec};
+    use arrow_array::{ArrayRef, UInt64Array};
+    use std::sync::Arc;
+
+    #[test]
+    fn partitioned_stream_matches_scalar_oracle_and_grows_pool() {
+        const ROWS: usize = 1_050_013;
+        const CAP: usize = 100;
+        let schema = CompiledSchema::new(
+            (0..4)
+                .map(|index| FieldSpec {
+                    name: format!("value_{index}"),
+                    primitive: PrimitiveType::UInt64,
+                    nullable: false,
+                    lower: Some(Bound {
+                        value: BoundValue::Integer(1),
+                        inclusive: true,
+                    }),
+                    upper: Some(Bound {
+                        value: BoundValue::Integer(20),
+                        inclusive: true,
+                    }),
+                    rules: FieldRules::default(),
+                })
+                .collect(),
+        )
+        .unwrap();
+        let first_len = ROWS / 4;
+        let values = UInt64Array::from_iter_values((0..ROWS).map(|row| {
+            if row == 7 || (row >= first_len && row.is_multiple_of(137)) {
+                0
+            } else if row >= first_len && row.is_multiple_of(173) {
+                100
+            } else {
+                10
+            }
+        }));
+        let mut prefix = Vec::new();
+        let mut lower = 0;
+        let mut upper = 0;
+        for (row, &value) in values.values()[..first_len]
+            .iter()
+            .chain(values.values().iter())
+            .enumerate()
+        {
+            let code = if value < 1 {
+                lower += 1;
+                ErrorCode::LowerBound
+            } else if value > 20 {
+                upper += 1;
+                ErrorCode::UpperBound
+            } else {
+                continue;
+            };
+            for field_index in 0..4 {
+                if prefix.len() < CAP {
+                    prefix.push(ErrorSample {
+                        row: row as u64,
+                        field_index,
+                        code,
+                        reserved: [0; 3],
+                    });
+                }
+            }
+        }
+        let array: ArrayRef = Arc::new(values);
+        let batch = RecordBatch::try_new(schema.arrow_schema(), vec![array; 4]).unwrap();
+        let first = batch.slice(0, first_len);
+
+        for workers in [1, 2, 4, 8] {
+            let plan = WorkspacePlan::new(4, CAP, workers, true).unwrap();
+            let mut execution = ArrowExecution::try_new(4, CAP, plan).unwrap();
+            // Exercise actual worker threads even when CI restricts CPU availability.
+            execution.max_workers = workers;
+            execution.add_batch(&schema, &first).unwrap();
+            assert_eq!(execution.effective_workers, workers.min(2));
+            execution.add_batch(&schema, &batch).unwrap();
+            assert_eq!(
+                execution
+                    .executor
+                    .pool
+                    .as_ref()
+                    .map(|pool| pool.current_num_threads()),
+                (workers > 1).then_some(workers)
+            );
+            let report = execution.finish(plan);
+            assert_eq!(report.effective_workers, workers);
+            assert_eq!(report.rows_examined, (first_len + ROWS) as u64);
+            assert_eq!(report.error_count, 4 * (lower + upper));
+            assert_eq!(report.samples, prefix);
+            let groups: Vec<_> = report.summary.unwrap().entries().collect();
+            let expected: Vec<_> = (0..4)
+                .flat_map(|index| {
+                    [
+                        (Some(index), ErrorCode::LowerBound, lower),
+                        (Some(index), ErrorCode::UpperBound, upper),
+                    ]
+                })
+                .collect();
+            assert_eq!(groups, expected);
+        }
+    }
+}

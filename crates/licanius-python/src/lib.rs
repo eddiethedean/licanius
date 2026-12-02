@@ -355,9 +355,9 @@ impl NativeSchema {
         let schema = CompiledSchema::new(compiled).map_err(PyValueError::new_err)?;
         let mut row_rules = Vec::new();
         row_rules
-            .try_reserve_exact(schema.fields.len())
+            .try_reserve_exact(schema.fields().len())
             .map_err(|_| PyMemoryError::new_err("could not reserve compiled row rules"))?;
-        for field in &schema.fields {
+        for field in schema.fields() {
             row_rules.push(RowRule::compile(field));
         }
         // The map contains addresses of owned schema keys only, never caller
@@ -375,7 +375,7 @@ impl NativeSchema {
             None
         };
         let max_field_name_chars = schema
-            .fields
+            .fields()
             .iter()
             .map(|field| field.name.chars().count())
             .max()
@@ -391,7 +391,7 @@ impl NativeSchema {
 
     fn field_descriptors(&self) -> Vec<NativeFieldDescriptor> {
         self.schema
-            .fields
+            .fields()
             .iter()
             .map(|field| {
                 let encode = |bound: Option<NumericBound>| {
@@ -452,11 +452,11 @@ impl NativeSchema {
         let row_layout = match mode {
             "arrow" => None,
             "rows" | "rows_coerce" => Some(
-                RowWorkspaceLayout::new(self.schema.fields.len(), max_errors, false, summarize)
+                RowWorkspaceLayout::new(self.schema.fields().len(), max_errors, false, summarize)
                     .map_err(NativeInvalidOptionError::new_err)?,
             ),
             "rows_output" => Some(
-                RowWorkspaceLayout::new(self.schema.fields.len(), max_errors, true, summarize)
+                RowWorkspaceLayout::new(self.schema.fields().len(), max_errors, true, summarize)
                     .map_err(NativeInvalidOptionError::new_err)?,
             ),
             _ => {
@@ -467,7 +467,7 @@ impl NativeSchema {
         };
         let arrow_plan = if row_layout.is_none() {
             Some(
-                WorkspacePlan::new(self.schema.fields.len(), max_errors, workers, summarize)
+                WorkspacePlan::new(self.schema.fields().len(), max_errors, workers, summarize)
                     .map_err(NativeInvalidOptionError::new_err)?,
             )
         } else {
@@ -527,12 +527,12 @@ impl NativeSchema {
     ) -> PyResult<Py<PyDict>> {
         let py = source.py();
         validate_count(max_errors)?;
-        let plan = WorkspacePlan::new(self.schema.fields.len(), max_errors, workers, summarize)
+        let plan = WorkspacePlan::new(self.schema.fields().len(), max_errors, workers, summarize)
             .map_err(NativeInvalidOptionError::new_err)?;
         if plan.required_bytes > memory_budget {
             return Err(memory_budget_error(py, plan.required_bytes, memory_budget));
         }
-        let execution = ArrowExecution::try_new(self.schema.fields.len(), max_errors, plan)
+        let execution = ArrowExecution::try_new(self.schema.fields().len(), max_errors, plan)
             .map_err(|_| memory_budget_error(py, plan.required_bytes, memory_budget))?;
         let schema_plan =
             SchemaPlan::for_cap(max_errors).map_err(NativeInvalidOptionError::new_err)?;
@@ -597,7 +597,7 @@ impl NativeSchema {
                         }
                         let batch = import_array(py, &array_capsule, &ffi_schema)?;
                         scan_arrow_batch(py, &self.schema, &batch, &mut execution)?;
-                        validation_report_to_dict(py, execution.finish(plan), &self.schema.fields)
+                        validation_report_to_dict(py, execution.finish(plan), self.schema.fields())
                     }
                     None => Err(NativeUnsupportedInputError::new_err(
                         "source implements neither __arrow_c_stream__ nor __arrow_c_array__",
@@ -1390,8 +1390,8 @@ fn bounded_extra_name(py: Python<'_>, key: &Bound<'_, PyAny>) -> Option<BoundedT
 }
 
 fn lookup_compiled_field(schema: &CompiledSchema, name: &str) -> Option<usize> {
-    if schema.fields.len() <= 8 {
-        schema.fields.iter().position(|field| field.name == name)
+    if schema.fields().len() <= 8 {
+        schema.fields().iter().position(|field| field.name == name)
     } else {
         schema.field_index(name)
     }
@@ -1447,7 +1447,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         });
     };
     let mut extra_count = 0u64;
-    let mut missing = config.schema.fields.len();
+    let mut missing = config.schema.fields().len();
     let mut invalid = 0usize;
     let mut schema_order = true;
     let mut all_keys_identical = true;
@@ -1505,7 +1505,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                 string.to_str().ok().and_then(|name| {
                     if config
                         .schema
-                        .fields
+                        .fields()
                         .get(position)
                         .is_some_and(|field| field.name == name)
                     {
@@ -1522,7 +1522,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         };
         if let Some(index) = index {
             schema_order &= position == index;
-            let field = &config.schema.fields[index];
+            let field = &config.schema.fields()[index];
             let (code, replacement) = if value.is_none() {
                 ((!field.nullable).then_some(ErrorCode::NullNotAllowed), None)
             } else {
@@ -1605,7 +1605,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
 
     // A row must be fully validated before any output dictionary is allocated.
     let changed_row = if OUTPUT && build_output && row_valid && changed_count != 0 {
-        if all_keys_identical && changed_count == config.schema.fields.len() {
+        if all_keys_identical && changed_count == config.schema.fields().len() {
             let changed = PyDict::new(py);
             for (key, conversion) in config.field_keys.iter().zip(&workspace.conversions) {
                 // Every slot is present and changed, and original key identity was verified.
@@ -1613,7 +1613,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                 changed.set_item(key.bind(py), box_scalar(py, value)?)?;
             }
             Some(changed)
-        } else if schema_order && changed_count > config.schema.fields.len() / 2 {
+        } else if schema_order && changed_count > config.schema.fields().len() / 2 {
             // Dense changes: create the final dictionary once after complete
             // validation, retaining the original key objects and order.
             let changed = PyDict::new(py);
@@ -1653,7 +1653,7 @@ fn row_report_to_dict(
     let errors = PyList::empty(py);
     for issue in &workspace.samples {
         if let Some(index) = issue.field_index {
-            let field = BoundedText::<256>::new(&schema.fields[index as usize].name);
+            let field = BoundedText::<256>::new(&schema.fields()[index as usize].name);
             errors.append((
                 issue.row,
                 issue.field_index,
@@ -1704,7 +1704,7 @@ fn row_report_to_dict(
         output.set_item("summary_bytes", summary.bytes())?;
         output.set_item(
             "failure_summary",
-            render_failure_summary(py, summary, &schema.fields)?,
+            render_failure_summary(py, summary, schema.fields())?,
         )?;
     }
     Ok(output.into())
@@ -1766,8 +1766,9 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool, const SU
             "max_rows exceeded ({limit})"
         )));
     }
-    let requested = RowWorkspaceLayout::new(schema.fields.len(), max_errors, build_output, SUMMARY)
-        .map_err(NativeInvalidOptionError::new_err)?;
+    let requested =
+        RowWorkspaceLayout::new(schema.fields().len(), max_errors, build_output, SUMMARY)
+            .map_err(NativeInvalidOptionError::new_err)?;
     if requested.required_bytes > memory_budget {
         return Err(memory_budget_error(
             py,
@@ -1776,7 +1777,7 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool, const SU
         ));
     }
     let mut workspace =
-        RowWorkspace::try_new(schema.fields.len(), max_errors, build_output, SUMMARY)
+        RowWorkspace::try_new(schema.fields().len(), max_errors, build_output, SUMMARY)
             .map_err(|_| memory_budget_error(py, requested.required_bytes, memory_budget))?;
     if workspace.managed_bytes > memory_budget {
         return Err(memory_budget_error(
@@ -1966,7 +1967,7 @@ fn validate_stream(
             .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
     }
     py.check_signals()?;
-    validation_report_to_dict(py, execution.finish(plan), &schema.fields)
+    validation_report_to_dict(py, execution.finish(plan), schema.fields())
 }
 
 fn scan_arrow_batch(

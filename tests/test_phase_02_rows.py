@@ -723,3 +723,42 @@ def test_legacy_validation_report_construction_and_execution_metadata_equality()
     assert report == replace(report, requested_workers=4, effective_workers=0)
     estimate = WorkspaceEstimate(0, (), "exact")
     assert estimate.requested_workers == estimate.effective_workers_upper_bound == 1
+
+
+def test_published_report_and_estimate_pickles_restore_with_execution_defaults():
+    import base64
+    from dataclasses import asdict
+    import pickle
+
+    # Protocol 4 pickle from the published 0.2.0 macOS ARM64 wheel for
+    # validate_rows([{"id": -1}]) and estimate_workspace() on id: UInt64.
+    stored = base64.b64decode(
+        "gASVWQEAAAAAAACMCGxpY2FuaXVzlIwQVmFsaWRhdGlvblJlcG9ydJSTlCmBlF2UKEsBSwFoAIwP"
+        "VmFsaWRhdGlvbklzc3VllJOUKYGUXZQoSwBLAIwCaWSUjAxvdXRfb2ZfcmFuZ2WUZWKFlImJTWl+"
+        "KIwGcmVwb3J0lEughpSMD3Jvd19maWVsZF9zbG90c5RLAYaUjA5zYW1wbGVfcmVjb3Jkc5RNgAyG"
+        "lIwRZXh0cmFfa2V5X3NhbXBsZXOUTUhxhpSMFHNjaGVtYV9jb21wYXRpYmlsaXR5lEsAhpR0lGVi"
+        "aACMEVdvcmtzcGFjZUVzdGltYXRllJOUKYGUXZQoTWDbKGgMTQgBhpSMFXByaW1pdGl2ZV9maWVs"
+        "ZF92aWV3c5RLIIaUaBBNQAaGlGgUTfjThpR0lIwjZXhhY3RfZm9yX21hdGNoaW5nX2RlY2xhcmVk"
+        "X3NjaGVtYXOUZWKGlC4="
+    )
+    report, estimate = pickle.loads(stored)
+    assert report.error_count == 1 and report.errors[0].code == "out_of_range"
+    assert report.managed_bytes == 32_361 and estimate.required_bytes == 56_160
+    assert report.requested_workers == estimate.requested_workers == 1
+    assert report.effective_workers is None and report.failure_summary is None
+    assert report.simd_backends == estimate.worker_assumptions == ()
+    assert estimate.effective_workers_upper_bound == 1
+
+    class Record(ValidationModel):
+        id: UInt64
+
+    schema = Record.compile()
+    current = (
+        schema.validate_rows([{"id": -1}], summarize=True),
+        schema.estimate_workspace(workers=4, summarize=True),
+    )
+    for original in (report, estimate, *current):
+        restored = pickle.loads(pickle.dumps(original))
+        assert repr(restored) == repr(original)
+        assert hash(restored) == hash(original)
+        assert asdict(restored) == asdict(original)

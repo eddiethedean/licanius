@@ -29,6 +29,7 @@ SEED = 371114
 WORKERS = (1, 2, 4, 6, 8, 12)
 FIELDS = ("employee_id", "age", "salary")
 ROWS_FIELDS = (*FIELDS, "active")
+KEY_LAYOUTS = ("runtime", "shuffled", "runtime-shuffled")
 
 
 def matrix(groups, portable):
@@ -69,6 +70,10 @@ def matrix(groups, portable):
             add("rows", f"rows:{n}:{pattern}:100", "published", "candidate-1", "candidate-1-summary")
         for cap in (0, 1):
             add("rows", f"rows:{n}:mixed:{cap}", "published", "candidate-1", "candidate-1-summary")
+        for pattern in ("valid", "mixed", "coerce", "output"):
+            for layout in KEY_LAYOUTS:
+                add("row-key-layouts", f"rows:{n}:{pattern}+{layout}:100",
+                    "published", "candidate-1", "candidate-1-summary")
     for pattern in ("valid", "missing", "mixed"):
         add("peers", f"rows:500000:{pattern}:100", "pydantic-discard", "pydantic-batch",
             "msgspec-discard", "msgspec-batch")
@@ -277,9 +282,10 @@ def arrow_case(n, pattern, cap, engine):
     return call, verify, metadata, executor
 
 
-def rows_case(n, pattern, cap, engine):
+def rows_case(n, case, cap, engine):
     import licanius
 
+    pattern, _, key_layout = case.partition("+")
     input_rows = make_rows(n, 100 if pattern in ("coerce", "output") else 0)
     groups = Counter()
     prefix = []
@@ -299,9 +305,27 @@ def rows_case(n, pattern, cap, engine):
             groups[field, code] += 1
             if len(prefix) < cap:
                 prefix.append((row, field, code))
+    if key_layout:
+        if key_layout not in KEY_LAYOUTS:
+            raise ValueError(f"unknown Python record key layout: {key_layout}")
+        order = list(ROWS_FIELDS)
+        if "shuffled" in key_layout:
+            random.Random(SEED).shuffle(order)
+            assert tuple(order) != ROWS_FIELDS
+        runtime = key_layout.startswith("runtime")
+        for index, row in enumerate(input_rows):
+            input_rows[index] = {
+                (" " + name)[1:] if runtime else name: row[name]
+                for name in order if name in row
+            }
+        if input_rows:
+            first_keys = tuple(input_rows[0])
+            assert first_keys == tuple(order)
+            assert all((key is name) != runtime for key, name in zip(first_keys, order))
     summarize = engine.endswith("-summary")
     metadata = {"rows": n, "requested_workers": 1, "max_errors": cap, "summarize": summarize,
-                "layout": "prepared Python dictionaries", "contract": "full bounded report"}
+                "layout": "prepared Python dictionaries", "key_layout": key_layout or "reused",
+                "contract": "full bounded report"}
     if engine.startswith(("pydantic", "msgspec")):
         return rows_peer(input_rows, engine, sum(groups.values()), prefix, metadata)
 
@@ -320,6 +344,7 @@ def rows_case(n, pattern, cap, engine):
             for index in {0, n // 2, n - 1}:
                 assert output[index] == {"employee_id": index + 1, "age": 35, "salary": 1000.0, "active": True}
                 assert input_rows[index]["age"] == "35"
+                assert all(a is b for a, b in zip(output[index], input_rows[index], strict=True))
             return verify_report(report)
     else:
         call = lambda: schema.validate_rows(input_rows, coerce=pattern == "coerce", **options)
@@ -475,8 +500,9 @@ def main():
     parser.add_argument("--processes", type=int, default=3)
     parser.add_argument("--warmups", type=int, default=2)
     parser.add_argument("--repetitions", type=int, default=5)
-    parser.add_argument("--groups", nargs="+", choices=("arrow", "rows", "scheduling", "stress", "peers", "widths"),
-                        default=("arrow", "rows", "scheduling", "peers", "widths"))
+    parser.add_argument("--groups", nargs="+",
+                        choices=("arrow", "rows", "row-key-layouts", "scheduling", "stress", "peers", "widths"),
+                        default=("arrow", "rows", "row-key-layouts", "scheduling", "peers", "widths"))
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.warmups < 0 or args.repetitions < 1 or args.processes < 1:
