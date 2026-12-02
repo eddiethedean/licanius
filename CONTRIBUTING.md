@@ -18,6 +18,8 @@ maturin develop --release --locked
 python -m pytest -q
 ```
 
+On Windows ARM64, install `requirements-build.txt` and the pinned pytest version from `requirements-test.txt`. Run `python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py` after building the extension. This is the supported CI test subset on that platform.
+
 For release verification, run the Python suite in a clean environment that installs the wheel from `maturin build --release --locked` and the pinned test dependencies. See the [testing guide](docs/TESTING.md) and [release procedure](docs/RELEASING.md). Separate benchmark results from correctness CI and label each result with its inputs and versions. Keep generated datasets and binaries out of Git.
 
 Licanius is MIT-licensed; bundled third-party notices remain separate. Never assume permission to publish or copy third-party code based on the public repository alone.
