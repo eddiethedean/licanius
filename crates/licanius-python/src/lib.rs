@@ -1,33 +1,25 @@
 //! Thin PyO3 adapter. All C Data ownership transitions live in this crate.
-use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema, from_ffi_and_data_type};
-use arrow_array::ffi_stream::FFI_ArrowArrayStream;
-use arrow_array::{Array, RecordBatch, RecordBatchOptions, StructArray};
-use arrow_schema::{DataType, Schema};
 use licanius_core::{
-    ArrowExecution, Bound as NumericBound, BoundValue, BoundedText, CompiledSchema, ErrorCode,
-    FailureCounts, FieldRules, FieldSpec, PrimitiveType, ScalarValue, SchemaBudget,
-    SchemaComparisonError, SchemaPlan, WorkspacePlan, check_scalar, compare_schema,
-    reserve_schema_issues,
+    Bound as NumericBound, BoundValue, BoundedText, CompiledSchema, ErrorCode, FailureCounts,
+    FieldRules, FieldSpec, PrimitiveType, ScalarValue, SchemaComparisonError, WorkspacePlan,
+    check_scalar,
 };
 use pyo3::create_exception;
-use pyo3::exceptions::{PyAttributeError, PyException, PyMemoryError, PyTypeError, PyValueError};
-use pyo3::ffi;
-use pyo3::intern;
+use pyo3::exceptions::{PyException, PyMemoryError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::sync::PyOnceLock;
 use pyo3::types::{
-    PyAny, PyBool, PyBoolMethods, PyBytes, PyCapsule, PyDict, PyFloat, PyFloatMethods, PyInt,
-    PyIterator, PyList, PySlice, PyString, PyTuple, PyType,
+    PyAny, PyBool, PyBoolMethods, PyBytes, PyDict, PyFloat, PyFloatMethods, PyInt, PyList, PySlice,
+    PyString,
 };
 use std::collections::HashMap;
 use std::mem::size_of;
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
 
-mod arrow_metadata;
-mod arrow_stream;
-use arrow_metadata::import_record_schema;
-use arrow_stream::RecordStream;
+mod arrow;
+mod protocol;
+mod reports;
+
+use protocol::row_iterator;
+use reports::render_failure_summary;
 
 create_exception!(_native, NativeInvalidOptionError, PyValueError);
 create_exception!(_native, NativeMemoryBudgetError, PyException);
@@ -294,16 +286,6 @@ impl RowWorkspaceLayout {
     }
 }
 
-struct StreamValidationContext<'a> {
-    schema: &'a CompiledSchema,
-    max_errors: usize,
-    max_batches: Option<usize>,
-    memory_budget: usize,
-    plan: WorkspacePlan,
-    schema_plan: SchemaPlan,
-    schema_issues: Vec<licanius_core::SchemaIssue>,
-}
-
 #[pyclass(module = "licanius._native", frozen)]
 struct NativeSchema {
     schema: CompiledSchema,
@@ -535,98 +517,15 @@ impl NativeSchema {
         workers: usize,
         summarize: bool,
     ) -> PyResult<Py<PyDict>> {
-        let py = source.py();
-        validate_count(max_errors)?;
-        let plan = WorkspacePlan::new(self.schema.fields().len(), max_errors, workers, summarize)
-            .map_err(NativeInvalidOptionError::new_err)?;
-        if plan.required_bytes > memory_budget {
-            return Err(memory_budget_error(py, plan.required_bytes, memory_budget));
-        }
-        let execution = ArrowExecution::try_new(self.schema.fields().len(), max_errors, plan)
-            .map_err(|_| memory_budget_error(py, plan.required_bytes, memory_budget))?;
-        let schema_plan =
-            SchemaPlan::for_cap(max_errors).map_err(NativeInvalidOptionError::new_err)?;
-        let schema_issues = reserve_schema_issues(max_errors)
-            .map_err(|_| memory_budget_error(py, plan.required_bytes, memory_budget))?;
-        let schema_bytes = schema_plan
-            .report_bytes
-            .checked_add(
-                schema_issues
-                    .capacity()
-                    .checked_mul(licanius_core::SCHEMA_ISSUE_BYTES)
-                    .ok_or_else(|| NativeInvalidOptionError::new_err("workspace size overflow"))?,
-            )
-            .ok_or_else(|| NativeInvalidOptionError::new_err("workspace size overflow"))?;
-        let plan = execution
-            .actual_plan(schema_bytes)
-            .map_err(NativeInvalidOptionError::new_err)?;
-        if plan.required_bytes > memory_budget {
-            return Err(memory_budget_error(py, plan.required_bytes, memory_budget));
-        }
-        let work = AssertUnwindSafe(|| {
-            let mut execution = execution;
-            let stream = optional_protocol(source, intern!(py, "__arrow_c_stream__"))?;
-            if let Some(method) = stream {
-                let capsule = method.call0()?;
-                validate_stream(
-                    py,
-                    capsule.as_any(),
-                    StreamValidationContext {
-                        schema: &self.schema,
-                        max_errors,
-                        max_batches,
-                        memory_budget,
-                        plan,
-                        schema_plan,
-                        schema_issues,
-                    },
-                    execution,
-                )
-            } else {
-                match optional_protocol(source, intern!(py, "__arrow_c_array__"))? {
-                    Some(method) => {
-                        let result = method.call0()?;
-                        let (schema_capsule, array_capsule) = unpack_capsule_pair(&result)?;
-                        let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
-                        let arrow_schema = import_record_schema(&ffi_schema, |error| {
-                            NativeUnsupportedInputError::new_err(error.to_string())
-                        })?;
-                        let report = compare_schema(
-                            &self.schema,
-                            &arrow_schema,
-                            max_errors,
-                            schema_plan,
-                            schema_issues,
-                            SchemaBudget {
-                                other_bytes: plan.required_bytes - plan.schema_bytes,
-                                limit: memory_budget,
-                            },
-                        )
-                        .map_err(|error| map_schema_error(py, error))?;
-                        if report.issue_count > 0 {
-                            return Err(schema_mismatch(py, report));
-                        }
-                        if max_batches == Some(0) {
-                            return Err(NativeLimitExceededError::new_err(
-                                "max_batches exceeded (0)",
-                            ));
-                        }
-                        let batch = import_array(py, &array_capsule, arrow_schema)?;
-                        scan_arrow_batch(py, &self.schema, &batch, &mut execution)?;
-                        validation_report_to_dict(py, execution.finish(plan), self.schema.fields())
-                    }
-                    None => Err(NativeUnsupportedInputError::new_err(
-                        "source implements neither __arrow_c_stream__ nor __arrow_c_array__",
-                    )),
-                }
-            }
-        });
-        match catch_unwind(work) {
-            Ok(result) => result,
-            Err(_) => Err(NativeProducerError::new_err(
-                "native validation failed safely after an internal panic",
-            )),
-        }
+        arrow::validate_many(
+            &self.schema,
+            source,
+            max_errors,
+            memory_budget,
+            max_batches,
+            workers,
+            summarize,
+        )
     }
 
     #[pyo3(signature = (rows, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_rows=None, coerce=false, summarize=false))]
@@ -733,156 +632,7 @@ impl NativeSchema {
         max_errors: usize,
         memory_budget: usize,
     ) -> PyResult<Py<PyDict>> {
-        validate_count(max_errors)?;
-        let plan = SchemaPlan::for_cap(max_errors).map_err(NativeInvalidOptionError::new_err)?;
-        if plan.required_bytes > memory_budget {
-            return Err(memory_budget_error(py, plan.required_bytes, memory_budget));
-        }
-        let issues = reserve_schema_issues(max_errors)
-            .map_err(|_| memory_budget_error(py, plan.required_bytes, memory_budget))?;
-        let actual_required = plan
-            .report_bytes
-            .checked_add(
-                issues
-                    .capacity()
-                    .checked_mul(licanius_core::SCHEMA_ISSUE_BYTES)
-                    .ok_or_else(|| NativeInvalidOptionError::new_err("workspace size overflow"))?,
-            )
-            .ok_or_else(|| NativeInvalidOptionError::new_err("workspace size overflow"))?;
-        if actual_required > memory_budget {
-            return Err(memory_budget_error(py, actual_required, memory_budget));
-        }
-        let method =
-            optional_protocol(metadata, intern!(py, "__arrow_c_schema__"))?.ok_or_else(|| {
-                NativeUnsupportedInputError::new_err(
-                    "metadata does not implement __arrow_c_schema__",
-                )
-            })?;
-        let schema_capsule = method.call0()?;
-        let arrow_schema = import_schema_capsule(py, schema_capsule.as_any())?;
-        let report = compare_schema(
-            &self.schema,
-            &arrow_schema,
-            max_errors,
-            plan,
-            issues,
-            SchemaBudget {
-                other_bytes: 0,
-                limit: memory_budget,
-            },
-        )
-        .map_err(|error| map_schema_error(py, error))?;
-        schema_report_to_dict(py, report)
-    }
-}
-
-/// Only a genuinely absent protocol may select another input path. A
-/// declared property/descriptor raising AttributeError is still a failure.
-fn optional_protocol<'py>(
-    source: &Bound<'py, PyAny>,
-    name: &Bound<'py, PyString>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    // The getter can add or remove a declaration while it runs.
-    let was_declared = arrow_protocol_is_declared(source, name)?;
-    match source.getattr(name) {
-        Ok(method) => Ok(Some(method)),
-        Err(error)
-            if !was_declared
-                && error.is_instance_of::<PyAttributeError>(source.py())
-                && !arrow_protocol_is_declared(source, name)? =>
-        {
-            Ok(None)
-        }
-        Err(error) => Err(error),
-    }
-}
-
-fn arrow_protocol_is_declared(
-    source: &Bound<'_, PyAny>,
-    name: &Bound<'_, PyString>,
-) -> PyResult<bool> {
-    if protocol_namespace(&source.get_type(), name)?.is_some() {
-        return Ok(true);
-    }
-    // Ordinary attribute lookup on a class also searches that class's MRO.
-    match source.cast::<PyType>() {
-        Ok(class) => Ok(protocol_namespace(class, name)?.is_some()),
-        Err(_) => Ok(false),
-    }
-}
-
-fn protocol_namespace<'py>(
-    class: &Bound<'py, PyType>,
-    name: &Bound<'py, PyString>,
-) -> PyResult<Option<Bound<'py, PyAny>>> {
-    // Bind the built-in getters once. Read the current MRO and namespaces
-    // on each lookup so producer mutations are observed without binding
-    // their protocol descriptors.
-    static TYPE_GETTERS: PyOnceLock<(Py<PyAny>, Py<PyAny>)> = PyOnceLock::new();
-    let py = class.py();
-    let (get_mro, get_namespace) = TYPE_GETTERS.get_or_try_init(py, || -> PyResult<_> {
-        let namespace = py.get_type::<PyType>().getattr("__dict__")?;
-        Ok((
-            namespace.get_item("__mro__")?.getattr("__get__")?.unbind(),
-            namespace.get_item("__dict__")?.getattr("__get__")?.unbind(),
-        ))
-    })?;
-    let mro = get_mro.bind(py).call1((class,))?.cast_into::<PyTuple>()?;
-    for base in mro.iter() {
-        let namespace = get_namespace.bind(py).call1((base,))?;
-        if namespace.contains(name)? {
-            return Ok(Some(namespace));
-        }
-    }
-    Ok(None)
-}
-
-fn row_iterator<'py>(source: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyIterator>> {
-    let unsupported = || NativeUnsupportedInputError::new_err("rows must be iterable");
-    let iter_name = intern!(source.py(), "__iter__");
-    if let Some(namespace) = protocol_namespace(&source.get_type(), iter_name)? {
-        let method = namespace.get_item(iter_name)?;
-        if method.is_none() {
-            return Err(unsupported());
-        }
-        // CPython's iterator slot can replace a descriptor binding failure
-        // with a generic TypeError. Bind the actual special method just once.
-        let py = source.py();
-        let descriptor_type = method.get_type();
-        // SAFETY: this is a live PyType and a stable ABI slot identifier.
-        let slot =
-            unsafe { ffi::PyType_GetSlot(descriptor_type.as_type_ptr(), ffi::Py_tp_descr_get) };
-        let bound = if slot.is_null() {
-            method
-        } else {
-            // SAFETY: Py_tp_descr_get has the descrgetfunc signature. The
-            // descriptor, instance and type stay alive and Python is attached.
-            // The slot returns a new reference or NULL with the original error.
-            let get: ffi::descrgetfunc = unsafe { std::mem::transmute(slot) };
-            let owner = source.get_type();
-            unsafe {
-                Bound::from_owned_ptr_or_err(
-                    py,
-                    get(method.as_ptr(), source.as_ptr(), owner.as_ptr()),
-                )?
-            }
-        };
-        return bound
-            .call0()?
-            .cast_into::<PyIterator>()
-            .map_err(|_| PyTypeError::new_err("__iter__ returned a non-iterator"));
-    }
-    match source.try_iter() {
-        Err(error) if error.is_instance_of::<PyTypeError>(source.py()) => {
-            let getitem_name = intern!(source.py(), "__getitem__");
-            if let Some(namespace) = protocol_namespace(&source.get_type(), getitem_name)?
-                && !namespace.get_item(getitem_name)?.is_none()
-            {
-                return Err(error);
-            }
-            Err(unsupported())
-        }
-        result => result,
+        arrow::check_schema(&self.schema, py, metadata, max_errors, memory_budget)
     }
 }
 
@@ -2017,307 +1767,6 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool, const SU
     Ok((report, normalized))
 }
 
-fn validate_stream(
-    py: Python<'_>,
-    capsule: &Bound<'_, PyAny>,
-    context: StreamValidationContext<'_>,
-    mut execution: ArrowExecution,
-) -> PyResult<Py<PyDict>> {
-    let StreamValidationContext {
-        schema,
-        max_errors,
-        max_batches,
-        memory_budget,
-        plan,
-        schema_plan,
-        schema_issues,
-    } = context;
-    let pointer = capsule_pointer(capsule, b"arrow_array_stream\0", py)?;
-    // SAFETY: `capsule_pointer` has verified an Arrow stream capsule and the
-    // Arrow C Stream contract requires its pointer to reference a live,
-    // initialized FFI_ArrowArrayStream for the duration of this import. Moving
-    // it into Rust clears the capsule's producer release callback.
-    let stream = unsafe { FFI_ArrowArrayStream::from_raw(pointer.cast()) };
-    let mut reader = RecordStream::try_new(stream)?;
-    let actual_schema = reader.schema();
-    let report = compare_schema(
-        schema,
-        actual_schema.as_ref(),
-        max_errors,
-        schema_plan,
-        schema_issues,
-        SchemaBudget {
-            other_bytes: plan.required_bytes - plan.schema_bytes,
-            limit: memory_budget,
-        },
-    )
-    .map_err(|error| map_schema_error(py, error))?;
-    if report.issue_count > 0 {
-        return Err(schema_mismatch(py, report));
-    }
-    let mut batches = 0usize;
-    loop {
-        py.check_signals()?;
-        if let Some(limit) = max_batches.filter(|&limit| batches >= limit) {
-            if reader.probe_batch()? {
-                return Err(NativeLimitExceededError::new_err(format!(
-                    "max_batches exceeded ({limit})"
-                )));
-            }
-            break;
-        }
-        let Some(batch) = reader.next_batch()? else {
-            break;
-        };
-        scan_arrow_batch(py, schema, &batch, &mut execution)?;
-        batches = batches
-            .checked_add(1)
-            .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
-    }
-    py.check_signals()?;
-    validation_report_to_dict(py, execution.finish(plan), schema.fields())
-}
-
-fn scan_arrow_batch(
-    py: Python<'_>,
-    schema: &CompiledSchema,
-    batch: &RecordBatch,
-    execution: &mut ArrowExecution,
-) -> PyResult<()> {
-    // The scoped native operation borrows the imported batch. All tasks
-    // complete before detach returns and before the attached owner can drop.
-    py.check_signals()?;
-    if batch.num_rows() != 0 {
-        py.detach(|| execution.add_batch(schema, batch))
-            .map_err(map_core_error)?;
-    }
-    py.check_signals()
-}
-
-fn import_schema_capsule(py: Python<'_>, capsule: &Bound<'_, PyAny>) -> PyResult<Schema> {
-    let ffi_schema = take_schema_capsule(py, capsule)?;
-    import_record_schema(&ffi_schema, |error| {
-        NativeUnsupportedInputError::new_err(error.to_string())
-    })
-}
-
-fn take_schema_capsule(py: Python<'_>, capsule: &Bound<'_, PyAny>) -> PyResult<FFI_ArrowSchema> {
-    let pointer = capsule_pointer(capsule, b"arrow_schema\0", py)?;
-    // SAFETY: the validated Arrow schema capsule owns a live initialized
-    // FFI_ArrowSchema; Arrow's `from_raw` moves it out and clears its release
-    // callback in the capsule so that exactly one owner releases it.
-    let schema = unsafe { FFI_ArrowSchema::from_raw(pointer.cast()) };
-    ensure_live_schema(&schema).map_err(NativeUnsupportedInputError::new_err)?;
-    Ok(schema)
-}
-
-fn ensure_live_schema(schema: &FFI_ArrowSchema) -> Result<(), &'static str> {
-    if schema.release().is_none() {
-        return Err("Arrow schema capsule does not own a live schema");
-    }
-    Ok(())
-}
-
-fn ensure_live_array(array: &FFI_ArrowArray) -> Result<(), &'static str> {
-    if array.is_released() {
-        return Err("Arrow array capsule does not own a live array");
-    }
-    Ok(())
-}
-
-fn import_array(
-    py: Python<'_>,
-    array_capsule: &Bound<'_, PyAny>,
-    schema: Schema,
-) -> PyResult<RecordBatch> {
-    let array_pointer = capsule_pointer(array_capsule, b"arrow_array\0", py)?;
-    // SAFETY: the validated Arrow array capsule owns a live initialized
-    // FFI_ArrowArray under the Arrow C Data contract. `from_raw` transfers its
-    // release callback to this Rust value and clears the capsule's callback.
-    let ffi_array = unsafe { FFI_ArrowArray::from_raw(array_pointer.cast()) };
-    ensure_live_array(&ffi_array).map_err(NativeUnsupportedInputError::new_err)?;
-    let data_type = DataType::Struct(schema.fields().clone());
-    // SAFETY: the validated record schema and array came from the same C
-    // Data export, so their physical layouts agree. The import takes ownership
-    // of the array and releases it exactly once.
-    let data = unsafe { from_ffi_and_data_type(ffi_array, data_type) }
-        .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))?;
-    let root = StructArray::from(data);
-    ensure_nonnull_record_root(&root)?;
-    let row_count = root.len();
-    let (_, columns, _) = root.into_parts();
-    RecordBatch::try_new_with_options(
-        Arc::new(schema),
-        columns,
-        &RecordBatchOptions::new().with_row_count(Some(row_count)),
-    )
-    .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))
-}
-
-fn ensure_nonnull_record_root(root: &StructArray) -> PyResult<()> {
-    if root.null_count() != 0 {
-        return Err(NativeUnsupportedInputError::new_err(
-            "Arrow record root may not contain null rows",
-        ));
-    }
-    Ok(())
-}
-
-fn unpack_capsule_pair<'py>(
-    result: &Bound<'py, PyAny>,
-) -> PyResult<(Bound<'py, PyAny>, Bound<'py, PyAny>)> {
-    let tuple = result
-        .cast::<PyTuple>()
-        .map_err(|_| PyTypeError::new_err("__arrow_c_array__ must return a pair of PyCapsules"))?;
-    if tuple.len() != 2 {
-        return Err(PyTypeError::new_err(
-            "__arrow_c_array__ must return a pair of PyCapsules",
-        ));
-    }
-    Ok((tuple.get_item(0)?, tuple.get_item(1)?))
-}
-
-fn capsule_pointer(
-    capsule: &Bound<'_, PyAny>,
-    expected_name: &[u8],
-    py: Python<'_>,
-) -> PyResult<*mut std::ffi::c_void> {
-    if !capsule.is_instance_of::<PyCapsule>() {
-        return Err(NativeUnsupportedInputError::new_err(
-            "Arrow protocol did not return a PyCapsule",
-        ));
-    }
-    // SAFETY: PyCapsule_GetPointer is called only for an actual PyCapsule, and
-    // `expected_name` is one of this adapter's static NUL-terminated protocol
-    // names. A non-null pointer is still trusted only as an Arrow protocol
-    // object; arbitrary or malformed native addresses cannot be validated.
-    let pointer =
-        unsafe { pyo3::ffi::PyCapsule_GetPointer(capsule.as_ptr(), expected_name.as_ptr().cast()) };
-    if pointer.is_null() {
-        let error = PyErr::fetch(py);
-        return Err(NativeUnsupportedInputError::new_err(format!(
-            "invalid Arrow capsule: {error}"
-        )));
-    }
-    Ok(pointer)
-}
-
-fn validation_report_to_dict(
-    py: Python<'_>,
-    report: licanius_core::ValidationReport,
-    fields: &[FieldSpec],
-) -> PyResult<Py<PyDict>> {
-    let output = PyDict::new(py);
-    output.set_item("rows_examined", report.rows_examined)?;
-    output.set_item("error_count", report.error_count)?;
-    output.set_item("valid", report.error_count == 0)?;
-    output.set_item(
-        "truncated",
-        report.error_count > report.samples.len() as u64,
-    )?;
-    let plan = report.plan;
-    output.set_item("managed_bytes", plan.required_bytes)?;
-    output.set_item("report_bytes", plan.report_bytes)?;
-    output.set_item("field_view_bytes", plan.field_view_bytes)?;
-    output.set_item("sample_bytes", plan.sample_bytes)?;
-    output.set_item("schema_bytes", plan.schema_bytes)?;
-    if plan.partition_bytes != 0 {
-        output.set_item("partition_bytes", plan.partition_bytes)?;
-        output.set_item("scheduler_bytes", plan.scheduler_bytes)?;
-    }
-    if plan.requested_workers != 1 {
-        output.set_item("requested_workers", plan.requested_workers)?;
-    }
-    output.set_item("effective_workers", report.effective_workers)?;
-    let backends = report.simd_backends();
-    if !backends.is_empty() {
-        output.set_item("simd_backends", PyTuple::new(py, backends.iter().copied())?)?;
-    }
-    if let Some(summary) = &report.summary {
-        output.set_item("summary_bytes", plan.summary_bytes)?;
-        output.set_item(
-            "failure_summary",
-            render_failure_summary(py, summary, fields)?,
-        )?;
-    }
-    let errors = PyList::empty(py);
-    for sample in report.samples {
-        errors.append((
-            sample.row,
-            sample.field_index,
-            licanius_core::bounded_text(&fields[sample.field_index as usize].name, 256),
-            sample.code.as_str(),
-        ))?;
-    }
-    output.set_item("errors", errors)?;
-    Ok(output.into())
-}
-
-fn render_failure_summary<'py>(
-    py: Python<'py>,
-    summary: &FailureCounts,
-    fields: &[FieldSpec],
-) -> PyResult<Bound<'py, PyList>> {
-    let output = PyList::empty(py);
-    for (index, code, count) in summary.entries() {
-        let name = index.map(|index| BoundedText::<256>::new(&fields[index].name));
-        output.append((
-            index,
-            name.as_ref().map(BoundedText::as_str),
-            code.as_str(),
-            count,
-        ))?;
-    }
-    Ok(output)
-}
-
-fn schema_report_to_dict(
-    py: Python<'_>,
-    report: licanius_core::SchemaReport,
-) -> PyResult<Py<PyDict>> {
-    let output = PyDict::new(py);
-    output.set_item("issue_count", report.issue_count)?;
-    output.set_item("valid", report.issue_count == 0)?;
-    output.set_item("truncated", report.issue_count > report.issues.len() as u64)?;
-    output.set_item("managed_bytes", report.managed_bytes)?;
-    output.set_item("report_bytes", report.report_bytes)?;
-    output.set_item("sample_bytes", report.sample_bytes)?;
-    let lookup_bytes = report.managed_bytes - report.report_bytes - report.sample_bytes;
-    if lookup_bytes != 0 {
-        output.set_item("schema_name_lookup_bytes", lookup_bytes)?;
-    }
-    let issues = PyList::empty(py);
-    for issue in report.issues {
-        let item = PyDict::new(py);
-        item.set_item("code", issue.code.as_str())?;
-        item.set_item("name", issue.name.as_str())?;
-        item.set_item("declaration_index", issue.declaration_index)?;
-        item.set_item("source_index", issue.source_index)?;
-        item.set_item(
-            "expected_type",
-            issue.expected_type.as_ref().map(|value| value.as_str()),
-        )?;
-        item.set_item(
-            "actual_type",
-            issue.actual_type.as_ref().map(|value| value.as_str()),
-        )?;
-        issues.append(item)?;
-    }
-    output.set_item("issues", issues)?;
-    Ok(output.into())
-}
-
-fn schema_mismatch(py: Python<'_>, report: licanius_core::SchemaReport) -> PyErr {
-    let error = NativeSchemaMismatchError::new_err(format!(
-        "Arrow schema has {} compatibility issue(s)",
-        report.issue_count
-    ));
-    if let Ok(details) = schema_report_to_dict(py, report) {
-        let _ = error.value(py).setattr("report", details);
-    }
-    error
-}
-
 fn memory_budget_error(py: Python<'_>, required: usize, budget: usize) -> PyErr {
     let error = NativeMemoryBudgetError::new_err(format!(
         "managed workspace requires {required} bytes; budget is {budget} bytes"
@@ -2383,37 +1832,4 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("REPORT_FIXED_BYTES", licanius_core::REPORT_FIXED_BYTES)?;
     module.add("FIELD_VIEW_BYTES", licanius_core::FIELD_VIEW_BYTES)?;
     Ok(())
-}
-
-#[cfg(test)]
-mod ffi_tests {
-    use super::{ensure_live_array, ensure_live_schema};
-    use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema, from_ffi, to_ffi};
-    use arrow_array::{Array, UInt64Array};
-
-    #[test]
-    fn empty_ffi_owners_are_rejected_before_import() {
-        assert!(ensure_live_schema(&FFI_ArrowSchema::empty()).is_err());
-        assert!(ensure_live_array(&FFI_ArrowArray::empty()).is_err());
-    }
-
-    #[test]
-    fn c_data_import_keeps_value_and_validity_buffers_zero_copy() {
-        let source = UInt64Array::from(vec![Some(1), None, Some(3)]);
-        let value_address = source.values().as_ptr();
-        let validity_address = source.nulls().unwrap().buffer().as_ptr();
-        let (ffi_array, ffi_schema) = to_ffi(&source.to_data()).unwrap();
-
-        // Safety: both FFI structs come directly from Arrow Rust's exporter above,
-        // and `from_ffi` consumes the array's release callback exactly once.
-        let imported_data = unsafe { from_ffi(ffi_array, &ffi_schema) }.unwrap();
-        let imported = UInt64Array::from(imported_data);
-
-        assert_eq!(source.value(0), imported.value(0));
-        assert_eq!(value_address, imported.values().as_ptr());
-        assert_eq!(
-            validity_address,
-            imported.nulls().unwrap().buffer().as_ptr()
-        );
-    }
 }

@@ -6,7 +6,8 @@ use pyo3::{PyErr, PyResult};
 use std::ffi::CStr;
 use std::sync::Arc;
 
-use super::{NativeProducerError, ensure_nonnull_record_root, import_record_schema};
+use super::{ensure_nonnull_record_root, metadata::import_record_schema};
+use crate::NativeProducerError;
 
 /// Keep the record root intact until its validity has been checked.
 pub(super) struct RecordStream {
