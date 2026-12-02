@@ -579,6 +579,7 @@ impl NativeSchema {
                         let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
                         let arrow_schema = Schema::try_from(&ffi_schema)
                             .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))?;
+                        ensure_plain_record_schema(&arrow_schema)?;
                         let report = compare_schema(
                             &self.schema,
                             &arrow_schema,
@@ -1931,6 +1932,7 @@ fn validate_stream(
     let mut reader = unsafe { RecordBatchStreamReader::from_raw(pointer.cast()) }
         .map_err(|e| NativeProducerError::new_err(e.to_string()))?;
     let actual_schema = reader.schema();
+    ensure_plain_record_schema(actual_schema.as_ref())?;
     let report = compare_schema(
         schema,
         actual_schema.as_ref(),
@@ -1986,9 +1988,21 @@ fn scan_arrow_batch(
     py.check_signals()
 }
 
+fn ensure_plain_record_schema(schema: &Schema) -> PyResult<()> {
+    if schema.metadata().contains_key("ARROW:extension:name") {
+        return Err(NativeUnsupportedInputError::new_err(
+            "Arrow record root may not be an extension type",
+        ));
+    }
+    Ok(())
+}
+
 fn import_schema_capsule(py: Python<'_>, capsule: &Bound<'_, PyAny>) -> PyResult<Schema> {
     let ffi_schema = take_schema_capsule(py, capsule)?;
-    Schema::try_from(&ffi_schema).map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))
+    let schema = Schema::try_from(&ffi_schema)
+        .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))?;
+    ensure_plain_record_schema(&schema)?;
+    Ok(schema)
 }
 
 fn take_schema_capsule(py: Python<'_>, capsule: &Bound<'_, PyAny>) -> PyResult<FFI_ArrowSchema> {
