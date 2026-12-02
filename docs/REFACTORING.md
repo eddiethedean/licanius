@@ -30,3 +30,30 @@ Use the installed-wheel suite for both sides of the comparison. The compatibilit
 6. Type native failures and call modes, and share equivalent numeric rule preparation.
 
 The [validation contract](CONTRACT.md) and [Phase 0.3 gates](phases/0.3.md#8-release-gates) govern the implementation. Compare performance against a release build of the baseline tree using the same toolchain, interpreter, and host as the refactor. Record execution metadata and managed workspace independently of timing. Publish refactor evidence separately from the pre-tag record.
+
+## Implementation decisions
+
+The Rust workspace uses `CoreError` for planning and execution failures. The Python binding maps those variants to the existing public exception classes. Arrow metadata comparison carries the requested and available byte counts when it can compute the reservation. Row and batch limit errors carry the limit as structured data.
+
+Range-only plans share endpoint preparation after schema validation. Arrow consumes the prepared ranges directly. The Python adapter converts them to its compact typed row dispatch during compilation. The independent scalar and conversion oracles cover signed and unsigned extrema, exclusive bounds, adjacent floats, and combined rules.
+
+## Refactor measurements
+
+Two local release-profile wheels were built with Rust 1.96.0 and Maturin 1.14.1. The comparison used an Apple M4 Pro Mac mini, CPython 3.11.14, NumPy 2.4.3, PyArrow 23.0.1, and psutil 7.2.2. The refactor engine is at `06946d58cff2f1f75bb564ca97d850bf8800b87b`. The harness verifies installed files against the wheels and checks each report against the Phase 0.3 workload oracle. Three fresh-process pairs per case used two warmups and five samples per process, with order shuffled within pairs. [Harness](../benchmarks/run_refactor_comparison.py) · [Raw paired evidence](refactor-macos-arm64.json)
+
+Representative medians are in milliseconds. The ratio is the median of the paired refactor-to-baseline latency ratios.
+
+| Workload | Baseline | Refactor | Paired ratio | Managed bytes |
+|---|---:|---:|---:|---:|
+| Arrow, 5M valid, one worker | 1.809 | 1.817 | 1.004× | 55,904 |
+| Arrow, 5M valid, four workers | 0.771 | 0.817 | 1.055× | 62,752 |
+| Arrow, 1M all-invalid, four workers | 0.249 | 0.267 | 1.068× | 62,752 |
+| Arrow, 100M valid, eight workers and summaries | 12.913 | 13.764 | 1.098× | 72,840 |
+| Python, 500K strict dictionaries | 24.554 | 24.209 | 0.985× | 32,396 |
+| Python, 500K strict rows through a one-pass iterator | 24.489 | 24.826 | 0.996× | 32,396 |
+| Python, 500K mixed rows with runtime-created shuffled keys, iterator and summaries | 40.256 | 37.333 | 0.927× | 32,996 |
+| Python, 500K rows with normalized output | 81.014 | 78.383 | 0.968× | 32,460 |
+
+Counts, retained detail counts, workspace categories, effective workers and SIMD backends matched for every pair. With cap 100 and summaries, Arrow reservation stayed at 72,840 bytes from 100K through 100M rows. The 100M case's sampled refactor process RSS peaked at about 1.68 GiB, including source buffers and process memory. Normalized Python output also allocates outside the managed workspace.
+
+The initial 1M nullable Arrow case showed a 1.325× paired ratio with four requested workers. Nine isolated fresh-process pairs gave 1.014× with four workers and 0.977× with one worker. The four-worker repeat varied from 0.571× to 1.233× across pairs. The largest paired median increase in the other primary cases was 9.8% on the 100M stress case. [Raw nullable repeats](refactor-nullable-repeat-macos-arm64.json)
