@@ -9,6 +9,7 @@ use std::ops::Range;
 use crate::CoreError;
 use crate::numeric::{PreparedRule, check_float, check_integer, check_signed};
 use crate::report::Accumulator;
+use crate::schema_match::matches_physical_type;
 use crate::simd::{self, PORTABLE, Reducer};
 use crate::{CompiledSchema, ErrorCode, FieldSpec, PrimitiveType};
 
@@ -30,18 +31,29 @@ impl Accumulator {
         schema: &CompiledSchema,
         batch: &RecordBatch,
     ) -> Result<u64, CoreError> {
+        let fields = batch.schema_ref().fields();
+        if fields.len() != schema.fields().len() {
+            return Err(CoreError::BatchSchema("record batch column count mismatch"));
+        }
+        for (expected, actual) in schema.fields().iter().zip(fields) {
+            if actual.name() != &expected.name {
+                return Err(CoreError::BatchSchema(
+                    "record batch field name or order mismatch",
+                ));
+            }
+            if !matches_physical_type(expected, actual) {
+                return Err(CoreError::BatchSchema(
+                    "record batch physical type mismatch",
+                ));
+            }
+        }
+
         let batch_rows = u64::try_from(batch.num_rows())
             .map_err(|_| CoreError::CountOverflow("row count overflow"))?;
         let final_rows = self
             .rows_examined
             .checked_add(batch_rows)
             .ok_or(CoreError::CountOverflow("row count overflow"))?;
-        if batch.num_columns() != schema.fields().len() {
-            return Err(CoreError::Execution(
-                "record batch column count changed after schema preflight",
-            ));
-        }
-
         // Each field contributes at most one error per row. Check the worst-case
         // addition once before using infallible per-column reductions.
         let cells = batch_rows

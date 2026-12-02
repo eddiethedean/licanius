@@ -3,7 +3,8 @@ use arrow_schema::{DataType, Schema};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::numeric::{PreparedRule, bound_as_float, float_is_multiple};
+use crate::ErrorCode;
+use crate::numeric::{PreparedRule, ScalarValue, bound_as_float, check_scalar, float_is_multiple};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrimitiveType {
@@ -86,6 +87,20 @@ pub struct FieldSpec {
     pub rules: FieldRules,
 }
 
+/// A field whose constraints have been checked by schema compilation.
+#[derive(Clone, Copy)]
+pub struct CompiledField<'a>(&'a FieldSpec);
+
+impl<'a> CompiledField<'a> {
+    pub fn spec(self) -> &'a FieldSpec {
+        self.0
+    }
+
+    pub fn check_scalar(self, value: ScalarValue) -> Option<ErrorCode> {
+        check_scalar(self.0, value)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompiledSchema {
     fields: Vec<FieldSpec>,
@@ -141,6 +156,10 @@ impl CompiledSchema {
 
     pub fn fields(&self) -> &[FieldSpec] {
         &self.fields
+    }
+
+    pub fn field(&self, index: usize) -> Option<CompiledField<'_>> {
+        self.fields.get(index).map(CompiledField)
     }
 
     pub fn prepared_rules(&self) -> &[PreparedRule] {

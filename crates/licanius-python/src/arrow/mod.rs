@@ -45,7 +45,6 @@ pub(super) struct ArrowRequest {
 /// Workspace held before accessing a producer's metadata.
 struct SchemaReservation {
     max_errors: usize,
-    plan: SchemaPlan,
     issues: Vec<SchemaIssue>,
 }
 
@@ -53,10 +52,8 @@ impl SchemaReservation {
     fn reserve(py: Python<'_>, request: SchemaRequest, required_bytes: usize) -> PyResult<Self> {
         let issues = reserve_schema_issues(request.max_errors)
             .map_err(|_| memory_budget_error(py, required_bytes, request.memory_budget))?;
-        let plan = SchemaPlan::for_cap(issues.capacity()).map_err(invalid_option)?;
         Ok(Self {
             max_errors: request.max_errors,
-            plan,
             issues,
         })
     }
@@ -68,15 +65,8 @@ impl SchemaReservation {
         actual: &Schema,
         budget: SchemaBudget,
     ) -> PyResult<SchemaReport> {
-        compare_schema(
-            expected,
-            actual,
-            self.max_errors,
-            self.plan,
-            self.issues,
-            budget,
-        )
-        .map_err(|error| map_schema_error(py, error, budget.limit))
+        compare_schema(expected, actual, self.max_errors, self.issues, budget)
+            .map_err(|error| map_schema_error(py, error, budget.limit))
     }
 
     fn require_match(
@@ -107,7 +97,6 @@ impl SchemaReservation {
 struct ArrowCall<'a> {
     schema: &'a CompiledSchema,
     reservation: SchemaReservation,
-    plan: WorkspacePlan,
     max_batches: Option<usize>,
     memory_budget: usize,
 }
@@ -123,29 +112,20 @@ pub(super) fn validate_many(
         memory_budget,
     } = request.metadata;
     validate_count(max_errors)?;
-    let plan = WorkspacePlan::new(
-        schema.fields().len(),
+    let (execution, issues) = ArrowExecution::try_new(
+        schema,
         max_errors,
         request.workers,
         request.summarize,
+        memory_budget,
     )
-    .map_err(invalid_option)?;
-    if plan.required_bytes > memory_budget {
-        return Err(memory_budget_error(py, plan.required_bytes, memory_budget));
-    }
-    let execution = ArrowExecution::try_new(schema.fields().len(), max_errors, plan)
-        .map_err(|_| memory_budget_error(py, plan.required_bytes, memory_budget))?;
-    let reservation = SchemaReservation::reserve(py, request.metadata, plan.required_bytes)?;
-    let plan = execution
-        .actual_plan(reservation.plan.required_bytes)
-        .map_err(invalid_option)?;
-    if plan.required_bytes > memory_budget {
-        return Err(memory_budget_error(py, plan.required_bytes, memory_budget));
-    }
+    .map_err(|error| match error {
+        licanius_core::CoreError::WorkspaceOverflow => invalid_option(error),
+        error => map_core_error(py, error, memory_budget),
+    })?;
     let call = ArrowCall {
         schema,
-        reservation,
-        plan,
+        reservation: SchemaReservation { max_errors, issues },
         max_batches: request.max_batches,
         memory_budget,
     };
@@ -186,7 +166,9 @@ pub(super) fn check_schema(
         return Err(memory_budget_error(py, plan.required_bytes, memory_budget));
     }
     let reservation = SchemaReservation::reserve(py, request, plan.required_bytes)?;
-    let reserved_bytes = reservation.plan.required_bytes;
+    let reserved_bytes = SchemaPlan::for_cap(reservation.issues.capacity())
+        .map_err(invalid_option)?
+        .required_bytes;
     if reserved_bytes > memory_budget {
         return Err(memory_budget_error(py, reserved_bytes, memory_budget));
     }
@@ -212,12 +194,11 @@ fn validate_array(
     py: Python<'_>,
     pair: &Bound<'_, PyAny>,
     call: ArrowCall<'_>,
-    mut execution: ArrowExecution,
+    mut execution: ArrowExecution<'_>,
 ) -> PyResult<Py<PyDict>> {
     let ArrowCall {
         schema,
         reservation,
-        plan,
         max_batches,
         memory_budget,
     } = call;
@@ -226,32 +207,40 @@ fn validate_array(
     let arrow_schema = import_record_schema(&ffi_schema, |error| {
         NativeUnsupportedInputError::new_err(error.to_string())
     })?;
-    reservation.require_match(py, schema, &arrow_schema, plan, memory_budget)?;
+    reservation.require_match(py, schema, &arrow_schema, execution.plan(), memory_budget)?;
     if max_batches == Some(0) {
         return Err(InputLimit::Batches.exceeded(py, 0));
     }
     let batch = import_array(py, &array_capsule, arrow_schema)?;
-    scan_arrow_batch(py, schema, &batch, &mut execution, memory_budget)?;
-    validation_report_to_dict(py, execution.finish(plan), schema.fields())
+    scan_arrow_batch(py, &batch, &mut execution, memory_budget)?;
+    let report = execution
+        .finish()
+        .map_err(|error| map_core_error(py, error, memory_budget))?;
+    validation_report_to_dict(py, report, schema.fields())
 }
 
 fn validate_stream(
     py: Python<'_>,
     capsule: &Bound<'_, PyAny>,
     call: ArrowCall<'_>,
-    mut execution: ArrowExecution,
+    mut execution: ArrowExecution<'_>,
 ) -> PyResult<Py<PyDict>> {
     let ArrowCall {
         schema,
         reservation,
-        plan,
         max_batches,
         memory_budget,
     } = call;
     let stream = take_stream_capsule(py, capsule)?;
     let mut reader = RecordStream::try_new(stream)?;
     let actual_schema = reader.schema();
-    reservation.require_match(py, schema, actual_schema.as_ref(), plan, memory_budget)?;
+    reservation.require_match(
+        py,
+        schema,
+        actual_schema.as_ref(),
+        execution.plan(),
+        memory_budget,
+    )?;
 
     let mut batches = 0usize;
     loop {
@@ -265,29 +254,29 @@ fn validate_stream(
         let Some(batch) = reader.next_batch()? else {
             break;
         };
-        scan_arrow_batch(py, schema, &batch, &mut execution, memory_budget)?;
+        scan_arrow_batch(py, &batch, &mut execution, memory_budget)?;
         batches = batches
             .checked_add(1)
             .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
     }
     py.check_signals()?;
-    validation_report_to_dict(py, execution.finish(plan), schema.fields())
+    let report = execution
+        .finish()
+        .map_err(|error| map_core_error(py, error, memory_budget))?;
+    validation_report_to_dict(py, report, schema.fields())
 }
 
 fn scan_arrow_batch(
     py: Python<'_>,
-    schema: &CompiledSchema,
     batch: &RecordBatch,
-    execution: &mut ArrowExecution,
+    execution: &mut ArrowExecution<'_>,
     memory_budget: usize,
 ) -> PyResult<()> {
     // The scoped native operation borrows the imported batch. All tasks
     // complete before detach returns and before the attached owner can drop.
     py.check_signals()?;
-    if batch.num_rows() != 0 {
-        py.detach(|| execution.add_batch(schema, batch))
-            .map_err(|error| map_core_error(py, error, memory_budget))?;
-    }
+    py.detach(|| execution.add_batch(batch))
+        .map_err(|error| map_core_error(py, error, memory_budget))?;
     py.check_signals()
 }
 

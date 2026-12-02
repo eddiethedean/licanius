@@ -25,7 +25,6 @@ pub struct WorkspacePlan {
     pub required_bytes: usize,
     pub requested_workers: usize,
     pub effective_workers_upper_bound: usize,
-    pub(crate) summarize: bool,
 }
 
 impl WorkspacePlan {
@@ -80,10 +79,19 @@ impl WorkspacePlan {
                 required_bytes,
                 requested_workers: workers,
                 effective_workers_upper_bound: bound,
-                summarize,
             })
         })();
         planned.ok_or(CoreError::WorkspaceOverflow)
+    }
+
+    pub(crate) fn check_budget(self, limit: usize) -> Result<Self, CoreError> {
+        if self.required_bytes > limit {
+            return Err(CoreError::MemoryBudget {
+                required_bytes: self.required_bytes,
+                budget_bytes: limit,
+            });
+        }
+        Ok(self)
     }
 
     pub(crate) fn with_reservations(
@@ -126,7 +134,7 @@ impl WorkspacePlan {
     }
 }
 
-pub const REPORT_FIXED_BYTES: usize = size_of::<ArrowExecution>();
+pub const REPORT_FIXED_BYTES: usize = size_of::<ArrowExecution<'static>>();
 pub const FIELD_VIEW_BYTES: usize = 0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

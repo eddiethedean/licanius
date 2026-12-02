@@ -151,9 +151,15 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         };
         if let Some(index) = index {
             schema_order &= position == index;
-            let field = &config.schema.fields()[index];
+            let field = config
+                .schema
+                .field(index)
+                .expect("resolved schema field index");
             let (code, replacement) = if value.is_none() {
-                ((!field.nullable).then_some(ErrorCode::NullNotAllowed), None)
+                (
+                    (!field.spec().nullable).then_some(ErrorCode::NullNotAllowed),
+                    None,
+                )
             } else {
                 config.row_rules[index].validate::<COERCE>(&value, field)
             };

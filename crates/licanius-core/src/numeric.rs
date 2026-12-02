@@ -18,7 +18,11 @@ fn float_dyadic(value: f64) -> (u64, i32) {
     (significand, power)
 }
 
+/// Tests exact divisibility for finite floats and a finite, nonzero divisor.
 pub fn float_is_multiple(value: f64, divisor: f64) -> bool {
+    if !value.is_finite() || !divisor.is_finite() || divisor == 0.0 {
+        return false;
+    }
     if value == 0.0 {
         return true;
     }
@@ -184,7 +188,7 @@ pub enum ScalarValue {
 }
 
 /// Apply the compiled scalar contract after source parsing or coercion.
-pub fn check_scalar(field: &FieldSpec, value: ScalarValue) -> Option<ErrorCode> {
+pub(crate) fn check_scalar(field: &FieldSpec, value: ScalarValue) -> Option<ErrorCode> {
     match (field.primitive, value) {
         (PrimitiveType::UInt8, ScalarValue::Unsigned(value)) if value <= u8::MAX as u64 => {
             check_integer(value, field.lower, field.upper, field.rules)

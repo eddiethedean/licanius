@@ -116,7 +116,10 @@ fn integer_operands_on_float_fields_apply_to_scalar_and_arrow_scans() {
     ];
     for (value, code) in values.into_iter().zip(expected) {
         assert_eq!(
-            check_scalar(&schema.fields()[0], ScalarValue::Float(value)),
+            schema
+                .field(0)
+                .unwrap()
+                .check_scalar(ScalarValue::Float(value)),
             code
         );
     }
@@ -126,10 +129,9 @@ fn integer_operands_on_float_fields_apply_to_scalar_and_arrow_scans() {
         vec![Arc::new(Float64Array::from(values.to_vec()))],
     )
     .unwrap();
-    let plan = WorkspacePlan::for_schema(&schema, 4).unwrap();
-    let mut execution = ArrowExecution::try_new(1, 4, plan).unwrap();
-    execution.add_batch(&schema, &batch).unwrap();
-    let report = execution.finish(plan);
+    let (mut execution, _) = ArrowExecution::try_new(&schema, 4, 1, false, usize::MAX).unwrap();
+    execution.add_batch(&batch).unwrap();
+    let report = execution.finish().unwrap();
     assert_eq!(report.error_count, 2);
     assert_eq!(
         report
@@ -287,6 +289,25 @@ fn exact_dyadic_float_multiple_handles_subnormals_and_signed_zero() {
     assert!(float_is_multiple(-0.0, f64::from_bits(1)));
     assert!(float_is_multiple(f64::from_bits(1), f64::from_bits(1)));
     assert!(!float_is_multiple(f64::from_bits(1), f64::from_bits(2)));
+}
+
+#[test]
+fn float_multiple_rejects_zero_divisors_and_nonfinite_inputs() {
+    for divisor in [0.0, -0.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        assert!(!float_is_multiple(4.0, divisor));
+        assert!(!float_is_multiple(0.0, divisor));
+    }
+    for value in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        assert!(!float_is_multiple(value, 2.0));
+    }
+}
+
+#[test]
+fn bounded_text_handles_maximum_capacity_and_utf8_boundary() {
+    let exact = "雪".repeat(21_845);
+    assert_eq!(BoundedText::<65_535>::new(&exact).as_str(), exact);
+    let truncated = BoundedText::<7>::new("雪雪雪");
+    assert_eq!(truncated.as_str(), "雪…");
 }
 
 #[test]

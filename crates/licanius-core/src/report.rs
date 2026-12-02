@@ -211,7 +211,14 @@ pub struct BoundedText<const N: usize> {
 }
 
 impl<const N: usize> BoundedText<N> {
+    /// Copies UTF-8 into an inline buffer. The capacity must fit in a `u16`.
+    ///
+    /// ```compile_fail
+    /// use licanius_core::BoundedText;
+    /// let _ = BoundedText::<65_536>::new("too much capacity");
+    /// ```
     pub fn new(value: &str) -> Self {
+        const { assert!(N <= u16::MAX as usize, "bounded text capacity exceeds u16") };
         let truncated = value.len() > N;
         let limit = if truncated { N.saturating_sub(3) } else { N };
         let mut end = value.len().min(limit);

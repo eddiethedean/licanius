@@ -17,11 +17,13 @@ mod workspace;
 
 pub use error::CoreError;
 pub use execution::ArrowExecution;
-pub use numeric::{PreparedRule, ScalarValue, check_scalar, float_is_multiple};
+pub use numeric::{PreparedRule, ScalarValue, float_is_multiple};
 pub use report::{
     BoundedText, ErrorCode, ErrorSample, SAMPLE_BYTES, ValidationReport, bounded_text,
 };
-pub use schema::{Bound, BoundValue, CompiledSchema, FieldRules, FieldSpec, PrimitiveType};
+pub use schema::{
+    Bound, BoundValue, CompiledField, CompiledSchema, FieldRules, FieldSpec, PrimitiveType,
+};
 pub use schema_match::{
     SCHEMA_ISSUE_BYTES, SchemaComparisonError, SchemaIssue, SchemaIssueCode, SchemaReport,
     compare_schema,

@@ -62,6 +62,11 @@ pub(crate) fn map_core_error(py: Python<'_>, error: CoreError, budget: usize) ->
     match error {
         CoreError::CountOverflow(message) => NativeCountOverflowError::new_err(message),
         CoreError::InvalidOption(message) => NativeInvalidOptionError::new_err(message),
+        CoreError::BatchSchema(message) => NativeUnsupportedInputError::new_err(message),
+        CoreError::MemoryBudget {
+            required_bytes,
+            budget_bytes,
+        } => memory_budget_error(py, required_bytes, budget_bytes),
         CoreError::WorkspaceOverflow | CoreError::Reservation(_) => {
             let error = NativeMemoryBudgetError::new_err(error.to_string());
             let _ = error.value(py).setattr("budget_bytes", budget);

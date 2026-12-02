@@ -1,5 +1,5 @@
 //! Canonical Python scalar checks and explicit conversion to the declared type.
-use licanius_core::{ErrorCode, FieldSpec, PreparedRule, PrimitiveType, ScalarValue, check_scalar};
+use licanius_core::{CompiledField, ErrorCode, PreparedRule, PrimitiveType, ScalarValue};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBoolMethods, PyFloat, PyFloatMethods, PyInt, PyString};
 
@@ -117,7 +117,7 @@ impl RowRule {
     }
 
     #[inline]
-    fn converted(self, scalar: ScalarValue, field: &FieldSpec) -> Option<ErrorCode> {
+    fn converted(self, scalar: ScalarValue, field: CompiledField<'_>) -> Option<ErrorCode> {
         macro_rules! integer {
             ($t:ty, $value:ident, $lo:ident, $hi:ident) => {
                 match <$t>::try_from($value) {
@@ -145,7 +145,7 @@ impl RowRule {
                     f
                 }
             }
-            _ => check_scalar(field, scalar),
+            _ => field.check_scalar(scalar),
         }
     }
 
@@ -153,7 +153,7 @@ impl RowRule {
     pub(super) fn validate<const COERCE: bool>(
         self,
         value: &Bound<'_, PyAny>,
-        field: &FieldSpec,
+        field: CompiledField<'_>,
     ) -> (Option<ErrorCode>, Option<ScalarValue>) {
         if !matches!(self, Self::General) {
             let code = self.strict(value);
@@ -161,13 +161,14 @@ impl RowRule {
                 return (code, None);
             }
         }
+        let primitive = field.spec().primitive;
         if COERCE && let Ok(string) = value.cast_exact::<PyString>() {
-            return match parse_text_string(string, field.primitive) {
+            return match parse_text_string(string, primitive) {
                 Ok(scalar) => (self.converted(scalar, field), Some(scalar)),
                 Err(code) => (Some(code), None),
             };
         }
-        match parse_row_scalar(value, field, COERCE) {
+        match parse_row_scalar(value, primitive, COERCE) {
             Err(code) => (Some(code), None),
             Ok((scalar, replacement)) => (self.converted(scalar, field), replacement),
         }
@@ -176,10 +177,9 @@ impl RowRule {
 
 fn parse_row_scalar(
     value: &Bound<'_, PyAny>,
-    field: &FieldSpec,
+    primitive: PrimitiveType,
     coerce: bool,
 ) -> Result<(ScalarValue, Option<ScalarValue>), ErrorCode> {
-    let primitive = field.primitive;
     if primitive == PrimitiveType::Bool {
         if value.is_exact_instance_of::<PyBool>() {
             return value
