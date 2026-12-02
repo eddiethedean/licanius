@@ -621,6 +621,43 @@ def test_compilation_cache_is_serialized_and_snapshot_is_immutable(monkeypatch):
     assert a.validate_row({"value": 1}).valid
 
 
+@pytest.mark.parametrize("strict_first", [False, True])
+def test_schema_cache_distinguishes_equal_models_and_clears_by_identity(strict_first):
+    from licanius import Ge
+
+    class ByName(type):
+        def __eq__(cls, other):
+            return isinstance(other, ByName) and cls.__name__ == other.__name__
+
+        def __hash__(cls):
+            return hash(cls.__name__)
+
+    loose = ByName("Event", (ValidationModel,), {"__annotations__": {"id": UInt64}})
+    strict = ByName("Event", (ValidationModel,), {"__annotations__": {"id": Annotated[UInt64, Ge(10)]}})
+    assert loose is not strict and loose == strict
+    for model in (strict, loose) if strict_first else (loose, strict):
+        model.compile()
+
+    loose_schema = loose.compile()
+    strict_schema = strict.compile()
+    assert loose_schema is not strict_schema
+    assert loose_schema.validate_row({"id": 1}).valid
+    assert strict_schema.validate_row({"id": 1}).errors[0].code == "lower_bound"
+    strict.clear_schema_cache()
+    assert loose.compile() is loose_schema
+    assert strict.compile() is not strict_schema
+
+
+def test_schema_cache_does_not_hash_the_model():
+    class Unhashable(type):
+        __hash__ = None
+
+    class Event(ValidationModel, metaclass=Unhashable):
+        id: UInt64
+
+    assert Event.compile() is Event.compile()
+
+
 def test_unknown_unicode_key_keeps_bounded_report_and_exact_matching():
     from licanius import Column
 

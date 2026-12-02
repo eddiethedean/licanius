@@ -714,11 +714,12 @@ class ValidationModel:
 
     @classmethod
     def compile(cls) -> CompiledSchema:
-        cached = _SCHEMA_CACHE.get(cls)
+        key = _ModelRef(cls)
+        cached = _SCHEMA_CACHE.get(key)
         if cached is not None:
             return cached
         with _SCHEMA_CACHE_LOCK:
-            cached = _SCHEMA_CACHE.get(cls)
+            cached = _SCHEMA_CACHE.get(key)
             if cached is not None:
                 return cached
             return cls._compile_uncached()
@@ -778,18 +779,46 @@ class ValidationModel:
         if len(set(external_names)) != len(external_names):
             raise SchemaError("Column mappings must be unique within a model")
         compiled = CompiledSchema(native, tuple(declared_names), cls.__name__)
-        _SCHEMA_CACHE[cls] = compiled
+        _SCHEMA_CACHE[_ModelRef(cls, _discard_schema)] = compiled
         return compiled
 
     @classmethod
     def clear_schema_cache(cls) -> None:
         """Forget this model's compiled snapshot; existing snapshots remain usable."""
         with _SCHEMA_CACHE_LOCK:
-            _SCHEMA_CACHE.pop(cls, None)
+            _SCHEMA_CACHE.pop(_ModelRef(cls), None)
+
+
+class _ModelRef(weakref.ref):
+    """A cache key that never calls the model's metaclass comparison methods."""
+
+    __slots__ = ("_identity",)
+
+    def __new__(cls, model: type[ValidationModel], on_collect=None):
+        ref = super().__new__(cls, model, on_collect)
+        ref._identity = id(model)
+        return ref
+
+    def __hash__(self) -> int:
+        return self._identity
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, _ModelRef):
+            return NotImplemented
+        if self is other:
+            return True
+        model = self()
+        # A collected reference only compares equal to itself. Its callback
+        # cannot evict a newer key even if Python reuses the model's address.
+        return model is not None and model is other()
 
 
 _SCHEMA_CACHE_LOCK = threading.RLock()
-_SCHEMA_CACHE: weakref.WeakKeyDictionary[type[ValidationModel], CompiledSchema] = weakref.WeakKeyDictionary()
+_SCHEMA_CACHE: dict[_ModelRef, CompiledSchema] = {}
+
+
+def _discard_schema(key: _ModelRef) -> None:
+    _SCHEMA_CACHE.pop(key, None)
 
 
 __all__ = [
