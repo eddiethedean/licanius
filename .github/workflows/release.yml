@@ -5,6 +5,9 @@ on:
       - "v*.*.*"
 permissions:
   contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 env:
   RUSTUP_TOOLCHAIN: "1.96.0"
 jobs:
@@ -35,9 +38,34 @@ jobs:
     with:
       upload_artifacts: true
 
-  publish-crates:
-    name: Publish to crates.io
+  publish-preflight:
+    name: Check publishing prerequisites
     needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check registry credentials are present
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          for secret in CARGO_REGISTRY_TOKEN PYPI_API_TOKEN; do
+            if [[ -z "${!secret}" ]]; then
+              echo "::error::Missing GitHub Actions secret $secret"
+              exit 1
+            fi
+          done
+      - name: Check release versions are available
+        run: python scripts/release_artifacts.py check-unpublished
+
+  publish-core:
+    name: Publish licanius-core to crates.io
+    needs: publish-preflight
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,14 +73,34 @@ jobs:
           persist-credentials: false
       - name: Install pinned Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - name: Publish workspace crates
+      - name: Publish licanius-core
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         # The CI dry run builds both packages without publishing credentials.
-        run: cargo publish --locked --no-verify --registry crates-io -p licanius-core -p licanius-python
+        run: cargo publish --locked --no-verify --registry crates-io -p licanius-core
+
+  publish-python-crate:
+    name: Publish licanius-python to crates.io
+    needs: publish-core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Wait for the core crate to reach the registry index
+        run: python scripts/release_artifacts.py wait-for-core-crate
+      - name: Install pinned Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Publish licanius-python
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked --no-verify --registry crates-io -p licanius-python
 
   publish:
-    needs: checks
+    needs: publish-preflight
     runs-on: ubuntu-latest
     permissions:
       contents: read

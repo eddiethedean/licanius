@@ -7,7 +7,10 @@ import re
 import shutil
 import subprocess
 import tarfile
+from time import sleep
 import tomllib
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 import zipfile
 
 
@@ -191,6 +194,44 @@ def verify(bundle, commit, version):
         raise ValueError("Release commit, version or distribution hashes differ")
 
 
+def registry_metadata(url):
+    request = Request(url, headers={"User-Agent": "licanius-release-ci"})
+    try:
+        with urlopen(request, timeout=10) as response:
+            return response.read()
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        error.close()
+        return None
+
+
+def crate_version_published(name, version):
+    payload = registry_metadata(f"https://index.crates.io/li/ca/{name}")
+    if payload is None:
+        return False
+    if not payload.strip():
+        raise ValueError(f"Empty crates.io index response for {name}")
+    return any(json.loads(line)["vers"] == version for line in payload.splitlines())
+
+
+def check_unpublished(version):
+    if registry_metadata(f"https://pypi.org/pypi/licanius/{version}/json") is not None:
+        raise ValueError(f"licanius {version} is already published on PyPI")
+    for name in ("licanius-core", "licanius-python"):
+        if crate_version_published(name, version):
+            raise ValueError(f"{name} {version} is already published on crates.io")
+
+
+def wait_for_core_crate(version):
+    for attempt in range(12):
+        if crate_version_published("licanius-core", version):
+            return
+        if attempt < 11:
+            sleep(5)
+    raise TimeoutError(f"licanius-core {version} has not reached the crates.io index")
+
+
 def validate_tag(tag):
     if tag != f"v{release_version()}":
         raise ValueError(f"Tag must be v{release_version()}")
@@ -206,6 +247,8 @@ def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("version")
+    sub.add_parser("check-unpublished")
+    sub.add_parser("wait-for-core-crate")
     wheel_parser = sub.add_parser("check-wheel")
     wheel_parser.add_argument("directory", type=Path)
     wheel_parser.add_argument("target", choices=RELEASE_TARGETS)
@@ -224,6 +267,10 @@ def main():
     args = parser.parse_args()
     if args.command == "version":
         print(release_version())
+    elif args.command == "check-unpublished":
+        check_unpublished(release_version())
+    elif args.command == "wait-for-core-crate":
+        wait_for_core_crate(release_version())
     elif args.command == "check-wheel":
         version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
         check_wheel(args.directory, version, args.target)
