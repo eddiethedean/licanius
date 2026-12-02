@@ -13,6 +13,7 @@ use pyo3::create_exception;
 use pyo3::exceptions::{PyAttributeError, PyException, PyMemoryError, PyTypeError, PyValueError};
 use pyo3::ffi;
 use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
 use pyo3::types::{
     PyAny, PyBool, PyBoolMethods, PyBytes, PyCapsule, PyDict, PyFloat, PyFloatMethods, PyInt,
     PyIterator, PyList, PySlice, PyString, PyTuple, PyType,
@@ -808,18 +809,24 @@ fn declared_protocol<'py>(
     class: &Bound<'py, PyType>,
     name: &str,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
-    // Read the actual MRO and namespaces through type's built-in descriptors
-    // without binding the producer's protocol descriptor.
-    let type_dict = class.py().get_type::<PyType>().getattr("__dict__")?;
-    let mro = type_dict
-        .get_item("__mro__")?
-        .call_method1("__get__", (class,))?
-        .cast_into::<PyTuple>()?;
-    let dict_descriptor = type_dict.get_item("__dict__")?;
+    // Bind the built-in getters once. Read the current MRO and namespaces
+    // on each lookup so producer mutations are observed without binding
+    // their protocol descriptors.
+    static TYPE_GETTERS: PyOnceLock<(Py<PyAny>, Py<PyAny>)> = PyOnceLock::new();
+    let py = class.py();
+    let (get_mro, get_namespace) = TYPE_GETTERS.get_or_try_init(py, || -> PyResult<_> {
+        let namespace = py.get_type::<PyType>().getattr("__dict__")?;
+        Ok((
+            namespace.get_item("__mro__")?.getattr("__get__")?.unbind(),
+            namespace.get_item("__dict__")?.getattr("__get__")?.unbind(),
+        ))
+    })?;
+    let mro = get_mro.bind(py).call1((class,))?.cast_into::<PyTuple>()?;
+    let name = PyString::new(py, name);
     for base in mro.iter() {
-        let namespace = dict_descriptor.call_method1("__get__", (base,))?;
-        if namespace.contains(name)? {
-            return namespace.get_item(name).map(Some);
+        let namespace = get_namespace.bind(py).call1((base,))?;
+        if namespace.contains(&name)? {
+            return namespace.get_item(&name).map(Some);
         }
     }
     Ok(None)
