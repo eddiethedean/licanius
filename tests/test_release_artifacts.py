@@ -1,8 +1,11 @@
+from io import BytesIO
 import tarfile
+from urllib.error import HTTPError
 import zipfile
 
 import pytest
 
+from scripts import release_artifacts
 from scripts.release_artifacts import (
     RELEASE_TARGETS, check_sdist, check_wheel, distribution_hashes, expected_license_files,
     prepare, validate_release_maintainer, validate_tag, verify,
@@ -77,6 +80,66 @@ def test_release_requires_tagging_maintainer():
         validate_release_maintainer("contributor", "eddiethedean,release-helper")
     with pytest.raises(ValueError, match="allowlist"):
         validate_release_maintainer("eddiethedean", "")
+
+
+PYPI_RELEASE_URL = "https://pypi.org/pypi/licanius/0.3.0/json"
+CORE_INDEX_URL = "https://index.crates.io/li/ca/licanius-core"
+BINDING_INDEX_URL = "https://index.crates.io/li/ca/licanius-python"
+
+
+@pytest.mark.parametrize("conflict", [None, PYPI_RELEASE_URL, CORE_INDEX_URL, BINDING_INDEX_URL])
+def test_release_preflight_checks_all_registries(monkeypatch, conflict):
+    looked_up = []
+    version = b'{"vers":"0.3.0","yanked":true}\n'
+
+    def open_registry(request, *, timeout):
+        url = request.full_url
+        looked_up.append(url)
+        if url == conflict:
+            return BytesIO(version)
+        if url == CORE_INDEX_URL:
+            return BytesIO(b'{"vers":"0.2.0","yanked":false}\n')
+        raise HTTPError(url, 404, "not found", None, None)
+
+    monkeypatch.setattr(release_artifacts, "urlopen", open_registry)
+    if conflict is None:
+        release_artifacts.check_unpublished("0.3.0")
+        assert looked_up == [PYPI_RELEASE_URL, CORE_INDEX_URL, BINDING_INDEX_URL]
+    else:
+        with pytest.raises(ValueError, match=r"0\.3\.0 is already published"):
+            release_artifacts.check_unpublished("0.3.0")
+        assert looked_up[-1] == conflict
+
+
+def test_registry_outage_does_not_clear_preflight(monkeypatch):
+    def unavailable(request, *, timeout):
+        raise HTTPError(request.full_url, 503, "service unavailable", None, None)
+
+    monkeypatch.setattr(release_artifacts, "urlopen", unavailable)
+    with pytest.raises(HTTPError, match="503"):
+        release_artifacts.check_unpublished("0.3.0")
+
+
+@pytest.mark.parametrize("published", [True, False])
+def test_binding_waits_for_matching_core_version(monkeypatch, published):
+    lookups = []
+    waits = []
+
+    def open_registry(request, *, timeout):
+        assert request.full_url == CORE_INDEX_URL
+        lookups.append(request.full_url)
+        version = b"0.3.0" if published and len(lookups) == 2 else b"0.2.0"
+        return BytesIO(b'{"vers":"' + version + b'"}\n')
+
+    monkeypatch.setattr(release_artifacts, "urlopen", open_registry)
+    monkeypatch.setattr(release_artifacts, "sleep", waits.append)
+    if published:
+        release_artifacts.wait_for_core_crate("0.3.0")
+        assert len(lookups) == 2 and waits == [5]
+    else:
+        with pytest.raises(TimeoutError, match=r"licanius-core 0\.3\.0"):
+            release_artifacts.wait_for_core_crate("0.3.0")
+        assert len(lookups) == 12 and waits == [5] * 11
 
 
 @pytest.mark.parametrize("target, platform", WHEEL_PLATFORMS.items())
