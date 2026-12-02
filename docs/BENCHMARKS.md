@@ -1,12 +1,22 @@
 # Benchmark results
 
-Licanius is designed to validate existing data quickly with predictable managed native workspace. These measured results are specific to the 0.2.0 benchmark build, workloads and reporting contracts, not a claim about every competitor or dataset. The charts below use the final 0.2.0 peer benchmark matrix; the earlier [paired regression check](releases/0.2.0-review-followup.json) and [original peer data](releases/0.2.0-local-preflight.json) remain available.
+Compare complete validation calls on prepared Arrow data and Python records. Each published table identifies the workload and reporting contract. Candidate results come from a separate measurement series.
 
-[Open the interactive benchmark explorer →](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html){ .md-button .md-button--primary }
+<div class="lc-doc-cards" markdown="block">
 
-Hover, tap, or use the keyboard to compare exact measured values by size. Highlight individual implementation families, expand the numerical tables, or download each chart’s exact data as CSV. The tables below summarize the same measurements. The explorer also includes every plotted size and scenario.
+-   **Published 0.2.0**
 
-The [Phase 0.3 candidate results](releases/phase-0.3-candidate.md) cover native worker scaling, the published 0.2.0 baseline, exact summaries and the 100M-row stress run.
+    Arrow, strict Python records, coercion, and native DataFrame comparisons. The explorer supports keyboard navigation and CSV downloads.
+
+    [Explore 0.2.0 results](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html)
+
+-   **Phase 0.3 candidate**
+
+    Native worker scaling, exact summaries, the published-wheel comparison, and the 100M-row stress run.
+
+    [Read the candidate evidence](releases/phase-0.3-candidate.md) · [Browse the candidate data](benchmark-graphics/phase-0.3-candidate-explorer.html)
+
+</div>
 
 ## Measurement context
 

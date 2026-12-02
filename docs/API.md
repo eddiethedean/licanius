@@ -1,6 +1,16 @@
 # API reference
 
-This reference describes the repository build, including the marked Phase 0.3 additions. The latest published release is 0.2.0. The public classes, types, aliases, and exceptions below are importable from `licanius`; PyArrow is only required when used as an Arrow producer. For tutorials, start with [schemas](guide/SCHEMAS.md), [Arrow validation](guide/ARROW.md), or [Python records](guide/ROWS.md).
+Licanius 0.2.0 is the published release. Select **Phase 0.3 candidate** on a method to see its signature in the repository build. The affected tabs move together. PyArrow is optional and is only needed when you use it as an Arrow producer.
+
+| Task | Method |
+|---|---|
+| Validate a CPU Arrow table, batch, or stream | [validate_many](#validate_many) |
+| Validate one Python record or an iterable | [validate_row](#validate_row) or [validate_rows](#validate_rows) |
+| Return normalized Python records | [coerce_rows](#coerce_rows) |
+| Check Arrow metadata without scanning values | [check_schema](#check_schema) |
+| Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
+
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). Follow the [Phase 0.3 candidate record](releases/phase-0.3-candidate.md) for CI and release status.
 
 ## Models and descriptors
 
@@ -27,37 +37,73 @@ Construct using `Model.compile()`. `fields` is the tuple of declared Python fiel
 
 ### validate_many
 
-```text
-validate_many(source, *, max_errors=100, memory_budget=64 * 1024**2,
-              max_batches=None, workers=1, summarize=False) -> ValidationReport
-```
+=== "0.2.0 published"
+
+    ```text
+    validate_many(source, *, max_errors=100, memory_budget=64 * 1024**2,
+                  max_batches=None) -> ValidationReport
+    ```
+
+=== "Phase 0.3 candidate"
+
+    ```text
+    validate_many(source, *, max_errors=100, memory_budget=64 * 1024**2,
+                  max_batches=None, workers=1, summarize=False) -> ValidationReport
+    ```
 
 Strict CPU Arrow validation of matching existing data. Returns a frozen report on completion. Structural mismatch raises rather than yielding a data report. Consumes a one-pass stream to exhaustion subject to `max_batches` (includes empty batches). See [Arrow validation](guide/ARROW.md).
 
 ### validate_row
 
-```text
-validate_row(row, *, max_errors=100, memory_budget=64 * 1024**2,
-             coerce=False, summarize=False) -> ValidationReport
-```
+=== "0.2.0 published"
+
+    ```text
+    validate_row(row, *, max_errors=100, memory_budget=64 * 1024**2,
+                 coerce=False) -> ValidationReport
+    ```
+
+=== "Phase 0.3 candidate"
+
+    ```text
+    validate_row(row, *, max_errors=100, memory_budget=64 * 1024**2,
+                 coerce=False, summarize=False) -> ValidationReport
+    ```
 
 Validate one record with the same shape and value semantics as a one-item row batch. Zero-based row index is 0. An individual malformed record yields an invalid report.
 
 ### validate_rows
 
-```text
-validate_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
-              max_rows=None, coerce=False, summarize=False) -> ValidationReport
-```
+=== "0.2.0 published"
+
+    ```text
+    validate_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
+                  max_rows=None, coerce=False) -> ValidationReport
+    ```
+
+=== "Phase 0.3 candidate"
+
+    ```text
+    validate_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
+                  max_rows=None, coerce=False, summarize=False) -> ValidationReport
+    ```
 
 Validate a finite iterable of records without collecting or reconstructing it. `coerce=True` checks converted native values without returning converted Python objects. An unsupported top-level collection raises; malformed items and key/field errors are reported. See [Python records](guide/ROWS.md).
 
 ### coerce_rows
 
-```text
-coerce_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
-            max_rows=None, summarize=False) -> tuple[ValidationReport, list[dict[str, object]] | None]
-```
+=== "0.2.0 published"
+
+    ```text
+    coerce_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
+                max_rows=None) -> tuple[ValidationReport, list[dict[str, object]] | None]
+    ```
+
+=== "Phase 0.3 candidate"
+
+    ```text
+    coerce_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
+                max_rows=None, summarize=False) -> tuple[ValidationReport, list[dict[str, object]] | None]
+    ```
 
 Require an exact list, validate with explicit coercion, and return canonical dictionaries on success. Return the input list by identity if no conversions are needed; otherwise copy only changed dictionaries into a new list. Invalid input returns `(report, None)`; unsupported top-level inputs and resource failures raise. See [coercion](guide/COERCION.md).
 
@@ -72,9 +118,17 @@ Metadata-only Arrow compatibility, using an available schema exporter such as `t
 
 ### estimate_workspace
 
-```text
-estimate_workspace(*, max_errors=100, mode="arrow", workers=1, summarize=False) -> WorkspaceEstimate
-```
+=== "0.2.0 published"
+
+    ```text
+    estimate_workspace(*, max_errors=100, mode="arrow") -> WorkspaceEstimate
+    ```
+
+=== "Phase 0.3 candidate"
+
+    ```text
+    estimate_workspace(*, max_errors=100, mode="arrow", workers=1, summarize=False) -> WorkspaceEstimate
+    ```
 
 Estimate native capacity through the same checked planner as validation; modes are `arrow`, `rows`, `rows_coerce`, and `rows_output`. Pass the same cap, worker ceiling and summary setting as validation. Estimates are exact for known serial reservations and conservative for adaptive worker requests. The estimate covers reserved capacity in bytes.
 
@@ -95,12 +149,6 @@ Reports, issues and estimates are frozen dataclasses. Tuples are immutable; no r
 | `truncated: bool` | True if `error_count > len(errors)` |
 | `managed_bytes: int` | Accounted native workspace capacity in bytes |
 | `capacities: tuple[tuple[str, int], ...]` | Itemized managed byte categories |
-| `requested_workers: int` | Accepted worker ceiling, always 1 for row operations |
-| `effective_workers: int \| None` | Largest partition count planned in any nonempty batch. Empty inputs report 0. Legacy manually constructed reports can omit it. |
-| `simd_backends: tuple[str, ...]` | Distinct selected Arrow kernels, in the order `portable`, `neon`, `avx2`. An empty tuple means no Arrow kernel ran. |
-| `failure_summary: tuple[FailureCount, ...] \| None` | Phase 0.3 grouped counts, enabled with `summarize=True`. Disabled reports carry `None`. |
-
-Phase 0.3 appends the new fields after the existing positional fields. Report representation includes them. Worker and backend metadata are excluded from dataclass equality. Equality still includes managed capacity and the optional summary.
 
 `ValidationReport.raise_for_errors() -> None` returns normally on a valid report; otherwise raises `ValidationError` containing that report. No rescan occurs.
 
@@ -112,8 +160,6 @@ Phase 0.3 appends the new fields after the existing positional fields. Report re
 | `code: str` | Stable primary diagnostic code |
 
 For a declared field with a `Column` mapping, use `schema.fields[issue.field_index]` to obtain its Python declaration name. Field display names may be truncated; use indices for unambiguous declared-field identity.
-
-A `FailureCount` has `field_index: int | None`, `field: str | None`, `code: str`, and `count: int`. Entries contain only nonzero counts, ordered by declaration index and then code. Non-field issues use `None` for both index and name and appear last, ordered by code. The sum of the group counts equals `error_count` at every cap. A valid summary-enabled report carries an empty tuple. Use [memory, limits and diagnostics](guide/RESOURCES.md#exact-failure-summaries) for examples.
 
 | `SchemaReport` field | Meaning |
 |---|---|
@@ -131,6 +177,22 @@ A `SchemaIssue` has `code: str`, `name: str`, `declaration_index: int | None`, `
 | `required_bytes: int` | Calculated native workspace capacity |
 | `categories: tuple[tuple[str, int], ...]` | Itemized capacity in bytes |
 | `estimate: str` | Estimate status from the reservation planner |
+
+### Phase 0.3 report and workspace fields
+
+| `ValidationReport` field | Meaning |
+|---|---|
+| `requested_workers: int` | Accepted worker ceiling, always 1 for row operations |
+| `effective_workers: int \| None` | Largest partition count planned in any nonempty batch. Empty inputs report 0. Legacy manually constructed reports can omit it. |
+| `simd_backends: tuple[str, ...]` | Distinct selected Arrow kernels, in the order `portable`, `neon`, `avx2`. An empty tuple means no Arrow kernel ran. |
+| `failure_summary: tuple[FailureCount, ...] \| None` | Grouped counts, enabled with `summarize=True`. Disabled reports carry `None`. |
+
+Phase 0.3 appends the new fields after the existing positional fields. Report representation includes them. Worker and backend metadata are excluded from dataclass equality. Equality still includes managed capacity and the optional summary.
+
+A `FailureCount` has `field_index: int | None`, `field: str | None`, `code: str`, and `count: int`. Entries contain only nonzero counts, ordered by declaration index and then code. Non-field issues use `None` for both index and name and appear last, ordered by code. The sum of the group counts equals `error_count` at every cap. A valid summary-enabled report carries an empty tuple. Use [memory, limits and diagnostics](guide/RESOURCES.md#exact-failure-summaries) for examples.
+
+| `WorkspaceEstimate` field | Meaning |
+|---|---|
 | `requested_workers: int` | Accepted worker ceiling |
 | `effective_workers_upper_bound: int` | Maximum partition count covered by the reservation |
 | `worker_assumptions: tuple[str, ...]` | Conditions used to derive the bound |

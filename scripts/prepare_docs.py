@@ -22,18 +22,28 @@ def homepage_metadata(text: str) -> str:
     """Reuse the measured metrics table in the README for the visual homepage."""
     match = re.search(
         r"## Performance and memory at a glance\n\n"
-        r"\| ([^\n]+) \|\n\|[^\n]+\|\n\| ([^\n]+) \|",
+        r"(?P<table>\| (?P<values>[^\n]+) \|\n\|[^\n]+\|\n\| (?P<labels>[^\n]+) \|)",
         text,
     )
     if not match:
         return text
-    values = [part.strip().strip("*") for part in match.group(1).split(" | ")]
-    labels = [part.strip() for part in match.group(2).split(" | ")]
+    values = [part.strip().strip("*") for part in match.group("values").split(" | ")]
+    labels = [part.strip() for part in match.group("labels").split(" | ")]
     if len(values) != len(labels) or not values:
         return text
     cards = [{"value": value, "label": label} for value, label in zip(values, labels)]
+    metadata = {"licanius_cards": cards, "hide": ["navigation", "toc"]}
+    # The themed hero and snapshot render these parts of the canonical README.
+    # Keep the staged links available to MkDocs' validator.
+    wrapper = '<div class="lc-readme-duplicate" markdown data-search-exclude>'
+    table = f'{wrapper}\n\n{match.group("table")}\n\n</div>'
+    text = text[:match.start("table")] + table + text[match.end():]
+    title, separator, body = text.partition("\n\n")
+    intro, first_section, content = body.partition("\n## ")
+    if separator and first_section:
+        text = f'{title}\n\n{wrapper}\n\n{intro.strip()}\n\n</div>\n\n## {content}'
     # JSON is a YAML subset, so MkDocs can parse this front matter safely.
-    return "---\n" + json.dumps({"licanius_cards": cards}, ensure_ascii=False) + "\n---\n" + text
+    return "---\n" + json.dumps(metadata, ensure_ascii=False) + "\n---\n" + text
 
 
 def prepare(root: Path = ROOT, destination: Path = DEST) -> None:

@@ -1,6 +1,6 @@
 # Validation contract
 
-This is the engineering contract and forward design for Licanius. For the supported 0.2.0 public interface, start with the [API reference](API.md) and [user guide](guide/SCHEMAS.md). The 0.1 and 0.2 contracts are published. The repository build implements the Phase 0.3 contracts below while its release gates remain open. Phase 0.4 and later sections are proposals. See [phase 0.1](phases/0.1.md), [phase 0.2](phases/0.2.md) and the [0.2 release record](releases/0.2.0.md) for historical gate evidence. Changes after release require migration notes.
+This is the engineering contract and forward design for Licanius. Start with the [API reference](API.md) for published and candidate signatures or the [user guide](guide/SCHEMAS.md) for the published quick starts. The 0.1 and 0.2 contracts are published. The repository build implements the Phase 0.3 contracts below while its release gates remain open. Phase 0.4 and later sections are proposals. See [phase 0.1](phases/0.1.md), [phase 0.2](phases/0.2.md) and the [0.2 release record](releases/0.2.0.md) for historical gate evidence. Changes after release require migration notes.
 
 ## API shape
 

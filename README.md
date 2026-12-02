@@ -15,35 +15,6 @@ Licanius is a Rust-powered Python validation library for existing Arrow data and
 
 [Documentation](https://licanius.readthedocs.io/en/latest/) · [API reference](https://licanius.readthedocs.io/en/latest/docs/API/) · [Benchmarks](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) · [Roadmap](https://licanius.readthedocs.io/en/latest/ROADMAP/)
 
-## Performance and memory at a glance
-
-| **1.728 ms** | **56,224 bytes** | **4.525 ms** |
-|:---:|:---:|:---:|
-| Validate 5M Arrow rows | Managed workspace for 100K–5M Arrow rows | Validate 100K Python records |
-
-![Line graph of Arrow validation runtime at 100K, 1M and 5M rows for Licanius 0.2.0, PyArrow and Polars](https://raw.githubusercontent.com/eddiethedean/licanius/2b83dd89d498009abf9a722d345687d0eb00c30d/docs/benchmark-graphics/phase-0.2.0-branded-lines-arrow-runtime.png)
-
-On the measured five-million-row Arrow workload, Licanius was **20.8× faster than PyArrow compute** and **11.8× faster than native Polars expressions**. It retains up to 100 ordered error details; the baselines return exact counts without ordered details.
-
-![Line graphs of managed Arrow workspace and separately sampled process RSS from 100K to 5M rows](https://raw.githubusercontent.com/eddiethedean/licanius/2b83dd89d498009abf9a722d345687d0eb00c30d/docs/benchmark-graphics/phase-0.2.0-branded-lines-arrow-memory.png)
-
-The three-column Arrow schema used 56,224 bytes of managed workspace at all three measured sizes with `max_errors=100`. **Managed workspace is not total process RAM:** source data, producer allocations, Python objects, normalized output and allocator overhead are outside that budget.
-
-On 100K strict Python records, report-only Licanius took **4.525 ms** and **0.078 MiB** sampled RSS increase. Retained Pydantic models took 75.499 ms / 48.438 MiB; retained msgspec Structs took 4.856 ms / 6.828 MiB. The output representations and reporting obligations differ.
-
-Additional matched-layout comparisons against **Pandera, Patito, FrameLaw, Great Expectations and Soda** include varied data and 1% invalid inputs: [see the expanded benchmark charts](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#expanded-comparisons-dataframe-and-data-quality-frameworks).
-
-These are synthetic, single-worker measurements of the hardened release-profile 0.2.0 build before publication, on an Apple M4 Pro. They are not universal speedup or RAM guarantees. See the [full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) for timing and RSS tables, Pydantic, msgspec, Pandera, Patito, FrameLaw, Great Expectations and Soda comparisons, coercion results, raw data and the [interactive explorer](https://licanius.readthedocs.io/en/latest/docs/benchmark-graphics/phase-0.2.0-branded-lines-explorer.html).
-
-## Why Licanius?
-
-- **Zero-copy Arrow ingestion:** Validate compatible CPU Arrow buffers without rebuilding arrays. Producers may allocate during export.
-- **Native Python validation:** Validate exact dictionaries and finite iterables without creating model objects; reuse the same compiled schema.
-- **Strict by default:** Fixed-width types, built-in `int`, `float`, and `bool` aliases, numeric constraints, nullability, and exact shape.
-- **Explicit memory control:** Set a managed workspace budget and deterministic error-detail cap without losing exact counts. Bound validated rows or batches, with at most one extra pull for generic sources to detect excess.
-- **Optional coercion:** Check numeric/boolean text and lossless scalar conversions, or explicitly request copy-on-write normalized dictionaries. Normalized Python output can allocate proportionally to the input.
-- **No Python runtime dependencies.** CPython 3.11+ with Rust-powered wheels.
-
 ## Install
 
 ```bash
@@ -101,13 +72,42 @@ print(report.errors[0].row)  # 2 (zero-based)
 
 For more examples, explore the [schema guide](https://licanius.readthedocs.io/en/latest/docs/guide/SCHEMAS/), [Python records](https://licanius.readthedocs.io/en/latest/docs/guide/ROWS/), [Arrow validation](https://licanius.readthedocs.io/en/latest/docs/guide/ARROW/), [coercion guide](https://licanius.readthedocs.io/en/latest/docs/guide/COERCION/), and [memory, limits and diagnostics](https://licanius.readthedocs.io/en/latest/docs/guide/RESOURCES/).
 
+## Performance and memory at a glance
+
+| **1.728 ms** | **56,224 bytes** | **4.525 ms** |
+|:---:|:---:|:---:|
+| Validate 5M Arrow rows | Managed workspace for 100K–5M Arrow rows | Validate 100K Python records |
+
+![Line graph of Arrow validation runtime at 100K, 1M and 5M rows for Licanius 0.2.0, PyArrow and Polars](https://raw.githubusercontent.com/eddiethedean/licanius/2b83dd89d498009abf9a722d345687d0eb00c30d/docs/benchmark-graphics/phase-0.2.0-branded-lines-arrow-runtime.png)
+
+On the measured five-million-row Arrow workload, Licanius was **20.8× faster than PyArrow compute** and **11.8× faster than native Polars expressions**. It retains up to 100 ordered error details; the baselines return exact counts without ordered details.
+
+![Line graphs of managed Arrow workspace and separately sampled process RSS from 100K to 5M rows](https://raw.githubusercontent.com/eddiethedean/licanius/2b83dd89d498009abf9a722d345687d0eb00c30d/docs/benchmark-graphics/phase-0.2.0-branded-lines-arrow-memory.png)
+
+The three-column Arrow schema used 56,224 bytes of managed workspace at all three measured sizes with `max_errors=100`. **Managed workspace is not total process RAM:** source data, producer allocations, Python objects, normalized output and allocator overhead are outside that budget.
+
+On 100K strict Python records, report-only Licanius took **4.525 ms** and **0.078 MiB** sampled RSS increase. Retained Pydantic models took 75.499 ms / 48.438 MiB; retained msgspec Structs took 4.856 ms / 6.828 MiB. The output representations and reporting obligations differ.
+
+Additional matched-layout comparisons against **Pandera, Patito, FrameLaw, Great Expectations and Soda** include varied data and 1% invalid inputs: [see the expanded benchmark charts](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#expanded-comparisons-dataframe-and-data-quality-frameworks).
+
+These are synthetic, single-worker measurements of the hardened release-profile 0.2.0 build before publication, on an Apple M4 Pro. They are not universal speedup or RAM guarantees. See the [full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) for timing and RSS tables, Pydantic, msgspec, Pandera, Patito, FrameLaw, Great Expectations and Soda comparisons, coercion results, raw data and the [interactive explorer](https://licanius.readthedocs.io/en/latest/docs/benchmark-graphics/phase-0.2.0-branded-lines-explorer.html).
+
+## Why Licanius?
+
+- **Zero-copy Arrow ingestion:** Validate compatible CPU Arrow buffers without rebuilding arrays. Producers may allocate during export.
+- **Native Python validation:** Validate exact dictionaries and finite iterables without creating model objects; reuse the same compiled schema.
+- **Strict by default:** Fixed-width types, built-in `int`, `float`, and `bool` aliases, numeric constraints, nullability, and exact shape.
+- **Explicit memory control:** Set a managed workspace budget and deterministic error-detail cap without losing exact counts. Bound validated rows or batches, with at most one extra pull for generic sources to detect excess.
+- **Optional coercion:** Check numeric/boolean text and lossless scalar conversions, or explicitly request copy-on-write normalized dictionaries. Normalized Python output can allocate proportionally to the input.
+- **No Python runtime dependencies.** CPython 3.11+ with Rust-powered wheels.
+
 ## Compatibility
 
 0.2.0 supports flat fixed-width numeric and Boolean schemas, compatible CPU Arrow tables/batches/streams, and exact Python dictionaries. Wheels target Linux (glibc/musl), macOS and Windows on x86-64 and ARM64; Windows ARM64 Arrow producer support is not yet established. Direct Polars ingestion, string fields, nested models, raw JSON/CSV, parallel workers and FastAPI are later roadmap features. See the [platform matrix](https://licanius.readthedocs.io/en/latest/docs/RELEASING/#python-wheel-targets) and [roadmap](https://licanius.readthedocs.io/en/latest/ROADMAP/) for details.
 
 ### Phase 0.3 development build
 
-The repository build adds native Arrow worker requests and exact field/code summaries for Arrow and Python records. Existing calls use one worker and keep summaries disabled by default. The published install command above selects the released interface. See the [Phase 0.3 plan](https://licanius.readthedocs.io/en/latest/docs/phases/0.3/) the [development API](https://licanius.readthedocs.io/en/latest/docs/API/), and [candidate benchmark evidence](https://licanius.readthedocs.io/en/latest/docs/releases/phase-0.3-candidate/).
+The repository build adds native Arrow worker requests and exact field/code summaries for Arrow and Python records. Existing calls use one worker and keep summaries disabled by default. The published install command above selects the released interface. The [Phase 0.3 release candidate](https://github.com/eddiethedean/licanius/pull/3) passed the eight-target CI matrix. SIMD throughput review and release approval remain open. See the [Phase 0.3 plan](https://licanius.readthedocs.io/en/latest/docs/phases/0.3/), [candidate API](https://licanius.readthedocs.io/en/latest/docs/API/), and [benchmark evidence](https://licanius.readthedocs.io/en/latest/docs/releases/phase-0.3-candidate/).
 
 ## Documentation and contributing
 

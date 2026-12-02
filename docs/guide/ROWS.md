@@ -28,3 +28,5 @@ Invalid declared fields are reported in schema order; unexpected keys follow in 
 A finite iterator is consumed one item at a time; Licanius does not close the caller's iterator, retain rows, or reconstruct records. Keep the input unchanged during the call. If `max_rows` is set, at most that many records are validated; a generic iterable can yield one extra item to distinguish exhaustion from excess. That extra item is not validated, and excess raises `LimitExceededError` without a partial report. Exact lists can be checked by length first. No limit bounds time spent inside a producer pull.
 
 Strict mode is the default. Use [optional coercion](COERCION.md) when existing dictionaries contain numeric or boolean text, including already-decoded JSON or CSV rows.
+
+The Phase 0.3 candidate adds `summarize=True` for strict validation, coercibility checks, and normalized output. See [grouped failure counts and examples](RESOURCES.md#exact-failure-summaries).

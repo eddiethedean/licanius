@@ -1,8 +1,27 @@
 # Phase 0.3 candidate evidence
 
-The repository build implements adaptive Arrow workers, runtime-selected UInt64 kernels, and exact failure summaries. The measured macOS ARM64 wheels carry 0.2.0 package metadata while Phase 0.3 acceptance remains open. The published 0.2.0 artifact is the comparison baseline.
+Phase 0.3 adds adaptive Arrow workers, runtime-selected UInt64 kernels, and opt-in failure summaries. The release candidate carries 0.2.0 package metadata and uses the published 0.2.0 wheel as its baseline.
 
-[Interactive measurements](../benchmark-graphics/phase-0.3-candidate-explorer.html) · [Exact CSV](../benchmark-graphics/phase-0.3-candidate.csv) · [Raw timing and RSS data](phase-0.3-macos-arm64.json) · [Earlier implementation checkpoints](phase-0.3-staged-local.json)
+<div class="lc-doc-cards" markdown="block">
+
+-   **Platform verification**
+
+    All 19 required CI jobs passed. All nine downloaded distribution hashes matched the CI manifest.
+
+    [Platform verification run](https://github.com/eddiethedean/licanius/actions/runs/46793694233) · [Verified bundle manifest](phase-0.3-pr3-manifest.json)
+
+-   **Release status**
+
+    Native AVX2 correctness passed on the installed Linux wheel. Paired x86-64 SIMD throughput and maintainer approval remain open.
+
+    [Draft PR #3](https://github.com/eddiethedean/licanius/pull/3) · [Acceptance gates](../phases/0.3.md#8-release-gates)
+
+</div>
+
+[Interactive measurements](../benchmark-graphics/phase-0.3-candidate-explorer.html){ .md-button .md-button--primary }
+[Download CSV](../benchmark-graphics/phase-0.3-candidate.csv){ .md-button }
+
+[Raw timing and RSS data](phase-0.3-macos-arm64.json) · [Earlier implementation checkpoints](phase-0.3-staged-local.json)
 
 ## Host and artifacts
 

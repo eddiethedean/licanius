@@ -4,52 +4,39 @@
   {% if page.is_homepage %}
     <section class="lc-hero" aria-labelledby="lc-hero-title">
       <div class="lc-hero__inner md-grid">
-        <div class="lc-hero__grid">
-          <div class="lc-hero__copy">
-            <div class="lc-eyebrow">
-              <span class="lc-eyebrow__dot" aria-hidden="true"></span>
-              LICANIUS / DOCUMENTATION
-            </div>
-            <p id="lc-hero-title" class="lc-hero__title">Validate more.<br><span>Allocate less.</span></p>
-            <p class="lc-hero__description">Native Rust validation for data that already exists. Strict schemas, exact diagnostics, and predictable managed memory for Python.</p>
-            <div class="lc-hero__actions">
-              <a class="lc-button lc-button--primary" href="#quick-start">Get started <span aria-hidden="true">↗</span></a>
-              <a class="lc-button lc-button--secondary" href="{{ 'docs/BENCHMARKS/' | url }}">Explore benchmarks <span aria-hidden="true">→</span></a>
-            </div>
-            <div class="lc-hero__facts">
-              <span>Python 3.11+</span><span>Rust core</span><span>MIT licensed</span>
-            </div>
+        <div class="lc-hero__copy">
+          <div class="lc-brand">
+            <img src="{{ 'docs/assets/licanius-mark.svg' | url }}" width="34" height="34" alt="">
+            <span>Licanius</span>
           </div>
-          <div class="lc-code" aria-label="Example: validate existing Python records">
-            <div class="lc-code__top">
-              <div class="lc-code__dots" aria-hidden="true"><i></i><i></i><i></i></div>
-              <span>validation.py</span>
-              <span class="lc-code__badge">PYTHON</span>
-            </div>
-            <pre><code><span class="lc-c-key">import</span> licanius <span class="lc-c-key">as</span> lc
+          <h1 id="lc-hero-title">Validate Arrow and<br class="lc-hero__break"> Python data</h1>
+          <p>Define a schema once. Validate existing data with a Rust engine, exact failure counts, and a bounded diagnostic report.</p>
+          <div class="lc-hero__actions">
+            <a class="lc-button lc-button--primary" href="#install">Get started <span aria-hidden="true">→</span></a>
+            <a class="lc-button lc-button--secondary" href="{{ 'docs/BENCHMARKS/' | url }}">Benchmark results</a>
+          </div>
+        </div>
+
+        <section class="lc-example" aria-labelledby="lc-example-title">
+          <div class="lc-example__header">
+            <span id="lc-example-title">Validate Python records</span>
+            <a href="#python-records">Full example <span aria-hidden="true">↗</span></a>
+          </div>
+          <pre><code><span class="lc-c-key">import</span> licanius <span class="lc-c-key">as</span> lc
 
 <span class="lc-c-key">class</span> <span class="lc-c-type">Event</span>(lc.ValidationModel):
     id: lc.UInt64
 
-schema = Event.<span class="lc-c-func">compile</span>()
-rows = [{"id": 42}]
-report = schema.<span class="lc-c-func">validate_rows</span>(rows)
-
-<span class="lc-c-func">print</span>(report.valid)</code></pre>
-            <div class="lc-code__result"><span class="lc-code__check" aria-hidden="true">✓</span> <span>True</span><span class="lc-code__result-caption">VALIDATION PASSED</span></div>
+schema = Event.<span class="lc-c-call">compile</span>()
+rows = [{"id": 42}, {"id": -1}]
+report = schema.<span class="lc-c-call">validate_rows</span>(rows)
+<span class="lc-c-call">print</span>(report.error_count)</code></pre>
+          <div class="lc-example__output">
+            <span class="lc-example__prompt" aria-hidden="true">↳</span>
+            <samp aria-label="Output 1">1</samp>
+            <span>issue across 2 rows</span>
           </div>
-        </div>
-        {% if page.meta.licanius_cards %}
-          <div class="lc-metrics" aria-label="Measured performance highlights">
-            {% for card in page.meta.licanius_cards %}
-              <div class="lc-metric">
-                <span class="lc-metric__value">{{ card.value | e }}</span>
-                <span class="lc-metric__label">{{ card.label | e }}</span>
-              </div>
-            {% endfor %}
-          </div>
-          <p class="lc-metrics-note">Measured on a pre-publication 0.2.0 build with a fixed three-field Arrow schema and cap 100; not universal guarantees. <a href="{{ 'docs/BENCHMARKS/' | url }}">See workloads and methodology →</a></p>
-        {% endif %}
+        </section>
       </div>
     </section>
   {% endif %}
@@ -57,26 +44,56 @@ report = schema.<span class="lc-c-func">validate_rows</span>(rows)
 
 {% block content %}
   {% if page.is_homepage %}
-    <nav class="lc-entry" aria-label="Explore Licanius documentation">
-      <a href="#quick-start" class="lc-entry-card">
-        <span class="lc-entry-card__tag">01 / START</span>
-        <strong>Quick start</strong>
-        <span>Validate Arrow and Python data with a compiled schema.</span>
-        <span class="lc-entry-card__arrow" aria-hidden="true">↗</span>
-      </a>
-      <a href="{{ 'docs/API/' | url }}" class="lc-entry-card">
-        <span class="lc-entry-card__tag">02 / LEARN</span>
-        <strong>API reference</strong>
-        <span>Types, constraints, error semantics, and ownership.</span>
-        <span class="lc-entry-card__arrow" aria-hidden="true">↗</span>
-      </a>
-      <a href="{{ 'docs/BENCHMARKS/' | url }}" class="lc-entry-card">
-        <span class="lc-entry-card__tag">03 / MEASURE</span>
-        <strong>Benchmarks</strong>
-        <span>Compare measured speed and memory across sizes.</span>
-        <span class="lc-entry-card__arrow" aria-hidden="true">↗</span>
-      </a>
-    </nav>
+    <div class="lc-home">
+      <div class="lc-status">
+        <div class="lc-status__published">
+          <span class="lc-status__dot" aria-hidden="true"></span>
+          <a href="{{ 'docs/releases/0.2.0/' | url }}">Published 0.2.0</a>
+          <span>Python 3.11+</span>
+        </div>
+        <a class="lc-status__candidate" href="{{ 'docs/releases/phase-0.3-candidate/' | url }}">
+          Phase 0.3 candidate <span aria-hidden="true">→</span>
+        </a>
+      </div>
+
+      <nav class="lc-paths" aria-label="Documentation guides">
+        <a href="{{ 'docs/guide/ARROW/' | url }}">
+          <strong>Arrow validation <span aria-hidden="true">↗</span></strong>
+          <span>Check existing CPU tables, batches, and streams.</span>
+        </a>
+        <a href="{{ 'docs/guide/ROWS/' | url }}">
+          <strong>Python records <span aria-hidden="true">↗</span></strong>
+          <span>Validate dictionaries or opt into scalar coercion.</span>
+        </a>
+        <a href="{{ 'docs/API/' | url }}">
+          <strong>API reference <span aria-hidden="true">↗</span></strong>
+          <span>Find signatures, options, and diagnostic codes.</span>
+        </a>
+      </nav>
+
+      {% if page.meta.licanius_cards %}
+        <section class="lc-snapshot" aria-labelledby="lc-snapshot-title">
+          <div class="lc-snapshot__header">
+            <p id="lc-snapshot-title">0.2.0 benchmark snapshot</p>
+            <a href="{{ 'docs/BENCHMARKS/' | url }}">Workloads and methodology <span aria-hidden="true">→</span></a>
+          </div>
+          <dl class="lc-snapshot__grid">
+            {% for card in page.meta.licanius_cards %}
+              <div>
+                <dt>{{ card.label | e }}</dt>
+                <dd>{{ card.value | e }}</dd>
+              </div>
+            {% endfor %}
+          </dl>
+          <p class="lc-snapshot__context">Apple M4 Pro, one worker. Arrow used three fields and a cap of 100.</p>
+        </section>
+      {% endif %}
+
+      <div class="lc-home__source">
+        {{ super() }}
+      </div>
+    </div>
+  {% else %}
+    {{ super() }}
   {% endif %}
-  {{ super() }}
 {% endblock %}

@@ -29,6 +29,9 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[interactive explorer](docs/benchmark-graphics/phase-0.2.0-branded-lines-explorer.html)" in home
     assert "https://licanius.readthedocs.io/en/latest/" not in home
     frontmatter = json.loads(home.split("---", 2)[1])
+    assert frontmatter["hide"] == ["navigation", "toc"]
+    assert home.index("## Install") < home.index("## Performance and memory at a glance")
+    assert home.count('<div class="lc-readme-duplicate" markdown data-search-exclude>') == 2
     raw = json.loads((ROOT / "docs/releases/0.2.0-final-peer-matrix.json").read_text(encoding="utf-8"))
 
     def median_ms(scenario, engine):
@@ -111,7 +114,7 @@ def test_homepage_code_example_is_executable(capsys):
     assert example is not None
     code = html.unescape(re.sub(r"<[^>]+>", "", example.group(1)))
     exec(compile(code, "documentation homepage example", "exec"), {})
-    assert capsys.readouterr().out == "True\n"
+    assert capsys.readouterr().out == "1\n"
 
 
 @pytest.mark.parametrize("path", [
@@ -147,7 +150,15 @@ def test_reference_documents_all_public_names_and_report_fields():
 
         method = getattr(licanius.CompiledSchema, name)
         assert f"### {name}\n" in reference
-        block = reference.split(f"### {name}\n", 1)[1].split("```text\n", 1)[1].split("```", 1)[0]
+        section = reference.split(f"### {name}\n", 1)[1].split("\n##", 1)[0]
+        blocks = re.findall(r"```text\n(.*?)```", section, re.S)
+        if name == "check_schema":
+            assert len(blocks) == 1
+        else:
+            assert len(blocks) == 2
+            assert "workers=" not in blocks[0]
+            assert "summarize=" not in blocks[0]
+        block = blocks[-1]
         for parameter in inspect.signature(method).parameters.values():
             if parameter.name != "self":
                 assert parameter.name in block, f"Missing parameter: {name}.{parameter.name}"
