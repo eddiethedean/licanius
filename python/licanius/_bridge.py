@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import sys
 import typing
 
-from . import _native
-from ._results import (
+from . import (
     CountOverflowError,
     FailureCount,
     InvalidOptionError,
@@ -17,7 +17,26 @@ from ._results import (
     UnsupportedInputError,
     ValidationIssue,
     ValidationReport,
+    WorkspaceEstimate,
+    _native,
 )
+
+
+def _option_int(name: str, value: object) -> int:
+    if type(value) is not int or value < 0 or value > sys.maxsize:
+        raise InvalidOptionError(f"{name} must be a nonnegative Python int within the native size range")
+    return value
+
+
+def _workers_option(workers: object) -> int:
+    if type(workers) is not int or not 1 <= workers <= 64:
+        raise InvalidOptionError("workers must be a Python int between 1 and 64")
+    return workers
+
+
+def _summary_option(summarize: object) -> None:
+    if type(summarize) is not bool:
+        raise InvalidOptionError("summarize must be an exact bool")
 
 
 def _capacities(data: dict[str, typing.Any], *, rows: bool) -> tuple[tuple[str, int], ...]:
@@ -37,6 +56,25 @@ def _capacities(data: dict[str, typing.Any], *, rows: bool) -> tuple[tuple[str, 
     if data.get("summary_bytes"):
         capacities.append(("failure_summary", data["summary_bytes"]))
     return tuple(capacities)
+
+
+def _workspace_estimate_from_native(data: dict[str, typing.Any], mode: str, workers: int) -> WorkspaceEstimate:
+    bound = data["effective_workers_upper_bound"]
+    if mode != "arrow":
+        assumptions = ("Python record traversal is serial",)
+    elif workers == 1:
+        assumptions = ("One requested Arrow partition",)
+    elif bound == 1:
+        assumptions = ("Arrow detail caps above 1024 use serial execution",)
+    else:
+        assumptions = (
+            "Reserve for the requested maximum before Arrow export",
+            "Effective Arrow partitions depend on host availability and per-batch work",
+        )
+    return WorkspaceEstimate(
+        data["required_bytes"], _capacities(data, rows=mode != "arrow"),
+        data["estimate"], workers, bound, assumptions,
+    )
 
 
 def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:

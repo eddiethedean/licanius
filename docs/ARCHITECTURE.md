@@ -46,10 +46,11 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | crates/licanius-python/src/arrow/ | Arrow metadata preflight, capsule ownership, and one-batch-at-a-time execution |
 | crates/licanius-python/src/rows/ | Serial row traversal, strict scalar checks and coercion, bounded row diagnostics, and copy-on-write output |
 | crates/licanius-python/src/protocol.rs, errors.rs, and reports.rs | Protocol discovery and translation of typed native failures and reports |
-| python/licanius/__init__.py | Public package exports and stable identities for pickle |
-| python/licanius/_declarations.py and _results.py | Scalar declarations, annotations, immutable reports and estimates, and public exceptions |
-| python/licanius/_schema.py and _compiler.py | Public schema methods and ordered, strict annotation compilation |
-| python/licanius/_schema_cache.py and _bridge.py | Weak identity-based schema caching and conversion of native results and exceptions |
+| python/licanius/__init__.py | Public schema methods, declarations, reports, and exceptions with stable source and pickle identities |
+| python/licanius/_compiler.py | Ordered, strict annotation compilation |
+| python/licanius/_schema_cache.py | Weak identity-based schema caching |
+| python/licanius/_bridge.py | Option checks and conversion of native results and exceptions |
+| python/licanius/_results.py | Restoration of saved reports |
 | crates/licanius-core/src/text (0.6+) | bounded JSON/CSV readers; Arrow string adapters in 0.10 share coercion kernels |
 | tests | Installed-wheel integration and Rust unit tests; independent row/coercion and Arrow oracles |
 | benchmarks | Synthetic Arrow and Python peer/optimization benchmarks; measured evidence and limitations in the release record |

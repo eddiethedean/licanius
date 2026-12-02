@@ -7,8 +7,7 @@ import types
 import typing
 from typing import Annotated, ClassVar, get_args, get_origin, get_type_hints
 
-from . import _native
-from ._declarations import (
+from . import (
     Bool,
     Column,
     Eq,
@@ -28,12 +27,13 @@ from ._declarations import (
     Ne,
     Nullable,
     Range,
+    SchemaError,
     UInt16,
     UInt32,
     UInt64,
     UInt8,
+    _native,
 )
-from ._results import SchemaError
 
 
 def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:

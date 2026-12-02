@@ -1,57 +1,464 @@
 """Strict, bounded validation of compatible CPU Arrow record batches."""
 
-from ._declarations import (
-    Bool,
-    Column,
-    Eq,
-    Float32,
-    Float64,
-    Ge,
-    Gt,
-    Int16,
-    Int32,
-    Int64,
-    Int8,
-    Le,
-    Lt,
-    Max,
-    Min,
-    MultipleOf,
-    Ne,
-    NegativeFloat,
-    NegativeInt,
-    NonNegativeFloat,
-    NonNegativeInt,
-    NonPositiveFloat,
-    NonPositiveInt,
-    Nullable,
-    PositiveFloat,
-    PositiveInt,
-    Range,
-    UInt16,
-    UInt32,
-    UInt64,
-    UInt8,
+from __future__ import annotations
+
+from dataclasses import dataclass, field, fields
+from typing import Annotated
+
+from . import _native, _schema_cache
+
+
+class LicaniusError(Exception):
+    """Base class for Licanius errors."""
+
+
+class SchemaError(LicaniusError, ValueError):
+    """A ValidationModel declaration is unsupported or inconsistent."""
+
+
+class InvalidOptionError(LicaniusError, ValueError):
+    """A validation cap or managed workspace budget is invalid."""
+
+
+class LimitExceededError(LicaniusError):
+    """An iterable contains more items than the caller's explicit limit."""
+
+    def __init__(self, limit_name: str, limit: int):
+        self.limit_name = limit_name
+        self.limit = limit
+        super().__init__(f"{limit_name} exceeded ({limit})")
+
+    def __reduce__(self):
+        state = {**self.__dict__, "args": self.args}
+        return type(self), (self.limit_name, self.limit), state
+
+
+class UnsupportedInputError(LicaniusError):
+    """An input does not expose a supported Arrow or Python-row representation."""
+
+
+@dataclass(frozen=True, slots=True)
+class SchemaIssue:
+    code: str
+    name: str
+    declaration_index: int | None = None
+    source_index: int | None = None
+    expected_type: str | None = None
+    actual_type: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SchemaReport:
+    issue_count: int
+    issues: tuple[SchemaIssue, ...]
+    valid: bool
+    truncated: bool
+    managed_bytes: int
+    capacities: tuple[tuple[str, int], ...]
+
+
+class SchemaMismatchError(UnsupportedInputError):
+    """The input's Arrow names, order, or physical child types differ."""
+
+    def __init__(self, report: SchemaReport):
+        self.report = report
+        super().__init__(f"Arrow schema has {report.issue_count} compatibility issue(s)")
+
+    def __reduce__(self):
+        state = {**self.__dict__, "args": self.args}
+        return type(self), (self.report,), state
+
+
+class MemoryBudgetError(LicaniusError, MemoryError):
+    """The planned native call workspace exceeds the explicit per-call budget."""
+
+    def __init__(self, required_bytes: int | None, budget_bytes: int):
+        self.required_bytes = required_bytes
+        self.budget_bytes = budget_bytes
+        detail = "unknown" if required_bytes is None else str(required_bytes)
+        super().__init__(f"managed workspace requires {detail} bytes; budget is {budget_bytes} bytes")
+
+    def __reduce__(self):
+        state = {**self.__dict__, "args": self.args}
+        return type(self), (self.required_bytes, self.budget_bytes), state
+
+
+class CountOverflowError(LicaniusError, OverflowError):
+    """An exact row or validation error count exceeded its supported range."""
+
+
+class ProducerError(LicaniusError):
+    """An Arrow exporter, stream callback, or Python row producer failed."""
+
+
+class ValidationError(LicaniusError):
+    """Raised by ValidationReport.raise_for_errors()."""
+
+    def __init__(self, report: ValidationReport):
+        self.report = report
+        super().__init__(f"validation found {report.error_count} issue(s)")
+
+    def __reduce__(self):
+        state = {**self.__dict__, "args": self.args}
+        return type(self), (self.report,), state
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationIssue:
+    row: int
+    field_index: int | None
+    field: str | None
+    code: str
+
+
+@dataclass(frozen=True, slots=True)
+class FailureCount:
+    """An exact count of a primary error code for one declared field or row shape."""
+
+    field_index: int | None
+    field: str | None
+    code: str
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationReport:
+    rows_examined: int
+    error_count: int
+    errors: tuple[ValidationIssue, ...]
+    valid: bool
+    truncated: bool
+    managed_bytes: int
+    capacities: tuple[tuple[str, int], ...]
+
+    requested_workers: int = field(default=1, compare=False)
+    effective_workers: int | None = field(default=None, compare=False)
+    simd_backends: tuple[str, ...] = field(default=(), compare=False)
+    failure_summary: tuple[FailureCount, ...] | None = None
+
+    def __setstate__(self, state: list[object]) -> None:
+        _restore_report_state(self, state)
+
+    def raise_for_errors(self) -> None:
+        if not self.valid:
+            raise ValidationError(self)
+
+
+@dataclass(frozen=True, slots=True)
+class WorkspaceEstimate:
+    required_bytes: int
+    categories: tuple[tuple[str, int], ...]
+    estimate: str
+    requested_workers: int = 1
+    effective_workers_upper_bound: int = 1
+    worker_assumptions: tuple[str, ...] = ()
+
+    def __setstate__(self, state: list[object]) -> None:
+        _restore_report_state(self, state)
+
+
+class UInt8:
+    """Exact Arrow uint8 values."""
+
+
+class UInt16: """Exact Arrow uint16 values."""
+class UInt32: """Exact Arrow uint32 values."""
+class UInt64:
+    """Exact Arrow uint64 values."""
+
+
+class Int8: """Exact Arrow int8 values."""
+class Int16: """Exact Arrow int16 values."""
+class Int32: """Exact Arrow int32 values."""
+class Int64: """Exact Arrow int64 values."""
+class Float32: """Exact Arrow float32 values."""
+class Float64:
+    """Exact Arrow float64 values."""
+
+
+class Bool: """Exact Arrow boolean values."""
+
+
+class _NumericConstraint:
+    __slots__ = ()
+
+    def _key(self):
+        # Annotated interning must not conflate bool, int and float endpoints.
+        values = (getattr(self, field.name) for field in fields(self))
+        return tuple((type(value), value) for value in values)
+
+    def __eq__(self, other: object) -> bool:
+        if type(self) is not type(other):
+            return NotImplemented
+        return self._key() == other._key()
+
+    def __hash__(self) -> int:
+        return hash((type(self), self._key()))
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Gt(_NumericConstraint):
+    value: int | float
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Ge(_NumericConstraint):
+    value: int | float
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Lt(_NumericConstraint):
+    value: int | float
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Le(_NumericConstraint):
+    value: int | float
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Range(_NumericConstraint):
+    lower: int | float
+    upper: int | float
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Min(_NumericConstraint):
+    value: int | float
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Max(_NumericConstraint):
+    value: int | float
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Eq(_NumericConstraint):
+    value: int | float | bool
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Ne(_NumericConstraint):
+    value: int | float | bool
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class MultipleOf(_NumericConstraint):
+    value: int | float
+
+
+@dataclass(frozen=True, slots=True)
+class Nullable:
+    """Mark a field as accepting Arrow null slots."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Column:
+    """Map a declared field to an existing external column name."""
+
+    name: str
+
+    def __eq__(self, other: object) -> bool:
+        if type(self) is not type(other):
+            return NotImplemented
+        if type(self.name) is str and type(other.name) is str:
+            return self.name == other.name
+        return self.name is other.name
+
+    def __hash__(self) -> int:
+        # Annotated caching must not let a non-exact name reuse a valid alias.
+        return hash(self.name) if type(self.name) is str else id(self.name)
+
+
+PositiveFloat = Annotated[Float64, Gt(0.0)]
+NegativeFloat = Annotated[Float64, Lt(0.0)]
+NonNegativeFloat = Annotated[Float64, Ge(0.0)]
+NonPositiveFloat = Annotated[Float64, Le(0.0)]
+PositiveInt = Annotated[Int64, Gt(0)]
+NonNegativeInt = Annotated[Int64, Ge(0)]
+NegativeInt = Annotated[Int64, Lt(0)]
+NonPositiveInt = Annotated[Int64, Le(0)]
+
+
+class CompiledSchema:
+    """Immutable compiled schema. Construct instances with ``Model.compile()``."""
+
+    __slots__ = ("_native_schema", "fields", "model_name")
+
+    def __init__(self, native_schema: _native.NativeSchema, fields: tuple[str, ...], model_name: str):
+        if hasattr(self, "_native_schema"):
+            raise AttributeError("CompiledSchema instances are immutable")
+        object.__setattr__(self, "_native_schema", native_schema)
+        object.__setattr__(self, "fields", fields)
+        object.__setattr__(self, "model_name", model_name)
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError("CompiledSchema instances are immutable")
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError("CompiledSchema instances are immutable")
+
+    def estimate_workspace(
+        self,
+        *,
+        max_errors: int = 100,
+        mode: str = "arrow",
+        workers: int = 1,
+        summarize: bool = False,
+    ) -> WorkspaceEstimate:
+        cap = _option_int("max_errors", max_errors)
+        workers = _workers_option(workers)
+        _summary_option(summarize)
+        if type(mode) is not str or mode not in {"arrow", "rows", "rows_coerce", "rows_output"}:
+            raise InvalidOptionError("mode must be arrow, rows, rows_coerce, or rows_output")
+        if mode != "arrow" and workers != 1:
+            raise InvalidOptionError("row modes require workers=1")
+        try:
+            data = self._native_schema.estimate_workspace(cap, mode=mode, workers=workers, summarize=summarize)
+        except Exception as error:
+            raise _translate_native_error(error) from error
+        return _workspace_estimate_from_native(data, mode, workers)
+
+    def check_schema(
+        self,
+        metadata: object,
+        *,
+        max_errors: int = 100,
+        memory_budget: int = 64 * 1024**2,
+    ) -> SchemaReport:
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        try:
+            return _schema_report_from_native(
+                self._native_schema.check_schema(metadata, max_errors=cap, memory_budget=budget)
+            )
+        except MemoryError:
+            raise
+        except Exception as error:
+            raise _translate_native_error(error) from error
+
+    def validate_many(
+        self,
+        source: object,
+        *,
+        max_errors: int = 100,
+        memory_budget: int = 64 * 1024**2,
+        max_batches: int | None = None,
+        workers: int = 1,
+        summarize: bool = False,
+    ) -> ValidationReport:
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        workers = _workers_option(workers)
+        _summary_option(summarize)
+        if max_batches is not None:
+            max_batches = _option_int("max_batches", max_batches)
+        try:
+            data = self._native_schema.validate_many(
+                source, max_errors=cap, memory_budget=budget, max_batches=max_batches,
+                workers=workers, summarize=summarize
+            )
+        except MemoryError:
+            raise
+        except Exception as error:
+            raise _translate_native_error(error) from error
+        return _report_from_native(data)
+
+    def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False, summarize: bool = False) -> ValidationReport:
+        _summary_option(summarize)
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        if type(coerce) is not bool:
+            raise InvalidOptionError("coerce must be an exact bool")
+        try:
+            data = self._native_schema.validate_row(
+                row, max_errors=cap, memory_budget=budget, coerce=coerce, summarize=summarize
+            )
+        except MemoryError:
+            raise
+        except Exception as error:
+            raise _translate_native_error(error) from error
+        return _report_from_native(data)
+
+    def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> ValidationReport:
+        _summary_option(summarize)
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        if max_rows is not None:
+            max_rows = _option_int("max_rows", max_rows)
+        if type(coerce) is not bool:
+            raise InvalidOptionError("coerce must be an exact bool")
+        try:
+            data = self._native_schema.validate_rows(
+                rows,
+                max_errors=cap,
+                memory_budget=budget,
+                max_rows=max_rows,
+                coerce=coerce,
+                summarize=summarize,
+            )
+        except MemoryError:
+            raise
+        except Exception as error:
+            raise _translate_native_error(error) from error
+        return _report_from_native(data)
+
+    def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, summarize: bool = False) -> tuple[ValidationReport, list[dict[str, object]] | None]:
+        if type(rows) is not list:
+            raise UnsupportedInputError("coerce_rows requires an exact list of dictionaries")
+        _summary_option(summarize)
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        if max_rows is not None:
+            max_rows = _option_int("max_rows", max_rows)
+        try:
+            data, output = self._native_schema.coerce_rows(
+                rows,
+                max_errors=cap,
+                memory_budget=budget,
+                max_rows=max_rows,
+                summarize=summarize,
+            )
+        except MemoryError:
+            raise
+        except Exception as error:
+            raise _translate_native_error(error) from error
+        return _report_from_native(data), output
+
+
+class ValidationModel:
+    """Base for ordered declarative schemas. Instances are not data models."""
+
+    def __init__(self, *_: object, **__: object) -> None:
+        raise TypeError("ValidationModel classes declare schemas and cannot be instantiated")
+
+    @classmethod
+    def compile(cls) -> CompiledSchema:
+        return _schema_cache.get_or_compile(cls)
+
+    @classmethod
+    def _compile_uncached(cls) -> CompiledSchema:
+        native, names = _compiler.compile_model(cls, ValidationModel)
+        return CompiledSchema(native, names, cls.__name__)
+
+    @classmethod
+    def clear_schema_cache(cls) -> None:
+        """Forget this model's compiled snapshot; existing snapshots remain usable."""
+        _schema_cache.clear(cls)
+
+
+# These modules use the public classes defined above.
+from . import _compiler
+from ._bridge import (
+    _option_int,
+    _report_from_native,
+    _schema_report_from_native,
+    _summary_option,
+    _translate_native_error,
+    _workers_option,
+    _workspace_estimate_from_native,
 )
-from ._results import (
-    CountOverflowError,
-    FailureCount,
-    InvalidOptionError,
-    LicaniusError,
-    LimitExceededError,
-    MemoryBudgetError,
-    ProducerError,
-    SchemaError,
-    SchemaIssue,
-    SchemaMismatchError,
-    SchemaReport,
-    UnsupportedInputError,
-    ValidationError,
-    ValidationIssue,
-    ValidationReport,
-    WorkspaceEstimate,
-)
-from ._schema import CompiledSchema, ValidationModel
+from ._results import _restore_report_state
 
 
 __all__ = [
