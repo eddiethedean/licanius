@@ -12,6 +12,7 @@ use licanius_core::{
 use pyo3::create_exception;
 use pyo3::exceptions::{PyAttributeError, PyException, PyMemoryError, PyTypeError, PyValueError};
 use pyo3::ffi;
+use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{
@@ -564,7 +565,7 @@ impl NativeSchema {
         }
         let work = AssertUnwindSafe(|| {
             let mut execution = execution;
-            let stream = optional_protocol(source, "__arrow_c_stream__", py)?;
+            let stream = optional_protocol(source, intern!(py, "__arrow_c_stream__"))?;
             if let Some(method) = stream {
                 let capsule = method.call0()?;
                 validate_stream(
@@ -582,7 +583,7 @@ impl NativeSchema {
                     execution,
                 )
             } else {
-                match optional_protocol(source, "__arrow_c_array__", py)? {
+                match optional_protocol(source, intern!(py, "__arrow_c_array__"))? {
                     Some(method) => {
                         let result = method.call0()?;
                         let (schema_capsule, array_capsule) = unpack_capsule_pair(&result)?;
@@ -751,9 +752,12 @@ impl NativeSchema {
         if actual_required > memory_budget {
             return Err(memory_budget_error(py, actual_required, memory_budget));
         }
-        let method = optional_protocol(metadata, "__arrow_c_schema__", py)?.ok_or_else(|| {
-            NativeUnsupportedInputError::new_err("metadata does not implement __arrow_c_schema__")
-        })?;
+        let method =
+            optional_protocol(metadata, intern!(py, "__arrow_c_schema__"))?.ok_or_else(|| {
+                NativeUnsupportedInputError::new_err(
+                    "metadata does not implement __arrow_c_schema__",
+                )
+            })?;
         let schema_capsule = method.call0()?;
         let arrow_schema = import_schema_capsule(py, schema_capsule.as_any())?;
         let report = compare_schema(
@@ -776,8 +780,7 @@ impl NativeSchema {
 /// declared property/descriptor raising AttributeError is still a failure.
 fn optional_protocol<'py>(
     source: &Bound<'py, PyAny>,
-    name: &str,
-    py: Python<'py>,
+    name: &Bound<'py, PyString>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     // The getter can add or remove a declaration while it runs.
     let was_declared = arrow_protocol_is_declared(source, name)?;
@@ -785,7 +788,7 @@ fn optional_protocol<'py>(
         Ok(method) => Ok(Some(method)),
         Err(error)
             if !was_declared
-                && error.is_instance_of::<PyAttributeError>(py)
+                && error.is_instance_of::<PyAttributeError>(source.py())
                 && !arrow_protocol_is_declared(source, name)? =>
         {
             Ok(None)
@@ -794,20 +797,23 @@ fn optional_protocol<'py>(
     }
 }
 
-fn arrow_protocol_is_declared(source: &Bound<'_, PyAny>, name: &str) -> PyResult<bool> {
-    if declared_protocol(&source.get_type(), name)?.is_some() {
+fn arrow_protocol_is_declared(
+    source: &Bound<'_, PyAny>,
+    name: &Bound<'_, PyString>,
+) -> PyResult<bool> {
+    if protocol_namespace(&source.get_type(), name)?.is_some() {
         return Ok(true);
     }
     // Ordinary attribute lookup on a class also searches that class's MRO.
     match source.cast::<PyType>() {
-        Ok(class) => Ok(declared_protocol(class, name)?.is_some()),
+        Ok(class) => Ok(protocol_namespace(class, name)?.is_some()),
         Err(_) => Ok(false),
     }
 }
 
-fn declared_protocol<'py>(
+fn protocol_namespace<'py>(
     class: &Bound<'py, PyType>,
-    name: &str,
+    name: &Bound<'py, PyString>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     // Bind the built-in getters once. Read the current MRO and namespaces
     // on each lookup so producer mutations are observed without binding
@@ -822,11 +828,10 @@ fn declared_protocol<'py>(
         ))
     })?;
     let mro = get_mro.bind(py).call1((class,))?.cast_into::<PyTuple>()?;
-    let name = PyString::new(py, name);
     for base in mro.iter() {
         let namespace = get_namespace.bind(py).call1((base,))?;
-        if namespace.contains(&name)? {
-            return namespace.get_item(&name).map(Some);
+        if namespace.contains(name)? {
+            return Ok(Some(namespace));
         }
     }
     Ok(None)
@@ -834,7 +839,9 @@ fn declared_protocol<'py>(
 
 fn row_iterator<'py>(source: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyIterator>> {
     let unsupported = || NativeUnsupportedInputError::new_err("rows must be iterable");
-    if let Some(method) = declared_protocol(&source.get_type(), "__iter__")? {
+    let iter_name = intern!(source.py(), "__iter__");
+    if let Some(namespace) = protocol_namespace(&source.get_type(), iter_name)? {
+        let method = namespace.get_item(iter_name)?;
         if method.is_none() {
             return Err(unsupported());
         }
@@ -867,13 +874,13 @@ fn row_iterator<'py>(source: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyIterat
     }
     match source.try_iter() {
         Err(error) if error.is_instance_of::<PyTypeError>(source.py()) => {
-            if declared_protocol(&source.get_type(), "__getitem__")?
-                .is_some_and(|item| !item.is_none())
+            let getitem_name = intern!(source.py(), "__getitem__");
+            if let Some(namespace) = protocol_namespace(&source.get_type(), getitem_name)?
+                && !namespace.get_item(getitem_name)?.is_none()
             {
-                Err(error)
-            } else {
-                Err(unsupported())
+                return Err(error);
             }
+            Err(unsupported())
         }
         result => result,
     }
