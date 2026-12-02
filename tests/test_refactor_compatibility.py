@@ -1,0 +1,92 @@
+from dataclasses import asdict
+from inspect import Parameter, signature
+import pickle
+
+import pytest
+
+import licanius
+
+
+class Model(licanius.ValidationModel):
+    x: licanius.UInt8
+
+
+def test_public_types_resolve_by_their_original_pickle_names():
+    for name in licanius.__all__:
+        value = getattr(licanius, name)
+        if isinstance(value, type):
+            assert value.__module__ == "licanius"
+            assert value.__qualname__ == name
+            assert pickle.loads(pickle.dumps(value)) is value
+
+
+BASE_OPTIONS = (("max_errors", 100), ("memory_budget", 64 * 1024**2))
+SUMMARY = ("summarize", False)
+
+
+@pytest.mark.parametrize(
+    ("method", "argument", "options"),
+    [
+        ("compile", None, ()),
+        ("clear_schema_cache", None, ()),
+        ("estimate_workspace", None, (("max_errors", 100), ("mode", "arrow"), ("workers", 1), SUMMARY)),
+        ("check_schema", "metadata", BASE_OPTIONS),
+        ("validate_many", "source", (*BASE_OPTIONS, ("max_batches", None), ("workers", 1), SUMMARY)),
+        ("validate_row", "row", (*BASE_OPTIONS, ("coerce", False), SUMMARY)),
+        ("validate_rows", "rows", (*BASE_OPTIONS, ("max_rows", None), ("coerce", False), SUMMARY)),
+        ("coerce_rows", "rows", (*BASE_OPTIONS, ("max_rows", None), SUMMARY)),
+    ],
+)
+def test_public_bound_method_signatures(method, argument, options):
+    target = Model if method in {"compile", "clear_schema_cache"} else Model.compile()
+    parameters = list(signature(getattr(target, method)).parameters.values())
+    if argument is not None:
+        positional = parameters.pop(0)
+        assert (positional.name, positional.kind, positional.default) == (
+            argument, Parameter.POSITIONAL_OR_KEYWORD, Parameter.empty,
+        )
+    assert [(item.name, item.default) for item in parameters] == list(options)
+    assert all(item.kind == Parameter.KEYWORD_ONLY for item in parameters)
+
+
+def test_row_report_fields_and_reservation_categories():
+    schema = Model.compile()
+    estimate = schema.estimate_workspace(mode="rows", max_errors=1, summarize=True)
+    assert tuple(name for name, _ in estimate.categories) == (
+        "report", "row_field_slots", "sample_records", "extra_key_samples",
+        "schema_compatibility", "failure_summary",
+    )
+    assert sum(size for _, size in estimate.categories) == estimate.required_bytes
+    options = dict(max_errors=1, summarize=True)
+    rows = [{"x": -1}, {"x": 0, "extra": "secret"}]
+    report = schema.validate_rows(rows, memory_budget=estimate.required_bytes, **options)
+    assert asdict(report) == {
+        "rows_examined": 2,
+        "error_count": 2,
+        "errors": ({"row": 0, "field_index": 0, "field": "x", "code": "out_of_range"},),
+        "valid": False,
+        "truncated": True,
+        "managed_bytes": estimate.required_bytes,
+        "capacities": estimate.categories,
+        "requested_workers": 1,
+        "effective_workers": 1,
+        "simd_backends": (),
+        "failure_summary": (
+            {"field_index": 0, "field": "x", "code": "out_of_range", "count": 1},
+            {"field_index": None, "field": None, "code": "extra_field", "count": 1},
+        ),
+    }
+    budget = estimate.required_bytes - 1
+    with pytest.raises(licanius.MemoryBudgetError) as error:
+        schema.validate_rows(rows, memory_budget=budget, **options)
+    assert (error.value.required_bytes, error.value.budget_bytes) == (estimate.required_bytes, budget)
+    assert str(error.value) == f"managed workspace requires {estimate.required_bytes} bytes; budget is {budget} bytes"
+
+
+def test_row_limit_preserves_payload_and_chains_native_error():
+    with pytest.raises(licanius.LimitExceededError) as error:
+        Model.compile().validate_rows(iter([{"x": 0}]), max_rows=0)
+    assert (error.value.limit_name, error.value.limit) == ("max_rows", 0)
+    assert error.value.args == ("max_rows exceeded (0)",)
+    assert error.value.__cause__ is not None
+    assert str(error.value.__cause__) == str(error.value)
