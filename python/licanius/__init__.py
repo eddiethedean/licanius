@@ -37,6 +37,9 @@ class LimitExceededError(LicaniusError):
         self.limit = limit
         super().__init__(f"{limit_name} exceeded ({limit})")
 
+    def __reduce__(self):
+        return type(self), (self.limit_name, self.limit), self.__dict__
+
 
 class UnsupportedInputError(LicaniusError):
     """An input does not expose a supported Arrow or Python-row representation."""
@@ -69,6 +72,9 @@ class SchemaMismatchError(UnsupportedInputError):
         self.report = report
         super().__init__(f"Arrow schema has {report.issue_count} compatibility issue(s)")
 
+    def __reduce__(self):
+        return type(self), (self.report,), self.__dict__
+
 
 class MemoryBudgetError(LicaniusError, MemoryError):
     """The planned native call workspace exceeds the explicit per-call budget."""
@@ -78,6 +84,9 @@ class MemoryBudgetError(LicaniusError, MemoryError):
         self.budget_bytes = budget_bytes
         detail = "unknown" if required_bytes is None else str(required_bytes)
         super().__init__(f"managed workspace requires {detail} bytes; budget is {budget_bytes} bytes")
+
+    def __reduce__(self):
+        return type(self), (self.required_bytes, self.budget_bytes), self.__dict__
 
 
 class CountOverflowError(LicaniusError, OverflowError):
@@ -94,6 +103,9 @@ class ValidationError(LicaniusError):
     def __init__(self, report: ValidationReport):
         self.report = report
         super().__init__(f"validation found {report.error_count} issue(s)")
+
+    def __reduce__(self):
+        return type(self), (self.report,), self.__dict__
 
 
 @dataclass(frozen=True, slots=True)

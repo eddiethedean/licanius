@@ -251,6 +251,8 @@ All package-defined exceptions derive from `LicaniusError`. Ordinary invalid val
 
 Native allocation failures and interpreter interruptions may propagate standard Python exceptions. No partial success report is returned for failed operations.
 
+In the Phase 0.3 candidate, `SchemaMismatchError`, `MemoryBudgetError`, `LimitExceededError`, and `ValidationError` preserve their structured attributes when serialized through Python process pools.
+
 ## Release scope
 
 The published 0.2.0 release supports flat fixed-width numeric/Boolean data and explicit Python scalar coercion. The repository build adds native Arrow scheduling and summary options for Phase 0.3. See the [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) for later phases.
