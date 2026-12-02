@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "licanius"
-version = "0.2.0"
+version = "0.3.0"
 description = "Rust-first validation for Arrow data and Python records"
 requires-python = ">=3.11"
 readme = "README.md"
