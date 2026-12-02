@@ -1862,64 +1862,261 @@ pub fn reserve_schema_issues(max_errors: usize) -> Result<Vec<SchemaIssue>, Stri
     Ok(issues)
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct SchemaBudget {
+    pub other_bytes: usize,
+    pub limit: usize,
+}
+
+#[derive(Debug)]
+pub enum SchemaComparisonError {
+    Core(String),
+    MemoryBudget {
+        required_bytes: usize,
+        budget_bytes: usize,
+    },
+}
+
+impl From<String> for SchemaComparisonError {
+    fn from(error: String) -> Self {
+        Self::Core(error)
+    }
+}
+
+impl SchemaBudget {
+    fn required(
+        self,
+        report_bytes: usize,
+        scratch_bytes: usize,
+    ) -> Result<usize, SchemaComparisonError> {
+        let required_bytes = report_bytes
+            .checked_add(scratch_bytes)
+            .and_then(|bytes| bytes.checked_add(self.other_bytes))
+            .ok_or_else(|| "workspace size overflow".to_string())?;
+        if required_bytes > self.limit {
+            return Err(self.reservation_error(required_bytes));
+        }
+        Ok(required_bytes)
+    }
+
+    fn reservation_error(self, required_bytes: usize) -> SchemaComparisonError {
+        SchemaComparisonError::MemoryBudget {
+            required_bytes,
+            budget_bytes: self.limit,
+        }
+    }
+}
+
+struct SchemaDiagnostics {
+    count: u64,
+    cap: usize,
+    issues: Vec<SchemaIssue>,
+}
+
+impl SchemaDiagnostics {
+    fn add(&mut self, issue: impl FnOnce() -> SchemaIssue) -> Result<(), String> {
+        self.count = self
+            .count
+            .checked_add(1)
+            .ok_or_else(|| "schema issue count overflow".to_string())?;
+        if self.issues.len() < self.cap {
+            self.issues.push(issue());
+        }
+        Ok(())
+    }
+
+    fn check_type(
+        &mut self,
+        declaration_index: usize,
+        field: &FieldSpec,
+        source_index: usize,
+        actual: &arrow_schema::Field,
+    ) -> Result<(), String> {
+        if actual.data_type() != &field.primitive.arrow_type()
+            || actual.metadata().contains_key("ARROW:extension:name")
+        {
+            self.add(|| SchemaIssue {
+                code: SchemaIssueCode::PhysicalType,
+                name: BoundedText::new(&field.name),
+                declaration_index: Some(declaration_index as u32),
+                source_index: Some(source_index as u32),
+                expected_type: Some(BoundedText::new(primitive_name(field.primitive))),
+                actual_type: Some(BoundedText::new(data_type_name(actual.data_type()))),
+            })?;
+        }
+        Ok(())
+    }
+}
+
 pub fn compare_schema(
     expected: &CompiledSchema,
     actual: &Schema,
     max_errors: usize,
     plan: SchemaPlan,
-    mut issues: Vec<SchemaIssue>,
-) -> Result<SchemaReport, String> {
+    issues: Vec<SchemaIssue>,
+    budget: SchemaBudget,
+) -> Result<SchemaReport, SchemaComparisonError> {
     let source = actual.fields();
-    let mut issue_count = 0u64;
     if issues.capacity() < max_errors {
-        return Err("schema issue reservation is smaller than the requested cap".into());
+        return Err("schema issue reservation is smaller than the requested cap"
+            .to_string()
+            .into());
     }
-    // Expected names are unique by construction. An exact ordered match has
-    // no possible mismatch issue, so bypass the detailed (potentially wide)
-    // diagnostic scan while retaining the same reservation and report.
-    if issues.is_empty()
-        && source.len() == expected.fields.len()
-        && source.iter().zip(&expected.fields).all(|(actual, field)| {
-            actual.name() == &field.name
-                && actual.data_type() == &field.primitive.arrow_type()
-                && !actual.metadata().contains_key("ARROW:extension:name")
-        })
-    {
-        return finish_schema_report(0, issues, plan);
+    if source.len() > u32::MAX as usize {
+        return Err("source field count exceeds the supported u32 index domain"
+            .to_string()
+            .into());
     }
-    let mut add = |issue: SchemaIssue| -> Result<(), String> {
-        issue_count = issue_count
-            .checked_add(1)
-            .ok_or_else(|| "issue count overflow".to_string())?;
-        if issues.len() < max_errors {
-            issues.push(issue);
-        }
-        Ok(())
+    let sample_bytes = issues
+        .capacity()
+        .checked_mul(SCHEMA_ISSUE_BYTES)
+        .ok_or_else(|| "workspace size overflow".to_string())?;
+    let report_bytes = plan
+        .report_bytes
+        .checked_add(sample_bytes)
+        .ok_or_else(|| "workspace size overflow".to_string())?;
+    budget.required(report_bytes, 0)?;
+    let mut diagnostics = SchemaDiagnostics {
+        count: 0,
+        cap: max_errors,
+        issues,
     };
 
-    for source_index in 0..source.len() {
-        let name = source[source_index].name();
-        if source[..source_index]
+    // Identical ordered names imply uniqueness and matching ranks. Type-only
+    // mismatches use the same linear, allocation-free path for name matching.
+    let scratch_bytes = if source.len() == expected.fields.len()
+        && source
             .iter()
-            .any(|field| field.name() == name)
-        {
-            add(SchemaIssue {
-                code: SchemaIssueCode::DuplicateField,
-                name: BoundedText::new(name),
-                declaration_index: None,
-                source_index: Some(source_index as u32),
-                expected_type: None,
-                actual_type: None,
-            })?;
+            .zip(&expected.fields)
+            .all(|(actual, field)| actual.name() == &field.name)
+    {
+        for (index, (actual, field)) in source.iter().zip(&expected.fields).enumerate() {
+            diagnostics.check_type(index, field, index, actual)?;
+        }
+        0
+    } else {
+        compare_schema_names(expected, source, &mut diagnostics, report_bytes, budget)?
+    };
+
+    Ok(SchemaReport {
+        issue_count: diagnostics.count,
+        issues: diagnostics.issues,
+        managed_bytes: report_bytes
+            .checked_add(scratch_bytes)
+            .ok_or_else(|| "workspace size overflow".to_string())?,
+        report_bytes: plan.report_bytes,
+        sample_bytes,
+    })
+}
+
+#[derive(Clone, Copy)]
+enum SourceMatch {
+    Extra,
+    FirstOfDuplicates,
+    Duplicate,
+    Declared(usize),
+}
+
+struct SourcePosition {
+    index: usize,
+    matches: SourceMatch,
+}
+
+#[derive(Clone, Copy)]
+enum DeclarationMatch {
+    Missing,
+    Repeated,
+    Unique {
+        source_index: usize,
+        source_rank: usize,
+    },
+}
+
+fn name_workspace_bytes(source: usize, declared: usize) -> Result<usize, String> {
+    source
+        .checked_mul(size_of::<SourcePosition>())
+        .and_then(|source_bytes| {
+            let declaration_bytes = declared.checked_mul(size_of::<DeclarationMatch>())?;
+            source_bytes.checked_add(declaration_bytes)
+        })
+        .ok_or_else(|| "workspace size overflow".to_string())
+}
+
+fn compare_schema_names(
+    expected: &CompiledSchema,
+    source: &[arrow_schema::FieldRef],
+    diagnostics: &mut SchemaDiagnostics,
+    report_bytes: usize,
+    budget: SchemaBudget,
+) -> Result<usize, SchemaComparisonError> {
+    let field_count = expected.fields.len();
+    let required = budget.required(
+        report_bytes,
+        name_workspace_bytes(source.len(), field_count)?,
+    )?;
+    let mut positions = Vec::new();
+    positions
+        .try_reserve_exact(source.len())
+        .map_err(|_| budget.reservation_error(required))?;
+    let mut declarations = Vec::new();
+    declarations
+        .try_reserve_exact(field_count)
+        .map_err(|_| budget.reservation_error(required))?;
+    let scratch_bytes = name_workspace_bytes(positions.capacity(), declarations.capacity())?;
+    budget.required(report_bytes, scratch_bytes)?;
+
+    positions.extend((0..source.len()).map(|index| SourcePosition {
+        index,
+        matches: SourceMatch::Extra,
+    }));
+    declarations.resize(field_count, DeclarationMatch::Missing);
+    positions.sort_unstable_by_key(|pos| (source[pos.index].name(), pos.index));
+    for same_name in positions.chunk_by_mut(|a, b| source[a.index].name() == source[b.index].name())
+    {
+        let (first, rest) = same_name.split_first_mut().expect("nonempty name group");
+        let declared = expected.field_index(source[first.index].name());
+        if rest.is_empty() {
+            if let Some(index) = declared {
+                first.matches = SourceMatch::Declared(index);
+            }
+        } else {
+            first.matches = SourceMatch::FirstOfDuplicates;
+            for pos in rest {
+                pos.matches = SourceMatch::Duplicate;
+            }
+            if let Some(index) = declared {
+                declarations[index] = DeclarationMatch::Repeated;
+            }
         }
     }
 
-    for (declaration_index, field) in expected.fields.iter().enumerate() {
-        if !source
-            .iter()
-            .any(|source_field| source_field.name().as_str() == field.name.as_str())
-        {
-            add(SchemaIssue {
+    positions.sort_unstable_by_key(|pos| pos.index);
+    let mut source_rank = 0;
+    for pos in &positions {
+        match pos.matches {
+            SourceMatch::Duplicate => diagnostics.add(|| SchemaIssue {
+                code: SchemaIssueCode::DuplicateField,
+                name: BoundedText::new(source[pos.index].name()),
+                declaration_index: None,
+                source_index: Some(pos.index as u32),
+                expected_type: None,
+                actual_type: None,
+            })?,
+            SourceMatch::Declared(index) => {
+                declarations[index] = DeclarationMatch::Unique {
+                    source_index: pos.index,
+                    source_rank,
+                };
+                source_rank += 1;
+            }
+            SourceMatch::Extra | SourceMatch::FirstOfDuplicates => {}
+        }
+    }
+
+    for (declaration_index, matched) in declarations.iter().enumerate() {
+        if matches!(matched, DeclarationMatch::Missing) {
+            let field = &expected.fields[declaration_index];
+            diagnostics.add(|| SchemaIssue {
                 code: SchemaIssueCode::MissingField,
                 name: BoundedText::new(&field.name),
                 declaration_index: Some(declaration_index as u32),
@@ -1929,113 +2126,53 @@ pub fn compare_schema(
             })?;
         }
     }
-    for (source_index, field) in source.iter().enumerate() {
-        let unique = !source[..source_index]
-            .iter()
-            .any(|previous| previous.name() == field.name());
-        let duplicated_later = source[source_index + 1..]
-            .iter()
-            .any(|next| next.name() == field.name());
-        let declared = expected
-            .fields
-            .iter()
-            .any(|declared| declared.name.as_str() == field.name().as_str());
-        if unique && !duplicated_later && !declared {
-            add(SchemaIssue {
+    for pos in &positions {
+        if matches!(pos.matches, SourceMatch::Extra) {
+            let field = &source[pos.index];
+            diagnostics.add(|| SchemaIssue {
                 code: SchemaIssueCode::ExtraField,
                 name: BoundedText::new(field.name()),
                 declaration_index: None,
-                source_index: Some(source_index as u32),
+                source_index: Some(pos.index as u32),
                 expected_type: None,
                 actual_type: Some(BoundedText::new(data_type_name(field.data_type()))),
             })?;
         }
     }
 
-    for (declaration_index, field) in expected.fields.iter().enumerate() {
-        let Some(source_index) = unique_source_index(source, &field.name) else {
+    let mut expected_rank = 0;
+    for (declaration_index, matched) in declarations.iter().enumerate() {
+        let DeclarationMatch::Unique {
+            source_index,
+            source_rank,
+        } = *matched
+        else {
             continue;
         };
-        let expected_rank = expected.fields[..declaration_index]
-            .iter()
-            .filter(|previous| unique_source_index(source, &previous.name).is_some())
-            .count();
-        let actual_rank = source[..source_index]
-            .iter()
-            .filter(|previous| {
-                unique_source_index(source, previous.name()).is_some()
-                    && expected
-                        .fields
-                        .iter()
-                        .any(|declared| declared.name.as_str() == previous.name().as_str())
-            })
-            .count();
-        if actual_rank != expected_rank {
-            add(SchemaIssue {
+        if source_rank != expected_rank {
+            diagnostics.add(|| SchemaIssue {
                 code: SchemaIssueCode::FieldOrder,
-                name: BoundedText::new(&field.name),
+                name: BoundedText::new(&expected.fields[declaration_index].name),
                 declaration_index: Some(declaration_index as u32),
                 source_index: Some(source_index as u32),
                 expected_type: None,
                 actual_type: None,
             })?;
         }
+        expected_rank += 1;
     }
 
-    for (declaration_index, field) in expected.fields.iter().enumerate() {
-        let Some(source_index) = unique_source_index(source, &field.name) else {
-            continue;
-        };
-        let actual_field = &source[source_index];
-        let extension = actual_field
-            .metadata()
-            .get("ARROW:extension:name")
-            .is_some();
-        if extension || actual_field.data_type() != &field.primitive.arrow_type() {
-            add(SchemaIssue {
-                code: SchemaIssueCode::PhysicalType,
-                name: BoundedText::new(&field.name),
-                declaration_index: Some(declaration_index as u32),
-                source_index: Some(source_index as u32),
-                expected_type: Some(BoundedText::new(primitive_name(field.primitive))),
-                actual_type: Some(BoundedText::new(data_type_name(actual_field.data_type()))),
-            })?;
+    for (declaration_index, matched) in declarations.iter().enumerate() {
+        if let DeclarationMatch::Unique { source_index, .. } = *matched {
+            diagnostics.check_type(
+                declaration_index,
+                &expected.fields[declaration_index],
+                source_index,
+                &source[source_index],
+            )?;
         }
     }
-
-    finish_schema_report(issue_count, issues, plan)
-}
-
-fn finish_schema_report(
-    issue_count: u64,
-    issues: Vec<SchemaIssue>,
-    plan: SchemaPlan,
-) -> Result<SchemaReport, String> {
-    let sample_bytes = issues.capacity() * size_of::<SchemaIssue>();
-    let managed_bytes = plan
-        .report_bytes
-        .checked_add(sample_bytes)
-        .ok_or_else(|| "workspace size overflow".to_string())?;
-    Ok(SchemaReport {
-        issue_count,
-        issues,
-        managed_bytes,
-        report_bytes: plan.report_bytes,
-        sample_bytes,
-    })
-}
-
-fn unique_source_index(source: &[arrow_schema::FieldRef], name: &str) -> Option<usize> {
-    let mut found = None;
-    for (index, field) in source.iter().enumerate() {
-        if field.name() == name {
-            if found.is_some() {
-                return None;
-            }
-            found = Some(index);
-        }
-    }
-    found
+    Ok(scratch_bytes)
 }
 
 fn primitive_name(primitive: PrimitiveType) -> &'static str {

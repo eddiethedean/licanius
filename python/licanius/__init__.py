@@ -326,16 +326,19 @@ def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
 
 
 def _schema_report_from_native(data: dict[str, typing.Any]) -> SchemaReport:
+    capacities = (
+        ("schema_report", data["report_bytes"]),
+        ("schema_issue_samples", data["sample_bytes"]),
+    )
+    if data.get("schema_name_lookup_bytes"):
+        capacities += (("schema_name_lookup", data["schema_name_lookup_bytes"]),)
     return SchemaReport(
         issue_count=data["issue_count"],
         issues=tuple(SchemaIssue(**item) for item in data["issues"]),
         valid=data["valid"],
         truncated=data["truncated"],
         managed_bytes=data["managed_bytes"],
-        capacities=(
-            ("schema_report", data["report_bytes"]),
-            ("schema_issue_samples", data["sample_bytes"]),
-        ),
+        capacities=capacities,
     )
 
 
