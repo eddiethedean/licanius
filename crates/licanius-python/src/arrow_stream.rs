@@ -6,7 +6,7 @@ use pyo3::{PyErr, PyResult};
 use std::ffi::CStr;
 use std::sync::Arc;
 
-use super::{NativeProducerError, ensure_nonnull_record_root};
+use super::{NativeProducerError, ensure_nonnull_record_root, import_record_schema};
 
 /// Keep the record root intact until its validity has been checked.
 pub(super) struct RecordStream {
@@ -36,8 +36,9 @@ impl RecordStream {
                 "input stream did not supply a live schema",
             ));
         }
-        let schema = Schema::try_from(&schema)
-            .map_err(|error| NativeProducerError::new_err(error.to_string()))?;
+        let schema = import_record_schema(&schema, |error| {
+            NativeProducerError::new_err(error.to_string())
+        })?;
         Ok(Self {
             stream,
             schema: Arc::new(schema),
