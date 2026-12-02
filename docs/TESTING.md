@@ -65,3 +65,18 @@ Unit tests in the Python-independent core, integration tests against installed w
 CI runs formatting, Rust unit tests, release wheel builds and installed-wheel Python integration tests. Windows ARM64 has a dedicated package smoke and Python-row conformance path because PyArrow 23.0.1 does not publish a Windows ARM64 wheel; this does not count as Arrow producer integration on that platform. Dedicated performance machines execute release performance/stress gates; CI runner timings are advisory. Cross compiling alone is not runtime verification. All release evidence contains run URL/commit, matrix status, exact commands, seeds, hashes and unresolved failures. No passing on skipped required targets.
 
 Support launch target: eight CPython 3.11+ stable-ABI wheels matching the [release matrix](RELEASING.md#python-wheel-targets). Test actual native/Alpine wheel installations on 3.11 and 3.14 where available and ordinary CPython 3.11–3.14 CI. Windows ARM64 has installed-wheel package and Python-row conformance tests; Arrow ingestion remains outside the support claim until a conforming producer is tested on that target. Stable ABI is not evidence of every future interpreter or free-threaded compatibility.
+
+## Installed-wheel stress tests
+
+The release wheel matrix runs stress tests on all eight targets. The two musllinux wheels run them inside the matching architecture's Alpine containers on CPython 3.11 and 3.14, and CI attempts both interpreters before reporting a failure. The other targets use the build interpreter. Windows ARM64 runs the dependency-free row tests. The other seven targets run both the row and Arrow suites. Each target uploads JUnit results as `stress-results-<target>`.
+
+- The row suite checks one million streamed records with exact counts and bounded samples, a one-item limit probe, and copy-on-write normalization across 160,000 records. It also checks late normalization failure and repeated report and exception round trips through a spawned process pool.
+- The Arrow suite checks serial and parallel 100-million-row streams using offset slices of one reusable backing batch. It checks exact counts, ordered diagnostics, fixed managed workspace, one-byte-short budgets, and unmodified buffers. The recovery test synchronizes the first pull of each concurrent stream and checks per-call owner releases after success, producer failures, and batch limits.
+
+Run both suites with the release wheel installed and the pinned test dependencies available.
+
+```sh
+python -m pytest -q tests/stress/stress_rows.py tests/stress/stress_arrow.py
+```
+
+Run only `tests/stress/stress_rows.py` for the Windows ARM64 selection. The stress cases use deterministic inputs and correctness assertions. They record managed workspace through the public API. Dedicated performance runs measure throughput and sampled RSS.

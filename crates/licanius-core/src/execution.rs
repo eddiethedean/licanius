@@ -1,6 +1,7 @@
 use crate::{
     Accumulator, CompiledSchema, FIELD_VIEW_BYTES, FailureCounts, PrimitiveType,
-    REPORT_FIXED_BYTES, SAMPLE_BYTES, SchemaPlan, ValidationReport,
+    REPORT_FIXED_BYTES, SAMPLE_BYTES, SchemaIssue, SchemaPlan, ValidationReport,
+    reserve_schema_issues,
 };
 use arrow_array::RecordBatch;
 use rayon::prelude::*;
@@ -23,7 +24,6 @@ pub struct WorkspacePlan {
     pub required_bytes: usize,
     pub requested_workers: usize,
     pub effective_workers_upper_bound: usize,
-    summarize: bool,
 }
 
 impl WorkspacePlan {
@@ -78,7 +78,6 @@ impl WorkspacePlan {
                 required_bytes,
                 requested_workers: workers,
                 effective_workers_upper_bound: bound,
-                summarize,
             })
         })();
         planned.ok_or_else(|| "workspace size overflow".to_string())
@@ -130,17 +129,28 @@ impl Executor {
     }
 }
 
-pub struct ArrowExecution {
+/// A validation run bound to one compiled schema and one workspace reservation.
+pub struct ArrowExecution<'schema> {
+    schema: &'schema CompiledSchema,
     total: Accumulator,
     partitions: Vec<Accumulator>,
     executor: Executor,
     plan: WorkspacePlan,
-    max_workers: usize,
+    max_workers: u8,
+    failed: bool,
     effective_workers: usize,
 }
 
-impl ArrowExecution {
-    pub fn try_new(fields: usize, cap: usize, plan: WorkspacePlan) -> Result<Self, String> {
+impl<'schema> ArrowExecution<'schema> {
+    /// Returns the run and its reserved source-schema diagnostic buffer.
+    pub fn try_new(
+        schema: &'schema CompiledSchema,
+        cap: usize,
+        workers: usize,
+        summarize: bool,
+    ) -> Result<(Self, Vec<SchemaIssue>), String> {
+        let fields = schema.fields.len();
+        let plan = WorkspacePlan::new(fields, cap, workers, summarize)?;
         let mut total = Accumulator::try_new(cap)?;
         let bound = plan.effective_workers_upper_bound;
         let locals = if bound > 1 { bound } else { 0 };
@@ -158,27 +168,37 @@ impl ArrowExecution {
             .threads
             .try_reserve_exact(locals)
             .map_err(|_| "could not reserve Arrow worker handles".to_string())?;
-        if plan.summarize {
+        if summarize {
             total.summary = Some(FailureCounts::try_new(fields, false)?);
         }
         for _ in 0..locals {
             let mut local = Accumulator::try_new(cap)?;
-            if plan.summarize {
+            if summarize {
                 local.summary = Some(FailureCounts::try_new(fields, false)?);
             }
             partitions.push(local);
         }
-        Ok(Self {
+        let schema_issues = reserve_schema_issues(cap)?;
+        let mut execution = Self {
+            schema,
             total,
             partitions,
             executor,
             plan,
-            max_workers,
+            max_workers: u8::try_from(max_workers).expect("checked worker limit fits in u8"),
+            failed: false,
             effective_workers: 0,
-        })
+        };
+        execution.plan =
+            execution.actual_plan(SchemaPlan::for_cap(schema_issues.capacity())?.required_bytes)?;
+        Ok((execution, schema_issues))
     }
 
-    pub fn actual_plan(&self, schema_bytes: usize) -> Result<WorkspacePlan, String> {
+    pub fn plan(&self) -> WorkspacePlan {
+        self.plan
+    }
+
+    fn actual_plan(&self, schema_bytes: usize) -> Result<WorkspacePlan, String> {
         let mut plan = self.plan;
         plan.schema_bytes = schema_bytes;
         plan.sample_bytes = self.total.sample_capacity_bytes()?;
@@ -210,11 +230,24 @@ impl ArrowExecution {
         Ok(plan)
     }
 
-    pub fn add_batch(
-        &mut self,
-        schema: &CompiledSchema,
-        batch: &RecordBatch,
-    ) -> Result<(), String> {
+    /// Scans a compatible batch. An error ends the run.
+    pub fn add_batch(&mut self, batch: &RecordBatch) -> Result<(), String> {
+        self.check_active()?;
+        self.failed = true;
+        self.scan_batch(batch)?;
+        self.failed = false;
+        Ok(())
+    }
+
+    fn check_active(&self) -> Result<(), String> {
+        if self.failed {
+            return Err("Arrow validation has already failed".into());
+        }
+        Ok(())
+    }
+
+    fn scan_batch(&mut self, batch: &RecordBatch) -> Result<(), String> {
+        let schema = self.schema;
         let final_rows = self.total.preflight_batch(schema, batch)?;
         let rows = batch.num_rows();
         if rows == 0 {
@@ -224,7 +257,7 @@ impl ArrowExecution {
             1
         } else {
             (estimated_work(schema, batch) / MIN_PARTITION_BYTES)
-                .clamp(1, self.max_workers)
+                .clamp(1, usize::from(self.max_workers))
                 .min(rows)
         };
         if active == 1 {
@@ -257,18 +290,19 @@ impl ArrowExecution {
         Ok(())
     }
 
-    pub fn finish(self, plan: WorkspacePlan) -> ValidationReport {
+    pub fn finish(self) -> Result<ValidationReport, String> {
+        self.check_active()?;
         // Join before presenting any result, including on the single-batch path.
         drop(self.executor);
-        ValidationReport {
+        Ok(ValidationReport {
             rows_examined: self.total.rows_examined,
             error_count: self.total.error_count,
             samples: self.total.samples,
             summary: self.total.summary,
             backends: self.total.backends,
             effective_workers: self.effective_workers,
-            plan,
-        }
+            plan: self.plan,
+        })
     }
 }
 
@@ -319,8 +353,117 @@ fn estimated_work(schema: &CompiledSchema, batch: &RecordBatch) -> usize {
 mod tests {
     use super::*;
     use crate::{Bound, BoundValue, ErrorCode, ErrorSample, FieldRules, FieldSpec};
-    use arrow_array::{ArrayRef, UInt64Array};
+    use arrow_array::{ArrayRef, UInt8Array, UInt64Array};
+    use arrow_schema::{DataType, Field, Schema};
     use std::sync::Arc;
+
+    fn two_field_schema() -> CompiledSchema {
+        CompiledSchema::new(
+            ["a", "b"]
+                .into_iter()
+                .map(|name| FieldSpec {
+                    name: name.into(),
+                    primitive: PrimitiveType::UInt64,
+                    nullable: false,
+                    lower: Some(Bound {
+                        value: BoundValue::Integer(1),
+                        inclusive: true,
+                    }),
+                    upper: None,
+                    rules: FieldRules::default(),
+                })
+                .collect(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn mismatched_batch_schema_ends_run_before_scan() {
+        let schema = two_field_schema();
+        let invalid: ArrayRef = Arc::new(UInt64Array::from(vec![0]));
+        let valid_batch =
+            RecordBatch::try_new(schema.arrow_schema(), vec![invalid.clone(); 2]).unwrap();
+        let first = Field::new("a", DataType::UInt64, true);
+        let second = Field::new("b", DataType::UInt64, true);
+        let extension = second
+            .clone()
+            .with_metadata(std::collections::HashMap::from([(
+                "ARROW:extension:name".to_owned(),
+                "custom".to_owned(),
+            )]));
+        let names = Schema::new(vec![
+            first.clone(),
+            Field::new("extra", DataType::UInt64, true),
+        ]);
+        let reordered = Schema::new(vec![second.clone(), first.clone()]);
+        let types = Schema::new(vec![first.clone(), Field::new("b", DataType::UInt8, true)]);
+        let extensions = Schema::new(vec![first.clone(), extension]);
+        let bad_types = RecordBatch::try_new(
+            Arc::new(types),
+            vec![invalid.clone(), Arc::new(UInt8Array::from(vec![0]))],
+        )
+        .unwrap();
+
+        for (batch, problem) in [
+            (
+                RecordBatch::new_empty(Arc::new(Schema::new(vec![first.clone()]))),
+                "record batch column count mismatch",
+            ),
+            (
+                RecordBatch::try_new(Arc::new(names), vec![invalid.clone(); 2]).unwrap(),
+                "record batch field name or order mismatch",
+            ),
+            (
+                RecordBatch::new_empty(Arc::new(reordered)),
+                "record batch field name or order mismatch",
+            ),
+            (bad_types, "record batch physical type mismatch"),
+            (
+                RecordBatch::new_empty(Arc::new(extensions)),
+                "record batch physical type mismatch",
+            ),
+        ] {
+            let (mut execution, _) = ArrowExecution::try_new(&schema, 10, 1, true).unwrap();
+            execution.add_batch(&valid_batch).unwrap();
+            assert_eq!(execution.add_batch(&batch), Err(problem.into()));
+            assert_eq!(execution.total.rows_examined, 1);
+            assert_eq!(execution.total.error_count, 2);
+            assert_eq!(execution.total.samples.len(), 2);
+            let failed = "Arrow validation has already failed";
+            assert_eq!(execution.add_batch(&valid_batch), Err(failed.into()));
+            assert!(matches!(execution.finish(), Err(error) if error == failed));
+        }
+    }
+
+    #[test]
+    fn report_uses_reserved_workspace() {
+        let schema = two_field_schema();
+        let estimate = WorkspacePlan::new(2, 3, 4, true).unwrap();
+        let (mut execution, issues) = ArrowExecution::try_new(&schema, 3, 4, true).unwrap();
+        let array: ArrayRef = Arc::new(UInt64Array::from(vec![0, 0]));
+        let nullable_schema = Schema::new(vec![
+            Field::new("a", DataType::UInt64, true),
+            Field::new("b", DataType::UInt64, true),
+        ]);
+        let batch = RecordBatch::try_new(Arc::new(nullable_schema), vec![array; 2]).unwrap();
+        execution.add_batch(&batch).unwrap();
+        let plan = execution.plan();
+        let report = execution.finish().unwrap();
+        assert_eq!(report.error_count, 4);
+        assert_eq!(report.samples.len(), 3);
+        assert_eq!(report.plan, plan);
+        assert_eq!(
+            report.plan.sample_bytes,
+            report.samples.capacity() * crate::SAMPLE_BYTES
+        );
+        assert_eq!(
+            report.plan.schema_bytes,
+            SchemaPlan::for_cap(issues.capacity())
+                .unwrap()
+                .required_bytes
+        );
+        assert_eq!(report.plan.required_bytes, estimate.required_bytes);
+    }
 
     #[test]
     fn partitioned_stream_matches_scalar_oracle_and_grows_pool() {
@@ -388,13 +531,12 @@ mod tests {
         let first = batch.slice(0, first_len);
 
         for workers in [1, 2, 4, 8] {
-            let plan = WorkspacePlan::new(4, CAP, workers, true).unwrap();
-            let mut execution = ArrowExecution::try_new(4, CAP, plan).unwrap();
+            let (mut execution, _) = ArrowExecution::try_new(&schema, CAP, workers, true).unwrap();
             // Exercise actual worker threads even when CI restricts CPU availability.
-            execution.max_workers = workers;
-            execution.add_batch(&schema, &first).unwrap();
+            execution.max_workers = u8::try_from(workers).unwrap();
+            execution.add_batch(&first).unwrap();
             assert_eq!(execution.effective_workers, workers.min(2));
-            execution.add_batch(&schema, &batch).unwrap();
+            execution.add_batch(&batch).unwrap();
             assert_eq!(
                 execution
                     .executor
@@ -403,7 +545,7 @@ mod tests {
                     .map(|pool| pool.current_num_threads()),
                 (workers > 1).then_some(workers)
             );
-            let report = execution.finish(plan);
+            let report = execution.finish().unwrap();
             assert_eq!(report.effective_workers, workers);
             assert_eq!(report.rows_examined, (first_len + ROWS) as u64);
             assert_eq!(report.error_count, 4 * (lower + upper));

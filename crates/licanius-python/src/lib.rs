@@ -4,10 +4,9 @@ use arrow_array::ffi_stream::FFI_ArrowArrayStream;
 use arrow_array::{Array, RecordBatch, RecordBatchOptions, StructArray};
 use arrow_schema::{DataType, Schema};
 use licanius_core::{
-    ArrowExecution, Bound as NumericBound, BoundValue, BoundedText, CompiledSchema, ErrorCode,
-    FailureCounts, FieldRules, FieldSpec, PrimitiveType, ScalarValue, SchemaBudget,
-    SchemaComparisonError, SchemaPlan, WorkspacePlan, check_scalar, compare_schema,
-    reserve_schema_issues,
+    ArrowExecution, Bound as NumericBound, BoundValue, BoundedText, CompiledField, CompiledSchema,
+    ErrorCode, FailureCounts, FieldRules, FieldSpec, PrimitiveType, ScalarValue, SchemaBudget,
+    SchemaComparisonError, SchemaPlan, WorkspacePlan, compare_schema, reserve_schema_issues,
 };
 use pyo3::create_exception;
 use pyo3::exceptions::{PyAttributeError, PyException, PyMemoryError, PyTypeError, PyValueError};
@@ -300,7 +299,6 @@ struct StreamValidationContext<'a> {
     max_batches: Option<usize>,
     memory_budget: usize,
     plan: WorkspacePlan,
-    schema_plan: SchemaPlan,
     schema_issues: Vec<licanius_core::SchemaIssue>,
 }
 
@@ -367,9 +365,7 @@ impl NativeSchema {
         row_rules
             .try_reserve_exact(schema.fields().len())
             .map_err(|_| PyMemoryError::new_err("could not reserve compiled row rules"))?;
-        for field in schema.fields() {
-            row_rules.push(RowRule::compile(field));
-        }
+        row_rules.extend(schema.compiled_fields().map(RowRule::compile));
         // The map contains addresses of owned schema keys only, never caller
         // keys. Equality with a live schema object proves exact string identity.
         let field_key_index = if field_keys.len() > 8 {
@@ -542,24 +538,10 @@ impl NativeSchema {
         if plan.required_bytes > memory_budget {
             return Err(memory_budget_error(py, plan.required_bytes, memory_budget));
         }
-        let execution = ArrowExecution::try_new(self.schema.fields().len(), max_errors, plan)
-            .map_err(|_| memory_budget_error(py, plan.required_bytes, memory_budget))?;
-        let schema_plan =
-            SchemaPlan::for_cap(max_errors).map_err(NativeInvalidOptionError::new_err)?;
-        let schema_issues = reserve_schema_issues(max_errors)
-            .map_err(|_| memory_budget_error(py, plan.required_bytes, memory_budget))?;
-        let schema_bytes = schema_plan
-            .report_bytes
-            .checked_add(
-                schema_issues
-                    .capacity()
-                    .checked_mul(licanius_core::SCHEMA_ISSUE_BYTES)
-                    .ok_or_else(|| NativeInvalidOptionError::new_err("workspace size overflow"))?,
-            )
-            .ok_or_else(|| NativeInvalidOptionError::new_err("workspace size overflow"))?;
-        let plan = execution
-            .actual_plan(schema_bytes)
-            .map_err(NativeInvalidOptionError::new_err)?;
+        let (execution, schema_issues) =
+            ArrowExecution::try_new(&self.schema, max_errors, workers, summarize)
+                .map_err(|_| memory_budget_error(py, plan.required_bytes, memory_budget))?;
+        let plan = execution.plan();
         if plan.required_bytes > memory_budget {
             return Err(memory_budget_error(py, plan.required_bytes, memory_budget));
         }
@@ -577,7 +559,6 @@ impl NativeSchema {
                         max_batches,
                         memory_budget,
                         plan,
-                        schema_plan,
                         schema_issues,
                     },
                     execution,
@@ -595,7 +576,6 @@ impl NativeSchema {
                             &self.schema,
                             &arrow_schema,
                             max_errors,
-                            schema_plan,
                             schema_issues,
                             SchemaBudget {
                                 other_bytes: plan.required_bytes - plan.schema_bytes,
@@ -612,8 +592,12 @@ impl NativeSchema {
                             ));
                         }
                         let batch = import_array(py, &array_capsule, arrow_schema)?;
-                        scan_arrow_batch(py, &self.schema, &batch, &mut execution)?;
-                        validation_report_to_dict(py, execution.finish(plan), self.schema.fields())
+                        scan_arrow_batch(py, &batch, &mut execution)?;
+                        validation_report_to_dict(
+                            py,
+                            execution.finish().map_err(map_core_error)?,
+                            self.schema.fields(),
+                        )
                     }
                     None => Err(NativeUnsupportedInputError::new_err(
                         "source implements neither __arrow_c_stream__ nor __arrow_c_array__",
@@ -740,15 +724,9 @@ impl NativeSchema {
         }
         let issues = reserve_schema_issues(max_errors)
             .map_err(|_| memory_budget_error(py, plan.required_bytes, memory_budget))?;
-        let actual_required = plan
-            .report_bytes
-            .checked_add(
-                issues
-                    .capacity()
-                    .checked_mul(licanius_core::SCHEMA_ISSUE_BYTES)
-                    .ok_or_else(|| NativeInvalidOptionError::new_err("workspace size overflow"))?,
-            )
-            .ok_or_else(|| NativeInvalidOptionError::new_err("workspace size overflow"))?;
+        let actual_required = SchemaPlan::for_cap(issues.capacity())
+            .map_err(NativeInvalidOptionError::new_err)?
+            .required_bytes;
         if actual_required > memory_budget {
             return Err(memory_budget_error(py, actual_required, memory_budget));
         }
@@ -764,7 +742,6 @@ impl NativeSchema {
             &self.schema,
             &arrow_schema,
             max_errors,
-            plan,
             issues,
             SchemaBudget {
                 other_bytes: 0,
@@ -996,11 +973,12 @@ fn range_code<T: PartialOrd>(value: T, lo: T, hi: T) -> Option<ErrorCode> {
 }
 
 impl RowRule {
-    fn compile(field: &FieldSpec) -> Self {
+    fn compile(compiled: CompiledField<'_>) -> Self {
+        let field = compiled.spec();
         if field.primitive == PrimitiveType::Bool {
             return Self::Bool(
-                check_scalar(field, ScalarValue::Boolean(false)),
-                check_scalar(field, ScalarValue::Boolean(true)),
+                compiled.check_scalar(ScalarValue::Boolean(false)),
+                compiled.check_scalar(ScalarValue::Boolean(true)),
             );
         }
         if field.rules != FieldRules::default() {
@@ -1147,7 +1125,7 @@ impl RowRule {
     }
 
     #[inline]
-    fn converted(self, scalar: ScalarValue, field: &FieldSpec) -> Option<ErrorCode> {
+    fn converted(self, scalar: ScalarValue, field: CompiledField<'_>) -> Option<ErrorCode> {
         macro_rules! integer {
             ($t:ty, $value:ident, $lo:ident, $hi:ident) => {
                 match <$t>::try_from($value) {
@@ -1175,7 +1153,7 @@ impl RowRule {
                     f
                 }
             }
-            _ => check_scalar(field, scalar),
+            _ => field.check_scalar(scalar),
         }
     }
 
@@ -1183,7 +1161,7 @@ impl RowRule {
     fn validate<const COERCE: bool>(
         self,
         value: &Bound<'_, PyAny>,
-        field: &FieldSpec,
+        field: CompiledField<'_>,
     ) -> (Option<ErrorCode>, Option<ScalarValue>) {
         if !matches!(self, Self::General) {
             let code = self.strict(value);
@@ -1192,12 +1170,12 @@ impl RowRule {
             }
         }
         if COERCE && let Ok(string) = value.cast_exact::<PyString>() {
-            return match parse_text_string(string, field.primitive) {
+            return match parse_text_string(string, field.spec().primitive) {
                 Ok(scalar) => (self.converted(scalar, field), Some(scalar)),
                 Err(code) => (Some(code), None),
             };
         }
-        match parse_row_scalar(value, field, COERCE) {
+        match parse_row_scalar(value, field.spec(), COERCE) {
             Err(code) => (Some(code), None),
             Ok((scalar, replacement)) => (self.converted(scalar, field), replacement),
         }
@@ -1642,9 +1620,15 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         };
         if let Some(index) = index {
             schema_order &= position == index;
-            let field = &config.schema.fields()[index];
+            let field = config
+                .schema
+                .field(index)
+                .expect("resolved schema field index");
             let (code, replacement) = if value.is_none() {
-                ((!field.nullable).then_some(ErrorCode::NullNotAllowed), None)
+                (
+                    (!field.spec().nullable).then_some(ErrorCode::NullNotAllowed),
+                    None,
+                )
             } else {
                 config.row_rules[index].validate::<COERCE>(&value, field)
             };
@@ -2021,7 +2005,7 @@ fn validate_stream(
     py: Python<'_>,
     capsule: &Bound<'_, PyAny>,
     context: StreamValidationContext<'_>,
-    mut execution: ArrowExecution,
+    mut execution: ArrowExecution<'_>,
 ) -> PyResult<Py<PyDict>> {
     let StreamValidationContext {
         schema,
@@ -2029,7 +2013,6 @@ fn validate_stream(
         max_batches,
         memory_budget,
         plan,
-        schema_plan,
         schema_issues,
     } = context;
     let pointer = capsule_pointer(capsule, b"arrow_array_stream\0", py)?;
@@ -2044,7 +2027,6 @@ fn validate_stream(
         schema,
         actual_schema.as_ref(),
         max_errors,
-        schema_plan,
         schema_issues,
         SchemaBudget {
             other_bytes: plan.required_bytes - plan.schema_bytes,
@@ -2069,28 +2051,29 @@ fn validate_stream(
         let Some(batch) = reader.next_batch()? else {
             break;
         };
-        scan_arrow_batch(py, schema, &batch, &mut execution)?;
+        scan_arrow_batch(py, &batch, &mut execution)?;
         batches = batches
             .checked_add(1)
             .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
     }
     py.check_signals()?;
-    validation_report_to_dict(py, execution.finish(plan), schema.fields())
+    validation_report_to_dict(
+        py,
+        execution.finish().map_err(map_core_error)?,
+        schema.fields(),
+    )
 }
 
 fn scan_arrow_batch(
     py: Python<'_>,
-    schema: &CompiledSchema,
     batch: &RecordBatch,
-    execution: &mut ArrowExecution,
+    execution: &mut ArrowExecution<'_>,
 ) -> PyResult<()> {
     // The scoped native operation borrows the imported batch. All tasks
     // complete before detach returns and before the attached owner can drop.
     py.check_signals()?;
-    if batch.num_rows() != 0 {
-        py.detach(|| execution.add_batch(schema, batch))
-            .map_err(map_core_error)?;
-    }
+    py.detach(|| execution.add_batch(batch))
+        .map_err(map_core_error)?;
     py.check_signals()
 }
 

@@ -105,6 +105,20 @@ pub struct FieldSpec {
     pub rules: FieldRules,
 }
 
+/// A field whose constraints have been checked by schema compilation.
+#[derive(Clone, Copy)]
+pub struct CompiledField<'a>(&'a FieldSpec);
+
+impl<'a> CompiledField<'a> {
+    pub fn spec(self) -> &'a FieldSpec {
+        self.0
+    }
+
+    pub fn check_scalar(self, value: ScalarValue) -> Option<ErrorCode> {
+        check_scalar(self.0, value)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompiledSchema {
     fields: Vec<FieldSpec>,
@@ -158,6 +172,14 @@ impl CompiledSchema {
 
     pub fn fields(&self) -> &[FieldSpec] {
         &self.fields
+    }
+
+    pub fn field(&self, index: usize) -> Option<CompiledField<'_>> {
+        self.fields.get(index).map(CompiledField)
+    }
+
+    pub fn compiled_fields(&self) -> impl Iterator<Item = CompiledField<'_>> {
+        self.fields.iter().map(CompiledField)
     }
 
     pub fn field_index(&self, name: &str) -> Option<usize> {
@@ -353,7 +375,11 @@ fn float_dyadic(value: f64) -> (u64, i32) {
     (significand, power)
 }
 
+/// Tests exact divisibility for finite floats and a finite, nonzero divisor.
 pub fn float_is_multiple(value: f64, divisor: f64) -> bool {
+    if !value.is_finite() || !divisor.is_finite() || divisor == 0.0 {
+        return false;
+    }
     if value == 0.0 {
         return true;
     }
@@ -545,7 +571,7 @@ struct Accumulator {
     backends: u8,
 }
 
-pub const REPORT_FIXED_BYTES: usize = size_of::<ArrowExecution>();
+pub const REPORT_FIXED_BYTES: usize = size_of::<ArrowExecution<'static>>();
 pub const FIELD_VIEW_BYTES: usize = 0;
 
 impl Accumulator {
@@ -614,8 +640,17 @@ impl Accumulator {
             .rows_examined
             .checked_add(batch_rows)
             .ok_or_else(|| "row count overflow".to_string())?;
-        if batch.num_columns() != schema.fields.len() {
-            return Err("record batch column count changed after schema preflight".into());
+        let fields = batch.schema_ref().fields();
+        if fields.len() != schema.fields.len() {
+            return Err("record batch column count mismatch".into());
+        }
+        for (expected, actual) in schema.fields.iter().zip(fields) {
+            if actual.name() != &expected.name {
+                return Err("record batch field name or order mismatch".into());
+            }
+            if !matches_physical_type(expected, actual) {
+                return Err("record batch physical type mismatch".into());
+            }
         }
 
         // Each field contributes at most one error per row. Check the worst-case
@@ -1672,7 +1707,7 @@ pub enum ScalarValue {
 }
 
 /// Apply the compiled scalar contract after source parsing or coercion.
-pub fn check_scalar(field: &FieldSpec, value: ScalarValue) -> Option<ErrorCode> {
+fn check_scalar(field: &FieldSpec, value: ScalarValue) -> Option<ErrorCode> {
     match (field.primitive, value) {
         (PrimitiveType::UInt8, ScalarValue::Unsigned(value)) if value <= u8::MAX as u64 => {
             check_integer(value, field.lower, field.upper, field.rules)
@@ -1785,7 +1820,14 @@ pub struct BoundedText<const N: usize> {
 }
 
 impl<const N: usize> BoundedText<N> {
+    /// Copies UTF-8 into an inline buffer whose capacity fits in a `u16`.
+    ///
+    /// ```compile_fail
+    /// use licanius_core::BoundedText;
+    /// let _ = BoundedText::<65_536>::new("too much capacity");
+    /// ```
     pub fn new(value: &str) -> Self {
+        const { assert!(N <= u16::MAX as usize, "bounded text capacity exceeds u16") };
         let truncated = value.len() > N;
         let limit = if truncated { N.saturating_sub(3) } else { N };
         let mut end = value.len().min(limit);
@@ -1932,9 +1974,7 @@ impl SchemaDiagnostics {
         source_index: usize,
         actual: &arrow_schema::Field,
     ) -> Result<(), String> {
-        if actual.data_type() != &field.primitive.arrow_type()
-            || actual.metadata().contains_key("ARROW:extension:name")
-        {
+        if !matches_physical_type(field, actual) {
             self.add(|| SchemaIssue {
                 code: SchemaIssueCode::PhysicalType,
                 name: BoundedText::new(&field.name),
@@ -1948,12 +1988,16 @@ impl SchemaDiagnostics {
     }
 }
 
+fn matches_physical_type(expected: &FieldSpec, actual: &arrow_schema::Field) -> bool {
+    actual.data_type() == &expected.primitive.arrow_type()
+        && !actual.metadata().contains_key("ARROW:extension:name")
+}
+
 pub fn compare_schema(
     expected: &CompiledSchema,
     actual: &Schema,
     max_errors: usize,
-    plan: SchemaPlan,
-    issues: Vec<SchemaIssue>,
+    mut issues: Vec<SchemaIssue>,
     budget: SchemaBudget,
 ) -> Result<SchemaReport, SchemaComparisonError> {
     let source = actual.fields();
@@ -1967,15 +2011,10 @@ pub fn compare_schema(
             .to_string()
             .into());
     }
-    let sample_bytes = issues
-        .capacity()
-        .checked_mul(SCHEMA_ISSUE_BYTES)
-        .ok_or_else(|| "workspace size overflow".to_string())?;
-    let report_bytes = plan
-        .report_bytes
-        .checked_add(sample_bytes)
-        .ok_or_else(|| "workspace size overflow".to_string())?;
+    let plan = SchemaPlan::for_cap(issues.capacity())?;
+    let report_bytes = plan.required_bytes;
     budget.required(report_bytes, 0)?;
+    issues.clear();
     let mut diagnostics = SchemaDiagnostics {
         count: 0,
         cap: max_errors,
@@ -2005,7 +2044,7 @@ pub fn compare_schema(
             .checked_add(scratch_bytes)
             .ok_or_else(|| "workspace size overflow".to_string())?,
         report_bytes: plan.report_bytes,
-        sample_bytes,
+        sample_bytes: plan.sample_bytes,
     })
 }
 
@@ -2463,6 +2502,25 @@ mod tests {
         assert!(float_is_multiple(-0.0, f64::from_bits(1)));
         assert!(float_is_multiple(f64::from_bits(1), f64::from_bits(1)));
         assert!(!float_is_multiple(f64::from_bits(1), f64::from_bits(2)));
+    }
+
+    #[test]
+    fn float_multiple_rejects_zero_divisors_and_nonfinite_inputs() {
+        for divisor in [0.0, -0.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            assert!(!float_is_multiple(4.0, divisor));
+            assert!(!float_is_multiple(0.0, divisor));
+        }
+        for value in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            assert!(!float_is_multiple(value, 2.0));
+        }
+    }
+
+    #[test]
+    fn bounded_text_handles_maximum_capacity_and_utf8_boundary() {
+        let exact = "雪".repeat(21_845);
+        assert_eq!(BoundedText::<65_535>::new(&exact).as_str(), exact);
+        let truncated = BoundedText::<7>::new("雪雪雪");
+        assert_eq!(truncated.as_str(), "雪…");
     }
 
     #[test]
