@@ -1,5 +1,6 @@
 """Initial fixed-width Arrow coverage for phase 0.2."""
 
+import traceback
 from typing import Annotated
 
 import pyarrow as pa
@@ -359,20 +360,31 @@ def test_arrow_protocol_lookup_failure_does_not_fall_back():
     assert source.array_calls == 0
 
 
-def test_native_producer_error_default_text_is_bounded():
+@pytest.mark.parametrize("truncated", [False, True])
+def test_native_producer_error_text_and_cause_are_bounded(truncated):
     from licanius import ProducerError
 
     class One(ValidationModel):
         value: UInt8
 
     batch = pa.record_batch([pa.array([1], type=pa.uint8())], names=["value"])
-    detail = "producer detail " + "雪" * 400
+    short_detail = "producer detail"
+    tail = "end of producer detail"
+    detail = short_detail + " " + "雪" * 20_000 + tail if truncated else short_detail
+
     def batches():
         yield batch
         raise RuntimeError(detail)
+
     reader = pa.RecordBatchReader.from_batches(batch.schema, batches())
     with pytest.raises(ProducerError) as error:
         One.compile().validate_many(reader)
-    assert len(str(error.value).encode("utf-8")) <= 1024
-    assert str(error.value).endswith("…")
-    assert detail in str(error.value.__cause__)
+    cause = error.value.__cause__
+    assert cause is not None
+    message = str(error.value)
+    assert message == str(cause)
+    assert len(message.encode("utf-8")) <= 1024
+    assert "get next batch" in message
+    assert short_detail in message
+    assert message.endswith("…") == truncated
+    assert tail not in "".join(traceback.format_exception(error.value))

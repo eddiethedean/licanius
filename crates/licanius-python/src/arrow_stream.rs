@@ -2,8 +2,8 @@ use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema, from_ffi_and_data_type};
 use arrow_array::ffi_stream::FFI_ArrowArrayStream;
 use arrow_array::{Array, RecordBatch, RecordBatchOptions, StructArray};
 use arrow_schema::{DataType, Schema};
+use licanius_core::bounded_text;
 use pyo3::{PyErr, PyResult};
-use std::ffi::CStr;
 use std::sync::Arc;
 
 use super::{NativeProducerError, ensure_nonnull_record_root, import_record_schema};
@@ -90,18 +90,31 @@ impl RecordStream {
     }
 }
 
-fn producer_error(stream: &mut FFI_ArrowArrayStream, operation: &str, status: i32) -> PyErr {
+fn producer_error(
+    stream: &mut FFI_ArrowArrayStream,
+    operation: &'static str,
+    status: i32,
+) -> PyErr {
+    const MAX_ERROR_BYTES: usize = 1024;
     let mut message = format!("Cannot {operation} from input stream. Error code: {status}");
     if let Some(get_last_error) = stream.get_last_error() {
         // SAFETY: this is the live stream that returned the failing status.
         let detail = unsafe { get_last_error(stream) };
         if !detail.is_null() {
-            // SAFETY: the producer owns this NUL-terminated message until the
-            // next stream operation. Copy it before any further callback.
-            let detail = unsafe { CStr::from_ptr(detail) }.to_string_lossy();
             message.push_str(". Producer error: ");
-            message.push_str(&detail);
+            let detail = detail.cast::<u8>();
+            // Read one extra byte to distinguish a full message from a prefix.
+            let limit = MAX_ERROR_BYTES.saturating_sub(message.len()) + 1;
+            let len = (0..limit)
+                // SAFETY: the producer owns this NUL-terminated message until
+                // the next stream operation. Stop at the first NUL.
+                .find(|&offset| unsafe { detail.add(offset).read() } == 0)
+                .unwrap_or(limit);
+            // SAFETY: the scan above read each of these bytes from the live
+            // producer message. No stream operation occurs before the copy.
+            let bytes = unsafe { std::slice::from_raw_parts(detail, len) };
+            message.push_str(&String::from_utf8_lossy(bytes));
         }
     }
-    NativeProducerError::new_err(message)
+    NativeProducerError::new_err(bounded_text(&message, MAX_ERROR_BYTES))
 }
