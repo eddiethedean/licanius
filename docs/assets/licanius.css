@@ -349,7 +349,7 @@ a.lc-status__candidate {
   order: -1;
 }
 .lc-snapshot__grid dt, .lc-snapshot__context { color: var(--lc-muted); font-size: .66rem; line-height: 1.42; }
-.lc-home__source h2, .lc-home__source h3 { scroll-margin-top: 5.55rem; }
+.lc-home__source h2, .lc-home__source h3, .lc-home__source a[name] { scroll-margin-top: 5.55rem; }
 
 .lc-hero a:focus-visible, .lc-home a:focus-visible { outline: 2px solid var(--lc-accent); outline-offset: 3px; }
 .lc-hero a:focus-visible { outline-color: var(--lc-mint); }
@@ -384,5 +384,5 @@ a.lc-status__candidate {
   .lc-snapshot__grid { grid-template-columns: 1fr; gap: .45rem; }
   .lc-snapshot__grid div + div { border-left: 0; border-top: 1px solid var(--lc-border); padding: .44rem 0 0; }
   .lc-hero__actions { gap: .35rem; }
-  .lc-home__source h2, .lc-home__source h3 { scroll-margin-top: 3rem; }
+  .lc-home__source h2, .lc-home__source h3, .lc-home__source a[name] { scroll-margin-top: 3rem; }
 }

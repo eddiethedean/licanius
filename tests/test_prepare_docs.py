@@ -33,7 +33,15 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "https://licanius.readthedocs.io/en/latest/" not in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
-    assert home.index("## Install") < home.index("## Benchmarks")
+    assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
+    for heading, previous_slug in (
+        ("Python records", "quick-start"),
+        ("Arrow tables, batches, and streams", "arrow-tables"),
+        ("Reports and memory", "why-licanius"),
+        ("Benchmarks", "performance-and-memory-at-a-glance"),
+    ):
+        assert f'## <a name="{previous_slug}"></a>{heading}' in home
+    assert '<a name="documentation-and-contributing"></a>[Contributing](CONTRIBUTING.md)' in home
     assert home.count('<div class="lc-readme-duplicate" markdown data-search-exclude>') == 1
     assert "| 7.366 ms, prepared flat |" in home
     raw = json.loads(gzip.decompress((ROOT / "docs/releases/phase-0.4-macos-arm64.json.gz").read_bytes()))

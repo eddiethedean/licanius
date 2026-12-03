@@ -21,9 +21,9 @@ python -m pip install "licanius>=0.4.0"
 
 Licanius runs on CPython 3.11+ and has no Python runtime dependencies. Install `pyarrow` to run the Arrow examples.
 
-## Python records
+## <a name="quick-start"></a>Python records
 
-Declare field types and constraints, compile the schema, then pass it dictionaries or a finite iterable of dictionaries. Here both bad readings are counted even though the report keeps only the first detail.
+Declare field types and constraints, compile the schema, then pass a finite iterable of dictionaries to `validate_rows`. Here both bad readings are counted even though the report keeps only the first detail.
 
 ```python
 from typing import Annotated
@@ -48,9 +48,9 @@ print(first.row, first.field, first.code)    # 1 reading lower_bound
 assert report.failure_summary[0].count == 2
 ```
 
-Validation is strict by default. For values such as numeric strings, `validate_rows(..., coerce=True)` checks whether the input can be converted. `coerce_rows(...)` also returns normalized dictionaries and preserves the original records. [Python records](https://licanius.readthedocs.io/en/latest/docs/guide/ROWS/) · [Coercion guide](https://licanius.readthedocs.io/en/latest/docs/guide/COERCION/)
+Validation is strict by default. Use `validate_rows(..., coerce=True)` to check whether values such as numeric strings can be converted in a finite iterable of dictionaries. To get normalized records, pass an exact `list` of dictionaries to `coerce_rows(...)`. It returns `(report, normalized_rows)`. If any record is invalid, `normalized_rows` is `None`. Both calls preserve the original records. [Python records](https://licanius.readthedocs.io/en/latest/docs/guide/ROWS/) · [Coercion guide](https://licanius.readthedocs.io/en/latest/docs/guide/COERCION/)
 
-## Arrow tables, batches, and streams
+## <a name="arrow-tables"></a>Arrow tables, batches, and streams
 
 Use `validate_many` with a compatible CPU Arrow producer. Column names, order, and physical types must match the schema. Use `check_schema` to check metadata before scanning values.
 
@@ -108,7 +108,7 @@ assert report.truncated
 
 Flat and encoded columns can share a schema. A null key, a referenced null dictionary value, and a null run all follow the field's declared nullability. Compatible buffers are borrowed during the scan. Export or flat-buffer realignment can allocate separately. [Encoded Arrow guide](https://licanius.readthedocs.io/en/latest/docs/guide/ARROW/#encoded-columns) · [Schema guide](https://licanius.readthedocs.io/en/latest/docs/guide/SCHEMAS/)
 
-## Reports and memory
+## <a name="why-licanius"></a>Reports and memory
 
 - **Choose the amount of detail.** `max_errors` is the number of diagnostics to keep. Set it to zero for counts without details. Add `summarize=True` for exact counts by field and error code at any cap.
 - **Use report indices with care.** One row can contribute several issues. When `report.truncated` is true, the retained indices can omit invalid rows. Call `report.raise_for_errors()` if your pipeline should raise on invalid data.
@@ -117,7 +117,7 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 
 Arrow calls with caps above 1,024 use one native sample buffer for the whole call. Schema mismatches, unsupported inputs, and exceeded limits raise exceptions. [Memory, limits and diagnostics](https://licanius.readthedocs.io/en/latest/docs/guide/RESOURCES/) · [API reference](https://licanius.readthedocs.io/en/latest/docs/API/)
 
-## Benchmarks
+## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
 | Workload | 0.4 build | Comparison |
 | --- | ---: | ---: |
@@ -137,4 +137,4 @@ Encoding affects both storage and scan work. The 5M-row valid dictionary input o
 
 Licanius 0.4.0 supports fixed-width integers, Float32, Float64, and Boolean fields. Use the built-in `int`, `float`, and `bool` aliases for Int64, Float64, and Bool. Wheels target x86-64 and ARM64 on Linux, macOS, and Windows. Windows ARM64 covers Python records. [Platform matrix](https://licanius.readthedocs.io/en/latest/docs/RELEASING/#python-wheel-targets) · [Roadmap](https://licanius.readthedocs.io/en/latest/ROADMAP/)
 
-[Contributing](https://licanius.readthedocs.io/en/latest/CONTRIBUTING/) · [Changelog](https://licanius.readthedocs.io/en/latest/CHANGELOG/) · [Issues](https://github.com/eddiethedean/licanius/issues) · [MIT license](https://github.com/eddiethedean/licanius/blob/main/LICENSE) · [Third-party notices](https://licanius.readthedocs.io/en/latest/LICENSES/THIRD-PARTY-NOTICES/)
+<a name="documentation-and-contributing"></a>[Contributing](https://licanius.readthedocs.io/en/latest/CONTRIBUTING/) · [Changelog](https://licanius.readthedocs.io/en/latest/CHANGELOG/) · [Issues](https://github.com/eddiethedean/licanius/issues) · [MIT license](https://github.com/eddiethedean/licanius/blob/main/LICENSE) · [Third-party notices](https://licanius.readthedocs.io/en/latest/LICENSES/THIRD-PARTY-NOTICES/)

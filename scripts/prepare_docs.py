@@ -21,7 +21,7 @@ MARKER = ".licanius-docs-source"
 def homepage_metadata(text: str) -> str:
     """Reuse the measured metrics table in the README for the visual homepage."""
     match = re.search(
-        r"^## Benchmarks\n\n"
+        r'^## (?:<a name="[^"]+"></a>)?Benchmarks\n\n'
         r"\| Workload \| [^|\n]+ \| Comparison \|\n"
         r"\|[^\n]+\|\n"
         r"(?P<rows>(?:\|[^|\n]+\|[^|\n]+\|[^|\n]+\|\n)+)",
