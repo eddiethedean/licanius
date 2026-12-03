@@ -7,11 +7,25 @@
 [![CI status](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/License-MIT-087f8c)](https://github.com/eddiethedean/licanius/blob/main/LICENSE)
 
-**Validate Arrow data and Python records with exact counts and bounded diagnostics.**
+**Fast bulk validation for Arrow pipelines, with a native workspace budget.**
 
-Compile a schema once and reuse it across batches and record iterables. The Rust engine checks your existing input. A completed scan returns the exact issue count and a capped sample ordered by row and field. Licanius 0.4.0 also validates directly over Arrow dictionary keys and run ends.
+Compile the schema once, then scan existing Arrow batches, streams, or Python records in Rust. Licanius reads compatible Arrow buffers directly, including dictionary keys and run ends. Each completed scan returns exact failure counts and a capped sample ordered by row and field.
 
-[Documentation](https://licanius.readthedocs.io/en/latest/) · [API reference](https://licanius.readthedocs.io/en/latest/docs/API/) · [Benchmarks](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) · [Roadmap](https://licanius.readthedocs.io/en/latest/ROADMAP/)
+[Arrow quickstart](https://licanius.readthedocs.io/en/latest/#arrow-tables) · [Documentation](https://licanius.readthedocs.io/en/latest/) · [API reference](https://licanius.readthedocs.io/en/latest/docs/API/) · [Benchmarks](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/)
+
+## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
+
+| Workload | 0.4 build | Comparison |
+| --- | ---: | --- |
+| 5M valid flat Arrow rows | **1.81 ms** | — |
+| 20M valid Arrow rows in 1,000 runs | **0.016 ms** | 7.366 ms over equivalent prepared flat data |
+| Managed workspace for 100K retained Arrow details | **1.53 MiB** | 53.0 MiB in published 0.3.0 |
+
+On one million all-invalid Arrow rows, the 0.4 build took **44.8 ms**. Published 0.3.0 took **979 ms**. Both counted all three million failed cells and retained the same first 100,000 details.
+
+At a fixed schema and validation configuration, managed workspace stayed at **56 KiB** across 100K, 1M, and 5M mixed-layout Arrow rows. Producer buffers and Python report objects use separate memory.
+
+Timings are medians of fresh-process medians on an Apple M4 Pro, with prepared inputs and one requested worker. The flat timing uses the optimized 0.4 build at cap 100 with summaries off. The run-end timing and fixed-workspace measurement use cap 100 with summaries on. [0.4.0 release evidence](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/) · [Optimized flat Arrow measurements](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/#prepared-float64-and-issue-materialization)
 
 ## Install
 
@@ -21,38 +35,9 @@ python -m pip install "licanius>=0.4.0"
 
 Licanius runs on CPython 3.11+ and has no Python runtime dependencies. Install `pyarrow` to run the Arrow examples.
 
-## <a name="quick-start"></a>Python records
-
-Declare field types and constraints, compile the schema, then pass a finite iterable of dictionaries to `validate_rows`. Here both bad readings are counted even though the report keeps only the first detail.
-
-```python
-from typing import Annotated
-
-import licanius as lc
-
-class Reading(lc.ValidationModel):
-    sensor_id: lc.UInt32
-    reading: Annotated[lc.Float64, lc.Ge(0.0)]
-
-schema = Reading.compile()
-rows = [
-    {"sensor_id": 10, "reading": 2.5},
-    {"sensor_id": 11, "reading": -3.0},
-    {"sensor_id": 12, "reading": -1.0},
-]
-report = schema.validate_rows(rows, max_errors=1, summarize=True)
-
-print(report.error_count, report.truncated)  # 2 True
-first, = report.errors
-print(first.row, first.field, first.code)    # 1 reading lower_bound
-assert report.failure_summary[0].count == 2
-```
-
-Validation is strict by default. Use `validate_rows(..., coerce=True)` to check whether values such as numeric strings can be converted in a finite iterable of dictionaries. To get normalized records, pass an exact `list` of dictionaries to `coerce_rows(...)`. It returns `(report, normalized_rows)`. If any record is invalid, `normalized_rows` is `None`. Both calls preserve the original records. [Python records](https://licanius.readthedocs.io/en/latest/docs/guide/ROWS/) · [Coercion guide](https://licanius.readthedocs.io/en/latest/docs/guide/COERCION/)
-
 ## <a name="arrow-tables"></a>Arrow tables, batches, and streams
 
-Use `validate_many` with a compatible CPU Arrow producer. Column names, order, and physical types must match the schema. Use `check_schema` to check metadata before scanning values.
+Compile the schema once and pass a CPU Arrow table, batch, or stream to `validate_many`. Column names, order, and physical types must match the schema. Use `check_schema` to check metadata before scanning values.
 
 ```python
 from typing import Annotated
@@ -71,8 +56,9 @@ table = pa.table({
 })
 assert schema.check_schema(table.schema).valid
 
-report = schema.validate_many(table, workers=4)
+report = schema.validate_many(table, workers=4, max_errors=1, summarize=True)
 print(report.rows_examined, report.error_count)  # 3 1
+assert report.failure_summary[0].count == 1
 ```
 
 `workers` sets a ceiling on native parallelism. A stream is processed one batch at a time, and reported row indices are zero-based across the whole stream. [Arrow validation](https://licanius.readthedocs.io/en/latest/docs/guide/ARROW/)
@@ -108,6 +94,37 @@ assert report.truncated
 
 Flat and encoded columns can share a schema. A null key, a referenced null dictionary value, and a null run all follow the field's declared nullability. Compatible buffers are borrowed during the scan. Export or flat-buffer realignment can allocate separately. [Encoded Arrow guide](https://licanius.readthedocs.io/en/latest/docs/guide/ARROW/#encoded-columns) · [Schema guide](https://licanius.readthedocs.io/en/latest/docs/guide/SCHEMAS/)
 
+## <a name="quick-start"></a>Python records
+
+Use `validate_rows` to check a finite iterable of existing dictionaries and get one report for the batch. Here the scan counts both bad readings and keeps the first detail.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+
+class Reading(lc.ValidationModel):
+    sensor_id: lc.UInt32
+    reading: Annotated[lc.Float64, lc.Ge(0.0)]
+
+schema = Reading.compile()
+rows = [
+    {"sensor_id": 10, "reading": 2.5},
+    {"sensor_id": 11, "reading": -3.0},
+    {"sensor_id": 12, "reading": -1.0},
+]
+report = schema.validate_rows(rows, max_errors=1, summarize=True)
+
+print(report.error_count, report.truncated)  # 2 True
+first, = report.errors
+print(first.row, first.field, first.code)    # 1 reading lower_bound
+assert report.failure_summary[0].count == 2
+```
+
+The optimized 0.4 build checked **500,000 valid Python dictionaries in 23.8 ms** on the same Apple M4 Pro, with cap 100 and summaries off. [Python record measurements](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/#prepared-float64-and-issue-materialization)
+
+Validation is strict by default. Use `validate_rows(..., coerce=True)` to check whether values such as numeric strings can be converted in a finite iterable of dictionaries. To get normalized records, pass an exact `list` of dictionaries to `coerce_rows(...)`. It returns `(report, normalized_rows)`. If any record is invalid, `normalized_rows` is `None`. Both calls preserve the original records. [Python records](https://licanius.readthedocs.io/en/latest/docs/guide/ROWS/) · [Coercion guide](https://licanius.readthedocs.io/en/latest/docs/guide/COERCION/)
+
 ## <a name="why-licanius"></a>Reports and memory
 
 - **Choose the amount of detail.** `max_errors` is the number of diagnostics to keep. Set it to zero for counts without details. Add `summarize=True` for exact counts by field and error code at any cap.
@@ -117,21 +134,13 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 
 Arrow calls with caps above 1,024 use one native sample buffer for the whole call. Schema mismatches, unsupported inputs, and exceeded limits raise exceptions. [Memory, limits and diagnostics](https://licanius.readthedocs.io/en/latest/docs/guide/RESOURCES/) · [API reference](https://licanius.readthedocs.io/en/latest/docs/API/)
 
-## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
+## Benchmark details
 
-| Workload | 0.4 build | Comparison |
-| --- | ---: | ---: |
-| 20M valid Arrow rows in 1,000 runs | **0.016 ms** | 7.366 ms, prepared flat |
-| Native workspace for 100K retained Arrow details | **1,600,608 bytes** | 55,600,304 bytes, 0.3.0 |
-| 100K valid Python records | **4.876 ms** | 4.924 ms, 0.3.0 |
-
-Measured with release-profile wheels on an Apple M4 Pro. Timings are medians of fresh-process medians with prepared inputs and one requested worker. The layout and Python timings use summaries and cap 100. The workspace comparison uses one million invalid flat rows, three million failed cells, and cap 100,000.
-
-Encoding affects both storage and scan work. The 5M-row valid dictionary input occupied about 10 MB in producer buffers and validated in 10.181 ms. The prepared flat input occupied 40 MB and validated in 1.826 ms.
+Run-end validation evaluates run values and weights failures by the number of logical rows each run covers. Dictionary validation checks keys and referenced values. On the original 0.4 benchmark build, the 5M-row valid dictionary input used about 10 MB of producer buffers and validated in 10.181 ms. The prepared flat equivalent used 40 MB and validated in 1.826 ms. [Later dictionary optimizations](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/#prototype-performance-catch-up)
 
 ![Latency and producer buffer sizes for run-end and dictionary Arrow layouts and their prepared flat equivalents](https://raw.githubusercontent.com/eddiethedean/licanius/9283a3e0d2178dcd926496018044a1e72d6c0367/docs/benchmark-graphics/phase-0.4.0-arrow.png)
 
-[Full-size chart (PNG)](https://raw.githubusercontent.com/eddiethedean/licanius/9283a3e0d2178dcd926496018044a1e72d6c0367/docs/benchmark-graphics/phase-0.4.0-arrow.png) · [Full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) · [0.4.0 release evidence](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/) · [Reproduction commands](https://licanius.readthedocs.io/en/latest/benchmarks/#phase-04-encoded-arrow-and-report-quotas)
+[Full-size chart (PNG)](https://raw.githubusercontent.com/eddiethedean/licanius/9283a3e0d2178dcd926496018044a1e72d6c0367/docs/benchmark-graphics/phase-0.4.0-arrow.png) · [Full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) · [Bulk Python record comparison](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#bulk-python-records-with-pydantic) · [Reproduction commands](https://licanius.readthedocs.io/en/latest/benchmarks/#phase-04-encoded-arrow-and-report-quotas)
 
 ## Compatibility
 

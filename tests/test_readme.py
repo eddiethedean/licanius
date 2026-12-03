@@ -8,11 +8,11 @@ def test_readme_python_examples(capsys):
     assert len(examples) == 3
 
     # Each quickstart works independently. The record example needs no producer.
-    for number, expected in enumerate(("2 True\n1 reading lower_bound", "3 1", "2 2")):
+    for number, expected in enumerate(("3 1", "2 2", "2 True\n1 reading lower_bound")):
         namespace = {"__name__": "__main__"}
         exec(compile(examples[number], f"README.md example {number + 1}", "exec"), namespace)
         assert capsys.readouterr().out.strip() == expected
-        assert ("pa" in namespace) == (number > 0)
+        assert ("pa" in namespace) == (number < 2)
 
 
 def test_readme_badges_and_hosted_guide_links():
@@ -150,22 +150,41 @@ def test_readme_benchmark_claims_match_versioned_evidence():
             latency = statistics.median(r["median_ns"] for r in records) / 1e6
             assert f"{latency:.3f} ms" in readme
             assert f"{latency:.3f} ms" in benchmarks
-    for build in ("published", "candidate"):
+    for build, precision in (("published", 0), ("candidate", 1)):
         records = [
-            r for r in current["runs"] if r["scenario"] == "rows:100000:valid:100"
-            and r["engine"] == f"{build}/1/rows/1"
+            r for r in current["runs"] if r["scenario"] == "report:dense:1000000:100000"
+            and r["engine"] == f"{build}/1/flat/0"
         ]
         assert len(records) == 3
-        median = statistics.median(r["median_ns"] for r in records) / 1e6
-        assert f"{median:.3f} ms" in readme
-
-        reservations = {
-            r["verification"]["managed_bytes"] for r in current["runs"]
-            if r["scenario"] == "report:dense:1000000:100000" and r["engine"] == f"{build}/1/flat/0"
+        latency = statistics.median(r["median_ns"] for r in records) / 1e6
+        assert f"{latency:.{precision}f} ms" in readme
+        assert {(r["verification"]["error_count"], r["verification"]["samples"]) for r in records} == {
+            (3_000_000, 100_000),
         }
-        reserved, = reservations
-        assert f"{reserved:,} bytes" in readme
+        reserved, = {r["verification"]["managed_bytes"] for r in records}
+        assert f"{reserved / 2**20:.{precision + 1}f} MiB" in readme
         assert f"{reserved:,} bytes" in benchmarks
+
+    workspace = [
+        r for r in current["runs"] if r["scenario"].startswith("memory:dense:")
+        and r["engine"] == "candidate/1/encoded/1"
+    ]
+    assert {r["rows"] for r in workspace} == {100_000, 1_000_000, 5_000_000}
+    reserved, = {r["verification"]["managed_bytes"] for r in workspace}
+    assert f"{reserved / 2**10:.0f} KiB" in readme
+
+    with gzip.open(root / "docs/releases/phase-0.4-poc-prepared-issues-macos-arm64.json.gz", "rt") as evidence_file:
+        optimized = json.load(evidence_file)
+    for scenario, layout, precision in (
+        ("arrow:5000000:valid:100", "flat", 2),
+        ("rows:500000:valid:100", "rows", 1),
+    ):
+        samples_ns = [
+            r["median_ns"] for r in optimized["runs"]
+            if (r["scenario"], r["engine"], r["summarize"]) == (scenario, f"candidate/{layout}/1", False)
+        ]
+        assert len(samples_ns) == 3
+        assert f"{statistics.median(samples_ns) / 1e6:.{precision}f} ms" in readme
 
     prefix = "https://raw.githubusercontent.com/eddiethedean/licanius/"
     images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)

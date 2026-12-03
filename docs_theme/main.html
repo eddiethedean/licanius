@@ -9,8 +9,8 @@
             <img src="{{ 'docs/assets/licanius-mark.svg' | url }}" width="34" height="34" alt="">
             <span>Licanius</span>
           </div>
-          <h1 id="lc-hero-title">Validate Arrow and<br class="lc-hero__break"> Python data</h1>
-          <p>Reuse one schema for flat or encoded Arrow columns and Python records. The Rust engine returns exact failure counts and bounded diagnostics.</p>
+          <h1 id="lc-hero-title">Fast bulk validation</h1>
+          <p>Scan Arrow buffers and Python records in Rust. Set a native workspace budget and get exact failure counts with a capped diagnostic sample.</p>
           <div class="lc-hero__actions">
             <a class="lc-button lc-button--primary" href="#install">Get started <span aria-hidden="true">→</span></a>
             <a class="lc-button lc-button--secondary" href="{{ 'docs/BENCHMARKS/' | url }}">Benchmark results</a>
@@ -19,17 +19,21 @@
 
         <section class="lc-example" aria-labelledby="lc-example-title">
           <div class="lc-example__header">
-            <span id="lc-example-title">Validate Python records</span>
-            <a href="#python-records">Full example <span aria-hidden="true">↗</span></a>
+            <span id="lc-example-title">Validate an Arrow batch</span>
+            <a href="#arrow-tables">Full example <span aria-hidden="true">↗</span></a>
           </div>
           <pre><code><span class="lc-c-key">import</span> licanius <span class="lc-c-key">as</span> lc
+<span class="lc-c-key">import</span> pyarrow <span class="lc-c-key">as</span> pa
 
 <span class="lc-c-key">class</span> <span class="lc-c-type">Event</span>(lc.ValidationModel):
     id: lc.UInt64
 
 schema = Event.<span class="lc-c-call">compile</span>()
-rows = [{"id": 42}, {"id": -1}]
-report = schema.<span class="lc-c-call">validate_rows</span>(rows)
+ids = pa.<span class="lc-c-call">array</span>([42, None], pa.uint64())
+batch = pa.<span class="lc-c-call">record_batch</span>([ids], ["id"])
+report = schema.<span class="lc-c-call">validate_many</span>(
+    batch, max_errors=0,
+)
 <span class="lc-c-call">print</span>(report.error_count)</code></pre>
           <div class="lc-example__output">
             <span class="lc-example__prompt" aria-hidden="true">↳</span>
@@ -85,7 +89,7 @@ report = schema.<span class="lc-c-call">validate_rows</span>(rows)
               </div>
             {% endfor %}
           </dl>
-          <p class="lc-snapshot__context">Apple M4 Pro. Each result uses one requested worker. The large report uses three fields and cap 100,000.</p>
+          <p class="lc-snapshot__context">Apple M4 Pro. Each result uses one requested worker. The workspace measurement uses a three-column Arrow batch and cap 100,000.</p>
         </section>
       {% endif %}
 

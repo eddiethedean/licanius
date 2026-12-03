@@ -1,9 +1,7 @@
-import gzip
 import hashlib
 import html
 import json
 import re
-import statistics
 
 import pytest
 
@@ -33,7 +31,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "https://licanius.readthedocs.io/en/latest/" not in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
-    assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
+    assert home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks') < home.index("## Install")
     for heading, previous_slug in (
         ("Python records", "quick-start"),
         ("Arrow tables, batches, and streams", "arrow-tables"),
@@ -43,19 +41,13 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
         assert f'## <a name="{previous_slug}"></a>{heading}' in home
     assert '<a name="documentation-and-contributing"></a>[Contributing](CONTRIBUTING.md)' in home
     assert home.count('<div class="lc-readme-duplicate" markdown data-search-exclude>') == 1
-    assert "| 7.366 ms, prepared flat |" in home
-    raw = json.loads(gzip.decompress((ROOT / "docs/releases/phase-0.4-macos-arm64.json.gz").read_bytes()))
-
-    def median_ms(scenario, engine):
-        return statistics.median(r["median_ns"] for r in raw["runs"]
-                                 if r["scenario"] == scenario and r["engine"] == engine) / 1e6
-
-    managed = next(r["verification"]["managed_bytes"] for r in raw["runs"]
-                   if r["scenario"] == "report:dense:1000000:100000" and r["engine"] == "candidate/1/flat/0")
-    assert [c["value"] for c in frontmatter["licanius_cards"]] == [
-        f"{median_ms('ree:ree-valid:20000000:100', 'candidate/1/encoded/1'):.3f} ms",
-        f"{managed:,} bytes",
-        f"{median_ms('rows:100000:valid:100', 'candidate/1/rows/1'):.3f} ms",
+    assert "[Arrow quickstart](README.md#arrow-tables)" in home
+    assert home.index('<a name="arrow-tables"></a>') < home.index('<a name="quick-start"></a>')
+    assert "| 7.366 ms over equivalent prepared flat data |" in home
+    assert frontmatter["licanius_cards"] == [
+        {"label": "5M valid flat Arrow rows", "value": "1.81 ms"},
+        {"label": "20M valid Arrow rows in 1,000 runs", "value": "0.016 ms"},
+        {"label": "Managed workspace for 100K retained Arrow details", "value": "1.53 MiB"},
     ]
     assert (destination / "docs/assets/licanius.css").is_file()
     assert (destination / "docs/assets/licanius-mark.svg").is_file()

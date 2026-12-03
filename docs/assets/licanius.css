@@ -361,7 +361,6 @@ a.lc-status__candidate {
 
 @media screen and (max-width: 51em) {
   .lc-hero__inner { gap: 1.25rem; padding-block: 1.75rem; }
-  .lc-hero__break { display: none; }
 }
 
 @media screen and (max-width: 44em) {
