@@ -34,14 +34,6 @@ type NativeFieldDeclaration = (
     BoundDeclaration,
     Vec<NativeRuleDeclaration>,
 );
-type NativeFieldDescriptor = (
-    String,
-    String,
-    bool,
-    BoundDeclaration,
-    BoundDeclaration,
-    Vec<NativeRuleDeclaration>,
-);
 
 #[pyclass(module = "licanius._native", frozen)]
 struct NativeSchema {
@@ -179,52 +171,6 @@ impl NativeSchema {
             field_key_index,
             max_field_name_chars,
         })
-    }
-
-    fn field_descriptors(&self) -> Vec<NativeFieldDescriptor> {
-        self.schema
-            .fields()
-            .iter()
-            .map(|field| {
-                let encode = |bound: Option<NumericBound>| {
-                    bound.map(|bound| {
-                        let value = match bound.value {
-                            BoundValue::Integer(v) => v.to_string(),
-                            BoundValue::Signed(v) => v.to_string(),
-                            BoundValue::Float(v) => v.to_string(),
-                            BoundValue::Boolean(v) => v.to_string(),
-                        };
-                        (value, bound.inclusive)
-                    })
-                };
-                let rules = [
-                    ("eq", field.rules.equal),
-                    ("ne", field.rules.not_equal),
-                    ("multiple_of", field.rules.multiple_of),
-                ]
-                .into_iter()
-                .filter_map(|(kind, value)| {
-                    value.map(|value| {
-                        let value = match value {
-                            BoundValue::Integer(v) => v.to_string(),
-                            BoundValue::Signed(v) => v.to_string(),
-                            BoundValue::Float(v) => v.to_string(),
-                            BoundValue::Boolean(v) => v.to_string(),
-                        };
-                        (kind.to_string(), value)
-                    })
-                })
-                .collect();
-                (
-                    field.name.clone(),
-                    format!("{:?}", field.primitive),
-                    field.nullable,
-                    encode(field.lower),
-                    encode(field.upper),
-                    rules,
-                )
-            })
-            .collect()
     }
 
     #[pyo3(signature = (max_errors=100, mode="arrow", workers=1, summarize=false))]
