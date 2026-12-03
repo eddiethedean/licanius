@@ -3,7 +3,7 @@ use std::mem::size_of;
 use std::thread::JoinHandle;
 
 use crate::CompiledSchema;
-use crate::encoded::{CACHE_SLOTS, CacheEntry, PrefixFill};
+use crate::encoded::{DictionaryCache, PrefixFill};
 use crate::report::Accumulator;
 use crate::{
     ArrowExecution, CoreError, FailureCounts, SAMPLE_BYTES, SchemaComparisonError, SchemaIssue,
@@ -105,7 +105,7 @@ impl WorkspacePlan {
                 0
             };
             let dictionary_cache_bytes = if has_dictionary {
-                (1 + locals).checked_mul(CACHE_SLOTS * size_of::<CacheEntry>())?
+                (1 + locals).checked_mul(DictionaryCache::RESERVED_BYTES)?
             } else {
                 0
             };

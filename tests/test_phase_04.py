@@ -111,6 +111,30 @@ def test_dictionary_value_offsets_unused_values_and_empty_dictionary():
     assert report.error_count == 2
 
 
+@pytest.mark.parametrize("mostly_null", (False, True))
+@pytest.mark.parametrize("cap", (0, 1, 100, 1025))
+def test_dictionary_live_spans_preserve_sliced_prefix_and_summary(mostly_null, cap):
+    schema = model(Annotated[UInt8, Dictionary(Int16), Range(1, 3)]).compile()
+    values = [0, 2, None, 8]
+    keys = [None if (i % 257 != 0) == mostly_null else i % 4 for i in range(2200)]
+    # Both ends of the logical view are unaligned to validity-byte boundaries.
+    start, length = 3, 2189
+    array = dictionary(keys, values).slice(start, length)
+    expected = []
+    for row, key in enumerate(keys[start:start + length]):
+        value = None if key is None else values[key]
+        if value != 2:
+            code = {None: "null_not_allowed", 0: "lower_bound", 8: "upper_bound"}[value]
+            expected.append(ValidationIssue(row, 0, "value", code))
+    counts = Counter(issue.code for issue in expected)
+    report = schema.validate_many(ArrayOnly(batch(array)), max_errors=cap, summarize=True)
+    assert report.error_count == len(expected)
+    assert report.errors == tuple(expected[:cap])
+    assert report.failure_summary == tuple(
+        FailureCount(0, "value", code, count) for code, count in sorted(counts.items())
+    )
+
+
 def test_sliced_struct_root_applies_parent_offset_to_encoded_children():
     class Root(ValidationModel):
         age: Annotated[UInt8, Dictionary(Int16), Range(1, 6)]
@@ -311,6 +335,46 @@ def test_mixed_chunked_oracle_counts_and_prefix(mixed_oracle, workers, cap):
     assert report.errors == tuple(errors[:cap])
     assert report.truncated == (len(errors) > cap)
     assert report.failure_summary == groups
+
+
+def test_repeated_arrow_issues_keep_bounded_source_names():
+    source_name = "列" * 120
+
+    class Model(ValidationModel):
+        value: Annotated[UInt8, Column(source_name), Range(1, 4)]
+
+    data = batch(pa.array([0, 0, 0], type=pa.uint8()), name=source_name)
+    report = Model.compile().validate_many(data, summarize=True)
+    display = "列" * 84 + "…"
+    assert report.errors == tuple(ValidationIssue(i, 0, display, "lower_bound") for i in range(3))
+    assert report.failure_summary == (FailureCount(0, display, "lower_bound", 3),)
+
+
+@pytest.mark.parametrize("failure_start", (0, 4096))
+def test_dense_flat_prefix_and_window_fallback(failure_start):
+    class Flat(ValidationModel):
+        number: Annotated[UInt64, Range(1, 4)]
+        age: Annotated[UInt8, Range(1, 4)]
+        score: Annotated[Float64, Range(1.0, 4.0)]
+
+    rows, cap = 10_000, 1025
+    good = [2] * failure_start
+    failed = rows - failure_start
+    data = pa.record_batch([
+        pa.array(good + [0] * failed, type=pa.uint64()),
+        pa.array(good + [8] * failed, type=pa.uint8()),
+        pa.array(good + [None] * failed, type=pa.float64()),
+    ], names=["number", "age", "score"])
+    report = Flat.compile().validate_many(data, max_errors=cap, summarize=True)
+    fields = (("number", "lower_bound"), ("age", "upper_bound"), ("score", "null_not_allowed"))
+    assert report.error_count == 3 * failed and report.truncated
+    assert report.errors == tuple(
+        ValidationIssue(failure_start + position // 3, position % 3, *fields[position % 3])
+        for position in range(cap)
+    )
+    assert report.failure_summary == tuple(
+        FailureCount(index, name, code, failed) for index, (name, code) in enumerate(fields)
+    )
 
 
 @pytest.mark.parametrize("workers", (1, 4, 8))

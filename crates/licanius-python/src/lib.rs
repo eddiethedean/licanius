@@ -45,6 +45,7 @@ type NativeFieldDescriptor = (
 struct NativeSchema {
     schema: CompiledSchema,
     field_keys: Vec<Py<PyString>>,
+    bounded_report_names: Option<Vec<Py<PyString>>>,
     field_key_index: Option<HashMap<usize, usize>>,
     max_field_name_chars: usize,
     row_rules: Vec<RowRule>,
@@ -146,9 +147,30 @@ impl NativeSchema {
             .map(|field| field.name.chars().count())
             .max()
             .unwrap_or(0);
+        // Most schemas can reuse their immutable Python field keys verbatim.
+        // Only schemas with long names need a separate bounded display table.
+        let bounded_report_names = if schema.fields().iter().any(|field| field.name.len() > 256) {
+            let mut names = Vec::new();
+            names
+                .try_reserve_exact(field_keys.len())
+                .map_err(|_| PyMemoryError::new_err("could not reserve report field names"))?;
+            for (field, key) in schema.fields().iter().zip(&field_keys) {
+                let name = if field.name.len() <= 256 {
+                    key.clone_ref(py)
+                } else {
+                    let bounded = licanius_core::BoundedText::<256>::new(&field.name);
+                    PyString::new(py, bounded.as_str()).unbind()
+                };
+                names.push(name);
+            }
+            Some(names)
+        } else {
+            None
+        };
         Ok(Self {
             schema,
             field_keys,
+            bounded_report_names,
             row_rules,
             field_key_index,
             max_field_name_chars,
@@ -306,6 +328,9 @@ impl NativeSchema {
     ) -> PyResult<Py<PyDict>> {
         arrow::validate_many(
             &self.schema,
+            self.bounded_report_names
+                .as_deref()
+                .unwrap_or(&self.field_keys),
             source,
             arrow::ArrowRequest {
                 metadata: arrow::SchemaRequest {

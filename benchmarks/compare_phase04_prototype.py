@@ -39,6 +39,26 @@ CASES = (
     ("rows:100000:late:100", "rows", 1),
     ("rows:100000:coerce:100", "rows", 1),
 )
+CATCH_UP_CASES = (
+    ("dict:5000000:valid:0", "encoded", 1),
+    ("dict:5000000:valid:100", "encoded", 1),
+    ("dict:5000000:sparse:0", "encoded", 1),
+    ("dict:5000000:sparse:100", "encoded", 1),
+    *(("dict:5000000:" + str(cardinality) + ":0", "encoded", 1)
+      for cardinality in (63, 64, 65, 127, 128, 129, "collisions", "high")),
+    ("report:1000000:dense:0", "flat", 1),
+    ("report:1000000:dense:1025", "flat", 1),
+    *(("report:1000000:dense:100000", "flat", workers) for workers in (1, 4, 8)),
+    ("report:5000000:isolated-late:1025", "flat", 1),
+    ("arrow:5000000:valid:100", "flat", 1),
+    ("ree:20000000:ree-valid:100", "encoded", 1),
+    ("rows:500000:valid:100", "rows", 1),
+)
+GROUPS = {
+    "release": CASES,
+    "catch-up": CATCH_UP_CASES,
+    "report-catch-up": tuple(case for case in CATCH_UP_CASES if case[0].startswith("report:")),
+}
 PROTOTYPE_CODES = {
     "lower_bound": "range",
     "upper_bound": "range",
@@ -83,10 +103,11 @@ def prepare_arrow(lc, family, pattern, rows, cap, encoded, prototype):
             rules.append(lc.Encoded("run_end") if prototype else lc.RunEndEncoded(lc.Int32))
         annotations = {fields[0]: Annotated[lc.Float64, *rules]}
     elif family == "dict":
-        columns, fields, groups, prefix, _ = dictionary_case(pa, np, pattern, rows, cap, encoded)
+        columns, fields, groups, prefix, physical = dictionary_case(pa, np, pattern, rows, cap, encoded)
         rules = [lc.Range(1, 8)]
         if encoded:
-            rules.append(lc.Encoded("dictionary") if prototype else lc.Dictionary(lc.Int16))
+            key_type = {"int16": lc.Int16, "int32": lc.Int32}[physical["key_type"]]
+            rules.append(lc.Encoded("dictionary") if prototype else lc.Dictionary(key_type))
         annotations = {fields[0]: Annotated[lc.Float64, *rules]}
     elif family == "report":
         columns, fields, groups, prefix, _ = report_case(pa, np, pattern, rows, cap, encoded=False)
@@ -146,9 +167,10 @@ def main():
     parser.add_argument("--scenario")
     parser.add_argument("--engine")
     parser.add_argument("--package-path")
-    for variant in ("candidate", "poc"):
+    for variant in ("candidate", "poc", "baseline", "names"):
         parser.add_argument(f"--{variant}-site", type=Path)
         parser.add_argument(f"--{variant}-wheel", type=Path)
+    parser.add_argument("--group", choices=tuple(GROUPS), default="release")
     parser.add_argument("--processes", type=int, default=5)
     parser.add_argument("--warmups", type=int, default=3)
     parser.add_argument("--repetitions", type=int, default=9)
@@ -159,14 +181,17 @@ def main():
     if args.output is None or min(args.processes, args.repetitions) < 1 or args.warmups < 0:
         parser.error("specify --output and valid repetition counts")
     sites, artifacts = {}, {}
-    for variant in ("candidate", "poc"):
+    for variant in ("candidate", "poc", "baseline", "names"):
         site, wheel = getattr(args, f"{variant}_site"), getattr(args, f"{variant}_wheel")
+        if variant in ("baseline", "names") and site is None and wheel is None:
+            continue
         if site is None or wheel is None:
-            parser.error(f"--{variant}-site and --{variant}-wheel are required")
+            parser.error(f"--{variant}-site and --{variant}-wheel are required together")
         sites[variant] = str(site.resolve())
         artifacts[variant] = check_artifact(site, wheel)
     results = {
-        "artifacts": artifacts, "seed": SEED, "platform": platform.platform(), "cpu": cpu_model(),
+        "artifacts": artifacts, "seed": SEED, "group": args.group,
+        "platform": platform.platform(), "cpu": cpu_model(),
         "python": platform.python_version(), "dependencies": {p: version(p) for p in ("numpy", "pyarrow", "psutil")},
         "reference_checkout": command_version(["git", "rev-parse", "HEAD"]),
         "processes_per_cell": args.processes, "warmups": args.warmups, "samples_per_process": args.repetitions,
@@ -174,7 +199,7 @@ def main():
     }
     env = {**os.environ, "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1"}
     script = Path(__file__).resolve()
-    matrix = [(scenario, layout, workers, variant) for scenario, layout, workers in CASES for variant in sites]
+    matrix = [(scenario, layout, workers, variant) for scenario, layout, workers in GROUPS[args.group] for variant in sites]
     rng = random.Random(SEED)
     for round_index in range(args.processes):
         rng.shuffle(matrix)

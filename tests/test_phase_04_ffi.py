@@ -179,6 +179,30 @@ def test_malformed_encoding_fails_with_exactly_once_release(protocol, case, expe
 
 
 @pytest.mark.parametrize("protocol", ("array", "stream"))
+@pytest.mark.parametrize("bad_live_key", (False, True))
+def test_dictionary_sparse_validity_still_checks_live_key_spans(protocol, bad_live_key):
+    rows, null_row = 257, 13
+    keys = [0] * rows
+    keys[null_row] = None
+    data = batch(dictionary(keys, [2]))
+    payload = (c.c_int16 * rows)()
+    payload[null_row] = -1
+    if bad_live_key:
+        payload[rows - 1] = -1
+    patch = lambda root: patch_values(child(root, 0), payload)
+    source = TrackedArray(data, patch_batch=patch) if protocol == "array" else TrackedStream([data], patch_batch=patch)
+    schema = DictField.compile()
+    if bad_live_key:
+        with pytest.raises(UnsupportedInputError, match="key outside the dictionary"):
+            schema.validate_many(source, max_errors=0)
+    else:
+        report = schema.validate_many(source, max_errors=1)
+        assert report.error_count == 1
+        assert [(issue.row, issue.code) for issue in report.errors] == [(null_row, "null_not_allowed")]
+    assert source.released == ({"batch": 1, "schema": 1, "stream": 1} if protocol == "stream" else {"batch": 1, "schema": 1})
+
+
+@pytest.mark.parametrize("protocol", ("array", "stream"))
 @pytest.mark.parametrize("null_count", (0, 2, -1))
 def test_flat_validity_count_in_mixed_batch(protocol, null_count):
     class Mixed(ValidationModel):

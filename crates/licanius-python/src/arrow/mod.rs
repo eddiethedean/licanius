@@ -7,7 +7,7 @@ use licanius_core::{
 };
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyString};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::errors::{
@@ -128,6 +128,7 @@ impl SchemaReservation {
 
 struct ArrowCall<'a> {
     schema: &'a CompiledSchema,
+    report_names: &'a [Py<PyString>],
     reservation: SchemaReservation,
     max_batches: Option<usize>,
     memory_budget: usize,
@@ -135,6 +136,7 @@ struct ArrowCall<'a> {
 
 pub(super) fn validate_many(
     schema: &CompiledSchema,
+    report_names: &[Py<PyString>],
     source: &Bound<'_, PyAny>,
     request: ArrowRequest,
 ) -> PyResult<Py<PyDict>> {
@@ -157,6 +159,7 @@ pub(super) fn validate_many(
     })?;
     let call = ArrowCall {
         schema,
+        report_names,
         reservation: SchemaReservation { max_errors, issues },
         max_batches: request.max_batches,
         memory_budget,
@@ -230,6 +233,7 @@ fn validate_array(
 ) -> PyResult<Py<PyDict>> {
     let ArrowCall {
         schema,
+        report_names,
         reservation,
         max_batches,
         memory_budget,
@@ -249,7 +253,7 @@ fn validate_array(
     let report = execution
         .finish()
         .map_err(|error| map_core_error(py, error, memory_budget))?;
-    validation_report_to_dict(py, report, schema.fields())
+    validation_report_to_dict(py, report, schema.fields(), report_names)
 }
 
 fn validate_stream(
@@ -260,6 +264,7 @@ fn validate_stream(
 ) -> PyResult<Py<PyDict>> {
     let ArrowCall {
         schema,
+        report_names,
         reservation,
         max_batches,
         memory_budget,
@@ -296,7 +301,7 @@ fn validate_stream(
     let report = execution
         .finish()
         .map_err(|error| map_core_error(py, error, memory_budget))?;
-    validation_report_to_dict(py, report, schema.fields())
+    validation_report_to_dict(py, report, schema.fields(), report_names)
 }
 
 fn scan_arrow_batch(

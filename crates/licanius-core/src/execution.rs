@@ -1,5 +1,5 @@
 use crate::CoreError;
-use crate::encoded::{self, DictionaryCache, PrefixFill};
+use crate::encoded::{self, DictionaryCache, PrefixFill, ReportPartition};
 use crate::report::Accumulator;
 use crate::workspace::validation_schema_cap;
 use crate::{
@@ -252,11 +252,16 @@ impl<'schema> ArrowExecution<'schema> {
                     tracking.then(|| self.fill.partition_failures(0)),
                 )?;
                 self.total.sample_limit = cap;
-                let quota = available_details(remaining, self.total.error_count - previous);
+                let failures = self.total.error_count - previous;
+                let quota = available_details(remaining, failures);
                 self.total.backends |= self.fill.append(
                     schema,
                     batch,
-                    (0..rows, 0),
+                    ReportPartition {
+                        rows: 0..rows,
+                        index: 0,
+                        failures,
+                    },
                     &mut self.total.samples,
                     row_base,
                     quota,
@@ -292,7 +297,11 @@ impl<'schema> ArrowExecution<'schema> {
                     self.total.backends |= self.fill.append(
                         schema,
                         batch,
-                        (partition(rows, active, index), index),
+                        ReportPartition {
+                            rows: partition(rows, active, index),
+                            index,
+                            failures: local.error_count,
+                        },
                         &mut self.total.samples,
                         row_base,
                         quota,

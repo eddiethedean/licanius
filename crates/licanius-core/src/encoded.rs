@@ -5,7 +5,7 @@ use arrow_array::{
     cast::AsArray,
     types::{Int16Type, Int32Type, Int64Type},
 };
-use arrow_buffer::NullBuffer;
+use arrow_buffer::{NullBuffer, bit_iterator::BitSliceIterator};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::mem::size_of;
@@ -20,65 +20,68 @@ use crate::{
     PrimitiveType, ScalarValue,
 };
 
-pub(crate) const CACHE_SLOTS: usize = if cfg!(feature = "dictionary-uncached") {
-    0
-} else {
-    64
-};
+const KEYED_CACHE_SLOTS: usize = 64;
+const DENSE_CACHE_SLOTS: usize = 128;
+const INVALID_KEY: CoreError =
+    CoreError::BatchSchema("Arrow dictionary key outside the dictionary");
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct CacheEntry {
-    key: usize,
-    code: Option<ErrorCode>,
+type Outcome = Option<Option<ErrorCode>>;
+
+struct CacheStorage {
+    keys: [usize; KEYED_CACHE_SLOTS],
+    outcomes: [Outcome; DENSE_CACHE_SLOTS],
 }
 
-impl CacheEntry {
-    const EMPTY: Self = Self {
-        key: usize::MAX,
-        code: None,
-    };
-}
+#[derive(Default)]
+pub(crate) struct DictionaryCache(Vec<CacheStorage>);
 
-#[derive(Default, Debug)]
-pub(crate) struct DictionaryCache(Vec<CacheEntry>);
+impl std::fmt::Debug for DictionaryCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DictionaryCache")
+            .field("bytes", &self.bytes())
+            .finish()
+    }
+}
 
 impl DictionaryCache {
+    pub(crate) const RESERVED_BYTES: usize = if cfg!(feature = "dictionary-uncached") {
+        0
+    } else {
+        size_of::<CacheStorage>()
+    };
+
     pub(crate) fn try_new() -> Result<Self, CoreError> {
-        let mut entries = Vec::new();
-        entries
-            .try_reserve_exact(CACHE_SLOTS)
-            .map_err(|_| CoreError::Reservation("could not reserve dictionary outcomes"))?;
-        entries.resize(CACHE_SLOTS, CacheEntry::EMPTY);
-        Ok(Self(entries))
+        let mut storage = Vec::new();
+        if Self::RESERVED_BYTES != 0 {
+            storage
+                .try_reserve_exact(1)
+                .map_err(|_| CoreError::Reservation("could not reserve dictionary outcomes"))?;
+            storage.push(CacheStorage {
+                keys: [usize::MAX; KEYED_CACHE_SLOTS],
+                outcomes: [None; DENSE_CACHE_SLOTS],
+            });
+        }
+        Ok(Self(storage))
     }
 
     pub(crate) fn bytes(&self) -> usize {
-        self.0.capacity() * size_of::<CacheEntry>()
+        self.0.capacity() * size_of::<CacheStorage>()
     }
+}
 
-    fn reset(&mut self) {
-        self.0.fill(CacheEntry::EMPTY);
-    }
-
-    fn outcome(
+impl CacheStorage {
+    #[inline]
+    fn keyed_outcome(
         &mut self,
         key: usize,
-        len: usize,
         evaluate: impl FnOnce() -> Option<ErrorCode>,
     ) -> Option<ErrorCode> {
-        let slots = self.0.len();
-        if slots == 0 {
-            return evaluate();
+        let slot = key % KEYED_CACHE_SLOTS;
+        if self.keys[slot] != key {
+            self.keys[slot] = key;
+            self.outcomes[slot] = Some(evaluate());
         }
-        let slot = if len <= slots { key } else { key % slots };
-        let entry = &mut self.0[slot];
-        if entry.key != key {
-            *entry = CacheEntry {
-                key,
-                code: evaluate(),
-            };
-        }
-        entry.code
+        self.outcomes[slot].flatten()
     }
 }
 
@@ -174,9 +177,7 @@ impl<'a> DictionaryView<'a> {
         };
         index
             .filter(|&key| key < self.values_len)
-            .ok_or(CoreError::BatchSchema(
-                "Arrow dictionary key outside the dictionary",
-            ))
+            .ok_or(INVALID_KEY)
     }
 }
 
@@ -254,6 +255,14 @@ impl<'a> Runs<'a> {
     }
 }
 
+struct DictionaryScan<'a, K> {
+    keys: &'a [K],
+    nulls: Option<&'a NullBuffer>,
+    null_code: Option<ErrorCode>,
+    index: usize,
+    rows: Range<usize>,
+}
+
 impl Accumulator {
     pub(crate) fn scan_encoded(
         &mut self,
@@ -287,11 +296,21 @@ impl Accumulator {
             }
             ArrowStorage::Dictionary(key_type) => {
                 let view = DictionaryView::new(array, key_type, field.primitive)?;
-                self.dictionary_cache.reset();
-                if let Some(nulls) = view.keys.nulls {
-                    self.scan_keys::<true>(&view, Some(nulls), field, index, rows)?;
-                } else {
-                    self.scan_keys::<false>(&view, None, field, index, rows)?;
+                macro_rules! scan {
+                    ($keys:expr) => {{
+                        self.scan_keys($keys, &view, field, index, rows)?;
+                    }};
+                }
+                match view.keys.values {
+                    Values::Int8(keys) => scan!(keys),
+                    Values::Int16(keys) => scan!(keys),
+                    Values::Int32(keys) => scan!(keys),
+                    Values::Int64(keys) => scan!(keys),
+                    Values::UInt8(keys) => scan!(keys),
+                    Values::UInt16(keys) => scan!(keys),
+                    Values::UInt32(keys) => scan!(keys),
+                    Values::UInt64(keys) => scan!(keys),
+                    _ => return Err(INVALID_KEY),
                 }
             }
             ArrowStorage::Flat => unreachable!("encoded field required"),
@@ -299,30 +318,170 @@ impl Accumulator {
         Ok(())
     }
 
-    fn scan_keys<const NULLABLE_KEYS: bool>(
+    fn scan_keys<K: Copy>(
         &mut self,
+        keys: &[K],
         view: &DictionaryView<'_>,
-        nulls: Option<&NullBuffer>,
         field: &FieldSpec,
         index: usize,
         rows: Range<usize>,
+    ) -> Result<(), CoreError>
+    where
+        usize: TryFrom<K>,
+    {
+        let mut cache = std::mem::take(&mut self.dictionary_cache);
+        let evaluate = |key| view.values.code(field, key);
+        let scan = DictionaryScan {
+            keys,
+            nulls: view.keys.nulls.filter(|bits| bits.null_count() != 0),
+            null_code: (!field.nullable).then_some(ErrorCode::NullNotAllowed),
+            index,
+            rows,
+        };
+        let checked_key = |raw: K| {
+            usize::try_from(raw)
+                .ok()
+                .filter(|&key| key < view.values_len)
+                .ok_or(INVALID_KEY)
+        };
+        let result = match cache.0.first_mut() {
+            Some(storage) if view.values_len <= DENSE_CACHE_SLOTS => {
+                let dense = &mut storage.outcomes[..view.values_len];
+                dense.fill(None);
+                self.scan_dictionary(scan, |raw| {
+                    usize::try_from(raw)
+                        .ok()
+                        .and_then(|key| {
+                            dense
+                                .get_mut(key)
+                                .map(|entry| *entry.get_or_insert_with(|| evaluate(key)))
+                        })
+                        .ok_or(INVALID_KEY)
+                })
+            }
+            Some(storage) => {
+                storage.keys.fill(usize::MAX);
+                self.scan_dictionary(scan, |raw| {
+                    let key = checked_key(raw)?;
+                    Ok(storage.keyed_outcome(key, || evaluate(key)))
+                })
+            }
+            None => self.scan_dictionary(scan, |raw| checked_key(raw).map(evaluate)),
+        };
+        self.dictionary_cache = cache;
+        result
+    }
+
+    #[inline]
+    fn scan_dictionary<K: Copy>(
+        &mut self,
+        scan: DictionaryScan<'_, K>,
+        mut lookup: impl FnMut(K) -> Result<Option<ErrorCode>, CoreError>,
     ) -> Result<(), CoreError> {
-        // The range bounds this local total. Only commit it once per field.
-        let mut failures = 0u64;
-        for pos in rows {
-            let code = if NULLABLE_KEYS && nulls.is_some_and(|bitmap| bitmap.is_null(pos)) {
-                (!field.nullable).then_some(ErrorCode::NullNotAllowed)
-            } else {
-                let key = view.key(pos)?;
-                self.dictionary_cache
-                    .outcome(key, view.values_len, || view.values.code(field, key))
-            };
-            if let Some(code) = code {
-                failures += 1;
-                if let Some(summary) = &mut self.summary {
+        let DictionaryScan {
+            keys,
+            nulls,
+            null_code,
+            index,
+            rows,
+        } = scan;
+        let start = rows.start;
+        let keys = &keys[rows];
+        let Some(nulls) = nulls else {
+            return self.scan_key_outcomes(
+                index,
+                (start..)
+                    .zip(keys.iter().copied())
+                    .map(|(row, key)| lookup(key).map(|code| (row, code))),
+            );
+        };
+        let null_count = nulls.null_count();
+        if null_count.min(nulls.len() - null_count) > nulls.len() / 64 {
+            return self.scan_key_outcomes(
+                index,
+                (start..).zip(keys.iter().copied()).map(|(row, key)| {
+                    if nulls.is_null(row) {
+                        Ok((row, null_code))
+                    } else {
+                        lookup(key).map(|code| (row, code))
+                    }
+                }),
+            );
+        }
+
+        // Long live spans use the same tight loop as bitmap-free keys. Count
+        // null gaps in bulk and only visit their rows for retained details.
+        let live =
+            BitSliceIterator::new(nulls.inner().values(), nulls.offset() + start, keys.len());
+        let mut previous = 0;
+        for (lo, hi) in live {
+            self.scan_null_keys(index, null_code, start + previous..start + lo)?;
+            self.scan_key_outcomes(
+                index,
+                (start + lo..)
+                    .zip(keys[lo..hi].iter().copied())
+                    .map(|(row, key)| lookup(key).map(|code| (row, code))),
+            )?;
+            previous = hi;
+        }
+        self.scan_null_keys(index, null_code, start + previous..start + keys.len())
+    }
+
+    fn scan_null_keys(
+        &mut self,
+        index: usize,
+        code: Option<ErrorCode>,
+        rows: Range<usize>,
+    ) -> Result<(), CoreError> {
+        if let Some(code) = code
+            && !rows.is_empty()
+        {
+            self.add_group(index, code, rows.len() as u64)?;
+            for row in rows {
+                let row = self.rows_examined + row as u64;
+                if !self.can_sample(row, index) {
+                    break;
+                }
+                self.sample(row, index, code);
+            }
+        }
+        Ok(())
+    }
+
+    #[inline]
+    fn scan_key_outcomes(
+        &mut self,
+        index: usize,
+        mut outcomes: impl Iterator<Item = Result<(usize, Option<ErrorCode>), CoreError>>,
+    ) -> Result<(), CoreError> {
+        let mut failures = 0;
+        if self.sample_limit != 0 {
+            for outcome in outcomes.by_ref() {
+                let (row, code) = outcome?;
+                if let Some(code) = code {
+                    failures += 1;
+                    if let Some(summary) = &mut self.summary {
+                        summary.add(Some(index), code, 1)?;
+                    }
+                    let row = self.rows_examined + row as u64;
+                    if !self.can_sample(row, index) {
+                        // The ordered prefix cannot admit this or any later key.
+                        break;
+                    }
+                    self.sample(row, index, code);
+                }
+            }
+        }
+        if let Some(summary) = &mut self.summary {
+            for outcome in outcomes {
+                if let Some(code) = outcome?.1 {
+                    failures += 1;
                     summary.add(Some(index), code, 1)?;
                 }
-                self.sample(self.rows_examined + pos as u64, index, code);
+            }
+        } else {
+            for outcome in outcomes {
+                failures += u64::from(outcome?.1.is_some());
             }
         }
         self.add_errors(failures)
@@ -388,6 +547,12 @@ impl PartitionFailures<'_> {
     }
 }
 
+pub(crate) struct ReportPartition {
+    pub(crate) rows: Range<usize>,
+    pub(crate) index: usize,
+    pub(crate) failures: u64,
+}
+
 #[derive(Default)]
 pub(crate) struct PrefixFill {
     fields: Vec<FieldCursor>,
@@ -431,7 +596,7 @@ impl PrefixFill {
         &mut self,
         schema: &CompiledSchema,
         batch: &RecordBatch,
-        partition: (Range<usize>, usize),
+        partition: ReportPartition,
         output: &mut Vec<ErrorSample>,
         row_base: u64,
         quota: usize,
@@ -444,11 +609,65 @@ impl PrefixFill {
                 "detail fill exceeds the reserved prefix",
             ));
         }
-        let (rows, partition) = partition;
+        let ReportPartition {
+            rows,
+            index,
+            failures,
+        } = partition;
+        // The count pass has joined before the fill borrows the masks.
+        let bit = 1u64 << index;
+        // This shortcut is for narrow flat schemas. Try a bounded row window
+        // when at least half the partition's cells failed. If the failures
+        // cluster outside that window, fall back to the skipping cursors.
+        const DENSE_FIELDS: usize = 8;
+        let fields = schema.fields().len();
+        if fields <= DENSE_FIELDS
+            && failures
+                >= (rows.len() as u64)
+                    .saturating_mul(fields as u64)
+                    .div_ceil(2)
+            && (0..fields).all(|index| schema.arrow_storage(index) == ArrowStorage::Flat)
+        {
+            let mut views: [Option<(usize, &FieldSpec, ScalarView<'_>)>; DENSE_FIELDS] =
+                std::array::from_fn(|_| None);
+            let mut used = 0;
+            let mut start = rows.end;
+            for (index, field) in self.fields.iter_mut().enumerate() {
+                if *field.failing_partitions.get_mut() & bit != 0 {
+                    let spec = &schema.fields()[index];
+                    let view = ScalarView::new(batch.column(index).as_ref(), spec.primitive)?;
+                    views[used] = Some((index, spec, view));
+                    used += 1;
+                    start = start.min(rows.start.max(*field.first_failure_span.get_mut()));
+                }
+            }
+
+            if used != 0 {
+                let original_len = output.len();
+                let stop = original_len + quota;
+                let window = quota.saturating_mul(2).div_ceil(used).max(64);
+                let limit = rows.end.min(start.saturating_add(window));
+                for row in start..limit {
+                    for (index, field, view) in views[..used].iter().flatten() {
+                        if let Some(code) = view.code(field, row) {
+                            output.push(ErrorSample {
+                                row: row_base + row as u64,
+                                field_index: *index as u32,
+                                code,
+                                reserved: [0; 3],
+                            });
+                            if output.len() == stop {
+                                return Ok(PORTABLE);
+                            }
+                        }
+                    }
+                }
+                output.truncate(original_len);
+            }
+        }
+
         self.heads.clear();
         let mut backends = PORTABLE;
-        // The count pass has joined before the fill borrows the masks.
-        let bit = 1u64 << partition;
         for (index, field) in self.fields.iter_mut().enumerate() {
             if *field.failing_partitions.get_mut() & bit == 0 {
                 continue;
@@ -593,22 +812,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cache_checks_keys_and_resets_outcomes_between_fields() {
+    fn keyed_cache_checks_collisions_and_resets_between_columns() {
+        if DictionaryCache::RESERVED_BYTES == 0 {
+            return;
+        }
         let mut cache = DictionaryCache::try_new().unwrap();
-        let mut evaluations = 0;
-        let mut check = |cache: &mut DictionaryCache, key, len| {
-            cache.outcome(key, len, || {
-                evaluations += 1;
-                (key == 0).then_some(ErrorCode::LowerBound)
-            })
-        };
-        let slots = CACHE_SLOTS.max(1);
-        assert_eq!(check(&mut cache, 0, slots), Some(ErrorCode::LowerBound));
-        assert_eq!(check(&mut cache, 0, slots), Some(ErrorCode::LowerBound));
-        cache.reset();
-        assert_eq!(check(&mut cache, 0, slots + 1), Some(ErrorCode::LowerBound));
-        assert_eq!(check(&mut cache, slots, slots + 1), None);
-        assert_eq!(check(&mut cache, 0, slots + 1), Some(ErrorCode::LowerBound));
-        assert_eq!(evaluations, if CACHE_SLOTS == 0 { 5 } else { 4 });
+        let storage = &mut cache.0[0];
+        assert_eq!(
+            storage.keyed_outcome(0, || Some(ErrorCode::LowerBound)),
+            Some(ErrorCode::LowerBound)
+        );
+        assert_eq!(
+            storage.keyed_outcome(0, || panic!("duplicate lookup")),
+            Some(ErrorCode::LowerBound)
+        );
+        assert_eq!(storage.keyed_outcome(KEYED_CACHE_SLOTS, || None), None);
+        assert_eq!(
+            storage.keyed_outcome(0, || Some(ErrorCode::UpperBound)),
+            Some(ErrorCode::UpperBound)
+        );
+        storage.keys.fill(usize::MAX);
+        assert_eq!(storage.keyed_outcome(0, || None), None);
     }
 }

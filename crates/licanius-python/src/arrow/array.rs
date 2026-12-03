@@ -1,7 +1,7 @@
 //! Preflight for the supported fixed-width C Data layouts.
 use arrow_array::ffi::{FFI_ArrowArray, from_ffi_and_data_type};
 use arrow_array::{RecordBatch, StructArray};
-use arrow_buffer::bit_chunk_iterator::UnalignedBitChunk;
+use arrow_buffer::{bit_chunk_iterator::UnalignedBitChunk, bit_iterator::BitSliceIterator};
 use arrow_schema::{DataType, Schema};
 use pyo3::PyResult;
 use std::ffi::c_void;
@@ -255,29 +255,40 @@ where
     let buffer = array.typed_buffer::<T>();
     let in_range = |key| usize::try_from(key).is_ok_and(|key| key < dictionary_len);
     let invalid = "Arrow dictionary key outside the dictionary";
-    if let Some(bits) = validity {
-        let mut nulls = 0;
-        for row in 0..array.len {
-            if bits.is_valid(row) {
-                // SAFETY: the fixed-width value span and alignment were
-                // checked, and this key's validity bit permits reading it.
-                if !in_range(unsafe { buffer.add(array.offset + row).read() }) {
-                    return Err(invalid);
-                }
-            } else {
-                nulls += 1;
+    let check_live = |start: usize, end: usize| {
+        // SAFETY: the fixed-width span and alignment were checked. Callers
+        // pass either the bitmap-free span or a range of live keys only.
+        let keys = unsafe { slice::from_raw_parts(buffer.add(array.offset + start), end - start) };
+        // A branch-free reduction lets the compiler vectorize live spans.
+        // Check at tile boundaries to keep rejection of malformed input prompt.
+        for tile in keys.chunks(4096) {
+            let valid = tile
+                .iter()
+                .copied()
+                .fold(true, |ok, key| ok & in_range(key));
+            if !valid {
+                return Err(invalid);
             }
         }
-        Ok(nulls)
+        Ok(())
+    };
+    let Some(bits) = validity else {
+        return check_live(0, array.len).map(|()| 0);
+    };
+    let nulls = bits.null_count(array.len);
+    if nulls.min(array.len - nulls) <= array.len / 64 {
+        for (start, end) in BitSliceIterator::new(bits.bytes, bits.offset, array.len) {
+            check_live(start, end)?;
+        }
     } else {
-        // SAFETY: the checked span contains only live keys without a bitmap.
-        let keys = unsafe { slice::from_raw_parts(buffer.add(array.offset), array.len) };
-        if keys.iter().copied().all(in_range) {
-            Ok(0)
-        } else {
-            Err(invalid)
+        for row in 0..array.len {
+            // SAFETY: the checked key span is aligned, and the bitmap selects a live key.
+            if bits.is_valid(row) && !in_range(unsafe { buffer.add(array.offset + row).read() }) {
+                return Err(invalid);
+            }
         }
     }
+    Ok(nulls)
 }
 
 fn check_runs(array: ArrayView<'_>, end_type: &DataType, value_type: &DataType) -> Check<()> {
