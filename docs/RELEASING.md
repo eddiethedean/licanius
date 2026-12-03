@@ -37,7 +37,7 @@ Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.1
 
 The macOS Apple Silicon job uses the standard ARM64 hosted `macos-26` image, preserving `MACOSX_DEPLOYMENT_TARGET=11.0`, after repeated `macos-15` runner queue cancellations. The platform and wheel architecture are unchanged. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
 
-Linux wheels use Zig for portable libc compatibility. Musl wheels are installed and tested in matching-architecture Alpine containers; other wheels are tested on native runners. The matrix tests CPython 3.11 and 3.14 on each supported runner where available. Windows ARM64 builds the stable-ABI wheel and smoke-tests it with native CPython 3.14.
+Linux wheels use Zig for portable libc compatibility. Musl wheels are installed and tested in matching-architecture Alpine containers pinned by image index digest. Other wheels are tested on native runners. The matrix tests CPython 3.11 and 3.14 on each supported runner where available. Windows ARM64 builds the stable-ABI wheel and smoke-tests it with native CPython 3.14. The release workflow pins the PyPI publishing action by commit SHA.
 
 Windows ARM64 runs the dependency-free Python row suite on native CPython 3.14. Arrow ingestion is covered on the wheel targets with a compatible PyArrow producer. See [ADR-023](DECISIONS.md) and the [0.1 phase plan](phases/0.1.md).
 

@@ -246,23 +246,24 @@ jobs:
         timeout-minutes: 20
         shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/stress-reports"
+          reports="$RUNNER_TEMP/stress-reports"
+          mkdir -p "$reports"
+          musl_checks='apk add --no-cache git
+          python -m pip install -r requirements-test.txt
+          python -m pip install --no-deps dist/*.whl
+          pytest_status=0
+          python -m pytest -q -p no:cacheprovider || pytest_status=$?
+          python -m pytest -q -p no:cacheprovider --junitxml="$STRESS_REPORT" \
+            tests/stress/stress_rows.py tests/stress/stress_arrow.py || pytest_status=$?
+          exit "$pytest_status"'
+
           musl_status=0
-          for image in python:3.11-alpine3.22 python:3.14-alpine; do
-            docker run --rm --mount "type=bind,source=$PWD,target=/project,readonly" \
-              --mount "type=bind,source=$RUNNER_TEMP/stress-reports,target=/reports" \
-              -e LICANIUS_TEST_REQUIRE_PARALLEL \
-              -e "STRESS_REPORT=/reports/${image#*:}.xml" -w /project "$image" sh -ec '
-              apk add --no-cache git
-              python -m pip install -r requirements-test.txt
-              python -m pip install --no-deps dist/*.whl
-              pytest_status=0
-              python -m pytest -q -p no:cacheprovider || pytest_status=$?
-              python -m pytest -q -p no:cacheprovider --junitxml="$STRESS_REPORT" \
-                tests/stress/stress_rows.py tests/stress/stress_arrow.py || pytest_status=$?
-              exit "$pytest_status"
-            ' || musl_status=$?
-          done
+          # CPython 3.11.15 on Alpine 3.22 (amd64 and arm64).
+          docker run --rm -v "$PWD:/project:ro" -v "$reports:/reports" -e LICANIUS_TEST_REQUIRE_PARALLEL -e STRESS_REPORT=/reports/3.11-alpine3.22.xml -w /project python@sha256:a4fc589b32e824f3f02ed9d7e7be19518aa47e105b80416336af9f202275a489 \
+            sh -ec "$musl_checks" || musl_status=$?
+          # CPython 3.14.10 on Alpine 3.24 (amd64 and arm64).
+          docker run --rm -v "$PWD:/project:ro" -v "$reports:/reports" -e LICANIUS_TEST_REQUIRE_PARALLEL -e STRESS_REPORT=/reports/3.14-alpine.xml -w /project python@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67 \
+            sh -ec "$musl_checks" || musl_status=$?
           exit "$musl_status"
       - name: Upload stress-test results
         if: ${{ always() }}
