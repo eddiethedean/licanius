@@ -111,6 +111,7 @@
 .md-typeset :not(pre) > code { border: 1px solid var(--lc-border); border-radius: .22rem; }
 .md-typeset pre { border: 1px solid var(--lc-border); border-radius: .48rem; }
 .md-typeset pre > code { border-radius: .48rem; }
+.md-code__button:where([data-md-type="copy"]) { color: var(--lc-muted); }
 .md-typeset table:not([class]) {
   background: var(--lc-surface);
   border: 1px solid var(--lc-border);

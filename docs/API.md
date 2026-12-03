@@ -212,7 +212,9 @@ Estimate native capacity through the same checked planner as validation; modes a
 
 ### Options and limits
 
-All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. `max_rows` and `max_batches` also accept `None`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. Estimates for Python row modes require `workers=1`. Arrow detail caps above 1,024 use a single call-wide sample buffer and support adaptive partitioning up to the requested worker ceiling. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
+All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. `max_rows` and `max_batches` also accept `None`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. Estimates for Python row modes require `workers=1`. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
+
+In 0.4.0, Arrow detail caps above 1,024 use a single call-wide sample buffer and can still use multiple partitions up to the requested worker ceiling. In 0.3.0, Arrow validation runs serially at these caps.
 
 ## Reports and issues
 
@@ -333,4 +335,4 @@ In 0.3.0, `SchemaMismatchError`, `MemoryBudgetError`, `LimitExceededError`, and 
 
 ## Release scope
 
-Licanius 0.3.0 supports flat fixed-width numeric and Boolean data, native Arrow scheduling, exact optional summaries, and explicit Python scalar coercion. See the [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) for later phases.
+Licanius 0.4.0 supports fixed-width numeric and Boolean fields in flat, dictionary-encoded, and run-end-encoded Arrow columns. Python record validation uses the same scalar types and supports explicit coercion. Both paths support exact optional failure summaries. See the [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) for later phases.
