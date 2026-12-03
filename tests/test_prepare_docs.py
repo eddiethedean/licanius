@@ -2,6 +2,8 @@ import hashlib
 import html
 import json
 import re
+import sys
+import weakref
 
 import pytest
 
@@ -161,6 +163,36 @@ def test_user_guide_examples_work_in_isolation(path):
     assert examples
     for index, example in enumerate(examples):
         exec(compile(example, f"{path} example {index + 1}", "exec"), {"__name__": "__main__"})
+
+
+def test_benchmark_guide_releases_reports_between_samples(monkeypatch, capsys):
+    import licanius
+
+    path = ROOT / "docs/guide/BENCHMARK_PIPELINE.md"
+    example, _ = re.findall(r"```python\n(.*?)\n```", path.read_text(encoding="utf-8"), re.S)
+    validate_many = licanius.CompiledSchema.validate_many
+    previous_report = None
+
+    class TrackedReport:
+        def __init__(self, report):
+            self.report = report
+
+        def __getattr__(self, name):
+            return getattr(self.report, name)
+
+    def track_report(schema, *args, **options):
+        nonlocal previous_report
+        assert previous_report is None or previous_report() is None
+        report = TrackedReport(validate_many(schema, *args, **options))
+        previous_report = weakref.ref(report)
+        return report
+
+    monkeypatch.setattr(licanius.CompiledSchema, "validate_many", track_report)
+    monkeypatch.setattr(sys, "argv", ["benchmark_arrow.py"])
+    exec(compile(example, str(path), "exec"), {"__name__": "__main__"})
+    result = json.loads(capsys.readouterr().out)
+    assert len(result["validation_ns"]) == 5
+    assert result["managed_bytes"] > 0 and result["effective_workers"] == 1
 
 
 def test_reference_documents_all_public_names_and_report_fields():

@@ -4,7 +4,7 @@ Measure the inputs and reporting behavior your application uses. Start with a sm
 
 ## Measure preparation and validation separately
 
-Save the example as `benchmark_arrow.py`. It times construction of a prepared Arrow table separately from public validation. The validation timer includes the call and its returned report. Verification happens outside the timer. Replace the fixture with a representative prepared batch and set the expected report from a trusted reference before using the result.
+Save the example as `benchmark_arrow.py`. It times construction of a prepared Arrow table separately from public validation. The validation timer includes the call and construction of its report. Each report is checked and released before the next timed call. Replace the fixture with a representative prepared batch and set the expected report from a trusted reference before using the result.
 
 ```python
 from importlib.metadata import version
@@ -55,6 +55,9 @@ def main():
         report = schema.validate_many(table, **options)
         samples_ns.append(perf_counter_ns() - started)
         check_result(report)
+        managed_bytes = report.managed_bytes
+        effective_workers = report.effective_workers
+        del report
 
     print(json.dumps({
         "licanius": version("licanius"),
@@ -68,8 +71,8 @@ def main():
         "prepare_ns": prepare_ns,
         "validation_ns": samples_ns,
         "median_validation_ns": median(samples_ns),
-        "managed_bytes": report.managed_bytes,
-        "effective_workers": report.effective_workers,
+        "managed_bytes": managed_bytes,
+        "effective_workers": effective_workers,
     }))
 
 
