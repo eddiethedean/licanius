@@ -2,6 +2,7 @@ import hashlib
 import html
 import json
 import re
+from io import StringIO
 
 import pytest
 
@@ -146,6 +147,8 @@ def test_homepage_code_example_is_executable(capsys):
 
 @pytest.mark.parametrize("path", [
     "docs/guide/QUICKSTART.md",
+    "docs/guide/PARQUET.md",
+    "docs/guide/CSV_RECORDS.md",
     "docs/guide/SCHEMAS.md",
     "docs/guide/ARROW.md",
     "docs/guide/ROWS.md",
@@ -158,6 +161,32 @@ def test_user_guide_examples_work_in_isolation(path):
     assert examples
     for index, example in enumerate(examples):
         exec(compile(example, f"{path} example {index + 1}", "exec"), {"__name__": "__main__"})
+
+
+@pytest.mark.parametrize(("csv_text", "message"), [
+    ("percent,percent,active\n999,25,true\n", "CSV header"),
+    ("unexpected\n", "CSV header"),
+    ("", "CSV header"),
+    ("percent,active\n25,true\n40\n", "record ending at line 3"),
+    ("percent,active\n25,true,false\n", "record ending at line 2"),
+])
+def test_csv_recipe_rejects_malformed_input(csv_text, message):
+    import licanius as lc
+
+    class Reading(lc.ValidationModel):
+        percent: lc.UInt8
+        active: bool | None
+
+    guide = ROOT / "docs/guide/CSV_RECORDS.md"
+    example = guide.read_text(encoding="utf-8").split("```python\n", 1)[1].split("```", 1)[0]
+    recipe = {"__name__": "__main__"}
+    exec(compile(example, str(guide), "exec"), recipe)
+    records = recipe["csv_records"](StringIO(csv_text), ("percent", "active"))
+    with pytest.raises(lc.ProducerError) as error:
+        Reading.compile().validate_rows(records, coerce=True)
+    cause = error.value.__cause__
+    assert isinstance(cause, ValueError)
+    assert message in str(cause)
 
 
 def test_reference_documents_all_public_names_and_report_fields():

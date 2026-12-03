@@ -55,7 +55,7 @@ print(report.rows_examined, report.error_count)  # 3 1
 assert report.failure_summary[0].count == 1
 ```
 
-`workers` sets a ceiling on native parallelism. A stream is processed one batch at a time, and reported row indices are zero-based across the whole stream. [Arrow validation](https://licanius.readthedocs.io/en/v0.4.0/docs/guide/ARROW/)
+`error_count` is the exact issue total. `errors` is a capped sample, and `truncated` marks omitted details. With `summarize=True`, `failure_summary` gives exact counts by field and code. For Arrow streams, row indices are zero-based across all batches, and `workers` sets a ceiling on native parallelism. [Arrow validation](https://licanius.readthedocs.io/en/v0.4.0/docs/guide/ARROW/)
 
 ## <a name="quick-start"></a>Python records
 
