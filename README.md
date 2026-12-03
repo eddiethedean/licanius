@@ -81,6 +81,8 @@ For more examples, explore the [schema guide](https://licanius.readthedocs.io/en
 
 On a prepared table of five million valid Arrow rows, the published 0.3.0 wheel took **1.761 ms** with one worker and **0.874 ms** with four on an Apple M4 Pro. With four workers, ProofFrame took 5.768 ms through its partition API, PyArrow Acero took 7.321 ms, and Polars expressions took 9.006 ms. Pandera took 3.664 ms with one worker through its Polars backend. The [Arrow peer benchmarks](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#arrow-peer-benchmarks) describe how each tool was configured and what it returns.
 
+On 500K prepared Python dictionaries, a reused Pydantic `TypeAdapter` took **115.663 ms** with `TypedDict` and **333.637 ms** with `BaseModel`. Licanius returned its bounded report in **26.305 ms**. The [bulk Python-record benchmarks](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#bulk-python-records-with-pydantic) include early and late failures and describe the outputs each path produces.
+
 The release-profile charts below come from the separate [0.3.0 release measurements](https://licanius.readthedocs.io/en/latest/docs/releases/0.3.0/), where four-worker Arrow validation took 0.803 ms.
 
 ![Arrow validation latency, worker scaling, managed workspace, and sampled process RSS](https://raw.githubusercontent.com/eddiethedean/licanius/1f99f811eb45f1b710b9990a55c2fb0c728cd3ac/docs/benchmark-graphics/phase-0.3.0-arrow.png)

@@ -18,6 +18,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
     assert "[Arrow peer benchmarks](docs/BENCHMARKS.md#arrow-peer-benchmarks)" in home
+    assert "[bulk Python-record benchmarks](docs/BENCHMARKS.md#bulk-python-records-with-pydantic)" in home
     assert "[roadmap](ROADMAP.md)" in home
     assert "[platform matrix](docs/RELEASING.md#python-wheel-targets)" in home
     assert "[coercion guide](docs/guide/COERCION.md)" in home
@@ -69,7 +70,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
                  "docs/benchmark-graphics/phase-0.3.0-arrow-peer-workers.png",
                  "docs/releases/0.3.0-arrow-peer-workers.json",
                  "docs/releases/0.3.0-arrow-peer-workers-repeat.json",
-                 "benchmarks/phase03_arrow_peers.py",
+                 "benchmarks/phase03_arrow_peers.py", "benchmarks/phase03_pydantic_bulk.py",
+                 "docs/releases/0.3.0-pydantic-bulk-macos-arm64.json",
                  "docs/releases/0.2.0-release-manifest.json",
                  "docs/releases/0.2.0-pypi-verification.json",
                  "docs/releases/0.2.0-published-invalid-rows.json", "docs/phases/0.3.md",

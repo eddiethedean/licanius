@@ -52,6 +52,27 @@ A verification repeat measured 3.979 ms for four Pandera slices and 4.336 ms for
 
 [Raw timing and CPU data](releases/0.3.0-arrow-peer-workers.json) · [Verification repeat](releases/0.3.0-arrow-peer-workers-repeat.json) · [Reproduction commands](../benchmarks/README.md#03-arrow-peer-worker-study)
 
+## Bulk Python records with Pydantic
+
+The existing Pydantic batch baseline builds a strict `TypeAdapter(list[BaseModel])` once and reuses it for all timed `validate_python` calls. The follow-up also measures a strict `TypeAdapter(list[TypedDict])` and the same adapter with `FailFast()` on the outer list. All three adapters use native numeric field constraints. [Pydantic performance guidance](https://pydantic.dev/docs/validation/latest/concepts/performance/)
+
+Each case starts with 500,000 prepared employee dictionaries. The sparse case puts an out-of-range ID in every 100th record. The late-failure case puts the same defect in the final record only. Times are median latency in milliseconds across three fresh-process medians.
+
+| Validation path | All valid | 1% invalid, first at row 99 | Final row invalid |
+|---|---:|---:|---:|
+| Licanius bounded report | 26.305 | 25.871 | 26.089 |
+| Pydantic list of BaseModel instances | 333.637 | 229.536 | 232.845 |
+| Pydantic list of TypedDict dictionaries | 115.663 | 124.651 | 122.833 |
+| Pydantic list of TypedDict dictionaries with FailFast | 121.346 | 0.033 | 122.251 |
+
+The retained `TypedDict` path validated the valid list about **2.9×** as fast as the retained `BaseModel` path in this run. It returned a new list of new dictionaries. Licanius examined all rows, returned an exact count and kept up to 100 error details while preserving the input dictionaries.
+
+`FailFast` raised on the first invalid item. It only checked the first 100 items in the sparse case and reached the last item in the late-failure case. The ordinary Pydantic adapters reported all 5,000 sparse failures through `ValidationError`, with the record index and field in each error location. The benchmark verifies the error records outside the timer.
+
+Run context was an Apple M4 Pro, macOS ARM64, CPython 3.12.13, the published Licanius 0.3.0 wheel, Pydantic 2.13.4 and pydantic-core 2.46.4. Each process reused its prepared list and compiled schema for two warmups and five samples. The samples cover native field constraints and already decoded records. Raw JSON parsing and per-item Python wrap callbacks are separate workloads.
+
+[Raw timings and verification](releases/0.3.0-pydantic-bulk-macos-arm64.json) · [Reproduction commands](../benchmarks/README.md#03-pydantic-bulk-python-records)
+
 ## Historical 0.2.0 comparisons
 
 ### Measurement context
@@ -89,7 +110,7 @@ Licanius used exactly **56,224 bytes** of managed native workspace for the fixed
 | msgspec: per-row Struct discard | 15.736 ms | 0.234 MiB | 78.641 ms | 0.641 MiB |
 | msgspec: retained Struct list | 4.856 ms | 6.828 MiB | 25.400 ms | 34.016 MiB |
 
-Only the prepared, correctly typed valid records are timed in this panel; strict acceptance rules may differ on other Python values (such as integer inputs for float fields). Returned representations differ. Licanius checks the existing records; the peer methods construct models or Structs. Per-row discard checks acceptance but does not recreate Licanius's complete invalid-error reporting; its sampled RSS can be lower than the bounded report path. Retained model lists incur substantially more process memory on these inputs.
+The Pydantic batch path reuses a compiled `TypeAdapter(list[BaseModel])` for `validate_python`. Only the prepared, correctly typed valid records are timed in this panel; strict acceptance rules may differ on other Python values (such as integer inputs for float fields). Returned representations differ. Licanius checks the existing records; the peer methods construct models or Structs. Per-row discard checks acceptance but does not recreate Licanius's complete invalid-error reporting; its sampled RSS can be lower than the bounded report path. Retained model lists incur substantially more process memory on these inputs.
 
 ## Optional coercion
 

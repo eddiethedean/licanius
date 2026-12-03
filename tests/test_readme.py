@@ -126,6 +126,27 @@ def test_readme_benchmark_claims_match_versioned_evidence():
         cells = [f"{peer_ms(engine, pattern, workers):.3f}" for pattern in ("valid", "sparse") for workers in (1, 4)]
         assert "| " + " | ".join((label, *cells)) + " |" in benchmarks
 
+    bulk_path = root / "docs/releases/0.3.0-pydantic-bulk-macos-arm64.json"
+    bulk_runs = json.loads(bulk_path.read_text(encoding="utf-8"))["runs"]
+    for label, engine in (
+        ("Licanius bounded report", "licanius"),
+        ("Pydantic list of BaseModel instances", "pydantic-model"),
+        ("Pydantic list of TypedDict dictionaries", "pydantic-typed-dict"),
+        ("Pydantic list of TypedDict dictionaries with FailFast", "pydantic-typed-dict-fail-fast"),
+    ):
+        cells = [label]
+        for scenario in ("valid", "sparse", "last-row"):
+            samples_ns = [
+                statistics.median(r["wall_ns"]) for r in bulk_runs
+                if r["engine"] == engine and r["scenario"] == scenario
+            ]
+            assert len(samples_ns) == 3
+            value = f"{statistics.median(samples_ns) / 1e6:.3f}"
+            if scenario == "valid" and engine != "pydantic-typed-dict-fail-fast":
+                assert f"**{value} ms**" in readme
+            cells.append(value)
+        assert "| " + " | ".join(cells) + " |" in benchmarks
+
     prefix = "https://raw.githubusercontent.com/eddiethedean/licanius/"
     images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)
     logo, = [image for image in images if image[2] == "docs/assets/licanius-mark.png"]

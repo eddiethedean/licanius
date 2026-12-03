@@ -228,3 +228,15 @@ python benchmarks/phase03_arrow_peers.py --wheel "$wheel" --cpu 'Apple M4 Pro' \
 ```
 
 See the [comparison](../docs/BENCHMARKS.md#arrow-peer-benchmarks) and [retained timings](../docs/releases/0.3.0-arrow-peer-workers.json). The first figure in each bar pair is the one-worker observation. The chart uses the whole-table Pandera path for one worker and the sliced path for four workers.
+
+## 0.3 Pydantic bulk Python records
+
+Use the published macOS ARM64 wheel and CPython 3.12 environment described above. Install the Pydantic pin from the release matrix and the helper dependencies used to load the original strict `BaseModel` adapter.
+
+```bash
+python -m pip install "$wheel" pydantic==2.13.4 msgspec==0.21.1 psutil==7.2.2
+python benchmarks/phase03_pydantic_bulk.py --wheel "$wheel" --cpu 'Apple M4 Pro' \
+  --output /tmp/licanius-pydantic-bulk.json
+```
+
+The runner uses 36 fresh processes with a matched 500K-record fixture, including the first error at index 99 or at the last index. It verifies the exact counts or fail-fast index on invalid input and the output representation on valid input. See the [benchmark results](../docs/BENCHMARKS.md#bulk-python-records-with-pydantic) and [original timing samples](../docs/releases/0.3.0-pydantic-bulk-macos-arm64.json).
