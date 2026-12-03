@@ -1,11 +1,36 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { fileURLToPath } from "node:url";
 
 const fields = ["id", "score", "active"];
 const codes = ["lower_bound", "lower_bound", "upper_bound"];
+const packageVersions = {};
 const compareDetails = ([leftRow, leftField], [rightRow, rightField]) =>
   leftRow - rightRow || leftField - rightField;
+
+function recordPackageVersion(name, entry) {
+  let directory = dirname(entry);
+  while (true) {
+    const path = join(directory, "package.json");
+    if (existsSync(path)) {
+      const manifest = JSON.parse(readFileSync(path, "utf8"));
+      if (manifest.name === name && typeof manifest.version === "string") {
+        packageVersions[name] = manifest.version;
+        return;
+      }
+    }
+    const parent = dirname(directory);
+    if (parent === directory) throw new Error(`no installed package version for ${name} at ${entry}`);
+    directory = parent;
+  }
+}
+
+async function importPeer(name) {
+  recordPackageVersion(name, fileURLToPath(import.meta.resolve(name)));
+  return import(name);
+}
 
 async function prepareRows({ engine, fixture, cap, rows: expectedRows }) {
   const records = JSON.parse(readFileSync(fixture, "utf8"));
@@ -13,7 +38,7 @@ async function prepareRows({ engine, fixture, cap, rows: expectedRows }) {
   let getIssues;
   let fieldName;
   if (engine === "ajv") {
-    const { default: Ajv } = await import("ajv");
+    const { default: Ajv } = await importPeer("ajv");
     const validate = new Ajv({ allErrors: true, ownProperties: true }).compile({
       type: "object",
       required: fields,
@@ -27,6 +52,8 @@ async function prepareRows({ engine, fixture, cap, rows: expectedRows }) {
     getIssues = record => validate(record) ? null : validate.errors;
     fieldName = issue => issue.instancePath.slice(1);
   } else if (engine === "typia") {
+    const requireFromGeneratedValidator = createRequire(new URL("./build/typia.js", import.meta.url));
+    recordPackageVersion("typia", requireFromGeneratedValidator.resolve("typia"));
     const { validateRecord } = await import("./build/typia.js");
     getIssues = record => {
       const result = validateRecord(record);
@@ -34,7 +61,7 @@ async function prepareRows({ engine, fixture, cap, rows: expectedRows }) {
     };
     fieldName = issue => issue.path.slice("$input.".length);
   } else if (engine === "zod") {
-    const { z } = await import("zod");
+    const { z } = await importPeer("zod");
     const schema = z.strictObject({
       id: z.uint32().min(1), score: z.number().min(0).max(100), active: z.boolean(),
     });
@@ -70,7 +97,7 @@ async function prepareRows({ engine, fixture, cap, rows: expectedRows }) {
 }
 
 async function prepareArrowJS({ layout, fixture, cap, rows, minimum }) {
-  const { tableFromIPC } = await import("apache-arrow");
+  const { tableFromIPC } = await importPeer("apache-arrow");
   const table = tableFromIPC(readFileSync(fixture));
   const wide = layout === "arrow-u64";
   const idMinimum = wide ? BigInt(minimum) : Number(minimum);
@@ -111,12 +138,12 @@ async function prepareArrowJS({ layout, fixture, cap, rows, minimum }) {
 }
 
 async function preparePolars({ engine, layout, fixture, cap, rows, minimum }) {
-  const { default: pl } = await import("nodejs-polars");
+  const { default: pl } = await importPeer("nodejs-polars");
   const frame = pl.readIPCStream(readFileSync(fixture));
   if (frame.height !== rows) throw new Error("unexpected Polars height");
   const table = frame.lazy();
   if (engine === "frictionless") {
-    const { inspectTable } = await import("@frictionless-ts/table");
+    const { inspectTable } = await importPeer("@frictionless-ts/table");
     const schema = {
       fields: [
         { name: "id", type: "integer", constraints: { required: true, minimum: 1 } },
@@ -161,6 +188,7 @@ async function preparePolars({ engine, layout, fixture, cap, rows, minimum }) {
 
 async function prepareDuckDB({ fixture, cap, rows, minimum }) {
   const require = createRequire(import.meta.url);
+  recordPackageVersion("@duckdb/duckdb-wasm", require.resolve("@duckdb/duckdb-wasm/blocking"));
   const duckdb = require("@duckdb/duckdb-wasm/blocking");
   const db = await duckdb.createDuckDB({
     mvp: { mainModule: require.resolve("@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm") },
@@ -199,6 +227,8 @@ async function prepareDuckDB({ fixture, cap, rows, minimum }) {
 }
 
 async function preparePrototype({ engine, layout, fixture, cap, minimum, prototypeAddon }) {
+  const requireFromPrototype = createRequire(new URL("./node_prototype/prototype.mjs", import.meta.url));
+  recordPackageVersion("apache-arrow", requireFromPrototype.resolve("apache-arrow"));
   const { loadPrototype } = await import("./node_prototype/prototype.mjs");
   const validator = loadPrototype(prototypeAddon).compile([
     { name: "id", kind: layout === "arrow-u64" ? "uint64" : "uint32", minimum },
@@ -212,7 +242,7 @@ async function preparePrototype({ engine, layout, fixture, cap, minimum, prototy
     return () => validator.validatePrepared(prepared, options);
   }
   if (engine === "node-licanius-ipc") return () => validator.validateIpc(input, options);
-  const { tableFromIPC } = await import("apache-arrow");
+  const { tableFromIPC } = await importPeer("apache-arrow");
   const table = tableFromIPC(input);
   return () => validator.validateTable(table, options);
 }
@@ -249,7 +279,7 @@ async function main(settings) {
   }
   const input = createInterface({ input: process.stdin });
   const started = input[Symbol.asyncIterator]().next();
-  console.log(JSON.stringify({ phase: "ready" }));
+  console.log(JSON.stringify({ phase: "ready", node_package_versions: packageVersions }));
   if ((await started).value !== "START") throw new Error("missing start signal");
   input.close();
   process.stdin.pause();

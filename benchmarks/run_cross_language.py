@@ -72,44 +72,42 @@ class Case:
 
 
 def write_fixture(case, directory):
+    def values(index):
+        bad = case.distribution == "dense" or (
+            case.distribution == "sparse" and index % SPARSE_INTERVAL == FIRST_SPARSE_ROW
+        )
+        row_id = case.minimum - 1 if bad else case.minimum + index
+        active = index % 2 == 0
+        score = (-1.5 if active else 100.5) if bad else index % 100 + 0.5
+        return row_id, score, active
+
     if case.layout == "rows":
         path = directory / f"{case.fixture_name}.json"
         with path.open("w", encoding="utf-8") as output:
             output.write("[")
             for index in range(case.rows):
-                bad = case.distribution == "dense" or (
-                    case.distribution == "sparse" and index % SPARSE_INTERVAL == FIRST_SPARSE_ROW
-                )
-                row = {
-                    "id": 0 if bad else index + 1,
-                    "score": (-1.5 if index % 2 == 0 else 100.5) if bad else index % 100 + 0.5,
-                    "active": index % 2 == 0,
-                }
+                row_id, score, active = values(index)
                 if index:
                     output.write(",")
-                output.write(json.dumps(row, separators=(",", ":")))
+                output.write(json.dumps({"id": row_id, "score": score, "active": active}, separators=(",", ":")))
             output.write("]")
         return path
 
-    import numpy as np
     import pyarrow as pa
 
     path = directory / f"{case.fixture_name}.arrow"
-    dtype = np.uint64 if case.layout == "arrow-u64" else np.uint32
-    ids = np.arange(case.rows, dtype=dtype) + case.minimum
-    index = np.arange(case.rows)
-    scores = (index % 100).astype(np.float64) + 0.5
-    if case.distribution == "dense":
-        failures = slice(None)
-    elif case.distribution == "sparse":
-        failures = slice(FIRST_SPARSE_ROW, None, SPARSE_INTERVAL)
-    else:
-        failures = slice(0, 0)
-    ids[failures] = case.minimum - 1
-    scores[failures] = np.where(index[failures] % 2 == 0, -1.5, 100.5)
-    table = pa.table({"id": ids, "score": scores, "active": index % 2 == 0})
-    with pa.ipc.new_stream(str(path), table.schema) as writer:
-        writer.write_table(table, max_chunksize=262144)
+    id_type = pa.uint64() if case.layout == "arrow-u64" else pa.uint32()
+    schema = pa.schema([("id", id_type), ("score", pa.float64()), ("active", pa.bool_())])
+    batch_size = 262144
+    with pa.ipc.new_stream(str(path), schema) as writer:
+        for start in range(0, case.rows, batch_size):
+            ids, scores, active_flags = [], [], []
+            for index in range(start, min(start + batch_size, case.rows)):
+                row_id, score, active = values(index)
+                ids.append(row_id)
+                scores.append(score)
+                active_flags.append(active)
+            writer.write_batch(pa.record_batch([ids, scores, active_flags], schema=schema))
     return path
 
 
@@ -216,7 +214,8 @@ def run_worker(command, interval, env):
                               stderr=stderr, text=True, env=env) as worker:
             try:
                 ready_line = executor.submit(worker.stdout.readline).result(timeout=180)
-                if not ready_line or json.loads(ready_line) != {"phase": "ready"}:
+                ready = json.loads(ready_line) if ready_line else {}
+                if ready.get("phase") != "ready":
                     raise RuntimeError(f"unexpected readiness record {ready_line!r}")
                 process = psutil.Process(worker.pid)
                 baseline = peak = process.memory_info().rss
@@ -240,6 +239,8 @@ def run_worker(command, interval, env):
                 result = json.loads(line)
                 if result.pop("phase", None) != "result":
                     raise RuntimeError(f"unexpected result {result!r}")
+                if "node_package_versions" in ready:
+                    result["node_package_versions"] = ready["node_package_versions"]
                 result["rss"] = {"baseline_bytes": baseline, "peak_bytes": peak, "samples": samples}
                 return result
             except Exception as error:
@@ -327,7 +328,7 @@ def main():
                         "numpy": np.__version__, "psutil": psutil.__version__,
                         "rustc": command_version(["rustc", "--version"]), "maturin": command_version(["maturin", "--version"]),
                         "load_start": os.getloadavg() if hasattr(os, "getloadavg") else None},
-        "node_package_versions": json.loads(lockfile.read_text())["packages"][""]["dependencies"],
+        "node_package_versions": {},
         "configuration": {"seed": SEED, "processes": args.processes, "warmups": args.warmups,
                           "repetitions": args.repetitions, "rss_interval_ms": args.rss_interval_ms,
                           "licanius_workers": 1, "polars_max_threads": 1, "duckdb_threads": 1},
@@ -369,6 +370,13 @@ def main():
                     record = run_worker(command, args.rss_interval_ms / 1000, env)
                 except RuntimeError as error:
                     raise RuntimeError(f"{case} / {engine}: {error}") from error
+                if engine != "licanius":
+                    versions = record.pop("node_package_versions", None)
+                    if not versions:
+                        raise ValueError(f"{engine} did not report its resolved package versions")
+                    previous = payload["node_package_versions"].setdefault(engine, versions)
+                    if previous != versions:
+                        raise ValueError(f"{engine} changed package versions during the run: {previous} vs {versions}")
                 outputs = record.pop("outputs")
                 if len(outputs) != repetitions or len(record["timings_ns"]) != repetitions:
                     raise ValueError(f"inconsistent repetition count for {case} / {engine}")
