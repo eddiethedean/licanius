@@ -55,6 +55,10 @@ def _capacities(data: dict[str, typing.Any], *, rows: bool) -> tuple[tuple[str, 
         capacities.append(("worker_handles", data["scheduler_bytes"]))
     if data.get("summary_bytes"):
         capacities.append(("failure_summary", data["summary_bytes"]))
+    if data.get("dictionary_cache_bytes"):
+        capacities.append(("dictionary_cache", data["dictionary_cache_bytes"]))
+    if data.get("report_fill_bytes"):
+        capacities.append(("report_fill", data["report_fill_bytes"]))
     return tuple(capacities)
 
 
@@ -64,8 +68,6 @@ def _workspace_estimate_from_native(data: dict[str, typing.Any], mode: str, work
         assumptions = ("Python record traversal is serial",)
     elif workers == 1:
         assumptions = ("One requested Arrow partition",)
-    elif bound == 1:
-        assumptions = ("Arrow detail caps above 1024 use serial execution",)
     else:
         assumptions = (
             "Reserve for the requested maximum before Arrow export",

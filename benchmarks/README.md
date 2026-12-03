@@ -314,3 +314,23 @@ python benchmarks/phase03_pydantic_bulk.py --wheel "$wheel" --cpu 'Apple M4 Pro'
 ```
 
 The runner uses 36 fresh processes with a matched 500K-record fixture, including the first error at index 99 or at the last index. It verifies the exact counts or fail-fast index on invalid input and the output representation on valid input. See the [benchmark results](../docs/BENCHMARKS.md#bulk-python-records-with-pydantic) and [original timing samples](../docs/releases/0.3.0-pydantic-bulk-macos-arm64.json).
+
+## Phase 0.4 encoded Arrow and report quotas
+
+The runner uses an installed release-profile candidate, the published 0.3.0 wheel, and an optional candidate build with the dictionary outcome cache disabled. Use the same Python and Arrow dependencies for each artifact. The full protocol runs three fresh processes per case, with two warmups and five measured public calls. Use `--groups` to select `ree`, `dictionary`, `report`, `memory`, or `regression`.
+
+```bash
+maturin build --release --locked --out "$benchmark_run/candidate"
+maturin build --release --locked --features dictionary-uncached --out "$benchmark_run/uncached"
+python -m pip download --no-deps --only-binary=:all: --dest "$benchmark_run/published" licanius==0.3.0
+for artifact in candidate published uncached; do
+  python -m pip install --no-deps --target "$benchmark_run/$artifact-site" "$benchmark_run/$artifact/"*.whl
+done
+python benchmarks/run_phase_04.py \
+  --candidate-site "$benchmark_run/candidate-site" --candidate-wheel "$benchmark_run/candidate/"*.whl \
+  --published-site "$benchmark_run/published-site" --published-wheel "$benchmark_run/published/"*.whl \
+  --uncached-site "$benchmark_run/uncached-site" --uncached-wheel "$benchmark_run/uncached/"*.whl \
+  --output "$benchmark_run/phase-0.4.json"
+```
+
+The matrix compares prepared encoded and flat Arrow layouts with matching rules and exact reports. Publication-baseline comparisons use flat input or prepared Python records. The export-only control records producer setup separately. The evidence distinguishes managed bytes, producer buffers, shallow retained Python detail containers and externally sampled process RSS. [Benchmark protocol](../docs/phases/0.4.md#6-benchmark-protocol)

@@ -11,7 +11,7 @@ use crate::numeric::{PreparedRule, check_float, check_integer, check_signed};
 use crate::report::Accumulator;
 use crate::schema_match::matches_physical_type;
 use crate::simd::{self, PORTABLE, Reducer};
-use crate::{CompiledSchema, ErrorCode, FieldSpec, PrimitiveType};
+use crate::{ArrowStorage, CompiledSchema, ErrorCode, FieldSpec, PrimitiveType};
 
 impl Accumulator {
     #[cfg(test)]
@@ -35,13 +35,13 @@ impl Accumulator {
         if fields.len() != schema.fields().len() {
             return Err(CoreError::BatchSchema("record batch column count mismatch"));
         }
-        for (expected, actual) in schema.fields().iter().zip(fields) {
+        for (index, (expected, actual)) in schema.fields().iter().zip(fields).enumerate() {
             if actual.name() != &expected.name {
                 return Err(CoreError::BatchSchema(
                     "record batch field name or order mismatch",
                 ));
             }
-            if !matches_physical_type(expected, actual) {
+            if !matches_physical_type(expected, schema.arrow_storage(index), actual) {
                 return Err(CoreError::BatchSchema(
                     "record batch physical type mismatch",
                 ));
@@ -50,20 +50,9 @@ impl Accumulator {
 
         let batch_rows = u64::try_from(batch.num_rows())
             .map_err(|_| CoreError::CountOverflow("row count overflow"))?;
-        let final_rows = self
-            .rows_examined
+        self.rows_examined
             .checked_add(batch_rows)
-            .ok_or(CoreError::CountOverflow("row count overflow"))?;
-        // Each field contributes at most one error per row. Check the worst-case
-        // addition once before using infallible per-column reductions.
-        let cells = batch_rows
-            .checked_mul(schema.fields().len() as u64)
-            .ok_or(CoreError::CountOverflow("error count overflow"))?;
-        self.error_count
-            .checked_add(cells)
-            .ok_or(CoreError::CountOverflow("error count overflow"))?;
-
-        Ok(final_rows)
+            .ok_or(CoreError::CountOverflow("row count overflow"))
     }
 
     pub(crate) fn scan_batch(
@@ -89,6 +78,11 @@ impl Accumulator {
         for (field_index, rule) in schema.prepared_rules().iter().enumerate() {
             let field = &schema.fields()[field_index];
             let array = batch.column(field_index);
+            let storage = schema.arrow_storage(field_index);
+            if storage != ArrowStorage::Flat {
+                self.scan_encoded(array.as_ref(), field, field_index, storage, rows.clone())?;
+                continue;
+            }
             match *rule {
                 PreparedRule::UInt8(range) => scan_column!(
                     UInt8Array,
@@ -205,8 +199,8 @@ impl Accumulator {
         Ok(())
     }
 
-    fn null_run(&mut self, start: usize, end: usize, field: usize) {
-        self.error_count += (end - start) as u64;
+    fn null_run(&mut self, start: usize, end: usize, field: usize) -> Result<(), CoreError> {
+        self.add_group(field, ErrorCode::NullNotAllowed, (end - start) as u64)?;
         for index in start..end {
             let row = self.rows_examined + index as u64;
             if !self.can_sample(row, field) {
@@ -214,6 +208,7 @@ impl Accumulator {
             }
             self.sample(row, field, ErrorCode::NullNotAllowed);
         }
+        Ok(())
     }
 
     /// Count contiguous values without constructing diagnostics; only revisit failing tiles
@@ -283,10 +278,7 @@ impl Accumulator {
         if known_null_count == Some(len) {
             if !field.nullable {
                 self.backends |= PORTABLE;
-                self.null_run(start_row, start_row + len, index);
-                if let Some(summary) = &mut self.summary {
-                    summary.add(Some(index), ErrorCode::NullNotAllowed, len as u64)?;
-                }
+                self.null_run(start_row, start_row + len, index)?;
             }
             return Ok(());
         }
@@ -347,13 +339,13 @@ impl Accumulator {
                 let mut previous = 0;
                 for (start, end) in validity.valid_slices() {
                     if !field.nullable {
-                        self.null_run(start_row + previous, start_row + start, index);
+                        self.null_run(start_row + previous, start_row + start, index)?;
                     }
                     self.scan_values(&values[start..end], start_row + start, index, count, code)?;
                     previous = end;
                 }
                 if !field.nullable {
-                    self.null_run(start_row + previous, start_row + len, index);
+                    self.null_run(start_row + previous, start_row + len, index)?;
                 }
             } else {
                 let chunks = validity.chunks();
@@ -383,7 +375,7 @@ impl Accumulator {
                         None => count_valid_word(values, valid, |v| code(v).is_some()),
                     };
                     let bad = numeric_bad + null_bad.count_ones() as usize;
-                    self.error_count += bad as u64;
+                    self.add_errors(bad as u64)?;
                     if bad == 0
                         || !self.can_sample(self.rows_examined + (start_row + start) as u64, index)
                     {
@@ -454,11 +446,7 @@ impl Accumulator {
                 bad &= bad - 1;
             }
         }
-        self.error_count += count;
-        if let Some(summary) = &mut self.summary {
-            summary.add(Some(field), ErrorCode::NullNotAllowed, count)?;
-        }
-        Ok(())
+        self.add_group(field, ErrorCode::NullNotAllowed, count)
     }
 
     fn scan_boolean(
@@ -480,10 +468,7 @@ impl Accumulator {
         if known_count == Some(len) {
             if !field.nullable {
                 self.backends |= PORTABLE;
-                self.null_run(rows.start, rows.end, index);
-                if let Some(summary) = &mut self.summary {
-                    summary.add(Some(index), ErrorCode::NullNotAllowed, len as u64)?;
-                }
+                self.null_run(rows.start, rows.end, index)?;
             }
             return Ok(());
         }
@@ -508,7 +493,7 @@ impl Accumulator {
                 }
             });
         }
-        let mut scan = |start: usize, end: usize| {
+        let mut scan = |start: usize, end: usize| -> Result<(), CoreError> {
             // BooleanBuffer::slice is a borrowed buffer view, not expanded values.
             let bad = match (false_code.is_some(), true_code.is_some()) {
                 (false, false) => 0,
@@ -527,9 +512,9 @@ impl Accumulator {
                             .sum::<usize>()
                 }
             };
-            self.error_count += bad as u64;
+            self.add_errors(bad as u64)?;
             if bad == 0 {
-                return;
+                return Ok(());
             }
             for pos in start..end {
                 let row = self.rows_examined + (rows.start + pos) as u64;
@@ -544,6 +529,7 @@ impl Accumulator {
                     self.sample(row, index, code);
                 }
             }
+            Ok(())
         };
         if let Some(validity) = validity {
             let value_chunks = values.chunks();
@@ -563,7 +549,7 @@ impl Accumulator {
                 if true_code.is_some() {
                     bad |= value_word & valid;
                 }
-                self.error_count += bad.count_ones() as u64;
+                self.add_errors(bad.count_ones() as u64)?;
                 while bad != 0 {
                     let bit = bad.trailing_zeros() as usize;
                     let row = self.rows_examined + (rows.start + start + bit) as u64;
@@ -582,7 +568,7 @@ impl Accumulator {
                 }
             }
         } else {
-            scan(0, len);
+            scan(0, len)?;
         }
         Ok(())
     }
@@ -596,12 +582,7 @@ impl Accumulator {
     ) -> Result<(), CoreError> {
         for pos in 0..len {
             if let Some(code) = code_at(pos) {
-                self.summary
-                    .as_mut()
-                    .expect("enabled summary")
-                    .add(Some(field), code, 1)?;
-                // Group and batch totals are bounded by preflight_batch.
-                self.error_count += 1;
+                self.add_group(field, code, 1)?;
                 self.sample(self.rows_examined + (start + pos) as u64, field, code);
             }
         }
@@ -722,7 +703,7 @@ trait TileCounts {
 impl TileCounts for usize {
     #[inline]
     fn accumulate(self, scan: &mut Accumulator, _field: usize) -> Result<usize, CoreError> {
-        scan.error_count += self as u64;
+        scan.add_errors(self as u64)?;
         Ok(self)
     }
 }
@@ -740,7 +721,7 @@ impl TileCounts for RangeCounts {
         summary.add(Some(field), ErrorCode::LowerBound, self.lower as u64)?;
         summary.add(Some(field), ErrorCode::UpperBound, self.upper as u64)?;
         summary.add(Some(field), ErrorCode::NonFinite, self.non_finite as u64)?;
-        // The three predicates are disjoint and each tile was bounded in preflight.
+        // The three predicates are disjoint within the tile.
         (self.lower + self.upper + self.non_finite).accumulate(scan, field)
     }
 }

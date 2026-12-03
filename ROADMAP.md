@@ -98,16 +98,17 @@ Phase gates:
 
 Depends on 0.3.0. Outcome: validate physical compression directly and collect globally bounded reports.
 
+The [0.4 implementation plan](docs/phases/0.4.md) specifies the candidate API, supported layouts, failure and ownership rules, checked reservations, and acceptance gates. Its [benchmark protocol](docs/phases/0.4.md#6-benchmark-protocol) defines the release evidence against published 0.3.0.
+
 Scope:
-- Explicit storage descriptors for run-end and dictionary encodings, logical rows preserved. Run-end weighted counts, slice clipping; dictionary checks referenced values only, null keys and null values separately, malformed indices rejected safely. No decode or silent storage interchange.
-- Use bounded cache for dictionary outcomes; measure cost vs flat path, no assumed speed advantage.
-- For small dictionaries prefer a fixed dense code table; for larger ones use a fixed-size direct-mapped outcome cache with key verification and collision fallback. Separate all-valid-key counting from nullable keys and stop sampling once later rows cannot improve the prefix. Schedule encoded work by physical runs/keys and visit one value per clipped run; expand only the requested diagnostic indices.
-- Global report quota/prefix allocation for large max_errors. Exact count then deterministic bounded fill or equivalent safe algorithm; small-cap strategy selected from evidence. Account output-construction costs separately.
+- Explicit Arrow storage markers for dictionary and run-end encoding over existing fixed-width scalars, including mixed flat and encoded columns. Preserve logical nulls, exact counts and summaries across slices, batches and workers. Reject incompatible or malformed storage explicitly.
+- Count by clipped run length and check dictionary values on reference. Use bounded outcome caches and schedule encoded work using physical runs and key traffic. Borrow buffers throughout the scan.
+- Reserve one call-wide native sample buffer for large `max_errors`, compute exact partition quotas and fill the ordered prefix. Keep one-pass stream consumption and account for Python report construction separately.
 
 Phase gates:
-- **4A:** encoded-vs-flat oracle for logical count and prefix, multiple index widths, nonzero slices, unreferenced invalid dictionary entries, nulls, empty/run-boundary and malformed safe fixtures.
-- **4B:** report capacity scales O(K + W + F + bounded cache) for adaptive large-cap strategy, not O(K×W). 1M all-invalid / 100K cap and 100 rows / 1M cap test budget boundaries and exact prefix at 1/4/8 workers. No expansion proportional to logical rows. Document Python report allocations separately.
-- **4C:** 20M logical run-end rows with 1K runs, flat equivalent; show algorithmic skip and physical bytes; 5M dictionary/flat measured even if slower. Repeat on two hardware families before claiming SIMD portability.
+- **4A:** independent encoded-vs-flat oracle for logical counts, summaries and prefixes across declared widths, slices and chunks. Require raw C Array and C Stream preflight, exactly-once cleanup, nullability flag parity and detection of encoded child extensions. See the [required ingestion regressions](docs/phases/0.4.md#required-4a-ingestion-regressions).
+- **4B:** large-report capacity scales as O(K + W + F + bounded cache). Test exact budgets and prefix at worker requests 1/4/8 for 1M all-invalid rows with cap 100K and 100 rows with cap 1M. Prove bounded scratch without logical expansion and itemize Python report allocations.
+- **4C:** measure 20M logical run-end rows with 1K runs and 5M dictionary rows against prepared flat equivalents. Record physical work and bytes, slower cases and inherited regressions against 0.3.0. Repeat on two hardware families before claiming SIMD portability or cross-family performance.
 - **4D:** all U gates pass; storage descriptors remain opt-in and unsupported encodings explicit.
 - **4E:** verify dense/cache/collision cases and unused dictionary values, small vs large cap crossover with exact disjoint quotas, in-place reuse, and physical-work scheduling. Compare cap 0/100/4096/100K/1M, short inputs with oversized caps, sliced runs and distributions around cache capacity; prove checked counts and complete ordered prefix without expansion. See [encoded and report optimizations](docs/OPTIMIZATIONS.md#04--encoded-layouts-and-large-reports).
 
@@ -277,4 +278,4 @@ GPU, persistent validation attestations or trusted statistics skipping, distribu
 
 ## Next work
 
-Complete the maintainer tagging and publication steps for [0.3.0](docs/releases/0.3.0.md). Phase 0.4 remains planned and depends on the 0.3.0 release.
+Phase 0.4 is the next release candidate. Track its implementation and evidence against the [phase gates](docs/phases/0.4.md#5-acceptance-gates). The [0.3.0 release](docs/releases/0.3.0.md) is the published baseline.

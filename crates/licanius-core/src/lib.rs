@@ -5,6 +5,7 @@
 #![deny(unsafe_code)]
 
 mod arrow_kernels;
+mod encoded;
 mod error;
 mod execution;
 mod numeric;
@@ -22,7 +23,8 @@ pub use report::{
     BoundedText, ErrorCode, ErrorSample, SAMPLE_BYTES, ValidationReport, bounded_text,
 };
 pub use schema::{
-    Bound, BoundValue, CompiledField, CompiledSchema, FieldRules, FieldSpec, PrimitiveType,
+    ArrowStorage, Bound, BoundValue, CompiledField, CompiledSchema, FieldRules, FieldSpec,
+    PrimitiveType,
 };
 pub use schema_match::{
     SCHEMA_ISSUE_BYTES, SchemaComparisonError, SchemaIssue, SchemaIssueCode, SchemaReport,

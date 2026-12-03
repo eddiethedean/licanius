@@ -56,6 +56,41 @@ impl PrimitiveType {
     }
 }
 
+/// Physical Arrow storage for a field. Its constraints always use the scalar type.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ArrowStorage {
+    #[default]
+    Flat,
+    Dictionary(PrimitiveType),
+    RunEndEncoded(PrimitiveType),
+}
+
+impl ArrowStorage {
+    fn validate(self) -> Result<(), String> {
+        use PrimitiveType::*;
+        match self {
+            Self::Flat
+            | Self::Dictionary(Int8 | Int16 | Int32 | Int64 | UInt8 | UInt16 | UInt32 | UInt64)
+            | Self::RunEndEncoded(Int16 | Int32 | Int64) => Ok(()),
+            Self::Dictionary(_) => Err("dictionary keys require an integer type".into()),
+            Self::RunEndEncoded(_) => Err("run ends require Int16, Int32 or Int64".into()),
+        }
+    }
+
+    pub(crate) fn data_type(self, primitive: PrimitiveType) -> DataType {
+        use arrow_schema::Field;
+        let value = primitive.arrow_type();
+        match self {
+            Self::Flat => value,
+            Self::Dictionary(key) => DataType::Dictionary(key.arrow_type().into(), value.into()),
+            Self::RunEndEncoded(end) => DataType::RunEndEncoded(
+                Field::new("run_ends", end.arrow_type(), false).into(),
+                Field::new("values", value, true).into(),
+            ),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BoundValue {
     Integer(u64),
@@ -104,17 +139,39 @@ impl<'a> CompiledField<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompiledSchema {
     fields: Vec<FieldSpec>,
+    storage: Vec<ArrowStorage>,
+    has_dictionary: bool,
     lookup: Option<HashMap<String, usize>>,
     prepared_rules: Vec<PreparedRule>,
 }
 
 impl CompiledSchema {
-    pub fn new(mut fields: Vec<FieldSpec>) -> Result<Self, String> {
+    pub fn new(fields: Vec<FieldSpec>) -> Result<Self, String> {
+        Self::with_arrow_storage(fields, Vec::new())
+    }
+
+    /// An empty storage vector declares flat storage for every field.
+    pub fn with_arrow_storage(
+        mut fields: Vec<FieldSpec>,
+        mut storage: Vec<ArrowStorage>,
+    ) -> Result<Self, String> {
         if fields.is_empty() {
             return Err("a ValidationModel must declare at least one supported field".into());
         }
         if fields.len() > u32::MAX as usize {
             return Err("schema has more fields than the supported u32 index domain".into());
+        }
+        if !storage.is_empty() && storage.len() != fields.len() {
+            return Err("Arrow storage count must match declared field count".into());
+        }
+        for layout in &storage {
+            layout.validate()?;
+        }
+        let has_dictionary = storage
+            .iter()
+            .any(|s| matches!(s, ArrowStorage::Dictionary(_)));
+        if storage.iter().all(|s| *s == ArrowStorage::Flat) {
+            storage = Vec::new();
         }
         let mut names = HashSet::with_capacity(fields.len());
         for field in &fields {
@@ -149,6 +206,8 @@ impl CompiledSchema {
         prepared_rules.extend(fields.iter().map(PreparedRule::compile));
         Ok(Self {
             fields,
+            storage,
+            has_dictionary,
             lookup,
             prepared_rules,
         })
@@ -156,6 +215,14 @@ impl CompiledSchema {
 
     pub fn fields(&self) -> &[FieldSpec] {
         &self.fields
+    }
+
+    pub fn arrow_storage(&self, index: usize) -> ArrowStorage {
+        self.storage.get(index).copied().unwrap_or_default()
+    }
+
+    pub fn has_dictionary(&self) -> bool {
+        self.has_dictionary
     }
 
     pub fn field(&self, index: usize) -> Option<CompiledField<'_>> {
@@ -181,10 +248,11 @@ impl CompiledSchema {
         Arc::new(Schema::new(
             self.fields
                 .iter()
-                .map(|field| {
+                .enumerate()
+                .map(|(index, field)| {
                     arrow_schema::Field::new(
                         &field.name,
-                        field.primitive.arrow_type(),
+                        self.arrow_storage(index).data_type(field.primitive),
                         field.nullable,
                     )
                 })

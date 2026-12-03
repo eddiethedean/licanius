@@ -1,13 +1,13 @@
-use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema, from_ffi_and_data_type};
+use arrow_array::RecordBatch;
+use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema};
 use arrow_array::ffi_stream::FFI_ArrowArrayStream;
-use arrow_array::{Array, RecordBatch, RecordBatchOptions, StructArray};
-use arrow_schema::{DataType, Schema};
+use arrow_schema::Schema;
 use licanius_core::bounded_text;
 use pyo3::{PyErr, PyResult};
 use std::sync::Arc;
 
-use super::{ensure_nonnull_record_root, metadata::import_record_schema};
-use crate::NativeProducerError;
+use super::{array::import_batch, metadata::import_record_schema};
+use crate::{NativeProducerError, NativeUnsupportedInputError};
 
 /// Keep the record root intact until its validity has been checked.
 pub(super) struct RecordStream {
@@ -38,7 +38,7 @@ impl RecordStream {
             ));
         }
         let schema = import_record_schema(&schema, |error| {
-            NativeProducerError::new_err(error.to_string())
+            NativeUnsupportedInputError::new_err(error.to_string())
         })?;
         Ok(Self {
             stream,
@@ -72,22 +72,7 @@ impl RecordStream {
         let Some(array) = self.next_array()? else {
             return Ok(None);
         };
-        let data_type = DataType::Struct(self.schema.fields().clone());
-        // SAFETY: `array` was returned by this stream's get_next callback and
-        // its physical layout matches the schema obtained from the same stream.
-        let data = unsafe { from_ffi_and_data_type(array, data_type) }
-            .map_err(|error| NativeProducerError::new_err(error.to_string()))?;
-        let root = StructArray::from(data);
-        ensure_nonnull_record_root(&root)?;
-        let rows = root.len();
-        let (_, columns, _) = root.into_parts();
-        RecordBatch::try_new_with_options(
-            self.schema(),
-            columns,
-            &RecordBatchOptions::new().with_row_count(Some(rows)),
-        )
-        .map(Some)
-        .map_err(|error| NativeProducerError::new_err(error.to_string()))
+        import_batch(array, &self.schema).map(Some)
     }
 }
 

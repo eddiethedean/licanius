@@ -31,6 +31,8 @@ else:
 
 When Arrow field names or order differ, 0.3.0 reserves a name index sized to the supplied and declared schemas. Mismatch reports include this capacity as `schema_name_lookup`. Matching ordered names, including a type-only mismatch, require no name index.
 
+The 0.4 candidate reserves the requested native cell sample capacity once per Arrow call above cap 1,024. It assigns exact quotas to the contributing partitions and fills the global prefix in batch order. Matching-input estimates cover the whole requested cell capacity even for a short source. A wide or incompatible source may need more budget after export to retain its structural issue details. Python objects are materialized only for retained details.
+
 !!! warning "Managed bytes are not process RAM"
     The budget excludes compiled schemas, original source data, producer/export allocations, Python report objects, normalized output, and allocator/runtime overhead. RSS measures process memory and sampled peaks can miss short-lived allocations. A workspace estimate is not an RSS prediction or a hard process RAM limit.
 

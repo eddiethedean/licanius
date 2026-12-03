@@ -11,6 +11,7 @@ publish.workspace = true
 [features]
 # Internal parity and benchmark build. Published wheels use runtime dispatch.
 portable-only = []
+dictionary-uncached = []
 
 [dependencies]
 arrow-array = { version = "=60.1.0", default-features = false, features = ["ffi"] }

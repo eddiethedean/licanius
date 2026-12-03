@@ -1,13 +1,11 @@
-use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema, from_ffi_and_data_type};
+use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema};
 use arrow_array::ffi_stream::FFI_ArrowArrayStream;
-use arrow_array::{Array, RecordBatch, RecordBatchOptions, StructArray};
-use arrow_schema::{DataType, Schema};
+use arrow_schema::Schema;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyCapsule, PyTuple};
-use std::sync::Arc;
 
-use super::{ensure_nonnull_record_root, metadata::import_record_schema};
+use super::metadata::import_record_schema;
 use crate::NativeUnsupportedInputError;
 
 pub(super) fn import_schema_capsule(
@@ -47,33 +45,17 @@ fn ensure_live_array(array: &FFI_ArrowArray) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub(super) fn import_array(
+pub(super) fn take_array_capsule(
     py: Python<'_>,
     array_capsule: &Bound<'_, PyAny>,
-    schema: Schema,
-) -> PyResult<RecordBatch> {
+) -> PyResult<FFI_ArrowArray> {
     let array_pointer = capsule_pointer(array_capsule, b"arrow_array\0", py)?;
     // SAFETY: the validated Arrow array capsule owns a live initialized
     // FFI_ArrowArray under the Arrow C Data contract. `from_raw` transfers its
     // release callback to this Rust value and clears the capsule's callback.
     let ffi_array = unsafe { FFI_ArrowArray::from_raw(array_pointer.cast()) };
     ensure_live_array(&ffi_array).map_err(NativeUnsupportedInputError::new_err)?;
-    let data_type = DataType::Struct(schema.fields().clone());
-    // SAFETY: the validated record schema and array came from the same C
-    // Data export, so their physical layouts agree. The import takes ownership
-    // of the array and releases it exactly once.
-    let data = unsafe { from_ffi_and_data_type(ffi_array, data_type) }
-        .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))?;
-    let root = StructArray::from(data);
-    ensure_nonnull_record_root(&root)?;
-    let row_count = root.len();
-    let (_, columns, _) = root.into_parts();
-    RecordBatch::try_new_with_options(
-        Arc::new(schema),
-        columns,
-        &RecordBatchOptions::new().with_row_count(Some(row_count)),
-    )
-    .map_err(|e| NativeUnsupportedInputError::new_err(e.to_string()))
+    Ok(ffi_array)
 }
 
 pub(super) fn unpack_capsule_pair<'py>(

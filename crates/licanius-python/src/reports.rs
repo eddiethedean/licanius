@@ -21,8 +21,14 @@ pub(super) fn validation_report_to_dict(
     output.set_item("managed_bytes", plan.required_bytes)?;
     output.set_item("report_bytes", plan.report_bytes)?;
     output.set_item("field_view_bytes", plan.field_view_bytes)?;
+    if plan.report_fill_bytes != 0 {
+        output.set_item("report_fill_bytes", plan.report_fill_bytes)?;
+    }
     output.set_item("sample_bytes", plan.sample_bytes)?;
     output.set_item("schema_bytes", plan.schema_bytes)?;
+    if plan.dictionary_cache_bytes != 0 {
+        output.set_item("dictionary_cache_bytes", plan.dictionary_cache_bytes)?;
+    }
     if plan.partition_bytes != 0 {
         output.set_item("partition_bytes", plan.partition_bytes)?;
         output.set_item("scheduler_bytes", plan.scheduler_bytes)?;

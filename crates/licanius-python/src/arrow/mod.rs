@@ -18,12 +18,13 @@ use crate::protocol::optional_protocol;
 use crate::reports::{schema_mismatch, schema_report_to_dict, validation_report_to_dict};
 use crate::validate_count;
 
+mod array;
 mod capsule;
 mod metadata;
 mod stream;
 
 use capsule::{
-    import_array, import_schema_capsule, take_schema_capsule, take_stream_capsule,
+    import_schema_capsule, take_array_capsule, take_schema_capsule, take_stream_capsule,
     unpack_capsule_pair,
 };
 use metadata::import_record_schema;
@@ -77,20 +78,51 @@ impl SchemaReservation {
         plan: WorkspacePlan,
         memory_budget: usize,
     ) -> PyResult<()> {
-        let report = self.compare(
-            py,
-            expected,
-            actual,
-            SchemaBudget {
-                other_bytes: plan.required_bytes - plan.schema_bytes,
-                limit: memory_budget,
-            },
-        )?;
+        let SchemaReservation { max_errors, issues } = self;
+        let budget = SchemaBudget {
+            other_bytes: plan.required_bytes - plan.schema_bytes,
+            limit: memory_budget,
+        };
+        let cap = max_errors.min(issues.capacity());
+        let report = compare_schema(expected, actual, cap, issues, budget)
+            .map_err(|error| map_schema_error(py, error, budget.limit))?;
         if report.issue_count == 0 {
-            Ok(())
-        } else {
-            Err(schema_mismatch(py, report))
+            return Ok(());
         }
+        let needed = max_errors.min(usize::try_from(report.issue_count).unwrap_or(usize::MAX));
+        if needed <= cap {
+            return Err(schema_mismatch(py, report));
+        }
+
+        // Validation with a large cell cap budgets structural details only once
+        // metadata reveals an incompatibility. Retain the exact original prefix.
+        let required = SchemaPlan::for_cap(needed)
+            .map_err(invalid_option)?
+            .sample_bytes
+            .checked_add(report.managed_bytes)
+            .and_then(|bytes| bytes.checked_add(budget.other_bytes))
+            .ok_or_else(|| {
+                map_core_error(
+                    py,
+                    licanius_core::CoreError::WorkspaceOverflow,
+                    budget.limit,
+                )
+            })?;
+        if required > budget.limit {
+            return Err(memory_budget_error(py, required, budget.limit));
+        }
+        let reservation = SchemaReservation::reserve(
+            py,
+            SchemaRequest {
+                max_errors: needed,
+                memory_budget: budget.limit,
+            },
+            required,
+        )?;
+        Err(schema_mismatch(
+            py,
+            reservation.compare(py, expected, actual, budget)?,
+        ))
     }
 }
 
@@ -211,7 +243,8 @@ fn validate_array(
     if max_batches == Some(0) {
         return Err(InputLimit::Batches.exceeded(py, 0));
     }
-    let batch = import_array(py, &array_capsule, arrow_schema)?;
+    let ffi_array = take_array_capsule(py, &array_capsule)?;
+    let batch = array::import_batch(ffi_array, &arrow_schema)?;
     scan_arrow_batch(py, &batch, &mut execution, memory_budget)?;
     let report = execution
         .finish()

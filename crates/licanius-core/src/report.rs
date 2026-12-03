@@ -2,6 +2,7 @@
 use std::mem::size_of;
 
 use crate::CoreError;
+use crate::encoded::DictionaryCache;
 use crate::{FailureCounts, WorkspacePlan};
 
 pub const SAMPLE_BYTES: usize = size_of::<ErrorSample>();
@@ -60,6 +61,7 @@ pub struct ErrorSample {
 #[derive(Debug)]
 pub(crate) struct Accumulator {
     pub(crate) samples: Vec<ErrorSample>,
+    pub(crate) dictionary_cache: DictionaryCache,
     pub(crate) sample_limit: usize,
     pub(crate) error_count: u64,
     pub(crate) rows_examined: u64,
@@ -75,6 +77,7 @@ impl Accumulator {
         })?;
         Ok(Self {
             samples,
+            dictionary_cache: DictionaryCache::default(),
             sample_limit: max_errors,
             error_count: 0,
             rows_examined: 0,
@@ -102,10 +105,7 @@ impl Accumulator {
     }
 
     pub(crate) fn merge(&mut self, local: &Self) -> Result<(), CoreError> {
-        self.error_count = self
-            .error_count
-            .checked_add(local.error_count)
-            .ok_or(CoreError::CountOverflow("error count overflow"))?;
+        self.add_errors(local.error_count)?;
         let retained = local
             .samples
             .len()
@@ -114,6 +114,28 @@ impl Accumulator {
         self.backends |= local.backends;
         if let (Some(total), Some(local)) = (&mut self.summary, &local.summary) {
             total.merge(local)?;
+        }
+        Ok(())
+    }
+
+    #[inline]
+    pub(crate) fn add_errors(&mut self, count: u64) -> Result<(), CoreError> {
+        self.error_count = self
+            .error_count
+            .checked_add(count)
+            .ok_or(CoreError::CountOverflow("error count overflow"))?;
+        Ok(())
+    }
+
+    pub(crate) fn add_group(
+        &mut self,
+        field: usize,
+        code: ErrorCode,
+        count: u64,
+    ) -> Result<(), CoreError> {
+        self.add_errors(count)?;
+        if let Some(summary) = &mut self.summary {
+            summary.add(Some(field), code, count)?;
         }
         Ok(())
     }
@@ -155,10 +177,7 @@ impl Accumulator {
         field_index: usize,
         code: ErrorCode,
     ) -> Result<(), CoreError> {
-        self.error_count = self
-            .error_count
-            .checked_add(1)
-            .ok_or(CoreError::CountOverflow("error count overflow"))?;
+        self.add_errors(1)?;
         self.sample(row, field_index, code);
         Ok(())
     }

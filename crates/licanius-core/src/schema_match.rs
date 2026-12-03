@@ -1,9 +1,12 @@
 //! Compare producer metadata to the declared schema using bounded diagnostics.
-use arrow_schema::{DataType, Schema};
+use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
+use arrow_schema::{DataType, Field, Schema};
 use std::mem::size_of;
 
 use crate::CoreError;
-use crate::{BoundedText, CompiledSchema, FieldSpec, PrimitiveType, SchemaBudget, SchemaPlan};
+use crate::{
+    ArrowStorage, BoundedText, CompiledSchema, FieldSpec, PrimitiveType, SchemaBudget, SchemaPlan,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SchemaIssueCode {
@@ -84,26 +87,53 @@ impl SchemaDiagnostics {
         &mut self,
         declaration_index: usize,
         field: &FieldSpec,
+        storage: ArrowStorage,
         source_index: usize,
-        actual: &arrow_schema::Field,
+        actual: &Field,
     ) -> Result<(), CoreError> {
-        if !matches_physical_type(field, actual) {
+        if !matches_physical_type(field, storage, actual) {
             self.add(|| SchemaIssue {
                 code: SchemaIssueCode::PhysicalType,
                 name: BoundedText::new(&field.name),
                 declaration_index: Some(declaration_index as u32),
                 source_index: Some(source_index as u32),
-                expected_type: Some(BoundedText::new(primitive_name(field.primitive))),
-                actual_type: Some(BoundedText::new(data_type_name(actual.data_type()))),
+                expected_type: Some(describe_storage(storage, field.primitive)),
+                actual_type: Some(describe_type(actual.data_type(), has_extension(actual))),
             })?;
         }
         Ok(())
     }
 }
 
-pub(crate) fn matches_physical_type(expected: &FieldSpec, actual: &arrow_schema::Field) -> bool {
-    actual.data_type() == &expected.primitive.arrow_type()
-        && !actual.metadata().contains_key("ARROW:extension:name")
+fn has_extension(field: &Field) -> bool {
+    field.metadata().contains_key(EXTENSION_TYPE_NAME_KEY)
+        || matches!(field.data_type(), DataType::RunEndEncoded(ends, values)
+            if ends.metadata().contains_key(EXTENSION_TYPE_NAME_KEY)
+                || values.metadata().contains_key(EXTENSION_TYPE_NAME_KEY))
+}
+
+pub(crate) fn matches_physical_type(
+    expected: &FieldSpec,
+    storage: ArrowStorage,
+    actual: &Field,
+) -> bool {
+    if has_extension(actual) {
+        return false;
+    }
+    let value = expected.primitive.arrow_type();
+    match (storage, actual.data_type()) {
+        (ArrowStorage::Flat, actual) => *actual == value,
+        (ArrowStorage::Dictionary(key), DataType::Dictionary(keys, values)) => {
+            **keys == key.arrow_type() && **values == value
+        }
+        (ArrowStorage::RunEndEncoded(end), DataType::RunEndEncoded(ends, values)) => {
+            ends.name() == "run_ends"
+                && *ends.data_type() == end.arrow_type()
+                && values.name() == "values"
+                && *values.data_type() == value
+        }
+        _ => false,
+    }
 }
 
 pub fn compare_schema(
@@ -144,7 +174,7 @@ pub fn compare_schema(
             .all(|(actual, field)| actual.name() == &field.name)
     {
         for (index, (actual, field)) in source.iter().zip(expected.fields()).enumerate() {
-            diagnostics.check_type(index, field, index, actual)?;
+            diagnostics.check_type(index, field, expected.arrow_storage(index), index, actual)?;
         }
         0
     } else {
@@ -281,7 +311,10 @@ fn compare_schema_names(
                 name: BoundedText::new(&field.name),
                 declaration_index: Some(declaration_index as u32),
                 source_index: None,
-                expected_type: Some(BoundedText::new(primitive_name(field.primitive))),
+                expected_type: Some(describe_storage(
+                    expected.arrow_storage(declaration_index),
+                    field.primitive,
+                )),
                 actual_type: None,
             })?;
         }
@@ -295,7 +328,7 @@ fn compare_schema_names(
                 declaration_index: None,
                 source_index: Some(pos.index as u32),
                 expected_type: None,
-                actual_type: Some(BoundedText::new(data_type_name(field.data_type()))),
+                actual_type: Some(describe_type(field.data_type(), has_extension(field))),
             })?;
         }
     }
@@ -327,6 +360,7 @@ fn compare_schema_names(
             diagnostics.check_type(
                 declaration_index,
                 &expected.fields()[declaration_index],
+                expected.arrow_storage(declaration_index),
                 source_index,
                 &source[source_index],
             )?;
@@ -335,19 +369,42 @@ fn compare_schema_names(
     Ok(scratch_bytes)
 }
 
-fn primitive_name(primitive: PrimitiveType) -> &'static str {
-    match primitive {
-        PrimitiveType::UInt8 => "UInt8",
-        PrimitiveType::UInt16 => "UInt16",
-        PrimitiveType::UInt32 => "UInt32",
-        PrimitiveType::UInt64 => "UInt64",
-        PrimitiveType::Int8 => "Int8",
-        PrimitiveType::Int16 => "Int16",
-        PrimitiveType::Int32 => "Int32",
-        PrimitiveType::Int64 => "Int64",
-        PrimitiveType::Float32 => "Float32",
-        PrimitiveType::Float64 => "Float64",
-        PrimitiveType::Bool => "Boolean",
+fn describe_storage(storage: ArrowStorage, primitive: PrimitiveType) -> BoundedText<128> {
+    let value = data_type_name(&primitive.arrow_type());
+    match storage {
+        ArrowStorage::Flat => BoundedText::new(value),
+        ArrowStorage::Dictionary(key) => BoundedText::new(&format!(
+            "Dictionary<{}, {value}>",
+            data_type_name(&key.arrow_type())
+        )),
+        ArrowStorage::RunEndEncoded(ends) => BoundedText::new(&format!(
+            "RunEndEncoded<{}, {value}>",
+            data_type_name(&ends.arrow_type())
+        )),
+    }
+}
+
+fn describe_type(data_type: &DataType, extension: bool) -> BoundedText<128> {
+    let suffix = if extension { " (extension)" } else { "" };
+    match data_type {
+        DataType::Dictionary(key, value) => BoundedText::new(&format!(
+            "Dictionary<{}, {}>{suffix}",
+            data_type_name(key),
+            data_type_name(value)
+        )),
+        DataType::RunEndEncoded(ends, values) => {
+            let names = if ends.name() == "run_ends" && values.name() == "values" {
+                ""
+            } else {
+                " (nonstandard child names)"
+            };
+            BoundedText::new(&format!(
+                "RunEndEncoded<{}, {}>{names}{suffix}",
+                data_type_name(ends.data_type()),
+                data_type_name(values.data_type())
+            ))
+        }
+        _ => BoundedText::new(data_type_name(data_type)),
     }
 }
 
@@ -384,6 +441,7 @@ fn data_type_name(data_type: &DataType) -> &'static str {
         DataType::Struct(_) => "Struct",
         DataType::Map(_, _) => "Map",
         DataType::Dictionary(_, _) => "Dictionary",
+        DataType::RunEndEncoded(_, _) => "RunEndEncoded",
         _ => "unsupported",
     }
 }

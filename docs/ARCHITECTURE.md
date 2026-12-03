@@ -67,7 +67,7 @@ No zero-copy claim for conversions performed in the producer. Compare underlying
 
 Arrow C Stream error text is read and copied within a fixed byte limit. The native exception and its Python wrapper retain at most 1,024 UTF-8 bytes of message text each.
 
-The stream adapter imports each root struct through Arrow Rust's C Data conversion and checks its validity before extracting record columns. A limit probe releases the raw Arrow array without importing its buffers.
+The 0.4 array and stream adapters share a raw batch preflight that checks the structure, spans, alignment and encoded invariants required by Arrow Rust's import. Column validity goes through to the scalar rules. Raw dictionary value schemas and REE child schemas are checked for extension markers before type conversion. A limit probe releases the raw Arrow array without importing its buffers.
 
 ## Memory design
 
@@ -75,7 +75,7 @@ Track capped diagnostic descriptors and bounded rendered name/path text, worker-
 
 Each native Arrow run borrows one compiled schema and reports its own checked workspace reservation. It checks every batch's ordered names and physical types before scanning. A failed batch ends the run and prevents a partial report.
  
-For small caps, a local bounded strategy may be simpler; global report quotas for large caps must avoid K×W reservations. Retain exact counts even when no details requested. No N-sized boolean masks or materialized intermediate models. Every optimization requires equivalent output and independent benchmark evidence.
+The 0.4 execution path uses bounded partition-local samples at small caps. The large-cap path counts failures per contiguous partition, then uses per-field cursors to fill a single call-wide sample buffer in row-major order. Dictionary outcome caches are bounded per worker and reused across fields. A run-end scan counts one scalar outcome per clipped run and emits only retained detail indices. Count-only calls keep the same exact totals. [Phase 0.4 plan](phases/0.4.md)
 
 Coercion uses target-native temporary scalars and the same bounded report/workspace machinery for report-only calls. Explicit normalization is allowed to allocate requested output; reuse unchanged Python rows where possible and keep input immutable. Track cache capacities, text/record parser scratch and worker-local buffers in the managed reservation when controlled by Licanius, disclose third-party parser allocations and normalized/serialized output separately, and enforce documented output and record limits. An unsuccessful materializing call never returns a partial normalized dataset.
 

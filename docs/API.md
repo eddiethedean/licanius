@@ -28,8 +28,11 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 | `Range(lower, upper)`, `Min(value)`, `Max(value)` | Inclusive range and bound aliases |
 | `Eq(value)`, `Ne(value)`, `MultipleOf(value)` | Exact equality, inequality, and divisibility |
 | `Nullable()`, `Column(name)` | Present-null permission and external source name |
+| `Dictionary(index_type)`, `RunEndEncoded(run_end_type)` | Explicit Arrow storage declarations in the Phase 0.4 candidate |
 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
+
+Phase 0.4 storage markers attach to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns-phase-04-candidate).
 
 ## CompiledSchema
 
@@ -134,7 +137,7 @@ Estimate native capacity through the same checked planner as validation; modes a
 
 ### Options and limits
 
-All error caps, byte budgets and finite limits require exact nonnegative Python integers (not bool) within the native size range. `max_rows` and `max_batches` also accept `None`. `coerce` and the Phase 0.3 option `summarize` require exact bools. Phase 0.3 Arrow worker requests require exact ints from 1 through 64. Estimates for Python row modes require `workers=1`. Arrow detail caps above 1024 use one partition. `max_errors=0` retains no details but still counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
+All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. `max_rows` and `max_batches` also accept `None`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. Estimates for Python row modes require `workers=1`. Arrow detail caps above 1,024 use one partition in 0.3.0. The 0.4 candidate uses the requested worker ceiling and a single call-wide sample buffer for these caps. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
 
 ## Reports and issues
 

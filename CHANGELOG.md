@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (phase 0.4)
+
+- Validate CPU Arrow dictionary and run-end-encoded columns over compatible borrowed buffers with explicit storage markers, exact logical counts, and deterministic details.
+- Use a call-wide sample buffer and partition quotas for large Arrow reports. Check raw encoded layouts before import and apply Licanius nullability rules to the logical values.
+
 ## 0.3.0
 
 - Add adaptive native workers for CPU Arrow validation with deterministic partition-local samples and a pre-export workspace bound.

@@ -1,0 +1,375 @@
+"""Encoded Arrow validation and large-prefix parity through the installed wheel."""
+
+from collections import Counter
+import itertools
+import math
+import os
+import random
+from typing import Annotated
+
+import pytest
+
+from licanius import (
+    Bool, Column, CountOverflowError, Dictionary, Eq, FailureCount, Float32, Float64,
+    Int8, Int16, Int32, Int64, MemoryBudgetError, Nullable, Range, RunEndEncoded,
+    SchemaError, SchemaMismatchError, UInt8, UInt16, UInt32, UInt64,
+    ValidationIssue, ValidationModel,
+)
+
+pa = pytest.importorskip("pyarrow")
+REQUIRE_PARALLEL = os.environ.get("LICANIUS_TEST_REQUIRE_PARALLEL") == "1"
+
+INTEGERS = (
+    (Int8, pa.int8()), (Int16, pa.int16()), (Int32, pa.int32()), (Int64, pa.int64()),
+    (UInt8, pa.uint8()), (UInt16, pa.uint16()), (UInt32, pa.uint32()), (UInt64, pa.uint64()),
+)
+SCALARS = (*INTEGERS, (Float32, pa.float32()), (Float64, pa.float64()), (Bool, pa.bool_()))
+
+
+class ArrayOnly:
+    def __init__(self, batch):
+        self.batch = batch
+
+    def __arrow_c_array__(self, requested_schema=None):
+        assert requested_schema is None
+        return self.batch.__arrow_c_array__()
+
+
+def model(annotation):
+    return type("EncodedModel", (ValidationModel,), {"__annotations__": {"value": annotation}})
+
+
+def dictionary(keys, values, key_type=pa.int16(), value_type=pa.uint8(), *, ordered=False):
+    return pa.DictionaryArray.from_arrays(
+        pa.array(keys, type=key_type), pa.array(values, type=value_type), ordered=ordered,
+    )
+
+
+def runs(ends, values, end_type=pa.int32(), value_type=pa.uint8()):
+    return pa.RunEndEncodedArray.from_arrays(pa.array(ends, type=end_type), pa.array(values, type=value_type))
+
+
+def batch(values, name="value", *, arrow_nullable=True):
+    return pa.RecordBatch.from_arrays([values], schema=pa.schema([pa.field(name, values.type, arrow_nullable)]))
+
+
+@pytest.mark.parametrize("value_type,arrow_type", SCALARS)
+def test_all_scalar_values_in_both_encodings(value_type, arrow_type):
+    first, second = (True, False) if value_type is Bool else (1, 3)
+    cases = (
+        (Dictionary(Int16), dictionary([0, 1, 0, None], [first, second], value_type=arrow_type)),
+        (RunEndEncoded(Int32), runs([1, 2, 3, 4], [first, second, first, None], value_type=arrow_type)),
+    )
+    for marker, array in cases:
+        schema = model(Annotated[value_type, marker, Eq(first), Nullable()]).compile()
+        data = batch(array)
+        assert schema.check_schema(data.schema).valid
+        report = schema.validate_many(ArrayOnly(data), summarize=True)
+        assert report.error_count == 1
+        assert report.errors == (ValidationIssue(1, 0, "value", "not_equal"),)
+        assert report.failure_summary == (FailureCount(0, "value", "not_equal", 1),)
+
+
+@pytest.mark.parametrize("key,key_type", INTEGERS)
+def test_dictionary_widths_and_ordered_metadata(key, key_type):
+    schema = model(Annotated[UInt8, Dictionary(key), Range(1, 3)]).compile()
+    for ordered in (False, True):
+        data = batch(dictionary([1, 0, None, 0], [1, 4, 5], key_type, ordered=ordered))
+        assert schema.check_schema(data.schema).valid
+        report = schema.validate_many(data)
+        assert [(error.row, error.code) for error in report.errors] == [
+            (0, "upper_bound"), (2, "null_not_allowed"),
+        ]
+
+
+@pytest.mark.parametrize("end,end_type", INTEGERS[1:4])
+def test_run_end_widths_slices_and_empty_arrays(end, end_type):
+    schema = model(Annotated[UInt8, RunEndEncoded(end), Range(2, 6)]).compile()
+    source = runs([2, 5, 9, 12], [1, 3, 7, None], end_type)
+    report = schema.validate_many(batch(source.slice(1, 10)), max_errors=6, summarize=True)
+    assert report.rows_examined == 10
+    assert [(issue.row, issue.code) for issue in report.errors] == [
+        (0, "lower_bound"), (4, "upper_bound"), (5, "upper_bound"),
+        (6, "upper_bound"), (7, "upper_bound"), (8, "null_not_allowed"),
+    ]
+    assert report.error_count == 7 and report.truncated
+    for empty in (source.slice(12, 0), runs([], [], end_type)):
+        assert schema.validate_many(batch(empty)).rows_examined == 0
+
+
+def test_dictionary_value_offsets_unused_values_and_empty_dictionary():
+    schema = model(Annotated[UInt8, Dictionary(Int16), Range(1, 4)]).compile()
+    values = pa.array([99, 0, 2, None, 89], type=pa.uint8()).slice(1, 4)
+    keys = pa.array([0, 1, 1, 2, 0], type=pa.int16()).slice(1, 4)
+    array = pa.DictionaryArray.from_arrays(keys, values)
+    report = schema.validate_many(batch(array), summarize=True)
+    assert [(issue.row, issue.code) for issue in report.errors] == [
+        (2, "null_not_allowed"), (3, "lower_bound"),
+    ]
+    assert schema.validate_many(batch(dictionary([], []))).valid
+    report = schema.validate_many(batch(dictionary([None, None], [])))
+    assert report.error_count == 2
+
+
+def test_sliced_struct_root_applies_parent_offset_to_encoded_children():
+    class Root(ValidationModel):
+        age: Annotated[UInt8, Dictionary(Int16), Range(1, 6)]
+        score: Annotated[UInt8, RunEndEncoded(Int32), Range(1, 6)]
+
+    data = pa.StructArray.from_arrays([
+        dictionary([1, 0, 1, 0, 1], [5, 0]),
+        runs([2, 4, 5], [0, 2, 9]),
+    ], names=["age", "score"])
+    report = Root.compile().validate_many(ArrayOnly(data.slice(1, 4)))
+    assert report.rows_examined == 4
+    assert [(issue.row, issue.field_index, issue.code) for issue in report.errors] == [
+        (0, 1, "lower_bound"), (1, 0, "lower_bound"),
+        (3, 0, "lower_bound"), (3, 1, "upper_bound"),
+    ]
+
+class DictionarySubclass(Dictionary):
+    pass
+
+
+@pytest.mark.parametrize("annotation", [
+    Dictionary, RunEndEncoded,
+    Annotated[UInt8, Dictionary(int)],
+    Annotated[UInt8, Dictionary(Float32)],
+    Annotated[UInt8, Dictionary(Dictionary(Int16))],
+    Annotated[UInt8, RunEndEncoded(Int8)],
+    Annotated[UInt8, RunEndEncoded(UInt32)],
+    Annotated[UInt8, DictionarySubclass(Int16)],
+    Annotated[UInt8, Dictionary(Int16), Dictionary(Int16)],
+    Annotated[UInt8, RunEndEncoded(Int16), Dictionary(Int16)],
+])
+def test_invalid_storage_declarations(annotation):
+    with pytest.raises(SchemaError):
+        model(annotation).compile()
+
+
+def test_format_matches_width_value_and_encoding_without_fallback():
+    schema = model(Annotated[UInt8, Dictionary(Int16)]).compile()
+    examples = [
+        (pa.array([1], type=pa.uint8()), "UInt8"),
+        (dictionary([0], [1], pa.int32()), "Dictionary<Int32, UInt8>"),
+        (dictionary([0], [1], value_type=pa.uint16()), "Dictionary<Int16, UInt16>"),
+        (runs([1], [1]), "RunEndEncoded<Int32, UInt8>"),
+    ]
+    for array, actual in examples:
+        data = batch(array)
+        preflight = schema.check_schema(data.schema)
+        assert preflight.issues[0].expected_type == "Dictionary<Int16, UInt8>"
+        assert preflight.issues[0].actual_type == actual
+        with pytest.raises(SchemaMismatchError) as error:
+            schema.validate_many(data)
+        assert error.value.report == preflight
+    assert not model(UInt8).compile().check_schema(batch(dictionary([0], [1])).schema).valid
+    assert not model(Annotated[UInt8, RunEndEncoded(Int64)]).compile().check_schema(batch(runs([1], [1])).schema).valid
+    stacked = pa.DictionaryArray.from_arrays(pa.array([0], type=pa.int16()), runs([1], [1]))
+    assert not schema.check_schema(batch(stacked).schema).valid
+
+
+def test_storage_is_specific_to_arrow_and_scalar_aliases_survive():
+    class Row(ValidationModel):
+        value: Annotated[int, Range(2, 5), Dictionary(UInt64), Column("Value")]
+        score: Annotated[float, Nullable(), RunEndEncoded(Int32)]
+
+    schema = Row.compile()
+    row = {"Value": 3, "score": None}
+    assert schema.validate_row(row).valid
+    assert schema.validate_rows(iter([row])).valid
+    assert not schema.validate_row({"Value": "3", "score": None}).valid
+    report, normalized = schema.coerce_rows([{"Value": "3", "score": None}])
+    assert report.valid and normalized == [row]
+    for mode in ("rows", "rows_coerce", "rows_output"):
+        assert "dictionary_cache" not in dict(schema.estimate_workspace(mode=mode).categories)
+    data = pa.record_batch(
+        [dictionary([0], [3], pa.uint64(), pa.int64()), runs([1], [None], value_type=pa.float64())],
+        names=["Value", "score"],
+    )
+    assert schema.validate_many(data).valid
+
+
+@pytest.mark.parametrize("layout", ("flat", "null_key", "null_value", "null_run"))
+@pytest.mark.parametrize("arrow_nullable", (False, True))
+@pytest.mark.parametrize("declared_nullable", (False, True))
+def test_arrow_nullability_flags_cannot_override_logical_nulls(layout, arrow_nullable, declared_nullable):
+    if layout == "flat":
+        marker, array = (), pa.array([1, None, None], type=pa.uint8())
+    elif layout == "null_key":
+        marker, array = (Dictionary(Int16),), dictionary([0, None, None], [1])
+    elif layout == "null_value":
+        marker, array = (Dictionary(Int16),), dictionary([0, 1, 1], [1, None])
+    else:
+        marker, array = (RunEndEncoded(Int32),), runs([1, 3], [1, None])
+    metadata = (*marker, Nullable()) if declared_nullable else marker
+    schema = model(Annotated[UInt8, *metadata] if metadata else UInt8).compile()
+    data = batch(array, arrow_nullable=arrow_nullable)
+    assert schema.check_schema(data.schema).valid
+    for source in (ArrayOnly(data), as_stream(data)):
+        report = schema.validate_many(source, max_errors=0, summarize=True)
+        assert report.error_count == (0 if declared_nullable else 2)
+        assert report.errors == ()
+        assert report.failure_summary == (
+            () if declared_nullable else (FailureCount(0, "value", "null_not_allowed", 2),)
+        )
+    report = schema.validate_many(as_stream(data), max_errors=4, summarize=True)
+    assert [issue.row for issue in report.errors] == ([] if declared_nullable else [1, 2])
+
+
+def as_stream(data):
+    return pa.RecordBatchReader.from_batches(data.schema, [data])
+
+
+class Mixed(ValidationModel):
+    number: Annotated[UInt64, Range(1, 4)]
+    age: Annotated[UInt8, Range(2, 8), Dictionary(Int16)]
+    score: Annotated[Float64, Range(-2.0, 4.0), RunEndEncoded(Int32), Nullable()]
+
+
+def mixed_seeded_fixture():
+    rng = random.Random(41237)
+    all_values = []
+    batches = []
+    for delta, length in enumerate((77, 3051, 9, 4167)):
+        ages = [4, 0, 9, None, 6] if delta % 2 else [None, 3, 9, 0, 4]
+        keys = [rng.choice([None, *range(len(ages))]) for _ in range(length)]
+        ids = [rng.choice([None, 0, 1, 2, 7]) for _ in range(length)]
+        scores = [rng.choice([None, -4.0, 6.0, 0.0, float("inf"), float("nan")])
+                  for _ in range((length + 6) // 7)]
+        ends = [min(length, i * 7) for i in range(1, len(scores) + 1)]
+        data = pa.record_batch(
+            [pa.array(ids, type=pa.uint64()), dictionary(keys, ages),
+             runs(ends, scores, value_type=pa.float64())],
+            names=["number", "age", "score"],
+        )
+        start, stop = 1 + delta, length - 1
+        batches.append(data.slice(start, stop - start))
+        all_values.extend((ids[i], ages[keys[i]] if keys[i] is not None else None, scores[i // 7])
+                          for i in range(start, stop))
+    batches.insert(1, batches[0].slice(0, 0))
+    return batches, all_values
+
+
+@pytest.fixture(scope="module")
+def mixed_oracle():
+    batches, values = mixed_seeded_fixture()
+    errors = []
+    names = ("number", "age", "score")
+    for row, record in enumerate(values):
+        for field, value in enumerate(record):
+            lo, hi = ((1, 4), (2, 8), (-2, 4))[field]
+            if value is None and field == 2:
+                continue
+            if value is None:
+                code = "null_not_allowed"
+            elif not math.isfinite(value):
+                code = "non_finite"
+            elif value < lo:
+                code = "lower_bound"
+            elif value > hi:
+                code = "upper_bound"
+            else:
+                continue
+            errors.append(ValidationIssue(row, field, names[field], code))
+    counts = Counter((issue.field_index, issue.code) for issue in errors)
+    groups = tuple(FailureCount(i, names[i], code, count) for (i, code), count in sorted(counts.items()))
+    return batches, len(values), errors, groups
+
+
+@pytest.mark.parametrize("workers", (1, 2, 4, 8))
+@pytest.mark.parametrize("cap", (0, 1, 100, 4096, 50_000))
+def test_mixed_chunked_oracle_counts_and_prefix(mixed_oracle, workers, cap):
+    batches, rows, errors, groups = mixed_oracle
+    schema = Mixed.compile()
+    source = pa.RecordBatchReader.from_batches(batches[0].schema, batches)
+    report = schema.validate_many(source, workers=workers, max_errors=cap, summarize=True)
+    assert report.rows_examined == rows
+    assert report.error_count == len(errors)
+    assert report.errors == tuple(errors[:cap])
+    assert report.truncated == (len(errors) > cap)
+    assert report.failure_summary == groups
+
+
+@pytest.mark.parametrize("workers", (1, 4, 8))
+def test_large_cap_exact_budget_and_million_row_prefix(workers):
+    schema = Mixed.compile()
+    rows, cap = 1_000_000, 100_000
+    encoded = pa.record_batch([
+        pa.repeat(pa.scalar(0, type=pa.uint64()), rows),
+        pa.DictionaryArray.from_arrays(pa.repeat(pa.scalar(0, type=pa.int16()), rows), pa.array([0], type=pa.uint8())),
+        runs([rows], [8.0], value_type=pa.float64()),
+    ], names=["number", "age", "score"])
+    estimate = schema.estimate_workspace(workers=workers, max_errors=cap, summarize=True)
+    report = schema.validate_many(encoded, workers=workers, max_errors=cap, summarize=True,
+                                  memory_budget=estimate.required_bytes)
+    assert report.error_count == 3 * rows and report.truncated
+    assert report.failure_summary == (
+        FailureCount(0, "number", "lower_bound", rows), FailureCount(1, "age", "lower_bound", rows),
+        FailureCount(2, "score", "upper_bound", rows),
+    )
+    names = ("number", "age", "score")
+    assert len(report.errors) == cap
+    for position, issue in enumerate(report.errors):
+        row, field = divmod(position, 3)
+        assert issue == ValidationIssue(row, field, names[field], "upper_bound" if field == 2 else "lower_bound")
+    assert report.managed_bytes == estimate.required_bytes == sum(dict(report.capacities).values())
+    capacity = dict(report.capacities)
+    assert capacity["sample_records"] == cap * 16
+    assert capacity["report_fill"] > 0 and capacity["dictionary_cache"] > 0
+    if workers > 1 and REQUIRE_PARALLEL:
+        assert report.effective_workers > 1
+
+    short = encoded.slice(0, 100)
+    cap = 1_000_000
+    estimate = schema.estimate_workspace(workers=workers, max_errors=cap)
+    assert estimate.required_bytes < 64 * 1024**2
+
+    class Unavailable:
+        @property
+        def __arrow_c_array__(self):
+            pytest.fail("the producer must remain untouched after budget failure")
+
+    with pytest.raises(MemoryBudgetError) as error:
+        schema.validate_many(Unavailable(), workers=workers, max_errors=cap,
+                             memory_budget=estimate.required_bytes - 1)
+    assert error.value.required_bytes == estimate.required_bytes
+    report = schema.validate_many(short, workers=workers, max_errors=cap,
+                                  memory_budget=estimate.required_bytes)
+    assert len(report.errors) == report.error_count == 300 and not report.truncated
+    assert report.managed_bytes == estimate.required_bytes
+
+
+def test_large_cap_structural_report_keeps_exact_count_and_detail():
+    schema = model(Annotated[UInt8, Dictionary(Int16)]).compile()
+    cap = 1_000_000
+    wrong = batch(dictionary([0], [1], pa.int32()))
+    estimate = schema.estimate_workspace(max_errors=cap)
+    with pytest.raises(MemoryBudgetError) as error:
+        schema.validate_many(wrong, max_errors=cap, memory_budget=estimate.required_bytes)
+    with pytest.raises(SchemaMismatchError) as mismatch:
+        schema.validate_many(wrong, max_errors=cap, memory_budget=error.value.required_bytes)
+    assert mismatch.value.report.issue_count == len(mismatch.value.report.issues) == 1
+    assert not mismatch.value.report.truncated
+
+
+def test_run_counts_check_exact_overflow_without_expansion():
+    class Huge(ValidationModel):
+        a: Annotated[UInt8, RunEndEncoded(Int64), Eq(1)]
+        b: Annotated[UInt8, RunEndEncoded(Int64), Eq(1)]
+        c: Annotated[UInt8, RunEndEncoded(Int64), Eq(1)]
+
+    rows = (1 << 63) - 1
+    constant = runs([rows], [1], pa.int64())
+    bad = runs([rows], [0], pa.int64())
+    data = pa.record_batch([bad, constant, constant], names=["a", "b", "c"])
+    report = Huge.compile().validate_many(data, max_errors=2, summarize=True)
+    assert report.rows_examined == report.error_count == rows
+    assert report.failure_summary == (FailureCount(0, "a", "not_equal", rows),)
+    data = pa.record_batch([bad, bad, bad], names=["a", "b", "c"])
+    with pytest.raises(CountOverflowError, match="error count overflow"):
+        Huge.compile().validate_many(data, max_errors=0, workers=8)
+    data = pa.record_batch([constant] * 3, names=["a", "b", "c"])
+    stream = pa.RecordBatchReader.from_batches(data.schema, itertools.repeat(data, 3))
+    with pytest.raises(CountOverflowError, match="row count overflow"):
+        Huge.compile().validate_many(stream, max_errors=0)

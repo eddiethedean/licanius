@@ -12,6 +12,9 @@ publish.workspace = true
 name = "_native"
 crate-type = ["cdylib"]
 
+[features]
+dictionary-uncached = ["licanius-core/dictionary-uncached"]
+
 [dependencies]
 arrow-array = { version = "=60.1.0", default-features = false, features = ["ffi"] }
 arrow-schema = { version = "=60.1.0", default-features = false }

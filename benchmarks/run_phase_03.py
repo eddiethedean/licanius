@@ -513,7 +513,7 @@ def prepare(scenario, engine):
              "input_logical_bytes": batch.nbytes, "contract": "full bounded report on a sliced batch"}, None)
 
 
-def worker(args):
+def worker(args, prepare_case=None):
     if args.package_path:
         site = Path(args.package_path).resolve()
         sys.path.insert(0, str(site))
@@ -529,7 +529,7 @@ def worker(args):
                 raise RuntimeError(
                     f"expected {module.__name__} in {expected}, loaded from {loaded_from}"
                 )
-    call, verify, metadata, executor = prepare(args.scenario, args.engine)
+    call, verify, metadata, executor = (prepare_case or prepare)(args.scenario, args.engine)
     try:
         for _ in range(args.warmups):
             verify(call())

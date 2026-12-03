@@ -1,11 +1,14 @@
 use crate::CoreError;
+use crate::encoded::{self, DictionaryCache, PrefixFill};
 use crate::report::Accumulator;
+use crate::workspace::validation_schema_cap;
 use crate::{
-    CompiledSchema, FailureCounts, PrimitiveType, SchemaIssue, SchemaPlan, ValidationReport,
-    WorkspacePlan, reserve_schema_issues,
+    ArrowStorage, CompiledSchema, FailureCounts, PARALLEL_SAMPLE_CAP, PrimitiveType, SchemaIssue,
+    SchemaPlan, ValidationReport, WorkspacePlan, reserve_schema_issues,
 };
 use arrow_array::RecordBatch;
 use rayon::prelude::*;
+use std::ops::Range;
 use std::thread::{self, JoinHandle};
 
 const MIN_PARTITION_BYTES: usize = 4 * 1024 * 1024;
@@ -60,6 +63,7 @@ pub struct ArrowExecution<'schema> {
     schema: &'schema CompiledSchema,
     total: Accumulator,
     partitions: Vec<Accumulator>,
+    fill: PrefixFill,
     executor: Executor,
     plan: WorkspacePlan,
     max_workers: u8,
@@ -76,11 +80,11 @@ impl<'schema> ArrowExecution<'schema> {
         summarize: bool,
         budget: usize,
     ) -> Result<(Self, Vec<SchemaIssue>), CoreError> {
-        let plan = WorkspacePlan::new(schema.fields().len(), max_errors, workers, summarize)?
+        let plan = WorkspacePlan::for_arrow_schema(schema, max_errors, workers, summarize)?
             .check_budget(budget)?;
         let reserve = || {
             let execution = Self::reserve(schema, max_errors, summarize, plan)?;
-            let issues = reserve_schema_issues(max_errors)?;
+            let issues = reserve_schema_issues(validation_schema_cap(max_errors))?;
             Ok((execution, issues))
         };
         let (mut execution, issues) = reserve().map_err(|error| match error {
@@ -98,6 +102,7 @@ impl<'schema> ArrowExecution<'schema> {
                 execution.partitions.capacity(),
                 execution.executor.threads.capacity(),
                 schema_bytes,
+                execution.fill.bytes(),
             )?
             .check_budget(budget)?;
         Ok((execution, issues))
@@ -111,6 +116,15 @@ impl<'schema> ArrowExecution<'schema> {
     ) -> Result<Self, CoreError> {
         let fields = schema.fields().len();
         let mut total = Accumulator::try_new(cap)?;
+        let quota_fill = cap > PARALLEL_SAMPLE_CAP;
+        let fill = if quota_fill {
+            PrefixFill::try_new(fields)?
+        } else {
+            PrefixFill::default()
+        };
+        if schema.has_dictionary() {
+            total.dictionary_cache = DictionaryCache::try_new()?;
+        }
         let bound = plan.effective_workers_upper_bound;
         let locals = if bound > 1 { bound } else { 0 };
         let max_workers = if locals == 0 {
@@ -131,7 +145,10 @@ impl<'schema> ArrowExecution<'schema> {
             total.summary = Some(FailureCounts::try_new(fields, false)?);
         }
         for _ in 0..locals {
-            let mut local = Accumulator::try_new(cap)?;
+            let mut local = Accumulator::try_new(if quota_fill { 0 } else { cap })?;
+            if schema.has_dictionary() {
+                local.dictionary_cache = DictionaryCache::try_new()?;
+            }
             if summarize {
                 local.summary = Some(FailureCounts::try_new(fields, false)?);
             }
@@ -141,6 +158,7 @@ impl<'schema> ArrowExecution<'schema> {
             schema,
             total,
             partitions,
+            fill,
             executor,
             plan,
             max_workers: u8::try_from(max_workers).expect("checked worker limit fits in u8"),
@@ -179,17 +197,36 @@ impl<'schema> ArrowExecution<'schema> {
         let active = if self.max_workers == 1 {
             1
         } else {
-            (estimated_work(schema, batch) / MIN_PARTITION_BYTES)
+            (estimated_work(schema, batch)? / MIN_PARTITION_BYTES)
                 .clamp(1, usize::from(self.max_workers))
                 .min(rows)
         };
+        let cap = self.total.sample_limit;
+        let quota_fill = cap > PARALLEL_SAMPLE_CAP;
+        let remaining = cap - self.total.samples.len();
+        let row_base = self.total.rows_examined;
         if active == 1 {
-            self.total.scan_batch(schema, batch, 0..rows)?;
+            if quota_fill {
+                let previous = self.total.error_count;
+                self.total.sample_limit = 0;
+                self.total.scan_batch(schema, batch, 0..rows)?;
+                self.total.sample_limit = cap;
+                let quota = available_details(remaining, self.total.error_count - previous);
+                self.fill.append(
+                    schema,
+                    batch,
+                    0..rows,
+                    &mut self.total.samples,
+                    row_base,
+                    quota,
+                )?;
+                if quota != 0 {
+                    self.total.backends |= crate::simd::PORTABLE;
+                }
+            } else {
+                self.total.scan_batch(schema, batch, 0..rows)?;
+            }
         } else {
-            let remaining = self.total.sample_limit - self.total.samples.len();
-            let row_base = self.total.rows_examined;
-            let width = rows / active;
-            let remainder = rows % active;
             let pool = self.executor.start(active)?;
             let partitions = &mut self.partitions[..active];
             pool.install(|| {
@@ -197,15 +234,33 @@ impl<'schema> ArrowExecution<'schema> {
                     .par_iter_mut()
                     .enumerate()
                     .try_for_each(|(index, local)| {
-                        // Division and the distributed remainder bound both offsets by rows.
-                        let start = index * width + index.min(remainder);
-                        let len = width + usize::from(index < remainder);
-                        local.reset(row_base, remaining);
-                        local.scan_batch(schema, batch, start..start + len)
+                        local.reset(row_base, if quota_fill { 0 } else { remaining });
+                        local.scan_batch(schema, batch, partition(rows, active, index))
                     })
             })?;
-            for local in partitions {
+            for local in partitions.iter() {
                 self.total.merge(local)?;
+            }
+            if quota_fill && remaining != 0 {
+                let mut unfilled = remaining;
+                for (index, local) in partitions.iter().enumerate() {
+                    let quota = available_details(unfilled, local.error_count);
+                    self.fill.append(
+                        schema,
+                        batch,
+                        partition(rows, active, index),
+                        &mut self.total.samples,
+                        row_base,
+                        quota,
+                    )?;
+                    if quota != 0 {
+                        self.total.backends |= crate::simd::PORTABLE;
+                    }
+                    unfilled -= quota;
+                    if unfilled == 0 {
+                        break;
+                    }
+                }
             }
         }
         self.total.rows_examined = final_rows;
@@ -229,16 +284,38 @@ impl<'schema> ArrowExecution<'schema> {
     }
 }
 
+fn partition(rows: usize, active: usize, index: usize) -> Range<usize> {
+    let width = rows / active;
+    let remainder = rows % active;
+    // Division and the distributed remainder bound both offsets by rows.
+    let start = index * width + index.min(remainder);
+    let len = width + usize::from(index < remainder);
+    start..start + len
+}
+
+fn available_details(remaining: usize, count: u64) -> usize {
+    remaining.min(usize::try_from(count).unwrap_or(usize::MAX))
+}
+
 // Estimate touched input, with a cost weight for combined scalar rules. Null
 // payloads, mathematically vacuous fields and all-valid bitmaps cost no scan.
-fn estimated_work(schema: &CompiledSchema, batch: &RecordBatch) -> usize {
+fn estimated_work(schema: &CompiledSchema, batch: &RecordBatch) -> Result<usize, CoreError> {
     let rows = batch.num_rows();
     schema
         .fields()
         .iter()
         .zip(schema.prepared_rules())
         .zip(batch.columns())
-        .fold(0usize, |total, ((field, rule), array)| {
+        .enumerate()
+        .try_fold(0usize, |total, (index, ((field, rule), array))| {
+            let storage = schema.arrow_storage(index);
+            if storage != ArrowStorage::Flat {
+                return Ok(total.saturating_add(encoded::estimated_work(
+                    array.as_ref(),
+                    field,
+                    storage,
+                )?));
+            }
             let nulls = array.null_count();
             let value_work = if rule.validates_values() {
                 let bytes = match field.primitive {
@@ -266,9 +343,9 @@ fn estimated_work(schema: &CompiledSchema, batch: &RecordBatch) -> usize {
                 } else {
                     0
                 };
-            total
+            Ok(total
                 .saturating_add(value_work)
-                .saturating_add(validity_work)
+                .saturating_add(validity_work))
         })
 }
 
