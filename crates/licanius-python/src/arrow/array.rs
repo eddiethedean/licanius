@@ -1,11 +1,12 @@
 //! Preflight for the supported fixed-width C Data layouts.
 use arrow_array::ffi::{FFI_ArrowArray, from_ffi_and_data_type};
 use arrow_array::{RecordBatch, StructArray};
-use arrow_buffer::{bit_chunk_iterator::UnalignedBitChunk, bit_iterator::BitSliceIterator};
+use arrow_buffer::{
+    ArrowNativeType, bit_chunk_iterator::UnalignedBitChunk, bit_iterator::BitSliceIterator,
+};
 use arrow_schema::{DataType, Schema};
 use pyo3::PyResult;
-use std::ffi::c_void;
-use std::mem::{align_of, size_of};
+use std::mem::{MaybeUninit, align_of, size_of};
 use std::{ptr, slice};
 
 use super::ensure_nonnull_record_root;
@@ -79,9 +80,6 @@ impl<'a> ArrayView<'a> {
         if self.raw.n_buffers != buffers
             || self.raw.n_children != i64::try_from(children).unwrap_or(-1)
             || dictionary == self.raw.dictionary.is_null()
-            || (buffers != 0 && self.raw.buffers.is_null())
-            || (children != 0 && (self.raw.children.is_null() || !self.raw.children.is_aligned()))
-            || children > isize::MAX as usize / size_of::<*const c_void>()
         {
             return Err("Arrow array does not match the declared buffer or child structure");
         }
@@ -89,8 +87,11 @@ impl<'a> ArrayView<'a> {
     }
 
     fn child(&self, index: usize) -> Check<Self> {
-        // SAFETY: callers check the pointer table with shape() and use only
-        // indices below the checked child count. The producer owns the slots.
+        self.check_slot(self.raw.children, self.raw.n_children, index)?;
+        if !self.raw.children.is_aligned() {
+            return Err("misaligned Arrow child pointer table");
+        }
+        // SAFETY: the checked index selects a slot in the live producer's aligned table.
         let child = unsafe { self.raw.children.add(index).read() };
         self.borrow_child(child)
     }
@@ -104,14 +105,23 @@ impl<'a> ArrayView<'a> {
         Self::new(unsafe { &*child })
     }
 
-    fn buffer(&self, index: usize) -> *const u8 {
-        // SAFETY: callers check shape() and pass a buffer index within the
-        // count. The C ABI importer also accepts unaligned buffer tables.
-        unsafe { self.raw.buffers.add(index).read_unaligned() }
+    fn check_slot<T>(&self, table: *const T, count: i64, index: usize) -> Check<()> {
+        let count = usize::try_from(count).map_err(|_| "invalid Arrow pointer table size")?;
+        if table.is_null() || index >= count || count > isize::MAX as usize / size_of::<T>() {
+            return Err("invalid Arrow pointer table or index");
+        }
+        Ok(())
+    }
+
+    fn buffer(&self, index: usize) -> Check<*const u8> {
+        self.check_slot(self.raw.buffers, self.raw.n_buffers, index)?;
+        // SAFETY: the checked index selects a slot in the live producer's table.
+        // Arrow's importer also permits unaligned buffer pointer tables.
+        Ok(unsafe { self.raw.buffers.add(index).read_unaligned() })
     }
 
     fn validity(&self) -> Check<Option<Validity<'a>>> {
-        let bitmap = self.buffer(0);
+        let bitmap = self.buffer(0)?;
         if bitmap.is_null() {
             if self.raw.null_count > 0 {
                 return Err("missing Arrow validity buffer");
@@ -128,20 +138,13 @@ impl<'a> ArrayView<'a> {
     }
 
     fn values_buffer(&self, data_type: &DataType) -> Check<()> {
-        let buffer = self.buffer(1);
-        let bytes = if *data_type == DataType::Boolean {
-            self.end.div_ceil(8)
+        if *data_type == DataType::Boolean {
+            self.checked_value_pointer(self.end.div_ceil(8), 1)?;
         } else {
             let width = data_type
                 .primitive_width()
                 .ok_or("unsupported Arrow value buffer type")?;
-            self.end
-                .checked_mul(width)
-                .filter(|&bytes| bytes <= isize::MAX as usize)
-                .ok_or("Arrow value buffer span overflow")?
-        };
-        if bytes != 0 && buffer.is_null() {
-            return Err("missing Arrow value buffer");
+            self.checked_value_pointer(self.fixed_width_bytes(width)?, 1)?;
         }
         Ok(())
     }
@@ -153,11 +156,32 @@ impl<'a> ArrayView<'a> {
     }
 
     fn check_value_alignment(&self, ty: &DataType) -> Check<()> {
-        let alignment = ty.primitive_width().unwrap_or(1).min(align_of::<u64>());
-        if self.end != 0 && !(self.buffer(1) as usize).is_multiple_of(alignment) {
-            return Err("misaligned Arrow value buffer");
+        if let Some(width) = ty.primitive_width() {
+            self.checked_value_pointer(
+                self.fixed_width_bytes(width)?,
+                width.min(align_of::<u64>()),
+            )?;
         }
         Ok(())
+    }
+
+    fn fixed_width_bytes(&self, width: usize) -> Check<usize> {
+        // The pinned Arrow importer computes the span in bits before dividing by eight.
+        self.end
+            .checked_mul(width)
+            .filter(|bytes| bytes.checked_mul(8).is_some())
+            .ok_or("Arrow value buffer span overflow")
+    }
+
+    fn checked_value_pointer(&self, bytes: usize, alignment: usize) -> Check<*const u8> {
+        let buffer = self.buffer(1)?;
+        if bytes != 0 && buffer.is_null() {
+            return Err("missing Arrow value buffer");
+        }
+        if bytes != 0 && !(buffer as usize).is_multiple_of(alignment) {
+            return Err("misaligned Arrow value buffer");
+        }
+        Ok(buffer)
     }
 
     fn check_known_nulls(&self, nulls: usize) -> Check<()> {
@@ -167,8 +191,17 @@ impl<'a> ArrayView<'a> {
         Ok(())
     }
 
-    fn typed_buffer<T: Copy>(&self) -> *const T {
-        self.buffer(1).cast()
+    fn fixed_values<T: ArrowNativeType>(&self) -> Check<&'a [MaybeUninit<T>]> {
+        let buffer =
+            self.checked_value_pointer(self.fixed_width_bytes(size_of::<T>())?, align_of::<T>())?;
+        if self.len == 0 {
+            return Ok(&[]);
+        }
+        // SAFETY: the live C Data owner supplies this readable span. The arithmetic,
+        // pointer and alignment were checked. Null positions may be uninitialized.
+        Ok(unsafe {
+            slice::from_raw_parts(buffer.cast::<MaybeUninit<T>>().add(self.offset), self.len)
+        })
     }
 }
 
@@ -220,8 +253,6 @@ fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<()> {
 
 fn check_dictionary(array: ArrayView<'_>, key: &DataType, value: &DataType) -> Check<()> {
     array.shape(2, 0, true)?;
-    array.values_buffer(key)?;
-    array.check_value_alignment(key)?;
     let validity = array.validity()?;
     let values = array.borrow_child(array.raw.dictionary)?;
     let value_validity = values.primitive(value)?;
@@ -241,7 +272,7 @@ fn check_dictionary(array: ArrayView<'_>, key: &DataType, value: &DataType) -> C
     array.check_known_nulls(nulls)
 }
 
-fn check_keys<T: Copy>(
+fn check_keys<T: ArrowNativeType>(
     array: &ArrayView<'_>,
     validity: Option<Validity<'_>>,
     dictionary_len: usize,
@@ -249,16 +280,16 @@ fn check_keys<T: Copy>(
 where
     usize: TryFrom<T>,
 {
-    if array.len == 0 {
+    let keys = array.fixed_values::<T>()?;
+    if keys.is_empty() {
         return Ok(0);
     }
-    let buffer = array.typed_buffer::<T>();
     let in_range = |key| usize::try_from(key).is_ok_and(|key| key < dictionary_len);
     let invalid = "Arrow dictionary key outside the dictionary";
     let check_live = |start: usize, end: usize| {
-        // SAFETY: the fixed-width span and alignment were checked. Callers
-        // pass either the bitmap-free span or a range of live keys only.
-        let keys = unsafe { slice::from_raw_parts(buffer.add(array.offset + start), end - start) };
+        let live = &keys[start..end];
+        // SAFETY: this is either the bitmap-free span or a span of live keys.
+        let keys = unsafe { live.assume_init_ref() };
         // A branch-free reduction lets the compiler vectorize live spans.
         // Check at tile boundaries to keep rejection of malformed input prompt.
         for tile in keys.chunks(4096) {
@@ -281,9 +312,9 @@ where
             check_live(start, end)?;
         }
     } else {
-        for row in 0..array.len {
+        for (row, key) in keys.iter().enumerate() {
             // SAFETY: the checked key span is aligned, and the bitmap selects a live key.
-            if bits.is_valid(row) && !in_range(unsafe { buffer.add(array.offset + row).read() }) {
+            if bits.is_valid(row) && !in_range(unsafe { key.assume_init() }) {
                 return Err(invalid);
             }
         }
@@ -302,7 +333,6 @@ fn check_runs(array: ArrayView<'_>, end_type: &DataType, value_type: &DataType) 
         return Err("Arrow run ends and values have different lengths");
     }
     let end_validity = ends.primitive(end_type)?;
-    ends.check_value_alignment(end_type)?;
     if ends.raw.null_count > 0 || end_validity.is_some_and(|bits| bits.null_count(ends.len) != 0) {
         return Err("Arrow run ends cannot contain nulls");
     }
@@ -321,16 +351,13 @@ fn check_runs(array: ArrayView<'_>, end_type: &DataType, value_type: &DataType) 
     Ok(())
 }
 
-fn check_ends<T: Copy>(ends: &ArrayView<'_>) -> Check<usize>
+fn check_ends<T: ArrowNativeType>(ends: &ArrayView<'_>) -> Check<usize>
 where
     usize: TryFrom<T>,
 {
-    if ends.len == 0 {
-        return Ok(0);
-    }
-    // SAFETY: the nonempty integer span is aligned and null-free.
-    let values =
-        unsafe { slice::from_raw_parts(ends.typed_buffer::<T>().add(ends.offset), ends.len) };
+    let values = ends.fixed_values::<T>()?;
+    // SAFETY: the run-end bitmap and count were checked to be null-free.
+    let values = unsafe { values.assume_init_ref() };
     let mut previous = 0;
     for &value in values {
         let end = usize::try_from(value).map_err(|_| "invalid Arrow run end")?;

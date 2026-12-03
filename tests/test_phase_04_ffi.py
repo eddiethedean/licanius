@@ -131,6 +131,15 @@ def malformed(root, case):
         return replace(array, "n_children", 1)
     if case == "wrong buffer count":
         return replace(array, "n_buffers", 1)
+    if case == "missing child table":
+        return replace(array, "children", None)
+    if case == "missing buffer table":
+        return replace(child(array, 0), "buffers", None)
+    if case == "missing child slot":
+        original = (c.c_void_p * array.n_children).from_address(array.children)
+        children = (c.c_void_p * len(original))(*original)
+        children[1] = None
+        return replace(array, "children", c.addressof(children), children)
     if case == "invalid span":
         return replace(array, "offset", (1 << 63) - 1)
     if case == "wrong run length":
@@ -152,6 +161,9 @@ def malformed(root, case):
 @pytest.mark.parametrize("case,expected", [
     ("wrong run shape", "buffer or child structure"),
     ("wrong buffer count", "buffer or child structure"),
+    ("missing child table", "pointer table or index"),
+    ("missing buffer table", "pointer table or index"),
+    ("missing child slot", "invalid Arrow child array"),
     ("invalid span", "span overflow"),
     ("wrong run length", "different lengths"),
     ("physical parent null", "physical null count"),
