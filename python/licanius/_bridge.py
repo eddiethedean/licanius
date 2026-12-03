@@ -80,12 +80,33 @@ def _workspace_estimate_from_native(data: dict[str, typing.Any], mode: str, work
     )
 
 
+# Native issue tuples contain the complete, checked field values. Assign the
+# exact dataclass's slots directly before making the object visible.
+_new_issue = object.__new__
+_issue_slots = vars(ValidationIssue)
+_set_issue_row = _issue_slots["row"].__set__
+_set_issue_field_index = _issue_slots["field_index"].__set__
+_set_issue_field = _issue_slots["field"].__set__
+_set_issue_code = _issue_slots["code"].__set__
+
+
+def _issue_from_native(
+    row: int, field_index: int | None, field: str | None, code: str
+) -> ValidationIssue:
+    issue = _new_issue(ValidationIssue)
+    _set_issue_row(issue, row)
+    _set_issue_field_index(issue, field_index)
+    _set_issue_field(issue, field)
+    _set_issue_code(issue, code)
+    return issue
+
+
 def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
     summary = data.get("failure_summary")
     return ValidationReport(
         rows_examined=data["rows_examined"],
         error_count=data["error_count"],
-        errors=tuple(starmap(ValidationIssue, data["errors"])),
+        errors=tuple(starmap(_issue_from_native, data["errors"])),
         valid=data["valid"],
         truncated=data["truncated"],
         managed_bytes=data["managed_bytes"],

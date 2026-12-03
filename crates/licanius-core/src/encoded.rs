@@ -311,6 +311,7 @@ impl Accumulator {
         array: &dyn Array,
         field: &FieldSpec,
         index: usize,
+        rule: PreparedRule,
         storage: ArrowStorage,
         rows: Range<usize>,
     ) -> Result<(), CoreError> {
@@ -340,7 +341,7 @@ impl Accumulator {
                 let view = DictionaryView::new(array, key_type, field.primitive)?;
                 macro_rules! scan {
                     ($keys:expr) => {{
-                        self.scan_keys($keys, &view, field, index, rows)?;
+                        self.scan_keys($keys, &view, field, index, rule, rows)?;
                     }};
                 }
                 match view.keys.values {
@@ -366,13 +367,12 @@ impl Accumulator {
         view: &DictionaryView<'_>,
         field: &FieldSpec,
         index: usize,
+        rule: PreparedRule,
         rows: Range<usize>,
     ) -> Result<(), CoreError>
     where
         usize: TryFrom<K>,
     {
-        let mut cache = std::mem::take(&mut self.dictionary_cache);
-        let evaluate = |key| view.values.code(field, key);
         let scan = DictionaryScan {
             keys,
             nulls: view.keys.nulls.filter(|bits| bits.null_count() != 0),
@@ -380,6 +380,16 @@ impl Accumulator {
             index,
             rows,
         };
+        if view.values_len > DENSE_CACHE_SLOTS
+            && view.values.nulls.is_none_or(|bits| bits.null_count() == 0)
+            && let (Values::Float64(values), PreparedRule::Float64(Some(bounds))) =
+                (&view.values.values, rule)
+        {
+            return self.scan_prepared_float_keys(scan, values, bounds);
+        }
+
+        let mut cache = std::mem::take(&mut self.dictionary_cache);
+        let evaluate = |key| view.values.code(field, key);
         let checked_key = |raw: K| {
             usize::try_from(raw)
                 .ok()
@@ -419,6 +429,50 @@ impl Accumulator {
                 })
             }
             None => self.scan_dictionary(scan, |raw| checked_key(raw).map(evaluate)),
+        };
+        self.dictionary_cache = cache;
+        result
+    }
+
+    // Keep the large-dictionary evaluator separate from the compact-cache loops.
+    #[inline(never)]
+    fn scan_prepared_float_keys<K: Copy>(
+        &mut self,
+        scan: DictionaryScan<'_, K>,
+        values: &[f64],
+        (lo, hi): (f64, f64),
+    ) -> Result<(), CoreError>
+    where
+        usize: TryFrom<K>,
+    {
+        let mut cache = std::mem::take(&mut self.dictionary_cache);
+        let checked_key = |raw: K| {
+            usize::try_from(raw)
+                .ok()
+                .filter(|&key| key < values.len())
+                .ok_or(INVALID_KEY)
+        };
+        let evaluate = |key: usize| {
+            let value = values[key];
+            // Prepared endpoints are finite, so a matching value is finite too.
+            if (value >= lo) & (value <= hi) {
+                None
+            } else if !value.is_finite() {
+                Some(ErrorCode::NonFinite)
+            } else if value < lo {
+                Some(ErrorCode::LowerBound)
+            } else {
+                Some(ErrorCode::UpperBound)
+            }
+        };
+        let result = if let Some(storage) = cache.0.first_mut() {
+            storage.keys.fill(usize::MAX);
+            self.scan_dictionary(scan, |raw| {
+                let key = checked_key(raw)?;
+                Ok(storage.keyed_outcome(key, || evaluate(key)))
+            })
+        } else {
+            self.scan_dictionary(scan, |raw| checked_key(raw).map(evaluate))
         };
         self.dictionary_cache = cache;
         result

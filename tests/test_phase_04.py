@@ -10,7 +10,7 @@ from typing import Annotated
 import pytest
 
 from licanius import (
-    Bool, Column, CountOverflowError, Dictionary, Eq, FailureCount, Float32, Float64,
+    Bool, Column, CountOverflowError, Dictionary, Eq, FailureCount, Float32, Float64, Gt, Le,
     Int8, Int16, Int32, Int64, MemoryBudgetError, Nullable, Range, RunEndEncoded,
     SchemaError, SchemaMismatchError, UInt8, UInt16, UInt32, UInt64,
     ValidationIssue, ValidationModel,
@@ -133,6 +133,56 @@ def test_dictionary_live_spans_preserve_sliced_prefix_and_summary(mostly_null, c
     assert report.failure_summary == tuple(
         FailureCount(0, "value", code, count) for code, count in sorted(counts.items())
     )
+
+
+@pytest.mark.parametrize("protocol", ("array", "stream"))
+@pytest.mark.parametrize("value_null", (False, True))
+@pytest.mark.parametrize("combined_rule", (False, True))
+def test_large_float_dictionary_preserves_range_codes(protocol, value_null, combined_rule):
+    rules = [Gt(0), Le(1)]
+    if combined_rule:
+        rules.append(Eq(0.5))
+    schema = model(Annotated[Float64, Dictionary(Int16), *rules]).compile()
+
+    choices = (
+        -math.inf, -1.0, -0.0, 0.0, math.nextafter(0, math.inf), 0.5, 1.0,
+        math.nextafter(1, math.inf), math.inf, math.nan,
+    )
+    values = [choices[i % len(choices)] for i in range(179)]
+    if value_null:
+        values[-1] = None
+    keys = [None if i % 257 == 0 else i % len(values) for i in range(2210)]
+    start, length = 3, 2200
+    dictionary_values = pa.array([0.125, 0.25, *values], type=pa.float64()).slice(2)
+    encoded = pa.DictionaryArray.from_arrays(pa.array(keys, type=pa.int16()), dictionary_values)
+    data = batch(encoded.slice(start, length))
+    expected = []
+    for row, key in enumerate(keys[start:start + length]):
+        value = None if key is None else values[key]
+        if value is None:
+            code = "null_not_allowed"
+        elif not math.isfinite(value):
+            code = "non_finite"
+        elif value <= 0:
+            code = "lower_bound"
+        elif value > 1:
+            code = "upper_bound"
+        elif combined_rule and value != 0.5:
+            code = "not_equal"
+        else:
+            continue
+        expected.append(ValidationIssue(row, 0, "value", code))
+    counts = Counter(issue.code for issue in expected)
+    summary = tuple(FailureCount(0, "value", code, count) for code, count in sorted(counts.items()))
+
+    for cap in (0, 1, 100, 1025):
+        source = ArrayOnly(data) if protocol == "array" else pa.RecordBatchReader.from_batches(data.schema, [data])
+        report = schema.validate_many(source, max_errors=cap, summarize=True)
+        assert report.rows_examined == length
+        assert report.error_count == len(expected)
+        assert report.errors == tuple(expected[:cap])
+        assert report.failure_summary == summary
+        assert report.truncated == (len(expected) > cap)
 
 
 def test_sliced_struct_root_applies_parent_offset_to_encoded_children():

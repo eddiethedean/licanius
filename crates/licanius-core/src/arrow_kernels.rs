@@ -80,7 +80,7 @@ impl Accumulator {
                     rows.start
                 }
                 _ => {
-                    self.scan_encoded(array, field, field_index, storage, rows.clone())?;
+                    self.scan_encoded(array, field, field_index, rule, storage, rows.clone())?;
                     rows.start
                 }
             };

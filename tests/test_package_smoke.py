@@ -21,6 +21,29 @@ def test_installed_wheel_imports_and_compiles_schema():
     assert estimate.estimate == "exact_for_matching_declared_schemas"
 
 
+def test_materialized_issues_keep_frozen_dataclass_and_pickle_behavior():
+    from dataclasses import FrozenInstanceError, asdict, replace
+    import pickle
+
+    from licanius import ValidationIssue
+
+    class Row(ValidationModel):
+        value: UInt8
+
+    report = Row.compile().validate_rows([{"value": 256}, None])
+    assert report.errors == (
+        ValidationIssue(0, 0, "value", "out_of_range"),
+        ValidationIssue(1, None, None, "invalid_row"),
+    )
+    for issue in report.errors:
+        assert type(issue) is ValidationIssue
+        assert ValidationIssue(**asdict(issue)) == issue
+        assert replace(issue, row=7).row == 7
+        assert pickle.loads(pickle.dumps(issue)) == issue
+        with pytest.raises(FrozenInstanceError):
+            issue.row = 7
+
+
 def test_phase_02_fixed_width_schema_and_python_aliases_compile():
     class Numeric(ValidationModel):
         u8: UInt8
