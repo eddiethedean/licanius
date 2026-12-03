@@ -212,3 +212,31 @@ python benchmarks/phase03_kernel_ablation.py \
 ```
 
 The harness varies one implementation choice at a time in archived copies of the candidate source. It checks installed package bytes against each wheel and verifies exact counts and ordered prefixes outside the timer. The [candidate record](../docs/releases/phase-0.3-candidate.md#isolated-kernel-comparisons) links the measured results.
+
+## 0.3 Arrow peer worker study
+
+Run on Apple Silicon with CPython 3.12 in a fresh virtual environment. The harness checks the installed package against the published macOS ARM64 wheel and reads the fixture and oracle from the 0.3.0 release commit in the repository.
+
+```bash
+wheel_dir=$(mktemp -d)
+python -m pip download --dest "$wheel_dir" --no-deps --only-binary=:all: licanius==0.3.0
+wheel="$wheel_dir/licanius-0.3.0-cp311-abi3-macosx_11_0_arm64.whl"
+python -m pip install "$wheel" numpy==2.4.3 pyarrow==23.0.1 polars==1.39.3 \
+  'pandera[polars]==0.36.0' proofframe==0.7.2 psutil==7.2.2
+python benchmarks/phase03_arrow_peers.py --wheel "$wheel" --cpu 'Apple M4 Pro' \
+  --output /tmp/licanius-arrow-peer-workers.json
+```
+
+See the [comparison](../docs/BENCHMARKS.md#arrow-peer-benchmarks) and [retained timings](../docs/releases/0.3.0-arrow-peer-workers.json). The first figure in each bar pair is the one-worker observation. The chart uses the whole-table Pandera path for one worker and the sliced path for four workers.
+
+## 0.3 Pydantic bulk Python records
+
+Use the published macOS ARM64 wheel and CPython 3.12 environment described above. Install the Pydantic pin from the release matrix and the helper dependencies used to load the original strict `BaseModel` adapter.
+
+```bash
+python -m pip install "$wheel" pydantic==2.13.4 msgspec==0.21.1 psutil==7.2.2
+python benchmarks/phase03_pydantic_bulk.py --wheel "$wheel" --cpu 'Apple M4 Pro' \
+  --output /tmp/licanius-pydantic-bulk.json
+```
+
+The runner uses 36 fresh processes with a matched 500K-record fixture, including the first error at index 99 or at the last index. It verifies the exact counts or fail-fast index on invalid input and the output representation on valid input. See the [benchmark results](../docs/BENCHMARKS.md#bulk-python-records-with-pydantic) and [original timing samples](../docs/releases/0.3.0-pydantic-bulk-macos-arm64.json).

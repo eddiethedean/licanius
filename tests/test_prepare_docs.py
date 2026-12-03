@@ -17,6 +17,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     home = (destination / "README.md").read_text(encoding="utf-8")
     assert "[API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
+    assert "[Arrow peer benchmarks](docs/BENCHMARKS.md#arrow-peer-benchmarks)" in home
+    assert "[bulk Python-record benchmarks](docs/BENCHMARKS.md#bulk-python-records-with-pydantic)" in home
     assert "[roadmap](ROADMAP.md)" in home
     assert "[platform matrix](docs/RELEASING.md#python-wheel-targets)" in home
     assert "[coercion guide](docs/guide/COERCION.md)" in home
@@ -41,8 +43,13 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     primary = "arrow:5000000:valid:100"
     managed = next(r["verification"]["managed_bytes"] for r in raw["timing_runs"]
                    if r["scenario"] == primary and r["engine"] == "candidate-4")
+    peers = json.loads((ROOT / "docs/releases/0.3.0-arrow-peer-workers.json").read_text(encoding="utf-8"))
+    peer_med = statistics.median(
+        statistics.median(r["wall_ns"]) for r in peers["runs"]
+        if r["engine"] == "licanius-direct" and r["workers"] == 4 and r["pattern"] == "valid"
+    ) / 1e6
     assert [c["value"] for c in frontmatter["licanius_cards"]] == [
-        f"{median_ms(primary, 'candidate-4'):.3f} ms",
+        f"{peer_med:.3f} ms",
         f"{managed:,} bytes",
         f"{median_ms('rows:100000:valid:100', 'candidate-1'):.3f} ms",
     ]
@@ -60,6 +67,11 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
                  "docs/releases/0.2.0-final-peer-matrix.json",
                  "docs/releases/0.3.0.md", "docs/releases/0.3.0-macos-arm64.json",
                  "docs/benchmark-graphics/phase-0.3.0-explorer.html",
+                 "docs/benchmark-graphics/phase-0.3.0-arrow-peer-workers.png",
+                 "docs/releases/0.3.0-arrow-peer-workers.json",
+                 "docs/releases/0.3.0-arrow-peer-workers-repeat.json",
+                 "benchmarks/phase03_arrow_peers.py", "benchmarks/phase03_pydantic_bulk.py",
+                 "docs/releases/0.3.0-pydantic-bulk-macos-arm64.json",
                  "docs/releases/0.2.0-release-manifest.json",
                  "docs/releases/0.2.0-pypi-verification.json",
                  "docs/releases/0.2.0-published-invalid-rows.json", "docs/phases/0.3.md",

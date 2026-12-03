@@ -1,0 +1,1864 @@
+{
+  "tag_commit": "f7aa406ac18495cec4960e126af5653018facd78",
+  "versions": {
+    "licanius": "0.3.0",
+    "polars": "1.39.3",
+    "pyarrow": "23.0.1",
+    "pandera": "0.36.0",
+    "proofframe": "0.7.2",
+    "numpy": "2.4.3"
+  },
+  "cpu": "Apple M4 Pro",
+  "warmups": 2,
+  "samples": 5,
+  "runs": [
+    {
+      "round": 1,
+      "engine": "polars-direct",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        2547208,
+        1996459,
+        1841541,
+        1924167,
+        2324042
+      ],
+      "cpu_ns": [
+        6677000,
+        5009000,
+        5362000,
+        5160000,
+        5202000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "polars-direct",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        22363000,
+        20585667,
+        20145875,
+        20177875,
+        19928833
+      ],
+      "cpu_ns": [
+        22377000,
+        20599000,
+        20161000,
+        20193000,
+        19929000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "pyarrow-acero",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        3842000,
+        4263791,
+        3838250,
+        3822084,
+        3824541
+      ],
+      "cpu_ns": [
+        3846000,
+        4270000,
+        3845000,
+        3829000,
+        3829000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "polars-direct",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        9264542,
+        10158709,
+        9246250,
+        9189708,
+        9135584
+      ],
+      "cpu_ns": [
+        28591000,
+        28984000,
+        28756000,
+        27586000,
+        27140000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "pandera-polars-slices",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        5123208,
+        5079208,
+        5024333,
+        5035917,
+        5016958
+      ],
+      "cpu_ns": [
+        5128000,
+        5084000,
+        5028000,
+        5041000,
+        5021000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "proofframe-partitions",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        5715083,
+        5725167,
+        5738375,
+        5729000,
+        5754667
+      ],
+      "cpu_ns": [
+        22516000,
+        22502000,
+        22547000,
+        22322000,
+        22563000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "licanius-direct",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        412875,
+        408792,
+        405958,
+        405791,
+        402875
+      ],
+      "cpu_ns": [
+        416000,
+        411000,
+        409000,
+        410000,
+        404000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "pyarrow-acero",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        19132334,
+        20287209,
+        19119583,
+        18957750,
+        20087375
+      ],
+      "cpu_ns": [
+        19142000,
+        20294000,
+        19127000,
+        18962000,
+        20096000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "proofframe-external",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        20554416,
+        20731791,
+        20477917,
+        20293042,
+        20567250
+      ],
+      "cpu_ns": [
+        20559000,
+        20737000,
+        20468000,
+        20295000,
+        20570000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "pandera-polars-slices",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        3101125,
+        3049167,
+        2927125,
+        2924500,
+        2947500
+      ],
+      "cpu_ns": [
+        3144000,
+        3090000,
+        2977000,
+        2963000,
+        2982000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "pandera-polars",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        4015083,
+        4012375,
+        4018875,
+        4037750,
+        3937583
+      ],
+      "cpu_ns": [
+        4322000,
+        4349000,
+        4342000,
+        4356000,
+        4240000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "pandera-polars",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1637125,
+        1561791,
+        1576083,
+        1542500,
+        1571167
+      ],
+      "cpu_ns": [
+        2002000,
+        1856000,
+        1895000,
+        1858000,
+        1935000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "proofframe-partitions",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        20639417,
+        20692291,
+        20509208,
+        20253667,
+        20307708
+      ],
+      "cpu_ns": [
+        20663000,
+        20717000,
+        20532000,
+        20276000,
+        20330000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "licanius-direct",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        435375,
+        388084,
+        444500,
+        361750,
+        369667
+      ],
+      "cpu_ns": [
+        1324000,
+        926000,
+        1014000,
+        924000,
+        871000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "polars-direct",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        5571708,
+        5576791,
+        5554208,
+        5545375,
+        5586458
+      ],
+      "cpu_ns": [
+        5585000,
+        5589000,
+        5563000,
+        5557000,
+        5600000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "licanius-direct",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        853834,
+        873792,
+        1013375,
+        802542,
+        1000708
+      ],
+      "cpu_ns": [
+        2845000,
+        2988000,
+        2863000,
+        2878000,
+        2864000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "licanius-direct",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        1743000,
+        1760750,
+        1743167,
+        1840209,
+        1762416
+      ],
+      "cpu_ns": [
+        1746000,
+        1765000,
+        1747000,
+        1843000,
+        1767000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "proofframe-external",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        5905625,
+        5923541,
+        6027875,
+        6114375,
+        5890875
+      ],
+      "cpu_ns": [
+        22490000,
+        22907000,
+        22990000,
+        22363000,
+        22869000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "pandera-polars-slices",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        3252333,
+        3409417,
+        3370959,
+        3398583,
+        3530500
+      ],
+      "cpu_ns": [
+        5848000,
+        5858000,
+        5853000,
+        6052000,
+        5782000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "pyarrow-acero",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        8359459,
+        7382208,
+        7320667,
+        7258125,
+        7289833
+      ],
+      "cpu_ns": [
+        29790000,
+        25829000,
+        25372000,
+        25290000,
+        25277000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "proofframe-partitions",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1482542,
+        1582417,
+        1489166,
+        1480458,
+        1488958
+      ],
+      "cpu_ns": [
+        5278000,
+        5394000,
+        5330000,
+        5288000,
+        5279000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "proofframe-external",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        4414917,
+        4393875,
+        4448042,
+        4409750,
+        4413708
+      ],
+      "cpu_ns": [
+        4419000,
+        4382000,
+        4452000,
+        4414000,
+        4417000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "pyarrow-acero",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1483583,
+        1461833,
+        1446166,
+        1426417,
+        1433667
+      ],
+      "cpu_ns": [
+        5460000,
+        5421000,
+        5390000,
+        5311000,
+        5360000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "pandera-polars",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        3663958,
+        3658083,
+        3644625,
+        3669791,
+        3674500
+      ],
+      "cpu_ns": [
+        3672000,
+        3664000,
+        3649000,
+        3674000,
+        3679000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "pandera-polars",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1431500,
+        1415791,
+        1408000,
+        1506375,
+        1453792
+      ],
+      "cpu_ns": [
+        1446000,
+        1427000,
+        1421000,
+        1517000,
+        1467000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "proofframe-partitions",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        4179209,
+        4154000,
+        4196417,
+        4143416,
+        4182000
+      ],
+      "cpu_ns": [
+        4196000,
+        4174000,
+        4215000,
+        4171000,
+        4200000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "proofframe-external",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1811541,
+        1749250,
+        1643167,
+        1640542,
+        1570375
+      ],
+      "cpu_ns": [
+        5798000,
+        5528000,
+        5334000,
+        5468000,
+        5375000
+      ]
+    },
+    {
+      "round": 1,
+      "engine": "pandera-polars-slices",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        3845375,
+        3930458,
+        3656291,
+        3779250,
+        3490459
+      ],
+      "cpu_ns": [
+        9392000,
+        9148000,
+        8928000,
+        9391000,
+        8942000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "licanius-direct",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        1766417,
+        1769542,
+        1794750,
+        1770167,
+        1751875
+      ],
+      "cpu_ns": [
+        1768000,
+        1775000,
+        1797000,
+        1773000,
+        1756000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "pyarrow-acero",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1430750,
+        1415916,
+        1410417,
+        1424500,
+        1410833
+      ],
+      "cpu_ns": [
+        5361000,
+        5304000,
+        5320000,
+        5371000,
+        5304000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "licanius-direct",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        396792,
+        425042,
+        404792,
+        306833,
+        431667
+      ],
+      "cpu_ns": [
+        1214000,
+        963000,
+        1229000,
+        834000,
+        1020000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "pyarrow-acero",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        7289166,
+        7288167,
+        7388833,
+        7561833,
+        7580750
+      ],
+      "cpu_ns": [
+        25568000,
+        25561000,
+        25752000,
+        25689000,
+        25754000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "pandera-polars-slices",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        3135958,
+        3141791,
+        3073541,
+        3212666,
+        3077375
+      ],
+      "cpu_ns": [
+        5688000,
+        5315000,
+        5340000,
+        5466000,
+        5354000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "polars-direct",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        9360167,
+        9271916,
+        9006125,
+        8855833,
+        8769250
+      ],
+      "cpu_ns": [
+        26777000,
+        27244000,
+        26895000,
+        25689000,
+        25704000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "proofframe-external",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        20477583,
+        20941000,
+        21033542,
+        21111541,
+        20863833
+      ],
+      "cpu_ns": [
+        20469000,
+        20946000,
+        21038000,
+        21115000,
+        20853000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "polars-direct",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        20185000,
+        20238541,
+        19982459,
+        20086542,
+        20642875
+      ],
+      "cpu_ns": [
+        20198000,
+        20251000,
+        19996000,
+        20100000,
+        20645000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "licanius-direct",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        412208,
+        406208,
+        416125,
+        402084,
+        403292
+      ],
+      "cpu_ns": [
+        416000,
+        409000,
+        420000,
+        405000,
+        407000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "pandera-polars",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1428750,
+        1400334,
+        1386833,
+        1400958,
+        1366959
+      ],
+      "cpu_ns": [
+        1444000,
+        1416000,
+        1400000,
+        1415000,
+        1380000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "licanius-direct",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        836459,
+        729916,
+        816125,
+        711333,
+        1009291
+      ],
+      "cpu_ns": [
+        2880000,
+        2534000,
+        2851000,
+        2481000,
+        2811000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "pandera-polars",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1604750,
+        1560584,
+        1587167,
+        1511792,
+        1525042
+      ],
+      "cpu_ns": [
+        1910000,
+        1913000,
+        1912000,
+        1857000,
+        1833000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "polars-direct",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        5547166,
+        2449958,
+        2489791,
+        2430334,
+        2886500
+      ],
+      "cpu_ns": [
+        5557000,
+        2463000,
+        2501000,
+        2444000,
+        2898000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "pyarrow-acero",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        3831625,
+        3836500,
+        3826375,
+        3817916,
+        3853917
+      ],
+      "cpu_ns": [
+        3840000,
+        3842000,
+        3834000,
+        3824000,
+        3860000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "pandera-polars-slices",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        3029709,
+        3023792,
+        2970166,
+        2929416,
+        2983583
+      ],
+      "cpu_ns": [
+        3065000,
+        3064000,
+        3012000,
+        2972000,
+        3019000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "polars-direct",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1812792,
+        1408542,
+        2313500,
+        2032292,
+        2415000
+      ],
+      "cpu_ns": [
+        4764000,
+        3931000,
+        4413000,
+        5296000,
+        6161000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "proofframe-partitions",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1431833,
+        1491417,
+        1461375,
+        1426958,
+        1400000
+      ],
+      "cpu_ns": [
+        5153000,
+        5221000,
+        5187000,
+        5117000,
+        5100000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "pandera-polars",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        3701125,
+        3657584,
+        3659333,
+        3662458,
+        3638041
+      ],
+      "cpu_ns": [
+        3706000,
+        3661000,
+        3662000,
+        3668000,
+        3641000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "proofframe-partitions",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        5779625,
+        5804291,
+        5767667,
+        5742584,
+        5744042
+      ],
+      "cpu_ns": [
+        22605000,
+        22055000,
+        22560000,
+        22533000,
+        22525000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "pandera-polars-slices",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        5087333,
+        5060333,
+        5061333,
+        4991541,
+        5003209
+      ],
+      "cpu_ns": [
+        5092000,
+        5065000,
+        5065000,
+        4997000,
+        5006000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "pandera-polars-slices",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        3794958,
+        3714875,
+        4239209,
+        3612917,
+        3932916
+      ],
+      "cpu_ns": [
+        9216000,
+        8868000,
+        10043000,
+        8777000,
+        9481000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "proofframe-external",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        5962250,
+        5936083,
+        5911042,
+        5907250,
+        5918500
+      ],
+      "cpu_ns": [
+        22948000,
+        22924000,
+        22868000,
+        22871000,
+        22845000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "proofframe-partitions",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        20571875,
+        20424500,
+        20735792,
+        20787375,
+        20735000
+      ],
+      "cpu_ns": [
+        20581000,
+        20438000,
+        20755000,
+        20807000,
+        20756000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "proofframe-external",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1605709,
+        1608958,
+        1618166,
+        1559417,
+        1589125
+      ],
+      "cpu_ns": [
+        5409000,
+        5407000,
+        5394000,
+        5353000,
+        5347000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "proofframe-partitions",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        4274750,
+        4210292,
+        4228834,
+        4194959,
+        4134666
+      ],
+      "cpu_ns": [
+        4289000,
+        4225000,
+        4252000,
+        4211000,
+        4151000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "pyarrow-acero",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        19360500,
+        20266000,
+        19756375,
+        20080666,
+        19854875
+      ],
+      "cpu_ns": [
+        19368000,
+        20271000,
+        19770000,
+        20087000,
+        19861000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "pandera-polars",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        4994625,
+        4268708,
+        4072250,
+        4065750,
+        4309208
+      ],
+      "cpu_ns": [
+        5620000,
+        4636000,
+        4407000,
+        4379000,
+        4657000
+      ]
+    },
+    {
+      "round": 2,
+      "engine": "proofframe-external",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        4376292,
+        4399500,
+        4450792,
+        4436375,
+        4337041
+      ],
+      "cpu_ns": [
+        4378000,
+        4406000,
+        4456000,
+        4438000,
+        4341000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "proofframe-external",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1622209,
+        1607333,
+        1603334,
+        1573584,
+        1566750
+      ],
+      "cpu_ns": [
+        5416000,
+        5430000,
+        5396000,
+        5362000,
+        5345000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "pyarrow-acero",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        3907125,
+        3894416,
+        3851917,
+        3837625,
+        3846292
+      ],
+      "cpu_ns": [
+        3912000,
+        3904000,
+        3857000,
+        3846000,
+        3852000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "pandera-polars-slices",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        3113708,
+        3064167,
+        3016750,
+        3022792,
+        2955083
+      ],
+      "cpu_ns": [
+        3152000,
+        3107000,
+        3080000,
+        3064000,
+        2996000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "proofframe-partitions",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        20715541,
+        20605542,
+        20735458,
+        20721666,
+        20882542
+      ],
+      "cpu_ns": [
+        20738000,
+        20628000,
+        20757000,
+        20749000,
+        20904000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "proofframe-partitions",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1440042,
+        1441292,
+        1397542,
+        1401791,
+        1402542
+      ],
+      "cpu_ns": [
+        5155000,
+        5130000,
+        5060000,
+        5109000,
+        5124000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "pyarrow-acero",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1546708,
+        1597375,
+        1479875,
+        1477916,
+        1474167
+      ],
+      "cpu_ns": [
+        5634000,
+        5737000,
+        5462000,
+        5399000,
+        5443000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "pyarrow-acero",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        19118584,
+        19527833,
+        19213458,
+        19546542,
+        19231875
+      ],
+      "cpu_ns": [
+        19126000,
+        19540000,
+        19218000,
+        19552000,
+        19238000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "proofframe-partitions",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        4251875,
+        4182792,
+        4242083,
+        4214875,
+        4168792
+      ],
+      "cpu_ns": [
+        4274000,
+        4202000,
+        4261000,
+        4242000,
+        4186000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "pandera-polars-slices",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        3179042,
+        3185625,
+        3046875,
+        3097292,
+        3120167
+      ],
+      "cpu_ns": [
+        5579000,
+        5650000,
+        5520000,
+        5276000,
+        5449000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "licanius-direct",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        489333,
+        410750,
+        405500,
+        390834,
+        406459
+      ],
+      "cpu_ns": [
+        1180000,
+        946000,
+        1296000,
+        948000,
+        1314000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "licanius-direct",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        809291,
+        936666,
+        897000,
+        1039750,
+        774209
+      ],
+      "cpu_ns": [
+        2903000,
+        3067000,
+        3021000,
+        2904000,
+        2639000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "licanius-direct",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        410333,
+        407917,
+        428375,
+        408292,
+        404625
+      ],
+      "cpu_ns": [
+        415000,
+        411000,
+        432000,
+        411000,
+        408000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "pyarrow-acero",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        7547416,
+        7314583,
+        7299458,
+        7320042,
+        7499541
+      ],
+      "cpu_ns": [
+        25669000,
+        25610000,
+        25612000,
+        25590000,
+        25500000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "polars-direct",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        20388542,
+        19964584,
+        19931667,
+        20368500,
+        20015167
+      ],
+      "cpu_ns": [
+        20402000,
+        19980000,
+        19943000,
+        20363000,
+        20017000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "proofframe-external",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        4535250,
+        4593792,
+        4558416,
+        4526542,
+        4608667
+      ],
+      "cpu_ns": [
+        4538000,
+        4595000,
+        4560000,
+        4528000,
+        4610000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "pandera-polars-slices",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        5143416,
+        5150125,
+        5129041,
+        5102167,
+        5098333
+      ],
+      "cpu_ns": [
+        5148000,
+        5156000,
+        5134000,
+        5107000,
+        5101000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "proofframe-external",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        5924333,
+        5899166,
+        5888667,
+        5902625,
+        5890959
+      ],
+      "cpu_ns": [
+        22871000,
+        22829000,
+        22824000,
+        22880000,
+        22840000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "proofframe-external",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        21076291,
+        21066333,
+        21097500,
+        21118458,
+        21079917
+      ],
+      "cpu_ns": [
+        21081000,
+        21069000,
+        21102000,
+        21120000,
+        21084000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "polars-direct",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        2399042,
+        1542042,
+        2417291,
+        2302500,
+        1606291
+      ],
+      "cpu_ns": [
+        4836000,
+        3843000,
+        5423000,
+        5041000,
+        4028000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "proofframe-partitions",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        5841500,
+        5814875,
+        5932834,
+        5864750,
+        5842917
+      ],
+      "cpu_ns": [
+        22646000,
+        22202000,
+        22720000,
+        22709000,
+        22646000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "polars-direct",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        9286416,
+        9217333,
+        8910958,
+        8802291,
+        8764584
+      ],
+      "cpu_ns": [
+        28507000,
+        27746000,
+        26241000,
+        26344000,
+        26048000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "pandera-polars",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        3815833,
+        3823708,
+        3761542,
+        3762500,
+        3920541
+      ],
+      "cpu_ns": [
+        3820000,
+        3829000,
+        3765000,
+        3767000,
+        3914000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "pandera-polars",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        3991666,
+        3983416,
+        3934542,
+        3911375,
+        3930042
+      ],
+      "cpu_ns": [
+        4284000,
+        4301000,
+        4232000,
+        4207000,
+        4226000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "pandera-polars",
+      "workers": 4,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1610792,
+        1636416,
+        1546208,
+        1597834,
+        1551791
+      ],
+      "cpu_ns": [
+        1913000,
+        2027000,
+        1883000,
+        1910000,
+        1875000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "pandera-polars",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        1453125,
+        1410375,
+        1388417,
+        1444500,
+        1474125
+      ],
+      "cpu_ns": [
+        1463000,
+        1428000,
+        1406000,
+        1456000,
+        1487000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "pandera-polars-slices",
+      "workers": 4,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        3796000,
+        3807084,
+        4142042,
+        3734541,
+        3764042
+      ],
+      "cpu_ns": [
+        9248000,
+        9006000,
+        9343000,
+        9124000,
+        9130000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "licanius-direct",
+      "workers": 1,
+      "pattern": "valid",
+      "rows": 5000000,
+      "verified_invalid_cells": 0,
+      "wall_ns": [
+        1741291,
+        1780417,
+        1746875,
+        1735083,
+        1741709
+      ],
+      "cpu_ns": [
+        1745000,
+        1784000,
+        1750000,
+        1738000,
+        1744000
+      ]
+    },
+    {
+      "round": 3,
+      "engine": "polars-direct",
+      "workers": 1,
+      "pattern": "sparse",
+      "rows": 1000000,
+      "verified_invalid_cells": 10000,
+      "wall_ns": [
+        2694833,
+        2557667,
+        3491125,
+        2442375,
+        2453458
+      ],
+      "cpu_ns": [
+        2711000,
+        2569000,
+        3502000,
+        2454000,
+        2468000
+      ]
+    }
+  ]
+}

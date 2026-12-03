@@ -75,17 +75,21 @@ For more examples, explore the [schema guide](https://licanius.readthedocs.io/en
 
 ## Performance and memory at a glance
 
-| **0.803 ms** | **62,752 bytes** | **4.856 ms** |
+| **0.874 ms** | **62,752 bytes** | **4.856 ms** |
 |:---:|:---:|:---:|
-| Validate 5M Arrow rows with four workers | Managed Arrow workspace at cap 100, four workers | Validate 100K Python records |
+| Validate 5M Arrow rows, four workers (peer study) | Managed Arrow workspace at cap 100, four workers | Validate 100K Python records |
+
+On a prepared table of five million valid Arrow rows, the published 0.3.0 wheel took **1.761 ms** with one worker and **0.874 ms** with four on an Apple M4 Pro. With four workers, ProofFrame took 5.768 ms through its partition API, PyArrow Acero took 7.321 ms, and Polars expressions took 9.006 ms. Pandera took 3.664 ms with one worker through its Polars backend. The [Arrow peer benchmarks](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#arrow-peer-benchmarks) describe how each tool was configured and what it returns.
+
+On 500K prepared Python dictionaries, a reused Pydantic `TypeAdapter` took **115.663 ms** with `TypedDict` and **333.637 ms** with `BaseModel`. Licanius returned its bounded report in **26.305 ms**. The [bulk Python-record benchmarks](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#bulk-python-records-with-pydantic) include early and late failures and describe the outputs each path produces.
+
+The release-profile charts below come from the separate [0.3.0 release measurements](https://licanius.readthedocs.io/en/latest/docs/releases/0.3.0/), where four-worker Arrow validation took 0.803 ms.
 
 ![Arrow validation latency, worker scaling, managed workspace, and sampled process RSS](https://raw.githubusercontent.com/eddiethedean/licanius/1f99f811eb45f1b710b9990a55c2fb0c728cd3ac/docs/benchmark-graphics/phase-0.3.0-arrow.png)
 
-On the prepared five-million-row Arrow workload, the paired latency ratio was **19.16×** against single-thread PyArrow compute with one Licanius worker and **2.38×** against the published 0.2.0 wheel with four workers. Matching Polars expressions took 20.652 ms with one thread, and Licanius took 1.921 ms on the same frame layout with one worker. The peer comparators return exact counts. Licanius also retains up to 100 ordered error details.
-
 ![Python record validation, summary overhead, and optional coercion latency](https://raw.githubusercontent.com/eddiethedean/licanius/1f99f811eb45f1b710b9990a55c2fb0c728cd3ac/docs/benchmark-graphics/phase-0.3.0-rows.png)
 
-Measurements use release-profile wheels on an Apple M4 Pro. Managed workspace covers reserved engine capacity. Process RSS includes producer and runtime allocations, and normalization allocates requested output separately. See the [full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/), [release evidence](https://licanius.readthedocs.io/en/latest/docs/releases/0.3.0/), and [interactive explorer](https://licanius.readthedocs.io/en/latest/docs/benchmark-graphics/phase-0.3.0-explorer.html).
+Managed workspace covers reserved engine capacity. Process RSS includes producer and runtime allocations, and normalization allocates requested output separately. See the [full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/), [release evidence](https://licanius.readthedocs.io/en/latest/docs/releases/0.3.0/), and [interactive explorer](https://licanius.readthedocs.io/en/latest/docs/benchmark-graphics/phase-0.3.0-explorer.html).
 
 ## Why Licanius?
 
