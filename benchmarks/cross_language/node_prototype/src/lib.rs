@@ -6,11 +6,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use arrow_array::RecordBatch;
 use arrow_buffer::Buffer;
 use arrow_ipc::reader::StreamDecoder;
+use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
 use arrow_schema::{DataType, Schema, SchemaRef};
 use licanius_core::{
     ArrowExecution, Bound, BoundValue, CompiledSchema, CoreError, FieldRules, FieldSpec,
     PrimitiveType, SchemaBudget, SchemaIssue, ValidationReport, WorkspacePlan, bounded_text,
-    compare_schema,
+    check_record_root, compare_schema,
 };
 use napi::bindgen_prelude::BufferSlice;
 use napi::{Error, Result};
@@ -20,7 +21,6 @@ const MAX_IPC_BYTES: usize = 128 * 1024 * 1024;
 const MAX_FIELDS: usize = 64;
 const MAX_BATCHES: usize = 4096;
 const END_OF_STREAM: [u8; 8] = [255, 255, 255, 255, 0, 0, 0, 0];
-const EXTENSION_NAME: &str = "ARROW:extension:name";
 
 #[napi(object)]
 pub struct FieldDeclaration {
@@ -262,11 +262,12 @@ fn decode_ipc(
 }
 
 fn check_source_layout(schema: &Schema) -> Result<()> {
+    check_record_root(schema.metadata().contains_key(EXTENSION_TYPE_NAME_KEY))
+        .map_err(native_error)?;
     if schema.fields().is_empty()
         || schema.fields().len() > MAX_FIELDS
-        || schema.metadata().contains_key(EXTENSION_NAME)
         || schema.fields().iter().any(|field| {
-            field.metadata().contains_key(EXTENSION_NAME)
+            field.metadata().contains_key(EXTENSION_TYPE_NAME_KEY)
                 || !matches!(
                     field.data_type(),
                     DataType::UInt32 | DataType::UInt64 | DataType::Float64 | DataType::Boolean

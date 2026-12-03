@@ -1,6 +1,7 @@
 use arrow_array::ffi::FFI_ArrowSchema;
 use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
 use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit, UnionFields, UnionMode};
+use licanius_core::check_record_root;
 use pyo3::{PyErr, PyResult};
 use std::ffi::{CStr, c_char};
 use std::mem::size_of;
@@ -13,11 +14,8 @@ pub(super) fn import_record_schema(
     schema: &FFI_ArrowSchema,
     map_error: fn(ArrowError) -> PyErr,
 ) -> PyResult<Schema> {
-    if has_extension_marker(schema).map_err(map_error)? {
-        return Err(NativeUnsupportedInputError::new_err(
-            "Arrow record root may not be an extension type",
-        ));
-    }
+    check_record_root(has_extension_marker(schema).map_err(map_error)?)
+        .map_err(|error| NativeUnsupportedInputError::new_err(error.to_string()))?;
     let root = SchemaView::new(schema).map_err(map_error)?;
     if root.format != "+s" || root.dictionary().map_err(map_error)?.is_some() {
         return Err(map_error(ArrowError::CDataInterface(

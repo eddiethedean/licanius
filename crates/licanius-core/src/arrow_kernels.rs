@@ -4,13 +4,14 @@ use arrow_array::{
     RecordBatch, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
 };
 use arrow_buffer::{BooleanBuffer, NullBuffer, bit_iterator::BitSliceIterator};
+use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
 use std::ops::Range;
 
 use crate::CoreError;
 use crate::encoded::PartitionFailures;
 use crate::numeric::{PreparedRule, check_float, check_integer, check_signed};
 use crate::report::Accumulator;
-use crate::schema_match::matches_physical_type;
+use crate::schema_match::{check_record_root, matches_physical_type};
 use crate::simd::{self, PORTABLE, Reducer};
 use crate::{ArrowStorage, CompiledSchema, ErrorCode, FieldSpec, PrimitiveType};
 
@@ -32,7 +33,9 @@ impl Accumulator {
         schema: &CompiledSchema,
         batch: &RecordBatch,
     ) -> Result<u64, CoreError> {
-        let fields = batch.schema_ref().fields();
+        let actual = batch.schema_ref();
+        check_record_root(actual.metadata().contains_key(EXTENSION_TYPE_NAME_KEY))?;
+        let fields = actual.fields();
         if fields.len() != schema.fields().len() {
             return Err(CoreError::BatchSchema("record batch column count mismatch"));
         }

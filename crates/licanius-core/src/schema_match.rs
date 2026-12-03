@@ -112,6 +112,16 @@ fn has_extension(field: &Field) -> bool {
                 || values.metadata().contains_key(EXTENSION_TYPE_NAME_KEY))
 }
 
+/// Validate the root extension marker while it is still visible to the caller.
+pub fn check_record_root(has_extension: bool) -> Result<(), CoreError> {
+    if has_extension {
+        return Err(CoreError::BatchSchema(
+            "Arrow record root may not be an extension type",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn matches_physical_type(
     expected: &FieldSpec,
     storage: ArrowStorage,
@@ -143,6 +153,7 @@ pub fn compare_schema(
     mut issues: Vec<SchemaIssue>,
     budget: SchemaBudget,
 ) -> Result<SchemaReport, SchemaComparisonError> {
+    check_record_root(actual.metadata().contains_key(EXTENSION_TYPE_NAME_KEY))?;
     let source = actual.fields();
     if issues.capacity() < max_errors {
         return Err(CoreError::Execution(

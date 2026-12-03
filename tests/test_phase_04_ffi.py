@@ -292,13 +292,34 @@ def test_null_key_payload_is_ignored():
 
 
 def patch_extension(root, location):
-    field = child(root, 0)
-    target = _CArrowSchema.from_address(field.dictionary) if location == "dictionary" else child(field, location)
+    if location == "root":
+        target = root
+    else:
+        field = child(root, 0)
+        target = _CArrowSchema.from_address(field.dictionary) if location == "dictionary" else child(field, location)
     marker = b"ARROW:extension:name"
     payload = b"\xffbinary"
     metadata = c.create_string_buffer(struct.pack("=ii", 1, len(marker)) + marker
                                       + struct.pack("=i", len(payload)) + payload)
     return replace(target, "metadata", c.addressof(metadata), metadata)
+
+
+def test_root_extension_rejects_metadata_and_data_before_consumption():
+    data = batch(dictionary([0], [2]))
+    schema = DictField.compile()
+    assert schema.check_schema(data.schema).valid
+    assert schema.validate_many(data).valid
+    marked = data.replace_schema_metadata({b"ARROW:extension:name": b"custom.root"})
+    with pytest.raises(UnsupportedInputError, match="root may not be an extension type"):
+        schema.check_schema(marked.schema)
+    array, stream = TrackedArray(marked), TrackedStream([marked])
+    for source in (array, stream):
+        with pytest.raises(UnsupportedInputError, match="root may not be an extension type"):
+            schema.validate_many(source)
+    assert array.released == {"schema": 1}
+    array.capsules = None
+    assert array.released == {"schema": 1, "batch": 1}
+    assert stream.pulls == 0 and stream.released == {"schema": 1, "stream": 1}
 
 
 @pytest.mark.parametrize("location", ("dictionary", 0, 1))
