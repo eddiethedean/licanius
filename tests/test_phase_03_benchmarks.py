@@ -70,6 +70,62 @@ def test_wheel_check_compares_contents_across_chunks(benchmark, tmp_path, matchi
             benchmark.check_artifact(package.parent, wheel)
 
 
+@pytest.mark.parametrize("scheme", ["purelib", "platlib"])
+def test_wheel_check_compares_relocated_package_files(benchmark, tmp_path, scheme):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_bytes(b"")
+    installed = package / "data.bin"
+    installed.write_bytes(b"original fixture")
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("licanius/__init__.py", b"")
+        archive.writestr(f"licanius-0.0.0.data/{scheme}/licanius/data.bin", b"original fixture")
+
+    assert benchmark.check_artifact(package.parent, wheel)["filename"] == "test.whl"
+    installed.write_bytes(b"modified fixture")
+    with pytest.raises(ValueError, match="differs from.*data[.]bin"):
+        benchmark.check_artifact(package.parent, wheel)
+
+
+def test_wheel_check_rejects_duplicate_installed_paths(benchmark, tmp_path):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    (package / "data.bin").write_bytes(b"fixture")
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("licanius/data.bin", b"fixture")
+        archive.writestr("licanius-0.0.0.data/platlib/licanius/data.bin", b"fixture")
+
+    with pytest.raises(ValueError, match="duplicate installed wheel member path.*licanius/data[.]bin"):
+        benchmark.check_artifact(package.parent, wheel)
+
+
+def test_wheel_check_detects_relocated_native_module(benchmark, tmp_path):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    extension = benchmark.NATIVE_MODULE_FILES[0]
+    (package / extension).write_bytes(b"packaged extension")
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr(f"licanius-0.0.0.data/platlib/licanius/{extension}", b"packaged extension")
+
+    assert benchmark.check_artifact(package.parent, wheel)["filename"] == "test.whl"
+
+
+def test_wheel_check_rejects_package_files_in_another_install_scheme(benchmark, tmp_path):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_bytes(b"")
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("licanius/__init__.py", b"")
+        archive.writestr("licanius-0.0.0.data/data/licanius/fixture.bin", b"fixture")
+
+    with pytest.raises(ValueError, match="installation scheme outside the supplied site"):
+        benchmark.check_artifact(package.parent, wheel)
+
+
 def test_wheel_check_rejects_a_member_outside_the_site(benchmark, tmp_path):
     package = tmp_path / "site" / "licanius"
     package.mkdir(parents=True)
@@ -82,7 +138,8 @@ def test_wheel_check_rejects_a_member_outside_the_site(benchmark, tmp_path):
         benchmark.check_artifact(package.parent, wheel)
 
 
-def test_wheel_check_rejects_a_symlink_outside_the_site(benchmark, tmp_path):
+@pytest.mark.parametrize("prefix", ["", "licanius-0.0.0.data/purelib/"], ids=["root", "relocated"])
+def test_wheel_check_rejects_a_symlink_outside_the_site(benchmark, tmp_path, prefix):
     package = tmp_path / "site" / "licanius"
     package.mkdir(parents=True)
     outside = tmp_path / "outside.bin"
@@ -95,7 +152,7 @@ def test_wheel_check_rejects_a_symlink_outside_the_site(benchmark, tmp_path):
         pytest.skip("Windows runner does not grant permission to create symlinks")
     wheel = tmp_path / "test.whl"
     with ZipFile(wheel, "w") as archive:
-        archive.writestr("licanius/data.bin", b"fixture")
+        archive.writestr(f"{prefix}licanius/data.bin", b"fixture")
 
     with pytest.raises(ValueError, match="resolves outside the installation"):
         benchmark.check_artifact(package.parent, wheel)

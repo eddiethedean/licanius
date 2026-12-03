@@ -597,20 +597,32 @@ def check_artifact(site, wheel):
     files = set()
     with ZipFile(wheel) as archive:
         for member in archive.infolist():
-            name = member.orig_filename
-            if not name.startswith("licanius/") or member.is_dir():
+            if member.is_dir():
                 continue
+            name = member.orig_filename
             parts = name.split("/")
             if any(part in ("", ".", "..") for part in parts) or any(c in name for c in "\\:\0"):
                 raise ValueError(f"invalid wheel member path: {name!r}")
+            scheme = None
+            if parts[0].endswith(".data"):
+                if len(parts) < 3:
+                    raise ValueError(f"invalid wheel relocation path: {name!r}")
+                scheme = parts[1]
+                parts = parts[2:]
+            if len(parts) < 2 or parts[0] != "licanius":
+                continue
+            # The supplied site covers the wheel root and both library schemes.
+            if scheme not in (None, "purelib", "platlib"):
+                raise ValueError(f"wheel member uses an installation scheme outside the supplied site: {name!r}")
+            destination = "/".join(parts)
+            if destination in files:
+                raise ValueError(f"duplicate installed wheel member path: {destination!r}")
             installed = site_root.joinpath(*parts).resolve()
             if not installed.is_relative_to(site_root):
                 raise ValueError(f"wheel member resolves outside the installation: {name!r}")
-            if name in files:
-                raise ValueError(f"duplicate wheel member: {name!r}")
             if not _matches_wheel_member(archive, member, installed):
                 raise ValueError(f"{site} differs from {wheel}: {name!r}")
-            files.add(name)
+            files.add(destination)
         if not files:
             raise ValueError(f"{site} differs from {wheel}")
         for name in NATIVE_MODULE_FILES:
