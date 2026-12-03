@@ -3,7 +3,7 @@
 ![Licanius sword logo](https://raw.githubusercontent.com/eddiethedean/licanius/719054e1a0ac4d2b800b64d014ba84ed77b13e82/docs/assets/licanius-mark.png)
 
 [![PyPI version](https://img.shields.io/pypi/v/licanius?label=PyPI&logo=pypi&logoColor=white&color=087f8c)](https://pypi.org/project/licanius/)
-[![Documentation status](https://readthedocs.org/projects/licanius/badge/?version=latest)](https://licanius.readthedocs.io/en/v0.4.0/)
+[![Documentation status](https://readthedocs.org/projects/licanius/badge/?version=v0.4.0)](https://licanius.readthedocs.io/en/v0.4.0/)
 [![CI status](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/License-MIT-087f8c)](https://github.com/eddiethedean/licanius/blob/main/LICENSE)
 
@@ -21,13 +21,13 @@ On an Apple M4 Pro, Licanius validated five million prepared flat Arrow rows in 
 python -m pip install --only-binary=:all: "licanius==0.4.0"
 ```
 
-Use CPython 3.11+. Python records need only Licanius, including on native Windows ARM64. To run the Arrow examples on a platform with a compatible PyArrow wheel, also install the tested producer.
+Use CPython 3.11+. Python records need only Licanius, including on native Windows ARM64. The Arrow examples use the pinned PyArrow wheel on CPython 3.11–3.14. Check its platform requirements before installing. [Install and compatibility](https://licanius.readthedocs.io/en/v0.4.0/docs/guide/INSTALL/#tested-compatibility)
 
 ```bash
 python -m pip install --only-binary=:all: "pyarrow==23.0.1"
 ```
 
-[Install and compatibility](https://licanius.readthedocs.io/en/v0.4.0/docs/guide/INSTALL/) · [Python records quickstart](https://licanius.readthedocs.io/en/v0.4.0/docs/guide/QUICKSTART/#python-records)
+[Python records quickstart](https://licanius.readthedocs.io/en/v0.4.0/docs/guide/QUICKSTART/#python-records)
 
 ## <a name="arrow-tables"></a>Arrow tables, batches, and streams
 
