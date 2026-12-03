@@ -1,0 +1,121 @@
+use licanius_core::{BoundedText, FailureCounts, FieldSpec};
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList, PyTuple};
+
+use crate::NativeSchemaMismatchError;
+
+pub(super) fn validation_report_to_dict(
+    py: Python<'_>,
+    report: licanius_core::ValidationReport,
+    fields: &[FieldSpec],
+) -> PyResult<Py<PyDict>> {
+    let output = PyDict::new(py);
+    output.set_item("rows_examined", report.rows_examined)?;
+    output.set_item("error_count", report.error_count)?;
+    output.set_item("valid", report.error_count == 0)?;
+    output.set_item(
+        "truncated",
+        report.error_count > report.samples.len() as u64,
+    )?;
+    let plan = report.plan;
+    output.set_item("managed_bytes", plan.required_bytes)?;
+    output.set_item("report_bytes", plan.report_bytes)?;
+    output.set_item("field_view_bytes", plan.field_view_bytes)?;
+    output.set_item("sample_bytes", plan.sample_bytes)?;
+    output.set_item("schema_bytes", plan.schema_bytes)?;
+    if plan.partition_bytes != 0 {
+        output.set_item("partition_bytes", plan.partition_bytes)?;
+        output.set_item("scheduler_bytes", plan.scheduler_bytes)?;
+    }
+    if plan.requested_workers != 1 {
+        output.set_item("requested_workers", plan.requested_workers)?;
+    }
+    output.set_item("effective_workers", report.effective_workers)?;
+    let backends = report.simd_backends();
+    if !backends.is_empty() {
+        output.set_item("simd_backends", PyTuple::new(py, backends.iter().copied())?)?;
+    }
+    if let Some(summary) = &report.summary {
+        output.set_item("summary_bytes", plan.summary_bytes)?;
+        output.set_item(
+            "failure_summary",
+            render_failure_summary(py, summary, fields)?,
+        )?;
+    }
+    let errors = PyList::empty(py);
+    for sample in report.samples {
+        errors.append((
+            sample.row,
+            sample.field_index,
+            licanius_core::bounded_text(&fields[sample.field_index as usize].name, 256),
+            sample.code.as_str(),
+        ))?;
+    }
+    output.set_item("errors", errors)?;
+    Ok(output.into())
+}
+
+pub(super) fn render_failure_summary<'py>(
+    py: Python<'py>,
+    summary: &FailureCounts,
+    fields: &[FieldSpec],
+) -> PyResult<Bound<'py, PyList>> {
+    let output = PyList::empty(py);
+    for (index, code, count) in summary.entries() {
+        let name = index.map(|index| BoundedText::<256>::new(&fields[index].name));
+        output.append((
+            index,
+            name.as_ref().map(BoundedText::as_str),
+            code.as_str(),
+            count,
+        ))?;
+    }
+    Ok(output)
+}
+
+pub(super) fn schema_report_to_dict(
+    py: Python<'_>,
+    report: licanius_core::SchemaReport,
+) -> PyResult<Py<PyDict>> {
+    let output = PyDict::new(py);
+    output.set_item("issue_count", report.issue_count)?;
+    output.set_item("valid", report.issue_count == 0)?;
+    output.set_item("truncated", report.issue_count > report.issues.len() as u64)?;
+    output.set_item("managed_bytes", report.managed_bytes)?;
+    output.set_item("report_bytes", report.report_bytes)?;
+    output.set_item("sample_bytes", report.sample_bytes)?;
+    let lookup_bytes = report.managed_bytes - report.report_bytes - report.sample_bytes;
+    if lookup_bytes != 0 {
+        output.set_item("schema_name_lookup_bytes", lookup_bytes)?;
+    }
+    let issues = PyList::empty(py);
+    for issue in report.issues {
+        let item = PyDict::new(py);
+        item.set_item("code", issue.code.as_str())?;
+        item.set_item("name", issue.name.as_str())?;
+        item.set_item("declaration_index", issue.declaration_index)?;
+        item.set_item("source_index", issue.source_index)?;
+        item.set_item(
+            "expected_type",
+            issue.expected_type.as_ref().map(|value| value.as_str()),
+        )?;
+        item.set_item(
+            "actual_type",
+            issue.actual_type.as_ref().map(|value| value.as_str()),
+        )?;
+        issues.append(item)?;
+    }
+    output.set_item("issues", issues)?;
+    Ok(output.into())
+}
+
+pub(super) fn schema_mismatch(py: Python<'_>, report: licanius_core::SchemaReport) -> PyErr {
+    let error = NativeSchemaMismatchError::new_err(format!(
+        "Arrow schema has {} compatibility issue(s)",
+        report.issue_count
+    ));
+    if let Ok(details) = schema_report_to_dict(py, report) {
+        let _ = error.value(py).setattr("report", details);
+    }
+    error
+}

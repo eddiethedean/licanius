@@ -1,6 +1,7 @@
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import math
+import os
 from pathlib import Path
 import platform
 import random
@@ -14,6 +15,8 @@ from licanius import (
     Bool, Eq, FailureCount, Float64, InvalidOptionError, MemoryBudgetError, MultipleOf,
     Ne, Range, SchemaMismatchError, UInt8, UInt64, ValidationIssue, ValidationModel,
 )
+
+REQUIRE_PARALLEL = os.environ.get("LICANIUS_TEST_REQUIRE_PARALLEL") == "1"
 
 
 class Primitive(ValidationModel):
@@ -82,6 +85,8 @@ def test_parallel_arrow_matches_independent_ordered_oracle(parallel_data, worker
         assert report.managed_bytes <= 128 * 1024 or cap > 100
         if workers == 1 or cap > 1024:
             assert report.effective_workers == 1
+        elif REQUIRE_PARALLEL:
+            assert report.effective_workers > 1
 
 
 def test_parallel_stream_prefix_survives_repeated_and_concurrent_calls(parallel_data):
@@ -97,10 +102,14 @@ def test_parallel_stream_prefix_survives_repeated_and_concurrent_calls(parallel_
 
     with ThreadPoolExecutor(3) as clients:
         reports = list(clients.map(validate, [4, 8, 2, 4, 8, 2]))
+    error_count = sum(group.count for group in summary)
     for report in reports:
         assert report.rows_examined == batch.num_rows
+        assert report.error_count == error_count
         assert report.errors == tuple(prefix[:100])
         assert report.failure_summary == summary
+        if REQUIRE_PARALLEL:
+            assert report.effective_workers > 1
     for first, second in zip(reports, reports[3:]):
         assert first == second
         assert first.effective_workers == second.effective_workers
@@ -172,13 +181,21 @@ def test_vacuous_fields_skip_kernels_even_with_nullable_payloads():
         assert report.simd_backends == ()
 
 
-def test_linux_x86_avx2_backend_matches_unsigned_scalar_oracle():
-    if sys.platform != "linux" or platform.machine() != "x86_64":
-        pytest.skip("requires a Linux x86-64 runner")
-    flags = next((line.split(":", 1)[1].split() for line in Path("/proc/cpuinfo").read_text().splitlines()
-                  if line.startswith("flags") and ":" in line), ())
-    if "avx2" not in flags:
-        pytest.skip("runner does not expose AVX2")
+def test_installed_wheel_simd_backend_matches_unsigned_scalar_oracle():
+    host = (sys.platform, platform.machine())
+    if host == ("darwin", "arm64"):
+        backend = "neon"
+    elif host in (("linux", "x86_64"), ("linux", "aarch64")):
+        backend, field, feature = (
+            ("avx2", "flags", "avx2") if host[1] == "x86_64" else ("neon", "Features", "asimd")
+        )
+        cpuinfo = Path("/proc/cpuinfo").read_text().splitlines()
+        entries = (line.partition(":") for line in cpuinfo)
+        flags = next((values.split() for name, _, values in entries if name.strip() == field), ())
+        if feature not in flags:
+            pytest.skip(f"runner does not expose {backend.upper()}")
+    else:
+        pytest.skip("requires Apple Silicon or Linux with AVX2 or NEON")
 
     low, high = 2**63 - 11, 2**63 + 17
 
@@ -197,7 +214,7 @@ def test_linux_x86_avx2_backend_matches_unsigned_scalar_oracle():
             if not low <= value <= high
         ]
         report = compiled.validate_many(batch.slice(offset, length), max_errors=100)
-        assert report.simd_backends == ("avx2",)
+        assert report.simd_backends == (backend,)
         assert report.error_count == len(expected)
         assert report.errors == tuple(expected[:100])
 

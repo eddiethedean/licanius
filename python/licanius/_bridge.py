@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import sys
+import typing
+
+from . import (
+    CountOverflowError,
+    FailureCount,
+    InvalidOptionError,
+    LicaniusError,
+    LimitExceededError,
+    MemoryBudgetError,
+    ProducerError,
+    SchemaIssue,
+    SchemaMismatchError,
+    SchemaReport,
+    UnsupportedInputError,
+    ValidationIssue,
+    ValidationReport,
+    WorkspaceEstimate,
+    _native,
+)
+
+
+def _option_int(name: str, value: object) -> int:
+    if type(value) is not int or value < 0 or value > sys.maxsize:
+        raise InvalidOptionError(f"{name} must be a nonnegative Python int within the native size range")
+    return value
+
+
+def _workers_option(workers: object) -> int:
+    if type(workers) is not int or not 1 <= workers <= 64:
+        raise InvalidOptionError("workers must be a Python int between 1 and 64")
+    return workers
+
+
+def _summary_option(summarize: object) -> None:
+    if type(summarize) is not bool:
+        raise InvalidOptionError("summarize must be an exact bool")
+
+
+def _capacities(data: dict[str, typing.Any], *, rows: bool) -> tuple[tuple[str, int], ...]:
+    capacities = [
+        ("report", data["report_bytes"]),
+        ("row_field_slots" if rows else "primitive_field_views", data["field_view_bytes"]),
+        ("sample_records", data["sample_bytes"]),
+    ]
+    if rows:
+        capacities.append(("extra_key_samples", data["extra_sample_bytes"]))
+        if data["conversion_bytes"]:
+            capacities.append(("conversion_values", data["conversion_bytes"]))
+    capacities.append(("schema_compatibility", data["schema_bytes"]))
+    if data.get("partition_bytes"):
+        capacities.append(("worker_partitions", data["partition_bytes"]))
+        capacities.append(("worker_handles", data["scheduler_bytes"]))
+    if data.get("summary_bytes"):
+        capacities.append(("failure_summary", data["summary_bytes"]))
+    return tuple(capacities)
+
+
+def _workspace_estimate_from_native(data: dict[str, typing.Any], mode: str, workers: int) -> WorkspaceEstimate:
+    bound = data["effective_workers_upper_bound"]
+    if mode != "arrow":
+        assumptions = ("Python record traversal is serial",)
+    elif workers == 1:
+        assumptions = ("One requested Arrow partition",)
+    elif bound == 1:
+        assumptions = ("Arrow detail caps above 1024 use serial execution",)
+    else:
+        assumptions = (
+            "Reserve for the requested maximum before Arrow export",
+            "Effective Arrow partitions depend on host availability and per-batch work",
+        )
+    return WorkspaceEstimate(
+        data["required_bytes"], _capacities(data, rows=mode != "arrow"),
+        data["estimate"], workers, bound, assumptions,
+    )
+
+
+def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
+    summary = data.get("failure_summary")
+    return ValidationReport(
+        rows_examined=data["rows_examined"],
+        error_count=data["error_count"],
+        errors=tuple(ValidationIssue(*item) for item in data["errors"]),
+        valid=data["valid"],
+        truncated=data["truncated"],
+        managed_bytes=data["managed_bytes"],
+        capacities=_capacities(data, rows=data.get("row_mode", False)),
+        requested_workers=data.get("requested_workers", 1),
+        effective_workers=data["effective_workers"],
+        simd_backends=data.get("simd_backends", ()),
+        failure_summary=None if summary is None else tuple(FailureCount(*item) for item in summary),
+    )
+
+
+def _schema_report_from_native(data: dict[str, typing.Any]) -> SchemaReport:
+    capacities = (
+        ("schema_report", data["report_bytes"]),
+        ("schema_issue_samples", data["sample_bytes"]),
+    )
+    if data.get("schema_name_lookup_bytes"):
+        capacities += (("schema_name_lookup", data["schema_name_lookup_bytes"]),)
+    return SchemaReport(
+        issue_count=data["issue_count"],
+        issues=tuple(SchemaIssue(**item) for item in data["issues"]),
+        valid=data["valid"],
+        truncated=data["truncated"],
+        managed_bytes=data["managed_bytes"],
+        capacities=capacities,
+    )
+
+
+def _bounded_error_text(error: BaseException) -> str:
+    # Native producer messages may be supplied by an external callback. Keep
+    # the public exception bounded; the original error remains its cause.
+    text = str(error)
+    prefix = text[:1024].encode("utf-8", errors="replace")
+    if len(text) <= 1024 and len(prefix) <= 1024:
+        return prefix.decode("utf-8")
+    return prefix[:1021].decode("utf-8", errors="ignore") + "…"
+
+
+def _translate_native_error(error: BaseException) -> LicaniusError:
+    if isinstance(error, _native.NativeLimitExceededError):
+        return LimitExceededError(getattr(error, "limit_name", "unknown"), getattr(error, "limit", 0))
+    if isinstance(error, _native.NativeMemoryBudgetError):
+        return MemoryBudgetError(
+            getattr(error, "required_bytes", None),
+            getattr(error, "budget_bytes", 0),
+        )
+    if isinstance(error, _native.NativeUnsupportedInputError):
+        return UnsupportedInputError(_bounded_error_text(error))
+    if isinstance(error, _native.NativeSchemaMismatchError):
+        report_data = getattr(error, "report", None)
+        if report_data is not None:
+            return SchemaMismatchError(_schema_report_from_native(report_data))
+        return UnsupportedInputError(_bounded_error_text(error))
+    if isinstance(error, _native.NativeProducerError):
+        return ProducerError(_bounded_error_text(error))
+    if isinstance(error, _native.NativeCountOverflowError):
+        return CountOverflowError(str(error))
+    if isinstance(error, _native.NativeInvalidOptionError):
+        return InvalidOptionError(str(error))
+    return ProducerError("producer or export callback failed")

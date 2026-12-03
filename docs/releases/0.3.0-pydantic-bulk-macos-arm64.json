@@ -1,0 +1,609 @@
+{
+  "tag_commit": "f7aa406ac18495cec4960e126af5653018facd78",
+  "wheel": {
+    "filename": "licanius-0.3.0-cp311-abi3-macosx_11_0_arm64.whl",
+    "sha256": "0efe9daeb0524bdaf23f92d4046de5931b6aebf495097ca24037376b6bf8bbe9"
+  },
+  "cpu": "Apple M4 Pro",
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "python": "3.12.13",
+  "versions": {
+    "licanius": "0.3.0",
+    "pydantic": "2.13.4",
+    "pydantic-core": "2.46.4",
+    "msgspec": "0.21.1",
+    "psutil": "7.2.2"
+  },
+  "rows": 500000,
+  "max_errors": 100,
+  "warmups": 2,
+  "samples": 5,
+  "rounds": 3,
+  "runs": [
+    {
+      "round": 1,
+      "engine": "licanius",
+      "scenario": "sparse",
+      "wall_ns": [
+        26482625,
+        25553417,
+        25798542,
+        25117250,
+        25441916
+      ],
+      "verification": {
+        "rows_examined": 500000,
+        "error_count": 5000,
+        "details": 100
+      }
+    },
+    {
+      "round": 1,
+      "engine": "pydantic-typed-dict-fail-fast",
+      "scenario": "sparse",
+      "wall_ns": [
+        32333,
+        50333,
+        33083,
+        28791,
+        43792
+      ],
+      "verification": {
+        "error_count": 1,
+        "first_error": 99
+      }
+    },
+    {
+      "round": 1,
+      "engine": "pydantic-model",
+      "scenario": "sparse",
+      "wall_ns": [
+        232355709,
+        226794458,
+        224001792,
+        224792459,
+        225882917
+      ],
+      "verification": {
+        "error_count": 5000,
+        "first_error": 99
+      }
+    },
+    {
+      "round": 1,
+      "engine": "pydantic-typed-dict-fail-fast",
+      "scenario": "last-row",
+      "wall_ns": [
+        120664417,
+        120328041,
+        120864792,
+        121402625,
+        121156166
+      ],
+      "verification": {
+        "error_count": 1,
+        "first_error": 499999
+      }
+    },
+    {
+      "round": 1,
+      "engine": "licanius",
+      "scenario": "last-row",
+      "wall_ns": [
+        26852042,
+        26894167,
+        25804000,
+        25391667,
+        25178500
+      ],
+      "verification": {
+        "rows_examined": 500000,
+        "error_count": 1,
+        "details": 1
+      }
+    },
+    {
+      "round": 1,
+      "engine": "pydantic-typed-dict",
+      "scenario": "valid",
+      "wall_ns": [
+        114851958,
+        118052833,
+        116017834,
+        115501625,
+        115663084
+      ],
+      "verification": {
+        "output_items": 500000,
+        "output": "dict list"
+      }
+    },
+    {
+      "round": 1,
+      "engine": "pydantic-typed-dict",
+      "scenario": "last-row",
+      "wall_ns": [
+        123708000,
+        125902667,
+        122810375,
+        122833291,
+        121453750
+      ],
+      "verification": {
+        "error_count": 1,
+        "first_error": 499999
+      }
+    },
+    {
+      "round": 1,
+      "engine": "pydantic-model",
+      "scenario": "valid",
+      "wall_ns": [
+        331985708,
+        331237709,
+        331563083,
+        329293167,
+        329822792
+      ],
+      "verification": {
+        "output_items": 500000,
+        "output": "BaseModel list"
+      }
+    },
+    {
+      "round": 1,
+      "engine": "pydantic-typed-dict",
+      "scenario": "sparse",
+      "wall_ns": [
+        121829959,
+        123129417,
+        123812292,
+        123993292,
+        123706417
+      ],
+      "verification": {
+        "error_count": 5000,
+        "first_error": 99
+      }
+    },
+    {
+      "round": 1,
+      "engine": "pydantic-typed-dict-fail-fast",
+      "scenario": "valid",
+      "wall_ns": [
+        121561291,
+        119495375,
+        121548750,
+        119566583,
+        121346167
+      ],
+      "verification": {
+        "output_items": 500000,
+        "output": "dict list"
+      }
+    },
+    {
+      "round": 1,
+      "engine": "pydantic-model",
+      "scenario": "last-row",
+      "wall_ns": [
+        233567417,
+        230751792,
+        230504583,
+        233656041,
+        228906375
+      ],
+      "verification": {
+        "error_count": 1,
+        "first_error": 499999
+      }
+    },
+    {
+      "round": 1,
+      "engine": "licanius",
+      "scenario": "valid",
+      "wall_ns": [
+        26305167,
+        25680333,
+        26857292,
+        26356334,
+        25841708
+      ],
+      "verification": {
+        "rows_examined": 500000,
+        "error_count": 0,
+        "details": 0
+      }
+    },
+    {
+      "round": 2,
+      "engine": "pydantic-model",
+      "scenario": "last-row",
+      "wall_ns": [
+        232040250,
+        231977958,
+        232845041,
+        238320583,
+        236430750
+      ],
+      "verification": {
+        "error_count": 1,
+        "first_error": 499999
+      }
+    },
+    {
+      "round": 2,
+      "engine": "pydantic-typed-dict",
+      "scenario": "sparse",
+      "wall_ns": [
+        143382167,
+        126477000,
+        124651042,
+        124157417,
+        123707709
+      ],
+      "verification": {
+        "error_count": 5000,
+        "first_error": 99
+      }
+    },
+    {
+      "round": 2,
+      "engine": "pydantic-typed-dict",
+      "scenario": "last-row",
+      "wall_ns": [
+        122810458,
+        121122667,
+        123252750,
+        126816583,
+        122141083
+      ],
+      "verification": {
+        "error_count": 1,
+        "first_error": 499999
+      }
+    },
+    {
+      "round": 2,
+      "engine": "pydantic-model",
+      "scenario": "valid",
+      "wall_ns": [
+        333121500,
+        336432125,
+        335006083,
+        333637042,
+        331023375
+      ],
+      "verification": {
+        "output_items": 500000,
+        "output": "BaseModel list"
+      }
+    },
+    {
+      "round": 2,
+      "engine": "licanius",
+      "scenario": "valid",
+      "wall_ns": [
+        25878583,
+        26131417,
+        25826583,
+        26237667,
+        26229292
+      ],
+      "verification": {
+        "rows_examined": 500000,
+        "error_count": 0,
+        "details": 0
+      }
+    },
+    {
+      "round": 2,
+      "engine": "pydantic-model",
+      "scenario": "sparse",
+      "wall_ns": [
+        231595125,
+        230233959,
+        231037000,
+        227740250,
+        227786625
+      ],
+      "verification": {
+        "error_count": 5000,
+        "first_error": 99
+      }
+    },
+    {
+      "round": 2,
+      "engine": "licanius",
+      "scenario": "last-row",
+      "wall_ns": [
+        25961542,
+        25700042,
+        26088917,
+        26482292,
+        26301583
+      ],
+      "verification": {
+        "rows_examined": 500000,
+        "error_count": 1,
+        "details": 1
+      }
+    },
+    {
+      "round": 2,
+      "engine": "licanius",
+      "scenario": "sparse",
+      "wall_ns": [
+        25458958,
+        25870958,
+        26264042,
+        28702209,
+        25533917
+      ],
+      "verification": {
+        "rows_examined": 500000,
+        "error_count": 5000,
+        "details": 100
+      }
+    },
+    {
+      "round": 2,
+      "engine": "pydantic-typed-dict-fail-fast",
+      "scenario": "sparse",
+      "wall_ns": [
+        36542,
+        38458,
+        31000,
+        43333,
+        35500
+      ],
+      "verification": {
+        "error_count": 1,
+        "first_error": 99
+      }
+    },
+    {
+      "round": 2,
+      "engine": "pydantic-typed-dict",
+      "scenario": "valid",
+      "wall_ns": [
+        117175083,
+        119682000,
+        118244500,
+        117069250,
+        117252417
+      ],
+      "verification": {
+        "output_items": 500000,
+        "output": "dict list"
+      }
+    },
+    {
+      "round": 2,
+      "engine": "pydantic-typed-dict-fail-fast",
+      "scenario": "last-row",
+      "wall_ns": [
+        125960125,
+        122604750,
+        122474708,
+        123252583,
+        120192625
+      ],
+      "verification": {
+        "error_count": 1,
+        "first_error": 499999
+      }
+    },
+    {
+      "round": 2,
+      "engine": "pydantic-typed-dict-fail-fast",
+      "scenario": "valid",
+      "wall_ns": [
+        120402542,
+        122020833,
+        122596125,
+        136204334,
+        120407750
+      ],
+      "verification": {
+        "output_items": 500000,
+        "output": "dict list"
+      }
+    },
+    {
+      "round": 3,
+      "engine": "licanius",
+      "scenario": "last-row",
+      "wall_ns": [
+        26816458,
+        27175625,
+        28034458,
+        27345709,
+        27601958
+      ],
+      "verification": {
+        "rows_examined": 500000,
+        "error_count": 1,
+        "details": 1
+      }
+    },
+    {
+      "round": 3,
+      "engine": "pydantic-typed-dict",
+      "scenario": "sparse",
+      "wall_ns": [
+        124739458,
+        124342084,
+        126358250,
+        132481958,
+        125281417
+      ],
+      "verification": {
+        "error_count": 5000,
+        "first_error": 99
+      }
+    },
+    {
+      "round": 3,
+      "engine": "pydantic-typed-dict",
+      "scenario": "last-row",
+      "wall_ns": [
+        125830916,
+        126951041,
+        126585750,
+        125632042,
+        126520042
+      ],
+      "verification": {
+        "error_count": 1,
+        "first_error": 499999
+      }
+    },
+    {
+      "round": 3,
+      "engine": "pydantic-typed-dict-fail-fast",
+      "scenario": "sparse",
+      "wall_ns": [
+        31167,
+        40833,
+        30167,
+        31084,
+        32084
+      ],
+      "verification": {
+        "error_count": 1,
+        "first_error": 99
+      }
+    },
+    {
+      "round": 3,
+      "engine": "pydantic-typed-dict-fail-fast",
+      "scenario": "last-row",
+      "wall_ns": [
+        122251208,
+        123270750,
+        122331000,
+        121762375,
+        122162042
+      ],
+      "verification": {
+        "error_count": 1,
+        "first_error": 499999
+      }
+    },
+    {
+      "round": 3,
+      "engine": "pydantic-typed-dict-fail-fast",
+      "scenario": "valid",
+      "wall_ns": [
+        116405417,
+        116912084,
+        117092250,
+        118115416,
+        118060458
+      ],
+      "verification": {
+        "output_items": 500000,
+        "output": "dict list"
+      }
+    },
+    {
+      "round": 3,
+      "engine": "pydantic-model",
+      "scenario": "sparse",
+      "wall_ns": [
+        229160667,
+        229535958,
+        227243625,
+        236682500,
+        230167167
+      ],
+      "verification": {
+        "error_count": 5000,
+        "first_error": 99
+      }
+    },
+    {
+      "round": 3,
+      "engine": "licanius",
+      "scenario": "sparse",
+      "wall_ns": [
+        26298084,
+        26473875,
+        26539625,
+        26219792,
+        26031500
+      ],
+      "verification": {
+        "rows_examined": 500000,
+        "error_count": 5000,
+        "details": 100
+      }
+    },
+    {
+      "round": 3,
+      "engine": "pydantic-model",
+      "scenario": "valid",
+      "wall_ns": [
+        336428334,
+        337546375,
+        334986125,
+        334755084,
+        333159791
+      ],
+      "verification": {
+        "output_items": 500000,
+        "output": "BaseModel list"
+      }
+    },
+    {
+      "round": 3,
+      "engine": "pydantic-typed-dict",
+      "scenario": "valid",
+      "wall_ns": [
+        114893041,
+        115045875,
+        114860834,
+        115375084,
+        116286917
+      ],
+      "verification": {
+        "output_items": 500000,
+        "output": "dict list"
+      }
+    },
+    {
+      "round": 3,
+      "engine": "licanius",
+      "scenario": "valid",
+      "wall_ns": [
+        26414667,
+        26830375,
+        26904500,
+        25993334,
+        26324458
+      ],
+      "verification": {
+        "rows_examined": 500000,
+        "error_count": 0,
+        "details": 0
+      }
+    },
+    {
+      "round": 3,
+      "engine": "pydantic-model",
+      "scenario": "last-row",
+      "wall_ns": [
+        277428417,
+        238694333,
+        242197458,
+        241240333,
+        236095208
+      ],
+      "verification": {
+        "error_count": 1,
+        "first_error": 499999
+      }
+    }
+  ]
+}

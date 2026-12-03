@@ -97,6 +97,7 @@ nav:
   - Development:
       - Contributing: CONTRIBUTING.md
       - Architecture: docs/ARCHITECTURE.md
+      - Refactor evidence: docs/REFACTORING.md
       - Engineering contract and planned APIs: docs/CONTRACT.md
       - Testing: docs/TESTING.md
       - Optimization inventory: docs/OPTIMIZATIONS.md

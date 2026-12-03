@@ -46,7 +46,7 @@ Arrow schema incompatibility, unsupported inputs, invalid arguments, resource ex
 
 ## Exact failure summaries
 
-This example requires the 0.3.0 candidate. Use `summarize=True` on Arrow, strict records, coercibility checks or normalized-output calls to count each primary code for each declared field and group non-field errors by code. For the published wheel, see the [stable memory and diagnostics guide](https://licanius.readthedocs.io/en/stable/docs/guide/RESOURCES/).
+In 0.3.0, `summarize=True` counts each primary code for each declared field and groups non-field errors by code. Use it on Arrow, strict records, coercibility checks or normalized-output calls.
 
 ```python
 from licanius import FailureCount, UInt8, ValidationModel

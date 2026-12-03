@@ -31,4 +31,4 @@ On the main thread of the main interpreter, 0.3.0 handles Python signals between
 
 Strict mode is the default. Use [optional coercion](COERCION.md) when existing dictionaries contain numeric or boolean text, including already-decoded JSON or CSV rows.
 
-The 0.3.0 candidate adds `summarize=True` for strict validation, coercibility checks, and normalized output. See [grouped failure counts and examples](RESOURCES.md#exact-failure-summaries) or the [stable Python records guide](https://licanius.readthedocs.io/en/stable/docs/guide/ROWS/).
+Use `summarize=True` for strict validation, coercibility checks, and normalized output. See [grouped failure counts and examples](RESOURCES.md#exact-failure-summaries).

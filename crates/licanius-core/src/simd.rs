@@ -1,7 +1,7 @@
 //! Runtime dispatch for contiguous, fully valid UInt64 two-sided ranges.
 #![allow(unsafe_code)]
 
-use crate::RangeKernel;
+use crate::arrow_kernels::RangeKernel;
 
 pub(crate) const PORTABLE: u8 = 1;
 #[cfg(target_arch = "aarch64")]

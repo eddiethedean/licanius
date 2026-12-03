@@ -17,8 +17,6 @@ import sys
 import time
 from pathlib import Path
 
-import psutil
-
 
 ARROW_CASES = {
     "A-100K-valid": 100_000,
@@ -421,6 +419,8 @@ def worker(args: argparse.Namespace) -> None:
     import platform as platform_module
     import time as time_module
 
+    import psutil
+
     check, expected, metadata = prepare_case(args)
     for _ in range(args.warmups):
         result = check()
@@ -428,12 +428,7 @@ def worker(args: argparse.Namespace) -> None:
         verify_result(result, args.engine, args.scenario, expected, rows_count)
         del result
     gc.collect()
-    try:
-        import psutil
-
-        ready_rss = psutil.Process().memory_info().rss
-    except ImportError:
-        ready_rss = None
+    ready_rss = psutil.Process().memory_info().rss
     ready = {
         "phase": "ready",
         "scenario": args.scenario,
@@ -498,6 +493,8 @@ def parent_run(
     rss_interval_ms: float,
     env: dict[str, str],
 ) -> dict[str, object]:
+    import psutil
+
     command = [
         sys.executable,
         str(script),
@@ -610,6 +607,8 @@ def cpu_model() -> str | None:
 
 
 def run_matrix(args: argparse.Namespace) -> None:
+    import psutil
+
     script = Path(__file__).resolve()
     env = os.environ.copy()
     env["POLARS_MAX_THREADS"] = "1"

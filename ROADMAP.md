@@ -1,6 +1,8 @@
 # Licanius release roadmap
 
-Published feature baseline: **[0.2.0](https://pypi.org/project/licanius/0.2.0/)** (2026-12-01). Phases 0.1 and 0.2 have been published. Phase 0.3 is prepared for release, and phases 0.4 through 0.15 remain planned. See the [API reference](docs/API.md), [0.2.0 release record](docs/releases/0.2.0.md), and [0.3.0 release evidence](docs/releases/0.3.0.md). The 15 planned feature releases run from 0.1.0 through 0.15.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
+Published feature baseline: **[0.3.0](https://pypi.org/project/licanius/0.3.0/)** (2026-12-02). Phases 0.1 through 0.3 have been published. Phases 0.4 through 0.18 remain planned. See the [API reference](docs/API.md), [0.2.0 release record](docs/releases/0.2.0.md), and [0.3.0 release evidence](docs/releases/0.3.0.md). The roadmap runs from 0.1.0 through 0.18.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
+
+Phase 0.16.0 brings the broadest verified set of shared Licanius features to the first Node.js npm release. Phase 0.17.0 extends shared feature coverage and Arrow JS interoperability. Phase 0.18.0 adds capabilities specific to TypeScript and JavaScript.
 
 ## Universal gates U1–U9 (every phase)
 
@@ -232,7 +234,40 @@ Depends on 0.14.0. Freeze candidate 1.0 contract, not a promise to stabilize all
 - Gate **15C:** signed-off API support, license, release process dry-run, independent review of unsafe boundary and distribution; documentation complete, no open release blockers.
 - Gate **15D:** all U gates pass; publish 0.15.0. 1.0 requires a separate stability decision, not an automatic timer.
 
-## Future nested-model phases (beyond the approved 15)
+## 0.16.0 — TypeScript package for Node.js and shared validation features
+
+Depends on 0.15.0. Ship the first npm release with a TypeScript API and a native Node-API addon backed by `licanius-core`. Include as many shared capabilities from the completed 0.15 release as the binding can support with verified semantics. The [Node.js prototype and benchmark protocol](benchmarks/README.md#native-nodejs-prototype) cover the initial Arrow paths.
+
+- Inventory the features released through 0.15 by input, physical layout, validation rule, and output mode. Target compiled schemas, strict Arrow and object-record validation, native JSON/CSV ingestion, explicit coercion and normalization, the released scalar and nested types, field and dataset rules, failure summaries, and schema inspection and evolution. Reuse the shared Rust implementation where available and map host-specific behavior to explicit Node.js representations. Record any coverage gap, the concrete reason, and its follow-up in the phase plan.
+- Include supported CPU Arrow IPC, Apache Arrow JS tables, and reusable native-owned input. Preserve full-width integers, temporal units, and decimal precision at the JavaScript boundary. Keep strict mode as the default and preserve the core's physical schema checks, exact failure counts, deterministic capped findings, and checked managed-workspace reservations.
+- Specify object and value semantics, buffer borrowing and copying, prepared input lifetime, and allocation for explicit output. Document the execution model and event-loop behavior. Before implementation, record the package name, public API, supported toolchains and platforms, benchmark targets, and release procedure in the phase plan.
+
+For phases 0.16 through 0.18, apply U1–U9 to the npm package and native artifacts, with npm tarballs, package documentation, and a reviewed npm release procedure for U7–U9.
+
+- **16A — feature parity and ownership.** Verify the coverage inventory against the installed npm package with an independent oracle and matched Python fixtures. Exercise full-width numeric boundaries, nulls, malformed input, structural failures, cap zero, and exact-fit and one-byte-short budgets. Verify source immutability, prepared-input lifetime, and the atomicity of explicit normalization.
+- **16B — performance and memory.** Benchmark prepared Arrow, existing IPC, Arrow JS tables, and each additional input path included in the release. Match valid and invalid cases and report boundary preparation, decoding and retained input, copied bytes, managed workspace at 100K, 1M, and 5M Arrow rows, and sampled process RSS separately.
+- **16C — packaging and publication.** Install the exact candidate npm tarballs in clean environments and verify native addon loading, TypeScript declarations, and public examples on the declared support matrix. Record versions, hashes, and dependencies, then rehearse the release workflow before maintainer approval and publication.
+
+## 0.17.0 — shared feature parity and Arrow JS interoperability
+
+Depends on 0.16.0. Extend coverage of the completed 0.15 feature set using the 0.16 gap inventory. Expand the supported Arrow JS layouts and producer versions and improve the measured table-to-native path.
+
+- Prioritize gaps in otherwise portable features and layouts. Extend the same schema and report contract to each addition. Check known managed-workspace reservations before encoding or copying data. Establish buffer lifetimes and source stability before claiming a copy-free path.
+- **17A — feature and producer conformance.** Rerun parity checks on the expanded coverage inventory and compare reports to the independent oracle and equivalent IPC input. Test schema mismatches, slices, multiple batches, nulls, full-width UInt64 values, source immutability, and unsupported layouts.
+- **17B — end-to-end performance.** Time validation from a caller-owned Arrow JS table to the returned report, including any encoding, copying, and decoding. Use matched valid, sparse-failure, and dense-failure cases against the 0.16 paths and appropriate Node peers. Measure copied bytes, managed workspace, and sampled RSS, and assess the full path against targets set in the phase plan.
+- **17C — compatibility and release.** Rerun the 0.16 package regressions, verify the table API and examples on the declared Node.js, TypeScript, and Arrow JS support matrix, and complete the npm release gates for the exact artifacts.
+
+## 0.18.0 — TypeScript and JavaScript-specific features
+
+Depends on 0.17.0. Add APIs that fit the language and runtime while reusing the compiled schemas, Rust validation rules, and report semantics.
+
+- Infer TypeScript types from runtime schema declarations for validated inputs and explicitly normalized outputs. Preserve the declared distinctions for `bigint`, nullable values, optional fields where supported, and nested data.
+- Add asynchronous validation for supported batch sources exposed as `AsyncIterable` and `ReadableStream`. Define backpressure, in-flight batch limits, `AbortSignal` cancellation, native execution scheduling, and producer cleanup. Successful reports preserve exact counts and deterministic diagnostic order.
+- **18A — type and runtime agreement.** Verify compiler inference and expected type errors for nested, nullable, and full-width numeric schemas. Check that runtime validation and normalized outputs match the corresponding inferred types.
+- **18B — asynchronous correctness and resources.** Check report parity with synchronous calls, cancellation and producer failures at documented boundaries, cleanup, and bounded buffering under slow consumers. Measure event-loop responsiveness, throughput, and memory with realistic batch sizes.
+- **18C — compatibility and release.** Verify the typed and asynchronous APIs and examples from the installed npm artifacts across the declared support matrix and complete the inherited release gates.
+
+## Future nested-model phases
 
 Prioritize discriminated/tagged unions as a candidate for a separate future release; also plan typed mappings (`dict[str, T]` and explicit Arrow Map), recursive model declarations with checked cycle/depth limits, and statically parameterized generic models. These extend the 0.7 foundation and are pending separately scoped releases, not mandatory for 0.7 or 1.0. Version assignment and 1.0 compatibility impact require a roadmap decision. Prefer explicit discriminator keys/literal values and a single compiled variant dispatch; no speculative untagged branch retries or implicit representation conversion. Before accepting each feature, define source/physical representations, error paths/counts, memory bounds, strict/coercing semantics, optional OpenAPI/raw JSON coverage and independent-oracle and matched benchmark gates. See [future nested contract](docs/CONTRACT.md#future-nested-model-extensions).
 

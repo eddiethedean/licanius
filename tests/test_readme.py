@@ -24,9 +24,8 @@ def test_readme_badges_and_hosted_guide_links():
         "Native Rust", "MIT license",
     }
     assert "https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/" in readme
-    assert "https://licanius.readthedocs.io/en/stable/docs/API/" in readme
     assert "https://licanius.readthedocs.io/en/latest/docs/API/" in readme
-    assert "https://licanius.readthedocs.io/en/latest/docs/guide/RESOURCES/#exact-failure-summaries" in readme
+    assert "https://licanius.readthedocs.io/en/latest/docs/guide/RESOURCES/" in readme
 
 
 def test_readme_benchmark_claims_match_versioned_evidence():
@@ -93,12 +92,60 @@ def test_readme_benchmark_claims_match_versioned_evidence():
     def samples(scenario, engine):
         return [runs[scenario, engine, i]["median_ns"] for i in rounds]
 
+    release_notes = (root / "docs/releases/0.3.0.md").read_text(encoding="utf-8")
     for baseline, current in (("pyarrow", "candidate-1"), ("published", "candidate-4")):
         ratio = statistics.median(a / b for a, b in zip(samples(primary, baseline), samples(primary, current)))
-        assert f"**{ratio:.2f}×**" in readme
+        assert f"**{ratio:.2f}×**" in release_notes
 
     for engine in ("polars-1", "candidate-1-frame"):
-        assert f"{statistics.median(samples(primary, engine)) / 1e6:.3f} ms" in readme
+        assert f"{statistics.median(samples(primary, engine)) / 1e6:.3f} ms" in release_notes
+
+    peer_runs = json.loads((root / "docs/releases/0.3.0-arrow-peer-workers.json").read_text(encoding="utf-8"))["runs"]
+
+    def peer_ms(engine, pattern, workers):
+        return statistics.median(
+            statistics.median(r["wall_ns"]) for r in peer_runs
+            if (r["engine"], r["pattern"], r["workers"]) == (engine, pattern, workers)
+        ) / 1e6
+
+    for engine, workers in (
+        ("licanius-direct", 1), ("licanius-direct", 4), ("pandera-polars", 1),
+        ("proofframe-partitions", 4), ("pyarrow-acero", 4), ("polars-direct", 4),
+    ):
+        assert f"{peer_ms(engine, 'valid', workers):.3f} ms" in readme
+
+    for label, engine in (
+        ("Licanius 0.3.0", "licanius-direct"),
+        ("Pandera 0.36.0 with Polars, whole table", "pandera-polars"),
+        ("Pandera 0.36.0 with Polars, four slices", "pandera-polars-slices"),
+        ("ProofFrame 0.7.2, partition API", "proofframe-partitions"),
+        ("ProofFrame 0.7.2, separate slice checks", "proofframe-external"),
+        ("PyArrow 23.0.1, Acero", "pyarrow-acero"),
+        ("Polars 1.39.3, native expressions", "polars-direct"),
+    ):
+        cells = [f"{peer_ms(engine, pattern, workers):.3f}" for pattern in ("valid", "sparse") for workers in (1, 4)]
+        assert "| " + " | ".join((label, *cells)) + " |" in benchmarks
+
+    bulk_path = root / "docs/releases/0.3.0-pydantic-bulk-macos-arm64.json"
+    bulk_runs = json.loads(bulk_path.read_text(encoding="utf-8"))["runs"]
+    for label, engine in (
+        ("Licanius bounded report", "licanius"),
+        ("Pydantic list of BaseModel instances", "pydantic-model"),
+        ("Pydantic list of TypedDict dictionaries", "pydantic-typed-dict"),
+        ("Pydantic list of TypedDict dictionaries with FailFast", "pydantic-typed-dict-fail-fast"),
+    ):
+        cells = [label]
+        for scenario in ("valid", "sparse", "last-row"):
+            samples_ns = [
+                statistics.median(r["wall_ns"]) for r in bulk_runs
+                if r["engine"] == engine and r["scenario"] == scenario
+            ]
+            assert len(samples_ns) == 3
+            value = f"{statistics.median(samples_ns) / 1e6:.3f}"
+            if scenario == "valid" and engine != "pydantic-typed-dict-fail-fast":
+                assert f"**{value} ms**" in readme
+            cells.append(value)
+        assert "| " + " | ".join(cells) + " |" in benchmarks
 
     prefix = "https://raw.githubusercontent.com/eddiethedean/licanius/"
     images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)
@@ -114,9 +161,12 @@ def test_readme_benchmark_claims_match_versioned_evidence():
         assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
         assert png.with_suffix(".svg").is_file()
 
-    # The complete guide retains all nine charts even though the README
-    # highlights only the two Arrow charts.
-    guide_charts = re.findall(r"!\[([^\]]+)\]\((benchmark-graphics/[^)]+\.png)\)", benchmarks)
+    # The historical comparison retains its original PNG and SVG charts.
+    peers, history = benchmarks.split("## Historical 0.2.0 comparisons", 1)
+    peer_chart = "benchmark-graphics/phase-0.3.0-arrow-peer-workers.png"
+    assert f"]({peer_chart})" in peers
+    assert (root / "docs" / peer_chart).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    guide_charts = re.findall(r"!\[([^\]]+)\]\((benchmark-graphics/[^)]+\.png)\)", history)
     assert len(guide_charts) == 9
     for alt, asset in guide_charts:
         assert alt
