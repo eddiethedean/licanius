@@ -131,6 +131,15 @@ class DictionarySubclass(Dictionary):
     pass
 
 
+class ClaimsStorageEquality(type):
+    def __eq__(self, other):
+        return other is Dictionary
+
+
+class UnsupportedMarker(metaclass=ClaimsStorageEquality):
+    pass
+
+
 @pytest.mark.parametrize("annotation", [
     Dictionary, RunEndEncoded,
     Annotated[UInt8, Dictionary(int)],
@@ -139,6 +148,7 @@ class DictionarySubclass(Dictionary):
     Annotated[UInt8, RunEndEncoded(Int8)],
     Annotated[UInt8, RunEndEncoded(UInt32)],
     Annotated[UInt8, DictionarySubclass(Int16)],
+    Annotated[UInt8, UnsupportedMarker()],
     Annotated[UInt8, Dictionary(Int16), Dictionary(Int16)],
     Annotated[UInt8, RunEndEncoded(Int16), Dictionary(Int16)],
 ])

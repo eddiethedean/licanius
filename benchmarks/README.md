@@ -321,7 +321,7 @@ The runner uses an installed release-profile candidate, the published 0.3.0 whee
 
 ```bash
 maturin build --release --locked --out "$benchmark_run/candidate"
-maturin build --release --locked --features dictionary-uncached --out "$benchmark_run/uncached"
+maturin build --release --locked --features pyo3/abi3-py311,dictionary-uncached --out "$benchmark_run/uncached"
 python -m pip download --no-deps --only-binary=:all: --dest "$benchmark_run/published" licanius==0.3.0
 for artifact in candidate published uncached; do
   python -m pip install --no-deps --target "$benchmark_run/$artifact-site" "$benchmark_run/$artifact/"*.whl

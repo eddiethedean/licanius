@@ -47,6 +47,8 @@ def cases(groups, uncached):
             yield ("report:chunked:1000000:1000000", f"candidate/{workers}/encoded/1")
         for cap in (100, 4096, 100_000):
             yield (f"report:dense:1000000:{cap}", "published/1/flat/0")
+        for cap in (1024, 1025):
+            yield (f"report:dense:1000000:{cap}", "candidate/4/encoded/0")
         yield ("report:dense:100:1000000", "published/1/flat/1")
     if "memory" in groups:
         for n, layout, summary in itertools.product((100_000, 1_000_000, 5_000_000), ("flat", "encoded"), (0, 1)):
@@ -79,27 +81,33 @@ def ree_case(pa, np, pattern, rows, cap, encoded):
     values = [choices[i % len(choices)] for i in range(count)]
     source = pa.RunEndEncodedArray.from_arrays(pa.array(ends), pa.array(values, type=pa.float64())).slice(start, rows)
     groups, prefix = Counter(), []
-    last = 0
+    last = touched = 0
     for end, value in zip(ends.tolist(), values, strict=True):
         lo, hi = max(last, start), min(end, start + rows)
         code = codes.get(value)
-        if lo < hi and code is not None:
-            groups[0, code] += hi - lo
-            prefix.extend((row, 0, code)
-                          for row in range(lo - start, min(hi - start, lo - start + cap - len(prefix))))
+        if lo < hi:
+            touched += 1
+            if code is not None:
+                groups[0, code] += hi - lo
+                prefix.extend((row, 0, code)
+                              for row in range(lo - start, min(hi - start, lo - start + cap - len(prefix))))
         last = end
     if not encoded:
         import pyarrow.compute as pc
         source = pc.run_end_decode(source)
-    return [source], ("score",), groups, prefix, {"supplied_runs": count, "logical_value_bytes": rows * 8}
+    return [source], ("score",), groups, prefix, {
+        "supplied_runs": count, "runs_intersecting_view": touched, "logical_value_bytes": rows * 8,
+    }
 
 
 def dictionary_case(pa, np, pattern, rows, cap, encoded):
     cardinality = int(pattern) if pattern.isdigit() else {"high": 65536, "collisions": 4096}.get(pattern, 32)
     pos = np.arange(rows, dtype=np.int32)
     keys = (pos % (cardinality // 64) * 64) if pattern == "collisions" else pos % cardinality
+    if cardinality <= 32768:
+        keys = keys.astype(np.int16)
     present = pos % 4096 != 0 if pattern in ("sparse", "dense") else None
-    values = np.full(cardinality, 3, dtype=np.uint8)
+    values = np.full(cardinality, 3.0, dtype=np.float64)
     null_values = np.zeros(cardinality, dtype=bool)
     if pattern == "sparse":
         values[0], null_values[1] = 0, True
@@ -126,7 +134,8 @@ def dictionary_case(pa, np, pattern, rows, cap, encoded):
         slots = np.bincount(np.arange(cardinality) % 64, minlength=64)
         missed = distinct + int(np.count_nonzero(slots[keys[distinct:] % 64] > 1))
     return [source], ("age",), groups, prefix, {
-        "key_slots": rows, "dictionary_cardinality": cardinality, "logical_value_bytes": rows,
+        "key_slots": rows, "dictionary_cardinality": cardinality, "logical_value_bytes": rows * 8,
+        "key_type": str(keys_array.type),
         "reference_64_slot_count_pass_misses": missed if present is None else None,
         "reference_64_slot_count_pass_hits": rows - missed if present is None else None,
     }
@@ -182,8 +191,9 @@ def prepare(scenario, engine):
                        else Annotated[scalar, lc.Range(-10, 10)]}
     elif category == "dict":
         columns, fields, groups, prefix, physical = dictionary_case(pa, np, pattern, rows, cap, encoded)
-        annotations = {"age": Annotated[lc.UInt8, lc.Range(1, 8), lc.Dictionary(lc.Int32)] if encoded
-                       else Annotated[lc.UInt8, lc.Range(1, 8)]}
+        width = {"int16": lc.Int16, "int32": lc.Int32}[physical["key_type"]]
+        annotations = {"age": Annotated[lc.Float64, lc.Range(1, 8), lc.Dictionary(width)] if encoded
+                       else Annotated[lc.Float64, lc.Range(1, 8)]}
     else:
         columns, fields, groups, prefix, physical = report_case(pa, np, pattern, rows, cap, encoded)
         annotations = {
@@ -254,7 +264,10 @@ def main():
         "warmups": args.warmups, "repetitions": args.repetitions, "platform": platform.platform(),
         "cpu": cpu_model(), "ram_bytes": psutil.virtual_memory().total, "logical_cpus": psutil.cpu_count(),
         "python": platform.python_version(), "rustc": command_version(["rustc", "-Vv"]),
-        "source_commit": command_version(["git", "rev-parse", "HEAD"]), "cargo_lock_sha256": file_sha256(ROOT / "Cargo.lock"),
+        "source_commit": command_version(["git", "rev-parse", "HEAD"]),
+        "source_tree": command_version(["git", "rev-parse", "HEAD^{tree}"]),
+        "cargo_lock_sha256": file_sha256(ROOT / "Cargo.lock"),
+        "load_start": os.getloadavg() if hasattr(os, "getloadavg") else None,
         "dependencies": {pkg: version(pkg) for pkg in ("pyarrow", "numpy", "psutil")}, "runs": [],
     }
     env = {**os.environ, "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1"}
@@ -269,6 +282,8 @@ def main():
             evidence["runs"].append(record)
             args.output.write_text(json.dumps(evidence, separators=(",", ":")) + "\n", encoding="utf-8")
             print(f"{index + 1}/{args.processes} {scenario} {engine}", flush=True)
+    evidence["load_end"] = os.getloadavg() if hasattr(os, "getloadavg") else None
+    args.output.write_text(json.dumps(evidence, separators=(",", ":")) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

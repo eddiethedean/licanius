@@ -38,6 +38,10 @@ from . import (
 )
 
 
+def _is_arrow_storage(item: object) -> bool:
+    return type(item) is Dictionary or type(item) is RunEndEncoded
+
+
 def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
     nullable = False
     metadata: list[object] = []
@@ -60,7 +64,7 @@ def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
     for item in metadata:
         if isinstance(item, Nullable):
             nullable = True
-        elif type(item) not in (Column, Dictionary, RunEndEncoded) and not isinstance(
+        elif type(item) is not Column and not _is_arrow_storage(item) and not isinstance(
             item, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf)
         ):
             raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
@@ -68,7 +72,7 @@ def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
 
 
 def _arrow_storage(name: str, metadata: list[object]) -> tuple[str, str] | None:
-    markers = [item for item in metadata if type(item) in (Dictionary, RunEndEncoded)]
+    markers = [item for item in metadata if _is_arrow_storage(item)]
     if not markers:
         return None
     if len(markers) != 1:
