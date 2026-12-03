@@ -300,6 +300,10 @@ Each timed call starts with an already prepared Arrow table. Reusable Licanius a
 
 The five-million-row case verifies valid results. In the one-million-row sparse case only the ID column fails, so the oracle can also check the case counts exposed by Pandera’s first failing check. This study covers flat numeric row-local checks on prepared data. The timed runs record latency and CPU time. See the [reproduction commands](../benchmarks/README.md#03-arrow-peer-worker-study) for the pinned environment.
 
+## Phase 0.4 encoded layouts and report quotas
+
+The [0.4.0 benchmark results](BENCHMARKS.md#encoded-arrow-and-large-reports) compare dictionary and run-end storage with prepared flat equivalents. The [release record](releases/0.4.0.md) includes phase-specific artifact hashes, raw timings, exact report checks, and sampled RSS. The [phase protocol](phases/0.4.md#6-benchmark-protocol) defines the layouts, large-cap crossover cases, and inherited 0.3.0 comparisons.
+
 ## Nested model benchmarks (0.7–0.9)
 
 - Use the [0.7 acceptance schema](CONTRACT.md#nested-models-07). N-ORDER-10 contains 500,000 orders, each with ten distinct products and two present addresses (6.5 million logical model records including orders). Prepare exact dictionaries and matching Arrow struct/list arrays independently; retain the source input while timing and sampling memory. Use the same field values, ranges and shape rules, with deterministic seeds. Report sizes, total child records/elements, leaf cells, depth and source physical bytes. Scale through 100, 10K, 100K and 500K orders; include variable lengths (0,1,10,100 children where rules allow), nullable parents/items, multidimensional lists and deeply nested acyclic shapes within supported limits.

@@ -10,7 +10,7 @@
             <span>Licanius</span>
           </div>
           <h1 id="lc-hero-title">Validate Arrow and<br class="lc-hero__break"> Python data</h1>
-          <p>Define a schema once. Validate existing data with a Rust engine, exact failure counts, and a bounded diagnostic report.</p>
+          <p>Reuse one schema for flat or encoded Arrow columns and Python records. The Rust engine returns exact failure counts and bounded diagnostics.</p>
           <div class="lc-hero__actions">
             <a class="lc-button lc-button--primary" href="#install">Get started <span aria-hidden="true">→</span></a>
             <a class="lc-button lc-button--secondary" href="{{ 'docs/BENCHMARKS/' | url }}">Benchmark results</a>
@@ -48,18 +48,18 @@ report = schema.<span class="lc-c-call">validate_rows</span>(rows)
       <div class="lc-status">
         <div class="lc-status__published">
           <span class="lc-status__dot" aria-hidden="true"></span>
-          <a href="{{ 'docs/releases/0.3.0/' | url }}">0.3.0 release record</a>
+          <a href="{{ 'docs/releases/0.4.0/' | url }}">0.4.0 release record</a>
           <span>Python 3.11+</span>
         </div>
-        <a class="lc-status__candidate" href="{{ 'docs/releases/0.2.0/' | url }}">
-          0.2.0 release archive <span aria-hidden="true">→</span>
+        <a class="lc-status__candidate" href="{{ 'docs/releases/0.3.0/' | url }}">
+          0.3.0 release archive <span aria-hidden="true">→</span>
         </a>
       </div>
 
       <nav class="lc-paths" aria-label="Documentation guides">
         <a href="{{ 'docs/guide/ARROW/' | url }}">
           <strong>Arrow validation <span aria-hidden="true">↗</span></strong>
-          <span>Check existing CPU tables, batches, and streams.</span>
+          <span>Check flat or encoded CPU Arrow tables, batches, and streams.</span>
         </a>
         <a href="{{ 'docs/guide/ROWS/' | url }}">
           <strong>Python records <span aria-hidden="true">↗</span></strong>
@@ -74,7 +74,7 @@ report = schema.<span class="lc-c-call">validate_rows</span>(rows)
       {% if page.meta.licanius_cards %}
         <section class="lc-snapshot" aria-labelledby="lc-snapshot-title">
           <div class="lc-snapshot__header">
-            <p id="lc-snapshot-title">0.3.0 benchmark snapshot</p>
+            <p id="lc-snapshot-title">0.4.0 benchmark snapshot</p>
             <a href="{{ 'docs/BENCHMARKS/' | url }}">Workloads and methodology <span aria-hidden="true">→</span></a>
           </div>
           <dl class="lc-snapshot__grid">
@@ -85,7 +85,7 @@ report = schema.<span class="lc-c-call">validate_rows</span>(rows)
               </div>
             {% endfor %}
           </dl>
-          <p class="lc-snapshot__context">Apple M4 Pro. The Arrow snapshot uses three fields, cap 100, and four requested workers.</p>
+          <p class="lc-snapshot__context">Apple M4 Pro. Each result uses one requested worker. The large report uses three fields and cap 100,000.</p>
         </section>
       {% endif %}
 

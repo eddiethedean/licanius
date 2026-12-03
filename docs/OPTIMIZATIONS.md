@@ -1,6 +1,6 @@
 # Prototype optimization inventory and implementation plan
 
-Status: planned unless explicitly marked present in phase 0.1. This is the detailed crosswalk from the experimental Native Validator v0.1–v0.3 and Licanius v0.4–v0.6 source, their optimization studies and measured package builds to the clean project's 15 releases. The [roadmap](../ROADMAP.md) is authoritative; these items refine its gates, rather than importing prototype code or marking gates complete. Thresholds and struct sizes below are experimental reference points, not production constants or API guarantees.
+Phases 0.1 through 0.4 describe shipped optimizations. Later sections track planned work. This is the detailed crosswalk from the experimental Native Validator v0.1–v0.3 and Licanius v0.4–v0.6 source, their optimization studies and measured package builds to the release roadmap. The [roadmap](../ROADMAP.md) is authoritative; these items refine its gates, rather than importing prototype code or marking gates complete. Thresholds and struct sizes below are experimental reference points, not production constants or API guarantees.
 
 ## Why this matters
 
@@ -75,7 +75,7 @@ The [candidate's isolated comparisons](releases/phase-0.3-candidate.md#isolated-
 
 ## 0.4 — encoded layouts and large reports
 
-See the proposed [0.4 plan](phases/0.4.md) and [benchmark protocol](phases/0.4.md#6-benchmark-protocol) for gates **4A–4E**.
+See the [0.4 plan](phases/0.4.md) and [benchmark protocol](phases/0.4.md#6-benchmark-protocol) for gates **4A–4E**.
 
 - Run-end: preflight exact physical types, alignment/offset identity and run structure; locate the first touched run once, clip to logical slices/partition edges and weight count by clipped run length. Sample at most the remaining prefix quota without logical expansion. Estimate work by physical run count; repeated value checks across partition boundaries are permitted when bounded/correct.
 - Dictionaries: check the key validity and bounds before lookup. Fill dense or direct-mapped outcome entries only for referenced keys. Verify the full key on a hit and use the scalar predicate on collisions. Reuse fixed worker cache capacity across fields and batches with entries reset at each scope boundary. Compare the prototype's 64-entry capacities with an uncached control and measure the effect of key validity and cardinality.

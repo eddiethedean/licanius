@@ -1,3 +1,4 @@
+import gzip
 import hashlib
 import html
 import json
@@ -18,8 +19,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     home = (destination / "README.md").read_text(encoding="utf-8")
     assert "[API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
-    assert "[Arrow peer benchmarks](docs/BENCHMARKS.md#arrow-peer-benchmarks)" in home
-    assert "[bulk Python-record benchmarks](docs/BENCHMARKS.md#bulk-python-records-with-pydantic)" in home
+    assert "[Historical Arrow peer benchmarks](docs/BENCHMARKS.md#arrow-peer-benchmarks)" in home
+    assert "[0.4.0 release evidence](docs/releases/0.4.0.md)" in home
     assert "[roadmap](ROADMAP.md)" in home
     assert "[platform matrix](docs/RELEASING.md#python-wheel-targets)" in home
     assert "[coercion guide](docs/guide/COERCION.md)" in home
@@ -29,30 +30,23 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Arrow validation](docs/guide/ARROW.md)" in home
     assert "[memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
     assert "[Documentation](README.md)" in home
-    assert "[interactive explorer](docs/benchmark-graphics/phase-0.3.0-explorer.html)" in home
     assert "https://licanius.readthedocs.io/en/latest/" not in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
     assert home.index("## Install") < home.index("## Performance and memory at a glance")
     assert home.count('<div class="lc-readme-duplicate" markdown data-search-exclude>') == 2
-    raw = json.loads((ROOT / "docs/releases/0.3.0-macos-arm64.json").read_text(encoding="utf-8"))
+    raw = json.loads(gzip.decompress((ROOT / "docs/releases/phase-0.4-macos-arm64.json.gz").read_bytes()))
 
     def median_ms(scenario, engine):
-        return statistics.median(r["median_ns"] for r in raw["timing_runs"]
+        return statistics.median(r["median_ns"] for r in raw["runs"]
                                  if r["scenario"] == scenario and r["engine"] == engine) / 1e6
 
-    primary = "arrow:5000000:valid:100"
-    managed = next(r["verification"]["managed_bytes"] for r in raw["timing_runs"]
-                   if r["scenario"] == primary and r["engine"] == "candidate-4")
-    peers = json.loads((ROOT / "docs/releases/0.3.0-arrow-peer-workers.json").read_text(encoding="utf-8"))
-    peer_med = statistics.median(
-        statistics.median(r["wall_ns"]) for r in peers["runs"]
-        if r["engine"] == "licanius-direct" and r["workers"] == 4 and r["pattern"] == "valid"
-    ) / 1e6
+    managed = next(r["verification"]["managed_bytes"] for r in raw["runs"]
+                   if r["scenario"] == "report:dense:1000000:100000" and r["engine"] == "candidate/1/flat/0")
     assert [c["value"] for c in frontmatter["licanius_cards"]] == [
-        f"{peer_med:.3f} ms",
+        f"{median_ms('ree:ree-valid:20000000:100', 'candidate/1/encoded/1'):.3f} ms",
         f"{managed:,} bytes",
-        f"{median_ms('rows:100000:valid:100', 'candidate-1'):.3f} ms",
+        f"{median_ms('rows:100000:valid:100', 'candidate/1/rows/1'):.3f} ms",
     ]
     assert (destination / "docs/assets/licanius.css").is_file()
     assert (destination / "docs/assets/licanius-mark.svg").is_file()
@@ -60,7 +54,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     for asset in ("licanius-mark.png", "licanius-logo-dark.svg", "licanius-logo-light.svg",
                   "licanius-logo-dark.png", "licanius-logo-light.png"):
         assert (destination / "docs/assets" / asset).is_file()
-    assert "](docs/benchmark-graphics/phase-0.3.0-arrow.png)" in home
+    assert "](docs/benchmark-graphics/phase-0.4.0-arrow.png)" in home
     for path in ("ROADMAP.md", "CHANGELOG.md", "docs/CONTRACT.md",
                  "docs/API.md", "docs/guide/SCHEMAS.md", "docs/guide/ARROW.md",
                  "docs/guide/ROWS.md", "docs/guide/COERCION.md", "docs/guide/RESOURCES.md",
@@ -68,6 +62,9 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
                  "docs/releases/0.2.0-final-peer-matrix.json",
                  "docs/releases/0.3.0.md", "docs/releases/0.3.0-macos-arm64.json",
                  "docs/releases/0.3.0-pre-tag-manifest.json",
+                 "docs/releases/0.4.0.md", "docs/releases/phase-0.4-macos-arm64.json.gz",
+                 "docs/benchmark-graphics/phase-0.4.0-arrow.png",
+                 "docs/benchmark-graphics/phase-0.4.0-arrow.svg",
                  "docs/benchmark-graphics/phase-0.3.0-explorer.html",
                  "docs/benchmark-graphics/phase-0.3.0-arrow-peer-workers.png",
                  "docs/releases/0.3.0-arrow-peer-workers.json",
@@ -176,7 +173,7 @@ def test_reference_documents_all_public_names_and_report_fields():
         if name == "check_schema":
             assert len(blocks) == 1
         else:
-            assert re.findall(r'^=== "(.*?)"$', section, re.M) == ["0.3.0", "0.2.0"]
+            assert re.findall(r'^=== "(.*?)"$', section, re.M) == ["0.4.0 / 0.3.0", "0.2.0"]
             assert len(blocks) == 2
             assert "workers=" not in blocks[1]
             assert "summarize=" not in blocks[1]

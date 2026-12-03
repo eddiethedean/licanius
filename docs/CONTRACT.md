@@ -1,6 +1,6 @@
 # Validation contract
 
-This is the engineering contract and forward design for Licanius. The [API reference](API.md) covers published and candidate signatures. The 0.3.0 release is the published baseline, and the 0.4 section describes the candidate build. Later phases remain proposals. Changes after release require migration notes. [0.3.0 release record](releases/0.3.0.md)
+This is the engineering contract and forward design for Licanius. The [API reference](API.md) covers the 0.4.0 interface. Features scheduled after 0.4 remain proposals. Changes after release require migration notes. [0.4.0 release record](releases/0.4.0.md)
 
 ## API shape
 
@@ -249,7 +249,7 @@ API names for 0.1 and 0.2 are implemented; later names are proposals.
 
 Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. The [0.2 row-shape contract](phases/0.2.md#4-row-shape-diagnostics-and-limits) fixes primary error codes, missing/extra/malformed counts and ordering. Nested validation (0.7), later cross-field rules with typed nested-field references and explicit list-element scope (0.12), and dataset rules (0.13) require scoped counts and stable ordering; reserve extension points without prematurely implementing them.
 
-## 0.4 encoded Arrow and large reports (candidate)
+## 0.4 encoded Arrow and large reports
 
 `Dictionary(index_type)` and `RunEndEncoded(run_end_type)` declare exact Arrow storage on existing scalar fields through `Annotated`. Python record methods use the logical scalar rules for those fields. Actual nulls, including null keys, referenced null dictionary values and null runs, follow the Licanius field declaration independently of Arrow nullable metadata. Both Arrow ingestion paths check encoded structure before any import step that assumes it. Malformed encoded batches fail with `UnsupportedInputError` at any cap. Metadata checks reject extensions on encoded children even when their physical storage matches. Reports retain exact logical counts and the global row-major prefix across batches and workers. Large-cap reservations use one native sample buffer for the call. See the [0.4 implementation plan](phases/0.4.md) for supported widths, slice rules, accounting and acceptance gates.
 

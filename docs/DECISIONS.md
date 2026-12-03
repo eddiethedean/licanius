@@ -13,7 +13,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-007 | accepted baseline; release evidence pending | Toolchain and Arrow dependencies selected; 67-package lock graph and license/notice bundle recorded; Windows ARM64 producer claim narrowed by ADR-023. |
 | ADR-008 | implemented baseline; release evidence pending (ADR-019) | Public API, error codes/defaults, schema/value semantics and managed memory are implemented; tag-triggered release artifact checks remain. |
 | ADR-009 | 0.3 plan refined; implementation pending (ADR-027) | Choose parallel/SIMD dispatch/pool policy by scalar parity and measured threshold; fallback required. |
-| ADR-010 | implemented in 0.4 candidate | Explicit encoded Arrow metadata, logical reports and checked call-wide quotas. |
+| ADR-010 | implemented in 0.4.0 | Explicit encoded Arrow metadata, logical reports and checked call-wide quotas. |
 | ADR-011 | pending 0.5+ | Variable-width/nested type semantics and bounded algorithm choices; scoped later rule model. |
 | ADR-012 | release configuration verified; 0.2.0 published (ADR-026) | Project-scoped PyPI API token (`PYPI_API_TOKEN`), approved candidate manifest, release matrix and protected tag/maintainer approval setup. |
 | ADR-013 | accepted (direction) | Normalize familiar Python annotations to deterministic canonical Licanius types at schema compilation, phased by type availability. |
@@ -127,7 +127,7 @@ The roadmap assigns the first npm release to 0.16.0, after 0.15.0, and adds tabl
 - Evidence: pending phase-specific oracle, edge-case, memory and performance tests in gates 1F, 2G, 5E, 5F and 7A (as revised by ADR-017).
 
 
-### ADR-010 — encoded Arrow and large reports (phase 0.4 candidate)
+### ADR-010 — encoded Arrow and large reports (0.4.0)
 
 - Declare Arrow storage as field metadata over the existing scalar schema. This keeps widths explicit and lets Python record calls use the same logical rules. Malformed storage raises an existing structural exception; referenced values and clipped runs contribute ordinary logical cell errors.
 - Use a single call-wide native sample capacity above cap 1,024, with exact counts followed by deterministic batch-local quotas. Preserve the pre-export cell reservation even for short sources. Size structural details from the observed mismatch count under the same caller budget, so matching calls with large caps avoid reserving schema issues they never produce. Reserve bounded dictionary cache capacity separately.

@@ -32,7 +32,7 @@ The site presentation lives in `docs_theme/main.html` and `docs/assets/licanius.
 2. Import `eddiethedean/licanius` using the GitHub integration or its public repository URL.
 3. Set the default branch to `main` and use the root `.readthedocs.yaml` configuration. The configuration installs only the pinned documentation requirements, stages the Markdown and builds MkDocs with warnings treated as errors.
 4. Enable automatic GitHub webhook builds and optional pull-request previews if desired. Read the Docs manages the version switcher and canonical URL.
-5. Activate the latest/main branch and release tags that contain this configuration. Use **stable** for a published tag with this configuration, such as `v0.3.0`.
+5. Activate the latest/main branch and release tags that contain this configuration. Use **stable** for a published tag with this configuration, such as `v0.4.0`.
 
 The `v0.1.0` tag predates this configuration. Its original [versioned README](https://github.com/eddiethedean/licanius/tree/v0.1.0) remains on GitHub.
 

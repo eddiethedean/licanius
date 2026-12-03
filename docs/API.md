@@ -1,6 +1,6 @@
 # API reference
 
-The reference shows the 0.3.0 interface first and includes 0.2.0 signatures where they differ. The version tabs move together. PyArrow is optional and is only needed when you use it as an Arrow producer.
+This reference covers Licanius 0.4.0. Versions 0.4.0 and 0.3.0 share method signatures. Where 0.2.0 differs, use the synchronized version tabs to see its signature. PyArrow is optional and is only needed when you use it as an Arrow producer.
 
 | Task | Method |
 |---|---|
@@ -10,7 +10,7 @@ The reference shows the 0.3.0 interface first and includes 0.2.0 signatures wher
 | Check Arrow metadata without scanning values | [check_schema](#check_schema) |
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). Follow the [0.3.0 release record](releases/0.3.0.md) for CI and release status.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.4.0 release record](releases/0.4.0.md) for compatibility and measurements.
 
 ## Models and descriptors
 
@@ -28,11 +28,11 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 | `Range(lower, upper)`, `Min(value)`, `Max(value)` | Inclusive range and bound aliases |
 | `Eq(value)`, `Ne(value)`, `MultipleOf(value)` | Exact equality, inequality, and divisibility |
 | `Nullable()`, `Column(name)` | Present-null permission and external source name |
-| `Dictionary(index_type)`, `RunEndEncoded(run_end_type)` | Explicit Arrow storage declarations in the Phase 0.4 candidate |
+| `Dictionary(index_type)`, `RunEndEncoded(run_end_type)` | Require dictionary or run-end encoding for an Arrow scalar field |
 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
 
-Phase 0.4 storage markers attach to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns-phase-04-candidate).
+Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
 ## CompiledSchema
 
@@ -40,7 +40,7 @@ Construct using `Model.compile()`. `fields` is the tuple of declared Python fiel
 
 ### validate_many
 
-=== "0.3.0"
+=== "0.4.0 / 0.3.0"
 
     ```text
     validate_many(source, *, max_errors=100, memory_budget=64 * 1024**2,
@@ -58,7 +58,7 @@ Strict CPU Arrow validation of matching existing data. Returns a frozen report o
 
 ### validate_row
 
-=== "0.3.0"
+=== "0.4.0 / 0.3.0"
 
     ```text
     validate_row(row, *, max_errors=100, memory_budget=64 * 1024**2,
@@ -76,7 +76,7 @@ Validate one record with the same shape and value semantics as a one-item row ba
 
 ### validate_rows
 
-=== "0.3.0"
+=== "0.4.0 / 0.3.0"
 
     ```text
     validate_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
@@ -94,7 +94,7 @@ Validate a finite iterable of records without collecting or reconstructing it. `
 
 ### coerce_rows
 
-=== "0.3.0"
+=== "0.4.0 / 0.3.0"
 
     ```text
     coerce_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
@@ -121,7 +121,7 @@ Metadata-only Arrow compatibility, using an available schema exporter such as `t
 
 ### estimate_workspace
 
-=== "0.3.0"
+=== "0.4.0 / 0.3.0"
 
     ```text
     estimate_workspace(*, max_errors=100, mode="arrow", workers=1, summarize=False) -> WorkspaceEstimate
@@ -137,7 +137,7 @@ Estimate native capacity through the same checked planner as validation; modes a
 
 ### Options and limits
 
-All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. `max_rows` and `max_batches` also accept `None`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. Estimates for Python row modes require `workers=1`. Arrow detail caps above 1,024 use one partition in 0.3.0. The 0.4 candidate uses the requested worker ceiling and a single call-wide sample buffer for these caps. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
+All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. `max_rows` and `max_batches` also accept `None`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. Estimates for Python row modes require `workers=1`. Arrow detail caps above 1,024 use a single call-wide sample buffer and support adaptive partitioning up to the requested worker ceiling. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
 
 ## Reports and issues
 
@@ -181,7 +181,7 @@ A `SchemaIssue` has `code: str`, `name: str`, `declaration_index: int | None`, `
 | `categories: tuple[tuple[str, int], ...]` | Itemized capacity in bytes |
 | `estimate: str` | Estimate status from the reservation planner |
 
-### Phase 0.3 report and workspace fields
+### Arrow execution and failure summaries
 
 | `ValidationReport` field | Meaning |
 |---|---|

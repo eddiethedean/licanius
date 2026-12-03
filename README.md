@@ -9,19 +9,17 @@
 [![Native Rust](https://img.shields.io/badge/Rust-native-CE412B?logo=rust&logoColor=white)](https://licanius.readthedocs.io/en/latest/docs/ARCHITECTURE/)
 [![MIT license](https://img.shields.io/badge/License-MIT-087f8c)](https://github.com/eddiethedean/licanius/blob/main/LICENSE)
 
-**Validate more. Allocate less.**
-
-Licanius is a Rust-powered Python validation library for existing Arrow data and Python records. Define a schema, compile it once, and validate large datasets with exact failure counts, bounded diagnostics, and no implicit reconstruction.
+Licanius validates Arrow data and Python records against reusable schemas. A Rust engine counts every failure and retains an ordered prefix of diagnostics within a configurable workspace budget. Licanius 0.4.0 supports flat, dictionary-encoded, and run-end-encoded Arrow columns.
 
 [Documentation](https://licanius.readthedocs.io/en/latest/) · [API reference](https://licanius.readthedocs.io/en/latest/docs/API/) · [Benchmarks](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) · [Roadmap](https://licanius.readthedocs.io/en/latest/ROADMAP/)
 
 ## Install
 
 ```bash
-python -m pip install "licanius>=0.3.0"
+python -m pip install "licanius>=0.4.0"
 ```
 
-For Arrow examples, also install the optional producer `pyarrow`. Licanius does not require it for Python record validation.
+Install `pyarrow` to run the Arrow examples. Python record validation has no Python runtime dependencies.
 
 ## Quick start
 
@@ -71,38 +69,60 @@ assert report.rows_examined == 3 and report.error_count == 1
 print(report.errors[0].row)  # 2 (zero-based)
 ```
 
+### Encoded Arrow columns
+
+Declare the physical encoding alongside the scalar type and constraints. This example counts a failing run as two logical rows and retains one diagnostic.
+
+```python
+from typing import Annotated
+
+import pyarrow as pa
+from licanius import Dictionary, Int16, Int32, Range, RunEndEncoded, UInt8, ValidationModel
+
+class Reading(ValidationModel):
+    channel: Annotated[UInt8, Dictionary(Int16), Range(1, 4)]
+    score: Annotated[UInt8, RunEndEncoded(Int32), Range(1, 10)]
+
+channel = pa.DictionaryArray.from_arrays(
+    pa.array([0, 1, 0, 1], type=pa.int16()), pa.array([2, 3], type=pa.uint8())
+)
+score = pa.RunEndEncodedArray.from_arrays(
+    pa.array([2, 4], type=pa.int32()), pa.array([5, 11], type=pa.uint8())
+)
+batch = pa.record_batch([channel, score], names=["channel", "score"])
+report = Reading.compile().validate_many(batch, max_errors=1)
+assert report.error_count == 2 and report.truncated
+assert report.errors[0].field == "score"
+print(report.errors[0].row)  # 2 (zero-based)
+```
+
 For more examples, explore the [schema guide](https://licanius.readthedocs.io/en/latest/docs/guide/SCHEMAS/), [Python records](https://licanius.readthedocs.io/en/latest/docs/guide/ROWS/), [Arrow validation](https://licanius.readthedocs.io/en/latest/docs/guide/ARROW/), [coercion guide](https://licanius.readthedocs.io/en/latest/docs/guide/COERCION/), and [memory, limits and diagnostics](https://licanius.readthedocs.io/en/latest/docs/guide/RESOURCES/).
 
 ## Performance and memory at a glance
 
-| **0.874 ms** | **62,752 bytes** | **4.856 ms** |
+| **0.016 ms** | **1,600,608 bytes** | **4.876 ms** |
 |:---:|:---:|:---:|
-| Validate 5M Arrow rows, four workers (peer study) | Managed Arrow workspace at cap 100, four workers | Validate 100K Python records |
+| 20M logical Arrow rows in 1,000 valid runs | Managed workspace for 100,000 Arrow error details | Validate 100K Python records |
 
-On a prepared table of five million valid Arrow rows, the published 0.3.0 wheel took **1.761 ms** with one worker and **0.874 ms** with four on an Apple M4 Pro. With four workers, ProofFrame took 5.768 ms through its partition API, PyArrow Acero took 7.321 ms, and Polars expressions took 9.006 ms. Pandera took 3.664 ms with one worker through its Polars backend. The [Arrow peer benchmarks](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#arrow-peer-benchmarks) describe how each tool was configured and what it returns.
+On an Apple M4 Pro, the 20M-row run-end fixture used 12,000 bytes of producer buffers and took 0.016 ms. The equivalent prepared flat column used 160,000,000 bytes and took 7.366 ms. Dictionary encoding reduced producer memory in the measured Float64 cases. The valid 5M-row dictionary case took 10.181 ms, and its prepared flat equivalent took 1.826 ms.
 
-On 500K prepared Python dictionaries, a reused Pydantic `TypeAdapter` took **115.663 ms** with `TypedDict` and **333.637 ms** with `BaseModel`. Licanius returned its bounded report in **26.305 ms**. The [bulk Python-record benchmarks](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#bulk-python-records-with-pydantic) include early and late failures and describe the outputs each path produces.
+For one million all-invalid flat rows, 0.4 reserved 1,600,608 bytes of managed workspace at cap 100,000. Version 0.3.0 reserved 55,600,304 bytes for the same three million failures and the same ordered prefix. The workspace budget covers engine capacity. Sampled process RSS also includes input buffers, Python reports, and runtime allocations.
 
-The release-profile charts below come from the separate [0.3.0 release measurements](https://licanius.readthedocs.io/en/latest/docs/releases/0.3.0/), where four-worker Arrow validation took 0.803 ms.
+![Arrow validation latency and producer buffer sizes for run-end and dictionary layouts and their prepared flat equivalents](https://raw.githubusercontent.com/eddiethedean/licanius/9283a3e0d2178dcd926496018044a1e72d6c0367/docs/benchmark-graphics/phase-0.4.0-arrow.png)
 
-![Arrow validation latency, worker scaling, managed workspace, and sampled process RSS](https://raw.githubusercontent.com/eddiethedean/licanius/1f99f811eb45f1b710b9990a55c2fb0c728cd3ac/docs/benchmark-graphics/phase-0.3.0-arrow.png)
-
-![Python record validation, summary overhead, and optional coercion latency](https://raw.githubusercontent.com/eddiethedean/licanius/1f99f811eb45f1b710b9990a55c2fb0c728cd3ac/docs/benchmark-graphics/phase-0.3.0-rows.png)
-
-Managed workspace covers reserved engine capacity. Process RSS includes producer and runtime allocations, and normalization allocates requested output separately. See the [full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/), [release evidence](https://licanius.readthedocs.io/en/latest/docs/releases/0.3.0/), and [interactive explorer](https://licanius.readthedocs.io/en/latest/docs/benchmark-graphics/phase-0.3.0-explorer.html).
+The Arrow layout timings use one requested worker, exact summaries, and cap 100. The Python metric measures 100K valid dictionaries with an exact summary and cap 100. [Benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) · [0.4.0 release evidence](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/) · [Historical Arrow peer benchmarks](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#arrow-peer-benchmarks)
 
 ## Why Licanius?
 
-- **Zero-copy Arrow ingestion:** Validate compatible CPU Arrow buffers without rebuilding arrays. Producers may allocate during export.
-- **Native Python validation:** Validate exact dictionaries and finite iterables without creating model objects; reuse the same compiled schema.
-- **Strict by default:** Fixed-width types, built-in `int`, `float`, and `bool` aliases, numeric constraints, nullability, and exact shape.
-- **Explicit memory control:** Set a managed workspace budget and deterministic error-detail cap without losing exact counts. Bound validated rows or batches, with at most one extra pull for generic sources to detect excess.
-- **Optional coercion:** Check numeric/boolean text and lossless scalar conversions, or explicitly request copy-on-write normalized dictionaries. Normalized Python output can allocate proportionally to the input.
-- **No Python runtime dependencies.** CPython 3.11+ with Rust-powered wheels.
+- **Borrowed Arrow buffers** support flat, dictionary, and run-end storage. Producers may allocate during export, and flat buffers can require realignment.
+- **Native Python validation** checks exact dictionaries and finite iterables against a reusable compiled schema.
+- **Strict defaults** enforce fixed-width types, numeric constraints, nullability, and exact shape. Common declarations use the built-in `int`, `float`, and `bool` aliases.
+- **Explicit memory controls** bound native workspace and the retained error prefix. Row and batch limits can consume one extra item from generic sources to detect excess.
+- **Optional Python coercion** checks numeric or Boolean text and lossless conversions. Explicit normalization allocates copy-on-write output separately.
 
 ## Compatibility
 
-0.3.0 supports flat fixed-width numeric and Boolean schemas, compatible CPU Arrow tables, batches and streams, and exact Python dictionaries. Arrow calls accept a native worker ceiling. Exact field and code summaries are opt-in on Arrow and Python record calls. Defaults use one worker with summaries disabled.
+Licanius supports CPython 3.11+, compatible CPU Arrow tables, batches and streams, and exact Python dictionaries. Arrow columns use fixed-width numeric and Boolean types with flat or explicitly declared encoded storage. Arrow calls accept a worker ceiling. Exact field and code summaries are available for Arrow and Python records.
 
 Wheels target Linux (glibc/musl), macOS and Windows on x86-64 and ARM64. Windows ARM64 supports Python records. See the [platform matrix](https://licanius.readthedocs.io/en/latest/docs/RELEASING/#python-wheel-targets) and [roadmap](https://licanius.readthedocs.io/en/latest/ROADMAP/).
 

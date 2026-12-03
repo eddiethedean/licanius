@@ -1,6 +1,6 @@
 # Licanius release roadmap
 
-Published feature baseline: **[0.3.0](https://pypi.org/project/licanius/0.3.0/)** (2026-12-02). Phases 0.1 through 0.3 have been published. Phases 0.4 through 0.18 remain planned. See the [API reference](docs/API.md), [0.2.0 release record](docs/releases/0.2.0.md), and [0.3.0 release evidence](docs/releases/0.3.0.md). The roadmap runs from 0.1.0 through 0.18.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
+[Licanius 0.4.0](https://pypi.org/project/licanius/0.4.0/) is the feature baseline. The roadmap covers releases 0.1.0 through 0.18.0, with 0.5.0 through 0.18.0 still planned. Each phase has a defined scope and release gates. Dependencies flow in order. See the [API reference](docs/API.md) and [0.4.0 release record](docs/releases/0.4.0.md).
 
 Phase 0.16.0 brings the broadest verified set of shared Licanius features to the first Node.js npm release. Phase 0.17.0 extends shared feature coverage and Arrow JS interoperability. Phase 0.18.0 adds capabilities specific to TypeScript and JavaScript.
 
@@ -98,7 +98,7 @@ Phase gates:
 
 Depends on 0.3.0. Outcome: validate physical compression directly and collect globally bounded reports.
 
-The [0.4 implementation plan](docs/phases/0.4.md) specifies the candidate API, supported layouts, failure and ownership rules, checked reservations, and acceptance gates. Its [benchmark protocol](docs/phases/0.4.md#6-benchmark-protocol) defines the release evidence against published 0.3.0.
+The [0.4 implementation plan](docs/phases/0.4.md) documents the API, supported layouts, failure and ownership rules, checked reservations, and acceptance gates. Its [benchmark protocol](docs/phases/0.4.md#6-benchmark-protocol) defines the release evidence against published 0.3.0.
 
 Scope:
 - Explicit Arrow storage markers for dictionary and run-end encoding over existing fixed-width scalars, including mixed flat and encoded columns. Preserve logical nulls, exact counts and summaries across slices, batches and workers. Reject incompatible or malformed storage explicitly.
@@ -278,4 +278,4 @@ GPU, persistent validation attestations or trusted statistics skipping, distribu
 
 ## Next work
 
-Phase 0.4 is the next release candidate. Track its implementation and evidence against the [phase gates](docs/phases/0.4.md#5-acceptance-gates). The [0.3.0 release](docs/releases/0.3.0.md) is the published baseline.
+Phase 0.5 covers strings, binary values, and scalar constraints. The [0.4.0 release record](docs/releases/0.4.0.md) describes the current fixed-width and encoded Arrow support.

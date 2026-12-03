@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased (phase 0.4)
+## 0.4.0
 
-- Validate CPU Arrow dictionary and run-end-encoded columns over compatible borrowed buffers with explicit storage markers, exact logical counts, and deterministic details.
-- Use a call-wide sample buffer and partition quotas for large Arrow reports. Check raw encoded layouts before import and apply Licanius nullability rules to the logical values.
+- Add `Dictionary(index_type)` and `RunEndEncoded(run_end_type)` for strict validation of encoded CPU Arrow columns. Check raw layouts before import and apply scalar rules and nullability to logical values.
+- Use a call-wide sample buffer for Arrow caps above 1,024. Preserve exact counts and ordered details across batches while allowing adaptive partitioning.
+- Honor declared nullability for flat and encoded fields even when the Arrow field flag differs.
+- Record supported layouts, measured performance, and upgrade notes in the [0.4.0 release record](docs/releases/0.4.0.md).
 
 ## 0.3.0
 

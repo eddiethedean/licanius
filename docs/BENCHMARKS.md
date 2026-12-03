@@ -4,6 +4,12 @@ Compare complete validation calls on prepared Arrow data and Python records. Eac
 
 <div class="lc-doc-cards" markdown="block">
 
+-   **Licanius 0.4.0**
+
+    Matched flat and encoded Arrow layouts, large diagnostic caps, and managed workspace at increasing row counts.
+
+    [Compare encoded Arrow layouts](#encoded-arrow-and-large-reports) · [Read the release evidence](releases/0.4.0.md)
+
 -   **Licanius 0.3.0**
 
     Native worker scaling, exact summaries, paired AVX2 and portable measurements, and the 100M-row stress case.
@@ -17,6 +23,18 @@ Compare complete validation calls on prepared Arrow data and Python records. Eac
     [Explore 0.2.0 results](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html)
 
 </div>
+
+## Encoded Arrow and large reports
+
+Licanius 0.4.0 validates dictionary and run-end layouts directly. These comparisons use equivalent prepared flat columns on an Apple M4 Pro with PyArrow 23.0.1. The layout measurements use one requested worker, exact summaries, and cap 100. Each result is a median of three fresh-process medians.
+
+![Public validation time and producer buffer sizes for run-end, dictionary and equivalent flat columns](benchmark-graphics/phase-0.4.0-arrow.svg)
+
+For 20 million valid logical rows represented by 1,000 runs, validation took **0.016 ms** with run-end storage and **7.366 ms** with prepared flat storage. Producer buffers occupied 12,000 and 160,000,000 bytes, respectively. On five million valid dictionary rows, the encoded column used 10,000,256 bytes and took **10.181 ms**. The flat equivalent used 40,000,000 bytes and took **1.826 ms**.
+
+For one million all-invalid flat rows at cap 100,000, both versions counted three million failures and retained the same ordered prefix. The 0.4 build reserved **1,600,608 bytes** of managed workspace. The 0.3.0 wheel reserved **55,600,304 bytes**. On the five-million-row flat fixture with one failure in the last row, both versions took approximately **1.46 ms** at cap 1,025.
+
+The full matrix covers slices, chunked input, cache controls, and one to eight requested workers. The evidence includes 36 targeted regression repeats. It distinguishes managed workspace, producer buffers, Python report objects, and sampled RSS. [Release evidence and raw measurements](releases/0.4.0.md) · [Reproduction commands](../benchmarks/README.md#phase-04-encoded-arrow-and-report-quotas)
 
 ## Arrow peer benchmarks
 

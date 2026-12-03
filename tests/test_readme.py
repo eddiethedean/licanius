@@ -5,15 +5,15 @@ from pathlib import Path
 def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
-    assert len(examples) == 2
+    assert len(examples) == 3
 
     # Each quickstart works independently, including the Python-only budget
     # and explicit coercion example.
-    for number, expected in enumerate(("lower_bound", "2")):
+    for number, expected in enumerate(("lower_bound", "2", "2")):
         namespace = {"__name__": "__main__"}
         exec(compile(examples[number], f"README.md example {number + 1}", "exec"), namespace)
         assert capsys.readouterr().out.strip() == expected
-        assert ("pa" in namespace) == (number == 1)
+        assert ("pa" in namespace) == (number > 0)
 
 
 def test_readme_badges_and_hosted_guide_links():
@@ -29,6 +29,7 @@ def test_readme_badges_and_hosted_guide_links():
 
 
 def test_readme_benchmark_claims_match_versioned_evidence():
+    import gzip
     import json
     import statistics
 
@@ -108,12 +109,6 @@ def test_readme_benchmark_claims_match_versioned_evidence():
             if (r["engine"], r["pattern"], r["workers"]) == (engine, pattern, workers)
         ) / 1e6
 
-    for engine, workers in (
-        ("licanius-direct", 1), ("licanius-direct", 4), ("pandera-polars", 1),
-        ("proofframe-partitions", 4), ("pyarrow-acero", 4), ("polars-direct", 4),
-    ):
-        assert f"{peer_ms(engine, 'valid', workers):.3f} ms" in readme
-
     for label, engine in (
         ("Licanius 0.3.0", "licanius-direct"),
         ("Pandera 0.36.0 with Polars, whole table", "pandera-polars"),
@@ -142,10 +137,28 @@ def test_readme_benchmark_claims_match_versioned_evidence():
             ]
             assert len(samples_ns) == 3
             value = f"{statistics.median(samples_ns) / 1e6:.3f}"
-            if scenario == "valid" and engine != "pydantic-typed-dict-fail-fast":
-                assert f"**{value} ms**" in readme
             cells.append(value)
         assert "| " + " | ".join(cells) + " |" in benchmarks
+
+    current = json.loads(gzip.decompress((root / "docs/releases/phase-0.4-macos-arm64.json.gz").read_bytes()))
+    for scenario in ("ree:ree-valid:20000000:100", "dict:valid:5000000:100"):
+        for layout in ("flat", "encoded"):
+            records = [
+                r for r in current["runs"] if r["scenario"] == scenario
+                and r["engine"] == f"candidate/1/{layout}/1"
+            ]
+            assert len(records) == 3
+            latency = statistics.median(r["median_ns"] for r in records) / 1e6
+            assert f"{latency:.3f} ms" in readme
+            assert f"{latency:.3f} ms" in benchmarks
+    for build in ("published", "candidate"):
+        reservations = {
+            r["verification"]["managed_bytes"] for r in current["runs"]
+            if r["scenario"] == "report:dense:1000000:100000" and r["engine"] == f"{build}/1/flat/0"
+        }
+        reserved, = reservations
+        assert f"{reserved:,} bytes" in readme
+        assert f"{reserved:,} bytes" in benchmarks
 
     prefix = "https://raw.githubusercontent.com/eddiethedean/licanius/"
     images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)
@@ -154,12 +167,13 @@ def test_readme_benchmark_claims_match_versioned_evidence():
     assert (root / logo[2]).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     assert "sword validation mark" in (root / "docs/assets/licanius-mark.svg").read_text(encoding="utf-8")
     chart_images = [image for image in images if image[2].startswith("docs/benchmark-graphics/")]
-    assert len(images) == 3 and len(chart_images) == 2
-    for alt, sha, asset in chart_images:
-        assert alt and len(sha) == 40 and asset.startswith("docs/benchmark-graphics/phase-0.3.0-")
-        png = root / asset
-        assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-        assert png.with_suffix(".svg").is_file()
+    assert len(images) == 2
+    alt, sha, asset = chart_images[0]
+    assert len(chart_images) == 1
+    assert alt and len(sha) == 40 and asset == "docs/benchmark-graphics/phase-0.4.0-arrow.png"
+    png = root / asset
+    assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    assert "Licanius 0.4.0" in png.with_suffix(".svg").read_text(encoding="utf-8")
 
     # The historical comparison retains its original PNG and SVG charts.
     peers, history = benchmarks.split("## Historical 0.2.0 comparisons", 1)

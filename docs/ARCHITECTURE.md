@@ -1,6 +1,6 @@
 # Architecture and implementation
 
-This document describes Licanius 0.3.0 and its 0.2.0 baseline. See the [API reference](API.md) for public behavior, the [refactor record](REFACTORING.md) for source changes, and the [0.2.0 release record](releases/0.2.0.md) for earlier evidence.
+This document describes Licanius 0.4.0. See the [API reference](API.md) for public behavior, the [refactor record](REFACTORING.md) for source changes, and the [0.2.0 release record](releases/0.2.0.md) for earlier evidence.
 
 ## Layer boundaries
 
@@ -25,7 +25,7 @@ Rust core: typed Arrow scans        Native scalar checks and optional output
               Python report / requested output
 ```
 
-The core crate is Python-independent and owns eleven primitive descriptors, compiled numeric rules, typed serial Arrow scans, checked counters, bounded report samples and workspace planning. The PyO3 crate owns Arrow C Data/Stream capsule transfer, exact Python dictionary validation, scalar coercion, copy-on-write normalized output and error mapping. The Python package compiles ordered declarations, aliases, nullability, constraints and external names, caches immutable schemas by model class, and adapts native reports. It has no PyArrow or Polars runtime dependency. Arrow Rust array/buffer/schema crates are pinned in `Cargo.lock`. Phase 0.3 uses a pinned, call-owned Rayon executor for adaptive Arrow partitioning. The [0.2 phase plan](phases/0.2.md) records implementation details.
+The core crate is Python-independent and owns eleven primitive descriptors, compiled numeric rules, typed flat and encoded Arrow scans, checked counters, bounded report samples and workspace planning. The PyO3 crate owns Arrow C Data/Stream capsule transfer, exact Python dictionary validation, scalar coercion, copy-on-write normalized output and error mapping. The Python package compiles ordered declarations, aliases, nullability, constraints and external names, caches immutable schemas by model class, and adapts native reports. It has no PyArrow or Polars runtime dependency. Arrow Rust array/buffer/schema crates are pinned in `Cargo.lock`. A pinned, call-owned Rayon executor handles adaptive Arrow partitioning. The [0.2 phase plan](phases/0.2.md) records implementation details.
 
 The planned 0.7 compiler will build immutable fixed-schema struct/list descriptors from reusable ValidationModel and supported TypedDict declarations. Share compiled acyclic child schemas, resolve forward annotations once, and retain local alias/nullability/constraint metadata at each reference. Reject unresolved or recursive schema graphs. Use the same descriptors for Arrow and exact Python nested values; maintain bounded depth-first traversal state, typed path segments and checked counters per worker. Null/invalid parents suppress inaccessible descendants; a valid container with a failed length rule still validates accessible children. Track active ancestors only for Python object cycles and allow shared acyclic subobjects. Strict/report-only leaves and containers remain untouched; explicit Python normalization reuses unchanged subtrees and copies modified ancestor paths. Account output separately.
 
@@ -38,6 +38,7 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | crates/licanius-core/src/lib.rs | Core crate exports |
 | crates/licanius-core/src/schema.rs and numeric.rs | Immutable primitive schema, shared preparation of representable ranges, and canonical numeric checks |
 | crates/licanius-core/src/arrow_kernels.rs and execution.rs | Typed Arrow batch scans, scheduling, joined batch-local scans, and ordered partition reduction |
+| crates/licanius-core/src/encoded.rs | Dictionary outcomes, weighted run traversal, and ordered large-report fill |
 | crates/licanius-core/src/report.rs and summary.rs | Checked counts, ordered bounded samples and summaries, and diagnostic text |
 | crates/licanius-core/src/workspace.rs | Checked workspace formulas and accounting for reserved capacities |
 | crates/licanius-core/src/schema_match.rs | Arrow metadata compatibility and bounded explanations |
@@ -75,7 +76,7 @@ Track capped diagnostic descriptors and bounded rendered name/path text, worker-
 
 Each native Arrow run borrows one compiled schema and reports its own checked workspace reservation. It checks every batch's ordered names and physical types before scanning. A failed batch ends the run and prevents a partial report.
  
-The 0.4 execution path uses bounded partition-local samples at small caps. The large-cap path counts failures per contiguous partition, then uses per-field cursors to fill a single call-wide sample buffer in row-major order. Dictionary outcome caches are bounded per worker and reused across fields. A run-end scan counts one scalar outcome per clipped run and emits only retained detail indices. Count-only calls keep the same exact totals. [Phase 0.4 plan](phases/0.4.md)
+The 0.4 execution path uses bounded partition-local samples at small caps. The large-cap path counts failures per contiguous partition and records the earliest potentially failing span per field. Per-field cursors skip clean spans and fill one call-wide sample buffer in row-major order. Dictionary outcome caches are bounded per worker and reused across fields. A run-end scan counts one scalar outcome per clipped run and emits only retained detail indices. Count-only calls keep the same exact totals. [Phase 0.4 plan](phases/0.4.md)
 
 Coercion uses target-native temporary scalars and the same bounded report/workspace machinery for report-only calls. Explicit normalization is allowed to allocate requested output; reuse unchanged Python rows where possible and keep input immutable. Track cache capacities, text/record parser scratch and worker-local buffers in the managed reservation when controlled by Licanius, disclose third-party parser allocations and normalized/serialized output separately, and enforce documented output and record limits. An unsuccessful materializing call never returns a partial normalized dataset.
 
