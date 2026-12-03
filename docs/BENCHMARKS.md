@@ -38,6 +38,8 @@ For one million all-invalid flat rows at cap 100,000, both versions counted thre
 
 The full matrix covers slices, chunked input, cache controls, and one to eight requested workers. The evidence includes 36 targeted regression repeats. It distinguishes managed workspace, producer buffers, Python report objects, and sampled RSS. [Release evidence and raw measurements](releases/0.4.0.md) · [Reproduction commands](../benchmarks/README.md#phase-04-encoded-arrow-and-report-quotas)
 
+The chart uses the original phase 0.4 evidence build. The follow-up compares the optimized dictionary scans and report fill against that build and the Python proof of concept. [Prototype catch-up results](releases/0.4.0.md#prototype-performance-catch-up)
+
 ## Arrow peer benchmarks
 
 This follow-up benchmarks the published Licanius 0.3.0 macOS ARM64 wheel on an Apple M4 Pro. Each tool starts with the same prepared Arrow table. It has three required columns (`UInt64` employee ID, `UInt8` age, and `Float64` salary) with inclusive ranges and finite salaries. The valid case has five million rows. The sparse case has one million rows with 10,000 out-of-range IDs.

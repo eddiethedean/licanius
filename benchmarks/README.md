@@ -349,3 +349,18 @@ python benchmarks/compare_phase04_prototype.py \
 ```
 
 Each workload uses identical prepared inputs, comparison bounds, caps, and worker requests. The runner checks counts, report flags and the ordered detail prefix after every timed call. It checks each engine's diagnostic labels against the fixture oracle. The POC's persistent worker pool and explicit row coercion cache are disabled. The raw record retains managed-workspace reports and process RSS sampled during the repeated calls and verification.
+
+### Prototype performance catch-up
+
+Use `--group catch-up` with `--baseline-site` and `--baseline-wheel` to compare the earlier phase 0.4 wheel, the optimized wheel, and the archived POC in the same randomized rounds. The matrix covers count-only and capped dictionary scans, both cache boundaries and collision controls, dense and late-failure reports, and flat Arrow, run-end and Python-record controls. `--group report-catch-up` limits the run to reports and accepts a field-name-only ablation through `--names-site` and `--names-wheel` and a build with the dense fill plus name reuse through `--dense-site` and `--dense-wheel`.
+
+```bash
+python benchmarks/compare_phase04_prototype.py \
+  --group catch-up \
+  --baseline-site "$benchmark_run/baseline-site" --baseline-wheel "$baseline_wheel" \
+  --candidate-site "$benchmark_run/candidate-site" --candidate-wheel "$candidate_wheel" \
+  --poc-site "$benchmark_run/poc-site" --poc-wheel "$poc_wheel" \
+  --output "$benchmark_run/phase-0.4-poc-catch-up.json"
+```
+
+The [catch-up results](../docs/releases/0.4.0.md#prototype-performance-catch-up) include wheel hashes and all timed samples. Compare managed capacities directly only within the accounting scope described for each build.
