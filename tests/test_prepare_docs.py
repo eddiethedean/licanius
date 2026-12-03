@@ -19,22 +19,23 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     home = (destination / "README.md").read_text(encoding="utf-8")
     assert "[API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
-    assert "[Historical Arrow peer benchmarks](docs/BENCHMARKS.md#arrow-peer-benchmarks)" in home
+    assert "[Reproduction commands](benchmarks/README.md#phase-04-encoded-arrow-and-report-quotas)" in home
     assert "[0.4.0 release evidence](docs/releases/0.4.0.md)" in home
-    assert "[roadmap](ROADMAP.md)" in home
-    assert "[platform matrix](docs/RELEASING.md#python-wheel-targets)" in home
-    assert "[coercion guide](docs/guide/COERCION.md)" in home
-    assert "[schema guide](docs/guide/SCHEMAS.md)" in home
-    assert "[Contributing guidelines](CONTRIBUTING.md)" in home
+    assert "[Roadmap](ROADMAP.md)" in home
+    assert "[Platform matrix](docs/RELEASING.md#python-wheel-targets)" in home
+    assert "[Coercion guide](docs/guide/COERCION.md)" in home
+    assert "[Schema guide](docs/guide/SCHEMAS.md)" in home
+    assert "[Contributing](CONTRIBUTING.md)" in home
     assert "[Python records](docs/guide/ROWS.md)" in home
     assert "[Arrow validation](docs/guide/ARROW.md)" in home
-    assert "[memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
+    assert "[Memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
     assert "[Documentation](README.md)" in home
     assert "https://licanius.readthedocs.io/en/latest/" not in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
-    assert home.index("## Install") < home.index("## Performance and memory at a glance")
-    assert home.count('<div class="lc-readme-duplicate" markdown data-search-exclude>') == 2
+    assert home.index("## Install") < home.index("## Benchmarks")
+    assert home.count('<div class="lc-readme-duplicate" markdown data-search-exclude>') == 1
+    assert "| 7.366 ms, prepared flat |" in home
     raw = json.loads(gzip.decompress((ROOT / "docs/releases/phase-0.4-macos-arm64.json.gz").read_bytes()))
 
     def median_ms(scenario, engine):

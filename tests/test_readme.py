@@ -7,9 +7,8 @@ def test_readme_python_examples(capsys):
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
     assert len(examples) == 3
 
-    # Each quickstart works independently, including the Python-only budget
-    # and explicit coercion example.
-    for number, expected in enumerate(("lower_bound", "2", "2")):
+    # Each quickstart works independently. The record example needs no producer.
+    for number, expected in enumerate(("2 True\n1 reading lower_bound", "3 1", "2 2")):
         namespace = {"__name__": "__main__"}
         exec(compile(examples[number], f"README.md example {number + 1}", "exec"), namespace)
         assert capsys.readouterr().out.strip() == expected
@@ -18,10 +17,10 @@ def test_readme_python_examples(capsys):
 
 def test_readme_badges_and_hosted_guide_links():
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
-    badges = re.findall(r"\[!\[([^\]]+)\]\((https://[^)]+)\)\]\((https://[^)]+)\)", readme)
+    intro = readme.partition("\n## Install")[0]
+    badges = re.findall(r"\[!\[([^\]]+)\]\((https://[^)]+)\)\]\((https://[^)]+)\)", intro)
     assert {name for name, _, _ in badges} == {
-        "PyPI version", "Documentation status", "CI status", "Python 3.11+",
-        "Native Rust", "MIT license",
+        "PyPI version", "Documentation status", "CI status", "MIT license",
     }
     assert "https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/" in readme
     assert "https://licanius.readthedocs.io/en/latest/docs/API/" in readme
@@ -152,6 +151,14 @@ def test_readme_benchmark_claims_match_versioned_evidence():
             assert f"{latency:.3f} ms" in readme
             assert f"{latency:.3f} ms" in benchmarks
     for build in ("published", "candidate"):
+        records = [
+            r for r in current["runs"] if r["scenario"] == "rows:100000:valid:100"
+            and r["engine"] == f"{build}/1/rows/1"
+        ]
+        assert len(records) == 3
+        median = statistics.median(r["median_ns"] for r in records) / 1e6
+        assert f"{median:.3f} ms" in readme
+
         reservations = {
             r["verification"]["managed_bytes"] for r in current["runs"]
             if r["scenario"] == "report:dense:1000000:100000" and r["engine"] == f"{build}/1/flat/0"

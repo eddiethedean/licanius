@@ -21,23 +21,23 @@ MARKER = ".licanius-docs-source"
 def homepage_metadata(text: str) -> str:
     """Reuse the measured metrics table in the README for the visual homepage."""
     match = re.search(
-        r"## Performance and memory at a glance\n\n"
-        r"(?P<table>\| (?P<values>[^\n]+) \|\n\|[^\n]+\|\n\| (?P<labels>[^\n]+) \|)",
+        r"^## Benchmarks\n\n"
+        r"\| Workload \| [^|\n]+ \| Comparison \|\n"
+        r"\|[^\n]+\|\n"
+        r"(?P<rows>(?:\|[^|\n]+\|[^|\n]+\|[^|\n]+\|\n)+)",
         text,
+        re.M,
     )
     if not match:
         return text
-    values = [part.strip().strip("*") for part in match.group("values").split(" | ")]
-    labels = [part.strip() for part in match.group("labels").split(" | ")]
-    if len(values) != len(labels) or not values:
-        return text
-    cards = [{"value": value, "label": label} for value, label in zip(values, labels)]
+    cards = []
+    for row in match.group("rows").splitlines():
+        label, value, _ = (cell.strip() for cell in row.strip("|").split("|"))
+        cards.append({"label": label, "value": value.strip("*")})
     metadata = {"licanius_cards": cards, "hide": ["navigation", "toc"]}
-    # The themed hero and snapshot render these parts of the canonical README.
-    # Keep the staged links available to MkDocs' validator.
+    # The themed hero replaces the introduction. Keep its staged links
+    # available to MkDocs' validator.
     wrapper = '<div class="lc-readme-duplicate" markdown data-search-exclude>'
-    table = f'{wrapper}\n\n{match.group("table")}\n\n</div>'
-    text = text[:match.start("table")] + table + text[match.end():]
     title, separator, body = text.partition("\n\n")
     intro, first_section, content = body.partition("\n## ")
     if separator and first_section:
