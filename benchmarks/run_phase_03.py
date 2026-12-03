@@ -17,7 +17,7 @@ import random
 import statistics
 import sys
 import time
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from run_phase_02 import (
     build_licanius_model, command_version, cpu_model, file_sha256, make_rows,
@@ -580,13 +580,41 @@ def worker(args, prepare_case=None, *, verify_every_call=False):
             executor.shutdown()
 
 
+def _matches_wheel_member(archive: ZipFile, member: ZipInfo, path: Path) -> bool:
+    if not path.is_file():
+        return False
+    with path.open("rb") as installed, archive.open(member) as packaged:
+        if os.fstat(installed.fileno()).st_size != member.file_size:
+            return False
+        while chunk := packaged.read(64 * 1024):
+            if installed.read(len(chunk)) != chunk:
+                return False
+        return not installed.read(1)
+
+
 def check_artifact(site, wheel):
+    site_root = site.resolve()
+    files = set()
     with ZipFile(wheel) as archive:
-        files = [name for name in archive.namelist() if name.startswith("licanius/") and not name.endswith("/")]
-        if not files or any((site / name).read_bytes() != archive.read(name) for name in files):
+        for member in archive.infolist():
+            name = member.orig_filename
+            if not name.startswith("licanius/") or member.is_dir():
+                continue
+            parts = name.split("/")
+            if any(part in ("", ".", "..") for part in parts) or any(c in name for c in "\\:\0"):
+                raise ValueError(f"invalid wheel member path: {name!r}")
+            installed = site_root.joinpath(*parts).resolve()
+            if not installed.is_relative_to(site_root):
+                raise ValueError(f"wheel member resolves outside the installation: {name!r}")
+            if name in files:
+                raise ValueError(f"duplicate wheel member: {name!r}")
+            if not _matches_wheel_member(archive, member, installed):
+                raise ValueError(f"{site} differs from {wheel}: {name!r}")
+            files.add(name)
+        if not files:
             raise ValueError(f"{site} differs from {wheel}")
         for name in NATIVE_MODULE_FILES:
-            if f"licanius/{name}" not in files and (site / "licanius" / name).is_file():
+            if f"licanius/{name}" not in files and (site_root / "licanius" / name).is_file():
                 raise ValueError(f"{site} contains a native module absent from {wheel}: {name}")
     return {"filename": wheel.name, "sha256": file_sha256(wheel)}
 

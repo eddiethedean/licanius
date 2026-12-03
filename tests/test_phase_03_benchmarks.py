@@ -52,6 +52,55 @@ def test_wheel_check_rejects_an_extra_native_module(benchmark, tmp_path):
         benchmark.check_artifact(package.parent, wheel)
 
 
+@pytest.mark.parametrize("matching", [True, False], ids=["matching", "different-final-chunk"])
+def test_wheel_check_compares_contents_across_chunks(benchmark, tmp_path, matching):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    payload = b"a" * (128 * 1024) + b"original"
+    installed = payload if matching else b"a" * (128 * 1024) + b"modified"
+    (package / "data.bin").write_bytes(installed)
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("licanius/data.bin", payload)
+
+    if matching:
+        assert benchmark.check_artifact(package.parent, wheel)["filename"] == "test.whl"
+    else:
+        with pytest.raises(ValueError, match="differs from"):
+            benchmark.check_artifact(package.parent, wheel)
+
+
+def test_wheel_check_rejects_a_member_outside_the_site(benchmark, tmp_path):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    (tmp_path / "outside.bin").write_bytes(b"fixture")
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("licanius/../../outside.bin", b"fixture")
+
+    with pytest.raises(ValueError, match="invalid wheel member path"):
+        benchmark.check_artifact(package.parent, wheel)
+
+
+def test_wheel_check_rejects_a_symlink_outside_the_site(benchmark, tmp_path):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"fixture")
+    try:
+        (package / "data.bin").symlink_to(outside)
+    except OSError as error:
+        if getattr(error, "winerror", None) != 1314:
+            raise
+        pytest.skip("Windows runner does not grant permission to create symlinks")
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("licanius/data.bin", b"fixture")
+
+    with pytest.raises(ValueError, match="resolves outside the installation"):
+        benchmark.check_artifact(package.parent, wheel)
+
+
 @pytest.mark.parametrize(
     ("scenario", "engine"),
     [
