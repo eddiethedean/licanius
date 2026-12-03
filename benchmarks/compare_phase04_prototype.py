@@ -167,7 +167,7 @@ def main():
     parser.add_argument("--scenario")
     parser.add_argument("--engine")
     parser.add_argument("--package-path")
-    for variant in ("candidate", "poc", "baseline", "names"):
+    for variant in ("candidate", "poc", "baseline", "names", "dense"):
         parser.add_argument(f"--{variant}-site", type=Path)
         parser.add_argument(f"--{variant}-wheel", type=Path)
     parser.add_argument("--group", choices=tuple(GROUPS), default="release")
@@ -181,9 +181,9 @@ def main():
     if args.output is None or min(args.processes, args.repetitions) < 1 or args.warmups < 0:
         parser.error("specify --output and valid repetition counts")
     sites, artifacts = {}, {}
-    for variant in ("candidate", "poc", "baseline", "names"):
+    for variant in ("candidate", "poc", "baseline", "names", "dense"):
         site, wheel = getattr(args, f"{variant}_site"), getattr(args, f"{variant}_wheel")
-        if variant in ("baseline", "names") and site is None and wheel is None:
+        if variant in ("baseline", "names", "dense") and site is None and wheel is None:
             continue
         if site is None or wheel is None:
             parser.error(f"--{variant}-site and --{variant}-wheel are required together")

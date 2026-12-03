@@ -255,6 +255,48 @@ impl<'a> Runs<'a> {
     }
 }
 
+// A short probe can establish that every dictionary entry passes. Its
+// remaining live keys then need only a bounds check, including at cap zero.
+#[inline]
+fn scan_clean_dictionary<K: Copy>(
+    keys: &[K],
+    outcomes: &mut [Outcome],
+    evaluate: impl Fn(usize) -> Option<ErrorCode>,
+) -> Result<bool, CoreError>
+where
+    usize: TryFrom<K>,
+{
+    let len = outcomes.len();
+    let mut remaining = len;
+    for (row, &raw) in keys.iter().take(2 * DENSE_CACHE_SLOTS).enumerate() {
+        let key = usize::try_from(raw)
+            .ok()
+            .filter(|&key| key < len)
+            .ok_or(INVALID_KEY)?;
+        let entry = &mut outcomes[key];
+        if entry.is_none() {
+            let code = evaluate(key);
+            *entry = Some(code);
+            if code.is_some() {
+                return Ok(false);
+            }
+            remaining -= 1;
+            if remaining == 0 {
+                for tile in keys[row + 1..].chunks(4096) {
+                    let valid = tile.iter().copied().fold(true, |valid, key| {
+                        valid & usize::try_from(key).is_ok_and(|key| key < len)
+                    });
+                    if !valid {
+                        return Err(INVALID_KEY);
+                    }
+                }
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 struct DictionaryScan<'a, K> {
     keys: &'a [K],
     nulls: Option<&'a NullBuffer>,
@@ -348,15 +390,25 @@ impl Accumulator {
             Some(storage) if view.values_len <= DENSE_CACHE_SLOTS => {
                 let dense = &mut storage.outcomes[..view.values_len];
                 dense.fill(None);
-                self.scan_dictionary(scan, |raw| {
-                    usize::try_from(raw)
-                        .ok()
-                        .and_then(|key| {
-                            dense
-                                .get_mut(key)
-                                .map(|entry| *entry.get_or_insert_with(|| evaluate(key)))
-                        })
-                        .ok_or(INVALID_KEY)
+                let clean = if scan.nulls.is_none() && scan.rows.len() >= 4096 {
+                    scan_clean_dictionary(&keys[scan.rows.clone()], dense, evaluate)
+                } else {
+                    Ok(false)
+                };
+                clean.and_then(|clean| {
+                    if clean {
+                        return Ok(());
+                    }
+                    self.scan_dictionary(scan, |raw| {
+                        usize::try_from(raw)
+                            .ok()
+                            .and_then(|key| {
+                                dense
+                                    .get_mut(key)
+                                    .map(|entry| *entry.get_or_insert_with(|| evaluate(key)))
+                            })
+                            .ok_or(INVALID_KEY)
+                    })
                 })
             }
             Some(storage) => {
@@ -810,6 +862,22 @@ impl FailureCursor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clean_dictionary_probe_checks_the_tail_and_leaves_unused_entries_unevaluated() {
+        let mut outcomes = [None; 2];
+        let result = scan_clean_dictionary(&[0i16, 1, 0, 0, -1], &mut outcomes, |_| None);
+        assert!(matches!(result, Err(CoreError::BatchSchema(_))));
+
+        let mut outcomes = [None; 2];
+        let clean = scan_clean_dictionary(&[0i16; 300], &mut outcomes, |key| {
+            assert_eq!(key, 0);
+            None
+        })
+        .unwrap();
+        assert!(!clean);
+        assert_eq!(outcomes, [Some(None), None]);
+    }
 
     #[test]
     fn keyed_cache_checks_collisions_and_resets_between_columns() {
