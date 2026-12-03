@@ -180,6 +180,36 @@ def test_malformed_encoding_fails_with_exactly_once_release(protocol, case, expe
     assert source.released == ({"batch": 1, "schema": 1, "stream": 1} if protocol == "stream" else {"batch": 1, "schema": 1})
 
 
+@pytest.mark.parametrize("protocol", ("array", "stream"))
+@pytest.mark.parametrize("null_count", (0, 2, -1))
+def test_flat_validity_count_in_mixed_batch(protocol, null_count):
+    class Mixed(ValidationModel):
+        value: UInt8
+        encoded: Annotated[UInt8, Dictionary(Int16)]
+
+    data = pa.record_batch(
+        [pa.array([1, None, 2], type=pa.uint8()), dictionary([0, 0, 0], [2])],
+        names=["value", "encoded"],
+    ).slice(1)
+    patch = lambda root: replace(child(root, 0), "null_count", null_count)
+    if protocol == "array":
+        source = TrackedArray(data, patch_batch=patch)
+        releases = {"batch": 1, "schema": 1}
+    else:
+        source = TrackedStream([data], patch_batch=patch)
+        releases = {"batch": 1, "schema": 1, "stream": 1}
+    schema = Mixed.compile()
+    if null_count == -1:
+        report = schema.validate_many(source, summarize=True)
+        assert report.error_count == 1
+        assert [(e.row, e.field, e.code) for e in report.errors] == [(0, "value", "null_not_allowed")]
+        assert [group.count for group in report.failure_summary] == [1]
+    else:
+        with pytest.raises(UnsupportedInputError, match="validity disagrees with the declared null count"):
+            schema.validate_many(source)
+    assert source.released == releases
+
+
 @pytest.mark.parametrize("limit", (None, 1))
 def test_late_malformed_empty_batch_and_excess_batch_probe(limit):
     data = batch(runs([1, 3], [0, 2]))

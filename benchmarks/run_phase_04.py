@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import ctypes
 from importlib.metadata import version
 import itertools
 import json
@@ -39,7 +40,7 @@ def cases(groups, uncached):
                 for engine in ("candidate", "uncached"):
                     yield (f"dict:{pattern}:5000000:0", f"{engine}/1/encoded/0")
     if "report" in groups:
-        for cap, workers, layout in itertools.product((0, 100, 4096, 100_000, 1_000_000), (1, 4, 8), ("encoded", "flat")):
+        for cap, workers, layout in itertools.product((0, 1, 100, 4096, 100_000, 1_000_000), (1, 4, 8), ("encoded", "flat")):
             yield (f"report:dense:1000000:{cap}", f"candidate/{workers}/{layout}/0")
         for workers in (1, 4, 8):
             yield ("report:dense:100:1000000", f"candidate/{workers}/encoded/1")
@@ -51,9 +52,12 @@ def cases(groups, uncached):
             yield (f"report:dense:1000000:{cap}", "candidate/4/encoded/0")
         yield ("report:dense:100:1000000", "published/1/flat/1")
     if "memory" in groups:
-        for n, layout, summary in itertools.product((100_000, 1_000_000, 5_000_000), ("flat", "encoded"), (0, 1)):
-            yield (f"memory:dense:{n}:100", f"candidate/8/{layout}/{summary}")
-        yield ("memory:varied:1000000:100", "candidate/8/encoded/1")
+        for n, workers, layout, summary in itertools.product(
+            (100_000, 1_000_000, 5_000_000), (1, 4, 8), ("flat", "encoded"), (0, 1),
+        ):
+            yield (f"memory:dense:{n}:100", f"candidate/{workers}/{layout}/{summary}")
+        for workers in (1, 4, 8):
+            yield ("memory:varied:1000000:100", f"candidate/{workers}/encoded/1")
     if "regression" in groups:
         for engine in ("published", "candidate"):
             for n, pattern in ((10_000, "valid"), (5_000_000, "valid"), (1_000_000, "dense"),
@@ -168,6 +172,35 @@ def report_case(pa, np, pattern, rows, cap, encoded):
     return columns, FIELDS, groups, sorted(prefix)[:cap], {"logical_value_bytes": rows * 17}
 
 
+def stream_export_control(data):
+    from pyarrow.cffi import ffi
+
+    capsule_pointer = ctypes.pythonapi.PyCapsule_GetPointer
+    capsule_pointer.argtypes = [ctypes.py_object, ctypes.c_char_p]
+    capsule_pointer.restype = ctypes.c_void_p
+
+    def export():
+        capsule = data.__arrow_c_stream__()
+        stream = ffi.cast("struct ArrowArrayStream *", capsule_pointer(capsule, b"arrow_array_stream"))
+        batch = ffi.new("struct ArrowArray *")
+        try:
+            status = stream.get_next(stream, batch)
+            if status != 0 or batch.release == ffi.NULL:
+                raise RuntimeError(f"expected a live Arrow batch, got callback status {status}")
+            return int(batch.length)
+        finally:
+            if batch.release != ffi.NULL:
+                batch.release(batch)
+            stream.release(stream)
+
+    def verify(rows):
+        if rows != data.num_rows:
+            raise RuntimeError(f"expected {data.num_rows} exported rows, got {rows}")
+        return {"exported_rows": rows}
+
+    return export, verify
+
+
 def prepare(scenario, engine):
     category, pattern_or_rows, rows_or_pattern, cap = scenario.split(":")
     variant, workers, layout, summary = engine.split("/")
@@ -221,8 +254,7 @@ def prepare(scenario, engine):
         source = lambda: pa.RecordBatchReader.from_batches(data.schema, batches)
     call = lambda: schema.validate_many(source(), **opts)
     if layout == "export":
-        call = lambda: data.__arrow_c_stream__()
-        verify = lambda capsule: {"capsule_returned": type(capsule).__name__ == "PyCapsule"}
+        call, verify = stream_export_control(data)
     metadata = {"rows": rows, "requested_workers": workers, "max_errors": cap, "summarize": summary,
                 "layout": layout, "variant": variant, "producer_buffer_bytes": data.get_total_buffer_size(), **physical}
     return call, verify, metadata, None

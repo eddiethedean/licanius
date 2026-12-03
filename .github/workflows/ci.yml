@@ -187,7 +187,8 @@ jobs:
           python -m pip install 'pytest==9.1.1'
           python -m pip install --no-deps dist/*.whl
           python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py \
-            tests/test_exception_serialization.py tests/test_refactor_compatibility.py tests/test_column_metadata.py
+            tests/test_exception_serialization.py tests/test_refactor_compatibility.py tests/test_column_metadata.py \
+            tests/test_phase_04_rows.py
       - name: Stress-test the installed wheel
         if: ${{ !startsWith(matrix.name, 'musllinux-') }}
         timeout-minutes: 10

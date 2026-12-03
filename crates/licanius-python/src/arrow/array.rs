@@ -1,6 +1,7 @@
 //! Preflight for the supported fixed-width C Data layouts.
 use arrow_array::ffi::{FFI_ArrowArray, from_ffi_and_data_type};
 use arrow_array::{RecordBatch, StructArray};
+use arrow_buffer::bit_chunk_iterator::UnalignedBitChunk;
 use arrow_schema::{DataType, Schema};
 use pyo3::PyResult;
 use std::ffi::c_void;
@@ -179,7 +180,7 @@ impl Validity<'_> {
     }
 
     fn null_count(self, len: usize) -> usize {
-        (0..len).filter(|&index| !self.is_valid(index)).count()
+        len - UnalignedBitChunk::new(self.bytes, self.offset, len).count_ones()
     }
 }
 
@@ -204,7 +205,8 @@ fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<()> {
                 check_runs(column, ends.data_type(), values.data_type())?
             }
             ty => {
-                column.primitive(ty)?;
+                let validity = column.primitive(ty)?;
+                column.check_known_nulls(validity.map_or(0, |bits| bits.null_count(column.len)))?;
             }
         }
     }

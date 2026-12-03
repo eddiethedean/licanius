@@ -333,4 +333,4 @@ python benchmarks/run_phase_04.py \
   --output "$benchmark_run/phase-0.4.json"
 ```
 
-The matrix compares prepared encoded and flat Arrow layouts with matching rules and exact reports. Publication-baseline comparisons use flat input or prepared Python records. The export-only control records producer setup separately. The evidence distinguishes managed bytes, producer buffers, shallow retained Python detail containers and externally sampled process RSS. [Benchmark protocol](../docs/phases/0.4.md#6-benchmark-protocol)
+The matrix compares prepared encoded and flat Arrow layouts with matching rules and exact reports. Publication-baseline comparisons use flat input or prepared Python records. The export-only control times C Stream setup, one batch export through `get_next`, and release of the batch and stream through the benchmark harness. The evidence distinguishes managed bytes, producer buffers, shallow retained Python detail containers and externally sampled process RSS. [Benchmark protocol](../docs/phases/0.4.md#6-benchmark-protocol)

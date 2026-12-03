@@ -320,6 +320,7 @@ name = "licanius-python"
 version = "0.3.0"
 dependencies = [
  "arrow-array",
+ "arrow-buffer",
  "arrow-schema",
  "licanius-core",
  "pyo3",

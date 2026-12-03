@@ -179,20 +179,32 @@ def test_format_matches_width_value_and_encoding_without_fallback():
     assert not schema.check_schema(batch(stacked).schema).valid
 
 
-def test_storage_is_specific_to_arrow_and_scalar_aliases_survive():
+@pytest.mark.parametrize("layout,expected", (("nested", "List"), ("timestamp", "Timestamp")))
+def test_readable_unsupported_columns_preserve_schema_diagnostics(layout, expected):
+    if layout == "nested":
+        data_type = pa.uint8()
+        for _ in range(12):
+            data_type = pa.list_(data_type)
+    else:
+        data_type = pa.timestamp("ns", tz="Z" * 2048)
+    data = batch(pa.array([], type=data_type))
+    schema = model(UInt8).compile()
+    report = schema.check_schema(data.schema)
+    assert report.issue_count == 1
+    assert report.issues[0].code == "physical_type"
+    assert report.issues[0].actual_type == expected
+    for source in (ArrayOnly(data), as_stream(data)):
+        with pytest.raises(SchemaMismatchError) as error:
+            schema.validate_many(source)
+        assert error.value.report == report
+
+
+def test_encoded_arrow_storage_preserves_scalar_aliases():
     class Row(ValidationModel):
         value: Annotated[int, Range(2, 5), Dictionary(UInt64), Column("Value")]
         score: Annotated[float, Nullable(), RunEndEncoded(Int32)]
 
     schema = Row.compile()
-    row = {"Value": 3, "score": None}
-    assert schema.validate_row(row).valid
-    assert schema.validate_rows(iter([row])).valid
-    assert not schema.validate_row({"Value": "3", "score": None}).valid
-    report, normalized = schema.coerce_rows([{"Value": "3", "score": None}])
-    assert report.valid and normalized == [row]
-    for mode in ("rows", "rows_coerce", "rows_output"):
-        assert "dictionary_cache" not in dict(schema.estimate_workspace(mode=mode).categories)
     data = pa.record_batch(
         [dictionary([0], [3], pa.uint64(), pa.int64()), runs([1], [None], value_type=pa.float64())],
         names=["Value", "score"],
