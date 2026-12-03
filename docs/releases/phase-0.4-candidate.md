@@ -18,7 +18,7 @@ The measured source tree is `c5088afdcdb7598c4a058f6f6ce8b090883e12c0`. The cand
 
 ## Encoded layout measurements
 
-The Apple M4 Pro run used CPython 3.11.14, PyArrow 23.0.1, CFFI 2.0.0 for the export control, and the locked Rust 1.96 toolchain. The matrix retained 588 fresh-process runs, each with two warmups and five timed calls. The runner verified every validation report against an independent oracle and checked the exported row count on every control call. The following times are medians of process medians with one requested worker, summaries enabled, and cap 100. [Raw macOS results (gzip)](phase-0.4-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#phase-04-encoded-arrow-and-report-quotas)
+The Apple M4 Pro run used CPython 3.11.14, PyArrow 23.0.1, CFFI 2.0.0 for the export control, and the locked Rust 1.96 toolchain. The matrix retained 588 fresh-process runs, each with two warmups and five timed samples. The 10K-row controls group 64 calls per sample. All other samples time one call. The runner verifies every result after timing. The 18 revised 10K-row runs use the same wheel files as the original matrix. The following times are medians of process medians with one requested worker, summaries enabled, and cap 100. [Raw macOS results (gzip)](phase-0.4-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#phase-04-encoded-arrow-and-report-quotas)
 
 ![Paired encoded and flat Arrow timings and producer buffer sizes on macOS ARM64](../benchmark-graphics/phase-0.4-candidate-arrow.svg)
 
@@ -69,6 +69,8 @@ The same-host candidate and 0.3.0 comparisons used paired medians. The largest m
 | 1,000,000 nullable Arrow rows, 4 workers requested, cap 0 | +4.9% | -19.9% | -27.6% to +4.2% |
 
 The targeted repeats follow the inherited cap-zero dense and nullable cases. [Raw regression repeats (gzip)](phase-0.4-macos-arm64-regression-repeat.json.gz)
+
+The revised 10K-row valid case at cap zero and four requested workers showed a +1.4% paired median latency change with 64 calls per sample. An individual-call probe of that setting measured +20.1% across three fresh pairs and +27.7% across nine fresh pairs. In the nine-pair probe, the median of the fifth sample was 12.25 µs for the candidate and 12.08 µs for 0.3.0. The raw archive includes the individual-call samples and the revision of the runner used for the calibrated rerun. [Benchmark runner revision](https://github.com/eddiethedean/licanius/commit/325d75753c17cd914998ae4d3dee52d330a8d9dc)
 
 ## Release boundary
 
