@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate the README charts from the archived Phase 0.4 matrix."""
+"""Regenerate the README charts from the archived 0.4 and published 0.3 studies."""
 
 import argparse
 import gzip
@@ -115,6 +115,69 @@ def managed_workspace(runs, directory):
     plt.close(fig)
 
 
+def peer_bars(ax, labels, elapsed, ticks, title):
+    axes_style(ax)
+    ax.set_title(title, loc="left", fontsize=17, weight="bold", pad=14)
+    y = range(len(labels))
+    colors = [MINT, *([BLUE] * (len(labels) - 1))]
+    ax.barh(y, elapsed, height=0.53, color=colors)
+    ax.set_yticks(y, labels)
+    ax.invert_yaxis()
+    ax.set_xlim(0, max(ticks[-1], max(elapsed) * 1.23))
+    ax.set_xticks(ticks)
+    ax.set_xlabel("Median time (ms)", fontsize=14, labelpad=8)
+    ax.grid(axis="x", color=GRID)
+    for position, time_ms, color in zip(y, elapsed, colors, strict=True):
+        ax.annotate(f"{time_ms:.2f} ms", (time_ms, position), xytext=(7, 0),
+                    textcoords="offset points", va="center", fontsize=13, color=color, weight="bold")
+
+
+def peer_comparisons(directory):
+    releases = EVIDENCE.parent
+    arrow = json.loads((releases / "0.3.0-arrow-peer-workers.json").read_text(encoding="utf-8"))["runs"]
+    rows = json.loads((releases / "0.3.0-pydantic-bulk-macos-arm64.json").read_text(encoding="utf-8"))["runs"]
+    arrow_paths = (
+        ("Licanius 0.3.0", "licanius-direct"),
+        ("Pandera (Polars)", "pandera-polars"),
+        ("PyArrow Acero", "pyarrow-acero"),
+        ("Polars expressions", "polars-direct"),
+        ("ProofFrame partitions", "proofframe-partitions"),
+    )
+    row_paths = (
+        ("Licanius 0.3.0", "licanius"),
+        ("Pydantic TypedDict", "pydantic-typed-dict"),
+        ("Pydantic BaseModel", "pydantic-model"),
+    )
+    arrow_times = [
+        median(median(run["wall_ns"]) for run in arrow
+               if (run["engine"], run["pattern"], run["workers"]) == (engine, "valid", 1)) / 1e6
+        for _, engine in arrow_paths
+    ]
+    row_times = [
+        median(median(run["wall_ns"]) for run in rows
+               if (run["engine"], run["scenario"]) == (engine, "valid")) / 1e6
+        for _, engine in row_paths
+    ]
+
+    fig = plt.figure(figsize=(10, 8.25))
+    fig.text(0.06, 0.921, "Bulk validation compared", weight="bold", fontsize=31)
+    fig.text(0.06, 0.872, "Prepared valid data • Apple M4 Pro • Published Licanius 0.3.0",
+             color=MUTED, fontsize=15)
+    ax = fig.add_axes((0.32, 0.515, 0.61, 0.276))
+    peer_bars(ax, [label for label, _ in arrow_paths], arrow_times, (0, 5, 10, 15, 20),
+              "5M flat Arrow rows • One requested worker")
+    ax = fig.add_axes((0.32, 0.195, 0.61, 0.19))
+    peer_bars(ax, [label for label, _ in row_paths], row_times, (0, 100, 200, 300),
+              "500K Python dictionaries")
+    fig.text(0.06, 0.089, "Arrow: Acero and Polars count failures. Pandera raises on a failed check.",
+             fontsize=13, color=MUTED)
+    fig.text(0.06, 0.058, "Python: Licanius returns a report. Pydantic constructs dictionaries or models.",
+             fontsize=13, color=MUTED)
+    fig.text(0.06, 0.027, "Each result is a median of three fresh-process medians.", fontsize=13, color=MUTED)
+    fig.savefig(directory / "phase-0.3.0-peer-comparison.png", dpi=180, facecolor=BG)
+    plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=OUTPUT)
@@ -125,6 +188,7 @@ def main():
     setup_plot()
     arrow_latency(runs, args.output_dir)
     managed_workspace(runs, args.output_dir)
+    peer_comparisons(args.output_dir)
 
 
 if __name__ == "__main__":
