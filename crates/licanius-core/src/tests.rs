@@ -94,6 +94,80 @@ fn exclusive_float_endpoints_reject_empty_representable_interval() {
 }
 
 #[test]
+fn integer_operands_on_float_fields_apply_to_scalar_and_arrow_scans() {
+    let mut spec = field(
+        "x",
+        PrimitiveType::Float64,
+        false,
+        Some(Bound {
+            value: BoundValue::Signed(-4),
+            inclusive: true,
+        }),
+        None,
+    );
+    spec.rules.multiple_of = Some(BoundValue::Integer(2));
+    let schema = CompiledSchema::new(vec![spec]).unwrap();
+    let values = [-6.0, -4.0, 3.0, 4.0];
+    let expected = [
+        Some(ErrorCode::LowerBound),
+        None,
+        Some(ErrorCode::NotMultipleOf),
+        None,
+    ];
+    for (value, code) in values.into_iter().zip(expected) {
+        assert_eq!(
+            schema
+                .field(0)
+                .unwrap()
+                .check_scalar(ScalarValue::Float(value)),
+            code
+        );
+    }
+
+    let batch = RecordBatch::try_new(
+        schema.arrow_schema(),
+        vec![Arc::new(Float64Array::from(values.to_vec()))],
+    )
+    .unwrap();
+    let (mut execution, _) = ArrowExecution::try_new(&schema, 4, 1, false, usize::MAX).unwrap();
+    execution.add_batch(&batch).unwrap();
+    let report = execution.finish().unwrap();
+    assert_eq!(report.error_count, 2);
+    assert_eq!(
+        report
+            .samples
+            .iter()
+            .map(|sample| (sample.row, sample.code))
+            .collect::<Vec<_>>(),
+        [(0, ErrorCode::LowerBound), (2, ErrorCode::NotMultipleOf)],
+    );
+}
+
+#[test]
+fn float32_conflict_checks_compare_normalized_operands() {
+    let inclusive = |value| {
+        Some(Bound {
+            value,
+            inclusive: true,
+        })
+    };
+    let mut spec = field(
+        "x",
+        PrimitiveType::Float32,
+        false,
+        inclusive(BoundValue::Signed(4)),
+        inclusive(BoundValue::Float(4.0)),
+    );
+    spec.rules.equal = Some(BoundValue::Integer(4));
+    spec.rules.multiple_of = Some(BoundValue::Signed(2));
+    assert!(CompiledSchema::new(vec![spec.clone()]).is_ok());
+
+    spec.rules.not_equal = Some(BoundValue::Float(4.0));
+    let error = CompiledSchema::new(vec![spec]).unwrap_err();
+    assert!(error.contains("Eq and Ne conflict"));
+}
+
+#[test]
 fn independent_scalar_scan_preserves_row_major_primary_errors_and_counts() {
     let schema = CompiledSchema::new(vec![
         field(
@@ -218,6 +292,25 @@ fn exact_dyadic_float_multiple_handles_subnormals_and_signed_zero() {
 }
 
 #[test]
+fn float_multiple_rejects_zero_divisors_and_nonfinite_inputs() {
+    for divisor in [0.0, -0.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        assert!(!float_is_multiple(4.0, divisor));
+        assert!(!float_is_multiple(0.0, divisor));
+    }
+    for value in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        assert!(!float_is_multiple(value, 2.0));
+    }
+}
+
+#[test]
+fn bounded_text_handles_maximum_capacity_and_utf8_boundary() {
+    let exact = "雪".repeat(21_845);
+    assert_eq!(BoundedText::<65_535>::new(&exact).as_str(), exact);
+    let truncated = BoundedText::<7>::new("雪雪雪");
+    assert_eq!(truncated.as_str(), "雪…");
+}
+
+#[test]
 fn integer_upper_bounds_do_not_overflow_at_max() {
     let schema = CompiledSchema::new(vec![field(
         "x",
@@ -282,14 +375,14 @@ fn synthetic_row_and_error_counters_fail_closed_on_overflow() {
     rows.rows_examined = u64::MAX;
     assert_eq!(
         rows.add_batch(&schema, &batch).unwrap_err(),
-        "row count overflow"
+        CoreError::CountOverflow("row count overflow")
     );
 
     let mut errors = Accumulator::try_new(0).unwrap();
     errors.error_count = u64::MAX;
     assert_eq!(
         errors.record(0, 0, ErrorCode::LowerBound).unwrap_err(),
-        "error count overflow"
+        CoreError::CountOverflow("error count overflow")
     );
 }
 

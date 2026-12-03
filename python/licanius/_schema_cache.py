@@ -5,7 +5,7 @@ import weakref
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ._schema import CompiledSchema, ValidationModel
+    from . import CompiledSchema, ValidationModel
 
 
 class _ModelRef(weakref.ref):

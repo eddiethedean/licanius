@@ -36,7 +36,7 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | Location | Responsibility |
 |---|---|
 | crates/licanius-core/src/lib.rs | Core crate exports |
-| crates/licanius-core/src/schema.rs and numeric.rs | Immutable primitive schema and canonical numeric checks |
+| crates/licanius-core/src/schema.rs and numeric.rs | Immutable primitive schema, shared preparation of representable ranges, and canonical numeric checks |
 | crates/licanius-core/src/arrow_kernels.rs and execution.rs | Typed Arrow batch scans, scheduling, joined batch-local scans, and ordered partition reduction |
 | crates/licanius-core/src/report.rs and summary.rs | Checked counts, ordered bounded samples and summaries, and diagnostic text |
 | crates/licanius-core/src/workspace.rs | Checked workspace formulas and accounting for reserved capacities |
@@ -45,11 +45,12 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | crates/licanius-python/src/lib.rs | PyO3 entry points and translation of compiled schema declarations |
 | crates/licanius-python/src/arrow/ | Arrow metadata preflight, capsule ownership, and one-batch-at-a-time execution |
 | crates/licanius-python/src/rows/ | Serial row traversal, strict scalar checks and coercion, bounded row diagnostics, and copy-on-write output |
-| crates/licanius-python/src/protocol.rs and reports.rs | Protocol discovery and Python-facing native diagnostics |
-| python/licanius/__init__.py | Public package exports and stable identities for pickle |
-| python/licanius/_declarations.py and _results.py | Scalar declarations, annotations, immutable reports and estimates, and public exceptions |
-| python/licanius/_schema.py and _compiler.py | Public schema methods and ordered, strict annotation compilation |
-| python/licanius/_schema_cache.py and _bridge.py | Weak identity-based schema caching and conversion of native results and exceptions |
+| crates/licanius-python/src/protocol.rs, errors.rs, and reports.rs | Protocol discovery and translation of typed native failures and reports |
+| python/licanius/__init__.py | Public schema methods, declarations, reports, and exceptions with stable source and pickle identities |
+| python/licanius/_compiler.py | Ordered, strict annotation compilation |
+| python/licanius/_schema_cache.py | Weak identity-based schema caching |
+| python/licanius/_bridge.py | Option checks and conversion of native results and exceptions |
+| python/licanius/_results.py | Restoration of saved reports |
 | crates/licanius-core/src/text (0.6+) | bounded JSON/CSV readers; Arrow string adapters in 0.10 share coercion kernels |
 | tests | Installed-wheel integration and Rust unit tests; independent row/coercion and Arrow oracles |
 | benchmarks | Synthetic Arrow and Python peer/optimization benchmarks; measured evidence and limitations in the release record |
@@ -64,11 +65,15 @@ The producer and caller must keep all value, validity, offset and child buffers 
 
 No zero-copy claim for conversions performed in the producer. Compare underlying buffer identity through supported exporters, check nonmutation and explain that input is retained/owned only as long as required. Avoid `to_arrow()` / `to_pandas()` implicit fallback; explicit unsupported error rather than copying secretly. In 0.1, finite conforming streams are consumed to observed exhaustion, one batch at a time; old batches are released before pulling subsequent ones where possible. No unbounded prefetch. 0.2 enforces optional streaming limits with one end-of-input probe at the configured bound, as specified in [the contract](CONTRACT.md#02-streaming-limits).
 
+Arrow C Stream error text is read and copied within a fixed byte limit. The native exception and its Python wrapper retain at most 1,024 UTF-8 bytes of message text each.
+
 The stream adapter imports each root struct through Arrow Rust's C Data conversion and checks its validity before extracting record columns. A limit probe releases the raw Arrow array without importing its buffers.
 
 ## Memory design
 
 Track capped diagnostic descriptors and bounded rendered name/path text, worker-local counters and buffers, schema/batch metadata, cache, and rule algorithm scratch as distinct categories. Reserve fallibly using overflow-safe formulas. Separate compile-time allocations, per-call managed capacities, borrowed external buffers, producer/export overhead, allocator/task stacks and Python output objects. A budget is per call, not a process limit. Define checked maximum counts and offsets; use integer widths that cannot silently overflow.
+
+Each native Arrow run borrows one compiled schema and reports its own checked workspace reservation. It checks every batch's ordered names and physical types before scanning. A failed batch ends the run and prevents a partial report.
  
 For small caps, a local bounded strategy may be simpler; global report quotas for large caps must avoid K×W reservations. Retain exact counts even when no details requested. No N-sized boolean masks or materialized intermediate models. Every optimization requires equivalent output and independent benchmark evidence.
 

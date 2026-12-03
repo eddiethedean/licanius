@@ -1,10 +1,18 @@
 //! Checked reservation and bounded diagnostics for a Python row call.
-use licanius_core::{BoundedText, CompiledSchema, ErrorCode, FailureCounts, ScalarValue};
+use licanius_core::{
+    BoundedText, CompiledSchema, CoreError, ErrorCode, FailureCounts, ScalarValue,
+};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySlice, PyString};
 use std::mem::size_of;
 
 use crate::reports::render_failure_summary;
+
+#[derive(Clone, Copy)]
+pub(crate) enum RowWorkspaceMode {
+    Report,
+    Normalize,
+}
 
 #[derive(Clone)]
 pub(super) struct RowIssue {
@@ -36,31 +44,31 @@ impl RowWorkspace {
     pub(super) fn try_new(
         field_count: usize,
         max_errors: usize,
-        output: bool,
+        mode: RowWorkspaceMode,
         summarize: bool,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, CoreError> {
         let mut samples = Vec::new();
         samples
             .try_reserve_exact(max_errors)
-            .map_err(|_| "could not reserve row error samples".to_string())?;
+            .map_err(|_| CoreError::Reservation("could not reserve row error samples"))?;
         let mut extras = Vec::new();
         extras
             .try_reserve_exact(max_errors)
-            .map_err(|_| "could not reserve row extra-key samples".to_string())?;
+            .map_err(|_| CoreError::Reservation("could not reserve row extra-key samples"))?;
         let mut codes = Vec::new();
         codes
             .try_reserve_exact(field_count)
-            .map_err(|_| "could not reserve row field slots".to_string())?;
+            .map_err(|_| CoreError::Reservation("could not reserve row field slots"))?;
         codes.resize(field_count, Some(ErrorCode::MissingField));
         let mut extra_names = Vec::new();
         extra_names
             .try_reserve_exact(max_errors)
-            .map_err(|_| "could not reserve extra-key names".to_string())?;
+            .map_err(|_| CoreError::Reservation("could not reserve extra-key names"))?;
         let mut conversions = Vec::new();
-        if output {
+        if matches!(mode, RowWorkspaceMode::Normalize) {
             conversions
                 .try_reserve_exact(field_count)
-                .map_err(|_| "could not reserve row conversion slots".to_string())?;
+                .map_err(|_| CoreError::Reservation("could not reserve row conversion slots"))?;
             conversions.resize_with(field_count, || None);
         }
         let summary = if summarize {
@@ -73,7 +81,7 @@ impl RowWorkspace {
                 samples
                     .capacity()
                     .checked_mul(size_of::<RowIssue>())
-                    .ok_or_else(|| "workspace size overflow".to_string())?,
+                    .ok_or(CoreError::WorkspaceOverflow)?,
             )
             .and_then(|value| {
                 value
@@ -101,7 +109,7 @@ impl RowWorkspace {
                 )
             })
             .and_then(|n| n.checked_add(summary.as_ref().map_or(0, FailureCounts::bytes)))
-            .ok_or_else(|| "workspace size overflow".to_string())?;
+            .ok_or(CoreError::WorkspaceOverflow)?;
         Ok(Self {
             counters: RowCounters {
                 rows_examined: 0,
@@ -119,12 +127,12 @@ impl RowWorkspace {
         })
     }
 
-    pub(super) fn record(&mut self, issue: RowIssue) -> Result<(), String> {
+    pub(super) fn record(&mut self, issue: RowIssue) -> Result<(), CoreError> {
         self.counters.error_count = self
             .counters
             .error_count
             .checked_add(1)
-            .ok_or_else(|| "validation error count overflow".to_string())?;
+            .ok_or(CoreError::CountOverflow("validation error count overflow"))?;
         if self.samples.len() < self.max_errors {
             self.samples.push(issue);
         }
@@ -183,23 +191,23 @@ impl RowWorkspaceLayout {
     pub(crate) fn new(
         field_count: usize,
         max_errors: usize,
-        output: bool,
+        mode: RowWorkspaceMode,
         summarize: bool,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, CoreError> {
         let report_bytes = size_of::<RowWorkspace>();
         let field_slot_bytes = field_count
             .checked_mul(size_of::<Option<ErrorCode>>())
-            .ok_or_else(|| "workspace size overflow".to_string())?;
+            .ok_or(CoreError::WorkspaceOverflow)?;
         let sample_bytes = max_errors
             .checked_mul(size_of::<RowIssue>())
-            .ok_or_else(|| "workspace size overflow".to_string())?;
+            .ok_or(CoreError::WorkspaceOverflow)?;
         let extra_sample_bytes = max_errors
             .checked_mul(size_of::<BoundedText<256>>() + size_of::<RowIssue>())
-            .ok_or_else(|| "workspace size overflow".to_string())?;
-        let conversion_bytes = if output {
+            .ok_or(CoreError::WorkspaceOverflow)?;
+        let conversion_bytes = if matches!(mode, RowWorkspaceMode::Normalize) {
             field_count
                 .checked_mul(size_of::<Option<ScalarValue>>())
-                .ok_or_else(|| "workspace size overflow".to_string())?
+                .ok_or(CoreError::WorkspaceOverflow)?
         } else {
             0
         };
@@ -214,7 +222,7 @@ impl RowWorkspaceLayout {
             .and_then(|value| value.checked_add(extra_sample_bytes))
             .and_then(|value| value.checked_add(conversion_bytes))
             .and_then(|value| value.checked_add(summary_bytes))
-            .ok_or_else(|| "workspace size overflow".to_string())?;
+            .ok_or(CoreError::WorkspaceOverflow)?;
         Ok(Self {
             report_bytes,
             field_slot_bytes,

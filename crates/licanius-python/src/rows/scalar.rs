@@ -1,8 +1,5 @@
 //! Canonical Python scalar checks and explicit conversion to the declared type.
-use licanius_core::{
-    Bound as NumericBound, BoundValue, ErrorCode, FieldRules, FieldSpec, PrimitiveType,
-    ScalarValue, check_scalar,
-};
+use licanius_core::{CompiledField, ErrorCode, PreparedRule, PrimitiveType, ScalarValue};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBoolMethods, PyFloat, PyFloatMethods, PyInt, PyString};
 
@@ -36,94 +33,26 @@ fn range_code<T: PartialOrd>(value: T, lo: T, hi: T) -> Option<ErrorCode> {
     }
 }
 
-impl RowRule {
-    pub(crate) fn compile(field: &FieldSpec) -> Self {
-        if field.primitive == PrimitiveType::Bool {
-            return Self::Bool(
-                check_scalar(field, ScalarValue::Boolean(false)),
-                check_scalar(field, ScalarValue::Boolean(true)),
-            );
-        }
-        if field.rules != FieldRules::default() {
-            return Self::General;
-        }
-        macro_rules! integer {
-            ($t:ty, $bound:ident, $variant:ident) => {{
-                let lo = match field.lower {
-                    None => Some(<$t>::MIN),
-                    Some(NumericBound {
-                        value: BoundValue::$bound(v),
-                        inclusive,
-                    }) => <$t>::try_from(v)
-                        .ok()
-                        .and_then(|v| if inclusive { Some(v) } else { v.checked_add(1) }),
-                    _ => None,
-                };
-                let hi = match field.upper {
-                    None => Some(<$t>::MAX),
-                    Some(NumericBound {
-                        value: BoundValue::$bound(v),
-                        inclusive,
-                    }) => <$t>::try_from(v)
-                        .ok()
-                        .and_then(|v| if inclusive { Some(v) } else { v.checked_sub(1) }),
-                    _ => None,
-                };
-                match (lo, hi) {
-                    (Some(lo), Some(hi)) if lo <= hi => Self::$variant(lo, hi),
-                    _ => Self::General,
-                }
-            }};
-        }
-        macro_rules! float {
-            ($t:ty, $variant:ident) => {{
-                // Native compilation canonicalizes floating endpoints to Float.
-                // Retain the general checker for any alternate representation.
-                let lo = match field.lower {
-                    None => Some(<$t>::MIN),
-                    Some(NumericBound {
-                        value: BoundValue::Float(v),
-                        inclusive,
-                    }) => {
-                        let v = v as $t;
-                        Some(if inclusive { v } else { v.next_up() })
-                    }
-                    _ => None,
-                };
-                let hi = match field.upper {
-                    None => Some(<$t>::MAX),
-                    Some(NumericBound {
-                        value: BoundValue::Float(v),
-                        inclusive,
-                    }) => {
-                        let v = v as $t;
-                        Some(if inclusive { v } else { v.next_down() })
-                    }
-                    _ => None,
-                };
-                match (lo, hi) {
-                    (Some(lo), Some(hi)) if lo.is_finite() && hi.is_finite() && lo <= hi => {
-                        Self::$variant(lo, hi)
-                    }
-                    _ => Self::General,
-                }
-            }};
-        }
-        match field.primitive {
-            PrimitiveType::UInt8 => integer!(u8, Integer, U8),
-            PrimitiveType::UInt16 => integer!(u16, Integer, U16),
-            PrimitiveType::UInt32 => integer!(u32, Integer, U32),
-            PrimitiveType::UInt64 => integer!(u64, Integer, U64),
-            PrimitiveType::Int8 => integer!(i8, Signed, I8),
-            PrimitiveType::Int16 => integer!(i16, Signed, I16),
-            PrimitiveType::Int32 => integer!(i32, Signed, I32),
-            PrimitiveType::Int64 => integer!(i64, Signed, I64),
-            PrimitiveType::Float32 => float!(f32, F32),
-            PrimitiveType::Float64 => float!(f64, F64),
-            PrimitiveType::Bool => unreachable!("Bool handled above"),
+impl From<PreparedRule> for RowRule {
+    fn from(rule: PreparedRule) -> Self {
+        match rule {
+            PreparedRule::UInt8(Some((lo, hi))) => Self::U8(lo, hi),
+            PreparedRule::UInt16(Some((lo, hi))) => Self::U16(lo, hi),
+            PreparedRule::UInt32(Some((lo, hi))) => Self::U32(lo, hi),
+            PreparedRule::UInt64(Some((lo, hi))) => Self::U64(lo, hi),
+            PreparedRule::Int8(Some((lo, hi))) => Self::I8(lo, hi),
+            PreparedRule::Int16(Some((lo, hi))) => Self::I16(lo, hi),
+            PreparedRule::Int32(Some((lo, hi))) => Self::I32(lo, hi),
+            PreparedRule::Int64(Some((lo, hi))) => Self::I64(lo, hi),
+            PreparedRule::Float32(Some((lo, hi))) => Self::F32(lo, hi),
+            PreparedRule::Float64(Some((lo, hi))) => Self::F64(lo, hi),
+            PreparedRule::Bool(false_code, true_code) => Self::Bool(false_code, true_code),
+            _ => Self::General,
         }
     }
+}
 
+impl RowRule {
     #[inline]
     fn strict(self, value: &Bound<'_, PyAny>) -> Option<ErrorCode> {
         macro_rules! integer {
@@ -188,7 +117,7 @@ impl RowRule {
     }
 
     #[inline]
-    fn converted(self, scalar: ScalarValue, field: &FieldSpec) -> Option<ErrorCode> {
+    fn converted(self, scalar: ScalarValue, field: CompiledField<'_>) -> Option<ErrorCode> {
         macro_rules! integer {
             ($t:ty, $value:ident, $lo:ident, $hi:ident) => {
                 match <$t>::try_from($value) {
@@ -216,7 +145,7 @@ impl RowRule {
                     f
                 }
             }
-            _ => check_scalar(field, scalar),
+            _ => field.check_scalar(scalar),
         }
     }
 
@@ -224,7 +153,7 @@ impl RowRule {
     pub(super) fn validate<const COERCE: bool>(
         self,
         value: &Bound<'_, PyAny>,
-        field: &FieldSpec,
+        field: CompiledField<'_>,
     ) -> (Option<ErrorCode>, Option<ScalarValue>) {
         if !matches!(self, Self::General) {
             let code = self.strict(value);
@@ -232,13 +161,14 @@ impl RowRule {
                 return (code, None);
             }
         }
+        let primitive = field.spec().primitive;
         if COERCE && let Ok(string) = value.cast_exact::<PyString>() {
-            return match parse_text_string(string, field.primitive) {
+            return match parse_text_string(string, primitive) {
                 Ok(scalar) => (self.converted(scalar, field), Some(scalar)),
                 Err(code) => (Some(code), None),
             };
         }
-        match parse_row_scalar(value, field, COERCE) {
+        match parse_row_scalar(value, primitive, COERCE) {
             Err(code) => (Some(code), None),
             Ok((scalar, replacement)) => (self.converted(scalar, field), replacement),
         }
@@ -247,20 +177,15 @@ impl RowRule {
 
 fn parse_row_scalar(
     value: &Bound<'_, PyAny>,
-    field: &FieldSpec,
+    primitive: PrimitiveType,
     coerce: bool,
 ) -> Result<(ScalarValue, Option<ScalarValue>), ErrorCode> {
-    let primitive = field.primitive;
     if primitive == PrimitiveType::Bool {
         if value.is_exact_instance_of::<PyBool>() {
             return value
                 .extract::<bool>()
                 .map(|value| (ScalarValue::Boolean(value), None))
                 .map_err(|_| ErrorCode::TypeMismatch);
-        }
-        if coerce && value.is_exact_instance_of::<PyString>() {
-            let parsed = parse_text_scalar(value, primitive)?;
-            return Ok((parsed, Some(parsed)));
         }
         if coerce && value.is_exact_instance_of::<PyInt>() {
             let integer = value.extract::<i64>().map_err(|_| ErrorCode::OutOfRange)?;
@@ -285,10 +210,6 @@ fn parse_row_scalar(
             };
             return Ok((parsed, None));
         }
-        if coerce && value.is_exact_instance_of::<PyString>() {
-            let parsed = parse_text_scalar(value, primitive)?;
-            return Ok((parsed, Some(parsed)));
-        }
         if coerce && value.is_exact_instance_of::<PyFloat>() {
             let number = value
                 .extract::<f64>()
@@ -311,10 +232,6 @@ fn parse_row_scalar(
         }
         let parsed = float_for_target(number, primitive)?;
         return Ok((parsed, None));
-    }
-    if coerce && value.is_exact_instance_of::<PyString>() {
-        let parsed = parse_text_scalar(value, primitive)?;
-        return Ok((parsed, Some(parsed)));
     }
     if coerce && value.is_exact_instance_of::<PyInt>() {
         let number = if let Ok(signed) = value.extract::<i64>() {
@@ -415,16 +332,6 @@ fn float_to_integer(value: f64, primitive: PrimitiveType) -> Result<ScalarValue,
     } else {
         Ok(ScalarValue::Signed(value as i64))
     }
-}
-
-fn parse_text_scalar(
-    value: &Bound<'_, PyAny>,
-    primitive: PrimitiveType,
-) -> Result<ScalarValue, ErrorCode> {
-    let string = value
-        .cast_exact::<PyString>()
-        .map_err(|_| ErrorCode::InvalidToken)?;
-    parse_text_string(string, primitive)
 }
 
 fn parse_text_string(

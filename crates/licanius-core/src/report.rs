@@ -1,6 +1,7 @@
 //! Validation counts, ordered bounded samples, and diagnostic text.
 use std::mem::size_of;
 
+use crate::CoreError;
 use crate::{FailureCounts, WorkspacePlan};
 
 pub const SAMPLE_BYTES: usize = size_of::<ErrorSample>();
@@ -67,11 +68,11 @@ pub(crate) struct Accumulator {
 }
 
 impl Accumulator {
-    pub(crate) fn try_new(max_errors: usize) -> Result<Self, String> {
+    pub(crate) fn try_new(max_errors: usize) -> Result<Self, CoreError> {
         let mut samples = Vec::new();
-        samples
-            .try_reserve_exact(max_errors)
-            .map_err(|_| "could not reserve the requested error sample capacity".to_string())?;
+        samples.try_reserve_exact(max_errors).map_err(|_| {
+            CoreError::Reservation("could not reserve the requested error sample capacity")
+        })?;
         Ok(Self {
             samples,
             sample_limit: max_errors,
@@ -82,11 +83,11 @@ impl Accumulator {
         })
     }
 
-    pub(crate) fn sample_capacity_bytes(&self) -> Result<usize, String> {
+    pub(crate) fn sample_capacity_bytes(&self) -> Result<usize, CoreError> {
         self.samples
             .capacity()
             .checked_mul(size_of::<ErrorSample>())
-            .ok_or_else(|| "workspace size overflow".to_string())
+            .ok_or(CoreError::WorkspaceOverflow)
     }
 
     pub(crate) fn reset(&mut self, base: u64, cap: usize) {
@@ -100,11 +101,11 @@ impl Accumulator {
         }
     }
 
-    pub(crate) fn merge(&mut self, local: &Self) -> Result<(), String> {
+    pub(crate) fn merge(&mut self, local: &Self) -> Result<(), CoreError> {
         self.error_count = self
             .error_count
             .checked_add(local.error_count)
-            .ok_or_else(|| "error count overflow".to_string())?;
+            .ok_or(CoreError::CountOverflow("error count overflow"))?;
         let retained = local
             .samples
             .len()
@@ -153,17 +154,17 @@ impl Accumulator {
         row: u64,
         field_index: usize,
         code: ErrorCode,
-    ) -> Result<(), String> {
+    ) -> Result<(), CoreError> {
         self.error_count = self
             .error_count
             .checked_add(1)
-            .ok_or_else(|| "error count overflow".to_string())?;
+            .ok_or(CoreError::CountOverflow("error count overflow"))?;
         self.sample(row, field_index, code);
         Ok(())
     }
 
     #[cfg(test)]
-    pub(crate) fn finish(self, plan: WorkspacePlan) -> Result<ValidationReport, String> {
+    pub(crate) fn finish(self, plan: WorkspacePlan) -> Result<ValidationReport, CoreError> {
         Ok(ValidationReport {
             rows_examined: self.rows_examined,
             error_count: self.error_count,
@@ -210,7 +211,14 @@ pub struct BoundedText<const N: usize> {
 }
 
 impl<const N: usize> BoundedText<N> {
+    /// Copies UTF-8 into an inline buffer. The capacity must fit in a `u16`.
+    ///
+    /// ```compile_fail
+    /// use licanius_core::BoundedText;
+    /// let _ = BoundedText::<65_536>::new("too much capacity");
+    /// ```
     pub fn new(value: &str) -> Self {
+        const { assert!(N <= u16::MAX as usize, "bounded text capacity exceeds u16") };
         let truncated = value.len() > N;
         let limit = if truncated { N.saturating_sub(3) } else { N };
         let mut end = value.len().min(limit);

@@ -1,5 +1,5 @@
 from dataclasses import asdict
-from inspect import Parameter, signature
+from inspect import Parameter, getsource, isfunction, signature
 import pickle
 
 import pytest
@@ -7,17 +7,68 @@ import pytest
 import licanius
 
 
+# Captured from the pre-tag 0.3.0 baseline wheel documented in docs/REFACTORING.md.
+PHASE_03_EXPORTS = (
+    "CompiledSchema", "ValidationModel",
+    "UInt8", "UInt16", "UInt32", "UInt64", "Int8", "Int16", "Int32", "Int64",
+    "Float32", "Float64", "Bool",
+    "Gt", "Ge", "Lt", "Le", "Range", "Min", "Max", "Eq", "Ne", "MultipleOf", "Nullable", "Column",
+    "PositiveFloat", "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat",
+    "PositiveInt", "NonNegativeInt", "NegativeInt", "NonPositiveInt",
+    "ValidationReport", "ValidationIssue", "FailureCount", "SchemaReport", "SchemaIssue",
+    "WorkspaceEstimate", "LicaniusError", "SchemaError", "InvalidOptionError",
+    "UnsupportedInputError", "SchemaMismatchError", "MemoryBudgetError", "CountOverflowError",
+    "ProducerError", "ValidationError", "LimitExceededError",
+)
+PHASE_03_METHODS = {
+    "CompiledSchema": ("estimate_workspace", "check_schema", "validate_many", "validate_row",
+                       "validate_rows", "coerce_rows"),
+    "ValidationReport": ("raise_for_errors",),
+}
+
+
 class Model(licanius.ValidationModel):
     x: licanius.UInt8
 
 
-def test_public_types_resolve_by_their_original_pickle_names():
-    for name in licanius.__all__:
+def test_public_types_support_source_lookup_and_original_pickle_names():
+    assert sorted(licanius.__all__) == sorted(PHASE_03_EXPORTS)
+    for name in PHASE_03_EXPORTS:
         value = getattr(licanius, name)
         if isinstance(value, type):
             assert value.__module__ == "licanius"
             assert value.__qualname__ == name
+            assert f"class {name}" in getsource(value)
             assert pickle.loads(pickle.dumps(value)) is value
+
+
+def test_unbound_public_methods_pickle_through_the_package():
+    for owner_name, names in PHASE_03_METHODS.items():
+        owner = getattr(licanius, owner_name)
+        for name in names:
+            method = getattr(owner, name)
+            assert isfunction(method)
+            assert method.__module__ == "licanius"
+            assert pickle.loads(pickle.dumps(method)) is method
+
+
+@pytest.mark.parametrize(
+    ("saved", "method"),
+    [
+        (
+            b"\x80\x04\x955\x00\x00\x00\x00\x00\x00\x00"
+            b"\x8c\x10licanius._schema\x94\x8c\x1cCompiledSchema.validate_rows\x94\x93\x94.",
+            licanius.CompiledSchema.validate_rows,
+        ),
+        (
+            b"\x80\x04\x95;\x00\x00\x00\x00\x00\x00\x00"
+            b"\x8c\x11licanius._results\x94\x8c!ValidationReport.raise_for_errors\x94\x93\x94.",
+            licanius.ValidationReport.raise_for_errors,
+        ),
+    ],
+)
+def test_callables_saved_with_refactor_module_names_load(saved, method):
+    assert pickle.loads(saved) is method
 
 
 BASE_OPTIONS = (("max_errors", 100), ("memory_budget", 64 * 1024**2))

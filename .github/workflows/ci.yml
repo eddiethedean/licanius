@@ -79,6 +79,8 @@ jobs:
     name: Wheel (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    env:
+      LICANIUS_TEST_REQUIRE_PARALLEL: ${{ matrix.name != 'windows-arm64' && '1' || '0' }}
     strategy:
       fail-fast: false
       matrix:
@@ -181,7 +183,21 @@ jobs:
         run: |
           python -m pip install 'pytest==9.1.1'
           python -m pip install --no-deps dist/*.whl
-          python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py
+          python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py \
+            tests/test_exception_serialization.py tests/test_refactor_compatibility.py tests/test_column_metadata.py
+      - name: Stress-test the installed wheel
+        if: ${{ !startsWith(matrix.name, 'musllinux-') }}
+        timeout-minutes: 10
+        shell: bash
+        env:
+          WHEEL_TARGET: ${{ matrix.name }}
+        run: |
+          suites=(tests/stress/stress_rows.py)
+          if [[ "$WHEEL_TARGET" != windows-arm64 ]]; then
+            suites+=(tests/stress/stress_arrow.py)
+          fi
+          mkdir -p "$RUNNER_TEMP/stress-reports"
+          python -m pytest -q --junitxml="$RUNNER_TEMP/stress-reports/native.xml" "${suites[@]}"
       - name: Set up CPython 3.12 for the macOS wheel
         if: ${{ startsWith(matrix.name, 'macos-') }}
         uses: actions/setup-python@v6
@@ -221,18 +237,37 @@ jobs:
           python -m pip install -r requirements-test.txt
           python -m pip install --no-deps dist/*.whl
           python -m pytest -q
-      - name: Test the exact wheel on musl
+      - name: Test and stress the exact wheel on musl
         if: ${{ startsWith(matrix.name, 'musllinux-') }}
+        timeout-minutes: 20
         shell: bash
         run: |
+          mkdir -p "$RUNNER_TEMP/stress-reports"
+          musl_status=0
           for image in python:3.11-alpine3.22 python:3.14-alpine; do
-            docker run --rm --mount "type=bind,source=$PWD,target=/project,readonly" -w /project "$image" sh -ec '
+            docker run --rm --mount "type=bind,source=$PWD,target=/project,readonly" \
+              --mount "type=bind,source=$RUNNER_TEMP/stress-reports,target=/reports" \
+              -e LICANIUS_TEST_REQUIRE_PARALLEL \
+              -e "STRESS_REPORT=/reports/${image#*:}.xml" -w /project "$image" sh -ec '
               apk add --no-cache git
               python -m pip install -r requirements-test.txt
               python -m pip install --no-deps dist/*.whl
-              python -m pytest -q -p no:cacheprovider
-            '
+              pytest_status=0
+              python -m pytest -q -p no:cacheprovider || pytest_status=$?
+              python -m pytest -q -p no:cacheprovider --junitxml="$STRESS_REPORT" \
+                tests/stress/stress_rows.py tests/stress/stress_arrow.py || pytest_status=$?
+              exit "$pytest_status"
+            ' || musl_status=$?
           done
+          exit "$musl_status"
+      - name: Upload stress-test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: stress-results-${{ matrix.name }}
+          path: ${{ runner.temp }}/stress-reports/*.xml
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload tested release wheel
         if: ${{ inputs.upload_artifacts || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
         uses: actions/upload-artifact@v4

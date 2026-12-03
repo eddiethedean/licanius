@@ -4,11 +4,11 @@ use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyString};
 use std::collections::HashMap;
 
-use crate::protocol::row_iterator;
-use crate::{
-    NativeCountOverflowError, NativeInvalidOptionError, NativeLimitExceededError,
-    NativeUnsupportedInputError, map_core_error, memory_budget_error,
+use crate::errors::{
+    InputLimit, NativeCountOverflowError, NativeUnsupportedInputError, invalid_option,
+    map_core_error, memory_budget_error,
 };
+use crate::protocol::row_iterator;
 
 mod output;
 mod scalar;
@@ -16,12 +16,11 @@ mod workspace;
 
 use output::{NormalizedRows, changed_dictionary};
 pub(super) use scalar::RowRule;
-pub(super) use workspace::RowWorkspaceLayout;
 use workspace::{RowIssue, RowWorkspace, row_report_to_dict};
+pub(super) use workspace::{RowWorkspaceLayout, RowWorkspaceMode};
 
 #[derive(Clone, Copy)]
-pub(super) struct RowValidationConfig<'a, 'py> {
-    pub(super) py: Python<'py>,
+pub(super) struct RowValidationConfig<'a> {
     pub(super) schema: &'a CompiledSchema,
     pub(super) field_keys: &'a [Py<PyString>],
     pub(super) field_key_index: &'a Option<HashMap<usize, usize>>,
@@ -29,10 +28,6 @@ pub(super) struct RowValidationConfig<'a, 'py> {
     pub(super) row_rules: &'a [RowRule],
     pub(super) max_errors: usize,
     pub(super) memory_budget: usize,
-    pub(super) max_rows: Option<usize>,
-    pub(super) coerce: bool,
-    pub(super) build_output: bool,
-    pub(super) single: bool,
     pub(super) summarize: bool,
 }
 
@@ -50,13 +45,13 @@ fn lookup_compiled_field(schema: &CompiledSchema, name: &str) -> Option<usize> {
 }
 
 fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
-    config: &RowValidationConfig<'_, 'py>,
+    config: &RowValidationConfig<'_>,
     row: &Bound<'py, PyAny>,
     row_number: u64,
     build_output: bool,
     workspace: &mut RowWorkspace,
 ) -> PyResult<RowScanResult<'py>> {
-    let py = config.py;
+    let py = row.py();
     workspace.clear_row(OUTPUT && build_output);
     let Ok(dictionary) = row.cast_exact::<PyDict>() else {
         workspace
@@ -66,14 +61,14 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                 extra_name: None,
                 code: ErrorCode::InvalidRow,
             })
-            .map_err(map_core_error)?;
+            .map_err(|error| map_core_error(py, error, config.memory_budget))?;
         if SUMMARY {
             workspace
                 .summary
                 .as_mut()
                 .expect("enabled summary")
                 .add(None, ErrorCode::InvalidRow, 1)
-                .map_err(map_core_error)?;
+                .map_err(|error| map_core_error(py, error, config.memory_budget))?;
         }
         return Ok(RowScanResult {
             valid: false,
@@ -156,9 +151,15 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         };
         if let Some(index) = index {
             schema_order &= position == index;
-            let field = &config.schema.fields()[index];
+            let field = config
+                .schema
+                .field(index)
+                .expect("resolved schema field index");
             let (code, replacement) = if value.is_none() {
-                ((!field.nullable).then_some(ErrorCode::NullNotAllowed), None)
+                (
+                    (!field.spec().nullable).then_some(ErrorCode::NullNotAllowed),
+                    None,
+                )
             } else {
                 config.row_rules[index].validate::<COERCE>(&value, field)
             };
@@ -182,7 +183,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                     .as_mut()
                     .expect("enabled summary")
                     .add(None, code, 1)
-                    .map_err(map_core_error)?;
+                    .map_err(|error| map_core_error(py, error, config.memory_budget))?;
             }
             workspace.extra_sample(row_number, string_key.then_some(&key), py)?;
             extra_count = extra_count
@@ -211,7 +212,9 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         let summary = workspace.summary.as_mut().expect("enabled summary");
         for (index, code) in workspace.codes.iter().enumerate() {
             if let Some(code) = code {
-                summary.add(Some(index), *code, 1).map_err(map_core_error)?;
+                summary
+                    .add(Some(index), *code, 1)
+                    .map_err(|error| map_core_error(py, error, config.memory_budget))?;
             }
         }
     }
@@ -256,37 +259,58 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     })
 }
 
-pub(super) fn run_row_validation<'py>(
-    source: &Bound<'py, PyAny>,
-    config: RowValidationConfig<'_, 'py>,
+#[derive(Clone, Copy)]
+pub(super) enum RowInput<'a, 'py> {
+    Single(&'a Bound<'py, PyAny>),
+    Many {
+        rows: &'a Bound<'py, PyAny>,
+        max_rows: Option<usize>,
+    },
+}
+
+pub(super) fn validate<'py>(
+    input: RowInput<'_, 'py>,
+    config: RowValidationConfig<'_>,
+    coerce: bool,
+) -> PyResult<Py<PyDict>> {
+    let (report, _) = match (coerce, config.summarize) {
+        (false, false) => run::<false, false, false>(input, config, None),
+        (true, false) => run::<true, false, false>(input, config, None),
+        (false, true) => run::<false, false, true>(input, config, None),
+        (true, true) => run::<true, false, true>(input, config, None),
+    }?;
+    Ok(report)
+}
+
+pub(super) fn normalize<'py>(
+    rows: &Bound<'py, PyList>,
+    max_rows: Option<usize>,
+    config: RowValidationConfig<'_>,
 ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
-    match (config.coerce, config.build_output, config.summarize) {
-        (false, false, false) => run_row_validation_mode::<false, false, false>(source, config),
-        (true, false, false) => run_row_validation_mode::<true, false, false>(source, config),
-        (true, true, false) => run_row_validation_mode::<true, true, false>(source, config),
-        (false, false, true) => run_row_validation_mode::<false, false, true>(source, config),
-        (true, false, true) => run_row_validation_mode::<true, false, true>(source, config),
-        (true, true, true) => run_row_validation_mode::<true, true, true>(source, config),
-        (false, true, _) => unreachable!("output requires coercion"),
+    let input = RowInput::Many {
+        rows: rows.as_any(),
+        max_rows,
+    };
+    if config.summarize {
+        run::<true, true, true>(input, config, Some(rows))
+    } else {
+        run::<true, true, false>(input, config, Some(rows))
     }
 }
 
-fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
-    source: &Bound<'py, PyAny>,
-    config: RowValidationConfig<'_, 'py>,
+fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+    input: RowInput<'_, 'py>,
+    config: RowValidationConfig<'_>,
+    output_source: Option<&Bound<'py, PyList>>,
 ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
-    let py = config.py;
+    let (source, single, max_rows) = match input {
+        RowInput::Single(row) => (row, true, None),
+        RowInput::Many { rows, max_rows } => (rows, false, max_rows),
+    };
+    let py = source.py();
     let schema = config.schema;
     let max_errors = config.max_errors;
     let memory_budget = config.memory_budget;
-    let max_rows = config.max_rows;
-    let build_output = OUTPUT;
-    let single = config.single;
-    if build_output && !source.is_exact_instance_of::<PyList>() {
-        return Err(NativeUnsupportedInputError::new_err(
-            "coerce_rows requires an exact list of dictionaries",
-        ));
-    }
     if !single
         && (source.is_instance_of::<PyDict>()
             || source.is_instance_of::<PyString>()
@@ -308,13 +332,15 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool, const SU
     if let (Some(list), Some(limit)) = (source_list.as_ref(), max_rows)
         && list.len() > limit
     {
-        return Err(NativeLimitExceededError::new_err(format!(
-            "max_rows exceeded ({limit})"
-        )));
+        return Err(InputLimit::Rows.exceeded(py, limit));
     }
-    let requested =
-        RowWorkspaceLayout::new(schema.fields().len(), max_errors, build_output, SUMMARY)
-            .map_err(NativeInvalidOptionError::new_err)?;
+    let mode = if OUTPUT {
+        RowWorkspaceMode::Normalize
+    } else {
+        RowWorkspaceMode::Report
+    };
+    let requested = RowWorkspaceLayout::new(schema.fields().len(), max_errors, mode, SUMMARY)
+        .map_err(invalid_option)?;
     if requested.required_bytes > memory_budget {
         return Err(memory_budget_error(
             py,
@@ -322,9 +348,8 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool, const SU
             memory_budget,
         ));
     }
-    let mut workspace =
-        RowWorkspace::try_new(schema.fields().len(), max_errors, build_output, SUMMARY)
-            .map_err(|_| memory_budget_error(py, requested.required_bytes, memory_budget))?;
+    let mut workspace = RowWorkspace::try_new(schema.fields().len(), max_errors, mode, SUMMARY)
+        .map_err(|_| memory_budget_error(py, requested.required_bytes, memory_budget))?;
     if workspace.managed_bytes > memory_budget {
         return Err(memory_budget_error(
             py,
@@ -333,8 +358,7 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool, const SU
         ));
     }
 
-    let mut output =
-        OUTPUT.then(|| NormalizedRows::new(source_list.expect("coerce output requires a list")));
+    let mut output = output_source.map(NormalizedRows::new);
     let mut iterator = if single {
         None
     } else if source_list.is_some() {
@@ -363,9 +387,7 @@ fn run_row_validation_mode<'py, const COERCE: bool, const OUTPUT: bool, const SU
                     Some(Err(error)) => return Err(error),
                     Some(Ok(_probe)) => {
                         let limit = max_rows.unwrap_or_default();
-                        return Err(NativeLimitExceededError::new_err(format!(
-                            "max_rows exceeded ({limit})"
-                        )));
+                        return Err(InputLimit::Rows.exceeded(py, limit));
                     }
                 }
             }

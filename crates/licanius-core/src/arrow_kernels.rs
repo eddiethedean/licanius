@@ -6,10 +6,12 @@ use arrow_array::{
 use arrow_buffer::{BooleanBuffer, NullBuffer, bit_iterator::BitSliceIterator};
 use std::ops::Range;
 
-use crate::numeric::{bound_as_float, check_bool, check_float, check_integer, check_signed};
+use crate::CoreError;
+use crate::numeric::{PreparedRule, check_float, check_integer, check_signed};
 use crate::report::Accumulator;
+use crate::schema_match::matches_physical_type;
 use crate::simd::{self, PORTABLE, Reducer};
-use crate::{Bound, BoundValue, CompiledSchema, ErrorCode, FieldRules, FieldSpec, PrimitiveType};
+use crate::{CompiledSchema, ErrorCode, FieldSpec, PrimitiveType};
 
 impl Accumulator {
     #[cfg(test)]
@@ -17,7 +19,7 @@ impl Accumulator {
         &mut self,
         schema: &CompiledSchema,
         batch: &RecordBatch,
-    ) -> Result<(), String> {
+    ) -> Result<(), CoreError> {
         let final_rows = self.preflight_batch(schema, batch)?;
         self.scan_batch(schema, batch, 0..batch.num_rows())?;
         self.rows_examined = final_rows;
@@ -28,25 +30,38 @@ impl Accumulator {
         &self,
         schema: &CompiledSchema,
         batch: &RecordBatch,
-    ) -> Result<u64, String> {
-        let batch_rows =
-            u64::try_from(batch.num_rows()).map_err(|_| "row count overflow".to_string())?;
+    ) -> Result<u64, CoreError> {
+        let fields = batch.schema_ref().fields();
+        if fields.len() != schema.fields().len() {
+            return Err(CoreError::BatchSchema("record batch column count mismatch"));
+        }
+        for (expected, actual) in schema.fields().iter().zip(fields) {
+            if actual.name() != &expected.name {
+                return Err(CoreError::BatchSchema(
+                    "record batch field name or order mismatch",
+                ));
+            }
+            if !matches_physical_type(expected, actual) {
+                return Err(CoreError::BatchSchema(
+                    "record batch physical type mismatch",
+                ));
+            }
+        }
+
+        let batch_rows = u64::try_from(batch.num_rows())
+            .map_err(|_| CoreError::CountOverflow("row count overflow"))?;
         let final_rows = self
             .rows_examined
             .checked_add(batch_rows)
-            .ok_or_else(|| "row count overflow".to_string())?;
-        if batch.num_columns() != schema.fields().len() {
-            return Err("record batch column count changed after schema preflight".into());
-        }
-
+            .ok_or(CoreError::CountOverflow("row count overflow"))?;
         // Each field contributes at most one error per row. Check the worst-case
         // addition once before using infallible per-column reductions.
         let cells = batch_rows
             .checked_mul(schema.fields().len() as u64)
-            .ok_or_else(|| "error count overflow".to_string())?;
+            .ok_or(CoreError::CountOverflow("error count overflow"))?;
         self.error_count
             .checked_add(cells)
-            .ok_or_else(|| "error count overflow".to_string())?;
+            .ok_or(CoreError::CountOverflow("error count overflow"))?;
 
         Ok(final_rows)
     }
@@ -56,7 +71,7 @@ impl Accumulator {
         schema: &CompiledSchema,
         batch: &RecordBatch,
         rows: Range<usize>,
-    ) -> Result<(), String> {
+    ) -> Result<(), CoreError> {
         if rows.is_empty() {
             return Ok(());
         }
@@ -65,19 +80,17 @@ impl Accumulator {
                 let values = $array
                     .as_any()
                     .downcast_ref::<$array_type>()
-                    .ok_or_else(|| {
-                        format!("physical {:?} array downcast failed", $field.primitive)
-                    })?;
+                    .ok_or(CoreError::PhysicalType($field.primitive))?;
                 let code =
                     |value| $checker(($convert)(value), $field.lower, $field.upper, $field.rules);
                 self.scan_primitive(values, $field, $field_index, rows.clone(), $range, code)?;
             }};
         }
-        for (field_index, rule) in schema.arrow_rules().iter().enumerate() {
+        for (field_index, rule) in schema.prepared_rules().iter().enumerate() {
             let field = &schema.fields()[field_index];
             let array = batch.column(field_index);
             match *rule {
-                ArrowRule::UInt8(range) => scan_column!(
+                PreparedRule::UInt8(range) => scan_column!(
                     UInt8Array,
                     |v: u8| v as u64,
                     check_integer,
@@ -86,7 +99,7 @@ impl Accumulator {
                     field_index,
                     range
                 ),
-                ArrowRule::UInt16(range) => {
+                PreparedRule::UInt16(range) => {
                     scan_column!(
                         UInt16Array,
                         |v: u16| v as u64,
@@ -97,7 +110,7 @@ impl Accumulator {
                         range
                     )
                 }
-                ArrowRule::UInt32(range) => {
+                PreparedRule::UInt32(range) => {
                     scan_column!(
                         UInt32Array,
                         |v: u32| v as u64,
@@ -108,7 +121,7 @@ impl Accumulator {
                         range
                     )
                 }
-                ArrowRule::UInt64(range) => scan_column!(
+                PreparedRule::UInt64(range) => scan_column!(
                     UInt64Array,
                     |v: u64| v,
                     check_integer,
@@ -117,7 +130,7 @@ impl Accumulator {
                     field_index,
                     range
                 ),
-                ArrowRule::Int8(range) => scan_column!(
+                PreparedRule::Int8(range) => scan_column!(
                     Int8Array,
                     |v: i8| v as i64,
                     check_signed,
@@ -126,7 +139,7 @@ impl Accumulator {
                     field_index,
                     range
                 ),
-                ArrowRule::Int16(range) => scan_column!(
+                PreparedRule::Int16(range) => scan_column!(
                     Int16Array,
                     |v: i16| v as i64,
                     check_signed,
@@ -135,7 +148,7 @@ impl Accumulator {
                     field_index,
                     range
                 ),
-                ArrowRule::Int32(range) => scan_column!(
+                PreparedRule::Int32(range) => scan_column!(
                     Int32Array,
                     |v: i32| v as i64,
                     check_signed,
@@ -144,7 +157,7 @@ impl Accumulator {
                     field_index,
                     range
                 ),
-                ArrowRule::Int64(range) => scan_column!(
+                PreparedRule::Int64(range) => scan_column!(
                     Int64Array,
                     |v: i64| v,
                     check_signed,
@@ -153,7 +166,7 @@ impl Accumulator {
                     field_index,
                     range
                 ),
-                ArrowRule::Float32(range) => {
+                PreparedRule::Float32(range) => {
                     scan_column!(
                         Float32Array,
                         |v: f32| v as f64,
@@ -164,7 +177,7 @@ impl Accumulator {
                         range
                     )
                 }
-                ArrowRule::Float64(range) => scan_column!(
+                PreparedRule::Float64(range) => scan_column!(
                     Float64Array,
                     |v: f64| v,
                     check_float,
@@ -173,11 +186,11 @@ impl Accumulator {
                     field_index,
                     range
                 ),
-                ArrowRule::Bool(false_code, true_code) => {
+                PreparedRule::Bool(false_code, true_code) => {
                     let values = array
                         .as_any()
                         .downcast_ref::<BooleanArray>()
-                        .ok_or_else(|| "physical Bool array downcast failed".to_string())?;
+                        .ok_or(CoreError::PhysicalType(PrimitiveType::Bool))?;
                     self.scan_boolean(
                         values,
                         field,
@@ -212,7 +225,7 @@ impl Accumulator {
         field: usize,
         count: impl Fn(&[T]) -> Counts,
         code: impl Fn(T) -> Option<ErrorCode>,
-    ) -> Result<(), String> {
+    ) -> Result<(), CoreError> {
         const TILE: usize = 1024;
         let mut offset = 0;
         while offset < values.len()
@@ -253,7 +266,7 @@ impl Accumulator {
         rows: Range<usize>,
         range: Option<(A::Native, A::Native)>,
         code: impl Fn(A::Native) -> Option<ErrorCode> + Copy,
-    ) -> Result<(), String>
+    ) -> Result<(), CoreError>
     where
         A: arrow_array::types::ArrowPrimitiveType,
         A::Native: RangeKernel,
@@ -418,7 +431,7 @@ impl Accumulator {
         start_row: usize,
         field: usize,
         known_count: Option<usize>,
-    ) -> Result<(), String> {
+    ) -> Result<(), CoreError> {
         self.backends |= PORTABLE;
         let mut count = known_count.unwrap_or(0) as u64;
         for (word_index, word) in validity.chunks().iter_padded().enumerate() {
@@ -456,7 +469,7 @@ impl Accumulator {
         rows: Range<usize>,
         false_code: Option<ErrorCode>,
         true_code: Option<ErrorCode>,
-    ) -> Result<(), String> {
+    ) -> Result<(), CoreError> {
         let len = rows.len();
         let nulls = array.nulls().filter(|n| n.null_count() != 0);
         if false_code.is_none() && true_code.is_none() && (field.nullable || nulls.is_none()) {
@@ -580,7 +593,7 @@ impl Accumulator {
         start: usize,
         len: usize,
         code_at: impl Fn(usize) -> Option<ErrorCode>,
-    ) -> Result<(), String> {
+    ) -> Result<(), CoreError> {
         for pos in 0..len {
             if let Some(code) = code_at(pos) {
                 self.summary
@@ -642,39 +655,22 @@ fn known_null_count(nulls: &NullBuffer, len: usize) -> Option<usize> {
     }
 }
 
-macro_rules! arrow_rules {
-    ($($kind:ident: $native:ty),+ $(,)?) => {
-        #[derive(Clone, Copy, Debug, PartialEq)]
-        pub(crate) enum ArrowRule {
-            $($kind(Option<($native, $native)>),)+
-            Bool(Option<ErrorCode>, Option<ErrorCode>),
-        }
-
-        impl ArrowRule {
-            pub(crate) fn compile(field: &FieldSpec) -> Self {
-                let range_only = field.rules == FieldRules::default();
-                match field.primitive {
-                    $(PrimitiveType::$kind => Self::$kind(
-                        if range_only { <$native>::range(field.lower, field.upper) } else { None }
-                    ),)+
-                    PrimitiveType::Bool => Self::Bool(check_bool(false, field.rules), check_bool(true, field.rules)),
-                }
-            }
-
-            pub(crate) fn validates_values(self) -> bool {
+impl PreparedRule {
+    pub(crate) fn validates_values(self) -> bool {
+        macro_rules! values_needed {
+            ($($kind:ident: $native:ty),+ $(,)?) => {
                 match self {
                     $(Self::$kind(range) => !range.is_some_and(|(lo, hi)| <$native>::full_domain(lo, hi)),)+
                     Self::Bool(false_code, true_code) => false_code.is_some() || true_code.is_some(),
                 }
-            }
+            };
         }
-    };
+        values_needed!(
+            UInt8: u8, UInt16: u16, UInt32: u32, UInt64: u64,
+            Int8: i8, Int16: i16, Int32: i32, Int64: i64, Float32: f32, Float64: f64,
+        )
+    }
 }
-
-arrow_rules!(
-    UInt8: u8, UInt16: u16, UInt32: u32, UInt64: u64,
-    Int8: i8, Int16: i16, Int32: i32, Int64: i64, Float32: f32, Float64: f64,
-);
 
 /// Range-only plans normalize exclusive endpoints to the first/last representable
 /// value. The slow scalar checker remains authoritative for diagnostic codes and
@@ -720,12 +716,12 @@ fn count_valid_word<T: Copy>(values: &[T], valid: u64, bad: impl Fn(T) -> bool) 
 }
 
 trait TileCounts {
-    fn accumulate(self, scan: &mut Accumulator, field: usize) -> Result<usize, String>;
+    fn accumulate(self, scan: &mut Accumulator, field: usize) -> Result<usize, CoreError>;
 }
 
 impl TileCounts for usize {
     #[inline]
-    fn accumulate(self, scan: &mut Accumulator, _field: usize) -> Result<usize, String> {
+    fn accumulate(self, scan: &mut Accumulator, _field: usize) -> Result<usize, CoreError> {
         scan.error_count += self as u64;
         Ok(self)
     }
@@ -739,7 +735,7 @@ pub(crate) struct RangeCounts {
 }
 
 impl TileCounts for RangeCounts {
-    fn accumulate(self, scan: &mut Accumulator, field: usize) -> Result<usize, String> {
+    fn accumulate(self, scan: &mut Accumulator, field: usize) -> Result<usize, CoreError> {
         let summary = scan.summary.as_mut().expect("enabled summary");
         summary.add(Some(field), ErrorCode::LowerBound, self.lower as u64)?;
         summary.add(Some(field), ErrorCode::UpperBound, self.upper as u64)?;
@@ -750,7 +746,6 @@ impl TileCounts for RangeCounts {
 }
 
 pub(crate) trait RangeKernel: Copy {
-    fn range(lower: Option<Bound>, upper: Option<Bound>) -> Option<(Self, Self)>;
     fn count(values: &[Self], lo: Self, hi: Self) -> usize;
     fn full_domain(lo: Self, hi: Self) -> bool;
     fn summarize_range(values: &[Self], lo: Self, hi: Self) -> RangeCounts;
@@ -768,31 +763,6 @@ macro_rules! integer_kernel {
                     $reducer(lo, hi, len, native)
                 }
             )?
-            fn range(lower: Option<Bound>, upper: Option<Bound>) -> Option<(Self, Self)> {
-                let lo = match lower {
-                    None => Self::MIN,
-                    Some(Bound {
-                        value: BoundValue::$variant(v),
-                        inclusive,
-                    }) => {
-                        let v = Self::try_from(v).ok()?;
-                        if inclusive { v } else { v.checked_add(1)? }
-                    }
-                    _ => return None,
-                };
-                let hi = match upper {
-                    None => Self::MAX,
-                    Some(Bound {
-                        value: BoundValue::$variant(v),
-                        inclusive,
-                    }) => {
-                        let v = Self::try_from(v).ok()?;
-                        if inclusive { v } else { v.checked_sub(1)? }
-                    }
-                    _ => return None,
-                };
-                (lo <= hi).then_some((lo, hi))
-            }
             #[inline]
             fn full_domain(lo: Self, hi: Self) -> bool {
                 lo == Self::MIN && hi == Self::MAX
@@ -840,17 +810,6 @@ integer_kernel!(i64, u64, Signed);
 macro_rules! float_kernel {
     ($t:ty) => {
         impl RangeKernel for $t {
-            fn range(lower: Option<Bound>, upper: Option<Bound>) -> Option<(Self, Self)> {
-                let lo = lower.map_or(Self::MIN, |b| {
-                    let v = bound_as_float(b.value) as Self;
-                    if b.inclusive { v } else { v.next_up() }
-                });
-                let hi = upper.map_or(Self::MAX, |b| {
-                    let v = bound_as_float(b.value) as Self;
-                    if b.inclusive { v } else { v.next_down() }
-                });
-                (lo.is_finite() && hi.is_finite() && lo <= hi).then_some((lo, hi))
-            }
             #[inline]
             fn full_domain(_: Self, _: Self) -> bool {
                 false

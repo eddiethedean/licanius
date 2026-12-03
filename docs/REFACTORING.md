@@ -18,15 +18,59 @@ dfbe6e94d42c924b3f834c854a3690d08759644d8b4262a945871b58ca6a282f  licanius-0.3.0
 cb122fb86d4ddf63d353344a9da55105ae3cc0128fc7b2d9d009ba9c4969c659  licanius-0.3.0.tar.gz
 ```
 
-Use the installed-wheel suite for both sides of the comparison. The compatibility tests cover public package identities, call signatures, report fields including execution metadata, and itemized workspace and structured errors. The existing independent oracles, ownership fixtures, published 0.2.0 pickle fixtures, and process-pool exception tests remain part of the gate.
+### Reproduce compatibility checks
+
+Install the original and refactored wheels into separate environments with the pinned test dependencies from `requirements-test.txt`. The original wheel uses the suite from the baseline test revision. Its public compatibility tests check class identities, signatures, reports, workspace, and structured errors. Run those same compatibility tests against the refactored wheel.
+
+From the repository root, extract the baseline test sources. Set `baseline_python` and `refactor_python` to the absolute paths of the two environments' Python executables.
+
+```sh
+baseline_tests=$(mktemp -d "${TMPDIR:-/tmp}/licanius-baseline-tests.XXXXXXXX")
+git archive 7c0906e --format=tar | tar -xf - -C "$baseline_tests"
+(cd "$baseline_tests" && "$baseline_python" -m pytest -q)
+(cd "$baseline_tests" && "$refactor_python" -m pytest -q tests/test_refactor_compatibility.py)
+```
+
+Run `"$refactor_python" -m pytest -q` from the current checkout for the full refactor suite, including independent oracle, ownership and pickle fixtures. Each full suite uses the cache and compiler internals of its own revision. The current suite also covers pickles saved by earlier refactor builds.
 
 ## Review sequence
 
 1. Pin the compatibility baseline and test it against the original installed wheel.
-2. Separate Python declarations, schema compilation, cache, and native result translation.
+2. Separate Python schema compilation, caching, and native result translation from the public declarations.
 3. Isolate the Arrow adapter, with explicit ownership at each import boundary.
 4. Separate Python row traversal, exact scalar parsing and coercion, and copy-on-write output.
 5. Separate core schema compilation, diagnostics, kernels, workspace planning, and metadata comparison.
 6. Type native failures and call modes, and share equivalent numeric rule preparation.
 
 The [validation contract](CONTRACT.md) and [Phase 0.3 gates](phases/0.3.md#8-release-gates) govern the implementation. Compare performance against a release build of the baseline tree using the same toolchain, interpreter, and host as the refactor. Record execution metadata and managed workspace independently of timing. Publish refactor evidence separately from the pre-tag record.
+
+## Implementation decisions
+
+Public Python classes and methods are defined in the package façade so source inspection and pickle resolve through `licanius`. The private modules still resolve callables saved by earlier refactor builds.
+
+The Rust workspace uses `CoreError` for planning and execution failures. The Python binding maps those variants to the existing public exception classes. Arrow metadata comparison carries the requested and available byte counts when it can compute the reservation. Row and batch limit errors carry the limit as structured data.
+
+The core converts exactly representable integer rule operands for float fields to the field's floating-point representation before checking for conflicts. Range-only plans share endpoint preparation after schema validation. Arrow consumes the prepared ranges directly. The Python adapter converts them to its compact typed row dispatch during compilation. The independent scalar and conversion oracles cover signed and unsigned extrema, exclusive bounds, adjacent floats, and combined rules.
+
+## Refactor measurements
+
+The current harness verifies the Python package and native extension imports before timing. Paired cases require a valid workload and a Licanius engine on both sides. Correctness checks also run under Python optimization. Concurrent timings are recorded separately from the reports checked for equality.
+
+Two local release-profile wheels were built with Rust 1.96.0 and Maturin 1.14.1. The comparison used an Apple M4 Pro Mac mini, CPython 3.11.14, NumPy 2.4.3, PyArrow 23.0.1, and psutil 7.2.2. The refactor engine is at `06946d58cff2f1f75bb564ca97d850bf8800b87b`. The harness verifies installed files against the wheels and checks each report against the Phase 0.3 workload oracle. Three fresh-process pairs per case used two warmups and five samples per process, with order shuffled within pairs. [Harness](../benchmarks/run_refactor_comparison.py) · [Raw paired evidence](refactor-macos-arm64.json)
+
+Representative medians are in milliseconds. The ratio is the median of the paired refactor-to-baseline latency ratios.
+
+| Workload | Baseline | Refactor | Paired ratio | Managed bytes |
+|---|---:|---:|---:|---:|
+| Arrow, 5M valid, one worker | 1.809 | 1.817 | 1.004× | 55,904 |
+| Arrow, 5M valid, four workers | 0.771 | 0.817 | 1.055× | 62,752 |
+| Arrow, 1M all-invalid, four workers | 0.249 | 0.267 | 1.068× | 62,752 |
+| Arrow, 100M valid, eight workers and summaries | 12.913 | 13.764 | 1.098× | 72,840 |
+| Python, 500K strict dictionaries | 24.554 | 24.209 | 0.985× | 32,396 |
+| Python, 500K strict rows through a one-pass iterator | 24.489 | 24.826 | 0.996× | 32,396 |
+| Python, 500K mixed rows with runtime-created shuffled keys, iterator and summaries | 40.256 | 37.333 | 0.927× | 32,996 |
+| Python, 500K rows with normalized output | 81.014 | 78.383 | 0.968× | 32,460 |
+
+Counts, retained detail counts, workspace categories, effective workers and SIMD backends matched for every pair. With cap 100 and summaries, Arrow reservation stayed at 72,840 bytes from 100K through 100M rows. The 100M case's sampled refactor process RSS peaked at about 1.68 GiB, including source buffers and process memory. Normalized Python output also allocates outside the managed workspace.
+
+The initial 1M nullable Arrow case showed a 1.325× paired ratio with four requested workers. Nine isolated fresh-process pairs gave 1.014× with four workers and 0.977× with one worker. The four-worker repeat varied from 0.571× to 1.233× across pairs. The largest paired median increase in the other primary cases was 9.8% on the 100M stress case. [Raw nullable repeats](refactor-nullable-repeat-macos-arm64.json)

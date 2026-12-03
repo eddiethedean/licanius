@@ -3,8 +3,8 @@ use arrow_schema::{DataType, Schema};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::arrow_kernels::ArrowRule;
-use crate::numeric::{bound_as_float, float_is_multiple};
+use crate::ErrorCode;
+use crate::numeric::{PreparedRule, ScalarValue, bound_as_float, check_scalar, float_is_multiple};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrimitiveType {
@@ -87,15 +87,29 @@ pub struct FieldSpec {
     pub rules: FieldRules,
 }
 
+/// A field whose constraints have been checked by schema compilation.
+#[derive(Clone, Copy)]
+pub struct CompiledField<'a>(&'a FieldSpec);
+
+impl<'a> CompiledField<'a> {
+    pub fn spec(self) -> &'a FieldSpec {
+        self.0
+    }
+
+    pub fn check_scalar(self, value: ScalarValue) -> Option<ErrorCode> {
+        check_scalar(self.0, value)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompiledSchema {
     fields: Vec<FieldSpec>,
     lookup: Option<HashMap<String, usize>>,
-    arrow_rules: Vec<ArrowRule>,
+    prepared_rules: Vec<PreparedRule>,
 }
 
 impl CompiledSchema {
-    pub fn new(fields: Vec<FieldSpec>) -> Result<Self, String> {
+    pub fn new(mut fields: Vec<FieldSpec>) -> Result<Self, String> {
         if fields.is_empty() {
             return Err("a ValidationModel must declare at least one supported field".into());
         }
@@ -110,6 +124,8 @@ impl CompiledSchema {
             if !names.insert(field.name.as_str()) {
                 return Err(format!("duplicate field name: {}", field.name));
             }
+        }
+        for field in &mut fields {
             validate_bounds(field)?;
             validate_rules(field)?;
         }
@@ -126,15 +142,15 @@ impl CompiledSchema {
         } else {
             None
         };
-        let mut arrow_rules = Vec::new();
-        arrow_rules
+        let mut prepared_rules = Vec::new();
+        prepared_rules
             .try_reserve_exact(fields.len())
             .map_err(|_| "could not reserve compiled Arrow rules".to_string())?;
-        arrow_rules.extend(fields.iter().map(ArrowRule::compile));
+        prepared_rules.extend(fields.iter().map(PreparedRule::compile));
         Ok(Self {
             fields,
             lookup,
-            arrow_rules,
+            prepared_rules,
         })
     }
 
@@ -142,8 +158,12 @@ impl CompiledSchema {
         &self.fields
     }
 
-    pub(crate) fn arrow_rules(&self) -> &[ArrowRule] {
-        &self.arrow_rules
+    pub fn field(&self, index: usize) -> Option<CompiledField<'_>> {
+        self.fields.get(index).map(CompiledField)
+    }
+
+    pub fn prepared_rules(&self) -> &[PreparedRule] {
+        &self.prepared_rules
     }
 
     pub fn field_index(&self, name: &str) -> Option<usize> {
@@ -169,43 +189,46 @@ impl CompiledSchema {
     }
 }
 
-fn validate_rules(field: &FieldSpec) -> Result<(), String> {
-    let check = |value: BoundValue| -> bool {
-        match (field.primitive, value) {
-            (PrimitiveType::UInt8, BoundValue::Integer(v)) => v <= u8::MAX as u64,
-            (PrimitiveType::UInt16, BoundValue::Integer(v)) => v <= u16::MAX as u64,
-            (PrimitiveType::UInt32, BoundValue::Integer(v)) => v <= u32::MAX as u64,
-            (PrimitiveType::UInt64, BoundValue::Integer(_)) => true,
-            (PrimitiveType::Int8, BoundValue::Signed(v)) => i8::try_from(v).is_ok(),
-            (PrimitiveType::Int16, BoundValue::Signed(v)) => i16::try_from(v).is_ok(),
-            (PrimitiveType::Int32, BoundValue::Signed(v)) => i32::try_from(v).is_ok(),
-            (PrimitiveType::Int64, BoundValue::Signed(_)) => true,
-            (PrimitiveType::Float32, BoundValue::Float(v)) => {
-                v.is_finite() && (v as f32) as f64 == v
-            }
-            (PrimitiveType::Float32, BoundValue::Integer(v)) => (v as f32) as u128 == v as u128,
-            (PrimitiveType::Float32, BoundValue::Signed(v)) => (v as f32) as i128 == v as i128,
-            (PrimitiveType::Float64, BoundValue::Float(v)) => v.is_finite(),
-            (PrimitiveType::Float64, BoundValue::Integer(v)) => (v as f64) as u128 == v as u128,
-            (PrimitiveType::Float64, BoundValue::Signed(v)) => (v as f64) as i128 == v as i128,
-            (PrimitiveType::Bool, BoundValue::Boolean(_)) => true,
-            _ => false,
-        }
+fn checked_operand(primitive: PrimitiveType, value: BoundValue) -> Option<BoundValue> {
+    let representable = match (primitive, value) {
+        (PrimitiveType::UInt8, BoundValue::Integer(v)) => u8::try_from(v).is_ok(),
+        (PrimitiveType::UInt16, BoundValue::Integer(v)) => u16::try_from(v).is_ok(),
+        (PrimitiveType::UInt32, BoundValue::Integer(v)) => u32::try_from(v).is_ok(),
+        (PrimitiveType::UInt64, BoundValue::Integer(_)) => true,
+        (PrimitiveType::Int8, BoundValue::Signed(v)) => i8::try_from(v).is_ok(),
+        (PrimitiveType::Int16, BoundValue::Signed(v)) => i16::try_from(v).is_ok(),
+        (PrimitiveType::Int32, BoundValue::Signed(v)) => i32::try_from(v).is_ok(),
+        (PrimitiveType::Int64, BoundValue::Signed(_)) => true,
+        (PrimitiveType::Float32, BoundValue::Float(v)) => v.is_finite() && (v as f32) as f64 == v,
+        (PrimitiveType::Float32, BoundValue::Integer(v)) => (v as f32) as u128 == v as u128,
+        (PrimitiveType::Float32, BoundValue::Signed(v)) => (v as f32) as i128 == v as i128,
+        (PrimitiveType::Float64, BoundValue::Float(v)) => v.is_finite(),
+        (PrimitiveType::Float64, BoundValue::Integer(v)) => (v as f64) as u128 == v as u128,
+        (PrimitiveType::Float64, BoundValue::Signed(v)) => (v as f64) as i128 == v as i128,
+        (PrimitiveType::Bool, BoundValue::Boolean(_)) => true,
+        _ => false,
     };
+    representable.then(|| match primitive {
+        PrimitiveType::Float32 | PrimitiveType::Float64 => BoundValue::Float(bound_as_float(value)),
+        _ => value,
+    })
+}
+
+fn validate_rules(field: &mut FieldSpec) -> Result<(), String> {
     for value in [
-        field.rules.equal,
-        field.rules.not_equal,
-        field.rules.multiple_of,
+        &mut field.rules.equal,
+        &mut field.rules.not_equal,
+        &mut field.rules.multiple_of,
     ]
     .into_iter()
     .flatten()
     {
-        if !check(value) {
-            return Err(format!(
+        *value = checked_operand(field.primitive, *value).ok_or_else(|| {
+            format!(
                 "constraint value is not representable for field '{}'",
                 field.name
-            ));
-        }
+            )
+        })?;
     }
     if field.primitive == PrimitiveType::Bool && field.rules.multiple_of.is_some() {
         return Err(format!(
@@ -322,39 +345,16 @@ fn value_is_multiple(value: BoundValue, divisor: BoundValue) -> bool {
     }
 }
 
-fn validate_bounds(field: &FieldSpec) -> Result<(), String> {
-    for bound in [field.lower, field.upper].into_iter().flatten() {
-        match (field.primitive, bound.value) {
-            (PrimitiveType::UInt8, BoundValue::Integer(v)) if v <= u8::MAX as u64 => {}
-            (PrimitiveType::UInt16, BoundValue::Integer(v)) if v <= u16::MAX as u64 => {}
-            (PrimitiveType::UInt32, BoundValue::Integer(v)) if v <= u32::MAX as u64 => {}
-            (PrimitiveType::UInt64, BoundValue::Integer(_)) => {}
-            (PrimitiveType::Int8, BoundValue::Signed(v)) if i8::try_from(v).is_ok() => {}
-            (PrimitiveType::Int16, BoundValue::Signed(v)) if i16::try_from(v).is_ok() => {}
-            (PrimitiveType::Int32, BoundValue::Signed(v)) if i32::try_from(v).is_ok() => {}
-            (PrimitiveType::Int64, BoundValue::Signed(_)) => {}
-            (PrimitiveType::Float32, BoundValue::Float(v))
-                if v.is_finite() && (v as f32) as f64 == v => {}
-            (PrimitiveType::Float32, BoundValue::Integer(v)) if (v as f32) as u128 == v as u128 => {
-            }
-            (PrimitiveType::Float32, BoundValue::Signed(v)) if (v as f32) as i128 == v as i128 => {}
-            (PrimitiveType::Float64, BoundValue::Float(v)) if v.is_finite() => {}
-            (PrimitiveType::Float64, BoundValue::Integer(v)) if (v as f64) as u128 == v as u128 => {
-            }
-            (PrimitiveType::Float64, BoundValue::Signed(v)) if (v as f64) as i128 == v as i128 => {}
-            (PrimitiveType::Bool, _) => {
-                return Err(format!(
-                    "Bool field '{}' cannot have numeric bounds",
-                    field.name
-                ));
-            }
-            _ => {
-                return Err(format!(
-                    "bound is not representable for field '{}'",
-                    field.name
-                ));
-            }
+fn validate_bounds(field: &mut FieldSpec) -> Result<(), String> {
+    for bound in [&mut field.lower, &mut field.upper].into_iter().flatten() {
+        if field.primitive == PrimitiveType::Bool {
+            return Err(format!(
+                "Bool field '{}' cannot have numeric bounds",
+                field.name
+            ));
         }
+        bound.value = checked_operand(field.primitive, bound.value)
+            .ok_or_else(|| format!("bound is not representable for field '{}'", field.name))?;
     }
 
     if effective_range(field).is_none() {

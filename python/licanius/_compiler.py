@@ -7,8 +7,7 @@ import types
 import typing
 from typing import Annotated, ClassVar, get_args, get_origin, get_type_hints
 
-from . import _native
-from ._declarations import (
+from . import (
     Bool,
     Column,
     Eq,
@@ -28,12 +27,13 @@ from ._declarations import (
     Ne,
     Nullable,
     Range,
+    SchemaError,
     UInt16,
     UInt32,
     UInt64,
     UInt8,
+    _native,
 )
-from ._results import SchemaError
 
 
 def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
@@ -102,8 +102,7 @@ def _float_endpoint(value: object, name: str, primitive: type[object]) -> float:
     return result
 
 
-def _compile_field(name: str, annotation: object) -> tuple[str, bool, tuple[str, bool] | None, tuple[str, bool] | None, tuple[tuple[str, str], ...]]:
-    annotation, nullable, metadata = _bound_items(annotation)
+def _compile_field(name: str, annotation: object, nullable: bool, metadata: list[object]) -> tuple[str, bool, tuple[str, bool] | None, tuple[str, bool] | None, tuple[tuple[str, str], ...]]:
     if annotation is float:
         primitive: type[object] = Float64
     elif annotation is int:
@@ -238,7 +237,7 @@ def compile_model(model: type, base: type) -> tuple[_native.NativeSchema, tuple[
             continue
         if name in model.__dict__:
             raise SchemaError(f"defaults are not supported for validation field {name!r}")
-        _base, _nullable, metadata = _bound_items(annotation)
+        primitive, nullable, metadata = _bound_items(annotation)
         mapped = [item.name for item in metadata if type(item) is Column] or [name]
         for mapped_name in mapped:
             if type(mapped_name) is not str or not mapped_name:
@@ -250,7 +249,7 @@ def compile_model(model: type, base: type) -> tuple[_native.NativeSchema, tuple[
         external = mapped[0]
         if any(item != external for item in mapped[1:]):
             raise SchemaError(f"field {name!r} has conflicting Column mappings")
-        fields.append((external, *_compile_field(name, annotation)))
+        fields.append((external, *_compile_field(name, primitive, nullable, metadata)))
         declared_names.append(name)
     if not fields:
         raise SchemaError("a ValidationModel must declare at least one supported field")
