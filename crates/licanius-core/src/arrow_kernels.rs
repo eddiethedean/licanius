@@ -71,21 +71,58 @@ impl Accumulator {
             let array = batch.column(field_index).as_ref();
             let storage = schema.arrow_storage(field_index);
             let previous = self.error_count;
-            if storage == ArrowStorage::Flat {
-                self.scan_flat(array, field, field_index, rule, rows.clone())?;
-            } else {
-                self.scan_encoded(array, field, field_index, storage, rows.clone())?;
-            }
+            let first_possible = match storage {
+                ArrowStorage::Flat if partition_failures.is_some() => {
+                    self.scan_flat_for_prefix(array, field, field_index, rule, rows.clone())?
+                }
+                ArrowStorage::Flat => {
+                    self.scan_flat(array, field, field_index, rule, rows.clone())?;
+                    rows.start
+                }
+                _ => {
+                    self.scan_encoded(array, field, field_index, storage, rows.clone())?;
+                    rows.start
+                }
+            };
             if let Some(failures) = partition_failures
                 && self.error_count != previous
             {
-                failures.mark(field_index);
+                failures.mark(field_index, first_possible);
             }
         }
         Ok(())
     }
 
-    fn scan_flat(
+    fn scan_flat_for_prefix(
+        &mut self,
+        array: &dyn Array,
+        field: &FieldSpec,
+        index: usize,
+        rule: PreparedRule,
+        rows: Range<usize>,
+    ) -> Result<usize, CoreError> {
+        const SPAN: usize = 64 * 1024;
+        if !rule.validates_values() && (field.nullable || array.null_count() == 0) {
+            return Ok(rows.start);
+        }
+
+        // Count the first span with failures separately. Once found, the
+        // remaining positions can use the uninterrupted count path.
+        let previous = self.error_count;
+        for start in (rows.start..rows.end).step_by(SPAN) {
+            let end = start.saturating_add(SPAN).min(rows.end);
+            self.scan_flat(array, field, index, rule, start..end)?;
+            if self.error_count != previous {
+                if end < rows.end {
+                    self.scan_flat(array, field, index, rule, end..rows.end)?;
+                }
+                return Ok(start);
+            }
+        }
+        Ok(rows.start)
+    }
+
+    pub(crate) fn scan_flat(
         &mut self,
         array: &dyn Array,
         field: &FieldSpec,

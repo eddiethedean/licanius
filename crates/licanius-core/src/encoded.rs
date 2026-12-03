@@ -10,14 +10,14 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::mem::size_of;
 use std::ops::Range;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use crate::numeric::check_scalar;
 use crate::report::Accumulator;
 use crate::simd::PORTABLE;
 use crate::{
-    ArrowStorage, CompiledSchema, CoreError, ErrorCode, ErrorSample, FieldSpec, PrimitiveType,
-    ScalarValue,
+    ArrowStorage, CompiledSchema, CoreError, ErrorCode, ErrorSample, FieldSpec, PreparedRule,
+    PrimitiveType, ScalarValue,
 };
 
 pub(crate) const CACHE_SLOTS: usize = if cfg!(feature = "dictionary-uncached") {
@@ -367,6 +367,7 @@ type Head = Reverse<(usize, usize)>;
 struct FieldCursor {
     cursor: FailureCursor,
     failing_partitions: AtomicU64,
+    first_failure_span: AtomicUsize,
 }
 
 #[derive(Clone, Copy)]
@@ -376,8 +377,12 @@ pub(crate) struct PartitionFailures<'a> {
 }
 
 impl PartitionFailures<'_> {
-    pub(crate) fn mark(self, field: usize) {
-        self.fields[field]
+    pub(crate) fn mark(self, index: usize, first_possible: usize) {
+        let field = &self.fields[index];
+        field
+            .first_failure_span
+            .fetch_min(first_possible, Ordering::Relaxed);
+        field
             .failing_partitions
             .fetch_or(self.bit, Ordering::Relaxed);
     }
@@ -411,6 +416,7 @@ impl PrefixFill {
     pub(crate) fn clear_partitions(&mut self) {
         for field in &mut self.fields {
             *field.failing_partitions.get_mut() = 0;
+            *field.first_failure_span.get_mut() = usize::MAX;
         }
     }
 
@@ -429,9 +435,9 @@ impl PrefixFill {
         output: &mut Vec<ErrorSample>,
         row_base: u64,
         quota: usize,
-    ) -> Result<(), CoreError> {
+    ) -> Result<u8, CoreError> {
         if quota == 0 {
-            return Ok(());
+            return Ok(0);
         }
         if quota > output.capacity() - output.len() {
             return Err(CoreError::Execution(
@@ -440,6 +446,7 @@ impl PrefixFill {
         }
         let (rows, partition) = partition;
         self.heads.clear();
+        let mut backends = PORTABLE;
         // The count pass has joined before the fill borrows the masks.
         let bit = 1u64 << partition;
         for (index, field) in self.fields.iter_mut().enumerate() {
@@ -448,10 +455,10 @@ impl PrefixFill {
             }
             let cursor = &mut field.cursor;
             *cursor = FailureCursor {
-                row: rows.start,
+                row: rows.start.max(*field.first_failure_span.get_mut()),
                 ..FailureCursor::default()
             };
-            cursor.seek(schema, batch, index, rows.end)?;
+            backends |= cursor.seek(schema, batch, index, rows.end)?;
             if cursor.code.is_some() {
                 self.heads.push(Reverse((cursor.row, index)));
             }
@@ -469,13 +476,13 @@ impl PrefixFill {
             });
             if slot + 1 < quota {
                 cursor.row += 1;
-                cursor.seek(schema, batch, index, rows.end)?;
+                backends |= cursor.seek(schema, batch, index, rows.end)?;
                 if cursor.code.is_some() {
                     self.heads.push(Reverse((cursor.row, index)));
                 }
             }
         }
-        Ok(())
+        Ok(backends)
     }
 }
 
@@ -486,24 +493,20 @@ impl FailureCursor {
         batch: &RecordBatch,
         index: usize,
         limit: usize,
-    ) -> Result<(), CoreError> {
-        if self.row < self.end {
-            return Ok(());
+    ) -> Result<u8, CoreError> {
+        if self.run.is_some() && self.row < self.end {
+            return Ok(0);
         }
         self.code = None;
         if self.row == limit {
-            return Ok(());
+            return Ok(0);
         }
         let array = batch.column(index).as_ref();
         let field = &schema.fields()[index];
         let row = self.row;
         match schema.arrow_storage(index) {
             ArrowStorage::Flat => {
-                let rules = schema.prepared_rules()[index];
-                if rules.validates_values() || (!field.nullable && array.null_count() != 0) {
-                    let view = ScalarView::new(array, field.primitive)?;
-                    self.find_cell(row..limit, |pos| Ok(view.code(field, pos)))?;
-                }
+                return self.seek_flat(array, field, index, schema.prepared_rules()[index], limit);
             }
             ArrowStorage::Dictionary(key) => {
                 let view = DictionaryView::new(array, key, field.primitive)?;
@@ -530,7 +533,43 @@ impl FailureCursor {
                 }
             }
         }
-        Ok(())
+        Ok(0)
+    }
+
+    fn seek_flat(
+        &mut self,
+        array: &dyn Array,
+        field: &FieldSpec,
+        index: usize,
+        rule: PreparedRule,
+        limit: usize,
+    ) -> Result<u8, CoreError> {
+        // Nearby failures are common in dense reports. Keep the direct path
+        // for those and reuse a tile's bounds after finding its first failure.
+        const LOOKAHEAD: usize = 8;
+        const TILE: usize = 8 * 1024;
+        let view = ScalarView::new(array, field.primitive)?;
+        let code = |pos| Ok(view.code(field, pos));
+        let start = self.row;
+        let next = self.end.max(start.saturating_add(LOOKAHEAD)).min(limit);
+        self.find_cell(start..next, code)?;
+        if self.code.is_some() || next == limit {
+            return Ok(0);
+        }
+
+        // A zero-cap accumulator reuses the typed count kernels without heap
+        // storage or updates to the call's exact counts and summaries.
+        let mut probe = Accumulator::try_new(0)?;
+        for start in (next..limit).step_by(TILE) {
+            let end = start.saturating_add(TILE).min(limit);
+            probe.scan_flat(array, field, index, rule, start..end)?;
+            if probe.error_count != 0 {
+                self.end = end;
+                self.find_cell(start..end, code)?;
+                break;
+            }
+        }
+        Ok(probe.backends)
     }
 
     fn find_cell(

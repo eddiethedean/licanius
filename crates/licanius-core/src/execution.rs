@@ -253,7 +253,7 @@ impl<'schema> ArrowExecution<'schema> {
                 )?;
                 self.total.sample_limit = cap;
                 let quota = available_details(remaining, self.total.error_count - previous);
-                self.fill.append(
+                self.total.backends |= self.fill.append(
                     schema,
                     batch,
                     (0..rows, 0),
@@ -261,9 +261,6 @@ impl<'schema> ArrowExecution<'schema> {
                     row_base,
                     quota,
                 )?;
-                if quota != 0 {
-                    self.total.backends |= crate::simd::PORTABLE;
-                }
             } else {
                 self.total.scan_batch(schema, batch, 0..rows, None)?;
             }
@@ -292,7 +289,7 @@ impl<'schema> ArrowExecution<'schema> {
                 let mut unfilled = remaining;
                 for (index, local) in partitions.iter().enumerate() {
                     let quota = available_details(unfilled, local.error_count);
-                    self.fill.append(
+                    self.total.backends |= self.fill.append(
                         schema,
                         batch,
                         (partition(rows, active, index), index),
@@ -300,9 +297,6 @@ impl<'schema> ArrowExecution<'schema> {
                         row_base,
                         quota,
                     )?;
-                    if quota != 0 {
-                        self.total.backends |= crate::simd::PORTABLE;
-                    }
                     unfilled -= quota;
                     if unfilled == 0 {
                         break;

@@ -389,6 +389,45 @@ def test_large_cap_skips_clean_fields_per_partition_and_batch(workers):
             assert report.effective_workers > 1
 
 
+@pytest.mark.parametrize("summarize", (False, True))
+def test_large_prefix_skips_flat_tiles_and_keeps_ordered_primary_codes(summarize):
+    class Sparse(ValidationModel):
+        number: Annotated[UInt64, Range(1, 4)]
+        flag: Annotated[Bool, Eq(True)]
+        score: Annotated[Float64, Range(-2.0, 2.0)]
+
+    rows = 170_000
+    numbers = [2] * rows
+    flags = [True] * rows
+    scores = [1.0] * rows
+    numbers[75_000] = 0
+    flags[75_000] = None
+    flags[150_000] = False
+    scores[75_000] = float("nan")
+    scores[75_001] = 3.0
+    numbers[-1] = 7
+    data = pa.record_batch(
+        [pa.array(numbers, type=pa.uint64()), pa.array(flags), pa.array(scores)],
+        names=["number", "flag", "score"],
+    )
+    report = Sparse.compile().validate_many(data, max_errors=1025, summarize=summarize)
+    assert report.errors == (
+        ValidationIssue(75_000, 0, "number", "lower_bound"),
+        ValidationIssue(75_000, 1, "flag", "null_not_allowed"),
+        ValidationIssue(75_000, 2, "score", "non_finite"),
+        ValidationIssue(75_001, 2, "score", "upper_bound"),
+        ValidationIssue(150_000, 1, "flag", "not_equal"),
+        ValidationIssue(rows - 1, 0, "number", "upper_bound"),
+    )
+    assert report.error_count == 6
+    assert not report.truncated
+    if summarize:
+        assert {group.code for group in report.failure_summary} == {
+            "lower_bound", "upper_bound", "null_not_allowed", "not_equal", "non_finite",
+        }
+        assert sum(group.count for group in report.failure_summary) == 6
+
+
 def test_large_cap_structural_report_keeps_exact_count_and_detail():
     schema = model(Annotated[UInt8, Dictionary(Int16)]).compile()
     cap = 1_000_000
