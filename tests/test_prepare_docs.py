@@ -4,6 +4,7 @@ import json
 import re
 import sys
 import weakref
+from io import StringIO
 
 import pytest
 
@@ -193,6 +194,32 @@ def test_benchmark_guide_releases_reports_between_samples(monkeypatch, capsys):
     result = json.loads(capsys.readouterr().out)
     assert len(result["validation_ns"]) == 5
     assert result["managed_bytes"] > 0 and result["effective_workers"] == 1
+
+
+@pytest.mark.parametrize(("csv_text", "message"), [
+    ("percent,percent,active\n999,25,true\n", "CSV header"),
+    ("unexpected\n", "CSV header"),
+    ("", "CSV header"),
+    ("percent,active\n25,true\n40\n", "record ending at line 3"),
+    ("percent,active\n25,true,false\n", "record ending at line 2"),
+])
+def test_csv_recipe_rejects_malformed_input(csv_text, message):
+    import licanius as lc
+
+    class Reading(lc.ValidationModel):
+        percent: lc.UInt8
+        active: bool | None
+
+    guide = ROOT / "docs/guide/CSV_RECORDS.md"
+    example = guide.read_text(encoding="utf-8").split("```python\n", 1)[1].split("```", 1)[0]
+    recipe = {"__name__": "__main__"}
+    exec(compile(example, str(guide), "exec"), recipe)
+    records = recipe["csv_records"](StringIO(csv_text), ("percent", "active"))
+    with pytest.raises(lc.ProducerError) as error:
+        Reading.compile().validate_rows(records, coerce=True)
+    cause = error.value.__cause__
+    assert isinstance(cause, ValueError)
+    assert message in str(cause)
 
 
 def test_reference_documents_all_public_names_and_report_fields():

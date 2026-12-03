@@ -36,7 +36,7 @@ Create a fresh reader or iterator for a full retry. If a pull is blocking, set a
 
 ## ProducerError
 
-A producer callback failed during export or iteration. Inspect the original cause in a private debugging environment when available. Build a fresh reader after correcting the producer failure. Upstream exception text can include paths, identifiers, or input data. For production logging, see [logging and data exposure](PRODUCTION.md#log-report-metadata).
+A producer callback failed during export or iteration. Inspect the message and any chained cause in a private debugging environment. Both can include upstream paths, identifiers, or input data. Build a fresh reader after correcting the producer failure. For production logging, see [logging and data exposure](PRODUCTION.md#log-report-metadata).
 
 ## The error list is empty or shorter than error_count
 

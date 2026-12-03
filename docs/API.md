@@ -140,7 +140,7 @@ assert report.error_count == 1 and report.errors == ()
 
 **Inputs** One Python record. The supported shape is an exact built-in dictionary with exact string keys. `coerce=True` checks explicit scalar conversions.
 
-**Returns** A `ValidationReport` with row index zero on any issue. A malformed record produces an invalid report with one `invalid_row` issue.
+**Returns** A `ValidationReport` with row index zero on any retained issue. A dict subclass or any other input that fails the exact `dict` type check produces one `invalid_row` issue. In an exact `dict`, each key that fails the exact `str` type check produces one `invalid_key` issue. `max_errors` caps retained details.
 
 **Raises** `InvalidOptionError` for invalid options and `MemoryBudgetError` for an insufficient managed workspace budget. See [Exceptions](#exceptions) for other runtime failures.
 
