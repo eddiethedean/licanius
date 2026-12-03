@@ -34,6 +34,33 @@ Built-in aliases and constraint restrictions are documented under [supported typ
 
 Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
+## Example setup
+
+Run this setup once before the individual method examples. Use the [Arrow install path](guide/INSTALL.md#arrow-tables-batches-and-streams) for examples that import PyArrow.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+
+
+class Reading(lc.ValidationModel):
+    value: Annotated[lc.UInt64, lc.Ge(1)]
+
+
+schema = Reading.compile()
+records = [{"value": 2}, {"value": 0}]
+```
+
+`Model.compile()` takes the class's declarations and returns its cached compiled schema. It raises `SchemaError` when the declarations cannot be compiled. `Model.clear_schema_cache()` takes no arguments and returns `None`. The next call compiles a new snapshot.
+
+```python
+assert Reading.compile() is schema
+Reading.clear_schema_cache()
+assert Reading.compile() is not schema
+assert schema.validate_row({"value": 2}).valid
+```
+
 ## CompiledSchema
 
 Construct using `Model.compile()`. `fields` is the tuple of declared Python field names in declaration order, and `model_name` is the declared class name. The object is immutable.
@@ -68,7 +95,21 @@ Construct using `Model.compile()`. `fields` is the tuple of declared Python fiel
     ) -> ValidationReport
     ```
 
-Strict CPU Arrow validation of matching existing data. Returns a frozen report on completion. Structural mismatch raises rather than yielding a data report. Consumes a one-pass stream to exhaustion subject to `max_batches` (includes empty batches). See [Arrow validation](guide/ARROW.md).
+**Inputs** A compatible CPU Arrow table, record batch, or stream. Column names, order, and physical types must match. A one-pass stream is consumed to exhaustion within `max_batches`, which includes empty batches. See [Arrow validation](guide/ARROW.md).
+
+**Returns** A frozen `ValidationReport` with exact issue counts and an ordered detail sample. A completed scan with invalid values has `valid=False`. Use `summarize=True` for grouped counts.
+
+**Raises** `SchemaMismatchError` for readable incompatible schemas, `UnsupportedInputError` for unsupported inputs, `ProducerError` on export or iteration failure, and `LimitExceededError` on excess batches. Resource and option failures are listed under [Exceptions](#exceptions).
+
+**Example**
+
+```python
+import pyarrow as pa
+
+table = pa.table({"value": pa.array([2, 0], type=pa.uint64())})
+report = schema.validate_many(table, max_errors=0, summarize=True)
+assert report.error_count == 1 and report.errors == ()
+```
 
 ### validate_row
 
@@ -97,7 +138,18 @@ Strict CPU Arrow validation of matching existing data. Returns a frozen report o
     ) -> ValidationReport
     ```
 
-Validate one record with the same shape and value semantics as a one-item row batch. Zero-based row index is 0. An individual malformed record yields an invalid report.
+**Inputs** One Python record. The supported shape is an exact built-in dictionary with exact string keys. `coerce=True` checks explicit scalar conversions.
+
+**Returns** A `ValidationReport` with row index zero on any retained issue. A dict subclass or any other input that fails the exact `dict` type check produces one `invalid_row` issue. In an exact `dict`, each key that fails the exact `str` type check produces one `invalid_key` issue. `max_errors` caps retained details.
+
+**Raises** `InvalidOptionError` for invalid options and `MemoryBudgetError` for an insufficient managed workspace budget. See [Exceptions](#exceptions) for other runtime failures.
+
+**Example**
+
+```python
+report = schema.validate_row({"value": 0})
+assert (report.errors[0].row, report.errors[0].code) == (0, "lower_bound")
+```
 
 ### validate_rows
 
@@ -128,7 +180,18 @@ Validate one record with the same shape and value semantics as a one-item row ba
     ) -> ValidationReport
     ```
 
-Validate a finite iterable of records without collecting or reconstructing it. `coerce=True` checks converted native values without returning converted Python objects. An unsupported top-level collection raises; malformed items and key/field errors are reported. See [Python records](guide/ROWS.md).
+**Inputs** A finite iterable of Python records. `max_rows` limits validated items and can require an extra read to distinguish exhaustion. `coerce=True` checks converted native values. See [Python record shape](guide/ROWS.md#shape-and-ordering).
+
+**Returns** One `ValidationReport`. Malformed items and field issues are reported at their input positions. The iterable is consumed and the return value contains diagnostics.
+
+**Raises** `UnsupportedInputError` for an unsupported top-level input, `ProducerError` for an iterator failure, and `LimitExceededError` for excess records. See [Exceptions](#exceptions) for resource and option errors.
+
+**Example**
+
+```python
+report = schema.validate_rows(iter(records), max_rows=2, max_errors=1)
+assert report.rows_examined == 2 and report.errors[0].row == 1
+```
 
 ### coerce_rows
 
@@ -167,7 +230,18 @@ Validate a finite iterable of records without collecting or reconstructing it. `
     ]
     ```
 
-Require an exact list, validate with explicit coercion, and return canonical dictionaries on success. Return the input list by identity if no conversions are needed; otherwise copy only changed dictionaries into a new list. Invalid input returns `(report, None)`; unsupported top-level inputs and resource failures raise. See [coercion](guide/COERCION.md).
+**Inputs** An exact built-in list of records. Scalar conversions follow the [coercion rules](guide/COERCION.md#conversion-rules).
+
+**Returns** `(report, normalized)`. A valid canonical list is returned by identity. If conversion changes values, the result is a new list with copies of changed dictionaries. Invalid records produce `(report, None)`.
+
+**Raises** `UnsupportedInputError` for an unsupported top-level input, `LimitExceededError` for excess records, and `MemoryBudgetError` or `InvalidOptionError` for resource or option failures.
+
+**Example**
+
+```python
+report, normalized = schema.coerce_rows([{"value": "2"}])
+assert report.valid and normalized == [{"value": 2}]
+```
 
 ### check_schema
 
@@ -180,7 +254,19 @@ check_schema(
 ) -> SchemaReport
 ```
 
-Metadata-only Arrow compatibility, using an available schema exporter such as `table.schema`. Does not export data, pull a batch or scan values. Readable incompatible metadata yields a `SchemaReport`; unsupported or failed metadata export raises.
+**Inputs** An Arrow schema exporter, such as `table.schema`. The operation reads schema metadata.
+
+**Returns** A `SchemaReport` with compatibility issues for readable metadata. Its `valid` field describes structure. Use `validate_many` to scan values.
+
+**Raises** `UnsupportedInputError` for unsupported metadata, `ProducerError` for a failed export, and `MemoryBudgetError` or `InvalidOptionError` for resource or option failures.
+
+**Example**
+
+```python
+import pyarrow as pa
+
+assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
+```
 
 ### estimate_workspace
 
@@ -206,7 +292,22 @@ Metadata-only Arrow compatibility, using an available schema exporter such as `t
     ) -> WorkspaceEstimate
     ```
 
-Estimate native capacity through the same checked planner as validation; modes are `arrow`, `rows`, `rows_coerce`, and `rows_output`. Pass the same cap, worker ceiling and summary setting as validation. Estimates are exact for known serial reservations and conservative for adaptive worker requests. The estimate covers reserved capacity in bytes.
+**Inputs** Mode `arrow`, `rows`, `rows_coerce`, or `rows_output`. Pass the same cap, worker ceiling, and summary setting as the intended validation call. Row modes use `workers=1`.
+
+**Returns** A `WorkspaceEstimate` in managed native bytes. Its status describes the reservation assumptions. See [workspace estimate statuses](#workspace-estimate-statuses).
+
+**Raises** `InvalidOptionError` for invalid modes, options, or overflow in a checked capacity calculation.
+
+**Example**
+
+```python
+options = {"max_errors": 0, "summarize": True}
+estimate = schema.estimate_workspace(mode="rows", **options)
+report = schema.validate_rows(records, memory_budget=estimate.required_bytes, **options)
+assert report.managed_bytes == estimate.required_bytes
+```
+
+See [the Arrow budget example](guide/RESOURCES.md#try-an-arrow-workspace-budget) for a matching budget and a one-byte-short failure.
 
 </div>
 
@@ -230,7 +331,24 @@ Reports, issues and estimates are frozen dataclasses. Tuples are immutable; no r
 | `managed_bytes: int` | Accounted native workspace capacity in bytes |
 | `capacities: tuple[tuple[str, int], ...]` | Itemized managed byte categories |
 
-`ValidationReport.raise_for_errors() -> None` returns normally on a valid report; otherwise raises `ValidationError` containing that report. No rescan occurs.
+**Inputs** `ValidationReport.raise_for_errors()` uses the completed report and takes no arguments.
+
+**Returns** `None` when the report is valid.
+
+**Raises** `ValidationError` containing the same report when the report is invalid.
+
+**Example**
+
+```python
+report = schema.validate_row({"value": 0})
+try:
+    report.raise_for_errors()
+except lc.ValidationError as exc:
+    assert exc.report is report
+else:
+    raise AssertionError("Expected an invalid report")
+```
+
 
 | `ValidationIssue` field | Meaning |
 |---|---|
@@ -278,6 +396,14 @@ A `FailureCount` has `field_index: int | None`, `field: str | None`, `code: str`
 | `requested_workers: int` | Accepted worker ceiling |
 | `effective_workers_upper_bound: int` | Maximum partition count covered by the reservation |
 | `worker_assumptions: tuple[str, ...]` | Conditions used to derive the bound |
+
+### Workspace estimate statuses
+
+| `WorkspaceEstimate.estimate` | Reservation described |
+|---|---|
+| `exact_for_matching_declared_schemas` | Serial Arrow capacity for matching inputs. A metadata mismatch can need additional managed diagnostic space. |
+| `conservative_for_requested_workers` | Arrow capacity for the requested worker ceiling. Actual partition planning can use fewer workers. |
+| `exact_for_reserved_rust_vectors` | Reserved native capacity for the selected Python-record mode. Returned Python objects use separate memory. |
 
 ## Diagnostic codes
 

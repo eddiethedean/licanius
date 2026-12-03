@@ -96,6 +96,7 @@ nav:
   - Project:
       - Roadmap: ROADMAP.md
       - Changelog: CHANGELOG.md
+      - Upgrade from 0.3 to 0.4: docs/guide/UPGRADE_04.md
       - Security: SECURITY.md
       - Release evidence:
           - Phase 0.4.0: docs/releases/0.4.0.md

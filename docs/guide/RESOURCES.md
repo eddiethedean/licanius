@@ -123,3 +123,36 @@ assert invalid == [1, 2]
 ```
 
 A structural or producer exception ends the current call. If your application requires an all-or-nothing decision across multiple calls, stage the results and apply the decision after every batch succeeds.
+
+## Try an Arrow workspace budget
+
+Reuse the cap, worker ceiling, and summary setting for both the estimate and the validation call. This example uses a matching schema and one requested worker, so the serial reservation is exact.
+
+```python
+import pyarrow as pa
+
+from licanius import MemoryBudgetError, UInt64, ValidationModel
+
+
+class Reading(ValidationModel):
+    value: UInt64
+
+
+schema = Reading.compile()
+table = pa.table({"value": pa.array([2, 3], type=pa.uint64())})
+options = {"max_errors": 8, "workers": 1, "summarize": True}
+estimate = schema.estimate_workspace(mode="arrow", **options)
+assert estimate.estimate == "exact_for_matching_declared_schemas"
+
+report = schema.validate_many(table, memory_budget=estimate.required_bytes, **options)
+assert report.valid and report.managed_bytes == estimate.required_bytes
+
+try:
+    schema.validate_many(table, memory_budget=estimate.required_bytes - 1, **options)
+except MemoryBudgetError as exc:
+    assert exc.required_bytes == estimate.required_bytes
+else:
+    raise AssertionError("Expected a budget failure")
+```
+
+A larger worker request produces a conservative estimate. Check the observed capacity in `report.managed_bytes`. [Estimate statuses](../API.md#workspace-estimate-statuses)
