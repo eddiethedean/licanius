@@ -193,13 +193,14 @@ def test_readme_benchmark_claims_match_versioned_evidence():
     assert (root / logo[2]).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     assert "sword validation mark" in (root / "docs/assets/licanius-mark.svg").read_text(encoding="utf-8")
     chart_images = [image for image in images if image[2].startswith("docs/benchmark-graphics/")]
-    assert len(images) == 2
-    alt, sha, asset = chart_images[0]
-    assert len(chart_images) == 1
-    assert alt and len(sha) == 40 and asset == "docs/benchmark-graphics/phase-0.4.0-arrow.png"
-    png = root / asset
-    assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-    assert "Licanius 0.4.0" in png.with_suffix(".svg").read_text(encoding="utf-8")
+    assert len(images) == 3
+    assert {asset for _, _, asset in chart_images} == {
+        "docs/benchmark-graphics/phase-0.4.0-layout-latency.png",
+        "docs/benchmark-graphics/phase-0.4.0-managed-workspace.png",
+    }
+    for alt, commit, asset in chart_images:
+        assert alt and len(commit) == 40
+        assert (root / asset).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
     # The historical comparison retains its original PNG and SVG charts.
     peers, history = benchmarks.split("## Historical 0.2.0 comparisons", 1)
