@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "outDir": "build",
+    "strict": true,
+    "skipLibCheck": true,
+    "plugins": [{ "transform": "typia/lib/transform" }]
+  },
+  "files": ["typia.ts"]
+}

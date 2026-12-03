@@ -7,7 +7,7 @@ use std::mem::size_of;
 use std::ptr;
 use std::slice;
 
-use super::NativeUnsupportedInputError;
+use crate::NativeUnsupportedInputError;
 
 pub(super) fn import_record_schema(
     schema: &FFI_ArrowSchema,

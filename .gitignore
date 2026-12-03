@@ -9,6 +9,8 @@ __pycache__/
 .ruff_cache/
 .coverage
 benchmarks/results/
+/benchmarks/cross_language/build/
+/benchmarks/cross_language/node_modules/
 
 /.docs-source/
 /site/

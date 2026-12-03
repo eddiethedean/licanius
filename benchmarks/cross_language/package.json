@@ -1,0 +1,24 @@
+{
+  "name": "licanius-cross-language-benchmarks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tspc -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
+    "@frictionless-ts/table": "1.0.3",
+    "ajv": "8.20.0",
+    "apache-arrow": "21.2.0",
+    "nodejs-polars": "0.22.2",
+    "typia": "12.2.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "ts-patch": "3.3.0",
+    "typescript": "5.9.2"
+  }
+}

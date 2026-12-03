@@ -7,6 +7,7 @@ import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import gc
+from importlib.machinery import EXTENSION_SUFFIXES
 from importlib.metadata import version
 import json
 import os
@@ -18,8 +19,6 @@ import sys
 import time
 from zipfile import ZipFile
 
-import psutil
-
 from run_phase_02 import (
     build_licanius_model, command_version, cpu_model, file_sha256, make_rows,
     parent_run, polars_count, pyarrow_count,
@@ -30,6 +29,52 @@ WORKERS = (1, 2, 4, 6, 8, 12)
 FIELDS = ("employee_id", "age", "salary")
 ROWS_FIELDS = (*FIELDS, "active")
 KEY_LAYOUTS = ("runtime", "shuffled", "runtime-shuffled")
+ROW_PATTERNS = ("valid", "range", "missing", "null", "mixed", "coerce", "output")
+ARROW_PATTERNS = (
+    "valid", "full-domain", "dense", "sparse", "late", "interleaved",
+    "nullable", "nonfinite", "clustered", "alternating", "all-null",
+)
+NATIVE_MODULE_FILES = tuple(f"_native{suffix}" for suffix in EXTENSION_SUFFIXES)
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def row_case_options(case):
+    iterable = case.endswith("+iterable")
+    pattern, separator, key_layout = case.removesuffix("+iterable").partition("+")
+    if pattern not in ROW_PATTERNS:
+        raise ValueError(f"unknown Python record pattern: {pattern}")
+    if separator and key_layout not in KEY_LAYOUTS:
+        raise ValueError(f"unknown Python record key layout: {key_layout}")
+    if iterable and pattern == "output":
+        raise ValueError("iterable scenarios require a report-only call")
+    return pattern, key_layout, iterable
+
+
+def parse_scenario(scenario):
+    category, size, shape, option = scenario.split(":")
+    size = int(size)
+    if size < 0:
+        raise ValueError("row count must be nonnegative")
+    if category == "width":
+        width = int(shape)
+        if width < 1 or option not in ("range", "eqne", "multiple", "combined"):
+            raise ValueError("width cases require a positive field count and a known rule set")
+        return category, size, width, option
+    if category == "arrow":
+        if shape not in ARROW_PATTERNS:
+            raise ValueError(f"unknown Arrow pattern: {shape}")
+    elif category == "rows":
+        row_case_options(shape)
+    else:
+        raise ValueError(f"unknown scenario category: {category}")
+    cap = int(option)
+    if not 0 <= cap <= 2**32 - 1:
+        raise ValueError("error cap must be a nonnegative u32")
+    return category, size, shape, cap
 
 
 def matrix(groups, portable):
@@ -74,7 +119,7 @@ def matrix(groups, portable):
     add("scheduling", "arrow:5000000:valid:100", "candidate-4-large-chunked")
 
     for n in (100_000, 500_000):
-        for pattern in ("valid", "range", "missing", "null", "mixed", "coerce", "output"):
+        for pattern in ROW_PATTERNS:
             add("rows", f"rows:{n}:{pattern}:100", "published", "candidate-1", "candidate-1-summary")
         for cap in (0, 1):
             add("rows", f"rows:{n}:mixed:{cap}", "published", "candidate-1", "candidate-1-summary")
@@ -93,7 +138,7 @@ def matrix(groups, portable):
     return list({(scenario, engine): group for group, scenario, engine in cells}.items())
 
 
-def arrow_input(n, pattern):
+def arrow_input(n, pattern, cap):
     import numpy as np
 
     ids = np.arange(1, n + 1, dtype=np.uint64)
@@ -102,10 +147,13 @@ def arrow_input(n, pattern):
     mask = None
     groups = Counter()
     defects = []
+    if n == 0:
+        return (ids, ages, salaries), mask, groups, defects
 
     def channel(field, code, rows):
-        groups[field, code] = len(rows)
-        defects.extend((row, field, code) for row in rows[:2048])
+        if rows:
+            groups[field, code] = len(rows)
+            defects.extend((row, field, code) for row in rows[:cap])
 
     if pattern == "dense":
         ids.fill(0)
@@ -144,7 +192,7 @@ def arrow_input(n, pattern):
         for offset in (0, 1):
             indices = range(offset, n, 211)
             groups[2, "non_finite"] += len(indices)
-            defects.extend((row, 2, "non_finite") for row in indices[:2048])
+            defects.extend((row, 2, "non_finite") for row in indices[:cap])
     elif pattern in ("clustered", "alternating", "all-null"):
         mask = np.zeros(n, dtype=bool)
         affected = {
@@ -179,17 +227,23 @@ def report_verifier(n, groups, prefix, cap, fields, summarize):
     expected_summary = [(f, fields[f], code, total) for (f, code), total in sorted(groups.items())]
 
     def verify(report):
-        assert report.rows_examined == n and report.error_count == count
-        assert report.valid == (count == 0) and report.truncated == (count > cap)
-        assert [(e.row, e.field_index, e.field, e.code) for e in report.errors] == expected_prefix
+        require(report.rows_examined == n and report.error_count == count,
+                f"expected {n} rows and {count} errors, got {report.rows_examined} and {report.error_count}")
+        require(report.valid == (count == 0) and report.truncated == (count > cap),
+                "validation report flags differ from the oracle")
+        details = [(e.row, e.field_index, e.field, e.code) for e in report.errors]
+        require(details == expected_prefix, "validation report detail prefix differs from the oracle")
+        summary = getattr(report, "failure_summary", None)
         if summarize:
-            assert [(g.field_index, g.field, g.code, g.count) for g in report.failure_summary] == expected_summary
+            require(summary is not None, "validation report omitted the requested summary")
+            entries = [(g.field_index, g.field, g.code, g.count) for g in summary]
+            require(entries == expected_summary, "validation report summary differs from the oracle")
         else:
-            assert getattr(report, "failure_summary", None) is None
+            require(summary is None, "validation report returned an unrequested summary")
         capacities = dict(report.capacities)
-        assert report.managed_bytes == sum(capacities.values())
+        require(report.managed_bytes == sum(capacities.values()), "managed bytes differ from workspace categories")
         return {
-            "error_count": count, "samples": len(report.errors), "managed_bytes": report.managed_bytes,
+            "error_count": report.error_count, "samples": len(report.errors), "managed_bytes": report.managed_bytes,
             "capacities": capacities, "effective_workers": getattr(report, "effective_workers", 1 if n else 0),
             "backends": getattr(report, "simd_backends", None),
         }
@@ -201,7 +255,7 @@ def arrow_case(n, pattern, cap, engine):
     import licanius
     import pyarrow as pa
 
-    arrays, mask, groups, prefix = arrow_input(n, pattern)
+    arrays, mask, groups, prefix = arrow_input(n, pattern, cap)
     batch = pa.RecordBatch.from_arrays(
         [pa.array(arrays[0]), pa.array(arrays[1]), pa.array(arrays[2], mask=mask)], FIELDS,
     )
@@ -215,7 +269,7 @@ def arrow_case(n, pattern, cap, engine):
         expected = call()
 
         def verify_read(result):
-            assert result == expected
+            require(result == expected, "read reduction differs from the reference result")
             return {"read_reduction": result}
 
         metadata.update(contract="physical-width NumPy sums, no validation", layout="prepared NumPy views")
@@ -226,7 +280,7 @@ def arrow_case(n, pattern, cap, engine):
     if engine.startswith("polars") or engine.endswith("-frame"):
         import polars as pl
 
-        assert pl.thread_pool_size() == requested
+        require(pl.thread_pool_size() == requested, "Polars thread pool size differs from the requested worker count")
         frame = pl.DataFrame({name: array for name, array in zip(FIELDS, arrays)})
         if mask is not None:
             frame = frame.with_columns(pl.when(pl.Series(mask)).then(None).otherwise(pl.col("salary")).alias("salary"))
@@ -238,7 +292,7 @@ def arrow_case(n, pattern, cap, engine):
         call = (lambda: pyarrow_count(table)) if engine == "pyarrow" else (lambda: polars_count(frame))
 
         def verify_count(count):
-            assert count == sum(groups.values())
+            require(count == sum(groups.values()), "peer Arrow error count differs from the oracle")
             return {"error_count": count}
 
         metadata["contract"] = "schema guard and full invalid cell counts"
@@ -291,9 +345,12 @@ def arrow_case(n, pattern, cap, engine):
 
 
 def rows_case(n, case, cap, engine):
+    pattern, key_layout, iterable = row_case_options(case)
+    if iterable and engine.startswith(("pydantic", "msgspec")):
+        raise ValueError("iterable scenarios require a Licanius report-only call")
+
     import licanius
 
-    pattern, _, key_layout = case.partition("+")
     input_rows = make_rows(n, 100 if pattern in ("coerce", "output") else 0)
     groups = Counter()
     prefix = []
@@ -314,12 +371,10 @@ def rows_case(n, case, cap, engine):
             if len(prefix) < cap:
                 prefix.append((row, field, code))
     if key_layout:
-        if key_layout not in KEY_LAYOUTS:
-            raise ValueError(f"unknown Python record key layout: {key_layout}")
         order = list(ROWS_FIELDS)
         if "shuffled" in key_layout:
             random.Random(SEED).shuffle(order)
-            assert tuple(order) != ROWS_FIELDS
+            require(tuple(order) != ROWS_FIELDS, "shuffled key layout retained the original field order")
         runtime = key_layout.startswith("runtime")
         for index, row in enumerate(input_rows):
             input_rows[index] = {
@@ -328,11 +383,13 @@ def rows_case(n, case, cap, engine):
             }
         if input_rows:
             first_keys = tuple(input_rows[0])
-            assert first_keys == tuple(order)
-            assert all((key is name) != runtime for key, name in zip(first_keys, order))
+            require(first_keys == tuple(order), "prepared record uses the wrong field order")
+            require(all((key is name) != runtime for key, name in zip(first_keys, order)),
+                    "prepared record uses the wrong key identities")
     summarize = engine.endswith("-summary")
     metadata = {"rows": n, "requested_workers": 1, "max_errors": cap, "summarize": summarize,
                 "layout": "prepared Python dictionaries", "key_layout": key_layout or "reused",
+                "source": "one-pass iterator" if iterable else "exact list",
                 "contract": "full bounded report"}
     if engine.startswith(("pydantic", "msgspec")):
         return rows_peer(input_rows, engine, sum(groups.values()), prefix, metadata)
@@ -348,14 +405,21 @@ def rows_case(n, case, cap, engine):
 
         def verify(result):
             report, output = result
-            assert output is not input_rows and len(output) == n
+            require(output is not None and len(output) == n, "normalized output length differs from input")
+            require((output is input_rows) == (n == 0), "normalized output uses the wrong list identity")
+            if not n:
+                return verify_report(report)
             for index in {0, n // 2, n - 1}:
-                assert output[index] == {"employee_id": index + 1, "age": 35, "salary": 1000.0, "active": True}
-                assert input_rows[index]["age"] == "35"
-                assert all(a is b for a, b in zip(output[index], input_rows[index], strict=True))
+                expected = {"employee_id": index + 1, "age": 35, "salary": 1000.0, "active": True}
+                require(output[index] == expected, "normalized record differs from the oracle")
+                require(input_rows[index]["age"] == "35", "normalization mutated the source record")
+                require(all(a is b for a, b in zip(output[index], input_rows[index], strict=True)),
+                        "normalization changed original key identities")
             return verify_report(report)
     else:
-        call = lambda: schema.validate_rows(input_rows, coerce=pattern == "coerce", **options)
+        call = lambda: schema.validate_rows(
+            iter(input_rows) if iterable else input_rows, coerce=pattern == "coerce", **options,
+        )
         verify = verify_report
     return call, verify, metadata, None
 
@@ -384,7 +448,7 @@ def rows_peer(rows, engine, expected, prefix, metadata):
             return bad
 
         def verify(result):
-            assert result == expected
+            require(result == expected, "peer invalid record count differs from the oracle")
             return {"invalid_records": result}
 
         metadata["contract"] = "full scan; constructs and discards each valid object; counts invalid records"
@@ -404,13 +468,14 @@ def rows_peer(rows, engine, expected, prefix, metadata):
 
         def verify(result):
             if not expected:
-                assert len(result) == count
+                require(not isinstance(result, exc_type) and len(result) == count,
+                        "peer returned the wrong number of valid records")
                 return {"rows_returned": len(result)}
-            assert isinstance(result, exc_type)
+            require(isinstance(result, exc_type), "peer accepted invalid records")
             if is_pydantic:
-                assert result.error_count() == expected
-                return {"error_count": expected}
-            assert f"$[{prefix[0][0]}]" in str(result)
+                require(result.error_count() == expected, "peer record error count differs from the oracle")
+                return {"error_count": result.error_count()}
+            require(f"$[{prefix[0][0]}]" in str(result), "peer failed at a different record than expected")
             return {"failed_fast_at_row": prefix[0][0]}
 
         metadata["contract"] = ("retained models or full error collection" if is_pydantic else
@@ -419,18 +484,18 @@ def rows_peer(rows, engine, expected, prefix, metadata):
 
 
 def prepare(scenario, engine):
-    category, size, shape, cap = scenario.split(":")
+    category, size, shape, option = parse_scenario(scenario)
     if category == "arrow":
-        return arrow_case(int(size), shape, int(cap), engine)
+        return arrow_case(size, shape, option, engine)
     if category == "rows":
-        return rows_case(int(size), shape, int(cap), engine)
+        return rows_case(size, shape, option, engine)
 
     import licanius
     import numpy as np
     import pyarrow as pa
     from phase02_release_matrix import WIDTHS, model, wide_declarations
 
-    rows, width, rules = int(size), int(shape), cap
+    rows, width, rules = size, shape, option
     declarations = wide_declarations(licanius, width, rules)
     columns = []
     for i in range(width):
@@ -450,7 +515,20 @@ def prepare(scenario, engine):
 
 def worker(args):
     if args.package_path:
-        sys.path.insert(0, args.package_path)
+        site = Path(args.package_path).resolve()
+        sys.path.insert(0, str(site))
+
+        import licanius
+        from licanius import _native
+
+        expected = site / "licanius"
+        # Python startup hooks can import a different install before sys.path changes.
+        for module, names in ((licanius, ("__init__.py",)), (_native, NATIVE_MODULE_FILES)):
+            loaded_from = getattr(module, "__file__", None)
+            if loaded_from is None or Path(loaded_from).resolve() not in {expected / name for name in names}:
+                raise RuntimeError(
+                    f"expected {module.__name__} in {expected}, loaded from {loaded_from}"
+                )
     call, verify, metadata, executor = prepare(args.scenario, args.engine)
     try:
         for _ in range(args.warmups):
@@ -461,7 +539,7 @@ def worker(args):
         calls_per_sample = 64 if tiny and args.warmups else 1
         print(json.dumps({"phase": "ready", "scenario": args.scenario, "engine": args.engine,
                           "calls_per_sample": calls_per_sample, **metadata}), flush=True)
-        assert sys.stdin.readline().strip() == "START"
+        require(sys.stdin.readline().strip() == "START", "parent did not release benchmark worker")
         timings = []
         individual = []
         for _ in range(args.repetitions):
@@ -470,9 +548,12 @@ def worker(args):
                 value = call()
             timings.append((time.perf_counter_ns() - start) / calls_per_sample)
             verified = verify(value)
-            if "individual_ns" in verified:
-                individual.append(verified["individual_ns"])
+            individual_ns = verified.pop("individual_ns", None)
+            if individual_ns is not None:
+                individual.append(individual_ns)
             del value
+        import psutil
+
         hwm = getattr(psutil.Process().memory_info(), "peak_wset", None)
         try:
             import resource
@@ -493,6 +574,9 @@ def check_artifact(site, wheel):
         files = [name for name in archive.namelist() if name.startswith("licanius/") and not name.endswith("/")]
         if not files or any((site / name).read_bytes() != archive.read(name) for name in files):
             raise ValueError(f"{site} differs from {wheel}")
+        for name in NATIVE_MODULE_FILES:
+            if f"licanius/{name}" not in files and (site / "licanius" / name).is_file():
+                raise ValueError(f"{site} contains a native module absent from {wheel}: {name}")
     return {"filename": wheel.name, "sha256": file_sha256(wheel)}
 
 
@@ -532,6 +616,8 @@ def main():
         parser.error("the baseline does not match an independently verified 0.2.0 release wheel")
     if args.output is None:
         parser.error("--output is required")
+    import psutil
+
     configuration = {"processes": args.processes, "warmups": args.warmups, "repetitions": args.repetitions,
                      "shuffle_seed": SEED, "rss_interval_ms": 1, "groups": args.groups}
     evidence = {"configuration": configuration, "artifacts": artifacts, "platform": platform.platform(),
