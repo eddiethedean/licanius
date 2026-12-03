@@ -146,6 +146,8 @@ def test_homepage_code_example_is_executable(capsys):
 
 @pytest.mark.parametrize("path", [
     "docs/guide/QUICKSTART.md",
+    "docs/guide/PARQUET.md",
+    "docs/guide/CSV_RECORDS.md",
     "docs/guide/SCHEMAS.md",
     "docs/guide/ARROW.md",
     "docs/guide/ROWS.md",

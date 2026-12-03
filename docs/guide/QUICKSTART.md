@@ -34,7 +34,9 @@ Expected output:
 1 lower_bound
 ```
 
-`check_schema` checks column names, order, and physical types. The validation call checks the values. Here `pa.uint64()` matches the `UInt64` declaration, and row indices start at zero. Use the same compiled schema for subsequent batches. [Arrow validation](ARROW.md)
+`check_schema` checks column names, order, and physical types. The validation call checks the values. Here `pa.uint64()` matches the `UInt64` declaration, and row indices start at zero. Use the same compiled schema for subsequent batches.
+
+`error_count` is the exact issue total. `errors` contains the first `max_errors` details, and `truncated` tells you when that sample omits issues. Use `summarize=True` for exact field and code counts in `failure_summary`, including at a detail cap of zero. [Validate a Parquet file](PARQUET.md) · [Identify every invalid row](RESOURCES.md#identify-every-invalid-row)
 
 ## Python records
 
@@ -65,4 +67,4 @@ Expected output:
 1 lower_bound
 ```
 
-Use `validate_row` for one dictionary and `validate_rows` for a finite iterable of dictionaries. Supply every declared key, including nullable keys. [Python records](ROWS.md) · [Optional scalar coercion](COERCION.md)
+Use `validate_row` for one dictionary and `validate_rows` for a finite iterable of dictionaries. Supply every declared key, including nullable keys. [Validate CSV records](CSV_RECORDS.md) · [Troubleshooting](TROUBLESHOOTING.md)

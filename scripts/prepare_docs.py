@@ -54,7 +54,7 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
         shutil.rmtree(destination)
     destination.mkdir()
     (destination / MARKER).touch()
-    for name in ("README.md", "ROADMAP.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE"):
+    for name in ("README.md", "ROADMAP.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSE"):
         shutil.copy2(root / name, destination / name)
     for name in ("docs", "LICENSES"):
         shutil.copytree(root / name, destination / name, ignore=shutil.ignore_patterns(".DS_Store", "__pycache__"))

@@ -79,19 +79,24 @@ nav:
   - Get started:
       - Start here: docs/guide/QUICKSTART.md
       - Install and compatibility: docs/guide/INSTALL.md
+      - Troubleshooting: docs/guide/TROUBLESHOOTING.md
   - Guides:
       - Define schemas and constraints: docs/guide/SCHEMAS.md
       - Arrow validation: docs/guide/ARROW.md
+      - Validate a Parquet file: docs/guide/PARQUET.md
       - Python records: docs/guide/ROWS.md
+      - Validate CSV records: docs/guide/CSV_RECORDS.md
       - Optional coercion: docs/guide/COERCION.md
       - Memory, limits, and diagnostics: docs/guide/RESOURCES.md
   - API reference: docs/API.md
   - Performance:
       - Benchmark results: docs/BENCHMARKS.md
       - Measurement protocol: docs/PERFORMANCE.md
+      - Production use: docs/guide/PRODUCTION.md
   - Project:
       - Roadmap: ROADMAP.md
       - Changelog: CHANGELOG.md
+      - Security: SECURITY.md
       - Release evidence:
           - Phase 0.4.0: docs/releases/0.4.0.md
           - Phase 0.3.0: docs/releases/0.3.0.md

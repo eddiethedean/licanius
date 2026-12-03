@@ -67,6 +67,59 @@ assert report.failure_summary == (
 )
 ```
 
-Before using the sample indices to classify records, check `report.truncated`. A truncated report can omit affected rows, and a single row can contribute several issues. Use per-row or bounded batches with complete diagnostics when every row must be classified.
+Before using the sample indices to classify records, check `report.truncated`. A truncated report can omit affected rows, and a single row can contribute several issues. Use [complete row classification](#identify-every-invalid-row) when every row must be classified.
 
 Pass `summarize=True` to both the workspace estimate and the matching validation call. For Arrow, also pass the same `workers` ceiling. Reservations include fixed counter slots and worker bookkeeping. Small caps can include partition sample buffers. Large caps use the shared sample buffer and fill cursors. Thread stacks, scheduler runtime allocations, producer memory, and returned Python objects are outside managed capacity.
+
+## Identify every invalid row
+
+For Python records, check each record's `valid` flag. An error cap of zero preserves the decision and keeps no detail objects. Reuse the compiled schema.
+
+```python
+from licanius import UInt8, ValidationModel
+
+
+class Reading(ValidationModel):
+    percent: UInt8
+
+
+schema = Reading.compile()
+records = [{"percent": 10}, {"percent": 256}, {"percent": 20}]
+invalid = [
+    position
+    for position, row in enumerate(records)
+    if not schema.validate_row(row, max_errors=0).valid
+]
+assert invalid == [1]
+```
+
+For Arrow, you can validate bounded batches with room for every cell issue. Each cell has at most one primary issue. Reserve for `batch.num_rows * len(schema.fields)` details, check `truncated`, and deduplicate the retained row indices. If the reservation exceeds your budget, retry with smaller batches of the same source. When scanning batches independently, add the preceding row count to each index.
+
+```python
+import pyarrow as pa
+
+from licanius import PositiveInt, ValidationModel
+
+
+class Reading(ValidationModel):
+    value: PositiveInt
+
+
+schema = Reading.compile()
+batches = [
+    pa.record_batch([pa.array([1, 0], type=pa.int64())], names=["value"]),
+    pa.record_batch([pa.array([0, 3], type=pa.int64())], names=["value"]),
+]
+offset = 0
+invalid = []
+for batch in batches:
+    cap = batch.num_rows * len(schema.fields)
+    report = schema.validate_many(batch, max_errors=cap)
+    if report.truncated:
+        raise RuntimeError("Need complete diagnostic details for this batch")
+    invalid.extend(offset + row for row in sorted({issue.row for issue in report.errors}))
+    offset += batch.num_rows
+assert invalid == [1, 2]
+```
+
+A structural or producer exception ends the current call. If your application requires an all-or-nothing decision across multiple calls, stage the results and apply the decision after every batch succeeds.
