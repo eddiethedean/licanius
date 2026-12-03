@@ -79,6 +79,26 @@ assert.throws(() => framingValidator.validateIpc(schemaOnly.subarray(0, schemaOn
 assert.throws(() => framingValidator.validateIpc(markerBody.subarray(0, schemaEnd - 1)),
   /complete Arrow IPC stream/);
 
+const batchFrame = markerBody.subarray(schemaEnd, markerBody.length - eos.length);
+function repeatedBatchStream(count, tail = new Uint8Array(0)) {
+  const batchEnd = schemaEnd + count * batchFrame.length;
+  const stream = new Uint8Array(batchEnd + tail.length + eos.length);
+  stream.set(markerBody.subarray(0, schemaEnd));
+  for (let index = 0; index < count; index++) {
+    stream.set(batchFrame, schemaEnd + index * batchFrame.length);
+  }
+  stream.set(tail, batchEnd);
+  stream.set(eos, batchEnd + tail.length);
+  return stream;
+}
+assert.equal(framingValidator.validateIpc(repeatedBatchStream(4096)).rowsExamined, 4096);
+const incompleteFrame = markerBody.subarray(0, 8);
+assert.throws(() => framingValidator.validateIpc(repeatedBatchStream(4096, incompleteFrame)),
+  /complete Arrow IPC stream/);
+const excessWithIncompleteTail = repeatedBatchStream(4097, incompleteFrame);
+assert.throws(() => framingValidator.validateIpc(excessWithIncompleteTail), /stream exceeds 4096 batches/);
+assert.throws(() => framingValidator.prepareIpc(excessWithIncompleteTail), /stream exceeds 4096 batches/);
+
 // Preparing detaches native storage from the source bytes without mutating the source.
 ipc.fill(0);
 assert.equal(validator.validatePrepared(prepared).errorCount, 3);
