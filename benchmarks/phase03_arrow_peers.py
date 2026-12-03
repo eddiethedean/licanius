@@ -34,7 +34,6 @@ SAMPLES = 5
 WARMUPS = 2
 
 
-
 def verify_installed_wheel(path):
     sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
     if sha256 != RELEASE_WHEEL_SHA256:
@@ -46,6 +45,30 @@ def verify_installed_wheel(path):
             if Path(installed.locate_file(name)).read_bytes() != wheel.read(name):
                 raise ValueError(f"Installed Licanius differs from the release wheel at {name}")
     return {"filename": path.name, "sha256": sha256}
+
+
+def run_benchmark_worker(script, fixture_directory, *case, **env_overrides):
+    env = dict(os.environ, **env_overrides)
+    env["PYTHONPATH"] = os.pathsep.join((str(fixture_directory), str(script.parent)))
+    env["PYTHONHASHSEED"] = "0"
+    # Skip Python's automatic insertion of the checkout script directory.
+    command = [sys.executable, "-P", str(script), "--worker-case", *case]
+    return json.loads(subprocess.check_output(command, env=env, timeout=80))
+
+
+def slices(table):
+    offsets = [i * len(table) // PARTITIONS for i in range(PARTITIONS + 1)]
+    return [(start, table.slice(start, stop - start)) for start, stop in zip(offsets, offsets[1:])]
+
+
+def acero_partitioned_input(table):
+    import pyarrow as pa
+
+    batches = [batch for _, part in slices(table) for batch in part.to_batches()]
+    partitioned = pa.Table.from_batches(batches, schema=table.schema)
+    if partitioned.num_rows != table.num_rows:
+        raise RuntimeError("Acero input partitioning changed the row count")
+    return partitioned
 
 
 def run_case(engine, workers, pattern):
@@ -88,10 +111,6 @@ def run_case(engine, workers, pattern):
         },
     }
     proof["columns"]["salary"]["nan"] = "reject"
-
-    def slices(table):
-        offsets = [i * len(table) // PARTITIONS for i in range(PARTITIONS + 1)]
-        return [(start, table.slice(start, stop - start)) for start, stop in zip(offsets, offsets[1:])]
 
     def proof_check(table, _index):
         return pf.check(table, proof, threads=1, max_samples=CAP)
@@ -147,8 +166,7 @@ def run_case(engine, workers, pattern):
 
     def run_acero(table):
         assert table.schema == arrow_schema
-        batches = [part.to_batches()[0] for _, part in slices(table) if part.num_rows]
-        partitioned = pa.Table.from_batches(batches, schema=arrow_schema)
+        partitioned = acero_partitioned_input(table)
         plan = ac.Declaration.from_sequence([
             ac.Declaration("table_source", ac.TableSourceNodeOptions(partitioned)),
             ac.Declaration("project", project),
@@ -222,7 +240,8 @@ def run_case(engine, workers, pattern):
 
 
 def run_matrix(output, wheel_path, cpu):
-    root = Path(__file__).resolve().parents[1]
+    script = Path(__file__).resolve()
+    root = script.parents[1]
     result = {
         "tag_commit": RELEASE_COMMIT,
         "versions": {
@@ -247,17 +266,10 @@ def run_matrix(output, wheel_path, cpu):
         for index in range(ROUNDS):
             rng.shuffle(cases)
             for engine, workers, pattern in cases:
-                env = dict(
-                    os.environ,
-                    PYTHONPATH=directory,
-                    PYTHONHASHSEED="0",
+                run = run_benchmark_worker(
+                    script, directory, engine, str(workers), pattern,
                     POLARS_MAX_THREADS=str(workers) if engine in NATIVE_POLARS_POOL else "1",
                 )
-                command = [
-                    sys.executable, str(Path(__file__).resolve()),
-                    "--worker-case", engine, str(workers), pattern,
-                ]
-                run = json.loads(subprocess.check_output(command, env=env, timeout=80))
                 result["runs"].append({"round": index + 1, **run})
                 print(
                     f"{index + 1}  {engine:23} {workers} {pattern:6}  "

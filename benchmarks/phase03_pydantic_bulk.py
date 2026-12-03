@@ -5,17 +5,15 @@ import argparse
 import gc
 from importlib.metadata import version
 import json
-import os
 from pathlib import Path
 import platform
 from random import Random
 from statistics import median
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
 import time
 
-from phase03_arrow_peers import RELEASE_COMMIT, verify_installed_wheel
+from phase03_arrow_peers import RELEASE_COMMIT, run_benchmark_worker, verify_installed_wheel
 
 
 ROWS = 500_000
@@ -109,7 +107,8 @@ def run_case(engine, scenario):
 
 
 def run_matrix(args):
-    root = Path(__file__).resolve().parents[1]
+    script = Path(__file__).resolve()
+    root = script.parents[1]
     record = {
         "tag_commit": RELEASE_COMMIT,
         "wheel": verify_installed_wheel(args.wheel),
@@ -130,12 +129,10 @@ def run_matrix(args):
         name = "run_phase_02.py"
         fixture = subprocess.check_output(["git", "show", f"{RELEASE_COMMIT}:benchmarks/{name}"], cwd=root)
         (Path(directory) / name).write_bytes(fixture)
-        env = dict(os.environ, PYTHONPATH=directory, PYTHONHASHSEED="0")
         for round_index in range(ROUNDS):
             rng.shuffle(cases)
             for engine, scenario in cases:
-                command = [sys.executable, str(Path(__file__).resolve()), "--worker-case", engine, scenario]
-                result = json.loads(subprocess.check_output(command, env=env, timeout=80))
+                result = run_benchmark_worker(script, directory, engine, scenario)
                 record["runs"].append({"round": round_index + 1, **result})
                 print(f"{round_index + 1}  {engine:30} {scenario:8} {median(result['wall_ns']) / 1e6:.3f} ms",
                       flush=True)
