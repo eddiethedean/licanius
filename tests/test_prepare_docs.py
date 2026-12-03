@@ -1,5 +1,6 @@
 import hashlib
 import html
+import inspect
 import json
 import re
 
@@ -155,12 +156,29 @@ def test_homepage_code_example_is_executable(capsys):
     "docs/guide/COERCION.md",
     "docs/guide/RESOURCES.md",
 ])
-def test_user_guide_examples_work_in_isolation(path):
+def test_user_guide_examples_work_in_isolation(path, capsys):
     markdown = (ROOT / path).read_text(encoding="utf-8")
-    examples = re.findall(r"```python\n(.*?)\n```", markdown, re.S)
+    examples = re.findall(
+        r"```python\n(.*?)\n```(?:\n\nExpected output:?\n\n```text\n(.*?)\n```)?",
+        markdown,
+        re.S,
+    )
     assert examples
-    for index, example in enumerate(examples):
-        exec(compile(example, f"{path} example {index + 1}", "exec"), {"__name__": "__main__"})
+    for index, (example, expected) in enumerate(examples, start=1):
+        exec(compile(example, f"{path} example {index}", "exec"), {"__name__": "__main__"})
+        actual = capsys.readouterr().out.strip()
+        if expected:
+            assert actual == expected.strip()
+
+
+def test_api_reference_examples():
+    reference = (ROOT / "docs/API.md").read_text(encoding="utf-8")
+    setup, *examples = re.findall(r"```python\n(.*?)\n```", reference, re.S)
+    assert examples
+    for index, example in enumerate(examples, start=1):
+        namespace = {"__name__": "__main__"}
+        exec(compile(setup, "Python API example setup", "exec"), namespace)
+        exec(compile(example, f"Python API reference example {index}", "exec"), namespace)
 
 
 def test_reference_documents_all_public_names_and_report_fields():
@@ -172,13 +190,11 @@ def test_reference_documents_all_public_names_and_report_fields():
     for name in licanius.__all__:
         assert name in reference, f"Public name missing from API reference: {name}"
     for cls in (licanius.ValidationReport, licanius.ValidationIssue, licanius.SchemaReport,
-                licanius.SchemaIssue, licanius.WorkspaceEstimate):
+                licanius.SchemaIssue, licanius.WorkspaceEstimate, licanius.FailureCount):
         for field in fields(cls):
             assert f"`{field.name}:" in reference, f"Missing field: {cls.__name__}.{field.name}"
     for name in ("validate_many", "validate_row", "validate_rows", "coerce_rows",
                  "check_schema", "estimate_workspace"):
-        import inspect
-
         method = getattr(licanius.CompiledSchema, name)
         assert f"### {name}\n" in reference
         section = reference.split(f"### {name}\n", 1)[1].split("\n##", 1)[0]
@@ -190,7 +206,14 @@ def test_reference_documents_all_public_names_and_report_fields():
             assert len(blocks) == 2
             assert "workers=" not in blocks[1]
             assert "summarize=" not in blocks[1]
-        block = blocks[0]
-        for parameter in inspect.signature(method).parameters.values():
-            if parameter.name != "self":
-                assert parameter.name in block, f"Missing parameter: {name}.{parameter.name}"
+        block = blocks[0].strip()
+        declared = vars(licanius).copy()
+        exec(compile(f"def {block}:\n    pass", f"API signature for {name}", "exec"), declared)
+        documented = inspect.signature(declared[name])
+        installed = inspect.signature(method, eval_str=True)
+        public_parameters = [
+            parameter.replace(annotation=inspect.Parameter.empty)
+            for parameter in installed.parameters.values() if parameter.name != "self"
+        ]
+        assert tuple(documented.parameters.values()) == tuple(public_parameters), name
+        assert documented.return_annotation == installed.return_annotation, name

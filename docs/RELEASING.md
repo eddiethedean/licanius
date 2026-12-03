@@ -55,6 +55,16 @@ VERIFY_WHEEL
 
 For PowerShell, use the environment's `Scripts\python.exe` and the wheel selected for your Windows architecture. Compare the installed version with the version printed from the manifest. For Arrow examples, add the compatible PyArrow wheel from [Install and compatibility](guide/INSTALL.md#arrow-tables-batches-and-streams) to this environment.
 
+## Verify the public install and docs
+
+After the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching source ref. The check installs the exact public PyPI wheel in a fresh environment, runs the README and documentation examples, and follows the package and README documentation links to the matching tagged site. A failed link or missing anchor identifies the destination to repair.
+
+```bash
+gh workflow run public-release-smoke.yml --ref v0.4.0 -f version=0.4.0
+```
+
+Use the same tag and package version for later releases. If the docs are still building, rerun this verification after deployment.
+
 ## Python wheel targets
 
 Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.11+, with no separate wheel per Python minor version. The release targets match the Skarmory project; the Intel macOS build uses a native Intel runner.
