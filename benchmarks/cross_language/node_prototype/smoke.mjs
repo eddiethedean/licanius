@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import { Float64, Table, Uint64, tableFromArrays, tableToIPC, vectorFromArray } from "apache-arrow";
+import { Float64, RecordBatch, Schema, Table, Uint64, tableFromArrays, tableToIPC, vectorFromArray } from "apache-arrow";
 import { loadPrototype } from "./prototype.mjs";
 
 const prototype = loadPrototype(resolve(process.argv[2]));
@@ -53,6 +53,31 @@ const trailing = new Uint8Array(ipc.length + 8);
 trailing.set(ipc);
 trailing.set(ipc.subarray(ipc.length - 8), ipc.length);
 assert.throws(() => validator.validateIpc(trailing), /Unexpected EOS/);
+
+const framingValidator = prototype.compile([{ name: "id", kind: "uint64" }]);
+const markerTable = tableFromArrays({ id: BigUint64Array.of(4294967295n) });
+const markedSchema = new Schema(markerTable.schema.fields, new Map([["ARROW:extension:name", "custom.root"]]));
+const markedTable = new Table(markedSchema, [new RecordBatch(markedSchema, markerTable.batches[0].data)]);
+assert.throws(() => framingValidator.validateTable(markedTable), /root may not be an extension type/);
+
+const markerBody = tableToIPC(markerTable, "stream");
+const eos = markerBody.subarray(markerBody.length - 8);
+const missingEos = markerBody.subarray(0, markerBody.length - 8);
+assert.deepEqual(missingEos.slice(-8), eos);
+assert.equal(framingValidator.validateIpc(markerBody).rowsExamined, 1);
+assert.throws(() => framingValidator.validateIpc(missingEos), /complete Arrow IPC stream/);
+assert.throws(() => framingValidator.prepareIpc(missingEos), /complete Arrow IPC stream/);
+
+const firstLength = new DataView(markerBody.buffer, markerBody.byteOffset).getUint32(4, true);
+const schemaEnd = 8 + firstLength;
+const schemaOnly = new Uint8Array(schemaEnd + eos.length);
+schemaOnly.set(markerBody.subarray(0, schemaEnd));
+schemaOnly.set(eos, schemaEnd);
+assert.equal(framingValidator.validateIpc(schemaOnly).rowsExamined, 0);
+assert.throws(() => framingValidator.validateIpc(schemaOnly.subarray(0, schemaOnly.length - 1)),
+  /complete Arrow IPC stream/);
+assert.throws(() => framingValidator.validateIpc(markerBody.subarray(0, schemaEnd - 1)),
+  /complete Arrow IPC stream/);
 
 // Preparing detaches native storage from the source bytes without mutating the source.
 ipc.fill(0);
