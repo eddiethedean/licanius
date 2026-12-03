@@ -302,7 +302,14 @@ def main():
             continue
         if site is None or wheel is None:
             parser.error(f"--{variant}-site and --{variant}-wheel must be supplied together")
-        sites[variant], artifacts[variant] = str(site), check_artifact(site, wheel)
+        sites[variant], artifacts[variant] = str(site.resolve()), check_artifact(site, wheel)
+    manifest = ROOT / "docs/releases/0.3.0-release-manifest.json"
+    release_hashes = json.loads(manifest.read_text(encoding="utf-8"))["files"]
+    baseline = artifacts["published"]
+    if not baseline["filename"].endswith(".whl") or release_hashes.get(baseline["filename"]) != baseline["sha256"]:
+        parser.error("the baseline does not match the published 0.3.0 wheel")
+    if baseline["sha256"] == artifacts["candidate"]["sha256"]:
+        parser.error("the candidate and published baseline must be different wheels")
     import psutil
 
     matrix = list(cases(args.groups, "uncached" in sites))

@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import gc
 from importlib.machinery import EXTENSION_SUFFIXES
 from importlib.metadata import version
+from importlib.util import source_from_cache
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,7 @@ import platform
 import random
 import statistics
 import sys
+from tempfile import TemporaryDirectory
 import time
 from zipfile import ZipFile, ZipInfo
 
@@ -514,6 +516,22 @@ def prepare(scenario, engine):
 
 
 def worker(args, prepare_case=None, *, verify_every_call=False):
+    if not args.package_path:
+        return _run_worker(args, prepare_case, verify_every_call)
+    # Measure the verified sources even if a reused installation has stale bytecode.
+    with TemporaryDirectory(prefix="licanius-benchmark-") as cache:
+        previous_cache = sys.pycache_prefix
+        previous_write = sys.dont_write_bytecode
+        sys.pycache_prefix = cache
+        sys.dont_write_bytecode = True
+        try:
+            return _run_worker(args, prepare_case, verify_every_call)
+        finally:
+            sys.pycache_prefix = previous_cache
+            sys.dont_write_bytecode = previous_write
+
+
+def _run_worker(args, prepare_case, verify_every_call):
     if args.package_path:
         site = Path(args.package_path).resolve()
         sys.path.insert(0, str(site))
@@ -592,6 +610,31 @@ def _matches_wheel_member(archive: ZipFile, member: ZipInfo, path: Path) -> bool
         return not installed.read(1)
 
 
+def _check_package_paths(site_root: Path, wheel: Path, files: set[str]) -> None:
+    package = site_root / "licanius"
+    if package.is_symlink():
+        raise ValueError(f"{package} must be a package directory inside the installation")
+    directories = [package]
+    while directories:
+        for path in directories.pop().iterdir():
+            relative = path.relative_to(site_root)
+            if path.is_dir() and not path.is_symlink():
+                directories.append(path)
+                continue
+            if relative.as_posix() in files:
+                continue
+            # Pip creates bytecode caches for Python sources during installation.
+            if path.suffix == ".pyc" and path.is_file() and not path.is_symlink():
+                try:
+                    source = source_from_cache(str(relative))
+                except ValueError:
+                    pass
+                else:
+                    if Path(source).as_posix() in files:
+                        continue
+            raise ValueError(f"{site_root} contains a package path absent from {wheel}: {relative.as_posix()!r}")
+
+
 def check_artifact(site, wheel):
     site_root = site.resolve()
     files = set()
@@ -625,9 +668,7 @@ def check_artifact(site, wheel):
             files.add(destination)
         if not files:
             raise ValueError(f"{site} differs from {wheel}")
-        for name in NATIVE_MODULE_FILES:
-            if f"licanius/{name}" not in files and (site_root / "licanius" / name).is_file():
-                raise ValueError(f"{site} contains a native module absent from {wheel}: {name}")
+    _check_package_paths(site_root, wheel, files)
     return {"filename": wheel.name, "sha256": file_sha256(wheel)}
 
 
