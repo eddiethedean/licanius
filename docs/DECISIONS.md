@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.25
+---
+
 # Architecture decision log
 
 Accepted here means an initial design direction, not a claim of implemented behavior. Record changes as new dated ADR entries containing context, options, decision, consequences, owner and test evidence.

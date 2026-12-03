@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.25
+---
+
 # Local prototype optimization investigation (2026-11-30)
 
 Advisory research records supporting [ADR-024](../../DECISIONS.md) and the [optimization inventory](../../OPTIMIZATIONS.md). None certifies a release gate.

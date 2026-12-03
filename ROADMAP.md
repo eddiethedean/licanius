@@ -1,3 +1,10 @@
+---
+tags:
+  - Planned work
+search:
+  boost: 0.25
+---
+
 # Licanius release roadmap
 
 [Licanius 0.4.0](https://pypi.org/project/licanius/0.4.0/) is the feature baseline. The roadmap covers releases 0.1.0 through 0.18.0, with 0.5.0 through 0.18.0 still planned. Each phase has a defined scope and release gates. Dependencies flow in order. See the [API reference](docs/API.md) and [0.4.0 release record](docs/releases/0.4.0.md).

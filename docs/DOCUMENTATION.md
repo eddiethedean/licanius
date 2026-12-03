@@ -24,7 +24,7 @@ Run `python scripts/prepare_docs.py` again after editing source Markdown or addi
 
 The public guide lives in `docs/guide/` and the versioned public API reference is `docs/API.md`. Keep the root README quick starts compatible with the supported release, and put future proposals in the engineering contract, roadmap, or phase plans. Package metadata and README links on PyPI point to the documentation for the package version, such as `/en/v0.4.0/`. Staging rewrites these destinations to local guide pages in the selected documentation version, while preserving immutable benchmark images and historical evidence links.
 
-The site presentation lives in `docs_theme/main.html` and `docs/assets/licanius.css`; the original vector mark is `docs/assets/licanius-mark.svg`. The homepage places the quick start and guide links ahead of the benchmark detail. The API reference uses linked version tabs for changed signatures, with the published signature selected on first load. The canonical README and benchmark data remain the factual source, and the homepage code example and metric cards are tested.
+The site presentation lives in `docs_theme/main.html` and `docs/assets/licanius.css`; the original vector mark is `docs/assets/licanius-mark.svg`. The homepage places the two quickstarts and guide links ahead of the benchmark detail. Archive pages carry an Archive search tag and a lower search boost. Roadmap proposals carry the Planned work tag. The API reference uses linked version tabs for changed signatures, with the published signature selected on first load. The canonical README and benchmark data remain the factual source, and the homepage code example and metric cards are tested.
 
 ## Read the Docs setup (one time)
 

@@ -1,3 +1,10 @@
+---
+tags:
+  - Engineering design
+search:
+  boost: 0.5
+---
+
 # Validation contract
 
 This is the engineering contract and forward design for Licanius. The [API reference](API.md) covers the 0.4.0 interface. Features scheduled after 0.4 remain proposals. Changes after release require migration notes. [0.4.0 release record](releases/0.4.0.md)
