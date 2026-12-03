@@ -17,7 +17,7 @@ from run_phase_02 import command_version, cpu_model, file_sha256, parent_run
 from run_phase_03 import SEED, check_artifact
 
 ROOT = Path(__file__).resolve().parents[1]
-CORE = Path("crates/licanius-core/src/lib.rs")
+CORE_SOURCE = Path("crates/licanius-core/src")
 VARIANTS = (
     "default", "tile-256", "tile-4096", "bitmap-spans", "bitmap-words",
     "scan-full-domain", "portable", "split-integer-bounds", "linear-prefix",
@@ -69,13 +69,19 @@ def source_variant(source, variant):
     return source
 
 
+def variant_source(source_dir, variant):
+    module = "report.rs" if variant == "linear-prefix" else "arrow_kernels.rs"
+    source = source_dir / CORE_SOURCE / module
+    return source if source.is_file() else source_dir / CORE_SOURCE / "lib.rs"
+
+
 def build(root, workdir, ref, variant):
     source_dir = workdir / variant / "source"
     source_dir.mkdir(parents=True)
     archive = subprocess.check_output(["git", "archive", ref], cwd=root)
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as contents:
         contents.extractall(source_dir, filter="data")
-    core = source_dir / CORE
+    core = variant_source(source_dir, variant)
     changed = source_variant(core.read_text(encoding="utf-8"), variant)
     core.write_text(changed, encoding="utf-8")
     destination = workdir / variant / "dist"
@@ -94,7 +100,9 @@ def build(root, workdir, ref, variant):
         check=True,
     )
     return site, {
-        **check_artifact(site, wheel), "rust_source_sha256": file_sha256(core),
+        **check_artifact(site, wheel),
+        "rust_source_path": core.relative_to(source_dir).as_posix(),
+        "rust_source_sha256": file_sha256(core),
         "features": features,
     }
 
@@ -138,7 +146,8 @@ def main():
     for variant in VARIANTS:
         sites[variant], artifacts[variant] = build(ROOT, workdir, ref, variant)
     evidence = {
-        "source_commit": ref, "cargo_lock_sha256": file_sha256(ROOT / "Cargo.lock"),
+        "source_commit": ref,
+        "cargo_lock_sha256": file_sha256(workdir / "default" / "source" / "Cargo.lock"),
         "harness_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "platform": platform.platform(), "cpu": cpu_model(), "python": platform.python_version(),
         "rustc": command_version(["rustc", "-Vv"]), "artifacts": artifacts,

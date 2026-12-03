@@ -1,88 +1,14 @@
+use crate::CoreError;
+use crate::report::Accumulator;
 use crate::{
-    Accumulator, CompiledSchema, FIELD_VIEW_BYTES, FailureCounts, PrimitiveType,
-    REPORT_FIXED_BYTES, SAMPLE_BYTES, SchemaIssue, SchemaPlan, ValidationReport,
-    reserve_schema_issues,
+    CompiledSchema, FailureCounts, PrimitiveType, SchemaIssue, SchemaPlan, ValidationReport,
+    WorkspacePlan, reserve_schema_issues,
 };
 use arrow_array::RecordBatch;
 use rayon::prelude::*;
-use std::mem::size_of;
 use std::thread::{self, JoinHandle};
 
-pub const MAX_WORKERS: usize = 64;
-pub const PARALLEL_SAMPLE_CAP: usize = 1024;
 const MIN_PARTITION_BYTES: usize = 4 * 1024 * 1024;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WorkspacePlan {
-    pub report_bytes: usize,
-    pub field_view_bytes: usize,
-    pub sample_bytes: usize,
-    pub schema_bytes: usize,
-    pub partition_bytes: usize,
-    pub scheduler_bytes: usize,
-    pub summary_bytes: usize,
-    pub required_bytes: usize,
-    pub requested_workers: usize,
-    pub effective_workers_upper_bound: usize,
-}
-
-impl WorkspacePlan {
-    #[cfg(test)]
-    pub fn for_schema(schema: &CompiledSchema, max_errors: usize) -> Result<Self, String> {
-        Self::new(schema.fields.len(), max_errors, 1, false)
-    }
-
-    pub fn new(
-        fields: usize,
-        max_errors: usize,
-        workers: usize,
-        summarize: bool,
-    ) -> Result<Self, String> {
-        if !(1..=MAX_WORKERS).contains(&workers) {
-            return Err("workers must be between 1 and 64".into());
-        }
-        let bound = if max_errors > PARALLEL_SAMPLE_CAP {
-            1
-        } else {
-            workers
-        };
-        let locals = if bound > 1 { bound } else { 0 };
-        let report_bytes = REPORT_FIXED_BYTES;
-        let schema_bytes = SchemaPlan::for_cap(max_errors)?.required_bytes;
-        let planned = (|| {
-            let sample_bytes = max_errors.checked_mul(SAMPLE_BYTES)?;
-            let partition_bytes =
-                locals.checked_mul(size_of::<Accumulator>().checked_add(sample_bytes)?)?;
-            let scheduler_bytes = locals.checked_mul(size_of::<JoinHandle<()>>())?;
-            let summary_bytes = if summarize {
-                FailureCounts::required_bytes(fields, false)
-                    .ok()?
-                    .checked_mul(1 + locals)?
-            } else {
-                0
-            };
-            let required_bytes = report_bytes
-                .checked_add(sample_bytes)?
-                .checked_add(schema_bytes)?
-                .checked_add(partition_bytes)?
-                .checked_add(scheduler_bytes)?
-                .checked_add(summary_bytes)?;
-            Some(Self {
-                report_bytes,
-                field_view_bytes: FIELD_VIEW_BYTES,
-                sample_bytes,
-                schema_bytes,
-                partition_bytes,
-                scheduler_bytes,
-                summary_bytes,
-                required_bytes,
-                requested_workers: workers,
-                effective_workers_upper_bound: bound,
-            })
-        })();
-        planned.ok_or_else(|| "workspace size overflow".to_string())
-    }
-}
 
 #[derive(Default)]
 struct Executor {
@@ -106,7 +32,7 @@ impl Executor {
         }
     }
 
-    fn start(&mut self, workers: usize) -> Result<&rayon::ThreadPool, String> {
+    fn start(&mut self, workers: usize) -> Result<&rayon::ThreadPool, CoreError> {
         if self
             .pool
             .as_ref()
@@ -122,14 +48,14 @@ impl Executor {
                         Ok(())
                     })
                     .build()
-                    .map_err(|_| "could not start native Arrow workers".to_string())?,
+                    .map_err(|_| CoreError::Execution("could not start native Arrow workers"))?,
             );
         }
         Ok(self.pool.as_ref().expect("worker pool started"))
     }
 }
 
-/// A validation run bound to one compiled schema and one workspace reservation.
+/// A single Arrow validation run with a fixed schema and workspace reservation.
 pub struct ArrowExecution<'schema> {
     schema: &'schema CompiledSchema,
     total: Accumulator,
@@ -142,15 +68,48 @@ pub struct ArrowExecution<'schema> {
 }
 
 impl<'schema> ArrowExecution<'schema> {
-    /// Returns the run and its reserved source-schema diagnostic buffer.
+    /// Reserves the execution workspace and the buffer for source schema diagnostics.
     pub fn try_new(
         schema: &'schema CompiledSchema,
-        cap: usize,
+        max_errors: usize,
         workers: usize,
         summarize: bool,
-    ) -> Result<(Self, Vec<SchemaIssue>), String> {
-        let fields = schema.fields.len();
-        let plan = WorkspacePlan::new(fields, cap, workers, summarize)?;
+        budget: usize,
+    ) -> Result<(Self, Vec<SchemaIssue>), CoreError> {
+        let plan = WorkspacePlan::new(schema.fields().len(), max_errors, workers, summarize)?
+            .check_budget(budget)?;
+        let reserve = || {
+            let execution = Self::reserve(schema, max_errors, summarize, plan)?;
+            let issues = reserve_schema_issues(max_errors)?;
+            Ok((execution, issues))
+        };
+        let (mut execution, issues) = reserve().map_err(|error| match error {
+            CoreError::Reservation(_) => CoreError::MemoryBudget {
+                required_bytes: plan.required_bytes,
+                budget_bytes: budget,
+            },
+            error => error,
+        })?;
+        let schema_bytes = SchemaPlan::for_cap(issues.capacity())?.required_bytes;
+        execution.plan = plan
+            .with_reservations(
+                &execution.total,
+                &execution.partitions,
+                execution.partitions.capacity(),
+                execution.executor.threads.capacity(),
+                schema_bytes,
+            )?
+            .check_budget(budget)?;
+        Ok((execution, issues))
+    }
+
+    fn reserve(
+        schema: &'schema CompiledSchema,
+        cap: usize,
+        summarize: bool,
+        plan: WorkspacePlan,
+    ) -> Result<Self, CoreError> {
+        let fields = schema.fields().len();
         let mut total = Accumulator::try_new(cap)?;
         let bound = plan.effective_workers_upper_bound;
         let locals = if bound > 1 { bound } else { 0 };
@@ -163,11 +122,11 @@ impl<'schema> ArrowExecution<'schema> {
         let mut executor = Executor::default();
         partitions
             .try_reserve_exact(locals)
-            .map_err(|_| "could not reserve Arrow partitions".to_string())?;
+            .map_err(|_| CoreError::Reservation("could not reserve Arrow partitions"))?;
         executor
             .threads
             .try_reserve_exact(locals)
-            .map_err(|_| "could not reserve Arrow worker handles".to_string())?;
+            .map_err(|_| CoreError::Reservation("could not reserve Arrow worker handles"))?;
         if summarize {
             total.summary = Some(FailureCounts::try_new(fields, false)?);
         }
@@ -178,8 +137,7 @@ impl<'schema> ArrowExecution<'schema> {
             }
             partitions.push(local);
         }
-        let schema_issues = reserve_schema_issues(cap)?;
-        let mut execution = Self {
+        Ok(Self {
             schema,
             total,
             partitions,
@@ -188,50 +146,15 @@ impl<'schema> ArrowExecution<'schema> {
             max_workers: u8::try_from(max_workers).expect("checked worker limit fits in u8"),
             failed: false,
             effective_workers: 0,
-        };
-        execution.plan =
-            execution.actual_plan(SchemaPlan::for_cap(schema_issues.capacity())?.required_bytes)?;
-        Ok((execution, schema_issues))
+        })
     }
 
     pub fn plan(&self) -> WorkspacePlan {
         self.plan
     }
 
-    fn actual_plan(&self, schema_bytes: usize) -> Result<WorkspacePlan, String> {
-        let mut plan = self.plan;
-        plan.schema_bytes = schema_bytes;
-        plan.sample_bytes = self.total.sample_capacity_bytes()?;
-        plan.partition_bytes = self.partitions.capacity() * size_of::<Accumulator>();
-        plan.summary_bytes = self.total.summary.as_ref().map_or(0, FailureCounts::bytes);
-        plan.scheduler_bytes = self.executor.threads.capacity() * size_of::<JoinHandle<()>>();
-        for local in &self.partitions {
-            plan.partition_bytes = plan
-                .partition_bytes
-                .checked_add(local.sample_capacity_bytes()?)
-                .ok_or_else(|| "workspace size overflow".to_string())?;
-            plan.summary_bytes = plan
-                .summary_bytes
-                .checked_add(local.summary.as_ref().map_or(0, FailureCounts::bytes))
-                .ok_or_else(|| "workspace size overflow".to_string())?;
-        }
-        plan.required_bytes = [
-            plan.report_bytes,
-            plan.field_view_bytes,
-            plan.sample_bytes,
-            plan.schema_bytes,
-            plan.partition_bytes,
-            plan.scheduler_bytes,
-            plan.summary_bytes,
-        ]
-        .into_iter()
-        .try_fold(0usize, usize::checked_add)
-        .ok_or_else(|| "workspace size overflow".to_string())?;
-        Ok(plan)
-    }
-
-    /// Scans a compatible batch. An error ends the run.
-    pub fn add_batch(&mut self, batch: &RecordBatch) -> Result<(), String> {
+    /// Scans a matching batch. An error ends the run.
+    pub fn add_batch(&mut self, batch: &RecordBatch) -> Result<(), CoreError> {
         self.check_active()?;
         self.failed = true;
         self.scan_batch(batch)?;
@@ -239,14 +162,14 @@ impl<'schema> ArrowExecution<'schema> {
         Ok(())
     }
 
-    fn check_active(&self) -> Result<(), String> {
+    fn check_active(&self) -> Result<(), CoreError> {
         if self.failed {
-            return Err("Arrow validation has already failed".into());
+            return Err(CoreError::Execution("Arrow validation has already failed"));
         }
         Ok(())
     }
 
-    fn scan_batch(&mut self, batch: &RecordBatch) -> Result<(), String> {
+    fn scan_batch(&mut self, batch: &RecordBatch) -> Result<(), CoreError> {
         let schema = self.schema;
         let final_rows = self.total.preflight_batch(schema, batch)?;
         let rows = batch.num_rows();
@@ -290,7 +213,7 @@ impl<'schema> ArrowExecution<'schema> {
         Ok(())
     }
 
-    pub fn finish(self) -> Result<ValidationReport, String> {
+    pub fn finish(self) -> Result<ValidationReport, CoreError> {
         self.check_active()?;
         // Join before presenting any result, including on the single-batch path.
         drop(self.executor);
@@ -311,9 +234,9 @@ impl<'schema> ArrowExecution<'schema> {
 fn estimated_work(schema: &CompiledSchema, batch: &RecordBatch) -> usize {
     let rows = batch.num_rows();
     schema
-        .fields
+        .fields()
         .iter()
-        .zip(&schema.arrow_rules)
+        .zip(schema.prepared_rules())
         .zip(batch.columns())
         .fold(0usize, |total, ((field, rule), array)| {
             let nulls = array.null_count();
@@ -355,7 +278,8 @@ mod tests {
     use crate::{Bound, BoundValue, ErrorCode, ErrorSample, FieldRules, FieldSpec};
     use arrow_array::{ArrayRef, UInt8Array, UInt64Array};
     use arrow_schema::{DataType, Field, Schema};
-    use std::sync::Arc;
+    use std::sync::{Arc, mpsc};
+    use std::time::Duration;
 
     fn two_field_schema() -> CompiledSchema {
         CompiledSchema::new(
@@ -423,23 +347,34 @@ mod tests {
                 "record batch physical type mismatch",
             ),
         ] {
-            let (mut execution, _) = ArrowExecution::try_new(&schema, 10, 1, true).unwrap();
+            let (mut execution, _) =
+                ArrowExecution::try_new(&schema, 10, 1, true, usize::MAX).unwrap();
             execution.add_batch(&valid_batch).unwrap();
-            assert_eq!(execution.add_batch(&batch), Err(problem.into()));
+            assert_eq!(
+                execution.add_batch(&batch),
+                Err(CoreError::BatchSchema(problem))
+            );
             assert_eq!(execution.total.rows_examined, 1);
             assert_eq!(execution.total.error_count, 2);
             assert_eq!(execution.total.samples.len(), 2);
-            let failed = "Arrow validation has already failed";
-            assert_eq!(execution.add_batch(&valid_batch), Err(failed.into()));
+            let failed = CoreError::Execution("Arrow validation has already failed");
+            assert_eq!(execution.add_batch(&valid_batch), Err(failed));
             assert!(matches!(execution.finish(), Err(error) if error == failed));
         }
     }
 
     #[test]
-    fn report_uses_reserved_workspace() {
+    fn report_uses_reserved_workspace_and_budget_is_enforced() {
         let schema = two_field_schema();
         let estimate = WorkspacePlan::new(2, 3, 4, true).unwrap();
-        let (mut execution, issues) = ArrowExecution::try_new(&schema, 3, 4, true).unwrap();
+        let limit = estimate.required_bytes - 1;
+        assert!(matches!(
+            ArrowExecution::try_new(&schema, 3, 4, true, limit),
+            Err(CoreError::MemoryBudget { required_bytes, budget_bytes })
+                if required_bytes == estimate.required_bytes && budget_bytes == limit
+        ));
+        let (mut execution, issues) =
+            ArrowExecution::try_new(&schema, 3, 4, true, estimate.required_bytes).unwrap();
         let array: ArrayRef = Arc::new(UInt64Array::from(vec![0, 0]));
         let nullable_schema = Schema::new(vec![
             Field::new("a", DataType::UInt64, true),
@@ -463,6 +398,34 @@ mod tests {
                 .required_bytes
         );
         assert_eq!(report.plan.required_bytes, estimate.required_bytes);
+    }
+
+    #[test]
+    fn executor_shutdown_joins_workers_before_returning() {
+        let (allow_exit, wait_for_exit) = mpsc::channel();
+        let (worker_exited, exited) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            wait_for_exit.recv().unwrap();
+            let _ = worker_exited.send(());
+        });
+        let executor = Executor {
+            pool: None,
+            threads: vec![worker],
+        };
+        let (about_to_stop, stopping) = mpsc::sync_channel(0);
+        let (shutdown_result, finished) = mpsc::channel();
+        let shutdown = thread::spawn(move || {
+            about_to_stop.send(()).unwrap();
+            drop(executor);
+            shutdown_result.send(exited.try_recv().is_ok()).unwrap();
+        });
+
+        stopping.recv_timeout(Duration::from_secs(5)).unwrap();
+        let before_worker_exit = finished.recv_timeout(Duration::from_millis(250));
+        allow_exit.send(()).unwrap();
+        shutdown.join().unwrap();
+        assert_eq!(before_worker_exit, Err(mpsc::RecvTimeoutError::Timeout));
+        assert_eq!(finished.try_recv(), Ok(true));
     }
 
     #[test]
@@ -531,7 +494,10 @@ mod tests {
         let first = batch.slice(0, first_len);
 
         for workers in [1, 2, 4, 8] {
-            let (mut execution, _) = ArrowExecution::try_new(&schema, CAP, workers, true).unwrap();
+            let (mut execution, _) =
+                ArrowExecution::try_new(&schema, CAP, workers, true, usize::MAX).unwrap();
+            let available = thread::available_parallelism().map_or(1, |count| count.get());
+            assert_eq!(usize::from(execution.max_workers), workers.min(available));
             // Exercise actual worker threads even when CI restricts CPU availability.
             execution.max_workers = u8::try_from(workers).unwrap();
             execution.add_batch(&first).unwrap();

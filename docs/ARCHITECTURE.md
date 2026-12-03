@@ -1,6 +1,6 @@
 # Architecture and implementation
 
-This document describes Licanius 0.3.0 and its 0.2.0 baseline. For the public interface, see the [API reference](API.md). Phase 0.2 release evidence and limitations are retained in the [release record](releases/0.2.0.md).
+This document describes Licanius 0.3.0 and its 0.2.0 baseline. See the [API reference](API.md) for public behavior, the [refactor record](REFACTORING.md) for source changes, and the [0.2.0 release record](releases/0.2.0.md) for earlier evidence.
 
 ## Layer boundaries
 
@@ -35,20 +35,23 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 
 | Location | Responsibility |
 |---|---|
-| crates/licanius-core/src/lib.rs | Primitive schema and numeric rules, typed Arrow batch scan, bounded reports and workspace plan |
-| crates/licanius-core/src/execution.rs | Checked Arrow reservation, worker scheduling, joined batch-local scans and prefix reduction |
+| crates/licanius-core/src/lib.rs | Core crate exports |
+| crates/licanius-core/src/schema.rs and numeric.rs | Immutable primitive schema, shared preparation of representable ranges, and canonical numeric checks |
+| crates/licanius-core/src/arrow_kernels.rs and execution.rs | Typed Arrow batch scans, scheduling, joined batch-local scans, and ordered partition reduction |
+| crates/licanius-core/src/report.rs and summary.rs | Checked counts, ordered bounded samples and summaries, and diagnostic text |
+| crates/licanius-core/src/workspace.rs | Checked workspace formulas and accounting for reserved capacities |
+| crates/licanius-core/src/schema_match.rs | Arrow metadata compatibility and bounded explanations |
 | crates/licanius-core/src/simd.rs | Runtime feature detection and contiguous UInt64 reducers |
-| crates/licanius-core/src/summary.rs | Fixed-domain counters and ordered summary iteration |
-| crates/licanius-python/src/lib.rs | PyO3 entry points, Arrow capsule ownership, native Python record checks, scalar coercion and normalized output |
-| crates/licanius-python/src/arrow_metadata.rs and arrow_stream.rs | Arrow extension markers, schema import and stream ownership |
-| python/licanius | current declarative API, type aliases, immutable reports and estimates |
-| crates/licanius-core/src/schema (future split) | expanded immutable fields, rules, type descriptors, storage metadata |
-| crates/licanius-core/src/validation (future split) | reference and optimized kernels |
-| Dedicated coercion module (future split) | Canonical scalar text/numeric conversion and checked target rules; current Python adapter implements conversion |
+| crates/licanius-python/src/lib.rs | PyO3 entry points and translation of compiled schema declarations |
+| crates/licanius-python/src/arrow/ | Arrow metadata preflight, capsule ownership, and one-batch-at-a-time execution |
+| crates/licanius-python/src/rows/ | Serial row traversal, strict scalar checks and coercion, bounded row diagnostics, and copy-on-write output |
+| crates/licanius-python/src/protocol.rs, errors.rs, and reports.rs | Protocol discovery and translation of typed native failures and reports |
+| python/licanius/__init__.py | Public schema methods, declarations, reports, and exceptions with stable source and pickle identities |
+| python/licanius/_compiler.py | Ordered, strict annotation compilation |
+| python/licanius/_schema_cache.py | Weak identity-based schema caching |
+| python/licanius/_bridge.py | Option checks and conversion of native results and exceptions |
+| python/licanius/_results.py | Restoration of saved reports |
 | crates/licanius-core/src/text (0.6+) | bounded JSON/CSV readers; Arrow string adapters in 0.10 share coercion kernels |
-| crates/licanius-core/src/report (future split) | checked counts, ordered bounded samples, record layout |
-| crates/licanius-core/src/workspace (future split) | capacity calculations, reservations, accounting |
-| crates/licanius-core/src/arrow (future split) | approved owned Arrow batch views and physical storage adapters |
 | tests | Installed-wheel integration and Rust unit tests; independent row/coercion and Arrow oracles |
 | benchmarks | Synthetic Arrow and Python peer/optimization benchmarks; measured evidence and limitations in the release record |
 
@@ -62,11 +65,15 @@ The producer and caller must keep all value, validity, offset and child buffers 
 
 No zero-copy claim for conversions performed in the producer. Compare underlying buffer identity through supported exporters, check nonmutation and explain that input is retained/owned only as long as required. Avoid `to_arrow()` / `to_pandas()` implicit fallback; explicit unsupported error rather than copying secretly. In 0.1, finite conforming streams are consumed to observed exhaustion, one batch at a time; old batches are released before pulling subsequent ones where possible. No unbounded prefetch. 0.2 enforces optional streaming limits with one end-of-input probe at the configured bound, as specified in [the contract](CONTRACT.md#02-streaming-limits).
 
+Arrow C Stream error text is read and copied within a fixed byte limit. The native exception and its Python wrapper retain at most 1,024 UTF-8 bytes of message text each.
+
 The stream adapter imports each root struct through Arrow Rust's C Data conversion and checks its validity before extracting record columns. A limit probe releases the raw Arrow array without importing its buffers.
 
 ## Memory design
 
 Track capped diagnostic descriptors and bounded rendered name/path text, worker-local counters and buffers, schema/batch metadata, cache, and rule algorithm scratch as distinct categories. Reserve fallibly using overflow-safe formulas. Separate compile-time allocations, per-call managed capacities, borrowed external buffers, producer/export overhead, allocator/task stacks and Python output objects. A budget is per call, not a process limit. Define checked maximum counts and offsets; use integer widths that cannot silently overflow.
+
+Each native Arrow run borrows one compiled schema and reports its own checked workspace reservation. It checks every batch's ordered names and physical types before scanning. A failed batch ends the run and prevents a partial report.
  
 For small caps, a local bounded strategy may be simpler; global report quotas for large caps must avoid K×W reservations. Retain exact counts even when no details requested. No N-sized boolean masks or materialized intermediate models. Every optimization requires equivalent output and independent benchmark evidence.
 

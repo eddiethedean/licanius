@@ -345,7 +345,7 @@ def test_cache_does_not_keep_model_class_or_source_records_alive():
     import gc
     import weakref
 
-    from licanius import _SCHEMA_CACHE
+    from licanius._schema_cache import _SCHEMA_CACHE
 
     model = type("Dynamic", (ValidationModel,), {"__annotations__": {"n": int}})
     ref = weakref.ref(model)
@@ -591,12 +591,13 @@ def test_iterator_initialization_distinguishes_unsupported_and_producer_failure(
 def test_compilation_cache_is_serialized_and_snapshot_is_immutable(monkeypatch):
     import concurrent.futures
     import threading
-    import licanius
+
+    from licanius import _compiler
 
     class Row(ValidationModel):
         value: UInt8
 
-    original = licanius.get_type_hints
+    original = _compiler.get_type_hints
     entered = threading.Event()
     release = threading.Event()
     calls = []
@@ -607,7 +608,7 @@ def test_compilation_cache_is_serialized_and_snapshot_is_immutable(monkeypatch):
         assert release.wait(timeout=5)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(licanius, "get_type_hints", delayed)
+    monkeypatch.setattr(_compiler, "get_type_hints", delayed)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
         first = executor.submit(Row.compile)
         assert entered.wait(timeout=5)

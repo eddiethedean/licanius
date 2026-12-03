@@ -1,0 +1,29 @@
+[package]
+name = "licanius-node-prototype"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+arrow-array = { version = "=60.1.0", default-features = false }
+arrow-buffer = { version = "=60.2.0", default-features = false }
+arrow-ipc = { version = "=60.1.0", default-features = false }
+arrow-schema = { version = "=60.1.0", default-features = false }
+licanius-core = { path = "../../../crates/licanius-core" }
+napi = { version = "=3.16.3", default-features = false, features = ["napi6"] }
+napi-derive = "=3.7.2"
+
+[build-dependencies]
+napi-build = "=2.7.0"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"

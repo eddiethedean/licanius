@@ -1,3 +1,4 @@
+use crate::CoreError;
 use crate::ErrorCode;
 use std::mem::size_of;
 
@@ -29,19 +30,19 @@ pub struct FailureCounts {
 }
 
 impl FailureCounts {
-    pub fn required_bytes(fields: usize, include_non_field: bool) -> Result<usize, String> {
+    pub fn required_bytes(fields: usize, include_non_field: bool) -> Result<usize, CoreError> {
         fields
             .checked_add(usize::from(include_non_field))
             .and_then(|n| n.checked_mul(size_of::<Group>()))
-            .ok_or_else(|| "workspace size overflow".to_string())
+            .ok_or(CoreError::WorkspaceOverflow)
     }
 
-    pub fn try_new(fields: usize, include_non_field: bool) -> Result<Self, String> {
+    pub fn try_new(fields: usize, include_non_field: bool) -> Result<Self, CoreError> {
         let slots = Self::required_bytes(fields, include_non_field)? / size_of::<Group>();
         let mut groups = Vec::new();
         groups
             .try_reserve_exact(slots)
-            .map_err(|_| "could not reserve failure summary counters".to_string())?;
+            .map_err(|_| CoreError::Reservation("could not reserve failure summary counters"))?;
         groups.resize(slots, [0; CODES.len()]);
         Ok(Self {
             groups,
@@ -54,26 +55,35 @@ impl FailureCounts {
     }
 
     #[inline]
-    pub fn add(&mut self, field: Option<usize>, code: ErrorCode, count: u64) -> Result<(), String> {
+    pub fn add(
+        &mut self,
+        field: Option<usize>,
+        code: ErrorCode,
+        count: u64,
+    ) -> Result<(), CoreError> {
         let index = match field {
             Some(index) if index < self.field_count => index,
-            Some(_) => return Err("summary field index out of range".into()),
+            Some(_) => return Err(CoreError::InvalidOption("summary field index out of range")),
             None if self.field_count < self.groups.len() => self.field_count,
-            None => return Err("non-field summary group is disabled".into()),
+            None => {
+                return Err(CoreError::InvalidOption(
+                    "non-field summary group is disabled",
+                ));
+            }
         };
         let slot = &mut self.groups[index][code as usize - 1];
         *slot = slot
             .checked_add(count)
-            .ok_or_else(|| "failure summary count overflow".to_string())?;
+            .ok_or(CoreError::CountOverflow("failure summary count overflow"))?;
         Ok(())
     }
 
-    pub(crate) fn merge(&mut self, other: &Self) -> Result<(), String> {
+    pub(crate) fn merge(&mut self, other: &Self) -> Result<(), CoreError> {
         for (target, source) in self.groups.iter_mut().zip(&other.groups) {
             for (target, source) in target.iter_mut().zip(source) {
                 *target = target
                     .checked_add(*source)
-                    .ok_or_else(|| "failure summary count overflow".to_string())?;
+                    .ok_or(CoreError::CountOverflow("failure summary count overflow"))?;
             }
         }
         Ok(())
