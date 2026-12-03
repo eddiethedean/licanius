@@ -317,7 +317,7 @@ The runner uses 36 fresh processes with a matched 500K-record fixture, including
 
 ## Phase 0.4 encoded Arrow and report quotas
 
-The runner uses an installed release-profile candidate, the published 0.3.0 wheel, and an optional candidate build with the dictionary outcome cache disabled. Use the same Python and Arrow dependencies for each artifact. The full protocol runs three fresh processes per case, with two warmups and five measured public calls. Use `--groups` to select `ree`, `dictionary`, `report`, `memory`, or `regression`.
+The runner uses an installed release-profile candidate, the published 0.3.0 wheel, and an optional candidate build with the dictionary outcome cache disabled. Install `requirements-benchmark.txt` and use the same Python and Arrow dependencies for each artifact. The full protocol runs three fresh processes per case, with two warmups and five measured public calls. Use `--groups` to select `ree`, `dictionary`, `report`, `memory`, or `regression`.
 
 ```bash
 maturin build --release --locked --out "$benchmark_run/candidate"
