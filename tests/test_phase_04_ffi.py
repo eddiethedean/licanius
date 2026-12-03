@@ -3,6 +3,7 @@
 from collections import Counter
 import ctypes as c
 import struct
+import sys
 from typing import Annotated
 
 import pytest
@@ -188,6 +189,35 @@ def test_malformed_encoding_fails_with_exactly_once_release(protocol, case, expe
         schema.validate_many(source, max_errors=0)
     assert len(str(caught.value).encode()) <= 1024
     assert source.released == ({"batch": 1, "schema": 1, "stream": 1} if protocol == "stream" else {"batch": 1, "schema": 1})
+
+
+@pytest.mark.parametrize("protocol", ("array", "stream"))
+def test_dictionary_key_span_rejected_before_bitmap_access(protocol):
+    data = batch(dictionary([0, 0, 0], [2]))
+
+    def patch(root):
+        keys = child(root, 0)
+        original = (c.c_void_p * keys.n_buffers).from_address(keys.buffers)
+        buffers = (c.c_void_p * len(original))(None, *original[1:])
+        restore_buffers = replace(keys, "buffers", c.addressof(buffers), buffers)
+        restore_offset = replace(keys, "offset", sys.maxsize // 2 + 1)
+        # Advertise nulls with an absent bitmap so bitmap access fails safely.
+        restore_nulls = replace(keys, "null_count", 1)
+
+        def restore():
+            restore_nulls()
+            restore_offset()
+            restore_buffers()
+
+        return restore
+
+    source = TrackedArray(data, patch_batch=patch) if protocol == "array" else TrackedStream([data], patch_batch=patch)
+    with pytest.raises(UnsupportedInputError, match="value buffer span overflow"):
+        DictField.compile().validate_many(source, max_errors=0)
+    expected_releases = {"batch": 1, "schema": 1}
+    if protocol == "stream":
+        expected_releases["stream"] = 1
+    assert source.released == expected_releases
 
 
 @pytest.mark.parametrize("protocol", ("array", "stream"))

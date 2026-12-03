@@ -253,34 +253,31 @@ fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<()> {
 
 fn check_dictionary(array: ArrayView<'_>, key: &DataType, value: &DataType) -> Check<()> {
     array.shape(2, 0, true)?;
-    let validity = array.validity()?;
     let values = array.borrow_child(array.raw.dictionary)?;
-    let value_validity = values.primitive(value)?;
-    values.check_value_alignment(value)?;
-    values.check_known_nulls(value_validity.map_or(0, |bits| bits.null_count(values.len)))?;
     let nulls = match key {
-        DataType::UInt8 => check_keys::<u8>(&array, validity, values.len),
-        DataType::UInt16 => check_keys::<u16>(&array, validity, values.len),
-        DataType::UInt32 => check_keys::<u32>(&array, validity, values.len),
-        DataType::UInt64 => check_keys::<u64>(&array, validity, values.len),
-        DataType::Int8 => check_keys::<i8>(&array, validity, values.len),
-        DataType::Int16 => check_keys::<i16>(&array, validity, values.len),
-        DataType::Int32 => check_keys::<i32>(&array, validity, values.len),
-        DataType::Int64 => check_keys::<i64>(&array, validity, values.len),
+        DataType::UInt8 => check_keys::<u8>(&array, values.len),
+        DataType::UInt16 => check_keys::<u16>(&array, values.len),
+        DataType::UInt32 => check_keys::<u32>(&array, values.len),
+        DataType::UInt64 => check_keys::<u64>(&array, values.len),
+        DataType::Int8 => check_keys::<i8>(&array, values.len),
+        DataType::Int16 => check_keys::<i16>(&array, values.len),
+        DataType::Int32 => check_keys::<i32>(&array, values.len),
+        DataType::Int64 => check_keys::<i64>(&array, values.len),
         _ => return Err("Arrow dictionary key type must be an integer"),
     }?;
-    array.check_known_nulls(nulls)
+    array.check_known_nulls(nulls)?;
+    let value_validity = values.primitive(value)?;
+    values.check_value_alignment(value)?;
+    values.check_known_nulls(value_validity.map_or(0, |bits| bits.null_count(values.len)))
 }
 
-fn check_keys<T: ArrowNativeType>(
-    array: &ArrayView<'_>,
-    validity: Option<Validity<'_>>,
-    dictionary_len: usize,
-) -> Check<usize>
+fn check_keys<T: ArrowNativeType>(array: &ArrayView<'_>, dictionary_len: usize) -> Check<usize>
 where
     usize: TryFrom<T>,
 {
+    // Check the key span before borrowing the bitmap, which uses the same offset and length.
     let keys = array.fixed_values::<T>()?;
+    let validity = array.validity()?;
     if keys.is_empty() {
         return Ok(0);
     }
