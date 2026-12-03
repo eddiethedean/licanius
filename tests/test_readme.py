@@ -8,11 +8,11 @@ def test_readme_python_examples(capsys):
     assert len(examples) == 3
 
     # Each quickstart works independently. The record example needs no producer.
-    for number, expected in enumerate(("3 1", "2 2", "2 True\n1 reading lower_bound")):
+    for number, expected in enumerate(("3 1", "2 True\n1 reading lower_bound", "2 2")):
         namespace = {"__name__": "__main__"}
         exec(compile(examples[number], f"README.md example {number + 1}", "exec"), namespace)
         assert capsys.readouterr().out.strip() == expected
-        assert ("pa" in namespace) == (number < 2)
+        assert ("pa" in namespace) == (number in (0, 2))
 
 
 def test_readme_badges_and_hosted_guide_links():
@@ -22,9 +22,9 @@ def test_readme_badges_and_hosted_guide_links():
     assert {name for name, _, _ in badges} == {
         "PyPI version", "Documentation status", "CI status", "MIT license",
     }
-    assert "https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/" in readme
-    assert "https://licanius.readthedocs.io/en/latest/docs/API/" in readme
-    assert "https://licanius.readthedocs.io/en/latest/docs/guide/RESOURCES/" in readme
+    assert "https://licanius.readthedocs.io/en/v0.4.0/docs/BENCHMARKS/" in readme
+    assert "https://licanius.readthedocs.io/en/v0.4.0/docs/API/" in readme
+    assert "https://licanius.readthedocs.io/en/v0.4.0/docs/guide/RESOURCES/" in readme
 
 
 def test_readme_benchmark_claims_match_versioned_evidence():

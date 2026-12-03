@@ -14,8 +14,8 @@ dependencies = []
 
 [project.urls]
 Repository = "https://github.com/eddiethedean/licanius"
-Documentation = "https://licanius.readthedocs.io/en/stable/"
-Changelog = "https://licanius.readthedocs.io/en/stable/CHANGELOG/"
+Documentation = "https://licanius.readthedocs.io/en/v0.4.0/"
+Changelog = "https://licanius.readthedocs.io/en/v0.4.0/CHANGELOG/"
 Issues = "https://github.com/eddiethedean/licanius/issues"
 
 [tool.maturin]

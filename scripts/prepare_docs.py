@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import tomllib
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -80,6 +81,8 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
     notices = destination / "LICENSES" / "THIRD-PARTY-NOTICES.md"
     notices.write_text(notices.read_text(encoding="utf-8").replace("](LICENSES/third_party/", "](third_party/"), encoding="utf-8")
 
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    version_path = re.escape(f"v{project['version']}")
     for path in destination.rglob("*.md"):
         text = path.read_text(encoding="utf-8")
 
@@ -117,7 +120,7 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
             )
             # The published README links to hosted documentation. Rewrite those
             # links only in the staged homepage so tagged builds never jump
-            # from their own documentation version to /en/latest/.
+            # from their own documentation version to a different deployment.
             def local_hosted_link(match: re.Match[str]) -> str:
                 slug, fragment = match.group(1), match.group(2) or ""
                 if not slug:
@@ -132,7 +135,7 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
                 return match.group(0)
 
             text = re.sub(
-                r"\]\(https://licanius\.readthedocs\.io/en/latest/([^#)\s]*)(#[^)\s]+)?\)",
+                rf"\]\(https://licanius\.readthedocs\.io/en/(?:latest|{version_path})/([^#)\s]*)(#[^)\s]+)?\)",
                 local_hosted_link, text,
             )
             # The PyPI README uses absolute immutable URLs. Serve the same

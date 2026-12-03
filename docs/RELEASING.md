@@ -14,11 +14,46 @@ Licanius uses one release path: merge a finished version to `main`, push its ver
    ```
 
 4. The tag workflow checks the version, verifies the tagger is on the release-maintainer allowlist, and confirms the tagged commit is on `main`. It then runs the full CI matrix, builds and tests the source archive, assembles the eight platform wheels plus sdist, verifies their tags/licenses/hashes, and retains the verified Python distribution bundle and hash manifest for 30 days. A shared preflight checks both publishing secrets are present and rejects versions already listed on either registry. After the preflight, the PyPI job uploads the verified bundle. Separate crates.io jobs publish `licanius-core` and `licanius-python`. The binding job waits for the matching core version to appear in the crates.io index.
-5. Confirm the version and files on PyPI, install the Python package in a clean environment, and confirm both crate versions on crates.io. Add release notes on GitHub with the workflow link and known limitations.
+5. Confirm the version and files on PyPI, install the Python package in a clean environment, and confirm both crate versions on crates.io. Add release notes on GitHub with the workflow link and known limitations. Activate the matching Read the Docs tag and verify the package documentation links. [Versioned docs setup](DOCUMENTATION.md#read-the-docs-setup-one-time)
 
 If a release needs source changes after any artifact was published, use a new version. Never replace files on PyPI or reuse a published version for different source. For a partial upload, first check which files and crate versions landed. If the core job succeeded and the binding job failed before crates.io accepted its upload, use **Re-run failed jobs** to publish the binding from the same tag. That rerun preserves the successful preflight and core jobs. If a registry accepted an upload from a failed job, verify the published artifacts against the tagged release before recovering only the missing artifacts.
 
 The release workflow performs build, test, package and version checks. It does not certify manual phase gates. Complete the required correctness, ownership, memory, performance, documentation and support evidence in the relevant [roadmap phase](../ROADMAP.md) before tagging. Keep benchmark results and known tradeoffs in the release notes or evidence record; the CI manifest is automatically generated from the release build.
+
+## Review a candidate wheel
+
+Use the pull request's successful **CI** run. Open its `release-distributions` artifact and choose the wheel that matches your operating system, architecture, and Linux libc where applicable. The `manifest.json` records the tested commit, version, and SHA-256 for each file. A pull-request run usually records GitHub's test-merge commit. Compare it with the commit in the CI checkout log.
+
+This example uses the macOS ARM64 wheel. Set `run_id` to the CI run ID and use the matching wheel filename from the manifest on other platforms. GitHub CLI requires access to the run artifacts.
+
+```bash
+run_id=123456789
+wheel_name=licanius-0.4.0-cp311-abi3-macosx_11_0_arm64.whl
+review_dir="$(mktemp -d)"
+gh run download "$run_id" --name release-distributions --dir "$review_dir"
+python3 -m venv "$review_dir/.venv"
+review_python="$review_dir/.venv/bin/python"
+"$review_python" - "$review_dir" "$wheel_name" <<'VERIFY_WHEEL'
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+bundle = Path(sys.argv[1])
+manifest = json.loads((bundle / "manifest.json").read_text(encoding="utf-8"))
+wheel = bundle / "dist" / sys.argv[2]
+with wheel.open("rb") as stream:
+    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+if digest != manifest["files"].get(wheel.name):
+    raise SystemExit(f"Wheel checksum differs from the CI manifest for {wheel.name}")
+print(manifest["version"], manifest["commit"], digest)
+subprocess.run([sys.executable, "-m", "pip", "install", "--no-deps", str(wheel)], check=True)
+VERIFY_WHEEL
+"$review_python" -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
+```
+
+For PowerShell, use the environment's `Scripts\python.exe` and the wheel selected for your Windows architecture. Compare the installed version with the version printed from the manifest. For Arrow examples, add the compatible PyArrow wheel from [Install and compatibility](guide/INSTALL.md#arrow-tables-batches-and-streams) to this environment.
 
 ## Python wheel targets
 

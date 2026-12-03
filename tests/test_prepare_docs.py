@@ -20,7 +20,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Reproduction commands](benchmarks/README.md#phase-04-encoded-arrow-and-report-quotas)" in home
     assert "[0.4.0 release evidence and raw measurements](docs/releases/0.4.0.md#versioned-wheel-benchmarks)" in home
     assert "[Roadmap](ROADMAP.md)" in home
-    assert "[Platform matrix](docs/RELEASING.md#python-wheel-targets)" in home
+    assert "[Platform matrix](docs/guide/INSTALL.md#tested-compatibility)" in home
     assert "[Coercion guide](docs/guide/COERCION.md)" in home
     assert "[Schema guide](docs/guide/SCHEMAS.md)" in home
     assert "[Contributing](CONTRIBUTING.md)" in home
@@ -28,10 +28,10 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Arrow validation](docs/guide/ARROW.md)" in home
     assert "[Memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
     assert "[Documentation](README.md)" in home
-    assert "https://licanius.readthedocs.io/en/latest/" not in home
+    assert "https://licanius.readthedocs.io/en/v0.4.0/" not in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
-    assert home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks') < home.index("## Install")
+    assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
     for heading, previous_slug in (
         ("Python records", "quick-start"),
         ("Arrow tables, batches, and streams", "arrow-tables"),
@@ -41,12 +41,13 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
         assert f'## <a name="{previous_slug}"></a>{heading}' in home
     assert '<a name="documentation-and-contributing"></a>[Contributing](CONTRIBUTING.md)' in home
     assert home.count('<div class="lc-readme-duplicate" markdown data-search-exclude>') == 1
-    assert "[Arrow quickstart](README.md#arrow-tables)" in home
+    assert "[Start with Arrow](docs/guide/QUICKSTART.md#arrow-tables)" in home
+    assert "[Start with Python records](docs/guide/QUICKSTART.md#python-records)" in home
     assert home.index('<a name="arrow-tables"></a>') < home.index('<a name="quick-start"></a>')
     assert "| 7.281 ms over equivalent prepared flat data |" in home
     install = home.split("## Install", 1)[1].split("## ", 1)[0]
     assert "native Windows ARM64" in install
-    assert "[Python records quickstart](docs/guide/ROWS.md)" in install
+    assert "[Python records quickstart](docs/guide/QUICKSTART.md#python-records)" in install
     assert frontmatter["licanius_cards"] == [
         {"label": "5M valid flat Arrow rows", "value": "1.80 ms"},
         {"label": "20M valid Arrow rows in 1,000 runs", "value": "0.014 ms"},
@@ -144,6 +145,7 @@ def test_homepage_code_example_is_executable(capsys):
 
 
 @pytest.mark.parametrize("path", [
+    "docs/guide/QUICKSTART.md",
     "docs/guide/SCHEMAS.md",
     "docs/guide/ARROW.md",
     "docs/guide/ROWS.md",
