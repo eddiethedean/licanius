@@ -38,11 +38,13 @@ Attach storage markers to scalar fields through `Annotated`. Dictionary keys sup
 
 Construct using `Model.compile()`. `fields` is the tuple of declared Python field names in declaration order, and `model_name` is the declared class name. The object is immutable.
 
+<div class="lc-api-signatures" markdown="1">
+
 ### validate_many
 
 === "0.4.0 / 0.3.0"
 
-    ``` { .text .lc-api-signature }
+    ```text
     validate_many(
         source,
         *,
@@ -56,7 +58,7 @@ Construct using `Model.compile()`. `fields` is the tuple of declared Python fiel
 
 === "0.2.0"
 
-    ``` { .text .lc-api-signature }
+    ```text
     validate_many(
         source,
         *,
@@ -72,7 +74,7 @@ Strict CPU Arrow validation of matching existing data. Returns a frozen report o
 
 === "0.4.0 / 0.3.0"
 
-    ``` { .text .lc-api-signature }
+    ```text
     validate_row(
         row,
         *,
@@ -85,7 +87,7 @@ Strict CPU Arrow validation of matching existing data. Returns a frozen report o
 
 === "0.2.0"
 
-    ``` { .text .lc-api-signature }
+    ```text
     validate_row(
         row,
         *,
@@ -101,7 +103,7 @@ Validate one record with the same shape and value semantics as a one-item row ba
 
 === "0.4.0 / 0.3.0"
 
-    ``` { .text .lc-api-signature }
+    ```text
     validate_rows(
         rows,
         *,
@@ -115,7 +117,7 @@ Validate one record with the same shape and value semantics as a one-item row ba
 
 === "0.2.0"
 
-    ``` { .text .lc-api-signature }
+    ```text
     validate_rows(
         rows,
         *,
@@ -132,7 +134,7 @@ Validate a finite iterable of records without collecting or reconstructing it. `
 
 === "0.4.0 / 0.3.0"
 
-    ``` { .text .lc-api-signature }
+    ```text
     coerce_rows(
         rows,
         *,
@@ -150,7 +152,7 @@ Validate a finite iterable of records without collecting or reconstructing it. `
 
 === "0.2.0"
 
-    ``` { .text .lc-api-signature }
+    ```text
     coerce_rows(
         rows,
         *,
@@ -169,7 +171,7 @@ Require an exact list, validate with explicit coercion, and return canonical dic
 
 ### check_schema
 
-``` { .text .lc-api-signature }
+```text
 check_schema(
     metadata,
     *,
@@ -184,7 +186,7 @@ Metadata-only Arrow compatibility, using an available schema exporter such as `t
 
 === "0.4.0 / 0.3.0"
 
-    ``` { .text .lc-api-signature }
+    ```text
     estimate_workspace(
         *,
         max_errors=100,
@@ -196,7 +198,7 @@ Metadata-only Arrow compatibility, using an available schema exporter such as `t
 
 === "0.2.0"
 
-    ``` { .text .lc-api-signature }
+    ```text
     estimate_workspace(
         *,
         max_errors=100,
@@ -205,6 +207,8 @@ Metadata-only Arrow compatibility, using an available schema exporter such as `t
     ```
 
 Estimate native capacity through the same checked planner as validation; modes are `arrow`, `rows`, `rows_coerce`, and `rows_output`. Pass the same cap, worker ceiling and summary setting as validation. Estimates are exact for known serial reservations and conservative for adaptive worker requests. The estimate covers reserved capacity in bytes.
+
+</div>
 
 ### Options and limits
 

@@ -372,14 +372,14 @@ a.lc-status__candidate {
 }
 
 @media screen and (max-width: 36em) {
-  .md-typeset .lc-sparse-crossover table:not([class]) :is(th, td) {
+  .md-typeset .lc-compact-table table:not([class]) :is(th, td) {
     min-width: 0;
     padding-inline: .3rem;
   }
 }
 
 @media screen and (max-width: 28em) {
-  .md-typeset .lc-api-signature pre > code { padding-inline: .4rem; }
+  .md-typeset .lc-api-signatures pre > code { padding-inline: .4rem; }
   .lc-paths { grid-template-columns: 1fr; }
   .lc-snapshot__grid { grid-template-columns: 1fr; gap: .45rem; }
   .lc-snapshot__grid div + div { border-left: 0; border-top: 1px solid var(--lc-border); padding: .44rem 0 0; }

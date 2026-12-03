@@ -334,3 +334,18 @@ python benchmarks/run_phase_04.py \
 ```
 
 The matrix compares prepared encoded and flat Arrow layouts with matching rules and exact reports. Publication-baseline comparisons use flat input or prepared Python records. The export-only control times C Stream setup, one batch export through `get_next`, and release of the batch and stream through the benchmark harness. The evidence distinguishes managed bytes, producer buffers, shallow retained Python detail containers and externally sampled process RSS. [Benchmark protocol](../docs/phases/0.4.md#6-benchmark-protocol)
+
+### Phase 0.4 vs the Python proof of concept
+
+The [prototype comparison runner](compare_phase04_prototype.py) uses the 0.4 phase fixtures and the archived Python-facing Licanius v0.6 research prototype. Use two `cp311-abi3` wheels on the same host. The [release record](../docs/releases/0.4.0.md#local-python-prototype-comparison) identifies the measured artifacts, and the [historical protocol](#same-abi-comparison) describes how the prototype wheel was built from its frozen source.
+
+```bash
+python -m pip install --no-deps --target "$benchmark_run/candidate-site" "$candidate_wheel"
+python -m pip install --no-deps --target "$benchmark_run/poc-site" "$poc_wheel"
+python benchmarks/compare_phase04_prototype.py \
+  --candidate-site "$benchmark_run/candidate-site" --candidate-wheel "$candidate_wheel" \
+  --poc-site "$benchmark_run/poc-site" --poc-wheel "$poc_wheel" \
+  --output "$benchmark_run/phase-0.4-poc.json"
+```
+
+Each workload uses identical prepared inputs, comparison bounds, caps, and worker requests. The runner checks counts, report flags and the ordered detail prefix after every timed call. It checks each engine's diagnostic labels against the fixture oracle. The POC's persistent worker pool and explicit row coercion cache are disabled. The raw record retains managed-workspace reports and process RSS sampled during the repeated calls and verification.
