@@ -6,6 +6,7 @@
 - Use a call-wide sample buffer for Arrow caps above 1,024. Preserve exact counts and ordered details across batches while allowing adaptive partitioning.
 - Specialize dictionary key scans and Float64 range cache misses. Speed up dense flat report fill and frozen issue construction while preserving exact counts and the bounded ordered prefix.
 - Honor declared nullability for flat and encoded fields even when the Arrow field flag differs.
+- Verify the 0.3.0 benchmark baseline against its published distribution hashes and reject wheel installs with extra package files.
 - Record supported layouts, measured performance, and upgrade notes in the [0.4.0 release record](docs/releases/0.4.0.md).
 
 ## 0.3.0
