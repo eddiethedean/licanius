@@ -110,6 +110,8 @@ For one million all-invalid flat rows, 0.4 reserved 1,600,608 bytes of managed w
 
 ![Arrow validation latency and producer buffer sizes for run-end and dictionary layouts and their prepared flat equivalents](https://raw.githubusercontent.com/eddiethedean/licanius/9283a3e0d2178dcd926496018044a1e72d6c0367/docs/benchmark-graphics/phase-0.4.0-arrow.png)
 
+[Open the full-size benchmark chart (PNG)](https://raw.githubusercontent.com/eddiethedean/licanius/9283a3e0d2178dcd926496018044a1e72d6c0367/docs/benchmark-graphics/phase-0.4.0-arrow.png)
+
 The Arrow layout timings use one requested worker, exact summaries, and cap 100. The Python metric measures 100K valid dictionaries with an exact summary and cap 100. [Benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) · [0.4.0 release evidence](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/) · [Historical Arrow peer benchmarks](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#arrow-peer-benchmarks)
 
 ## Why Licanius?

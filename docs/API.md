@@ -42,16 +42,28 @@ Construct using `Model.compile()`. `fields` is the tuple of declared Python fiel
 
 === "0.4.0 / 0.3.0"
 
-    ```text
-    validate_many(source, *, max_errors=100, memory_budget=64 * 1024**2,
-                  max_batches=None, workers=1, summarize=False) -> ValidationReport
+    ``` { .text .lc-api-signature }
+    validate_many(
+        source,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_batches=None,
+        workers=1,
+        summarize=False,
+    ) -> ValidationReport
     ```
 
 === "0.2.0"
 
-    ```text
-    validate_many(source, *, max_errors=100, memory_budget=64 * 1024**2,
-                  max_batches=None) -> ValidationReport
+    ``` { .text .lc-api-signature }
+    validate_many(
+        source,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_batches=None,
+    ) -> ValidationReport
     ```
 
 Strict CPU Arrow validation of matching existing data. Returns a frozen report on completion. Structural mismatch raises rather than yielding a data report. Consumes a one-pass stream to exhaustion subject to `max_batches` (includes empty batches). See [Arrow validation](guide/ARROW.md).
@@ -60,16 +72,27 @@ Strict CPU Arrow validation of matching existing data. Returns a frozen report o
 
 === "0.4.0 / 0.3.0"
 
-    ```text
-    validate_row(row, *, max_errors=100, memory_budget=64 * 1024**2,
-                 coerce=False, summarize=False) -> ValidationReport
+    ``` { .text .lc-api-signature }
+    validate_row(
+        row,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        coerce=False,
+        summarize=False,
+    ) -> ValidationReport
     ```
 
 === "0.2.0"
 
-    ```text
-    validate_row(row, *, max_errors=100, memory_budget=64 * 1024**2,
-                 coerce=False) -> ValidationReport
+    ``` { .text .lc-api-signature }
+    validate_row(
+        row,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        coerce=False,
+    ) -> ValidationReport
     ```
 
 Validate one record with the same shape and value semantics as a one-item row batch. Zero-based row index is 0. An individual malformed record yields an invalid report.
@@ -78,16 +101,29 @@ Validate one record with the same shape and value semantics as a one-item row ba
 
 === "0.4.0 / 0.3.0"
 
-    ```text
-    validate_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
-                  max_rows=None, coerce=False, summarize=False) -> ValidationReport
+    ``` { .text .lc-api-signature }
+    validate_rows(
+        rows,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+        coerce=False,
+        summarize=False,
+    ) -> ValidationReport
     ```
 
 === "0.2.0"
 
-    ```text
-    validate_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
-                  max_rows=None, coerce=False) -> ValidationReport
+    ``` { .text .lc-api-signature }
+    validate_rows(
+        rows,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+        coerce=False,
+    ) -> ValidationReport
     ```
 
 Validate a finite iterable of records without collecting or reconstructing it. `coerce=True` checks converted native values without returning converted Python objects. An unsupported top-level collection raises; malformed items and key/field errors are reported. See [Python records](guide/ROWS.md).
@@ -96,25 +132,50 @@ Validate a finite iterable of records without collecting or reconstructing it. `
 
 === "0.4.0 / 0.3.0"
 
-    ```text
-    coerce_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
-                max_rows=None, summarize=False) -> tuple[ValidationReport, list[dict[str, object]] | None]
+    ``` { .text .lc-api-signature }
+    coerce_rows(
+        rows,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+        summarize=False,
+    ) -> tuple[
+        ValidationReport,
+        list[
+            dict[str, object]
+        ] | None,
+    ]
     ```
 
 === "0.2.0"
 
-    ```text
-    coerce_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
-                max_rows=None) -> tuple[ValidationReport, list[dict[str, object]] | None]
+    ``` { .text .lc-api-signature }
+    coerce_rows(
+        rows,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+    ) -> tuple[
+        ValidationReport,
+        list[
+            dict[str, object]
+        ] | None,
+    ]
     ```
 
 Require an exact list, validate with explicit coercion, and return canonical dictionaries on success. Return the input list by identity if no conversions are needed; otherwise copy only changed dictionaries into a new list. Invalid input returns `(report, None)`; unsupported top-level inputs and resource failures raise. See [coercion](guide/COERCION.md).
 
 ### check_schema
 
-```text
-check_schema(metadata, *, max_errors=100,
-             memory_budget=64 * 1024**2) -> SchemaReport
+``` { .text .lc-api-signature }
+check_schema(
+    metadata,
+    *,
+    max_errors=100,
+    memory_budget=64 * 1024**2,
+) -> SchemaReport
 ```
 
 Metadata-only Arrow compatibility, using an available schema exporter such as `table.schema`. Does not export data, pull a batch or scan values. Readable incompatible metadata yields a `SchemaReport`; unsupported or failed metadata export raises.
@@ -123,14 +184,24 @@ Metadata-only Arrow compatibility, using an available schema exporter such as `t
 
 === "0.4.0 / 0.3.0"
 
-    ```text
-    estimate_workspace(*, max_errors=100, mode="arrow", workers=1, summarize=False) -> WorkspaceEstimate
+    ``` { .text .lc-api-signature }
+    estimate_workspace(
+        *,
+        max_errors=100,
+        mode="arrow",
+        workers=1,
+        summarize=False,
+    ) -> WorkspaceEstimate
     ```
 
 === "0.2.0"
 
-    ```text
-    estimate_workspace(*, max_errors=100, mode="arrow") -> WorkspaceEstimate
+    ``` { .text .lc-api-signature }
+    estimate_workspace(
+        *,
+        max_errors=100,
+        mode="arrow",
+    ) -> WorkspaceEstimate
     ```
 
 Estimate native capacity through the same checked planner as validation; modes are `arrow`, `rows`, `rows_coerce`, and `rows_output`. Pass the same cap, worker ceiling and summary setting as validation. Estimates are exact for known serial reservations and conservative for adaptive worker requests. The estimate covers reserved capacity in bytes.
