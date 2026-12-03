@@ -1,5 +1,65 @@
 # Benchmarks
 
+## JavaScript and TypeScript comparison
+
+`run_cross_language.py` uses a release-profile Licanius wheel, Node.js 22 or newer, and the benchmark-only npm lockfile. Run from the repository root with the Python dependencies in `requirements-dev.txt` installed.
+
+```bash
+bench_dir=$(mktemp -d)
+maturin build --release --locked --out "$bench_dir/dist"
+python -m pip install --no-deps --target "$bench_dir/site" "$bench_dir"/dist/licanius-*.whl
+npm --prefix benchmarks/cross_language ci --ignore-scripts
+npm --prefix benchmarks/cross_language run build
+python benchmarks/run_cross_language.py \
+  --site "$bench_dir/site" --wheel "$bench_dir"/dist/licanius-*.whl
+```
+
+| Input | Peers | Timed result |
+|---|---|---|
+| Prepared Python dictionaries / JavaScript objects | Ajv, Typia, Zod | Exact failed-cell count and ordered diagnostic prefix. The JavaScript adapters call one reusable validator per object. Zod also allocates its regular parse output. |
+| Prepared UInt32 / Float64 / Bool Arrow data | Apache Arrow JS, Node Polars, DuckDB-Wasm | Exact failed-cell count and ordered diagnostic prefix. Polars and DuckDB use native expressions or SQL for counting, and collect the prefix when failures exist. |
+| The same prepared Arrow data | Frictionless TS | Its table inspector reports a capped sample, which is validated against the oracle. The report provides no uncapped count and is marked `sample-only`. Cap-zero cases skip this peer. |
+| Prepared Arrow with UInt64 IDs above the JavaScript safe-integer boundary | Apache Arrow JS, Node Polars, DuckDB-Wasm | Exact results across adjacent UInt64 values, using typed buffers or integer SQL literals through setup and validation. |
+
+Every engine reads a byte-identical fixture for a case. Each row has an integer ID, a finite Float64 score constrained to 0–100, and a boolean. Valid, sparse, and dense scenarios exercise lower and upper bounds, two failures in the same row, and ordering across Arrow batches. The Arrow fixtures contain flat non-null data. Physical schema rejection, row shape failures, coercion, and raw parsing have different semantics across these peers and are outside this matrix. The count uses failed cells rather than failed rows. The Frictionless logical schema accepts the shared UInt32 workload and is kept out of the full-width UInt64 cases.
+
+Fixture preparation, decoding, schema setup, and DuckDB import and ordinal construction happen before timing. Licanius includes Arrow producer handoff and public report creation. JavaScript adapters include their count and detail extraction. Typia uses a precompiled TypeScript validator. The default timings use two warm-ups and five measured calls in each of three fresh processes, with seeded order and one Licanius or Polars worker and one DuckDB thread. A separate fresh process records sampled RSS for the first call after setup. RSS includes the runtime and prepared input and may miss short peaks. Only Licanius reports managed workspace. Frictionless can dispatch multiple field checks.
+
+The runner checks the wheel installation against the supplied artifact and every measured result against the fixture oracle. JSON evidence defaults to `benchmarks/results/cross-language.json` and contains the wheel and fixture hashes, dependency versions and lockfile hash, all timings, checked results, and RSS samples. This is research evidence for synthetic validation, independent of release gates. Use `--case arrow-u64:1000000:sparse:100` or `--engine ajv` to select a smaller comparison. The case format is `LAYOUT:ROWS:DISTRIBUTION:CAP`.
+
+### Native Node.js prototype
+
+The isolated [Node-API addon](cross_language/node_prototype/) calls the same `licanius-core` schema, Arrow execution, and workspace planner as the Python binding. Its synchronous JavaScript wrapper accepts trusted, uncompressed Arrow IPC streams or Apache Arrow JS tables. The prototype supports strict UInt32, UInt64, Float64, and Bool columns, value nullability, and inclusive numeric bounds. Schema bounds are supplied as strings so a UInt64 bound can be declared exactly. The limit is 128 MiB of IPC per input, 4,096 record batches, 64 fields, and a cap of 1,024 diagnostics. The schema and managed scratch are distinct from IPC buffers, decoded input, and JavaScript report objects. This is an experimental benchmark interface.
+
+| Engine | Input available to the caller before timing | Work in each measured call |
+|---|---|---|
+| `node-licanius-prepared` | A native handle returned by `prepareIpc` | Schema and batch checks, Rust scan, JavaScript report. Preparing the handle copies and decodes IPC once and holds native-owned Arrow buffers. |
+| `node-licanius-ipc` | An existing IPC byte view | Copies IPC into Rust-owned storage, decodes batches, scans, and returns a JavaScript report. |
+| `node-licanius-table` | An existing Apache Arrow JS table | Checks the managed budget, encodes Arrow IPC, then runs the same copying, decoding, and validation path as `node-licanius-ipc`. |
+
+The wrapper accepts fixed, unshared JavaScript IPC backing and borrows it only for the synchronous native copy. Callers keep the source stable until the call returns. The native handle keeps owned Arrow arrays, so it remains usable after the source bytes are modified or released. Arrow decoding checks the stream and may allocate alignment copies. The encoded and copied IPC byte counts in the evidence are separate from Arrow decoder allocations, engine-managed workspace, and sampled RSS.
+
+Build the addon and run its integration checks from the repository root after the npm and Python setup above. The following uses the macOS library name.
+
+```bash
+cargo build --manifest-path benchmarks/cross_language/node_prototype/Cargo.toml \
+  --target-dir target/node-prototype --release --locked
+addon=target/node-prototype/release/licanius_node_prototype.node
+cp target/node-prototype/release/liblicanius_node_prototype.dylib "$addon"
+node benchmarks/cross_language/node_prototype/smoke.mjs "$addon"
+python benchmarks/run_cross_language.py \
+  --site "$bench_dir/site" --wheel "$bench_dir"/dist/licanius-*.whl \
+  --node-prototype "$addon" \
+  --case arrow:100000:valid:100 --case arrow:1000000:sparse:100 \
+  --case arrow:1000000:dense:0 --case arrow:1000000:dense:100 \
+  --case arrow:5000000:valid:100 --case arrow-u64:1000000:sparse:100 \
+  --output benchmarks/results/node-prototype.json
+```
+
+`--node-prototype` adds the three native Node modes to the Arrow cases and records the binary and source hashes. The Python wheel, Rust addon, Node peers, and report adapters use the same fixture and independent count/prefix oracle. The separate first-call RSS measurements include input already present at the start of the measured call.
+
+## Phase 0.1 comparison
+
 The 0.1 synthetic Arrow harness compares the complete Licanius call with PyArrow compute and native Polars expressions on equivalent primitive workloads. See [the protocol and measured results](../docs/PERFORMANCE.md#phase-01-baseline). Run `python benchmarks/run_phase_01.py --help` for process/repetition/workload options; it writes raw local results under `benchmarks/results/` by default. Generated datasets stay out of git. The reviewed local advisory run is preserved as [`docs/releases/0.1-local-benchmark.json`](../docs/releases/0.1-local-benchmark.json); it is not release-gate evidence. Historical prototype results are summarized in [the research ledger](../docs/RESEARCH.md).
 
 The README charts use the preserved [2026-12-01 M4 Pro Mac mini run](../docs/benchmark-graphics/0.1.0-local.json), containing 36 fresh-process timing records and 21 external RSS records. The exact wheel hash, host, environment, workload checks and per-process results are preserved with the data. To regenerate the SVG and PNG charts, install Matplotlib and run from the repository root:
