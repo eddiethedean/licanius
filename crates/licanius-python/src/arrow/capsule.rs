@@ -1,22 +1,10 @@
 use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema};
 use arrow_array::ffi_stream::FFI_ArrowArrayStream;
-use arrow_schema::Schema;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyCapsule, PyTuple};
 
-use super::metadata::import_record_schema;
 use crate::NativeUnsupportedInputError;
-
-pub(super) fn import_schema_capsule(
-    py: Python<'_>,
-    capsule: &Bound<'_, PyAny>,
-) -> PyResult<Schema> {
-    let ffi_schema = take_schema_capsule(py, capsule)?;
-    import_record_schema(&ffi_schema, |error| {
-        NativeUnsupportedInputError::new_err(error.to_string())
-    })
-}
 
 pub(super) fn take_schema_capsule(
     py: Python<'_>,

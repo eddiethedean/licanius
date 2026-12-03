@@ -89,16 +89,16 @@ impl SchemaDiagnostics {
         field: &FieldSpec,
         storage: ArrowStorage,
         source_index: usize,
-        actual: &Field,
+        actual: SourceField<'_>,
     ) -> Result<(), CoreError> {
-        if !matches_physical_type(field, storage, actual) {
+        if !actual.matches(field.primitive, storage) {
             self.add(|| SchemaIssue {
                 code: SchemaIssueCode::PhysicalType,
                 name: BoundedText::new(&field.name),
                 declaration_index: Some(declaration_index as u32),
                 source_index: Some(source_index as u32),
                 expected_type: Some(describe_storage(storage, field.primitive)),
-                actual_type: Some(describe_type(actual.data_type(), has_extension(actual))),
+                actual_type: Some(actual.describe_type()),
             })?;
         }
         Ok(())
@@ -127,22 +127,147 @@ pub(crate) fn matches_physical_type(
     storage: ArrowStorage,
     actual: &Field,
 ) -> bool {
-    if has_extension(actual) {
-        return false;
+    SourceField::from(actual).matches(expected.primitive, storage)
+}
+
+/// A supported scalar or the diagnostic name of an unsupported physical type.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[doc(hidden)]
+pub enum SourceType {
+    Scalar(PrimitiveType),
+    Unsupported(&'static str),
+}
+
+impl SourceType {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Scalar(primitive) => data_type_name(&primitive.arrow_type()),
+            Self::Unsupported(name) => name,
+        }
     }
-    let value = expected.primitive.arrow_type();
-    match (storage, actual.data_type()) {
-        (ArrowStorage::Flat, actual) => *actual == value,
-        (ArrowStorage::Dictionary(key), DataType::Dictionary(keys, values)) => {
-            **keys == key.arrow_type() && **values == value
+}
+
+impl From<&DataType> for SourceType {
+    fn from(data_type: &DataType) -> Self {
+        use PrimitiveType::*;
+        Self::Scalar(match data_type {
+            DataType::UInt8 => UInt8,
+            DataType::UInt16 => UInt16,
+            DataType::UInt32 => UInt32,
+            DataType::UInt64 => UInt64,
+            DataType::Int8 => Int8,
+            DataType::Int16 => Int16,
+            DataType::Int32 => Int32,
+            DataType::Int64 => Int64,
+            DataType::Float32 => Float32,
+            DataType::Float64 => Float64,
+            DataType::Boolean => Bool,
+            _ => return Self::Unsupported(data_type_name(data_type)),
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+#[doc(hidden)]
+pub enum SourceLayout {
+    Flat(SourceType),
+    Dictionary(SourceType, SourceType),
+    RunEndEncoded {
+        ends: SourceType,
+        values: SourceType,
+        standard_names: bool,
+    },
+}
+
+impl SourceLayout {
+    pub fn as_child_type(self) -> SourceType {
+        match self {
+            Self::Flat(scalar) => scalar,
+            Self::Dictionary(..) => SourceType::Unsupported("Dictionary"),
+            Self::RunEndEncoded { .. } => SourceType::Unsupported("RunEndEncoded"),
         }
-        (ArrowStorage::RunEndEncoded(end), DataType::RunEndEncoded(ends, values)) => {
-            ends.name() == "run_ends"
-                && *ends.data_type() == end.arrow_type()
-                && values.name() == "values"
-                && *values.data_type() == value
+    }
+}
+
+/// Readable field metadata borrowed from the input schema for a comparison.
+#[derive(Clone, Copy)]
+#[doc(hidden)]
+pub struct SourceField<'a> {
+    pub name: &'a str,
+    pub layout: SourceLayout,
+    pub extension: bool,
+}
+
+impl<'a> From<&'a Field> for SourceField<'a> {
+    fn from(field: &'a Field) -> Self {
+        let layout = match field.data_type() {
+            DataType::Dictionary(key, value) => {
+                SourceLayout::Dictionary(key.as_ref().into(), value.as_ref().into())
+            }
+            DataType::RunEndEncoded(ends, values) => SourceLayout::RunEndEncoded {
+                ends: ends.data_type().into(),
+                values: values.data_type().into(),
+                standard_names: ends.name() == "run_ends" && values.name() == "values",
+            },
+            ty => SourceLayout::Flat(ty.into()),
+        };
+        Self {
+            name: field.name(),
+            layout,
+            extension: has_extension(field),
         }
-        _ => false,
+    }
+}
+
+impl SourceField<'_> {
+    fn matches(self, expected: PrimitiveType, storage: ArrowStorage) -> bool {
+        if self.extension {
+            return false;
+        }
+        let expected = SourceType::Scalar(expected);
+        match (storage, self.layout) {
+            (ArrowStorage::Flat, SourceLayout::Flat(value)) => value == expected,
+            (ArrowStorage::Dictionary(key), SourceLayout::Dictionary(keys, value)) => {
+                keys == SourceType::Scalar(key) && value == expected
+            }
+            (
+                ArrowStorage::RunEndEncoded(end),
+                SourceLayout::RunEndEncoded {
+                    ends,
+                    values,
+                    standard_names,
+                },
+            ) => standard_names && ends == SourceType::Scalar(end) && values == expected,
+            _ => false,
+        }
+    }
+
+    fn describe_type(self) -> BoundedText<128> {
+        let suffix = if self.extension { " (extension)" } else { "" };
+        match self.layout {
+            SourceLayout::Flat(value) => BoundedText::new(value.name()),
+            SourceLayout::Dictionary(key, value) => BoundedText::new(&format!(
+                "Dictionary<{}, {}>{suffix}",
+                key.name(),
+                value.name()
+            )),
+            SourceLayout::RunEndEncoded {
+                ends,
+                values,
+                standard_names,
+            } => {
+                let names = if standard_names {
+                    ""
+                } else {
+                    " (nonstandard child names)"
+                };
+                BoundedText::new(&format!(
+                    "RunEndEncoded<{}, {}>{names}{suffix}",
+                    ends.name(),
+                    values.name()
+                ))
+            }
+        }
     }
 }
 
@@ -150,18 +275,39 @@ pub fn compare_schema(
     expected: &CompiledSchema,
     actual: &Schema,
     max_errors: usize,
-    mut issues: Vec<SchemaIssue>,
+    issues: Vec<SchemaIssue>,
     budget: SchemaBudget,
 ) -> Result<SchemaReport, SchemaComparisonError> {
     check_record_root(actual.metadata().contains_key(EXTENSION_TYPE_NAME_KEY))?;
     let source = actual.fields();
+    compare_schema_fields(
+        expected,
+        source.len(),
+        |index| Ok(SourceField::from(source[index].as_ref())),
+        max_errors,
+        issues,
+        budget,
+    )
+}
+
+/// Compare field metadata without materializing Arrow fields or copying their names.
+/// The caller checks the record root before exposing the fields.
+#[doc(hidden)]
+pub fn compare_schema_fields<'a>(
+    expected: &CompiledSchema,
+    source_len: usize,
+    source_field: impl Fn(usize) -> Result<SourceField<'a>, CoreError>,
+    max_errors: usize,
+    mut issues: Vec<SchemaIssue>,
+    budget: SchemaBudget,
+) -> Result<SchemaReport, SchemaComparisonError> {
     if issues.capacity() < max_errors {
         return Err(CoreError::Execution(
             "schema issue reservation is smaller than the requested cap",
         )
         .into());
     }
-    if source.len() > u32::MAX as usize {
+    if source_len > u32::MAX as usize {
         return Err(CoreError::Execution(
             "source field count exceeds the supported u32 index domain",
         )
@@ -178,20 +324,26 @@ pub fn compare_schema(
 
     // Identical ordered names imply uniqueness and matching ranks. Type-only
     // mismatches use the same linear, allocation-free path for name matching.
-    let scratch_bytes = if source.len() == expected.fields().len()
-        && source
-            .iter()
-            .zip(expected.fields())
-            .all(|(actual, field)| actual.name() == &field.name)
-    {
-        for (index, (actual, field)) in source.iter().zip(expected.fields()).enumerate() {
+    let mut ordered = source_len == expected.fields().len();
+    if ordered {
+        for (index, field) in expected.fields().iter().enumerate() {
+            let actual = source_field(index)?;
+            if actual.name != field.name {
+                ordered = false;
+                break;
+            }
             diagnostics.check_type(index, field, expected.arrow_storage(index), index, actual)?;
         }
+    }
+    let scratch_bytes = if ordered {
         0
     } else {
+        diagnostics.count = 0;
+        diagnostics.issues.clear();
         compare_schema_names(
             expected,
-            source,
+            source_len,
+            source_field,
             &mut diagnostics,
             plan.required_bytes,
             budget,
@@ -218,9 +370,10 @@ enum SourceMatch {
     Declared(usize),
 }
 
-struct SourcePosition {
+struct SourcePosition<'a> {
     index: usize,
     matches: SourceMatch,
+    field: SourceField<'a>,
 }
 
 #[derive(Clone, Copy)]
@@ -243,21 +396,19 @@ fn name_workspace_bytes(source: usize, declared: usize) -> Result<usize, CoreErr
         .ok_or(CoreError::WorkspaceOverflow)
 }
 
-fn compare_schema_names(
+fn compare_schema_names<'a>(
     expected: &CompiledSchema,
-    source: &[arrow_schema::FieldRef],
+    source_len: usize,
+    source_field: impl Fn(usize) -> Result<SourceField<'a>, CoreError>,
     diagnostics: &mut SchemaDiagnostics,
     report_bytes: usize,
     budget: SchemaBudget,
 ) -> Result<usize, SchemaComparisonError> {
     let field_count = expected.fields().len();
-    let required = budget.required(
-        report_bytes,
-        name_workspace_bytes(source.len(), field_count)?,
-    )?;
+    let required = budget.required(report_bytes, name_workspace_bytes(source_len, field_count)?)?;
     let mut positions = Vec::new();
     positions
-        .try_reserve_exact(source.len())
+        .try_reserve_exact(source_len)
         .map_err(|_| budget.reservation_error(required))?;
     let mut declarations = Vec::new();
     declarations
@@ -266,16 +417,18 @@ fn compare_schema_names(
     let scratch_bytes = name_workspace_bytes(positions.capacity(), declarations.capacity())?;
     budget.required(report_bytes, scratch_bytes)?;
 
-    positions.extend((0..source.len()).map(|index| SourcePosition {
-        index,
-        matches: SourceMatch::Extra,
-    }));
+    for index in 0..source_len {
+        positions.push(SourcePosition {
+            index,
+            matches: SourceMatch::Extra,
+            field: source_field(index)?,
+        });
+    }
     declarations.resize(field_count, DeclarationMatch::Missing);
-    positions.sort_unstable_by_key(|pos| (source[pos.index].name(), pos.index));
-    for same_name in positions.chunk_by_mut(|a, b| source[a.index].name() == source[b.index].name())
-    {
+    positions.sort_unstable_by_key(|pos| (pos.field.name, pos.index));
+    for same_name in positions.chunk_by_mut(|a, b| a.field.name == b.field.name) {
         let (first, rest) = same_name.split_first_mut().expect("nonempty name group");
-        let declared = expected.field_index(source[first.index].name());
+        let declared = expected.field_index(first.field.name);
         if rest.is_empty() {
             if let Some(index) = declared {
                 first.matches = SourceMatch::Declared(index);
@@ -297,7 +450,7 @@ fn compare_schema_names(
         match pos.matches {
             SourceMatch::Duplicate => diagnostics.add(|| SchemaIssue {
                 code: SchemaIssueCode::DuplicateField,
-                name: BoundedText::new(source[pos.index].name()),
+                name: BoundedText::new(pos.field.name),
                 declaration_index: None,
                 source_index: Some(pos.index as u32),
                 expected_type: None,
@@ -332,14 +485,14 @@ fn compare_schema_names(
     }
     for pos in &positions {
         if matches!(pos.matches, SourceMatch::Extra) {
-            let field = &source[pos.index];
+            let field = pos.field;
             diagnostics.add(|| SchemaIssue {
                 code: SchemaIssueCode::ExtraField,
-                name: BoundedText::new(field.name()),
+                name: BoundedText::new(field.name),
                 declaration_index: None,
                 source_index: Some(pos.index as u32),
                 expected_type: None,
-                actual_type: Some(describe_type(field.data_type(), has_extension(field))),
+                actual_type: Some(field.describe_type()),
             })?;
         }
     }
@@ -373,7 +526,7 @@ fn compare_schema_names(
                 &expected.fields()[declaration_index],
                 expected.arrow_storage(declaration_index),
                 source_index,
-                &source[source_index],
+                positions[source_index].field,
             )?;
         }
     }
@@ -392,30 +545,6 @@ fn describe_storage(storage: ArrowStorage, primitive: PrimitiveType) -> BoundedT
             "RunEndEncoded<{}, {value}>",
             data_type_name(&ends.arrow_type())
         )),
-    }
-}
-
-fn describe_type(data_type: &DataType, extension: bool) -> BoundedText<128> {
-    let suffix = if extension { " (extension)" } else { "" };
-    match data_type {
-        DataType::Dictionary(key, value) => BoundedText::new(&format!(
-            "Dictionary<{}, {}>{suffix}",
-            data_type_name(key),
-            data_type_name(value)
-        )),
-        DataType::RunEndEncoded(ends, values) => {
-            let names = if ends.name() == "run_ends" && values.name() == "values" {
-                ""
-            } else {
-                " (nonstandard child names)"
-            };
-            BoundedText::new(&format!(
-                "RunEndEncoded<{}, {}>{names}{suffix}",
-                data_type_name(ends.data_type()),
-                data_type_name(values.data_type())
-            ))
-        }
-        _ => BoundedText::new(data_type_name(data_type)),
     }
 }
 

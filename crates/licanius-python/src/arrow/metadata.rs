@@ -1,36 +1,31 @@
 use arrow_array::ffi::FFI_ArrowSchema;
+use arrow_schema::DataType;
 use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
-use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit, UnionFields, UnionMode};
-use licanius_core::check_record_root;
-use pyo3::{PyErr, PyResult};
+use licanius_core::{CoreError, SourceField, SourceLayout, SourceType, check_record_root};
 use std::ffi::{CStr, c_char};
 use std::mem::size_of;
 use std::ptr;
 use std::slice;
 
-use crate::NativeUnsupportedInputError;
+pub(super) struct RecordSchema<'a>(SchemaView<'a>);
 
-pub(super) fn import_record_schema(
-    schema: &FFI_ArrowSchema,
-    map_error: fn(ArrowError) -> PyErr,
-) -> PyResult<Schema> {
-    check_record_root(has_extension_marker(schema).map_err(map_error)?)
-        .map_err(|error| NativeUnsupportedInputError::new_err(error.to_string()))?;
-    let root = SchemaView::new(schema).map_err(map_error)?;
-    if root.format != "+s" || root.dictionary().map_err(map_error)?.is_some() {
-        return Err(map_error(ArrowError::CDataInterface(
-            "Unable to interpret C data struct as a Schema".into(),
-        )));
+impl<'a> RecordSchema<'a> {
+    pub(super) fn new(schema: &'a FFI_ArrowSchema) -> Result<Self, CoreError> {
+        check_record_root(has_extension_marker(schema)?)?;
+        let root = SchemaView::new(schema)?;
+        if root.format != "+s" || root.dictionary()?.is_some() {
+            return Err(malformed("Unable to interpret C data struct as a Schema"));
+        }
+        Ok(Self(root))
     }
 
-    let fields = (0..root.children.len())
-        .map(|index| {
-            root.child(index)
-                .and_then(|child| decode_field(child, true))
-                .map_err(map_error)
-        })
-        .collect::<PyResult<Vec<_>>>()?;
-    Ok(Schema::new(fields))
+    pub(super) fn len(&self) -> usize {
+        self.0.children.len()
+    }
+
+    pub(super) fn field(&self, index: usize) -> Result<SourceField<'a>, CoreError> {
+        decode_field(self.0.child(index)?, true)
+    }
 }
 
 // repr(C) prefix from the pinned Arrow ABI. The public child accessor
@@ -58,7 +53,7 @@ struct SchemaView<'a> {
 }
 
 impl<'a> SchemaView<'a> {
-    fn new(schema: &'a FFI_ArrowSchema) -> Result<Self, ArrowError> {
+    fn new(schema: &'a FFI_ArrowSchema) -> Result<Self, CoreError> {
         let raw = raw_schema(schema);
         let format =
             schema_text(raw, raw.format)?.ok_or_else(|| malformed("missing Arrow format"))?;
@@ -86,7 +81,7 @@ impl<'a> SchemaView<'a> {
         })
     }
 
-    fn child(&self, index: usize) -> Result<&'a FFI_ArrowSchema, ArrowError> {
+    fn child(&self, index: usize) -> Result<&'a FFI_ArrowSchema, CoreError> {
         let child = *self
             .children
             .get(index)
@@ -99,7 +94,7 @@ impl<'a> SchemaView<'a> {
         Ok(unsafe { &*child })
     }
 
-    fn dictionary(&self) -> Result<Option<&'a FFI_ArrowSchema>, ArrowError> {
+    fn dictionary(&self) -> Result<Option<&'a FFI_ArrowSchema>, CoreError> {
         let dictionary = self.raw.dictionary;
         if !dictionary.is_aligned() {
             return Err(malformed("unaligned Arrow dictionary schema"));
@@ -108,7 +103,7 @@ impl<'a> SchemaView<'a> {
         Ok(unsafe { dictionary.as_ref() })
     }
 
-    fn validate_children(&self) -> Result<(), ArrowError> {
+    fn validate_children(&self) -> Result<(), CoreError> {
         let count = self.children.len();
         let expected = match self.format {
             "+r" => 2,
@@ -125,10 +120,7 @@ impl<'a> SchemaView<'a> {
     }
 }
 
-fn schema_text(
-    _owner: &ArrowSchemaPrefix,
-    text: *const c_char,
-) -> Result<Option<&str>, ArrowError> {
+fn schema_text(_owner: &ArrowSchemaPrefix, text: *const c_char) -> Result<Option<&str>, CoreError> {
     if text.is_null() {
         return Ok(None);
     }
@@ -140,31 +132,28 @@ fn schema_text(
         .map_err(|_| malformed("invalid UTF-8 in Arrow schema"))
 }
 
-fn malformed(message: &'static str) -> ArrowError {
-    ArrowError::CDataInterface(message.into())
+fn malformed(message: &'static str) -> CoreError {
+    CoreError::BatchSchema(message)
 }
 
-fn decode_field(schema: &FFI_ArrowSchema, allow_encoding: bool) -> Result<Field, ArrowError> {
+fn decode_field(
+    schema: &FFI_ArrowSchema,
+    allow_encoding: bool,
+) -> Result<SourceField<'_>, CoreError> {
     let view = SchemaView::new(schema)?;
-    let (data_type, child_extension) = decode_type(schema, &view, allow_encoding)?;
-    let field = Field::new(
-        schema_text(view.raw, view.raw.name)?.unwrap_or(""),
-        data_type,
-        schema.nullable(),
-    )
-    .with_dict_is_ordered(schema.dictionary_ordered());
-    if child_extension || has_extension_marker(schema)? {
-        Ok(field.with_metadata([(EXTENSION_TYPE_NAME_KEY, "")]))
-    } else {
-        Ok(field)
-    }
+    let (layout, child_extension) = decode_type(schema, &view, allow_encoding)?;
+    Ok(SourceField {
+        name: schema_text(view.raw, view.raw.name)?.unwrap_or(""),
+        layout,
+        extension: child_extension || has_extension_marker(schema)?,
+    })
 }
 
 fn decode_type(
     schema: &FFI_ArrowSchema,
     view: &SchemaView<'_>,
     allow_encoding: bool,
-) -> Result<(DataType, bool), ArrowError> {
+) -> Result<(SourceLayout, bool), CoreError> {
     view.validate_children()?;
     let dictionary = view.dictionary()?;
     if view.format == "+r" {
@@ -174,13 +163,21 @@ fn decode_type(
         let ends = view.child(0)?;
         let values = view.child(1)?;
         if !allow_encoding {
-            let ends = Field::new("run_ends", DataType::Null, false);
-            let values = Field::new("values", DataType::Null, true);
-            return Ok((DataType::RunEndEncoded(ends.into(), values.into()), false));
+            return Ok((
+                SourceLayout::Flat(SourceType::Unsupported("RunEndEncoded")),
+                false,
+            ));
         }
         let ends = decode_field(ends, false)?;
         let values = decode_field(values, false)?;
-        return Ok((DataType::RunEndEncoded(ends.into(), values.into()), false));
+        return Ok((
+            SourceLayout::RunEndEncoded {
+                ends: ends.layout.as_child_type(),
+                values: values.layout.as_child_type(),
+                standard_names: ends.name == "run_ends" && values.name == "values",
+            },
+            ends.extension || values.extension,
+        ));
     }
     if let Some(dictionary) = dictionary {
         let key = match view.format {
@@ -196,64 +193,56 @@ fn decode_type(
         };
         if !allow_encoding {
             return Ok((
-                DataType::Dictionary(key.into(), DataType::Null.into()),
+                SourceLayout::Flat(SourceType::Unsupported("Dictionary")),
                 false,
             ));
         }
         let value = decode_field(dictionary, false)?;
-        let extension = value.metadata().contains_key(EXTENSION_TYPE_NAME_KEY);
         return Ok((
-            DataType::Dictionary(key.into(), value.data_type().clone().into()),
-            extension,
+            SourceLayout::Dictionary((&key).into(), value.layout.as_child_type()),
+            value.extension,
         ));
     }
 
-    Ok((decode_unencoded_type(schema, view)?, false))
+    Ok((
+        SourceLayout::Flat(decode_unencoded_type(schema, view)?),
+        false,
+    ))
 }
 
-// Keep the reported outer type of unsupported columns. Placeholder child
-// types and an omitted timezone are enough for diagnostics, and these types
-// cannot match a compilable schema or reach the array importer.
+// Preserve the diagnostic name of each unsupported outer layout without
+// copying child names or decoding nested and variable-width buffers.
 fn decode_unencoded_type(
     schema: &FFI_ArrowSchema,
     view: &SchemaView<'_>,
-) -> Result<DataType, ArrowError> {
-    let placeholder = || Field::new("", DataType::Null, true).into();
-    Ok(match view.format {
-        "+s" => DataType::Struct(Default::default()),
-        "+l" => DataType::List(placeholder()),
-        "+L" => DataType::LargeList(placeholder()),
-        "+vl" => DataType::ListView(placeholder()),
-        "+vL" => DataType::LargeListView(placeholder()),
-        "+m" => DataType::Map(placeholder(), false),
+) -> Result<SourceType, CoreError> {
+    let name = match view.format {
+        "+s" => "Struct",
+        "+l" => "List",
+        "+L" => "LargeList",
+        "+m" => "Map",
+        "+vl" | "+vL" => "unsupported",
         format if let Some(size) = format.strip_prefix("+w:") => {
-            let size = size
-                .parse()
+            size.parse::<i32>()
                 .map_err(|_| malformed("invalid Arrow fixed-size list width"))?;
-            DataType::FixedSizeList(placeholder(), size)
+            "FixedSizeList"
         }
-        format if format.starts_with("+ud:") => {
-            DataType::Union(UnionFields::empty(), UnionMode::Dense)
+        format if format.starts_with("+ud:") || format.starts_with("+us:") => "unsupported",
+        format if format.starts_with("ts") => match format.as_bytes().get(..4) {
+            Some(b"tss:" | b"tsm:" | b"tsu:" | b"tsn:") => "Timestamp",
+            _ => return Err(malformed("invalid Arrow timestamp format")),
+        },
+        format if format.len() <= 1024 => {
+            let data_type = DataType::try_from(schema)
+                .map_err(|_| malformed("unsupported or malformed Arrow field format"))?;
+            return Ok((&data_type).into());
         }
-        format if format.starts_with("+us:") => {
-            DataType::Union(UnionFields::empty(), UnionMode::Sparse)
-        }
-        format if format.starts_with("ts") => {
-            let unit = match format.as_bytes().get(..4) {
-                Some(b"tss:") => TimeUnit::Second,
-                Some(b"tsm:") => TimeUnit::Millisecond,
-                Some(b"tsu:") => TimeUnit::Microsecond,
-                Some(b"tsn:") => TimeUnit::Nanosecond,
-                _ => return Err(malformed("invalid Arrow timestamp format")),
-            };
-            DataType::Timestamp(unit, None)
-        }
-        format if format.len() <= 1024 => DataType::try_from(schema)?,
         _ => return Err(malformed("unsupported Arrow format length")),
-    })
+    };
+    Ok(SourceType::Unsupported(name))
 }
 
-fn has_extension_marker(schema: &FFI_ArrowSchema) -> Result<bool, ArrowError> {
+fn has_extension_marker(schema: &FFI_ArrowSchema) -> Result<bool, CoreError> {
     let metadata = raw_schema(schema).metadata.cast::<u8>();
     if metadata.is_null() {
         return Ok(false);
@@ -268,8 +257,7 @@ fn has_extension_marker(schema: &FFI_ArrowSchema) -> Result<bool, ArrowError> {
         // SAFETY: the producing schema owns these four length bytes. The
         // length prefix need not be aligned after a key or value.
         let length = unsafe { metadata.add(start).cast::<i32>().read_unaligned() };
-        usize::try_from(length)
-            .map_err(|_| ArrowError::CDataInterface("Negative Arrow metadata length".into()))
+        usize::try_from(length).map_err(|_| malformed("Negative Arrow metadata length"))
     };
 
     let marker = EXTENSION_TYPE_NAME_KEY.as_bytes();
@@ -292,11 +280,11 @@ fn has_extension_marker(schema: &FFI_ArrowSchema) -> Result<bool, ArrowError> {
     Ok(false)
 }
 
-fn take_metadata_bytes(offset: &mut usize, size: usize) -> Result<usize, ArrowError> {
+fn take_metadata_bytes(offset: &mut usize, size: usize) -> Result<usize, CoreError> {
     let start = *offset;
     *offset = start
         .checked_add(size)
         .filter(|&end| end <= isize::MAX as usize)
-        .ok_or_else(|| ArrowError::CDataInterface("Arrow metadata length overflow".into()))?;
+        .ok_or_else(|| malformed("Arrow metadata length overflow"))?;
     Ok(start)
 }

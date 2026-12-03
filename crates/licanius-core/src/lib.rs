@@ -28,7 +28,8 @@ pub use schema::{
 };
 pub use schema_match::{
     SCHEMA_ISSUE_BYTES, SchemaComparisonError, SchemaIssue, SchemaIssueCode, SchemaReport,
-    check_record_root, compare_schema,
+    SourceField, SourceLayout, SourceType, check_record_root, compare_schema,
+    compare_schema_fields,
 };
 pub use summary::FailureCounts;
 pub use workspace::{

@@ -65,6 +65,25 @@ def test_metadata_name_workspace_budget_exact_fit_and_one_byte_short():
     assert schema.check_schema(metadata, memory_budget=report.managed_bytes) == report
 
 
+@pytest.mark.parametrize("cap", [0, 1, 2])
+def test_oversized_names_use_fixed_lookup_capacity_and_bounded_rendering(cap):
+    schema = Expected.compile()
+    short = pa.schema([(name, pa.uint64()) for name in ("a", "b", "c", "d", "é")])
+    control = schema.check_schema(short, max_errors=cap)
+    long = short.set(4, pa.field("é" * (512 * 1024), pa.uint64()))
+    budget = control.managed_bytes
+    report = schema.check_schema(long, max_errors=cap, memory_budget=budget)
+    assert report.capacities == control.capacities
+    assert report.issue_count == 2
+    assert report.truncated == (cap < 2)
+    assert [issue.code for issue in report.issues] == ["missing_field", "extra_field"][:cap]
+    if cap == 2:
+        assert report.issues[1].name == "é" * 126 + "…"
+    with pytest.raises(MemoryBudgetError) as error:
+        schema.check_schema(long, max_errors=cap, memory_budget=budget - 1)
+    assert error.value.required_bytes == budget
+
+
 @pytest.mark.parametrize("stream", [False, True], ids=["c-array", "c-stream"])
 def test_validation_budgets_name_lookup_alongside_scan_workspace(stream):
     schema = Expected.compile()

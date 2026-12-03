@@ -1,4 +1,5 @@
 //! Thin PyO3 adapter. All C Data ownership transitions live in this crate.
+use arrow_schema::Schema;
 use licanius_core::{
     ArrowStorage, Bound as NumericBound, BoundValue, CompiledSchema, FieldRules, FieldSpec,
     PrimitiveType, WorkspacePlan,
@@ -7,6 +8,7 @@ use pyo3::exceptions::{PyMemoryError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyString};
 use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 
 mod arrow;
 mod errors;
@@ -44,6 +46,7 @@ type NativeFieldDescriptor = (
 #[pyclass(module = "licanius._native", frozen)]
 struct NativeSchema {
     schema: CompiledSchema,
+    import_schema: OnceLock<Arc<Schema>>,
     field_keys: Vec<Py<PyString>>,
     bounded_report_names: Option<Vec<Py<PyString>>>,
     field_key_index: Option<HashMap<usize, usize>>,
@@ -169,6 +172,7 @@ impl NativeSchema {
         };
         Ok(Self {
             schema,
+            import_schema: OnceLock::new(),
             field_keys,
             bounded_report_names,
             row_rules,
@@ -328,6 +332,7 @@ impl NativeSchema {
     ) -> PyResult<Py<PyDict>> {
         arrow::validate_many(
             &self.schema,
+            &self.import_schema,
             self.bounded_report_names
                 .as_deref()
                 .unwrap_or(&self.field_keys),
