@@ -16,7 +16,7 @@ from matplotlib.ticker import NullLocator
 from plot_phase_02_lines import BG, GRID, INK, MINT, MUTED, PANEL, setup_plot
 
 ROOT = Path(__file__).resolve().parents[1]
-EVIDENCE = ROOT / "docs/releases/phase-0.4-macos-arm64.json.gz"
+EVIDENCE = ROOT / "docs/releases/0.4.0-wheel-benchmarks-macos-arm64.json.gz"
 OUTPUT = ROOT / "docs/benchmark-graphics"
 SIZES = (100_000, 1_000_000, 5_000_000)
 WORKERS = (1, 4, 8)
@@ -71,7 +71,7 @@ def arrow_latency(runs, directory):
                         ha="center", color=color, weight="bold", fontsize=15)
     ax.legend(loc="lower left", bbox_to_anchor=(0, 1.12), borderaxespad=0, ncols=2,
               frameon=False, fontsize=14, labelcolor=INK)
-    fig.text(0.06, 0.085, "Phase 0.4 • Apple M4 Pro • Prepared inputs • Three fresh processes per case",
+    fig.text(0.06, 0.085, "Licanius 0.4.0 • Apple M4 Pro • Prepared inputs • Three fresh processes per case",
              fontsize=13, color=MUTED)
     fig.text(0.06, 0.039, "One requested worker, cap 100, exact summaries enabled", fontsize=13, color=MUTED)
     fig.savefig(directory / "phase-0.4.0-layout-latency.png", dpi=180, facecolor=BG)
@@ -107,7 +107,7 @@ def managed_workspace(runs, directory):
         ax.annotate(f"{workers} {worker_label}", (SIZES[-1], capacities[-1]), xytext=(111, 5),
                     textcoords="offset points", va="center", fontsize=13, color=INK)
 
-    fig.text(0.06, 0.085, "Worker counts are requested ceilings. Measurements use an Apple M4 Pro.",
+    fig.text(0.06, 0.085, "Licanius 0.4.0 • Apple M4 Pro • Worker counts are requested ceilings",
              fontsize=13, color=MUTED)
     fig.text(0.06, 0.039, "Producer buffers and Python report objects are outside this workspace.",
              fontsize=13, color=MUTED)
