@@ -17,7 +17,7 @@ def test_readme_python_examples(capsys):
 
 def test_readme_badges_and_hosted_guide_links():
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
-    intro = readme.partition("\n## Install")[0]
+    intro = readme.partition("\n## ")[0]
     badges = re.findall(r"\[!\[([^\]]+)\]\((https://[^)]+)\)\]\((https://[^)]+)\)", intro)
     assert {name for name, _, _ in badges} == {
         "PyPI version", "Documentation status", "CI status", "MIT license",
@@ -193,10 +193,11 @@ def test_readme_benchmark_claims_match_versioned_evidence():
     assert (root / logo[2]).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     assert "sword validation mark" in (root / "docs/assets/licanius-mark.svg").read_text(encoding="utf-8")
     chart_images = [image for image in images if image[2].startswith("docs/benchmark-graphics/")]
-    assert len(images) == 3
+    assert len(images) == 4
     assert {asset for _, _, asset in chart_images} == {
         "docs/benchmark-graphics/phase-0.4.0-layout-latency.png",
         "docs/benchmark-graphics/phase-0.4.0-managed-workspace.png",
+        "docs/benchmark-graphics/phase-0.3.0-peer-comparison.png",
     }
     for alt, commit, asset in chart_images:
         assert alt and len(commit) == 40

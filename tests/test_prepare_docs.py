@@ -55,7 +55,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     for asset in ("licanius-mark.png", "licanius-logo-dark.svg", "licanius-logo-light.svg",
                   "licanius-logo-dark.png", "licanius-logo-light.png"):
         assert (destination / "docs/assets" / asset).is_file()
-    for chart in ("phase-0.4.0-layout-latency.png", "phase-0.4.0-managed-workspace.png"):
+    for chart in ("phase-0.4.0-layout-latency.png", "phase-0.4.0-managed-workspace.png",
+                  "phase-0.3.0-peer-comparison.png"):
         assert f"](docs/benchmark-graphics/{chart})" in home
         assert (destination / "docs/benchmark-graphics" / chart).is_file()
     for path in ("ROADMAP.md", "CHANGELOG.md", "docs/CONTRACT.md",

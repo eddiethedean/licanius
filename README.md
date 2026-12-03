@@ -142,7 +142,15 @@ Arrow calls with caps above 1,024 use one native sample buffer for the whole cal
 
 Run-end validation evaluates run values and weights failures by the number of logical rows each run covers. Dictionary validation checks keys and referenced values. On the original 0.4 benchmark build, the 5M-row valid dictionary input used about 10 MB of producer buffers and validated in 10.181 ms. The prepared flat equivalent used 40 MB and validated in 1.826 ms. [Later dictionary optimizations](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/#prototype-performance-catch-up)
 
-[Encoded layout and producer buffer measurements](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/#encoded-layout-measurements) · [Full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) · [Bulk Python record comparison](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#bulk-python-records-with-pydantic) · [Reproduction commands](https://licanius.readthedocs.io/en/latest/benchmarks/#phase-04-encoded-arrow-and-report-quotas)
+[Encoded layout and producer buffer measurements](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/#encoded-layout-measurements) · [Full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) · [Reproduction commands](https://licanius.readthedocs.io/en/latest/benchmarks/#phase-04-encoded-arrow-and-report-quotas)
+
+### Peer benchmarks
+
+The published 0.3.0 wheel was measured against Arrow validation tools and Pydantic on matched, prepared inputs. The Arrow panel uses one requested worker. Each path returns its own result format, including capped diagnostics, counts, or newly constructed records.
+
+[![Published Licanius 0.3.0 benchmark comparisons with Pandera, PyArrow Acero, Polars, and ProofFrame on 5M valid flat Arrow rows, and with Pydantic TypedDict and BaseModel on 500K valid Python records.](https://raw.githubusercontent.com/eddiethedean/licanius/8bb2e2b0b07d1b35799145d30294c297bf3ce49e/docs/benchmark-graphics/phase-0.3.0-peer-comparison.png)](https://raw.githubusercontent.com/eddiethedean/licanius/8bb2e2b0b07d1b35799145d30294c297bf3ce49e/docs/benchmark-graphics/phase-0.3.0-peer-comparison.png)
+
+[Arrow peer workloads and reporting differences](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#arrow-peer-benchmarks) · [Pydantic bulk-record comparison](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/#bulk-python-records-with-pydantic)
 
 ## Compatibility
 
