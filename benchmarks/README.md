@@ -212,3 +212,19 @@ python benchmarks/phase03_kernel_ablation.py \
 ```
 
 The harness varies one implementation choice at a time in archived copies of the candidate source. It checks installed package bytes against each wheel and verifies exact counts and ordered prefixes outside the timer. The [candidate record](../docs/releases/phase-0.3-candidate.md#isolated-kernel-comparisons) links the measured results.
+
+## 0.3 Arrow peer worker study
+
+Run on Apple Silicon with CPython 3.12 in a fresh virtual environment. The harness checks the installed package against the published macOS ARM64 wheel and reads the fixture and oracle from the 0.3.0 release commit in the repository.
+
+```bash
+wheel_dir=$(mktemp -d)
+python -m pip download --dest "$wheel_dir" --no-deps --only-binary=:all: licanius==0.3.0
+wheel="$wheel_dir/licanius-0.3.0-cp311-abi3-macosx_11_0_arm64.whl"
+python -m pip install "$wheel" numpy==2.4.3 pyarrow==23.0.1 polars==1.39.3 \
+  'pandera[polars]==0.36.0' proofframe==0.7.2 psutil==7.2.2
+python benchmarks/phase03_arrow_peers.py --wheel "$wheel" --cpu 'Apple M4 Pro' \
+  --output /tmp/licanius-arrow-peer-workers.json
+```
+
+See the [comparison](../docs/BENCHMARKS.md#arrow-peer-benchmarks) and [retained timings](../docs/releases/0.3.0-arrow-peer-workers.json). The first figure in each bar pair is the one-worker observation. The chart uses the whole-table Pandera path for one worker and the sliced path for four workers.

@@ -8,7 +8,7 @@ Compare complete validation calls on prepared Arrow data and Python records. Eac
 
     Native worker scaling, exact summaries, paired AVX2 and portable measurements, and the 100M-row stress case.
 
-    [Read the release evidence](releases/0.3.0.md) · [Browse the 0.3.0 data](benchmark-graphics/phase-0.3.0-explorer.html)
+    [Compare Arrow validation peers](#arrow-peer-benchmarks) · [Read the release evidence](releases/0.3.0.md) · [Browse the 0.3.0 data](benchmark-graphics/phase-0.3.0-explorer.html)
 
 -   **Published 0.2.0**
 
@@ -17,6 +17,40 @@ Compare complete validation calls on prepared Arrow data and Python records. Eac
     [Explore 0.2.0 results](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html)
 
 </div>
+
+## Arrow peer benchmarks
+
+This follow-up benchmarks the published Licanius 0.3.0 macOS ARM64 wheel on an Apple M4 Pro. Each tool starts with the same prepared Arrow table. It has three required columns (`UInt64` employee ID, `UInt8` age, and `Float64` salary) with inclusive ranges and finite salaries. The valid case has five million rows. The sparse case has one million rows with 10,000 out-of-range IDs.
+
+![Grouped bar chart of one- and four-worker latency for Licanius, Pandera, ProofFrame, PyArrow Acero, and Polars on five million valid Arrow rows](benchmark-graphics/phase-0.3.0-arrow-peer-workers.png)
+
+Each number is the median of three fresh-process medians in milliseconds. The labels refer to configured or requested workers. Pandera has separate rows for whole-table and sliced execution. The chart pairs the fastest Pandera path measured at each setting.
+
+| Validation path | 5M valid, 1 worker | 5M valid, 4 workers | 1M sparse, 1 worker | 1M sparse, 4 workers |
+|---|---:|---:|---:|---:|
+| Licanius 0.3.0 | 1.761 | 0.874 | 0.406 | 0.405 |
+| Pandera 0.36.0 with Polars, whole table | 3.664 | 4.015 | 1.431 | 1.571 |
+| Pandera 0.36.0 with Polars, four slices | 5.060 | 3.795 | 2.984 | 3.136 |
+| ProofFrame 0.7.2, partition API | 20.722 | 5.768 | 4.210 | 1.432 |
+| ProofFrame 0.7.2, separate slice checks | 20.941 | 5.918 | 4.414 | 1.606 |
+| PyArrow 23.0.1, Acero | 19.232 | 7.321 | 3.838 | 1.446 |
+| Polars 1.39.3, native expressions | 20.178 | 9.006 | 2.558 | 2.032 |
+
+### What changed with four workers
+
+- **ProofFrame** hands four zero-copy Arrow slices to `check_partitions(..., threads=workers)` at both settings. Four threads reduced the valid case to 5.768 ms with about 3.9 CPU-seconds per wall-second. The separate-slice alternative executes four `check(..., threads=1)` calls, adds the exact counts, and retains a capped sample for the measured row-local rules. [ProofFrame partition API](https://github.com/emirhuseynrmx/proofframe#dataset-level-rules-and-partitions)
+- **PyArrow** runs an Acero plan that projects invalid-cell indicators and sums them across four Arrow batches. The timer includes making the batch wrappers and executing the plan with `use_threads=True` and a CPU pool of one or four threads. The four-thread valid run used about 3.5 CPU-seconds per wall-second. The preregistered release benchmark used eager PyArrow compute. [Acero execution options](https://arrow.apache.org/docs/python/generated/pyarrow.acero.Declaration.html)
+- **Polars** imports the prepared table and counts invalid cells with native expressions. The harness sets `POLARS_MAX_THREADS` before starting each fresh process. [Polars thread pool](https://docs.pola.rs/api/python/stable/reference/api/polars.thread_pool_size.html)
+- **Pandera** uses its Polars backend with strict ordered schemas. Four concurrent slices improved valid latency over processing the same four slices serially. In the chart run, the fastest valid and sparse Pandera calls used one worker on the whole table. The slice wrapper evaluates each shard independently, so its result applies to the row-local checks used here. [Pandera Polars backend](https://pandera.readthedocs.io/en/v0.36.0/polars.html)
+- **Licanius** uses the native workers requested through `validate_many`. Four workers reduced the latency on five million valid rows. The one-million-row sparse case had nearly identical latency at both settings.
+
+Licanius and ProofFrame report exact counts with up to 100 details. Acero and Polars return exact invalid-cell counts. Pandera checks the schema and values and raises on the first failing check in each call. The sparse fixture has failures in just one field, so the timed harness can verify the number of reported failures. The adapters have different output contracts.
+
+The timer includes Arrow import for Polars-based paths, slice creation where used, ProofFrame contract compilation, and result work. Input construction and verification are outside the timer. These are in-memory local timings with no peer RSS sampling. See the [measurement protocol](PERFORMANCE.md#post-release-arrow-peer-protocol) for the full scope.
+
+A verification repeat measured 3.979 ms for four Pandera slices and 4.336 ms for whole-table Pandera with one worker. The order of these two valid-data paths changed between runs. For the sparse case, whole-table Pandera with one worker was fastest in both runs.
+
+[Raw timing and CPU data](releases/0.3.0-arrow-peer-workers.json) · [Verification repeat](releases/0.3.0-arrow-peer-workers-repeat.json) · [Reproduction commands](../benchmarks/README.md#03-arrow-peer-worker-study)
 
 ## Historical 0.2.0 comparisons
 
