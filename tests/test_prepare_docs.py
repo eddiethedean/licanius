@@ -18,7 +18,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
     assert "[Reproduction commands](benchmarks/README.md#phase-04-encoded-arrow-and-report-quotas)" in home
-    assert "[0.4.0 release evidence](docs/releases/0.4.0.md)" in home
+    assert "[0.4.0 release evidence and raw measurements](docs/releases/0.4.0.md#versioned-wheel-benchmarks)" in home
     assert "[Roadmap](ROADMAP.md)" in home
     assert "[Platform matrix](docs/RELEASING.md#python-wheel-targets)" in home
     assert "[Coercion guide](docs/guide/COERCION.md)" in home
@@ -43,10 +43,13 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert home.count('<div class="lc-readme-duplicate" markdown data-search-exclude>') == 1
     assert "[Arrow quickstart](README.md#arrow-tables)" in home
     assert home.index('<a name="arrow-tables"></a>') < home.index('<a name="quick-start"></a>')
-    assert "| 7.366 ms over equivalent prepared flat data |" in home
+    assert "| 7.281 ms over equivalent prepared flat data |" in home
+    install = home.split("## Install", 1)[1].split("## ", 1)[0]
+    assert "native Windows ARM64" in install
+    assert "[Python records quickstart](docs/guide/ROWS.md)" in install
     assert frontmatter["licanius_cards"] == [
-        {"label": "5M valid flat Arrow rows", "value": "1.81 ms"},
-        {"label": "20M valid Arrow rows in 1,000 runs", "value": "0.016 ms"},
+        {"label": "5M valid flat Arrow rows", "value": "1.80 ms"},
+        {"label": "20M valid Arrow rows in 1,000 runs", "value": "0.014 ms"},
         {"label": "Managed workspace for 100K retained Arrow details", "value": "1.53 MiB"},
     ]
     assert (destination / "docs/assets/licanius.css").is_file()
@@ -67,6 +70,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
                  "docs/releases/0.3.0.md", "docs/releases/0.3.0-macos-arm64.json",
                  "docs/releases/0.3.0-pre-tag-manifest.json",
                  "docs/releases/0.4.0.md", "docs/releases/phase-0.4-macos-arm64.json.gz",
+                 "docs/releases/0.4.0-wheel-benchmarks-macos-arm64.json.gz",
                  "docs/benchmark-graphics/phase-0.4.0-arrow.png",
                  "docs/benchmark-graphics/phase-0.4.0-arrow.svg",
                  "docs/benchmark-graphics/phase-0.3.0-explorer.html",

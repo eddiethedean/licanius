@@ -372,9 +372,12 @@ a.lc-status__candidate {
 }
 
 @media screen and (max-width: 36em) {
-  .md-typeset .lc-compact-table table:not([class]) :is(th, td) {
+  .md-typeset :is(.lc-compact-table, .lc-home__source) table:not([class]) :is(th, td) {
     min-width: 0;
     padding-inline: .3rem;
+  }
+  .md-typeset .lc-home__source table:not([class]) td:nth-child(2) {
+    white-space: nowrap;
   }
 }
 

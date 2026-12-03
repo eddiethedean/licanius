@@ -15,19 +15,19 @@ Compile the schema once, then scan existing Arrow batches, streams, or Python re
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-| Workload | 0.4 build | Comparison |
+| Workload | 0.4.0 wheel | Comparison |
 | --- | ---: | --- |
-| 5M valid flat Arrow rows | **1.81 ms** | — |
-| 20M valid Arrow rows in 1,000 runs | **0.016 ms** | 7.366 ms over equivalent prepared flat data |
+| 5M valid flat Arrow rows | **1.80 ms** | 1.85 ms in published 0.3.0 |
+| 20M valid Arrow rows in 1,000 runs | **0.014 ms** | 7.281 ms over equivalent prepared flat data |
 | Managed workspace for 100K retained Arrow details | **1.53 MiB** | 53.0 MiB in published 0.3.0 |
 
-On one million all-invalid Arrow rows, the 0.4 build took **44.8 ms**. Published 0.3.0 took **979 ms**. Both counted all three million failed cells and retained the same first 100,000 details.
+On one million all-invalid flat Arrow rows, 0.4.0 took **29.85 ms** and published 0.3.0 took **971.67 ms**. Both counted all three million failed cells and retained the same first 100,000 details.
 
-At a fixed schema and validation configuration, managed workspace stayed at **56 KiB** across 100K, 1M, and 5M mixed-layout Arrow rows. Producer buffers and Python report objects use separate memory.
+At a fixed schema and validation configuration, managed workspace stayed at **55.7 KiB** across 100K, 1M, and 5M mixed-layout Arrow rows. Producer buffers and Python report objects use separate memory.
 
-Timings are medians of fresh-process medians on an Apple M4 Pro, with prepared inputs and one requested worker. The flat timing uses the optimized 0.4 build at cap 100 with summaries off. The run-end timing and fixed-workspace measurement use cap 100 with summaries on. [0.4.0 release evidence](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/) · [Optimized flat Arrow measurements](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/#prepared-float64-and-issue-materialization)
+Timings are medians of fresh-process medians on an Apple M4 Pro, with prepared inputs and one requested worker. The 5M flat comparison uses cap 100 with summaries off. The run-end comparison and workspace scaling measurements use cap 100 with summaries on. [0.4.0 release evidence and raw measurements](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/#versioned-wheel-benchmarks)
 
-[![Arrow scan times over 20 million logical rows. Run-end storage took 0.016 ms for valid input and 0.041 ms with mixed failures. Prepared flat storage took 7.366 ms and 66.766 ms.](https://raw.githubusercontent.com/eddiethedean/licanius/876ebffb5b73ed5b71efd95ea2e7dacf6019720e/docs/benchmark-graphics/phase-0.4.0-layout-latency.png)](https://raw.githubusercontent.com/eddiethedean/licanius/876ebffb5b73ed5b71efd95ea2e7dacf6019720e/docs/benchmark-graphics/phase-0.4.0-layout-latency.png)
+[![Arrow scan times over 20 million logical rows. Run-end storage took 0.014 ms for valid input and 0.033 ms with mixed failures. Prepared flat storage took 7.281 ms and 66.265 ms.](https://raw.githubusercontent.com/eddiethedean/licanius/611625f6de11ee987bed2f93c2f6456b568265ef/docs/benchmark-graphics/phase-0.4.0-layout-latency.png)](https://raw.githubusercontent.com/eddiethedean/licanius/611625f6de11ee987bed2f93c2f6456b568265ef/docs/benchmark-graphics/phase-0.4.0-layout-latency.png)
 
 ## Install
 
@@ -35,7 +35,7 @@ Timings are medians of fresh-process medians on an Apple M4 Pro, with prepared i
 python -m pip install "licanius>=0.4.0"
 ```
 
-Licanius runs on CPython 3.11+ and has no Python runtime dependencies. Install `pyarrow` to run the Arrow examples.
+Licanius runs on CPython 3.11+ and has no Python runtime dependencies. Install `pyarrow` to run the Arrow examples. On native Windows ARM64, use the dependency-free Python records path. [Python records quickstart](https://licanius.readthedocs.io/en/latest/docs/guide/ROWS/)
 
 ## <a name="arrow-tables"></a>Arrow tables, batches, and streams
 
@@ -123,7 +123,7 @@ print(first.row, first.field, first.code)    # 1 reading lower_bound
 assert report.failure_summary[0].count == 2
 ```
 
-The optimized 0.4 build checked **500,000 valid Python dictionaries in 23.8 ms** on the same Apple M4 Pro, with cap 100 and summaries off. [Python record measurements](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/#prepared-float64-and-issue-materialization)
+A separate optimized 0.4 build checked **500,000 valid Python dictionaries in 23.8 ms** on the same Apple M4 Pro, with cap 100 and summaries off. [Python record measurements](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/#prepared-float64-and-issue-materialization)
 
 Validation is strict by default. Use `validate_rows(..., coerce=True)` to check whether values such as numeric strings can be converted in a finite iterable of dictionaries. To get normalized records, pass an exact `list` of dictionaries to `coerce_rows(...)`. It returns `(report, normalized_rows)`. If any record is invalid, `normalized_rows` is `None`. Both calls preserve the original records. [Python records](https://licanius.readthedocs.io/en/latest/docs/guide/ROWS/) · [Coercion guide](https://licanius.readthedocs.io/en/latest/docs/guide/COERCION/)
 
@@ -136,11 +136,11 @@ Validation is strict by default. Use `validate_rows(..., coerce=True)` to check 
 
 Arrow calls with caps above 1,024 use one native sample buffer for the whole call. Schema mismatches, unsupported inputs, and exceeded limits raise exceptions. [Memory, limits and diagnostics](https://licanius.readthedocs.io/en/latest/docs/guide/RESOURCES/) · [API reference](https://licanius.readthedocs.io/en/latest/docs/API/)
 
-[![At each of 100K, 1M, and 5M mixed Arrow rows, managed workspace stayed at 56.0 KiB with one requested worker, 68.2 KiB with four, and 80.4 KiB with eight.](https://raw.githubusercontent.com/eddiethedean/licanius/876ebffb5b73ed5b71efd95ea2e7dacf6019720e/docs/benchmark-graphics/phase-0.4.0-managed-workspace.png)](https://raw.githubusercontent.com/eddiethedean/licanius/876ebffb5b73ed5b71efd95ea2e7dacf6019720e/docs/benchmark-graphics/phase-0.4.0-managed-workspace.png)
+[![At each of 100K, 1M, and 5M mixed Arrow rows, managed workspace stayed at 55.7 KiB with one requested worker, 66.3 KiB with four, and 77.0 KiB with eight.](https://raw.githubusercontent.com/eddiethedean/licanius/611625f6de11ee987bed2f93c2f6456b568265ef/docs/benchmark-graphics/phase-0.4.0-managed-workspace.png)](https://raw.githubusercontent.com/eddiethedean/licanius/611625f6de11ee987bed2f93c2f6456b568265ef/docs/benchmark-graphics/phase-0.4.0-managed-workspace.png)
 
 ## Benchmark details
 
-Run-end validation evaluates run values and weights failures by the number of logical rows each run covers. Dictionary validation checks keys and referenced values. On the original 0.4 benchmark build, the 5M-row valid dictionary input used about 10 MB of producer buffers and validated in 10.181 ms. The prepared flat equivalent used 40 MB and validated in 1.826 ms. [Later dictionary optimizations](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/#prototype-performance-catch-up)
+Run-end validation evaluates run values and weights failures by the number of logical rows each run covers. Dictionary validation checks keys and referenced values. On the 0.4.0 wheel, the 5M-row valid input with 32 dictionary values used about **10 MB** of producer buffers and validated in **1.18 ms**. Its prepared flat equivalent used **40 MB** and validated in **1.81 ms**. Both used one requested worker, cap 100, and summaries enabled. [Dictionary measurements](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/#versioned-wheel-benchmarks)
 
 [Encoded layout and producer buffer measurements](https://licanius.readthedocs.io/en/latest/docs/releases/0.4.0/#encoded-layout-measurements) · [Full benchmark results](https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/) · [Reproduction commands](https://licanius.readthedocs.io/en/latest/benchmarks/#phase-04-encoded-arrow-and-report-quotas)
 

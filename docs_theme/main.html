@@ -25,12 +25,16 @@
           <pre><code><span class="lc-c-key">import</span> licanius <span class="lc-c-key">as</span> lc
 <span class="lc-c-key">import</span> pyarrow <span class="lc-c-key">as</span> pa
 
-<span class="lc-c-key">class</span> <span class="lc-c-type">Event</span>(lc.ValidationModel):
+<span class="lc-c-key">class</span> <span class="lc-c-type">Row</span>(lc.ValidationModel):
     id: lc.UInt64
 
-schema = Event.<span class="lc-c-call">compile</span>()
-ids = pa.<span class="lc-c-call">array</span>([42, None], pa.uint64())
-batch = pa.<span class="lc-c-call">record_batch</span>([ids], ["id"])
+schema = Row.<span class="lc-c-call">compile</span>()
+ids = pa.<span class="lc-c-call">array</span>(
+    [42, None], pa.uint64(),
+)
+batch = pa.<span class="lc-c-call">record_batch</span>(
+    [ids], names=["id"],
+)
 report = schema.<span class="lc-c-call">validate_many</span>(
     batch, max_errors=0,
 )

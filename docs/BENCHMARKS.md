@@ -26,19 +26,19 @@ Compare complete validation calls on prepared Arrow data and Python records. Eac
 
 ## Encoded Arrow and large reports
 
-Licanius 0.4.0 validates dictionary and run-end layouts directly. These comparisons use equivalent prepared flat columns on an Apple M4 Pro with PyArrow 23.0.1. The layout measurements use one requested worker, exact summaries, and cap 100. Each result is a median of three fresh-process medians.
+Licanius 0.4.0 validates dictionary and run-end layouts directly. The versioned macOS ARM64 wheel was measured on an Apple M4 Pro with PyArrow 23.0.1. The layout comparisons use equivalent prepared input, one requested worker, exact summaries, and cap 100. Each result is a median of three fresh-process medians.
 
-![Public validation time and producer buffer sizes for run-end, dictionary and equivalent flat columns](benchmark-graphics/phase-0.4.0-arrow.svg)
+![Median validation time by Arrow layout for the 0.4.0 wheel on all-valid and mixed-failure data](benchmark-graphics/phase-0.4.0-layout-latency.png)
 
-[Open the full-size benchmark chart (SVG)](benchmark-graphics/phase-0.4.0-arrow.svg)
+[Open the full-size chart (PNG)](benchmark-graphics/phase-0.4.0-layout-latency.png)
 
-For 20 million valid logical rows represented by 1,000 runs, validation took **0.016 ms** with run-end storage and **7.366 ms** with prepared flat storage. Producer buffers occupied 12,000 and 160,000,000 bytes, respectively. On five million valid dictionary rows, the encoded column used 10,000,256 bytes and took **10.181 ms**. The flat equivalent used 40,000,000 bytes and took **1.826 ms**.
+For 20 million valid logical rows represented by 1,000 runs, validation took **0.014 ms** with run-end storage and **7.281 ms** with prepared flat storage. Producer buffers occupied 12,000 and 160,000,000 bytes, respectively. On five million valid rows with 32 dictionary values, the encoded column used 10,000,256 bytes and took **1.179 ms**. The flat equivalent used 40,000,000 bytes and took **1.812 ms**.
 
-For one million all-invalid flat rows at cap 100,000, both versions counted three million failures and retained the same ordered prefix. The 0.4 build reserved **1,600,608 bytes** of managed workspace. The 0.3.0 wheel reserved **55,600,304 bytes**. On the five-million-row flat fixture with one failure in the last row, both versions took approximately **1.46 ms** at cap 1,025.
+For one million all-invalid flat rows at cap 100,000, 0.4.0 took **29.854 ms** and reserved **1,600,608 bytes** of managed workspace. The published 0.3.0 wheel took **971.667 ms** and reserved **55,600,304 bytes**. Both counted three million failures and kept the same 100,000 details.
 
-The full matrix covers slices, chunked input, cache controls, and one to eight requested workers. The evidence includes 36 targeted regression repeats. It distinguishes managed workspace, producer buffers, Python report objects, and sampled RSS. [Release evidence and raw measurements](releases/0.4.0.md) · [Reproduction commands](../benchmarks/README.md#phase-04-encoded-arrow-and-report-quotas)
+The full matrix covers slices, chunked input, cache controls, and one to eight requested workers. It records managed workspace, producer buffers, Python report objects, and sampled RSS separately. [Versioned wheel results and raw data](releases/0.4.0.md#versioned-wheel-benchmarks) · [Reproduction commands](../benchmarks/README.md#phase-04-encoded-arrow-and-report-quotas)
 
-The chart uses the original phase 0.4 evidence build. The follow-up compares the optimized dictionary scans and report fill against that build and the Python proof of concept. [Prototype catch-up results](releases/0.4.0.md#prototype-performance-catch-up)
+The release record also preserves the [original layout study](releases/0.4.0.md#encoded-layout-measurements) and the [prototype comparison](releases/0.4.0.md#prototype-performance-catch-up).
 
 ## Arrow peer benchmarks
 

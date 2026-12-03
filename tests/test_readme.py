@@ -139,52 +139,66 @@ def test_readme_benchmark_claims_match_versioned_evidence():
             cells.append(value)
         assert "| " + " | ".join(cells) + " |" in benchmarks
 
-    current = json.loads(gzip.decompress((root / "docs/releases/phase-0.4-macos-arm64.json.gz").read_bytes()))
-    for scenario in ("ree:ree-valid:20000000:100", "dict:valid:5000000:100"):
-        for layout in ("flat", "encoded"):
-            records = [
-                r for r in current["runs"] if r["scenario"] == scenario
-                and r["engine"] == f"candidate/1/{layout}/1"
-            ]
-            assert len(records) == 3
-            latency = statistics.median(r["median_ns"] for r in records) / 1e6
-            assert f"{latency:.3f} ms" in readme
-            assert f"{latency:.3f} ms" in benchmarks
-    for build, precision in (("published", 0), ("candidate", 1)):
+    wheel_evidence = root / "docs/releases/0.4.0-wheel-benchmarks-macos-arm64.json.gz"
+    with gzip.open(wheel_evidence, "rt", encoding="utf-8") as evidence_file:
+        current = json.load(evidence_file)
+    assert current["artifacts"]["candidate"]["filename"].startswith("licanius-0.4.0-")
+    assert len(current["runs"]) == 624
+
+    def wheel_runs(scenario, engine):
         records = [
-            r for r in current["runs"] if r["scenario"] == "report:dense:1000000:100000"
-            and r["engine"] == f"{build}/1/flat/0"
+            r for r in current["runs"] if (r["scenario"], r["engine"]) == (scenario, engine)
         ]
         assert len(records) == 3
+        return records
+
+    for scenario, readme_precision in (
+        ("ree:ree-valid:20000000:100", 3),
+        ("dict:valid:5000000:100", 2),
+    ):
+        for layout in ("flat", "encoded"):
+            records = wheel_runs(scenario, f"candidate/1/{layout}/1")
+            latency = statistics.median(r["median_ns"] for r in records) / 1e6
+            assert f"{latency:.{readme_precision}f} ms" in readme
+            assert f"{latency:.3f} ms" in benchmarks
+
+    for layout in ("flat", "encoded"):
+        records = wheel_runs("ree:ree-mixed:20000000:100", f"candidate/1/{layout}/1")
         latency = statistics.median(r["median_ns"] for r in records) / 1e6
-        assert f"{latency:.{precision}f} ms" in readme
+        assert f"{latency:.3f} ms" in readme
+
+    for build, precision in (("published", 1), ("candidate", 2)):
+        flat = wheel_runs("arrow:5000000:valid:100", f"{build}/1/flat/0")
+        assert f"{statistics.median(r['median_ns'] for r in flat) / 1e6:.2f} ms" in readme
+
+        records = wheel_runs("report:dense:1000000:100000", f"{build}/1/flat/0")
+        latency = statistics.median(r["median_ns"] for r in records) / 1e6
+        assert f"{latency:.2f} ms" in readme
+        assert f"{latency:.3f} ms" in benchmarks
         assert {(r["verification"]["error_count"], r["verification"]["samples"]) for r in records} == {
             (3_000_000, 100_000),
         }
         reserved, = {r["verification"]["managed_bytes"] for r in records}
-        assert f"{reserved / 2**20:.{precision + 1}f} MiB" in readme
+        assert f"{reserved / 2**20:.{precision}f} MiB" in readme
         assert f"{reserved:,} bytes" in benchmarks
 
-    workspace = [
-        r for r in current["runs"] if r["scenario"].startswith("memory:dense:")
-        and r["engine"] == "candidate/1/encoded/1"
-    ]
-    assert {r["rows"] for r in workspace} == {100_000, 1_000_000, 5_000_000}
-    reserved, = {r["verification"]["managed_bytes"] for r in workspace}
-    assert f"{reserved / 2**10:.0f} KiB" in readme
+    for workers in (1, 4, 8):
+        capacities = {
+            r["verification"]["managed_bytes"]
+            for rows in (100_000, 1_000_000, 5_000_000)
+            for r in wheel_runs(f"memory:dense:{rows}:100", f"candidate/{workers}/encoded/1")
+        }
+        reserved, = capacities
+        assert f"{reserved / 2**10:.1f} KiB" in readme
 
     with gzip.open(root / "docs/releases/phase-0.4-poc-prepared-issues-macos-arm64.json.gz", "rt") as evidence_file:
         optimized = json.load(evidence_file)
-    for scenario, layout, precision in (
-        ("arrow:5000000:valid:100", "flat", 2),
-        ("rows:500000:valid:100", "rows", 1),
-    ):
-        samples_ns = [
-            r["median_ns"] for r in optimized["runs"]
-            if (r["scenario"], r["engine"], r["summarize"]) == (scenario, f"candidate/{layout}/1", False)
-        ]
-        assert len(samples_ns) == 3
-        assert f"{statistics.median(samples_ns) / 1e6:.{precision}f} ms" in readme
+    samples_ns = [
+        r["median_ns"] for r in optimized["runs"]
+        if (r["scenario"], r["engine"], r["summarize"]) == ("rows:500000:valid:100", "candidate/rows/1", False)
+    ]
+    assert len(samples_ns) == 3
+    assert f"{statistics.median(samples_ns) / 1e6:.1f} ms" in readme
 
     prefix = "https://raw.githubusercontent.com/eddiethedean/licanius/"
     images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)
