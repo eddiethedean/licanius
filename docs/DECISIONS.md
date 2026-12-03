@@ -20,7 +20,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-014 | accepted (direction) | Phased usability helpers for explanations, estimates, reports, individual rows, external names, schema comparison and typed FastAPI declarations (timing refined by ADR-017). |
 | ADR-015 | accepted (direction) | Strict default with explicit, memory-aware optional coercion and phased native text ingestion (timing refined by ADR-017). |
 | ADR-016 | accepted (direction) | Familiar declarative numeric, length, content, format and reusable type constraints with explicit semantics and phased gates (timing refined by ADR-017). |
-| ADR-017 | accepted | Fifteen sequential pre-1.0 release phases; preserve early coercion and FastAPI milestones, split later independent deliverables and redistribute gates. |
+| ADR-017 | accepted, extended by ADR-028 | Original 0.1–0.15 release sequence, including the early coercion and FastAPI milestones and the redistributed gates. |
 | ADR-018 | accepted (direction) | Reusable nested model declarations and nested parity gates in 0.7–0.9; typed nested references in 0.12; later advanced shapes scoped separately. |
 | ADR-019 | accepted (implementation baseline) | 0.1 work packages, API/defaults, strict Arrow metadata and ownership, bounded diagnostics and release evidence; tag-based publishing and one-time PyPI setup remain. |
 | ADR-020 | accepted (direction) | Match Skarmory's eight release wheel targets and use CPython 3.11 stable ABI; verify exact artifacts and actual runtimes. |
@@ -31,8 +31,22 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-025 | released in 0.2.0 | Phase 0.2 API, row/error contract, strict dyadic divisibility, bounded coercion and portable serial execution. See the release record for evidence. |
 | ADR-026 | accepted | Shared non-publishing candidate CI/release rehearsal, protected owner-only release tag creation, and separate isolated benchmark job. |
 | ADR-027 | implemented, acceptance open | Explicit Arrow workers, call-owned lifecycle, measured SIMD/fallback, opt-in exact summaries, and published-artifact regression plan. |
+| ADR-028 | refined by ADR-029 | Assign the first TypeScript npm releases to phases 0.16 and 0.17. |
+| ADR-029 | accepted (planning) | Target broad shared feature coverage in the first npm release, close parity gaps in 0.17, and add TypeScript and JavaScript-specific APIs in 0.18. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-029 — 2026-12-02 — Shared coverage and language-specific APIs
+
+The first npm release targets the broadest set of features it can verify against the completed 0.15 release. The phase 0.16 plan will inventory coverage by input, layout, rule, and output mode, including Arrow JS table input, and record the reasons for any gaps. Phase 0.17 uses that inventory to extend coverage and verify more Arrow JS layouts and producers. [Roadmap](../ROADMAP.md)
+
+Phase 0.18 adds TypeScript inference from runtime schema declarations and asynchronous JavaScript stream validation with backpressure and cancellation. The shared Rust engine supplies the validation semantics, and the binding has separate acceptance tests for inferred types, runtime behavior, and stream resource limits. Each phase requires its own installed npm artifact evidence.
+
+### ADR-028 — 2026-12-02 — TypeScript package release phases
+
+The Node.js prototype validates native-prepared Arrow buffers, existing IPC bytes, and Arrow JS tables through the same Rust core. IPC and prepared input share one ingestion contract. Table integration adds a JavaScript producer boundary with its own compatibility, ownership, and end-to-end performance checks. [Prototype benchmark protocol](../benchmarks/README.md#native-nodejs-prototype)
+
+The roadmap assigns the first npm release to 0.16.0, after 0.15.0, and adds table input in 0.17.0. Each release has its own installed-artifact evidence and maintainer approval. The phase plans will specify the package name, supported runtimes and platforms, benchmark targets, and npm release procedure. [Roadmap](../ROADMAP.md)
 
 ### ADR-027 — 2026-12-01: phase 0.3 execution and report baseline
 
