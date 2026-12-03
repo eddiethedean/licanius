@@ -2,12 +2,12 @@
 <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
   "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
 <svg xmlns:xlink="http://www.w3.org/1999/xlink" width="727.2pt" height="252pt" viewBox="0 0 727.2 252" xmlns="http://www.w3.org/2000/svg" version="1.1">
- <title>Phase 0.4 candidate encoded Arrow evidence</title>
+ <title>Licanius 0.4.0 encoded Arrow measurements</title>
  <metadata>
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:title>Phase 0.4 candidate encoded Arrow evidence</dc:title>
+    <dc:title>Licanius 0.4.0 encoded Arrow measurements</dc:title>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -1049,16 +1049,16 @@ z
    </g>
   </g>
   <g id="text_33">
-   <text style="font-weight: 600; font-size: 16px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #172436" x="29.088" y="22.68" transform="rotate(-0 29.088 22.68)">Encoded and flat Arrow validation</text>
+   <text style="font-weight: 700; font-size: 16px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #172436" x="29.088" y="22.68" transform="rotate(-0 29.088 22.68)">Encoded and flat Arrow validation</text>
   </g>
   <g id="text_34">
-   <text style="font-size: 9px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #425369" x="29.088" y="40.32" transform="rotate(-0 29.088 40.32)">Phase 0.4 candidate · Apple M4 Pro · one requested worker · count, summary and cap 100</text>
+   <text style="font-size: 9px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #425369" x="29.088" y="40.32" transform="rotate(-0 29.088 40.32)">Licanius 0.4.0 · Apple M4 Pro · one requested worker · cap 100 · summaries enabled</text>
   </g>
   <g id="text_35">
-   <text style="font-weight: 600; font-size: 9px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #00786a" x="29.088" y="234.36" transform="rotate(-0 29.088 234.36)">■ Encoded</text>
+   <text style="font-weight: 700; font-size: 9px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #00786a" x="29.088" y="234.36" transform="rotate(-0 29.088 234.36)">■ Encoded</text>
   </g>
   <g id="text_36">
-   <text style="font-weight: 600; font-size: 9px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #425b82" x="109.08" y="234.36" transform="rotate(-0 109.08 234.36)">■ Flat</text>
+   <text style="font-weight: 700; font-size: 9px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #425b82" x="109.08" y="234.36" transform="rotate(-0 109.08 234.36)">■ Flat</text>
   </g>
  </g>
  <defs>
