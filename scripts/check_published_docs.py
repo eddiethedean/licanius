@@ -6,6 +6,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 import re
 import tomllib
+from urllib.error import URLError
 from urllib.parse import urldefrag, urlsplit
 from urllib.request import Request, urlopen
 
@@ -47,16 +48,19 @@ def check_published_docs(root=ROOT):
 
     for page, required_anchors in sorted(pages.items()):
         request = Request(page, headers={"User-Agent": "licanius-public-docs-smoke"})
-        with urlopen(request, timeout=15) as response:
-            actual = urlsplit(response.geturl())
-            expected = urlsplit(page)
-            if (actual.scheme, actual.netloc, actual.path.rstrip("/")) != (
-                expected.scheme, expected.netloc, expected.path.rstrip("/")
-            ):
-                raise ValueError(f"{page} redirected to {response.geturl()}")
-            anchors = Anchors()
-            anchors.feed(response.read().decode("utf-8"))
-            anchors.close()
+        try:
+            with urlopen(request, timeout=15) as response:
+                actual = urlsplit(response.geturl())
+                expected = urlsplit(page)
+                if (actual.scheme, actual.netloc, actual.path.rstrip("/")) != (
+                    expected.scheme, expected.netloc, expected.path.rstrip("/")
+                ):
+                    raise ValueError(f"{page} redirected to {response.geturl()}")
+                anchors = Anchors()
+                anchors.feed(response.read().decode("utf-8"))
+                anchors.close()
+        except (URLError, TimeoutError) as error:
+            raise ValueError(f"Cannot read public docs page {page}: {error}") from error
         missing = required_anchors - anchors.ids
         if missing:
             raise ValueError(f"{page} is missing anchors: {', '.join(sorted(missing))}")
@@ -65,4 +69,7 @@ def check_published_docs(root=ROOT):
 
 
 if __name__ == "__main__":
-    check_published_docs()
+    try:
+        check_published_docs()
+    except ValueError as error:
+        raise SystemExit(str(error)) from error

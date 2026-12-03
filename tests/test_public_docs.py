@@ -1,4 +1,5 @@
 from io import BytesIO
+from urllib.error import HTTPError
 
 import pytest
 
@@ -56,4 +57,13 @@ def test_rejects_redirect_to_other_version(project, monkeypatch):
         lambda request, **_: Response(request.full_url.replace("v0.4.0", "latest"), ""),
     )
     with pytest.raises(ValueError, match="redirected to .*latest"):
+        checker.check_published_docs(project)
+
+
+def test_reports_inactive_version_url_and_status(project, monkeypatch):
+    def open_page(request, *, timeout):
+        raise HTTPError(request.full_url, 404, "Not Found", None, None)
+
+    monkeypatch.setattr(checker, "urlopen", open_page)
+    with pytest.raises(ValueError, match="Cannot read public docs page .*v0\\.4\\.0/.*404"):
         checker.check_published_docs(project)

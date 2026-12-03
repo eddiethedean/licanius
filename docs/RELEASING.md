@@ -13,8 +13,10 @@ Licanius uses one release path: merge a finished version to `main`, push its ver
    git push origin v0.x.0
    ```
 
-4. The tag workflow checks the version, verifies the tagger is on the release-maintainer allowlist, and confirms the tagged commit is on `main`. It then runs the full CI matrix, builds and tests the source archive, assembles the eight platform wheels plus sdist, verifies their tags/licenses/hashes, and retains the verified Python distribution bundle and hash manifest for 30 days. A shared preflight checks both publishing secrets are present and rejects versions already listed on either registry. After the preflight, the PyPI job uploads the verified bundle. Separate crates.io jobs publish `licanius-core` and `licanius-python`. The binding job waits for the matching core version to appear in the crates.io index.
-5. Confirm the version and files on PyPI, install the Python package in a clean environment, and confirm both crate versions on crates.io. Add release notes on GitHub with the workflow link and known limitations. Activate the matching Read the Docs tag and verify the package documentation links. [Versioned docs setup](DOCUMENTATION.md#read-the-docs-setup-one-time)
+   Activate the matching version in Read the Docs and wait for its public build. [Versioned docs setup](DOCUMENTATION.md#read-the-docs-setup-one-time)
+
+4. The tag workflow checks the version, verifies the tagger is on the release-maintainer allowlist, and confirms the tagged commit is on `main`. It then runs the full CI matrix, tests the source archive, and verifies and retains the eight wheels, sdist, and hash manifest for 30 days. The shared publishing preflight checks registry credentials, version availability, and anonymous access to the tagged documentation pages and anchors linked from the README and package metadata. If the docs check fails, run `python scripts/check_published_docs.py` from the tagged checkout once the site is live, then select **Re-run failed jobs**. After the preflight passes, the PyPI job uploads the verified bundle. The crates.io jobs publish `licanius-core` and then `licanius-python` once the matching core is indexed.
+5. Confirm the version and files on PyPI, install the Python package in a clean environment, and confirm both crate versions on crates.io. Add release notes on GitHub with the workflow link and known limitations.
 
 If a release needs source changes after any artifact was published, use a new version. Never replace files on PyPI or reuse a published version for different source. For a partial upload, first check which files and crate versions landed. If the core job succeeded and the binding job failed before crates.io accepted its upload, use **Re-run failed jobs** to publish the binding from the same tag. That rerun preserves the successful preflight and core jobs. If a registry accepted an upload from a failed job, verify the published artifacts against the tagged release before recovering only the missing artifacts.
 
@@ -30,7 +32,7 @@ This example uses the macOS ARM64 wheel. Set `run_id` to the CI run ID and use t
 run_id=123456789
 wheel_name=licanius-0.4.0-cp311-abi3-macosx_11_0_arm64.whl
 review_dir="$(mktemp -d)"
-gh run download "$run_id" --name release-distributions --dir "$review_dir"
+gh run download "$run_id" --repo eddiethedean/licanius --name release-distributions --dir "$review_dir"
 python3 -m venv "$review_dir/.venv"
 review_python="$review_dir/.venv/bin/python"
 "$review_python" - "$review_dir" "$wheel_name" <<'VERIFY_WHEEL'
