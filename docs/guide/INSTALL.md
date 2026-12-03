@@ -24,7 +24,7 @@ The check prints `0.4.0`. This is the path for native Windows ARM64. [Validate y
 
 ### Arrow tables, batches, and streams
 
-Use a platform with a compatible CPU Arrow producer. To run the tested PyArrow examples, install both wheels.
+To run the Arrow examples, install both wheels on regular CPython 3.11–3.14. The pinned PyArrow wheel requires glibc 2.28+ on glibc-based Linux and macOS 12+ on both Mac architectures. See the table below for Linux musl and Windows.
 
 ```bash
 python -m pip install --only-binary=:all: "licanius==0.4.0" "pyarrow==23.0.1"
@@ -35,19 +35,19 @@ The check prints `0.4.0 23.0.1`. Other producers can provide compatible Arrow C 
 
 ## Tested compatibility
 
-The `cp311-abi3` wheels target regular CPython 3.11+. The 0.4.0 release matrix exercises CPython 3.11 and 3.14 on Arrow-capable wheel targets and native CPython 3.14 for Windows ARM64 rows. The Arrow column lists installed-wheel coverage with the pinned test producer, PyArrow 23.0.1.
+The Licanius `cp311-abi3` wheels target regular CPython 3.11+. The 0.4.0 release matrix exercises CPython 3.11 and 3.14 on Arrow-capable wheel targets and native CPython 3.14 for Windows ARM64 rows. The PyArrow column gives the platform requirements for the pinned producer on CPython 3.11–3.14. [PyArrow 23.0.1 wheel files](https://pypi.org/project/pyarrow/23.0.1/#files)
 
-| Platform | Architecture | Licanius wheel | Python records | PyArrow validation tested |
+| Platform | Architecture | Licanius wheel | Python records | PyArrow 23.0.1 wheel requirement |
 |---|---|---|---|---|
-| Linux glibc | x86-64 | manylinux 2.17 | Yes | Yes |
-| Linux glibc | ARM64 | manylinux 2.28 | Yes | Yes |
-| Linux musl | x86-64, ARM64 | musllinux 1.2 | Yes | Yes |
-| macOS | Intel | macOS 10.12+ wheel tag | Yes | Yes |
-| macOS | Apple Silicon | macOS 11.0+ wheel tag | Yes | Yes |
-| Windows | x86-64 | win_amd64 | Yes | Yes |
-| Windows | ARM64 | win_arm64 | Yes | — |
+| Linux glibc | x86-64 | manylinux 2.17 | Yes | glibc 2.28+ |
+| Linux glibc | ARM64 | manylinux 2.28 | Yes | glibc 2.28+ |
+| Linux musl | x86-64, ARM64 | musllinux 1.2 | Yes | musl 1.2+ |
+| macOS | Intel | macOS 10.12+ wheel tag | Yes | macOS 12+ |
+| macOS | Apple Silicon | macOS 11.0+ wheel tag | Yes | macOS 12+ |
+| Windows | x86-64 | win_amd64 | Yes | win_amd64 |
+| Windows | ARM64 | win_arm64 | Yes | Wheel unavailable |
 
-An operating system that accepts the Licanius wheel can still require a newer OS for a particular PyArrow wheel. See the [release wheel matrix](../RELEASING.md#python-wheel-targets) for runner details.
+If the pinned PyArrow wheel is unavailable on your system, start with [Python records](QUICKSTART.md#python-records) or use [a compatible CPU Arrow producer](ARROW.md#input-and-ownership). See the [release wheel matrix](../RELEASING.md#python-wheel-targets) for runner details.
 
 ## If pip cannot select a wheel
 
