@@ -80,11 +80,43 @@ impl<'schema> ArrowExecution<'schema> {
         summarize: bool,
         budget: usize,
     ) -> Result<(Self, Vec<SchemaIssue>), CoreError> {
-        let plan = WorkspacePlan::for_arrow_schema(schema, max_errors, workers, summarize)?
-            .check_budget(budget)?;
+        let plan = WorkspacePlan::for_arrow_schema(schema, max_errors, workers, summarize)?;
+        Self::reserve_call(schema, max_errors, summarize, budget, plan, max_errors)
+    }
+
+    /// Opts into a count-only structural reservation for large cell caps.
+    /// If more details are needed, budget their reservation after comparison.
+    pub fn try_new_with_deferred_schema_issues(
+        schema: &'schema CompiledSchema,
+        max_errors: usize,
+        workers: usize,
+        summarize: bool,
+        budget: usize,
+    ) -> Result<(Self, Vec<SchemaIssue>), CoreError> {
+        let plan =
+            WorkspacePlan::with_deferred_schema_issues(schema, max_errors, workers, summarize)?;
+        Self::reserve_call(
+            schema,
+            max_errors,
+            summarize,
+            budget,
+            plan,
+            validation_schema_cap(max_errors),
+        )
+    }
+
+    fn reserve_call(
+        schema: &'schema CompiledSchema,
+        max_errors: usize,
+        summarize: bool,
+        budget: usize,
+        plan: WorkspacePlan,
+        schema_cap: usize,
+    ) -> Result<(Self, Vec<SchemaIssue>), CoreError> {
+        let plan = plan.check_budget(budget)?;
         let reserve = || {
             let execution = Self::reserve(schema, max_errors, summarize, plan)?;
-            let issues = reserve_schema_issues(validation_schema_cap(max_errors))?;
+            let issues = reserve_schema_issues(schema_cap)?;
             Ok((execution, issues))
         };
         let (mut execution, issues) = reserve().map_err(|error| match error {
@@ -205,17 +237,26 @@ impl<'schema> ArrowExecution<'schema> {
         let quota_fill = cap > PARALLEL_SAMPLE_CAP;
         let remaining = cap - self.total.samples.len();
         let row_base = self.total.rows_examined;
+        let tracking = quota_fill && remaining != 0;
+        if tracking {
+            self.fill.clear_partitions();
+        }
         if active == 1 {
             if quota_fill {
                 let previous = self.total.error_count;
                 self.total.sample_limit = 0;
-                self.total.scan_batch(schema, batch, 0..rows)?;
+                self.total.scan_batch(
+                    schema,
+                    batch,
+                    0..rows,
+                    tracking.then(|| self.fill.partition_failures(0)),
+                )?;
                 self.total.sample_limit = cap;
                 let quota = available_details(remaining, self.total.error_count - previous);
                 self.fill.append(
                     schema,
                     batch,
-                    0..rows,
+                    (0..rows, 0),
                     &mut self.total.samples,
                     row_base,
                     quota,
@@ -224,31 +265,37 @@ impl<'schema> ArrowExecution<'schema> {
                     self.total.backends |= crate::simd::PORTABLE;
                 }
             } else {
-                self.total.scan_batch(schema, batch, 0..rows)?;
+                self.total.scan_batch(schema, batch, 0..rows, None)?;
             }
         } else {
             let pool = self.executor.start(active)?;
             let partitions = &mut self.partitions[..active];
+            let fill = &self.fill;
             pool.install(|| {
                 partitions
                     .par_iter_mut()
                     .enumerate()
                     .try_for_each(|(index, local)| {
                         local.reset(row_base, if quota_fill { 0 } else { remaining });
-                        local.scan_batch(schema, batch, partition(rows, active, index))
+                        local.scan_batch(
+                            schema,
+                            batch,
+                            partition(rows, active, index),
+                            tracking.then(|| fill.partition_failures(index)),
+                        )
                     })
             })?;
             for local in partitions.iter() {
                 self.total.merge(local)?;
             }
-            if quota_fill && remaining != 0 {
+            if tracking {
                 let mut unfilled = remaining;
                 for (index, local) in partitions.iter().enumerate() {
                     let quota = available_details(unfilled, local.error_count);
                     self.fill.append(
                         schema,
                         batch,
-                        partition(rows, active, index),
+                        (partition(rows, active, index), index),
                         &mut self.total.samples,
                         row_base,
                         quota,
@@ -438,6 +485,45 @@ mod tests {
             assert_eq!(execution.add_batch(&valid_batch), Err(failed));
             assert!(matches!(execution.finish(), Err(error) if error == failed));
         }
+    }
+
+    #[test]
+    fn default_execution_reserves_large_schema_issue_cap() {
+        let schema = two_field_schema();
+        let cap = PARALLEL_SAMPLE_CAP + 1;
+        let plan = WorkspacePlan::new(2, cap, 1, false).unwrap();
+        let (execution, issues) =
+            ArrowExecution::try_new(&schema, cap, 1, false, plan.required_bytes).unwrap();
+        assert_eq!(execution.plan(), plan);
+        assert!(issues.capacity() >= cap);
+        let report = crate::compare_schema(
+            &schema,
+            &schema.arrow_schema(),
+            cap,
+            issues,
+            crate::SchemaBudget {
+                other_bytes: plan.required_bytes - plan.schema_bytes,
+                limit: plan.required_bytes,
+            },
+        )
+        .unwrap();
+        assert_eq!(report.issue_count, 0);
+        let deferred = WorkspacePlan::with_deferred_schema_issues(&schema, cap, 1, false).unwrap();
+        let (execution, issues) = ArrowExecution::try_new_with_deferred_schema_issues(
+            &schema,
+            cap,
+            1,
+            false,
+            deferred.required_bytes,
+        )
+        .unwrap();
+        assert!(issues.is_empty());
+        assert_eq!(issues.capacity(), 0);
+        assert_eq!(execution.plan(), deferred);
+        assert_eq!(
+            plan.required_bytes - deferred.required_bytes,
+            cap * crate::SCHEMA_ISSUE_BYTES
+        );
     }
 
     #[test]

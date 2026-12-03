@@ -222,8 +222,13 @@ impl NativeSchema {
         let fields = self.schema.fields().len();
         let estimate = match mode {
             "arrow" => Estimate::Arrow(
-                WorkspacePlan::for_arrow_schema(&self.schema, max_errors, workers, summarize)
-                    .map_err(invalid_option)?,
+                WorkspacePlan::with_deferred_schema_issues(
+                    &self.schema,
+                    max_errors,
+                    workers,
+                    summarize,
+                )
+                .map_err(invalid_option)?,
             ),
             "rows" | "rows_coerce" | "rows_output" => {
                 let mode = if mode == "rows_output" {

@@ -51,6 +51,8 @@ def cases(groups, uncached):
         for cap in (1024, 1025):
             yield (f"report:dense:1000000:{cap}", "candidate/4/encoded/0")
         yield ("report:dense:100:1000000", "published/1/flat/1")
+        for cap, variant in itertools.product((1024, 1025, 100_000), ("candidate", "published")):
+            yield (f"report:isolated:5000000:{cap}", f"{variant}/1/flat/0")
     if "memory" in groups:
         for n, workers, layout, summary in itertools.product(
             (100_000, 1_000_000, 5_000_000), (1, 4, 8), ("flat", "encoded"), (0, 1),
@@ -146,6 +148,13 @@ def dictionary_case(pa, np, pattern, rows, cap, encoded):
 
 
 def report_case(pa, np, pattern, rows, cap, encoded):
+    if pattern == "isolated":
+        dirty = np.full(rows, 2, dtype=np.uint64)
+        dirty[0] = 0
+        clean = pa.repeat(pa.scalar(2, type=pa.uint64()), rows)
+        groups = Counter({(0, "lower_bound"): 1})
+        prefix = [(0, 0, "lower_bound")] if cap else []
+        return [pa.array(dirty), clean, clean], FIELDS, groups, prefix, {"logical_value_bytes": rows * 24}
     dense = pattern != "late"
     ids = np.full(rows, int(not dense), dtype=np.uint64)
     ages = np.full(rows, 0 if dense else 35, dtype=np.uint8)
@@ -227,6 +236,9 @@ def prepare(scenario, engine):
         width = {"int16": lc.Int16, "int32": lc.Int32}[physical["key_type"]]
         annotations = {"age": Annotated[lc.Float64, lc.Range(1, 8), lc.Dictionary(width)] if encoded
                        else Annotated[lc.Float64, lc.Range(1, 8)]}
+    elif pattern == "isolated":
+        columns, fields, groups, prefix, physical = report_case(pa, np, pattern, rows, cap, encoded)
+        annotations = dict.fromkeys(fields, Annotated[lc.UInt64, lc.Range(1, 4)])
     else:
         columns, fields, groups, prefix, physical = report_case(pa, np, pattern, rows, cap, encoded)
         annotations = {

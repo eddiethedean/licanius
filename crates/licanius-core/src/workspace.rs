@@ -41,7 +41,7 @@ impl WorkspacePlan {
         workers: usize,
         summarize: bool,
     ) -> Result<Self, CoreError> {
-        Self::plan(fields, max_errors, workers, summarize, false)
+        Self::plan(fields, max_errors, workers, summarize, false, max_errors)
     }
 
     pub fn for_arrow_schema(
@@ -56,6 +56,25 @@ impl WorkspacePlan {
             workers,
             summarize,
             schema.has_dictionary(),
+            max_errors,
+        )
+    }
+
+    /// Reserves a count-only structural report for large cell caps. The caller
+    /// must budget and reserve structural details if it finds a mismatch.
+    pub fn with_deferred_schema_issues(
+        schema: &CompiledSchema,
+        max_errors: usize,
+        workers: usize,
+        summarize: bool,
+    ) -> Result<Self, CoreError> {
+        Self::plan(
+            schema.fields().len(),
+            max_errors,
+            workers,
+            summarize,
+            schema.has_dictionary(),
+            validation_schema_cap(max_errors),
         )
     }
 
@@ -65,6 +84,7 @@ impl WorkspacePlan {
         workers: usize,
         summarize: bool,
         has_dictionary: bool,
+        schema_cap: usize,
     ) -> Result<Self, CoreError> {
         if !(1..=MAX_WORKERS).contains(&workers) {
             return Err(CoreError::InvalidOption("workers must be between 1 and 64"));
@@ -72,7 +92,7 @@ impl WorkspacePlan {
         let quota_fill = max_errors > PARALLEL_SAMPLE_CAP;
         let locals = if workers > 1 { workers } else { 0 };
         let report_bytes = REPORT_FIXED_BYTES;
-        let schema_bytes = SchemaPlan::for_cap(validation_schema_cap(max_errors))?.required_bytes;
+        let schema_bytes = SchemaPlan::for_cap(schema_cap)?.required_bytes;
         let planned = (|| {
             let sample_bytes = max_errors.checked_mul(SAMPLE_BYTES)?;
             let local_samples = if quota_fill { 0 } else { sample_bytes };

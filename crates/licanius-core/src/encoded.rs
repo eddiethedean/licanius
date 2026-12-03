@@ -10,6 +10,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::mem::size_of;
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::numeric::check_scalar;
 use crate::report::Accumulator;
@@ -363,35 +364,68 @@ pub(crate) struct FailureCursor {
 type Head = Reverse<(usize, usize)>;
 
 #[derive(Default)]
+struct FieldCursor {
+    cursor: FailureCursor,
+    failing_partitions: AtomicU64,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PartitionFailures<'a> {
+    fields: &'a [FieldCursor],
+    bit: u64,
+}
+
+impl PartitionFailures<'_> {
+    pub(crate) fn mark(self, field: usize) {
+        self.fields[field]
+            .failing_partitions
+            .fetch_or(self.bit, Ordering::Relaxed);
+    }
+}
+
+#[derive(Default)]
 pub(crate) struct PrefixFill {
-    cursors: Vec<FailureCursor>,
+    fields: Vec<FieldCursor>,
     heads: BinaryHeap<Head>,
 }
 
 impl PrefixFill {
     pub(crate) fn required_bytes(fields: usize) -> Option<usize> {
-        fields.checked_mul(size_of::<FailureCursor>() + size_of::<Head>())
+        fields.checked_mul(size_of::<FieldCursor>() + size_of::<Head>())
     }
 
     pub(crate) fn try_new(fields: usize) -> Result<Self, CoreError> {
         let mut scratch = Self::default();
         let error = |_| CoreError::Reservation("could not reserve report fill cursors");
-        scratch.cursors.try_reserve_exact(fields).map_err(error)?;
+        scratch.fields.try_reserve_exact(fields).map_err(error)?;
         scratch.heads.try_reserve_exact(fields).map_err(error)?;
-        scratch.cursors.resize(fields, FailureCursor::default());
+        scratch.fields.resize_with(fields, FieldCursor::default);
         Ok(scratch)
     }
 
     pub(crate) fn bytes(&self) -> usize {
-        self.cursors.capacity() * size_of::<FailureCursor>()
+        self.fields.capacity() * size_of::<FieldCursor>()
             + self.heads.capacity() * size_of::<Head>()
+    }
+
+    pub(crate) fn clear_partitions(&mut self) {
+        for field in &mut self.fields {
+            *field.failing_partitions.get_mut() = 0;
+        }
+    }
+
+    pub(crate) fn partition_failures(&self, partition: usize) -> PartitionFailures<'_> {
+        PartitionFailures {
+            fields: &self.fields,
+            bit: 1u64 << partition,
+        }
     }
 
     pub(crate) fn append(
         &mut self,
         schema: &CompiledSchema,
         batch: &RecordBatch,
-        rows: Range<usize>,
+        partition: (Range<usize>, usize),
         output: &mut Vec<ErrorSample>,
         row_base: u64,
         quota: usize,
@@ -404,8 +438,15 @@ impl PrefixFill {
                 "detail fill exceeds the reserved prefix",
             ));
         }
+        let (rows, partition) = partition;
         self.heads.clear();
-        for (index, cursor) in self.cursors.iter_mut().enumerate() {
+        // The count pass has joined before the fill borrows the masks.
+        let bit = 1u64 << partition;
+        for (index, field) in self.fields.iter_mut().enumerate() {
+            if *field.failing_partitions.get_mut() & bit == 0 {
+                continue;
+            }
+            let cursor = &mut field.cursor;
             *cursor = FailureCursor {
                 row: rows.start,
                 ..FailureCursor::default()
@@ -419,7 +460,7 @@ impl PrefixFill {
             let Reverse((row, index)) = self.heads.pop().ok_or(CoreError::Execution(
                 "detail fill did not match partition count",
             ))?;
-            let cursor = &mut self.cursors[index];
+            let cursor = &mut self.fields[index].cursor;
             output.push(ErrorSample {
                 row: row_base + row as u64,
                 field_index: index as u32,

@@ -362,6 +362,33 @@ def test_large_cap_exact_budget_and_million_row_prefix(workers):
     assert report.managed_bytes == estimate.required_bytes
 
 
+@pytest.mark.parametrize("workers", (1, 4))
+def test_large_cap_skips_clean_fields_per_partition_and_batch(workers):
+    class Sparse(ValidationModel):
+        first: Annotated[UInt64, Range(1, 4)]
+        middle: Annotated[UInt64, Range(1, 4)]
+        last: Annotated[UInt64, Range(1, 4)]
+
+    n = 400_000
+    good = pa.repeat(pa.scalar(2, type=pa.uint64()), n)
+    early = pa.concat_arrays([pa.array([0], type=pa.uint64()), good.slice(1)])
+    late = pa.concat_arrays([good.slice(1), pa.array([7], type=pa.uint64())])
+    names = ("first", "middle", "last")
+    first = pa.record_batch([early, good, late], names=names)
+    second = pa.record_batch([good, early, good], names=names)
+    cases = (ValidationIssue(0, 0, "first", "lower_bound"),
+             ValidationIssue(n - 1, 2, "last", "upper_bound"),
+             ValidationIssue(n, 1, "middle", "lower_bound"))
+    for cap in (1024, 1025, 4096):
+        data = pa.RecordBatchReader.from_batches(first.schema, [first, second])
+        report = Sparse.compile().validate_many(data, max_errors=cap, workers=workers)
+        assert report.error_count == len(cases)
+        assert report.errors == cases
+        assert not report.truncated
+        if workers > 1 and REQUIRE_PARALLEL:
+            assert report.effective_workers > 1
+
+
 def test_large_cap_structural_report_keeps_exact_count_and_detail():
     schema = model(Annotated[UInt8, Dictionary(Int16)]).compile()
     cap = 1_000_000

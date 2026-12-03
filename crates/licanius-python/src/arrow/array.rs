@@ -15,8 +15,9 @@ pub(super) fn import_batch(array: FFI_ArrowArray, schema: &Schema) -> PyResult<R
     check_record(&array, schema).map_err(NativeUnsupportedInputError::new_err)?;
     let data_type = DataType::Struct(schema.fields().clone());
     // SAFETY: the live C Data owner supplies stable, readable buffers and
-    // pointer tables. The supported layout, alignment, spans and encoded
-    // invariants were checked above. Arrow takes ownership exactly once.
+    // pointer tables. Layouts, spans and encoded invariants were checked
+    // above. Arrow takes ownership exactly once and realigns flat value
+    // buffers when needed before constructing typed arrays.
     let data = unsafe { from_ffi_and_data_type(array, data_type) }.map_err(|_| {
         NativeUnsupportedInputError::new_err("could not import Arrow record buffers")
     })?;
@@ -134,10 +135,6 @@ impl<'a> ArrayView<'a> {
             let width = data_type
                 .primitive_width()
                 .ok_or("unsupported Arrow value buffer type")?;
-            // All supported multi-byte values use a native scalar alignment.
-            if !(buffer as usize).is_multiple_of(width.min(align_of::<u64>())) {
-                return Err("misaligned Arrow value buffer");
-            }
             self.end
                 .checked_mul(width)
                 .filter(|&bytes| bytes <= isize::MAX as usize)
@@ -153,6 +150,14 @@ impl<'a> ArrayView<'a> {
         self.shape(2, 0, false)?;
         self.values_buffer(ty)?;
         self.validity()
+    }
+
+    fn check_value_alignment(&self, ty: &DataType) -> Check<()> {
+        let alignment = ty.primitive_width().unwrap_or(1).min(align_of::<u64>());
+        if self.end != 0 && !(self.buffer(1) as usize).is_multiple_of(alignment) {
+            return Err("misaligned Arrow value buffer");
+        }
+        Ok(())
     }
 
     fn check_known_nulls(&self, nulls: usize) -> Check<()> {
@@ -216,9 +221,11 @@ fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<()> {
 fn check_dictionary(array: ArrayView<'_>, key: &DataType, value: &DataType) -> Check<()> {
     array.shape(2, 0, true)?;
     array.values_buffer(key)?;
+    array.check_value_alignment(key)?;
     let validity = array.validity()?;
     let values = array.borrow_child(array.raw.dictionary)?;
     let value_validity = values.primitive(value)?;
+    values.check_value_alignment(value)?;
     values.check_known_nulls(value_validity.map_or(0, |bits| bits.null_count(values.len)))?;
     let nulls = match key {
         DataType::UInt8 => check_keys::<u8>(&array, validity, values.len),
@@ -284,10 +291,12 @@ fn check_runs(array: ArrayView<'_>, end_type: &DataType, value_type: &DataType) 
         return Err("Arrow run ends and values have different lengths");
     }
     let end_validity = ends.primitive(end_type)?;
+    ends.check_value_alignment(end_type)?;
     if ends.raw.null_count > 0 || end_validity.is_some_and(|bits| bits.null_count(ends.len) != 0) {
         return Err("Arrow run ends cannot contain nulls");
     }
     let value_validity = values.primitive(value_type)?;
+    values.check_value_alignment(value_type)?;
     values.check_known_nulls(value_validity.map_or(0, |bits| bits.null_count(values.len)))?;
     let last = match end_type {
         DataType::Int16 => check_ends::<i16>(&ends),

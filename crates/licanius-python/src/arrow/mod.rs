@@ -144,7 +144,7 @@ pub(super) fn validate_many(
         memory_budget,
     } = request.metadata;
     validate_count(max_errors)?;
-    let (execution, issues) = ArrowExecution::try_new(
+    let (execution, issues) = ArrowExecution::try_new_with_deferred_schema_issues(
         schema,
         max_errors,
         request.workers,

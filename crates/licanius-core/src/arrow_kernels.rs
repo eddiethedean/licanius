@@ -7,6 +7,7 @@ use arrow_buffer::{BooleanBuffer, NullBuffer, bit_iterator::BitSliceIterator};
 use std::ops::Range;
 
 use crate::CoreError;
+use crate::encoded::PartitionFailures;
 use crate::numeric::{PreparedRule, check_float, check_integer, check_signed};
 use crate::report::Accumulator;
 use crate::schema_match::matches_physical_type;
@@ -21,7 +22,7 @@ impl Accumulator {
         batch: &RecordBatch,
     ) -> Result<(), CoreError> {
         let final_rows = self.preflight_batch(schema, batch)?;
-        self.scan_batch(schema, batch, 0..batch.num_rows())?;
+        self.scan_batch(schema, batch, 0..batch.num_rows(), None)?;
         self.rows_examined = final_rows;
         Ok(())
     }
@@ -60,10 +61,38 @@ impl Accumulator {
         schema: &CompiledSchema,
         batch: &RecordBatch,
         rows: Range<usize>,
+        partition_failures: Option<PartitionFailures<'_>>,
     ) -> Result<(), CoreError> {
         if rows.is_empty() {
             return Ok(());
         }
+        for (field_index, &rule) in schema.prepared_rules().iter().enumerate() {
+            let field = &schema.fields()[field_index];
+            let array = batch.column(field_index).as_ref();
+            let storage = schema.arrow_storage(field_index);
+            let previous = self.error_count;
+            if storage == ArrowStorage::Flat {
+                self.scan_flat(array, field, field_index, rule, rows.clone())?;
+            } else {
+                self.scan_encoded(array, field, field_index, storage, rows.clone())?;
+            }
+            if let Some(failures) = partition_failures
+                && self.error_count != previous
+            {
+                failures.mark(field_index);
+            }
+        }
+        Ok(())
+    }
+
+    fn scan_flat(
+        &mut self,
+        array: &dyn Array,
+        field: &FieldSpec,
+        field_index: usize,
+        rule: PreparedRule,
+        rows: Range<usize>,
+    ) -> Result<(), CoreError> {
         macro_rules! scan_column {
             ($array_type:ty, $convert:expr, $checker:ident, $array:ident, $field:ident, $field_index:ident, $range:ident) => {{
                 let values = $array
@@ -72,128 +101,112 @@ impl Accumulator {
                     .ok_or(CoreError::PhysicalType($field.primitive))?;
                 let code =
                     |value| $checker(($convert)(value), $field.lower, $field.upper, $field.rules);
-                self.scan_primitive(values, $field, $field_index, rows.clone(), $range, code)?;
+                self.scan_primitive(values, $field, $field_index, rows, $range, code)?;
             }};
         }
-        for (field_index, rule) in schema.prepared_rules().iter().enumerate() {
-            let field = &schema.fields()[field_index];
-            let array = batch.column(field_index);
-            let storage = schema.arrow_storage(field_index);
-            if storage != ArrowStorage::Flat {
-                self.scan_encoded(array.as_ref(), field, field_index, storage, rows.clone())?;
-                continue;
+        match rule {
+            PreparedRule::UInt8(range) => scan_column!(
+                UInt8Array,
+                |v: u8| v as u64,
+                check_integer,
+                array,
+                field,
+                field_index,
+                range
+            ),
+            PreparedRule::UInt16(range) => {
+                scan_column!(
+                    UInt16Array,
+                    |v: u16| v as u64,
+                    check_integer,
+                    array,
+                    field,
+                    field_index,
+                    range
+                )
             }
-            match *rule {
-                PreparedRule::UInt8(range) => scan_column!(
-                    UInt8Array,
-                    |v: u8| v as u64,
+            PreparedRule::UInt32(range) => {
+                scan_column!(
+                    UInt32Array,
+                    |v: u32| v as u64,
                     check_integer,
                     array,
                     field,
                     field_index,
                     range
-                ),
-                PreparedRule::UInt16(range) => {
-                    scan_column!(
-                        UInt16Array,
-                        |v: u16| v as u64,
-                        check_integer,
-                        array,
-                        field,
-                        field_index,
-                        range
-                    )
-                }
-                PreparedRule::UInt32(range) => {
-                    scan_column!(
-                        UInt32Array,
-                        |v: u32| v as u64,
-                        check_integer,
-                        array,
-                        field,
-                        field_index,
-                        range
-                    )
-                }
-                PreparedRule::UInt64(range) => scan_column!(
-                    UInt64Array,
-                    |v: u64| v,
-                    check_integer,
-                    array,
-                    field,
-                    field_index,
-                    range
-                ),
-                PreparedRule::Int8(range) => scan_column!(
-                    Int8Array,
-                    |v: i8| v as i64,
-                    check_signed,
-                    array,
-                    field,
-                    field_index,
-                    range
-                ),
-                PreparedRule::Int16(range) => scan_column!(
-                    Int16Array,
-                    |v: i16| v as i64,
-                    check_signed,
-                    array,
-                    field,
-                    field_index,
-                    range
-                ),
-                PreparedRule::Int32(range) => scan_column!(
-                    Int32Array,
-                    |v: i32| v as i64,
-                    check_signed,
-                    array,
-                    field,
-                    field_index,
-                    range
-                ),
-                PreparedRule::Int64(range) => scan_column!(
-                    Int64Array,
-                    |v: i64| v,
-                    check_signed,
-                    array,
-                    field,
-                    field_index,
-                    range
-                ),
-                PreparedRule::Float32(range) => {
-                    scan_column!(
-                        Float32Array,
-                        |v: f32| v as f64,
-                        check_float,
-                        array,
-                        field,
-                        field_index,
-                        range
-                    )
-                }
-                PreparedRule::Float64(range) => scan_column!(
-                    Float64Array,
-                    |v: f64| v,
+                )
+            }
+            PreparedRule::UInt64(range) => scan_column!(
+                UInt64Array,
+                |v: u64| v,
+                check_integer,
+                array,
+                field,
+                field_index,
+                range
+            ),
+            PreparedRule::Int8(range) => scan_column!(
+                Int8Array,
+                |v: i8| v as i64,
+                check_signed,
+                array,
+                field,
+                field_index,
+                range
+            ),
+            PreparedRule::Int16(range) => scan_column!(
+                Int16Array,
+                |v: i16| v as i64,
+                check_signed,
+                array,
+                field,
+                field_index,
+                range
+            ),
+            PreparedRule::Int32(range) => scan_column!(
+                Int32Array,
+                |v: i32| v as i64,
+                check_signed,
+                array,
+                field,
+                field_index,
+                range
+            ),
+            PreparedRule::Int64(range) => scan_column!(
+                Int64Array,
+                |v: i64| v,
+                check_signed,
+                array,
+                field,
+                field_index,
+                range
+            ),
+            PreparedRule::Float32(range) => {
+                scan_column!(
+                    Float32Array,
+                    |v: f32| v as f64,
                     check_float,
                     array,
                     field,
                     field_index,
                     range
-                ),
-                PreparedRule::Bool(false_code, true_code) => {
-                    let values = array
-                        .as_any()
-                        .downcast_ref::<BooleanArray>()
-                        .ok_or(CoreError::PhysicalType(PrimitiveType::Bool))?;
-                    self.scan_boolean(
-                        values,
-                        field,
-                        field_index,
-                        rows.clone(),
-                        false_code,
-                        true_code,
-                    )?;
-                }
+                )
+            }
+            PreparedRule::Float64(range) => scan_column!(
+                Float64Array,
+                |v: f64| v,
+                check_float,
+                array,
+                field,
+                field_index,
+                range
+            ),
+            PreparedRule::Bool(false_code, true_code) => {
+                let values = array
+                    .as_any()
+                    .downcast_ref::<BooleanArray>()
+                    .ok_or(CoreError::PhysicalType(PrimitiveType::Bool))?;
+                self.scan_boolean(values, field, field_index, rows, false_code, true_code)?;
             }
         }
         Ok(())

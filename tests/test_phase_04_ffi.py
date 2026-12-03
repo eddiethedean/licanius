@@ -10,7 +10,7 @@ import pytest
 from arrow_ffi import _CArrowArray, _CArrowArrayStream, _CArrowSchema
 from licanius import (
     Dictionary, Int16, Int32, LimitExceededError, Range, RunEndEncoded,
-    SchemaMismatchError, UInt8, UnsupportedInputError, ValidationModel,
+    SchemaMismatchError, UInt8, UInt64, UnsupportedInputError, ValidationModel,
 )
 from test_phase_04 import batch, dictionary, runs
 
@@ -164,8 +164,6 @@ def test_malformed_encoding_fails_with_exactly_once_release(protocol, case, expe
     if case == "negative key":
         data, schema = batch(dictionary([0, 0, 0], [2])), DictField.compile()
     elif case == "out-of-range unsigned key":
-        from licanius import UInt64
-
         class Unsigned(ValidationModel):
             value: Annotated[UInt8, Dictionary(UInt64)]
 
@@ -207,6 +205,33 @@ def test_flat_validity_count_in_mixed_batch(protocol, null_count):
     else:
         with pytest.raises(UnsupportedInputError, match="validity disagrees with the declared null count"):
             schema.validate_many(source)
+    assert source.released == releases
+
+
+@pytest.mark.parametrize("protocol", ("array", "stream"))
+def test_unaligned_flat_buffers_preserve_inherited_validation(protocol):
+    class Flat(ValidationModel):
+        value: Annotated[UInt64, Range(1, 4)]
+
+    payload = pa.py_buffer(b"\x00" + struct.pack("=3Q", 2, 7, 0)).slice(1)
+    assert payload.address % 8 != 0
+    values = pa.Array.from_buffers(pa.uint64(), 3, [None, payload]).slice(1)
+    values.validate(full=True)
+    data = batch(values)
+    schema = Flat.compile()
+    assert schema.check_schema(data.schema).valid
+    if protocol == "array":
+        source = TrackedArray(data)
+        releases = {"batch": 1, "schema": 1}
+    else:
+        source = TrackedStream([data])
+        releases = {"batch": 1, "schema": 1, "stream": 1}
+    report = schema.validate_many(source, summarize=True)
+    assert report.error_count == 2
+    assert [(issue.row, issue.code) for issue in report.errors] == [
+        (0, "upper_bound"), (1, "lower_bound"),
+    ]
+    assert values.to_pylist() == [7, 0]
     assert source.released == releases
 
 
