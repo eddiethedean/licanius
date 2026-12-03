@@ -22,7 +22,7 @@ Run `python scripts/prepare_docs.py` again after editing source Markdown or addi
 
 ## Visual design
 
-The public guide lives in `docs/guide/` and the versioned public API reference is `docs/API.md`. Keep the root README quick starts compatible with the supported release, and put future proposals in the engineering contract, roadmap, or phase plans. The project README uses absolute Read the Docs links so they also work on PyPI. Staging rewrites these destinations to local guide pages in the selected documentation version, while preserving immutable benchmark images and historical evidence links.
+The public guide lives in `docs/guide/` and the versioned public API reference is `docs/API.md`. Keep the root README quick starts compatible with the supported release, and put future proposals in the engineering contract, roadmap, or phase plans. Package metadata links to the stable documentation. The project README uses absolute Read the Docs links so they also work on PyPI. Staging rewrites these destinations to local guide pages in the selected documentation version, while preserving immutable benchmark images and historical evidence links.
 
 The site presentation lives in `docs_theme/main.html` and `docs/assets/licanius.css`; the original vector mark is `docs/assets/licanius-mark.svg`. The homepage places the quick start and guide links ahead of the benchmark detail. The API reference uses linked version tabs for changed signatures, with the published signature selected on first load. The canonical README and benchmark data remain the factual source, and the homepage code example and metric cards are tested.
 
@@ -32,7 +32,7 @@ The site presentation lives in `docs_theme/main.html` and `docs/assets/licanius.
 2. Import `eddiethedean/licanius` using the GitHub integration or its public repository URL.
 3. Set the default branch to `main` and use the root `.readthedocs.yaml` configuration. The configuration installs only the pinned documentation requirements, stages the Markdown and builds MkDocs with warnings treated as errors.
 4. Enable automatic GitHub webhook builds and optional pull-request previews if desired. Read the Docs manages the version switcher and canonical URL.
-5. Activate the latest/main branch and release tags that contain this configuration. Use **stable** for a published tag with this configuration, such as `v0.2.0`.
+5. Activate the latest/main branch and release tags that contain this configuration. Use **stable** for a published tag with this configuration, such as `v0.3.0`.
 
 The `v0.1.0` tag predates this configuration. Its original [versioned README](https://github.com/eddiethedean/licanius/tree/v0.1.0) remains on GitHub.
 

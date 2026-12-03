@@ -1,3 +1,4 @@
+import hashlib
 import html
 import json
 import re
@@ -66,6 +67,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
                  "docs/benchmark-graphics/phase-0.2.0-branded-lines-explorer.html",
                  "docs/releases/0.2.0-final-peer-matrix.json",
                  "docs/releases/0.3.0.md", "docs/releases/0.3.0-macos-arm64.json",
+                 "docs/releases/0.3.0-pre-tag-manifest.json",
                  "docs/benchmark-graphics/phase-0.3.0-explorer.html",
                  "docs/benchmark-graphics/phase-0.3.0-arrow-peer-workers.png",
                  "docs/releases/0.3.0-arrow-peer-workers.json",
@@ -89,6 +91,10 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert verification["all_hashes_match_ci_manifest"]
     assert verification["required_ci_jobs_passed"] == 21
     assert verification["independently_retrieved_wheel"]["python_tests_passed"] == 295
+    rehearsal_manifest = (destination / "docs/releases/0.3.0-pre-tag-manifest.json").read_bytes()
+    release_record = (destination / "docs/releases/0.3.0.md").read_text(encoding="utf-8")
+    assert hashlib.sha256(rehearsal_manifest).hexdigest() in release_record
+    assert len(json.loads(rehearsal_manifest)["files"]) == 9
     row_baseline = json.loads((destination / "docs/releases/0.2.0-published-invalid-rows.json").read_text(encoding="utf-8"))
     assert manifest["files"][row_baseline["wheel"]] == row_baseline["wheel_sha256"]
     assert len(row_baseline["timing_runs"]) == 75 and len(row_baseline["rss_runs"]) == 25

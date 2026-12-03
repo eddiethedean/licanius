@@ -53,7 +53,7 @@ class Employee(ValidationModel):
 
 ## Basic constraints and reusable types
 
-Names in phases 0.1 and 0.2 are implemented; later names are proposed and are finalized with their release gates. Constraints are declarative metadata on `Annotated[T, ...]` and are compiled once. Combine compatible constraints into one predicate/kernel pass where possible, reject contradictory or unsupported rules at schema compilation, and preserve stable primary error attribution and exact counts. Rules apply to converted target values only when coercion is explicitly enabled.
+Names in phases 0.1 and 0.2 are implemented. Later names are proposed and are finalized with their release gates. Constraints are declarative metadata on `Annotated[T, ...]` and are compiled once. Combine compatible constraints into one predicate/kernel pass where possible, reject unsupported rules and the [specified rule conflicts](phases/0.2.md#3-scalar-representation-and-constraints) at schema compilation, and preserve stable primary error attribution and exact counts. Compilation checks empty representable intervals, equality conflicts and excluded singleton intervals. Other combinations can compile and reject every value during validation. Rules apply to converted target values only when coercion is explicitly enabled.
 
 | Phase | Constraint (0.3+ proposed) | Meaning |
 |---|---|---|
