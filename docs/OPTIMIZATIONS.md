@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.25
+---
+
 # Prototype optimization inventory and implementation plan
 
 Phases 0.1 through 0.4 describe shipped optimizations. Later sections track planned work. This is the detailed crosswalk from the experimental Native Validator v0.1–v0.3 and Licanius v0.4–v0.6 source, their optimization studies and measured package builds to the release roadmap. The [roadmap](../ROADMAP.md) is authoritative; these items refine its gates, rather than importing prototype code or marking gates complete. Thresholds and struct sizes below are experimental reference points, not production constants or API guarantees.

@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.25
+---
+
 # Performance and benchmark plan
 
 For the measured 0.2.0 comparison charts, see [Benchmark results](BENCHMARKS.md) and the [final hardened local peer matrix](releases/0.2.0-final-peer-matrix.json). This document records measurement policy, historical results and the benchmark plans for upcoming phases; later workload descriptions are targets, not claims of implemented support.

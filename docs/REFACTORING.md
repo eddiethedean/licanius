@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.25
+---
+
 # Behavior-preserving refactor
 
 The refactor starts at [`6e74489`](https://github.com/eddiethedean/licanius/commit/6e744894c463f0c845302fc4a986e06ff355fada), the pre-tag 0.3.0 commit. Its tree is `4291a97658dc3de1826776c8a284a3ff9935459a`, identical to the tree built at `c9e6674e71d2f457a08dd6a27923d13502e59971` in [CI run 46907242827](https://github.com/eddiethedean/licanius/actions/runs/46907242827). The [0.3.0 release evidence](releases/0.3.0.md) remains the historical record for that tree.
