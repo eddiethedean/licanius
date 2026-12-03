@@ -277,7 +277,7 @@ def main():
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.worker:
-        return worker(args, prepare_case=prepare)
+        return worker(args, prepare_case=prepare, verify_every_call=True)
     if args.output is None or min(args.processes, args.repetitions) < 1 or args.warmups < 0:
         parser.error("specify --output and valid repetition counts")
     artifacts, sites = {}, {}

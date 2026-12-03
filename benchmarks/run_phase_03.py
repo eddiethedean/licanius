@@ -513,7 +513,7 @@ def prepare(scenario, engine):
              "input_logical_bytes": batch.nbytes, "contract": "full bounded report on a sliced batch"}, None)
 
 
-def worker(args, prepare_case=None):
+def worker(args, prepare_case=None, *, verify_every_call=False):
     if args.package_path:
         site = Path(args.package_path).resolve()
         sys.path.insert(0, str(site))
@@ -537,17 +537,28 @@ def worker(args, prepare_case=None):
         # Calibrate the tiny public calls while keeping first-call RSS separate.
         tiny = args.scenario.startswith("arrow:") and metadata["rows"] <= 10_000
         calls_per_sample = 64 if tiny and args.warmups else 1
+        retain_results = verify_every_call and calls_per_sample > 1
+        if verify_every_call:
+            metadata["verified_calls_per_sample"] = calls_per_sample
         print(json.dumps({"phase": "ready", "scenario": args.scenario, "engine": args.engine,
                           "calls_per_sample": calls_per_sample, **metadata}), flush=True)
         require(sys.stdin.readline().strip() == "START", "parent did not release benchmark worker")
         timings = []
         individual = []
         for _ in range(args.repetitions):
-            start = time.perf_counter_ns()
-            for _ in range(calls_per_sample):
-                value = call()
-            timings.append((time.perf_counter_ns() - start) / calls_per_sample)
-            verified = verify(value)
+            if retain_results:
+                start = time.perf_counter_ns()
+                results = [call() for _ in range(calls_per_sample)]
+                timings.append((time.perf_counter_ns() - start) / calls_per_sample)
+                for value in results:
+                    verified = verify(value)
+                del results
+            else:
+                start = time.perf_counter_ns()
+                for _ in range(calls_per_sample):
+                    value = call()
+                timings.append((time.perf_counter_ns() - start) / calls_per_sample)
+                verified = verify(value)
             individual_ns = verified.pop("individual_ns", None)
             if individual_ns is not None:
                 individual.append(individual_ns)
