@@ -23,6 +23,6 @@ Use CPU Arrow exporters you trust. Keep values, validity buffers, and all writab
 
 ## Log report metadata
 
-Record row and issue counts, `truncated`, duration, managed bytes, and known diagnostic codes. For grouped diagnostics, prefer declaration indices and counts when source names can contain sensitive information. Validation reports omit cell payload values. Field names and chained producer exceptions can contain upstream text, so review them before logging. Keep full tracebacks and input-derived text in restricted diagnostics.
+Record row and issue counts, `truncated`, duration, managed bytes, and known diagnostic codes. For grouped diagnostics, prefer declaration indices and counts when source names can contain sensitive information. Validation reports omit cell payload values. For a failed call, log the exception class in routine logs. The outer `ProducerError` message and any chained exception can contain upstream text. Reserve exception messages, tracebacks, and sensitive field names for restricted diagnostics.
 
 For an incomplete detail sample, keep aggregate counts and treat the retained indices as examples. For quarantine by row, use [complete row classification](RESOURCES.md#identify-every-invalid-row).

@@ -10,4 +10,4 @@ In the private report, include the Licanius version, Python and platform, the pr
 
 Use trusted CPU Arrow exporters. NumPy views and other writable aliases must stay stable during validation. The caller controls producer lifetime, callback behavior, concurrent writers, and any external process isolation. See [Arrow ownership](docs/guide/ARROW.md#input-and-ownership).
 
-The workspace budget accounts for managed native validation capacity. Use application-level limits for concurrent calls and producer deadlines, and account for source and returned objects separately. Validation reports omit cell payload values. Source-derived names and chained exceptions can carry upstream text. [Production guidance](docs/guide/PRODUCTION.md)
+The workspace budget accounts for managed native validation capacity. Use application-level limits for concurrent calls and producer deadlines, and account for source and returned objects separately. Validation reports omit cell payload values. Source-derived names, the outer `ProducerError` message, and chained exceptions can carry upstream text. [Production guidance](docs/guide/PRODUCTION.md)
