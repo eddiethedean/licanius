@@ -76,6 +76,9 @@ not_in_nav: |
 
 nav:
   - Overview: README.md
+  - Get started:
+      - Start here: docs/guide/QUICKSTART.md
+      - Install and compatibility: docs/guide/INSTALL.md
   - Guides:
       - Define schemas and constraints: docs/guide/SCHEMAS.md
       - Arrow validation: docs/guide/ARROW.md
