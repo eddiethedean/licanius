@@ -444,11 +444,11 @@ fn compare_schema_names<'a>(
                 first.matches = SourceMatch::Declared(index);
             }
         } else {
-            first.matches = SourceMatch::FirstOfDuplicates;
             for pos in rest {
                 pos.matches = SourceMatch::Duplicate;
             }
             if let Some(index) = declared {
+                first.matches = SourceMatch::FirstOfDuplicates;
                 declarations[index] = DeclarationMatch::Repeated;
             }
         }

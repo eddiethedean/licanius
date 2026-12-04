@@ -28,6 +28,7 @@ def test_schema_name_index_preserves_exact_count_and_diagnostic_prefix(cap):
         ("duplicate_field", "junk", None, 6),
         ("missing_field", "c", 2, None),
         ("extra_field", "extra", None, 1),
+        ("extra_field", "junk", None, 3),
         ("field_order", "a", 0, 4),
         ("field_order", "d", 3, 0),
         ("physical_type", "d", 3, 0),
@@ -37,6 +38,29 @@ def test_schema_name_index_preserves_exact_count_and_diagnostic_prefix(cap):
     assert [(i.code, i.name, i.declaration_index, i.source_index) for i in report.issues] == expected[:cap]
     assert dict(report.capacities)["schema_name_lookup"] > 0
     assert report.managed_bytes == sum(size for _, size in report.capacities)
+
+
+@pytest.mark.parametrize("cap", [0, 1, 2, 100, 1025])
+def test_repeated_unexpected_column_keeps_first_extra_field_issue(cap):
+    class Reading(ValidationModel):
+        x: int
+
+    schema = Reading.compile()
+    batch = pa.record_batch([[1], [1], [1]], names=["x", "y", "y"])
+    report = schema.check_schema(batch.schema, max_errors=cap)
+    assert report.issue_count == 2
+    assert report.truncated == (cap < 2)
+    assert [(issue.code, issue.source_index) for issue in report.issues] == [
+        ("duplicate_field", 2),
+        ("extra_field", 1),
+    ][:cap]
+
+    with pytest.raises(SchemaMismatchError) as error:
+        schema.validate_many(batch, max_errors=cap)
+    validation_report = error.value.report
+    assert validation_report.issue_count == report.issue_count
+    assert validation_report.truncated == report.truncated
+    assert validation_report.issues == report.issues
 
 
 @pytest.mark.parametrize("cap", [0, 1])
