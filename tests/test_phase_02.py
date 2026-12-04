@@ -306,6 +306,27 @@ def test_sparse_float_nulls_count_tail_after_prefix_is_full(stream, cap):
     assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
 
 
+@pytest.mark.parametrize("span", [31, 1024, 1025])
+@pytest.mark.parametrize("cap", [0, 100])
+@pytest.mark.parametrize("tail", [3, 0], ids=["valid", "late-failure"])
+def test_nullable_spans_with_few_or_no_failures(span, cap, tail):
+    from licanius import Range
+
+    class Sparse(ValidationModel):
+        value: Annotated[UInt8, Range(1, 8)] | None
+
+    values = ([None] + [3] * span) * (4096 // (span + 1) + 1)
+    values[-1] = tail
+    batch = pa.record_batch([pa.array(values, pa.uint8())], names=["value"])
+    expected = [(len(values) - 1, "value", "lower_bound")] if tail == 0 else []
+
+    report = Sparse.compile().validate_many(batch, max_errors=cap)
+    assert report.rows_examined == len(values)
+    assert report.error_count == len(expected)
+    assert report.truncated == (len(expected) > cap)
+    assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
+
+
 @pytest.mark.parametrize('offset', [0, 1, 63])
 @pytest.mark.parametrize('reverse', [False, True])
 def test_alternating_valid_word_count_preserves_null_and_value_precedence(offset, reverse):

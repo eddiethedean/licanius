@@ -15,6 +15,8 @@ use crate::schema_match::{check_record_root, matches_physical_type};
 use crate::simd::{self, PORTABLE, Reducer};
 use crate::{ArrowStorage, CompiledSchema, ErrorCode, FieldSpec, PrimitiveType};
 
+const SAMPLE_TILE_ROWS: usize = 1024;
+
 impl Accumulator {
     #[cfg(test)]
     pub(crate) fn add_batch(
@@ -285,36 +287,65 @@ impl Accumulator {
         count: impl Fn(&[T]) -> Counts,
         code: impl Fn(T) -> Option<ErrorCode>,
     ) -> Result<(), CoreError> {
-        const TILE: usize = 1024;
-        let mut offset = 0;
-        while offset < values.len()
-            && self.can_sample(self.rows_examined + (start + offset) as u64, field)
-        {
-            let end = offset.saturating_add(TILE).min(values.len());
+        if values.is_empty() {
+            return Ok(());
+        }
+        if self.can_sample(self.rows_examined + start as u64, field) {
+            return self.scan_values_with_samples(values, start, field, count, code);
+        }
+        count(values).accumulate(self, field)?;
+        Ok(())
+    }
+
+    /// Scan a nonempty span whose first row can still contribute to the prefix.
+    fn scan_values_with_samples<T: Copy, Counts: TileCounts>(
+        &mut self,
+        values: &[T],
+        start: usize,
+        field: usize,
+        count: impl Fn(&[T]) -> Counts,
+        code: impl Fn(T) -> Option<ErrorCode>,
+    ) -> Result<(), CoreError> {
+        let mut offset: usize = 0;
+        loop {
+            let end = offset.saturating_add(SAMPLE_TILE_ROWS).min(values.len());
             let block = &values[offset..end];
             let bad = count(block).accumulate(self, field)?;
             if bad != 0 {
-                let mut remaining = bad;
-                for (index, &value) in block.iter().enumerate() {
-                    let row = self.rows_examined + (start + offset + index) as u64;
-                    if !self.can_sample(row, field) {
-                        break;
-                    }
-                    if let Some(reason) = code(value) {
-                        self.sample(row, field, reason);
-                        remaining -= 1;
-                        if remaining == 0 {
-                            break;
-                        }
-                    }
-                }
+                self.sample_failing_values(block, start + offset, field, bad, &code);
             }
             offset = end;
+            if offset == values.len() {
+                return Ok(());
+            }
+            if !self.can_sample(self.rows_examined + (start + offset) as u64, field) {
+                count(&values[offset..]).accumulate(self, field)?;
+                return Ok(());
+            }
         }
-        if offset < values.len() {
-            count(&values[offset..]).accumulate(self, field)?;
+    }
+
+    fn sample_failing_values<T: Copy>(
+        &mut self,
+        values: &[T],
+        start: usize,
+        field: usize,
+        mut remaining: usize,
+        code: impl Fn(T) -> Option<ErrorCode>,
+    ) {
+        for (index, &value) in values.iter().enumerate() {
+            let row = self.rows_examined + (start + index) as u64;
+            if !self.can_sample(row, field) {
+                break;
+            }
+            if let Some(reason) = code(value) {
+                self.sample(row, field, reason);
+                remaining -= 1;
+                if remaining == 0 {
+                    break;
+                }
+            }
         }
-        Ok(())
     }
 
     fn scan_primitive<A>(
@@ -413,7 +444,10 @@ impl Accumulator {
             let mut runs = validity.valid_slices();
             let mut previous = 0;
             for (start, end) in runs.by_ref() {
-                if !self.can_sample(self.rows_examined + (start_row + previous) as u64, index) {
+                if !field.nullable {
+                    self.null_run(start_row + previous, start_row + start, index)?;
+                }
+                if !self.can_sample(self.rows_examined + (start_row + start) as u64, index) {
                     // The rest of this field cannot change the ordered prefix.
                     // Each disjoint span contributes at most its length, so
                     // combine their counts before updating the checked total.
@@ -424,14 +458,21 @@ impl Accumulator {
                         present += end - start;
                     }
                     if !field.nullable {
-                        bad += len - previous - present;
+                        bad += len - start - present;
                     }
                     return self.add_errors(bad as u64);
                 }
-                if !field.nullable {
-                    self.null_run(start_row + previous, start_row + start, index)?;
+                let span = &values[start..end];
+                let row = start_row + start;
+                if span.len() <= SAMPLE_TILE_ROWS {
+                    let bad = count(span);
+                    if bad != 0 {
+                        self.add_errors(bad as u64)?;
+                        self.sample_failing_values(span, row, index, bad, code);
+                    }
+                } else {
+                    self.scan_values_with_samples(span, row, index, count, code)?;
                 }
-                self.scan_values(&values[start..end], start_row + start, index, count, code)?;
                 previous = end;
             }
             if !field.nullable {
