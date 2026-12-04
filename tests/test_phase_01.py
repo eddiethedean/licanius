@@ -392,10 +392,10 @@ def test_schema_issue_categories_order_and_bounded_cap(employee_schema):
         ]
     )
     report = employee_schema.check_schema(schema, max_errors=3)
-    assert report.issue_count == 4
+    assert report.issue_count == 5
     assert report.truncated
     assert [issue.code for issue in report.issues] == [
-        "duplicate_field", "field_order", "field_order"
+        "duplicate_field", "extra_field", "field_order"
     ]
 
 
