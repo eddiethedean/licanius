@@ -90,6 +90,7 @@ nav:
   - Troubleshooting: docs/guide/TROUBLESHOOTING.md
   - Reference:
       - Python API: docs/API.md
+      - Rust core: docs/guide/RUST.md
   - Performance & production:
       - Production use: docs/guide/PRODUCTION.md
       - Benchmark results: docs/BENCHMARKS.md
