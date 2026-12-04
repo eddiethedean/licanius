@@ -76,11 +76,6 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
                 rows.append(f"- [{path.name}]({path.name}/)")
         (directory / "index.md").write_text("\n".join(rows) + "\n", encoding="utf-8")
 
-    # The historical inventory uses root-relative links even though it lives in
-    # LICENSES/. Correct the docs copy without changing packaged notice contents.
-    notices = destination / "LICENSES" / "THIRD-PARTY-NOTICES.md"
-    notices.write_text(notices.read_text(encoding="utf-8").replace("](LICENSES/third_party/", "](third_party/"), encoding="utf-8")
-
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     # Publication-ready README links can name the next release before the
     # package version is stamped. Stage the version selected by the README.

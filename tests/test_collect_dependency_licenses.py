@@ -59,7 +59,7 @@ def test_late_dependency_failure_preserves_previous_bundle(tmp_path, existing_bu
     collect.main()
     inventory, files = _snapshot()
     assert list(files.values()) == [b"replacement license"]
-    assert f"(LICENSES/third_party/{next(iter(files))})" in inventory.decode("utf-8")
+    assert f"](third_party/{next(iter(files))})" in inventory.decode("utf-8")
     assert b"`a-valid`" in inventory
 
 
