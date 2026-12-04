@@ -26,6 +26,63 @@ def code(schema, value, **options):
     return errors[0].code if errors else None
 
 
+@pytest.mark.parametrize("ruled", [False, True], ids=["plain", "text-rules"])
+def test_unicode_scan_boundaries_preserve_primary_codes_and_counts(ruled):
+    annotation = LargeUtf8 | None
+    if ruled:
+        annotation = Annotated[
+            LargeUtf8 | None, MinLength(1), MaxByteLength(256),
+            StartsWith("t"), Pattern(r"t[\s\S]*x", mode="full"),
+        ]
+    schema = model(annotation)
+    values = [None, "", "tx", "t\x00x", "wrong", "twrong", b"tx"]
+
+    for length in (31, 32, 63, 64, 65, 129):
+        for char in ("a", "é", "中", "💡", "\ud7ff", "\ue000", "\U0010ffff", "\ud800", "\udfff"):
+            values.append("t" + char * (length - 2) + "x")
+
+    def expected_code(value):
+        if value is None:
+            return None
+        if type(value) is not str:
+            return "type_mismatch"
+        try:
+            encoded = value.encode("utf-8")
+        except UnicodeEncodeError:
+            return "invalid_unicode"
+        if ruled:
+            if not value:
+                return "min_length"
+            if len(encoded) > 256:
+                return "max_byte_length"
+            if not value.startswith("t"):
+                return "prefix_mismatch"
+            if re.fullmatch(r"t[\s\S]*x", value) is None:
+                return "pattern_mismatch"
+        return None
+
+    expected = [
+        (index, code) for index, value in enumerate(values)
+        if (code := expected_code(value)) is not None
+    ]
+    rows = [{"value": value} for value in values]
+    for cap in (0, 1, 100):
+        estimate = schema.estimate_workspace(mode="rows", max_errors=cap, summarize=True)
+        report = schema.validate_rows(
+            rows, max_errors=cap, summarize=True, memory_budget=estimate.required_bytes,
+        )
+        assert report.managed_bytes == estimate.required_bytes
+        assert report.error_count == len(expected)
+        assert report.truncated == (len(expected) > cap)
+        assert [(issue.row, issue.code) for issue in report.errors] == expected[:cap]
+        assert sum(item.count for item in report.failure_summary) == len(expected)
+
+    valid_rows = [row for row in rows if expected_code(row["value"]) is None]
+    report, normalized = schema.coerce_rows(valid_rows)
+    assert report.valid and normalized is valid_rows
+    assert all(row["value"] is value for row, value in zip(rows, values, strict=True))
+
+
 @pytest.mark.parametrize("annotation", [str, Utf8, LargeUtf8, bytes, Binary, LargeBinary])
 def test_exact_row_types_and_no_implicit_conversion(annotation):
     class Text(str):
