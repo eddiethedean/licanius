@@ -255,6 +255,9 @@ impl SourceField<'_> {
     fn describe_type(self) -> BoundedText<128> {
         let suffix = if self.extension { " (extension)" } else { "" };
         match self.layout {
+            SourceLayout::Flat(value) if self.extension => {
+                BoundedText::new(&format!("{}{suffix}", value.name()))
+            }
             SourceLayout::Flat(value) => BoundedText::new(value.name()),
             SourceLayout::Dictionary(key, value) => BoundedText::new(&format!(
                 "Dictionary<{}, {}>{suffix}",

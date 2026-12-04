@@ -54,6 +54,27 @@ def test_physical_width_metadata_and_sliced_buffers(annotation, arrow_type, valu
         schema.validate_many(swapped)
 
 
+def test_flat_arrow_extension_identifies_actual_type():
+    schema = model(str)
+    plain = batch(pa.array(["abc"]))
+    field = plain.schema.field(0).with_metadata({b"ARROW:extension:name": b"example.tag"})
+    marked = pa.record_batch([plain.column(0)], schema=pa.schema([field]))
+
+    assert schema.check_schema(plain.schema).valid
+    for source in (ArrayOnly(plain), as_stream(plain)):
+        assert schema.validate_many(source).valid
+
+    report = schema.check_schema(marked.schema)
+    assert report.issue_count == 1
+    issue, = report.issues
+    assert (issue.code, issue.expected_type, issue.actual_type) == (
+        "physical_type", "Utf8", "Utf8 (extension)",
+    )
+    for source in (ArrayOnly(marked), as_stream(marked)):
+        with pytest.raises(SchemaMismatchError) as error:
+            schema.validate_many(source)
+        assert error.value.report.issues == report.issues
+
 
 @pytest.mark.parametrize(("annotation", "arrow_type", "width"), [
     (str, pa.string(), "i"), (LargeUtf8, pa.large_string(), "q"),
