@@ -152,19 +152,24 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         };
         if let Some(index) = index {
             schema_order &= position == index;
-            let field = config
-                .schema
-                .field(index)
-                .expect("resolved schema field index");
+            let rule = config.row_rules[index];
             let (code, replacement) = if value.is_none() {
                 (
-                    (!field.spec().nullable).then_some(ErrorCode::NullNotAllowed),
+                    (!config.schema.fields()[index].nullable).then_some(ErrorCode::NullNotAllowed),
                     None,
                 )
-            } else if field.spec().primitive.is_variable() {
-                (workspace.text.validate(&value, field)?, None)
+            } else if let Some(code) = rule.check_prepared::<COERCE>(&value) {
+                (code, None)
             } else {
-                config.row_rules[index].validate::<COERCE>(&value, field)
+                let field = config
+                    .schema
+                    .field(index)
+                    .expect("resolved schema field index");
+                if field.spec().primitive.is_variable() {
+                    (workspace.text.validate(&value, field)?, None)
+                } else {
+                    rule.validate_fallback::<COERCE>(&value, field)
+                }
             };
             if OUTPUT && build_output && code.is_none() {
                 workspace.conversions[index] = replacement;
@@ -201,46 +206,47 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         workspace.wide_key_reuse = identity_hits > identity_attempts / 2;
     }
 
-    // Emission is still in schema order, followed by unexpected keys in input order.
-    let mut row_valid = extra_count == 0;
     let field_errors = (missing + invalid) as u64;
-    row_valid &= field_errors == 0;
-    workspace.counters.error_count = workspace
-        .counters
-        .error_count
-        .checked_add(field_errors)
-        .and_then(|n| n.checked_add(extra_count))
-        .ok_or_else(|| NativeCountOverflowError::new_err("validation error count overflow"))?;
-    if SUMMARY && field_errors != 0 {
-        let summary = workspace.summary.as_mut().expect("enabled summary");
-        for (index, code) in workspace.codes.iter().enumerate() {
-            if let Some(code) = code {
-                summary
-                    .add(Some(index), *code, 1)
-                    .map_err(|error| map_core_error(py, error, config.memory_budget))?;
+    let row_valid = field_errors == 0 && extra_count == 0;
+    if !row_valid {
+        // Emit in schema order, followed by unexpected keys in input order.
+        workspace.counters.error_count = workspace
+            .counters
+            .error_count
+            .checked_add(field_errors)
+            .and_then(|n| n.checked_add(extra_count))
+            .ok_or_else(|| NativeCountOverflowError::new_err("validation error count overflow"))?;
+        if SUMMARY && field_errors != 0 {
+            let summary = workspace.summary.as_mut().expect("enabled summary");
+            for (index, code) in workspace.codes.iter().enumerate() {
+                if let Some(code) = code {
+                    summary
+                        .add(Some(index), *code, 1)
+                        .map_err(|error| map_core_error(py, error, config.memory_budget))?;
+                }
             }
         }
-    }
-    if field_errors != 0 && workspace.samples.len() < workspace.max_errors {
-        for (index, code) in workspace.codes.iter().enumerate() {
+        if field_errors != 0 && workspace.samples.len() < workspace.max_errors {
+            for (index, code) in workspace.codes.iter().enumerate() {
+                if workspace.samples.len() == workspace.max_errors {
+                    break;
+                }
+                if let Some(code) = code {
+                    workspace.samples.push(RowIssue {
+                        row: row_number,
+                        field_index: Some(index as u32),
+                        extra_name: None,
+                        code: *code,
+                    });
+                }
+            }
+        }
+        for issue in workspace.extras.drain(..) {
             if workspace.samples.len() == workspace.max_errors {
                 break;
             }
-            if let Some(code) = code {
-                workspace.samples.push(RowIssue {
-                    row: row_number,
-                    field_index: Some(index as u32),
-                    extra_name: None,
-                    code: *code,
-                });
-            }
+            workspace.samples.push(issue);
         }
-    }
-    for issue in workspace.extras.drain(..) {
-        if workspace.samples.len() == workspace.max_errors {
-            break;
-        }
-        workspace.samples.push(issue);
     }
 
     // A row must be fully validated before any output dictionary is allocated.

@@ -232,6 +232,28 @@ def test_enum_snapshot_numeric_precedence_and_value_sharing():
             model(Annotated[UInt8, OneOf.from_enum(enum_type)])
 
 
+def test_mixed_prepared_row_checks_preserve_strict_and_coercion_paths():
+    class Mixed(ValidationModel):
+        lower: Annotated[UInt8, Ge(1)]
+        member: Annotated[UInt8, Ge(1), OneOf(2, 4)]
+        text: Annotated[str, StartsWith("ok")] | None
+
+    schema = Mixed.compile()
+    rows = [
+        {"lower": 2, "member": 2, "text": None},
+        {"lower": "2", "member": "3", "text": "wrong"},
+    ]
+    strict = schema.validate_rows(rows)
+    coerced, normalized = schema.coerce_rows(rows)
+    assert [(issue.row, issue.field, issue.code) for issue in strict.errors] == [
+        (1, "lower", "type_mismatch"), (1, "member", "type_mismatch"),
+        (1, "text", "prefix_mismatch"),
+    ]
+    assert [(issue.row, issue.field, issue.code) for issue in coerced.errors] == [
+        (1, "member", "not_in_set"), (1, "text", "prefix_mismatch"),
+    ]
+    assert normalized is None and rows[1]["lower"] == "2"
+
 
 def test_enum_members_can_store_values_in_slots():
     class Slotted(Enum):

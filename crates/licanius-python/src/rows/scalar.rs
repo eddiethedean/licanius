@@ -33,8 +33,11 @@ fn range_code<T: PartialOrd>(value: T, lo: T, hi: T) -> Option<ErrorCode> {
     }
 }
 
-impl From<PreparedRule> for RowRule {
-    fn from(rule: PreparedRule) -> Self {
+impl RowRule {
+    pub(crate) fn prepare(rule: PreparedRule, has_scalar_rules: bool) -> Self {
+        if has_scalar_rules {
+            return Self::General;
+        }
         match rule {
             PreparedRule::UInt8(Some((lo, hi))) => Self::U8(lo, hi),
             PreparedRule::UInt16(Some((lo, hi))) => Self::U16(lo, hi),
@@ -50,9 +53,7 @@ impl From<PreparedRule> for RowRule {
             _ => Self::General,
         }
     }
-}
 
-impl RowRule {
     #[inline]
     fn strict(self, value: &Bound<'_, PyAny>) -> Option<ErrorCode> {
         macro_rules! integer {
@@ -149,33 +150,34 @@ impl RowRule {
         }
     }
 
+    /// The outer option is present when the prepared rule finishes the check.
     #[inline]
-    pub(super) fn validate<const COERCE: bool>(
+    pub(super) fn check_prepared<const COERCE: bool>(
+        self,
+        value: &Bound<'_, PyAny>,
+    ) -> Option<Option<ErrorCode>> {
+        if matches!(self, Self::General) {
+            return None;
+        }
+        let code = self.strict(value);
+        (!COERCE || code != Some(ErrorCode::TypeMismatch)).then_some(code)
+    }
+
+    pub(super) fn validate_fallback<const COERCE: bool>(
         self,
         value: &Bound<'_, PyAny>,
         field: CompiledField<'_>,
     ) -> (Option<ErrorCode>, Option<ScalarValue>) {
-        let rule = if field.scalar_rules().is_some() {
-            Self::General
-        } else {
-            self
-        };
-        if !matches!(rule, Self::General) {
-            let code = rule.strict(value);
-            if !COERCE || code != Some(ErrorCode::TypeMismatch) {
-                return (code, None);
-            }
-        }
         let primitive = field.spec().primitive;
         if COERCE && let Ok(string) = value.cast_exact::<PyString>() {
             return match parse_text_string(string, primitive) {
-                Ok(scalar) => (rule.converted(scalar, field), Some(scalar)),
+                Ok(scalar) => (self.converted(scalar, field), Some(scalar)),
                 Err(code) => (Some(code), None),
             };
         }
         match parse_row_scalar(value, primitive, COERCE) {
             Err(code) => (Some(code), None),
-            Ok((scalar, replacement)) => (rule.converted(scalar, field), replacement),
+            Ok((scalar, replacement)) => (self.converted(scalar, field), replacement),
         }
     }
 }
