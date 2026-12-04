@@ -5,6 +5,7 @@
 - Add flat Arrow UTF-8 and binary at both offset widths and strict Python `str` and `bytes` record fields.
 - Add length and literal rules, nonblank checks, bounded regex, exact scalar membership and offline email, URL and UUID syntax checks.
 - Add text-rule diagnostics and reservations while preserving ordered counts and strict conversion semantics. Rust callers with exhaustive matches over `PrimitiveType`, `PreparedRule`, or `ErrorCode` must handle the new variants.
+- Raise `SchemaError` for unresolved qualified annotations and preserve the original `AttributeError` as the cause.
 - The Rust `WorkspacePlan` struct adds `pattern_bytes`. Update struct literals and exhaustive destructuring. [Rust workspace plan migration](docs/releases/0.5.0.md#rust-workspace-plans)
 
 ## 0.4.0
