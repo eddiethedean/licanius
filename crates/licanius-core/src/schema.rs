@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::numeric::{PreparedRule, ScalarValue, bound_as_float, check_scalar, float_is_multiple};
-use crate::{ErrorCode, RULE_SCHEMA_BYTES, ScalarRuleDeclaration, ScalarRules};
+use crate::{BoundedText, ErrorCode, RULE_SCHEMA_BYTES, ScalarRuleDeclaration, ScalarRules};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrimitiveType {
@@ -235,7 +235,8 @@ impl CompiledSchema {
                 return Err("field names must not be empty".into());
             }
             if !names.insert(field.name.as_str()) {
-                return Err(format!("duplicate field name: {}", field.name));
+                let name = BoundedText::<256>::new(&field.name);
+                return Err(format!("duplicate field name: {}", name.as_str()));
             }
         }
         for field in &mut fields {
