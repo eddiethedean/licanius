@@ -7,8 +7,8 @@ import pytest
 
 from scripts import release_artifacts
 from scripts.release_artifacts import (
-    RELEASE_TARGETS, check_sdist, check_wheel, distribution_hashes, expected_license_files,
-    prepare, validate_release_maintainer, validate_tag, verify,
+    RELEASE_TARGETS, check_sdist, check_wheel, check_wheel_license_bundle, distribution_hashes,
+    expected_license_files, prepare, validate_release_maintainer, validate_tag, verify,
 )
 
 
@@ -203,6 +203,43 @@ def _write_sdist(path, version, project, omit=None):
         archive.add(project / "README.md", arcname=prefix + "README.md")
         for relative in expected_license_files(project) - ({omit} if omit else set()):
             archive.add(project / relative, arcname=prefix + relative)
+
+
+@pytest.mark.parametrize(
+    "write_artifact, check_artifact, filename",
+    [
+        (_write_wheel, check_wheel_license_bundle, "licanius-0.1.0-cp311-abi3-win_amd64.whl"),
+        (_write_sdist, check_sdist, "licanius-0.1.0.tar.gz"),
+    ],
+    ids=["wheel", "sdist"],
+)
+@pytest.mark.parametrize(
+    "relative", ["LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md", "LICENSES/third_party/dependency.txt"],
+)
+@pytest.mark.parametrize("change", ["empty", "different", "crlf"])
+def test_packaged_license_matches_source(
+    tmp_path, write_artifact, check_artifact, filename, relative, change,
+):
+    project = _license_tree(tmp_path / "project")
+    source = project / relative
+    original = source.read_bytes().replace(b"\r\n", b"\n")
+    if change == "empty":
+        source.write_bytes(b"")
+    elif change == "different":
+        source.write_bytes(b"!" + original[1:])
+    else:
+        source.write_bytes(original.replace(b"\n", b"\r\n"))
+
+    artifact = tmp_path / filename
+    write_artifact(artifact, "0.1.0", project)
+    source.write_bytes(original)
+
+    if change == "crlf":
+        check_artifact(artifact, version="0.1.0", project_root=project)
+    else:
+        with pytest.raises(ValueError, match="license contents differ") as exc:
+            check_artifact(artifact, version="0.1.0", project_root=project)
+        assert str(exc.value).endswith(relative)
 
 
 def test_sdist_carries_license_and_all_third_party_notices(tmp_path):

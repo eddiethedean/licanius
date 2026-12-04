@@ -99,6 +99,12 @@ def _check_project_metadata(metadata, project_root, version):
         raise ValueError("Distribution description must be the root README in Markdown")
 
 
+def _check_license_contents(project_root, relative, contents):
+    source = (Path(project_root) / relative).read_bytes()
+    if contents.replace(b"\r\n", b"\n") != source.replace(b"\r\n", b"\n"):
+        raise ValueError(f"Packaged license contents differ from source: {relative}")
+
+
 def check_wheel_license_bundle(path, project_root=Path.cwd(), *, version=None):
     expected = expected_license_files(project_root)
     with zipfile.ZipFile(path) as archive:
@@ -112,13 +118,15 @@ def check_wheel_license_bundle(path, project_root=Path.cwd(), *, version=None):
         if version is not None:
             _check_project_metadata(metadata, project_root, version)
         license_prefix = metadata_path.rsplit("/", 1)[0] + "/licenses/"
-        present = {
-            name[len(license_prefix):]
-            for name in names
-            if name.startswith(license_prefix) and not name.endswith("/")
-        }
-        if present != expected:
+        licenses = [
+            (entry.filename[len(license_prefix):], entry)
+            for entry in archive.infolist()
+            if entry.filename.startswith(license_prefix) and not entry.is_dir()
+        ]
+        if {relative for relative, _ in licenses} != expected:
             raise ValueError("Wheel does not contain the complete declared license bundle")
+        for relative, entry in licenses:
+            _check_license_contents(project_root, relative, archive.read(entry))
 
 
 def check_sdist(path, version, project_root=Path.cwd()):
@@ -140,16 +148,17 @@ def check_sdist(path, version, project_root=Path.cwd()):
         readme = archive.extractfile(prefix + "README.md")
         if readme is None or readme.read().decode("utf-8").replace("\r\n", "\n") != (Path(project_root) / "README.md").read_text(encoding="utf-8"):
             raise ValueError("Source archive does not contain the root README")
-        present = {
-            member.name[len(prefix):]
+        licenses = [
+            (member.name[len(prefix):], member)
             for member in members
             if member.isfile()
-            and member.name.startswith(prefix)
-            and (member.name[len(prefix):] == "LICENSE"
-                 or member.name[len(prefix):].startswith("LICENSES/"))
-        }
-        if present != expected:
+            and (member.name == prefix + "LICENSE" or member.name.startswith(prefix + "LICENSES/"))
+        ]
+        if {relative for relative, _ in licenses} != expected:
             raise ValueError("Source archive does not contain the complete declared license bundle")
+        for relative, member in licenses:
+            with archive.extractfile(member) as contents:
+                _check_license_contents(project_root, relative, contents.read())
 
 
 def check_wheel(directory, version, target, project_root=Path.cwd()):
