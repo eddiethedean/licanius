@@ -296,6 +296,18 @@ def test_schemas_with_more_than_sixteen_fields_validate_shuffled_rows():
     assert schema.fields == tuple(declarations)
 
 
+def test_runtime_unicode_field_keys_use_character_length():
+    from licanius import Column
+
+    class UnicodeFields(ValidationModel):
+        code: Annotated[UInt8, Column("番号")]
+        id: UInt8
+
+    key = "番号".encode().decode()
+    report = UnicodeFields.compile().validate_row({"id": 5, key: 7})
+    assert report.valid
+
+
 def test_python_rows_accept_every_fixed_width_boundary_and_reject_adjacent_values():
     import math
     import sys

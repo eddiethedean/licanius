@@ -20,6 +20,7 @@ pub(crate) enum RowRule {
     F64(f64, f64),
     Bool(Option<ErrorCode>, Option<ErrorCode>),
     General,
+    Variable,
 }
 
 #[inline]
@@ -35,10 +36,9 @@ fn range_code<T: PartialOrd>(value: T, lo: T, hi: T) -> Option<ErrorCode> {
 
 impl RowRule {
     pub(crate) fn prepare(rule: PreparedRule, has_scalar_rules: bool) -> Self {
-        if has_scalar_rules {
-            return Self::General;
-        }
         match rule {
+            PreparedRule::Variable => Self::Variable,
+            _ if has_scalar_rules => Self::General,
             PreparedRule::UInt8(Some((lo, hi))) => Self::U8(lo, hi),
             PreparedRule::UInt16(Some((lo, hi))) => Self::U16(lo, hi),
             PreparedRule::UInt32(Some((lo, hi))) => Self::U32(lo, hi),
@@ -113,12 +113,16 @@ impl RowRule {
                     }
                 }
             },
-            Self::General => unreachable!("general path selected by caller"),
+            Self::General | Self::Variable => unreachable!("fallback handled by caller"),
         }
     }
 
     #[inline]
-    fn converted(self, scalar: ScalarValue, field: CompiledField<'_>) -> Option<ErrorCode> {
+    fn converted<'a>(
+        self,
+        scalar: ScalarValue,
+        field: impl FnOnce() -> CompiledField<'a>,
+    ) -> Option<ErrorCode> {
         macro_rules! integer {
             ($t:ty, $value:ident, $lo:ident, $hi:ident) => {
                 match <$t>::try_from($value) {
@@ -146,7 +150,7 @@ impl RowRule {
                     f
                 }
             }
-            _ => field.check_scalar(scalar),
+            _ => field().check_scalar(scalar),
         }
     }
 
@@ -156,19 +160,19 @@ impl RowRule {
         self,
         value: &Bound<'_, PyAny>,
     ) -> Option<Option<ErrorCode>> {
-        if matches!(self, Self::General) {
+        if matches!(self, Self::General | Self::Variable) {
             return None;
         }
         let code = self.strict(value);
         (!COERCE || code != Some(ErrorCode::TypeMismatch)).then_some(code)
     }
 
-    pub(super) fn validate_fallback<const COERCE: bool>(
+    pub(super) fn validate_fallback<'a, const COERCE: bool>(
         self,
         value: &Bound<'_, PyAny>,
-        field: CompiledField<'_>,
+        primitive: PrimitiveType,
+        field: impl FnOnce() -> CompiledField<'a>,
     ) -> (Option<ErrorCode>, Option<ScalarValue>) {
-        let primitive = field.spec().primitive;
         if COERCE && let Ok(string) = value.cast_exact::<PyString>() {
             return match parse_text_string(string, primitive) {
                 Ok(scalar) => (self.converted(scalar, field), Some(scalar)),

@@ -127,11 +127,10 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         } else if let Ok(string) = key.cast_exact::<PyString>() {
             // Reject keys that cannot match a declared name before requesting
             // UTF-8, which can allocate a full encoding cache for Unicode.
-            if string
-                .as_any()
-                .len()
-                .is_ok_and(|len| len <= config.max_field_name_chars)
-            {
+            // SAFETY: the key is a live exact str and Python is attached.
+            // The stable ABI Unicode length accessor cannot fail for this type.
+            let length = unsafe { pyo3::ffi::PyUnicode_GetLength(string.as_ptr()) } as usize;
+            if length <= config.max_field_name_chars {
                 string.to_str().ok().and_then(|name| {
                     if config
                         .schema
@@ -161,14 +160,17 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             } else if let Some(code) = rule.check_prepared::<COERCE>(&value) {
                 (code, None)
             } else {
-                let field = config
-                    .schema
-                    .field(index)
-                    .expect("resolved schema field index");
-                if field.spec().primitive.is_variable() {
-                    (workspace.text.validate(&value, field)?, None)
+                let field = || {
+                    config
+                        .schema
+                        .field(index)
+                        .expect("resolved schema field index")
+                };
+                if matches!(rule, RowRule::Variable) {
+                    (workspace.text.validate(&value, field())?, None)
                 } else {
-                    rule.validate_fallback::<COERCE>(&value, field)
+                    let primitive = config.schema.fields()[index].primitive;
+                    rule.validate_fallback::<COERCE>(&value, primitive, field)
                 }
             };
             if OUTPUT && build_output && code.is_none() {
