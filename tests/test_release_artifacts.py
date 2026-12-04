@@ -172,7 +172,7 @@ def _license_tree(project):
     return project
 
 
-def _metadata(project, version):
+def _metadata(project, version, *, extra_headers=()):
     files = sorted(expected_license_files(project))
     headers = [
         "Metadata-Version: 2.4",
@@ -181,28 +181,60 @@ def _metadata(project, version):
         "License-Expression: MIT",
         "Description-Content-Type: text/markdown; charset=UTF-8",
         *(f"License-File: {path}" for path in files),
+        *extra_headers,
         "",
     ]
     return "\n".join(headers) + "\n" + (project / "README.md").read_text()
 
 
-def _write_wheel(path, version, project, omit=None):
+def _write_wheel(path, version, project, omit=None, *, extra_headers=()):
     dist_info = f"licanius-{version}.dist-info"
     with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr(f"{dist_info}/METADATA", _metadata(project, version))
+        archive.writestr(f"{dist_info}/METADATA", _metadata(project, version, extra_headers=extra_headers))
         for relative in expected_license_files(project) - ({omit} if omit else set()):
             archive.write(project / relative, f"{dist_info}/licenses/{relative}")
 
 
-def _write_sdist(path, version, project, omit=None):
+def _write_sdist(path, version, project, omit=None, *, extra_headers=()):
     prefix = f"licanius-{version}/"
     with tarfile.open(path, "w:gz") as archive:
         pkg_info = project / "PKG-INFO"
-        pkg_info.write_text(_metadata(project, version))
+        pkg_info.write_text(_metadata(project, version, extra_headers=extra_headers))
         archive.add(pkg_info, arcname=prefix + "PKG-INFO")
         archive.add(project / "README.md", arcname=prefix + "README.md")
         for relative in expected_license_files(project) - ({omit} if omit else set()):
             archive.add(project / relative, arcname=prefix + relative)
+
+
+@pytest.mark.parametrize(
+    "write_artifact, check_artifact, filename",
+    [
+        (_write_wheel, check_wheel_license_bundle, "licanius-0.1.0-cp311-abi3-win_amd64.whl"),
+        (_write_sdist, check_sdist, "licanius-0.1.0.tar.gz"),
+    ],
+    ids=["wheel", "sdist"],
+)
+@pytest.mark.parametrize("extra_headers", [
+    (),
+    ("License-Expression: Apache-2.0",),
+    ("License-File: docs/unexpected.txt",),
+    ("invalid header", "License-Expression: Apache-2.0"),
+], ids=["readme-only", "conflicting-expression", "unexpected-license-file", "malformed-header-block"])
+def test_license_verification_uses_metadata_headers(
+    tmp_path, write_artifact, check_artifact, filename, extra_headers,
+):
+    project = _license_tree(tmp_path / "project")
+    (project / "README.md").write_text(
+        "License-Expression: MIT\nLicense-File: docs/example.txt\n\n# Project\n",
+        encoding="utf-8",
+    )
+    artifact = tmp_path / filename
+    write_artifact(artifact, "0.1.0", project, extra_headers=extra_headers)
+    if extra_headers:
+        with pytest.raises(ValueError, match="Distribution license metadata differs"):
+            check_artifact(artifact, version="0.1.0", project_root=project)
+    else:
+        check_artifact(artifact, version="0.1.0", project_root=project)
 
 
 @pytest.mark.parametrize(
