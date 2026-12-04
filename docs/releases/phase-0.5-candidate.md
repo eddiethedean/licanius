@@ -4,16 +4,16 @@ The candidate adds flat UTF-8 and binary storage, strict text and bytes on Pytho
 
 ## Artifacts and local checks
 
-The measured wheel was built from commit `273c9ee9d4b9c4bb3319bdb5da2da8a5a50f84ed` and carries development metadata `0.4.0`. The comparison used the published 0.4.0 wheel verified against the distribution manifest. [Measured source](https://github.com/eddiethedean/licanius/commit/273c9ee9d4b9c4bb3319bdb5da2da8a5a50f84ed) · [Published manifest](0.4.0-release-manifest.json)
+The measured wheel was built from commit `d1e97803513f384ddb3b133429ff3d83d21c3ca8` and carries development metadata `0.4.0`. The comparison used the published 0.4.0 wheel verified against the distribution manifest. [Measured source](https://github.com/eddiethedean/licanius/commit/d1e97803513f384ddb3b133429ff3d83d21c3ca8) · [Published manifest](0.4.0-release-manifest.json)
 
 | macOS ARM64 ABI3 wheel | SHA-256 |
 |---|---|
-| Phase 0.5 candidate | `8fc93f0adb5f0791327a1ccfc865c20858717e25ee13da9defe52d9508c91622` |
+| Phase 0.5 candidate | `c4f19c3ee62a90d74dd9e67349c650e20e473d63ebd821f54968c50f6d879f7b` |
 | Published 0.4.0 | `ff702fa00de1ccace075f02ca01e033ea3a30e477780cef618afde84f46cb17f` |
 
-The installed release-profile wheel passed 746 Python tests. Targeted cases cover both Arrow protocols, exactly-once release, safely allocated malformed layouts, independent row and Arrow oracles, checked workspace admission, and ordered prefixes with multiple active partitions on both sides of the large-cap threshold. Rust passed 29 unit tests and one doctest, plus formatting and Clippy. The strict MkDocs build and Cargo package dry run passed. A wheel rebuilt in a clean environment from the candidate sdist passed all 126 phase tests. Cross-platform installed-wheel coverage is tracked on the implementation PR. [PR and CI](https://github.com/eddiethedean/licanius/pull/39)
+The installed release-profile wheel passed 759 Python tests. Targeted cases cover both Arrow protocols, exactly-once release, safely allocated malformed layouts, independent row and Arrow oracles, checked workspace admission, and ordered prefixes with multiple active partitions on both sides of the large-cap threshold. Rust passed 29 unit tests and one doctest, plus formatting and Clippy. The strict MkDocs build and Cargo package dry run passed. A wheel rebuilt in a clean environment from the candidate sdist passed all 138 phase tests. Cross-platform installed-wheel coverage is tracked on the implementation PR. [PR and CI](https://github.com/eddiethedean/licanius/pull/39)
 
-The sdist SHA-256 was `636f925c6c5cb2d85424a81e1f1e8ca14df6f787f9c86b5a880d982e93d57f48`. The rebuilt wheel SHA-256 was `10dbec3a51509eedffa30ea843cf2c3149d09cf1c76f0f69f4da82f9aedb68a6`.
+The sdist SHA-256 was `105e518019c09e9ee904cf6e4f32d312076d0a8e9f0291d9ebb4820294cf6cf7`. The rebuilt wheel SHA-256 was `ce085b68a5e504b972522fa6b94fde59f322fea886593dfa78a31fd9e91da15d`.
 
 ## Inherited workload comparison
 
@@ -23,16 +23,16 @@ The paired change is the median of within-round latency ratios. It can differ fr
 
 | Prepared workload | Published 0.4.0 (ms) | Candidate (ms) | Paired change |
 |---|---:|---:|---:|
-| Empty Arrow | 0.0042 | 0.0045 | +8.01% |
-| 10K valid Arrow rows | 0.0099 | 0.0099 | −0.42% |
-| 5M valid Arrow rows | 1.768 | 1.749 | +0.14% |
-| 1M dense-invalid Arrow rows, cap 100 | 0.366 | 0.367 | −0.09% |
-| 1M dense-invalid Arrow rows, cap 100K | 25.664 | 26.204 | +1.34% |
-| 5M dictionary rows | 1.129 | 1.130 | +0.06% |
-| 20M run-end rows, mixed failures | 0.0302 | 0.0303 | −3.83% |
-| 100K strict Python records | 4.628 | 5.004 | +8.37% |
-| 100K coercibility checks | 8.231 | 8.215 | −0.08% |
-| 100K normalized Python records | 14.716 | 14.565 | −1.74% |
+| Empty Arrow | 0.0047 | 0.0046 | −3.48% |
+| 10K valid Arrow rows | 0.0106 | 0.0107 | +1.14% |
+| 5M valid Arrow rows | 1.844 | 1.853 | +0.88% |
+| 1M dense-invalid Arrow rows, cap 100 | 0.391 | 0.380 | −2.95% |
+| 1M dense-invalid Arrow rows, cap 100K | 27.323 | 27.481 | −0.17% |
+| 5M dictionary rows | 1.170 | 1.180 | +0.93% |
+| 20M run-end rows, mixed failures | 0.0302 | 0.0302 | −1.43% |
+| 100K strict Python records | 4.775 | 5.286 | +9.37% |
+| 100K coercibility checks | 8.672 | 9.055 | +6.17% |
+| 100K normalized Python records | 15.593 | 15.662 | +0.44% |
 
 ## Variable-width throughput and memory
 
@@ -40,16 +40,23 @@ These two-field Arrow workloads check Unicode length, a literal, and binary leng
 
 | Prepared rows | Text distribution | Median ms | M rows/s | Payload MB/s | Producer buffers (MB) | RSS baseline → peak (MiB) |
 |---:|---|---:|---:|---:|---:|---:|
-| 100K | Short ASCII | 2.677 | 37.36 | 818 | 3.02 | 77.69 → 79.02 |
-| 100K | Mixed Unicode | 12.528 | 7.98 | 1,257 | 16.57 | 103.73 → 104.97 |
-| 100K | Skewed lengths | 9.790 | 10.21 | 1,323 | 13.78 | 87.27 → 88.77 |
-| 1M | Short ASCII | 26.928 | 37.14 | 813 | 30.15 | 127.22 → 128.11 |
-| 1M | Mixed Unicode | 128.057 | 7.81 | 1,229 | 165.66 | 246.36 → 247.72 |
-| 1M | Skewed lengths | 99.231 | 10.08 | 1,308 | 138.02 | 218.33 → 219.70 |
-| 5M | Short ASCII | 134.565 | 37.16 | 814 | 150.75 | 299.77 → 300.95 |
-| 5M | Mixed Unicode | 640.675 | 7.80 | 1,229 | 828.30 | 945.78 → 948.16 |
-| 5M | Skewed lengths | 487.693 | 10.25 | 1,330 | 690.12 | 803.73 → 805.62 |
+| 100K | Short ASCII | 3.057 | 32.71 | 716 | 3.02 | 77.62 → 79.00 |
+| 100K | Mixed Unicode | 13.370 | 7.48 | 1,177 | 16.57 | 103.53 → 104.94 |
+| 100K | Skewed lengths | 10.482 | 9.54 | 1,236 | 13.78 | 87.03 → 88.16 |
+| 1M | Short ASCII | 29.629 | 33.75 | 739 | 30.15 | 129.22 → 130.77 |
+| 1M | Mixed Unicode | 130.772 | 7.65 | 1,204 | 165.66 | 246.31 → 247.50 |
+| 1M | Skewed lengths | 105.868 | 9.45 | 1,226 | 138.02 | 218.50 → 220.06 |
+| 5M | Short ASCII | 148.711 | 33.62 | 736 | 150.75 | 299.61 → 300.97 |
+| 5M | Mixed Unicode | 658.981 | 7.59 | 1,194 | 828.30 | 945.75 → 947.28 |
+| 5M | Skewed lengths | 520.529 | 9.61 | 1,247 | 690.12 | 803.91 → 805.31 |
 
-PyArrow compute took 10.965 ms and 108.441 ms on the 100K and 1M mixed Unicode workloads. That comparator constructs vector masks, exact counts and the same ordered prefix. The raw results also include the large-cap, 64-bit-offset, chunked, search/full regex and membership cases.
+PyArrow compute took 11.641 ms and 113.555 ms on the 100K and 1M mixed Unicode workloads. That comparator constructs vector masks, exact counts and the same ordered prefix. The raw results also include the large-cap, 64-bit-offset, chunked, search/full regex and membership cases.
 
-The cold compile workload prepares a regex and a set of 2, 32, 1,024 or 4,096 values. Median compile times were 0.040, 0.051, 0.301 and 1.048 ms, with 1,411, 2,641, 43,313 and 169,265 bytes of retained rule storage respectively. The raw compile-only RSS processes show sampled transients. Short-lived allocations can fall between samples. Python normalized output containers are recorded separately from managed workspace in the output case.
+The cold compile workload prepares a regex and a set of allowed values. The worker pauses after compilation so that sampled RSS excludes row verification. Short-lived allocations can fall between samples. Python normalized output containers are recorded separately from managed workspace in the output case.
+
+| Allowed values | Median compile time (ms) | Retained rules (bytes) | RSS baseline → peak (MiB) |
+|---:|---:|---:|---:|
+| 2 | 0.040 | 1,411 | 34.16 → 34.52 |
+| 32 | 0.051 | 2,641 | 34.00 → 34.34 |
+| 1,024 | 0.312 | 43,313 | 34.00 → 34.38 |
+| 4,096 | 1.136 | 169,265 | 34.28 → 34.73 |
