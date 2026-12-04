@@ -14,3 +14,6 @@ benchmarks/results/
 
 /.docs-source/
 /site/
+
+/.license-refresh-*/
+/LICENSES/.license-refresh/

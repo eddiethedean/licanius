@@ -82,17 +82,16 @@ def test_inventory_install_failure_restores_previous_bundle(tmp_path, existing_b
     assert set(collect.LICENSE_DIR.parent.iterdir()) == {collect.LICENSE_DIR, collect.NOTICE_FILE}
 
 
-def test_rollback_failure_keeps_recovery_files(tmp_path, existing_bundle, monkeypatch):
+def test_rollback_failure_keeps_recovery_files(tmp_path, existing_bundle, monkeypatch, capsys):
     previous_inventory, previous_files = _snapshot()
     existing_bundle[:] = [_dependency(tmp_path, "replacement", b"replacement license")]
-    backup = collect.LICENSE_DIR.parent / ".license-refresh" / "previous"
     rename = Path.rename
 
     def fail_inventory_replace(path, target):
         raise PermissionError("injected inventory install failure")
 
     def fail_backup_restore(path, target):
-        if path == backup:
+        if path.name == "previous":
             raise PermissionError("injected backup restore failure")
         return rename(path, target)
 
@@ -102,8 +101,39 @@ def test_rollback_failure_keeps_recovery_files(tmp_path, existing_bundle, monkey
         with pytest.raises(PermissionError, match="injected backup restore failure"):
             collect.main()
 
-    with pytest.raises(SystemExit, match="License refresh already has a staging directory"):
+    with pytest.raises(SystemExit, match="License refresh is blocked by"):
         collect.main()
 
+    staging, = tmp_path.glob(".license-refresh-*")
+    assert f"Recovery files are at {staging}" in capsys.readouterr().err
+    backup = staging / "previous"
     assert collect.NOTICE_FILE.read_bytes() == previous_inventory
     assert {path.name: path.read_bytes() for path in backup.iterdir()} == previous_files
+
+
+def test_backup_cleanup_failure_allows_next_refresh(tmp_path, existing_bundle, monkeypatch, capsys):
+    _, previous_files = _snapshot()
+    existing_bundle[:] = [_dependency(tmp_path, "replacement", b"replacement license")]
+
+    def fail_cleanup(path):
+        raise PermissionError("injected backup cleanup failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(collect.shutil, "rmtree", fail_cleanup)
+        collect.main()
+
+    staging, = tmp_path.glob(".license-refresh-*")
+    assert f"Could not remove license refresh files at {staging}" in capsys.readouterr().err
+    backup = staging / "previous"
+    assert {path.name: path.read_bytes() for path in backup.iterdir()} == previous_files
+    inventory, files = _snapshot()
+    assert b"`replacement`" in inventory
+    assert list(files.values()) == [b"replacement license"]
+
+    existing_bundle[:] = [_dependency(tmp_path, "next", b"next license")]
+    collect.main()
+
+    inventory, files = _snapshot()
+    assert b"`next`" in inventory
+    assert list(files.values()) == [b"next license"]
+    assert list(tmp_path.glob(".license-refresh-*")) == [staging]

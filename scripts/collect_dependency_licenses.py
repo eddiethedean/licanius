@@ -7,6 +7,8 @@ import json
 import hashlib
 import shutil
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 
@@ -46,18 +48,20 @@ def main() -> None:
         key=lambda package: (package["name"], package["version"]),
     )
 
-    staging = LICENSE_DIR.parent / ".license-refresh"
-    staging.parent.mkdir(parents=True, exist_ok=True)
+    lock = LICENSE_DIR.parent / ".license-refresh"
+    lock.parent.mkdir(parents=True, exist_ok=True)
     try:
-        staging.mkdir()
+        lock.mkdir()
     except FileExistsError:
-        raise SystemExit(f"License refresh already has a staging directory at {staging}") from None
+        raise SystemExit(f"License refresh is blocked by {lock}") from None
 
-    staged_licenses = staging / LICENSE_DIR.name
-    staged_notice = staging / NOTICE_FILE.name
-    previous_licenses = staging / "previous"
+    staging = None
     retain_staging = False
     try:
+        staging = Path(tempfile.mkdtemp(prefix=".license-refresh-", dir=ROOT))
+        staged_licenses = staging / LICENSE_DIR.name
+        staged_notice = staging / NOTICE_FILE.name
+        previous_licenses = staging / "previous"
         _write_bundle(registry_packages, staged_licenses, staged_notice)
         try:
             if LICENSE_DIR.exists():
@@ -76,8 +80,15 @@ def main() -> None:
             retain_staging = False
             raise
     finally:
-        if not retain_staging:
-            shutil.rmtree(staging)
+        if retain_staging:
+            print(f"License rollback failed. Recovery files are at {staging}.", file=sys.stderr)
+        else:
+            lock.rmdir()
+            if staging is not None:
+                try:
+                    shutil.rmtree(staging)
+                except OSError as error:
+                    print(f"Could not remove license refresh files at {staging}: {error}", file=sys.stderr)
 
     print(f"Copied license/notice files for {len(registry_packages)} locked registry packages.")
 
