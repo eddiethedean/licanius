@@ -126,8 +126,14 @@ pub(crate) fn matches_physical_type(
     expected: &FieldSpec,
     storage: ArrowStorage,
     actual: &Field,
+    binary_text: bool,
 ) -> bool {
-    SourceField::from(actual).matches(expected.primitive, storage)
+    let primitive = match (binary_text, expected.primitive) {
+        (true, PrimitiveType::Utf8) => PrimitiveType::Binary,
+        (true, PrimitiveType::LargeUtf8) => PrimitiveType::LargeBinary,
+        (_, primitive) => primitive,
+    };
+    SourceField::from(actual).matches(primitive, storage)
 }
 
 /// A supported scalar or the diagnostic name of an unsupported physical type.
@@ -162,6 +168,10 @@ impl From<&DataType> for SourceType {
             DataType::Float32 => Float32,
             DataType::Float64 => Float64,
             DataType::Boolean => Bool,
+            DataType::Utf8 => Utf8,
+            DataType::LargeUtf8 => LargeUtf8,
+            DataType::Binary => Binary,
+            DataType::LargeBinary => LargeBinary,
             _ => return Self::Unsupported(data_type_name(data_type)),
         })
     }
@@ -245,6 +255,9 @@ impl SourceField<'_> {
     fn describe_type(self) -> BoundedText<128> {
         let suffix = if self.extension { " (extension)" } else { "" };
         match self.layout {
+            SourceLayout::Flat(value) if self.extension => {
+                BoundedText::new(&format!("{}{suffix}", value.name()))
+            }
             SourceLayout::Flat(value) => BoundedText::new(value.name()),
             SourceLayout::Dictionary(key, value) => BoundedText::new(&format!(
                 "Dictionary<{}, {}>{suffix}",
@@ -434,11 +447,11 @@ fn compare_schema_names<'a>(
                 first.matches = SourceMatch::Declared(index);
             }
         } else {
-            first.matches = SourceMatch::FirstOfDuplicates;
             for pos in rest {
                 pos.matches = SourceMatch::Duplicate;
             }
             if let Some(index) = declared {
+                first.matches = SourceMatch::FirstOfDuplicates;
                 declarations[index] = DeclarationMatch::Repeated;
             }
         }

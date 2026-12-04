@@ -7,6 +7,8 @@ import json
 import hashlib
 import shutil
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 
@@ -46,9 +48,53 @@ def main() -> None:
         key=lambda package: (package["name"], package["version"]),
     )
 
-    if LICENSE_DIR.exists():
-        shutil.rmtree(LICENSE_DIR)
-    LICENSE_DIR.mkdir(parents=True)
+    lock = LICENSE_DIR.parent / ".license-refresh"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        lock.mkdir()
+    except FileExistsError:
+        raise SystemExit(f"License refresh is blocked by {lock}") from None
+
+    staging = None
+    retain_staging = False
+    try:
+        staging = Path(tempfile.mkdtemp(prefix=".license-refresh-", dir=ROOT))
+        staged_licenses = staging / LICENSE_DIR.name
+        staged_notice = staging / NOTICE_FILE.name
+        previous_licenses = staging / "previous"
+        _write_bundle(registry_packages, staged_licenses, staged_notice)
+        try:
+            if LICENSE_DIR.exists():
+                LICENSE_DIR.rename(previous_licenses)
+            staged_licenses.rename(LICENSE_DIR)
+            staged_notice.replace(NOTICE_FILE)
+        except BaseException:
+            # The notice replacement commits the new bundle. Before that, restore the files
+            # referenced by the previous notice. Keep recovery files if restoration fails.
+            retain_staging = True
+            if staged_notice.exists():
+                if not staged_licenses.exists():
+                    LICENSE_DIR.rename(staged_licenses)
+                if previous_licenses.exists():
+                    previous_licenses.rename(LICENSE_DIR)
+            retain_staging = False
+            raise
+    finally:
+        if retain_staging:
+            print(f"License rollback failed. Recovery files are at {staging}.", file=sys.stderr)
+        else:
+            lock.rmdir()
+            if staging is not None:
+                try:
+                    shutil.rmtree(staging)
+                except OSError as error:
+                    print(f"Could not remove license refresh files at {staging}: {error}", file=sys.stderr)
+
+    print(f"Copied license/notice files for {len(registry_packages)} locked registry packages.")
+
+
+def _write_bundle(registry_packages: list[dict], license_dir: Path, notice_file: Path) -> None:
+    license_dir.mkdir()
     rows: list[tuple[str, str, str, str, list[str]]] = []
 
     for package in registry_packages:
@@ -72,12 +118,14 @@ def main() -> None:
         for source in package_files:
             content = source.read_bytes()
             digest = hashlib.sha256(content).hexdigest()
-            target = LICENSE_DIR / f"{digest[:16]}-{source.name}"
-            if target.exists() and target.read_bytes() != content:
-                raise SystemExit(f"License hash collision at {target}")
-            if not target.exists():
+            filename = f"{digest[:16]}-{source.name}"
+            target = license_dir / filename
+            if target.exists():
+                if target.read_bytes() != content:
+                    raise SystemExit(f"License hash collision at {target}")
+            else:
                 target.write_bytes(content)
-            copied.append(target.relative_to(ROOT).as_posix())
+            copied.append(target.relative_to(notice_file.parent).as_posix())
 
         expression = package.get("license") or "UNSPECIFIED"
         rows.append(
@@ -106,8 +154,7 @@ def main() -> None:
         lines.append(
             f"| `{name}` | `{version}` | `{expression}` | `{selection}` | {file_links} |"
         )
-    NOTICE_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"Copied license/notice files for {len(registry_packages)} locked registry packages.")
+    notice_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

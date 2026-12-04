@@ -1,20 +1,20 @@
 //! Thin PyO3 adapter. All C Data ownership transitions live in this crate.
-use arrow_schema::Schema;
 use licanius_core::{
     ArrowStorage, Bound as NumericBound, BoundValue, CompiledSchema, FieldRules, FieldSpec,
-    PrimitiveType, WorkspacePlan,
+    PrimitiveType, ScalarRuleDeclaration, WorkspacePlan,
 };
 use pyo3::exceptions::{PyMemoryError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyString};
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 mod arrow;
 mod errors;
 mod protocol;
 mod reports;
 mod rows;
+mod scalar_declarations;
 
 use errors::{
     NativeCountOverflowError, NativeInvalidOptionError, NativeLimitExceededError,
@@ -38,7 +38,7 @@ type NativeFieldDeclaration = (
 #[pyclass(module = "licanius._native", frozen)]
 struct NativeSchema {
     schema: CompiledSchema,
-    import_schema: OnceLock<Arc<Schema>>,
+    import_schema: OnceLock<arrow::ImportSchema>,
     field_keys: Vec<Py<PyString>>,
     bounded_report_names: Option<Vec<Py<PyString>>>,
     field_key_index: Option<HashMap<usize, usize>>,
@@ -49,11 +49,12 @@ struct NativeSchema {
 #[pymethods]
 impl NativeSchema {
     #[new]
-    #[pyo3(signature = (fields, storage=None))]
+    #[pyo3(signature = (fields, storage=None, scalar_rules=None))]
     fn new(
         py: Python<'_>,
         fields: Vec<NativeFieldDeclaration>,
         storage: Option<Vec<NativeStorageDeclaration>>,
+        scalar_rules: Option<&Bound<'_, PyList>>,
     ) -> PyResult<Self> {
         let mut compiled = Vec::new();
         compiled
@@ -115,8 +116,36 @@ impl NativeSchema {
                 }
             })
             .collect::<PyResult<Vec<_>>>()?;
-        let schema =
-            CompiledSchema::with_arrow_storage(compiled, storage).map_err(PyValueError::new_err)?;
+        let mut rules = Vec::new();
+        if let Some(scalar_rules) = scalar_rules {
+            if scalar_rules.len() != compiled.len() {
+                return Err(PyValueError::new_err(
+                    "scalar rule count must match declared fields",
+                ));
+            }
+            let mut budget = scalar_declarations::InputBudget::new();
+            budget.charge(ScalarRuleDeclaration::table_bytes(scalar_rules.len()))?;
+            rules.try_reserve_exact(scalar_rules.len()).map_err(|_| {
+                PyMemoryError::new_err("could not reserve scalar rule declarations")
+            })?;
+            budget.charge(ScalarRuleDeclaration::table_bytes(
+                rules.capacity() - scalar_rules.len(),
+            ))?;
+            for (rule, field) in scalar_rules.iter().zip(&compiled) {
+                let declaration = if rule.is_none() {
+                    None
+                } else {
+                    Some(scalar_declarations::parse(
+                        rule.cast_exact::<PyDict>()?,
+                        field.primitive,
+                        &mut budget,
+                    )?)
+                };
+                rules.push(declaration);
+            }
+        }
+        let schema = CompiledSchema::with_scalar_rules(compiled, storage, rules)
+            .map_err(PyValueError::new_err)?;
         let mut row_rules = Vec::new();
         row_rules
             .try_reserve_exact(schema.fields().len())
@@ -173,6 +202,11 @@ impl NativeSchema {
         })
     }
 
+    #[getter]
+    fn prepared_scalar_bytes(&self) -> usize {
+        self.schema.prepared_scalar_bytes()
+    }
+
     #[pyo3(signature = (max_errors=100, mode="arrow", workers=1, summarize=false))]
     fn estimate_workspace(
         &self,
@@ -191,7 +225,6 @@ impl NativeSchema {
             Arrow(WorkspacePlan),
             Rows(RowWorkspaceLayout),
         }
-        let fields = self.schema.fields().len();
         let estimate = match mode {
             "arrow" => Estimate::Arrow(
                 WorkspacePlan::with_deferred_schema_issues(
@@ -209,7 +242,7 @@ impl NativeSchema {
                     RowWorkspaceMode::Report
                 };
                 Estimate::Rows(
-                    RowWorkspaceLayout::new(fields, max_errors, mode, summarize)
+                    RowWorkspaceLayout::new(&self.schema, max_errors, mode, summarize)
                         .map_err(invalid_option)?,
                 )
             }
@@ -232,6 +265,7 @@ impl NativeSchema {
                     output.set_item("conversion_bytes", 0)?;
                     output.set_item("schema_bytes", plan.schema_bytes)?;
                     output.set_item("dictionary_cache_bytes", plan.dictionary_cache_bytes)?;
+                    output.set_item("text_scratch_bytes", plan.pattern_bytes)?;
                     output.set_item("summary_bytes", plan.summary_bytes)?;
                     output.set_item("partition_bytes", plan.partition_bytes)?;
                     output.set_item("scheduler_bytes", plan.scheduler_bytes)?;
@@ -257,6 +291,7 @@ impl NativeSchema {
                     output.set_item("conversion_bytes", layout.conversion_bytes)?;
                     output.set_item("schema_bytes", 0)?;
                     output.set_item("summary_bytes", layout.summary_bytes)?;
+                    output.set_item("text_scratch_bytes", layout.text_scratch_bytes)?;
                     output.set_item("effective_workers_upper_bound", 1)?;
                     output.set_item("estimate", "exact_for_reserved_rust_vectors")?;
                 }
@@ -432,6 +467,11 @@ fn parse_bound(
                     "Bool fields do not accept numeric bounds",
                 ));
             }
+            _ => {
+                return Err(PyValueError::new_err(
+                    "variable-width scalars do not accept numeric bounds",
+                ));
+            }
         };
     Ok(Some(NumericBound {
         value: parsed,
@@ -466,6 +506,9 @@ fn parse_rule_value(value: &str, primitive: PrimitiveType) -> PyResult<BoundValu
                 "Bool Eq/Ne constraints require true or false",
             )),
         },
+        _ => Err(PyValueError::new_err(
+            "variable-width scalars do not accept numeric rules",
+        )),
     }
 }
 

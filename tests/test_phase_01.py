@@ -3,6 +3,7 @@ from __future__ import annotations
 import gc
 import math
 import random
+import sys
 import weakref
 from typing import Annotated, ClassVar
 
@@ -17,6 +18,7 @@ from arrow_ffi import (
     _count_arrow_stream_batch_releases,
 )
 
+import licanius
 from licanius import (
     CountOverflowError,
     Float64,
@@ -392,10 +394,10 @@ def test_schema_issue_categories_order_and_bounded_cap(employee_schema):
         ]
     )
     report = employee_schema.check_schema(schema, max_errors=3)
-    assert report.issue_count == 4
+    assert report.issue_count == 5
     assert report.truncated
     assert [issue.code for issue in report.issues] == [
-        "duplicate_field", "field_order", "field_order"
+        "duplicate_field", "extra_field", "field_order"
     ]
 
 
@@ -578,21 +580,42 @@ def test_rendered_field_names_are_utf8_bounded():
 @pytest.mark.parametrize(
     "annotation",
     [
-        int,
-        bool,
-        str,
-        bytes,
+        bytearray,
+        memoryview,
         list[int],
         UInt8 | UInt64,
         Annotated[UInt64, object()],
     ],
 )
 def test_unsupported_annotations_fail_during_compile(annotation):
-    class Invalid(ValidationModel):
-        value: annotation
-
+    invalid = type("Invalid", (ValidationModel,), {"__annotations__": {"value": annotation}})
     with pytest.raises(SchemaError):
-        Invalid.compile()
+        invalid.compile()
+
+
+@pytest.mark.parametrize(
+    ("annotation", "cause_type"),
+    [("MissingType", NameError), ("licanius.MissingType", AttributeError)],
+)
+def test_unresolved_forward_references_raise_schema_error(annotation, cause_type):
+    invalid = type(
+        "Invalid", (ValidationModel,), {"__module__": __name__, "__annotations__": {"value": annotation}}
+    )
+    with pytest.raises(SchemaError, match="could not resolve schema annotations") as error:
+        invalid.compile()
+    assert isinstance(error.value.__cause__, cause_type)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="requires deferred annotation evaluation")
+def test_unresolved_deferred_attribute_raises_schema_error():
+    # Compile without this module's future import so 3.14 defers the bare lookup.
+    source = "class Invalid(ValidationModel):\n    value: licanius.MissingType\n"
+    namespace = {}
+    exec(compile(source, "<deferred annotation>", "exec", dont_inherit=True), globals(), namespace)
+
+    with pytest.raises(SchemaError, match="could not inspect schema annotations") as error:
+        namespace["Invalid"].compile()
+    assert isinstance(error.value.__cause__, AttributeError)
 
 
 def test_defaults_empty_models_inheritance_and_instantiation_are_rejected():

@@ -1,11 +1,10 @@
 use arrow_array::RecordBatch;
 use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema};
 use arrow_array::ffi_stream::FFI_ArrowArrayStream;
-use arrow_schema::Schema;
 use licanius_core::bounded_text;
 use pyo3::{PyErr, PyResult};
 
-use super::array::import_batch;
+use super::array::{ImportSchema, import_batch};
 use crate::NativeProducerError;
 
 /// Keep the record root intact until its validity has been checked.
@@ -60,7 +59,7 @@ impl RecordStream {
         Ok(self.next_array()?.is_some())
     }
 
-    pub(super) fn next_batch(&mut self, schema: &Schema) -> PyResult<Option<RecordBatch>> {
+    pub(super) fn next_batch(&mut self, schema: &ImportSchema) -> PyResult<Option<RecordBatch>> {
         let Some(array) = self.next_array()? else {
             return Ok(None);
         };

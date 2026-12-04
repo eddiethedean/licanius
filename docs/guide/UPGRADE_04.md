@@ -1,6 +1,6 @@
 # Upgrade from Licanius 0.3 to 0.4
 
-Licanius 0.4.0 keeps the 0.3 Python method signatures and adds direct validation of dictionary and run-end-encoded Arrow columns. Existing flat Arrow and Python-record declarations still use their declared storage and scalar rules. [Install 0.4.0](INSTALL.md) · [Release record](../releases/0.4.0.md)
+Licanius 0.4.0 keeps the 0.3 Python method signatures and adds direct validation of dictionary and run-end-encoded Arrow columns. Existing flat Arrow and Python-record declarations still use their declared storage and scalar rules. [Install 0.4.0](https://licanius.readthedocs.io/en/v0.4.0/docs/guide/INSTALL/) · [Release record](../releases/0.4.0.md)
 
 ## Validate encoded columns directly
 

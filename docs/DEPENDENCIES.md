@@ -1,6 +1,6 @@
 # Dependency and license inventory
 
-This snapshot reflects the locked Rust graph for Licanius 0.4.0. It was generated from `cargo metadata --format-version 1 --locked` on 2026-12-03. Cargo returned license metadata for all 73 registry packages in the resolved graph. The chosen upstream license option and copied source license/notice files are recorded in [the bundled third-party inventory](../LICENSES/THIRD-PARTY-NOTICES.md).
+This inventory reflects the phase 0.5 lockfile and its 77 registry packages. Cargo reports license metadata with `cargo metadata --format-version 1 --locked`. The chosen upstream license option and copied source license/notice files are recorded in [the bundled third-party inventory](../LICENSES/THIRD-PARTY-NOTICES.md).
 
 ## Direct dependencies
 
@@ -10,6 +10,7 @@ This snapshot reflects the locked Rust graph for Licanius 0.4.0. It was generate
 | `arrow-schema` | `60.1.0` | `default-features = false` |
 | `arrow-buffer` | `60.2.0` | Direct use of the already-locked bitmap iterators |
 | `rayon` | `1.12.0` | Call-owned pool and scoped native batch tasks |
+| `regex-automata` | `0.4.19` | Thompson construction, syntax and Unicode with default features disabled |
 | `pyo3` | `0.29.0` | `extension-module`; build enables `abi3-py311` |
 | `licanius-core` | workspace | Internal Python-independent validation crate |
 
@@ -20,6 +21,7 @@ This snapshot reflects the locked Rust graph for Licanius 0.4.0. It was generate
 | Crate | Version | Declared license expression |
 |---|---:|---|
 | `ahash` | `0.8.15` | `MIT OR Apache-2.0` |
+| `aho-corasick` | `1.1.5` | `Unlicense OR MIT` |
 | `android_system_properties` | `0.1.6` | `MIT OR Apache-2.0` |
 | `arrow-array` | `60.1.0` | `Apache-2.0 AND MIT` |
 | `arrow-buffer` | `60.2.0` | `Apache-2.0` |
@@ -54,6 +56,7 @@ This snapshot reflects the locked Rust graph for Licanius 0.4.0. It was generate
 | `libc` | `0.2.191` | `MIT OR Apache-2.0` |
 | `libm` | `0.2.16` | `MIT` |
 | `log` | `0.4.35` | `MIT OR Apache-2.0` |
+| `memchr` | `2.8.3` | `Unlicense OR MIT` |
 | `num-bigint` | `0.5.1` | `MIT OR Apache-2.0` |
 | `num-complex` | `0.4.6` | `MIT OR Apache-2.0` |
 | `num-integer` | `0.1.47` | `MIT OR Apache-2.0` |
@@ -71,6 +74,8 @@ This snapshot reflects the locked Rust graph for Licanius 0.4.0. It was generate
 | `r-efi` | `6.0.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` |
 | `rayon` | `1.12.0` | `MIT OR Apache-2.0` |
 | `rayon-core` | `1.13.0` | `MIT OR Apache-2.0` |
+| `regex-automata` | `0.4.19` | `MIT OR Apache-2.0` |
+| `regex-syntax` | `0.8.12` | `MIT OR Apache-2.0` |
 | `rustversion` | `1.0.23` | `MIT OR Apache-2.0` |
 | `shlex` | `2.0.1` | `MIT OR Apache-2.0` |
 | `slab` | `0.4.12` | `MIT` |

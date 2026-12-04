@@ -1,5 +1,6 @@
 """Prepare and verify the immutable distribution bundle used for releases."""
 import argparse
+from email.parser import Parser
 import hashlib
 import json
 from pathlib import Path
@@ -76,27 +77,28 @@ def expected_license_files(project_root):
     return expected
 
 
-def _check_license_metadata(metadata, expected):
-    lines = metadata.splitlines()
-    expressions = [line.removeprefix("License-Expression: ")
-                   for line in lines if line.startswith("License-Expression: ")]
-    declared = {line.removeprefix("License-File: ")
-                for line in lines if line.startswith("License-File: ")}
-    if expressions != ["MIT"] or declared != expected:
-        raise ValueError("Distribution license metadata differs from the declared license bundle")
-
-
-def _check_project_metadata(metadata, project_root, version):
-    from email.parser import Parser
-
+def _check_metadata(metadata, expected, project_root, version):
     headers, separator, description = metadata.replace("\r\n", "\n").partition("\n\n")
     parsed = Parser().parsestr(headers)
+    expressions = parsed.get_all("License-Expression", [])
+    declared = set(parsed.get_all("License-File", []))
+    if parsed.defects or expressions != ["MIT"] or declared != expected:
+        raise ValueError("Distribution license metadata differs from the declared license bundle")
+
+    if version is None:
+        return
     if parsed.get("Name") != "licanius" or parsed.get("Version") != version:
         raise ValueError("Distribution name or version differs from the project")
     readme = (Path(project_root) / "README.md").read_text(encoding="utf-8")
     content_type = parsed.get("Description-Content-Type", "").split(";")[0].strip()
     if content_type != "text/markdown" or not separator or description.strip() != readme.strip():
         raise ValueError("Distribution description must be the root README in Markdown")
+
+
+def _check_license_contents(project_root, relative, contents):
+    source = (Path(project_root) / relative).read_bytes()
+    if contents.replace(b"\r\n", b"\n") != source.replace(b"\r\n", b"\n"):
+        raise ValueError(f"Packaged license contents differ from source: {relative}")
 
 
 def check_wheel_license_bundle(path, project_root=Path.cwd(), *, version=None):
@@ -108,17 +110,17 @@ def check_wheel_license_bundle(path, project_root=Path.cwd(), *, version=None):
             raise ValueError("Wheel must contain exactly one metadata file")
         metadata_path = metadata_paths[0]
         metadata = archive.read(metadata_path).decode("utf-8")
-        _check_license_metadata(metadata, expected)
-        if version is not None:
-            _check_project_metadata(metadata, project_root, version)
+        _check_metadata(metadata, expected, project_root, version)
         license_prefix = metadata_path.rsplit("/", 1)[0] + "/licenses/"
-        present = {
-            name[len(license_prefix):]
-            for name in names
-            if name.startswith(license_prefix) and not name.endswith("/")
-        }
-        if present != expected:
+        licenses = [
+            (entry.filename[len(license_prefix):], entry)
+            for entry in archive.infolist()
+            if entry.filename.startswith(license_prefix) and not entry.is_dir()
+        ]
+        if {relative for relative, _ in licenses} != expected:
             raise ValueError("Wheel does not contain the complete declared license bundle")
+        for relative, entry in licenses:
+            _check_license_contents(project_root, relative, archive.read(entry))
 
 
 def check_sdist(path, version, project_root=Path.cwd()):
@@ -135,21 +137,27 @@ def check_sdist(path, version, project_root=Path.cwd()):
         if pkg_info is None:
             raise ValueError("Source archive is missing PKG-INFO")
         metadata = archive.extractfile(pkg_info).read().decode("utf-8")
-        _check_license_metadata(metadata, expected)
-        _check_project_metadata(metadata, project_root, version)
+        _check_metadata(metadata, expected, project_root, version)
         readme = archive.extractfile(prefix + "README.md")
         if readme is None or readme.read().decode("utf-8").replace("\r\n", "\n") != (Path(project_root) / "README.md").read_text(encoding="utf-8"):
             raise ValueError("Source archive does not contain the root README")
-        present = {
-            member.name[len(prefix):]
-            for member in members
-            if member.isfile()
-            and member.name.startswith(prefix)
-            and (member.name[len(prefix):] == "LICENSE"
-                 or member.name[len(prefix):].startswith("LICENSES/"))
-        }
-        if present != expected:
+        licenses = {}
+        for member in members:
+            if not (member.name == prefix + "LICENSE" or member.name.startswith(prefix + "LICENSES/")):
+                continue
+            relative = member.name[len(prefix):]
+            if member.isdir() and relative not in expected:
+                continue
+            if relative in licenses:
+                raise ValueError(f"Duplicate source archive license entry: {relative}")
+            if not member.isfile():
+                raise ValueError(f"Source archive license entry must be a regular file: {relative}")
+            licenses[relative] = member
+        if licenses.keys() != expected:
             raise ValueError("Source archive does not contain the complete declared license bundle")
+        for relative, member in licenses.items():
+            with archive.extractfile(member) as contents:
+                _check_license_contents(project_root, relative, contents.read())
 
 
 def check_wheel(directory, version, target, project_root=Path.cwd()):

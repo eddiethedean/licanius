@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0
+
+- Add flat Arrow UTF-8 and binary at both offset widths and strict Python `str` and `bytes` record fields.
+- Add length and literal rules, nonblank checks, bounded regex, exact scalar membership and offline email, URL and UUID syntax checks.
+- Add text-rule diagnostics and reservations while preserving ordered counts and strict conversion semantics. Rust callers with exhaustive matches over `PrimitiveType`, `PreparedRule`, or `ErrorCode` must handle the new variants.
+- Raise `SchemaError` for unresolved qualified annotations and preserve the original `AttributeError` as the cause.
+- Make `str(ValidationReport)` a concise summary that includes the retained error count.
+- The Rust `WorkspacePlan` struct adds `pattern_bytes`. Update struct literals and exhaustive destructuring. [Rust workspace plan migration](docs/releases/0.5.0.md#rust-workspace-plans)
+- Show Python annotation aliases and Arrow extension markers in physical type mismatch reports. Bound duplicate column names in schema errors.
+- Return typed Rust scalar membership errors for nonfinite floats and mismatched scalar kinds.
+- Fix links in bundled third-party notices and verify license declarations from artifact metadata headers.
+
 ## 0.4.0
 
 Published on December 3, 2026 (December 4 UTC) to PyPI and crates.io. All 24 required tag workflow jobs passed. See the [release record](docs/releases/0.4.0.md#distribution-and-compatibility) for the verified distribution hashes and installed-wheel results.

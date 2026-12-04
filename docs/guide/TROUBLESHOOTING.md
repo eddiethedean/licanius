@@ -14,11 +14,11 @@ Install PyArrow using the same Python executable that runs the example. Confirm 
 
 Compare the source names, order, and physical types with the declaration. Inspect `schema.check_schema(table.schema).issues` when metadata is available, or `exc.report.issues` after catching `SchemaMismatchError`. Look at `report.truncated` before treating the issue sample as complete.
 
-A common case is an inferred Arrow `Int64` column against a Licanius `UInt64` declaration. If the signed representation is correct, use `Int64`. If the pipeline requires unsigned values, convert the producer data explicitly with range checks before validating it. For encoded columns, also match dictionary index or run-end width. [Worked Parquet example](PARQUET.md) · [Encoded declarations](ARROW.md#encoded-columns)
+A common case is an inferred Arrow `Int64` column against a Licanius `UInt64` declaration. If the signed representation is correct, use `Int64`. If the pipeline requires unsigned values, convert the producer data explicitly with range checks before validating it. For text and binary columns, compare the 32- or 64-bit offset width. For encoded columns, match dictionary index or run-end width. [Worked Parquet example](PARQUET.md) · [Encoded declarations](ARROW.md#encoded-columns)
 
 ## UnsupportedInputError or invalid_row
 
-Use an Arrow table, batch, or stream with a compatible CPU Arrow export and a supported physical layout. A string field, nested column, or unsupported extension can require a separate validation path or an explicit projection to supported columns. See the [Arrow input contract](ARROW.md#input-and-ownership) and [supported types](SCHEMAS.md#supported-types).
+Use an Arrow table, batch, or stream with a compatible CPU Arrow export and a supported physical layout. Text and binary fields require supported flat layouts. Malformed offsets and invalid UTF-8 in present Arrow strings are structural errors. Nested columns or unsupported extensions can require an explicit projection to supported columns. See the [Arrow input contract](ARROW.md#input-and-ownership) and [supported types](SCHEMAS.md#supported-types).
 
 For Python records, pass exact built-in dictionaries with exact string keys. A malformed item inside an iterable produces an `invalid_row` report issue. A top-level string, bytes object, or dictionary passed to `validate_rows` raises `UnsupportedInputError`. Use `validate_row` for one record. [Python record shape](ROWS.md#shape-and-ordering)
 

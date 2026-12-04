@@ -492,8 +492,13 @@ def parent_run(
     repetitions: int,
     rss_interval_ms: float,
     env: dict[str, str],
+    *,
+    sample_before_verification: bool = False,
 ) -> dict[str, object]:
     import psutil
+
+    if sample_before_verification and (warmups != 0 or repetitions != 1):
+        raise ValueError("sampling before verification requires one first call")
 
     command = [
         sys.executable,
@@ -510,6 +515,8 @@ def parent_run(
     ]
     if package_path:
         command.extend(("--package-path", package_path))
+    if sample_before_verification:
+        command.append("--sample-before-verification")
     process = subprocess.Popen(
         command,
         stdin=subprocess.PIPE,
@@ -530,17 +537,43 @@ def parent_run(
     samples = 1
     process.stdin.write("START\n")
     process.stdin.flush()
-    while process.poll() is None:
-        try:
-            peak = max(peak, rss_process.memory_info().rss)
-            samples += 1
-        except psutil.Error:
-            break
-        time.sleep(rss_interval_ms / 1000.0)
+    def sample():
+        nonlocal peak, samples
+        peak = max(peak, rss_process.memory_info().rss)
+        samples += 1
+
+    if sample_before_verification:
+        from concurrent.futures import ThreadPoolExecutor, TimeoutError
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            finished = executor.submit(process.stdout.readline)
+            while True:
+                try:
+                    marker = finished.result(timeout=rss_interval_ms / 1000.0)
+                    break
+                except TimeoutError:
+                    try:
+                        sample()
+                    except psutil.NoSuchProcess:
+                        continue
+        if marker.strip() != "MEASURED":
+            _, stderr = process.communicate()
+            raise RuntimeError(f"worker exited before ending RSS measurement: {stderr}")
+        sample()
+        process.stdin.write("VERIFY\n")
+        process.stdin.flush()
+    else:
+        while process.poll() is None:
+            try:
+                sample()
+            except psutil.Error:
+                break
+            time.sleep(rss_interval_ms / 1000.0)
     rest = process.stdout.read()
     stderr = process.stderr.read()
-    if process.returncode:
-        raise RuntimeError(f"worker failed ({process.returncode}): {stderr}\n{rest}")
+    returncode = process.wait()
+    if returncode:
+        raise RuntimeError(f"worker failed ({returncode}): {stderr}\n{rest}")
     result_lines = [line for line in rest.splitlines() if line]
     if not result_lines:
         raise RuntimeError(f"worker omitted a result: {stderr}")

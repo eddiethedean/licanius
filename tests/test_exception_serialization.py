@@ -38,6 +38,13 @@ def validate_invalid_event():
             (SchemaReport(1, (SchemaIssue("missing_field", "id"),), False, False, 0, ()),),
         ),
         (
+            SchemaMismatchError,
+            (SchemaReport(
+                1, (SchemaIssue("physical_type", "salary", 0, 0, "Float64", "Float32", "float"),),
+                False, False, 0, (),
+            ),),
+        ),
+        (
             ValidationError,
             (ValidationReport(
                 1, 1, (ValidationIssue(0, 0, "id", "out_of_range"),), False, False, 0, ()
@@ -64,3 +71,11 @@ def test_validation_error_keeps_process_pool_usable():
             pool.submit(validate_invalid_event).result(timeout=30)
         assert error.value.report.errors == (ValidationIssue(0, 0, "id", "out_of_range"),)
         assert pool.submit(int, "123").result(timeout=30) == 123
+
+
+def test_restore_schema_issue_state_from_before_annotation_alias():
+    state = ["physical_type", "salary", 0, 0, "Float64", "Float32"]
+    issue = SchemaIssue.__new__(SchemaIssue)
+    issue.__setstate__(state)
+    assert issue == SchemaIssue(*state)
+    assert issue.annotation_alias is None

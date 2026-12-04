@@ -3,7 +3,7 @@ use std::mem::size_of;
 
 use crate::CoreError;
 use crate::encoded::DictionaryCache;
-use crate::{FailureCounts, WorkspacePlan};
+use crate::{FailureCounts, PatternScratch, WorkspacePlan};
 
 pub const SAMPLE_BYTES: usize = size_of::<ErrorSample>();
 
@@ -25,9 +25,26 @@ pub enum ErrorCode {
     InvalidRow = 13,
     ExtraField = 14,
     InvalidKey = 15,
+    InvalidUnicode = 16,
+    MinLength = 17,
+    MaxLength = 18,
+    MinByteLength = 19,
+    MaxByteLength = 20,
+    Blank = 21,
+    PrefixMismatch = 22,
+    SuffixMismatch = 23,
+    SubstringMissing = 24,
+    NotInSet = 25,
+    PatternInputTooLong = 26,
+    PatternMismatch = 27,
+    InvalidEmail = 28,
+    InvalidUrl = 29,
+    InvalidUuid = 30,
 }
 
 impl ErrorCode {
+    pub const COUNT: usize = Self::InvalidUuid as usize;
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::NullNotAllowed => "null_not_allowed",
@@ -45,6 +62,21 @@ impl ErrorCode {
             Self::InvalidRow => "invalid_row",
             Self::ExtraField => "extra_field",
             Self::InvalidKey => "invalid_key",
+            Self::InvalidUnicode => "invalid_unicode",
+            Self::MinLength => "min_length",
+            Self::MaxLength => "max_length",
+            Self::MinByteLength => "min_byte_length",
+            Self::MaxByteLength => "max_byte_length",
+            Self::Blank => "blank",
+            Self::PrefixMismatch => "prefix_mismatch",
+            Self::SuffixMismatch => "suffix_mismatch",
+            Self::SubstringMissing => "substring_missing",
+            Self::NotInSet => "not_in_set",
+            Self::PatternInputTooLong => "pattern_input_too_long",
+            Self::PatternMismatch => "pattern_mismatch",
+            Self::InvalidEmail => "invalid_email",
+            Self::InvalidUrl => "invalid_url",
+            Self::InvalidUuid => "invalid_uuid",
         }
     }
 }
@@ -62,6 +94,7 @@ pub struct ErrorSample {
 pub(crate) struct Accumulator {
     pub(crate) samples: Vec<ErrorSample>,
     pub(crate) dictionary_cache: DictionaryCache,
+    pub(crate) pattern_scratch: PatternScratch,
     pub(crate) sample_limit: usize,
     pub(crate) error_count: u64,
     pub(crate) rows_examined: u64,
@@ -78,6 +111,7 @@ impl Accumulator {
         Ok(Self {
             samples,
             dictionary_cache: DictionaryCache::default(),
+            pattern_scratch: PatternScratch::default(),
             sample_limit: max_errors,
             error_count: 0,
             rows_examined: 0,

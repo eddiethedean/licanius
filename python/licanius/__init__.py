@@ -8,6 +8,7 @@ from typing import Annotated
 from . import _native, _schema_cache
 
 
+
 class LicaniusError(Exception):
     """Base class for Licanius errors."""
 
@@ -45,6 +46,10 @@ class SchemaIssue:
     source_index: int | None = None
     expected_type: str | None = None
     actual_type: str | None = None
+    annotation_alias: str | None = None
+
+    def __setstate__(self, state: list[object]) -> None:
+        _restore_report_state(self, state)
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +143,13 @@ class ValidationReport:
 
     def __setstate__(self, state: list[object]) -> None:
         _restore_report_state(self, state)
+
+    def __str__(self) -> str:
+        return (
+            f"ValidationReport(rows_examined={self.rows_examined}, "
+            f"error_count={self.error_count}, retained_errors={len(self.errors)}, "
+            f"truncated={self.truncated}, managed_bytes={self.managed_bytes})"
+        )
 
     def raise_for_errors(self) -> None:
         if not self.valid:
@@ -284,6 +296,120 @@ class Column:
         return hash(self.name) if type(self.name) is str else id(self.name)
 
 
+class Utf8:
+    """Flat Arrow UTF-8 with signed 32-bit offsets."""
+
+
+class LargeUtf8:
+    """Flat Arrow UTF-8 with signed 64-bit offsets."""
+
+
+class Binary:
+    """Flat Arrow binary with signed 32-bit offsets."""
+
+
+class LargeBinary:
+    """Flat Arrow binary with signed 64-bit offsets."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _Length:
+    value: int
+
+
+class MinLength(_Length):
+    __slots__ = ()
+
+
+class MaxLength(_Length):
+    __slots__ = ()
+
+
+class ExactLength(_Length):
+    __slots__ = ()
+
+
+class MinByteLength(_Length):
+    __slots__ = ()
+
+
+class MaxByteLength(_Length):
+    __slots__ = ()
+
+
+class ExactByteLength(_Length):
+    __slots__ = ()
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _Literal:
+    value: str
+
+
+class StartsWith(_Literal):
+    __slots__ = ()
+
+
+class EndsWith(_Literal):
+    __slots__ = ()
+
+
+class Contains(_Literal):
+    __slots__ = ()
+
+
+@dataclass(frozen=True, slots=True)
+class NotBlank:
+    """Require a character outside the documented whitespace set."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Pattern:
+    """Declare a bounded Rust Unicode regex search or full match."""
+
+    expr: str
+    mode: str = field(default="search", kw_only=True)
+
+
+@dataclass(frozen=True, slots=True, eq=False, init=False)
+class OneOf:
+    """Declare exact membership in a finite set of canonical scalar values."""
+
+    _values: tuple[object, ...]
+    _enum_type: object = field(default=None, repr=False)
+    _from_enum: bool = field(default=False, repr=False)
+
+    def __init__(self, *values: object):
+        object.__setattr__(self, "_values", values)
+        object.__setattr__(self, "_enum_type", None)
+        object.__setattr__(self, "_from_enum", False)
+
+    @classmethod
+    def from_enum(cls, enum_type: type) -> "OneOf":
+        rule = cls()
+        object.__setattr__(rule, "_enum_type", enum_type)
+        object.__setattr__(rule, "_from_enum", True)
+        return rule
+
+
+@dataclass(frozen=True, slots=True)
+class Email:
+    """Check the documented offline ASCII email syntax."""
+
+
+@dataclass(frozen=True, slots=True)
+class Url:
+    """Check the documented absolute HTTP(S) URL syntax."""
+
+
+@dataclass(frozen=True, slots=True)
+class Uuid:
+    """Check the hyphenated hexadecimal UUID spelling."""
+
+
+NonEmptyStr = Annotated[Utf8, MinLength(1)]
+
+
 PositiveFloat = Annotated[Float64, Gt(0.0)]
 NegativeFloat = Annotated[Float64, Lt(0.0)]
 NonNegativeFloat = Annotated[Float64, Ge(0.0)]
@@ -297,14 +423,22 @@ NonPositiveInt = Annotated[Int64, Le(0)]
 class CompiledSchema:
     """Immutable compiled schema. Construct instances with ``Model.compile()``."""
 
-    __slots__ = ("_native_schema", "fields", "model_name")
+    __slots__ = ("_native_schema", "fields", "model_name", "_annotation_aliases")
 
-    def __init__(self, native_schema: _native.NativeSchema, fields: tuple[str, ...], model_name: str):
+    def __init__(
+        self,
+        native_schema: _native.NativeSchema,
+        fields: tuple[str, ...],
+        model_name: str,
+        *,
+        annotation_aliases: tuple[str | None, ...] = (),
+    ):
         if hasattr(self, "_native_schema"):
             raise AttributeError("CompiledSchema instances are immutable")
         object.__setattr__(self, "_native_schema", native_schema)
         object.__setattr__(self, "fields", fields)
         object.__setattr__(self, "model_name", model_name)
+        object.__setattr__(self, "_annotation_aliases", annotation_aliases)
 
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError("CompiledSchema instances are immutable")
@@ -344,12 +478,13 @@ class CompiledSchema:
         budget = _option_int("memory_budget", memory_budget)
         try:
             return _schema_report_from_native(
-                self._native_schema.check_schema(metadata, max_errors=cap, memory_budget=budget)
+                self._native_schema.check_schema(metadata, max_errors=cap, memory_budget=budget),
+                self._annotation_aliases,
             )
         except MemoryError:
             raise
         except Exception as error:
-            raise _translate_native_error(error) from error
+            raise _translate_native_error(error, annotation_aliases=self._annotation_aliases) from error
 
     def validate_many(
         self,
@@ -375,7 +510,7 @@ class CompiledSchema:
         except MemoryError:
             raise
         except Exception as error:
-            raise _translate_native_error(error) from error
+            raise _translate_native_error(error, annotation_aliases=self._annotation_aliases) from error
         return _report_from_native(data)
 
     def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False, summarize: bool = False) -> ValidationReport:
@@ -452,8 +587,8 @@ class ValidationModel:
 
     @classmethod
     def _compile_uncached(cls) -> CompiledSchema:
-        native, names = _compiler.compile_model(cls, ValidationModel)
-        return CompiledSchema(native, names, cls.__name__)
+        native, names, aliases = _compiler.compile_model(cls, ValidationModel)
+        return CompiledSchema(native, names, cls.__name__, annotation_aliases=aliases)
 
     @classmethod
     def clear_schema_cache(cls) -> None:
@@ -478,7 +613,10 @@ from ._results import _restore_report_state
 __all__ = [
     "CompiledSchema", "ValidationModel", "UInt8", "UInt16", "UInt32", "UInt64", "Int8", "Int16", "Int32", "Int64", "Float32", "Float64", "Bool", "Gt", "Ge",
     "Lt", "Le", "Range", "Min", "Max", "Eq", "Ne", "MultipleOf", "Nullable", "Column", "PositiveFloat",
-    "Dictionary", "RunEndEncoded",
+    "Dictionary", "RunEndEncoded", "Utf8", "LargeUtf8", "Binary", "LargeBinary",
+    "MinLength", "MaxLength", "ExactLength", "MinByteLength", "MaxByteLength", "ExactByteLength",
+    "StartsWith", "EndsWith", "Contains", "NonEmptyStr", "NotBlank", "Pattern", "OneOf",
+    "Email", "Url", "Uuid",
     "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat", "PositiveInt", "NonNegativeInt",
     "NegativeInt", "NonPositiveInt", "ValidationReport",
     "ValidationIssue", "FailureCount", "SchemaReport", "SchemaIssue", "WorkspaceEstimate", "LicaniusError",

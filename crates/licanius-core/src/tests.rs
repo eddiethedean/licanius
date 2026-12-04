@@ -59,7 +59,7 @@ fn workspace_formula_and_sample_layout_are_fixed() {
 }
 
 #[test]
-fn phase_02_fixed_width_types_map_to_exact_arrow_types() {
+fn scalar_types_map_to_exact_arrow_types() {
     let expected = [
         (PrimitiveType::UInt8, DataType::UInt8),
         (PrimitiveType::UInt16, DataType::UInt16),
@@ -72,6 +72,10 @@ fn phase_02_fixed_width_types_map_to_exact_arrow_types() {
         (PrimitiveType::Float32, DataType::Float32),
         (PrimitiveType::Float64, DataType::Float64),
         (PrimitiveType::Bool, DataType::Boolean),
+        (PrimitiveType::Utf8, DataType::Utf8),
+        (PrimitiveType::LargeUtf8, DataType::LargeUtf8),
+        (PrimitiveType::Binary, DataType::Binary),
+        (PrimitiveType::LargeBinary, DataType::LargeBinary),
     ];
     for (primitive, arrow) in expected {
         assert_eq!(
@@ -87,6 +91,10 @@ fn phase_02_fixed_width_types_map_to_exact_arrow_types() {
                 PrimitiveType::Float32 => "Float32",
                 PrimitiveType::Float64 => "Float64",
                 PrimitiveType::Bool => "Bool",
+                PrimitiveType::Utf8 => "Utf8",
+                PrimitiveType::LargeUtf8 => "LargeUtf8",
+                PrimitiveType::Binary => "Binary",
+                PrimitiveType::LargeBinary => "LargeBinary",
             })
             .unwrap(),
             primitive

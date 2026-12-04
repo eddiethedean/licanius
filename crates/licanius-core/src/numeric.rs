@@ -315,6 +315,7 @@ macro_rules! prepared_rules {
         pub enum PreparedRule {
             $($kind(Option<($native, $native)>),)+
             Bool(Option<ErrorCode>, Option<ErrorCode>),
+            Variable,
         }
 
         impl PreparedRule {
@@ -325,6 +326,7 @@ macro_rules! prepared_rules {
                         if range_only { <$native>::prepare_range(field.lower, field.upper) } else { None }
                     ),)+
                     PrimitiveType::Bool => Self::Bool(check_bool(false, field.rules), check_bool(true, field.rules)),
+                    _ => Self::Variable,
                 }
             }
         }

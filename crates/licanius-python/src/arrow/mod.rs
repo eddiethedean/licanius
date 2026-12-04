@@ -1,6 +1,6 @@
 //! Arrow protocol selection, metadata preflight, and batch-scoped execution.
+pub(super) use array::ImportSchema;
 use arrow_array::{Array, RecordBatch, StructArray};
-use arrow_schema::Schema;
 use licanius_core::{
     ArrowExecution, CompiledSchema, SchemaBudget, SchemaIssue, SchemaPlan, SchemaReport,
     WorkspacePlan, compare_schema_fields, reserve_schema_issues,
@@ -9,7 +9,7 @@ use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use crate::errors::{
     InputLimit, NativeCountOverflowError, NativeProducerError, NativeUnsupportedInputError,
@@ -136,7 +136,7 @@ impl SchemaReservation {
 
 struct ArrowCall<'a> {
     schema: &'a CompiledSchema,
-    import_schema: &'a OnceLock<Arc<Schema>>,
+    import_schema: &'a OnceLock<ImportSchema>,
     report_names: &'a [Py<PyString>],
     reservation: SchemaReservation,
     max_batches: Option<usize>,
@@ -145,7 +145,7 @@ struct ArrowCall<'a> {
 
 pub(super) fn validate_many(
     schema: &CompiledSchema,
-    import_schema: &OnceLock<Arc<Schema>>,
+    import_schema: &OnceLock<ImportSchema>,
     report_names: &[Py<PyString>],
     source: &Bound<'_, PyAny>,
     request: ArrowRequest,
@@ -262,7 +262,7 @@ fn validate_array(
         return Err(InputLimit::Batches.exceeded(py, 0));
     }
     let ffi_array = take_array_capsule(py, &array_capsule)?;
-    let arrow_schema = import_schema.get_or_init(|| schema.arrow_schema());
+    let arrow_schema = import_schema.get_or_init(|| ImportSchema::new(schema.arrow_schema()));
     let batch = array::import_batch(ffi_array, arrow_schema)?;
     scan_arrow_batch(py, &batch, &mut execution, memory_budget)?;
     let report = execution
@@ -292,7 +292,7 @@ fn validate_stream(
         RecordSchema::new(&ffi_schema).map_err(|error| map_core_error(py, error, memory_budget))?;
     reservation.require_match(py, schema, &actual, execution.plan(), memory_budget)?;
     drop(ffi_schema);
-    let arrow_schema = import_schema.get_or_init(|| schema.arrow_schema());
+    let arrow_schema = import_schema.get_or_init(|| ImportSchema::new(schema.arrow_schema()));
 
     let mut batches = 0usize;
     loop {
@@ -327,7 +327,7 @@ fn scan_arrow_batch(
     // The scoped native operation borrows the imported batch. All tasks
     // complete before detach returns and before the attached owner can drop.
     py.check_signals()?;
-    py.detach(|| execution.add_batch(batch))
+    py.detach(|| execution.add_batch_with_binary_text(batch))
         .map_err(|error| map_core_error(py, error, memory_budget))?;
     py.check_signals()
 }

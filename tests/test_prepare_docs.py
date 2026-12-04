@@ -21,8 +21,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     home = (destination / "README.md").read_text(encoding="utf-8")
     assert "[API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
-    assert "[Reproduction commands](benchmarks/README.md#phase-04-encoded-arrow-and-report-quotas)" in home
-    assert "[0.4.0 release evidence and raw measurements](docs/releases/0.4.0.md#versioned-wheel-benchmarks)" in home
+    assert "[Reproduction commands](benchmarks/README.md#phase-05-variable-width-scalars)" in home
+    assert "[0.5.0 benchmark evidence and raw measurements](docs/releases/phase-0.5-candidate.md#variable-width-throughput-and-memory)" in home
     assert "[Roadmap](ROADMAP.md)" in home
     assert "[Platform matrix](docs/guide/INSTALL.md#tested-compatibility)" in home
     assert "[Coercion guide](docs/guide/COERCION.md)" in home
@@ -32,7 +32,9 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Arrow validation](docs/guide/ARROW.md)" in home
     assert "[Memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
     assert "[Documentation](README.md)" in home
-    assert "https://licanius.readthedocs.io/en/v0.4.0/" not in home
+    assert "https://licanius.readthedocs.io/en/v0.5.0/" not in home
+    assert "[What's new in 0.5.0](docs/releases/0.5.0.md)" in home
+    assert "[Text and binary rules](docs/guide/SCHEMAS.md#text-binary-and-membership)" in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
@@ -48,14 +50,14 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Start with Arrow](docs/guide/QUICKSTART.md#arrow-tables)" in home
     assert "[Start with Python records](docs/guide/QUICKSTART.md#python-records)" in home
     assert home.index('<a name="arrow-tables"></a>') < home.index('<a name="quick-start"></a>')
-    assert "| 7.281 ms over equivalent prepared flat data |" in home
+    assert "| 140.758 ms with one worker on the same prepared batch |" in home
     install = home.split("## Install", 1)[1].split("## ", 1)[0]
     assert "native Windows ARM64" in install
     assert "[Python records quickstart](docs/guide/QUICKSTART.md#python-records)" in install
     assert frontmatter["licanius_cards"] == [
-        {"label": "5M valid flat Arrow rows", "value": "1.80 ms"},
-        {"label": "20M valid Arrow rows in 1,000 runs", "value": "0.014 ms"},
-        {"label": "Managed workspace for 100K retained Arrow details", "value": "1.53 MiB"},
+        {"label": "5M valid fixed-width Arrow rows", "value": "2.013 ms"},
+        {"label": "1M mixed-Unicode and binary Arrow rows, four workers", "value": "38.321 ms"},
+        {"label": "Managed workspace for mixed-Unicode and binary Arrow", "value": "56,504 B"},
     ]
     assert (destination / "docs/assets/licanius.css").is_file()
     assert (destination / "docs/assets/licanius-mark.svg").is_file()
@@ -63,9 +65,10 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     for asset in ("licanius-mark.png", "licanius-logo-dark.svg", "licanius-logo-light.svg",
                   "licanius-logo-dark.png", "licanius-logo-light.png"):
         assert (destination / "docs/assets" / asset).is_file()
-    for chart in ("phase-0.4.0-layout-latency.png", "phase-0.4.0-managed-workspace.png",
-                  "phase-0.3.0-peer-comparison.png"):
-        assert f"](docs/benchmark-graphics/{chart})" in home
+    bench = (destination / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
+    assert "](benchmark-graphics/phase-0.5.0-variable-width.png)" in bench
+    for chart in ("phase-0.5.0-variable-width.png", "phase-0.4.0-layout-latency.png",
+                  "phase-0.4.0-managed-workspace.png", "phase-0.3.0-peer-comparison.png"):
         assert (destination / "docs/benchmark-graphics" / chart).is_file()
     for path in ("ROADMAP.md", "CHANGELOG.md", "docs/CONTRACT.md",
                  "docs/API.md", "docs/guide/SCHEMAS.md", "docs/guide/ARROW.md",
@@ -74,6 +77,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
                  "docs/releases/0.2.0-final-peer-matrix.json",
                  "docs/releases/0.3.0.md", "docs/releases/0.3.0-macos-arm64.json",
                  "docs/releases/0.3.0-pre-tag-manifest.json",
+                 "docs/releases/0.5.0.md", "docs/releases/phase-0.5-candidate.md",
+                 "docs/releases/phase-0.5-candidate-macos-arm64.json.gz",
                  "docs/releases/0.4.0.md", "docs/releases/phase-0.4-macos-arm64.json.gz",
                  "docs/releases/0.4.0-wheel-benchmarks-macos-arm64.json.gz",
                  "docs/benchmark-graphics/phase-0.4.0-arrow.png",
@@ -114,9 +119,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
             assert run["verification"]["error_count"] == run["expected_errors"]
             assert run["verification"]["rows_examined"] == 500_000
             assert run["verification"]["sampled_errors"] == min(100, run["expected_errors"])
-    notices = (destination / "LICENSES/THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")
-    assert "](third_party/" in notices
-    assert "](LICENSES/third_party/" not in notices
+    notices = "LICENSES/THIRD-PARTY-NOTICES.md"
+    assert (destination / notices).read_text(encoding="utf-8") == (ROOT / notices).read_text(encoding="utf-8")
 
     stale = destination / "stale.md"
     stale.write_text("generated", encoding="utf-8")
@@ -149,6 +153,7 @@ def test_homepage_code_example_is_executable(capsys):
 
 
 @pytest.mark.parametrize("path", [
+    "README.md",
     "docs/guide/QUICKSTART.md",
     "docs/guide/PARQUET.md",
     "docs/guide/UPGRADE_04.md",
@@ -261,7 +266,7 @@ def test_reference_documents_all_public_names_and_report_fields():
         if name == "check_schema":
             assert len(blocks) == 1
         else:
-            assert re.findall(r'^=== "(.*?)"$', section, re.M) == ["0.4.0 / 0.3.0", "0.2.0"]
+            assert re.findall(r'^=== "(.*?)"$', section, re.M) == ["0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
             assert len(blocks) == 2
             assert "workers=" not in blocks[1]
             assert "summarize=" not in blocks[1]

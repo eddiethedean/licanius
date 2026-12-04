@@ -122,7 +122,7 @@ jobs:
             python: "3.11"
             compatibility: ""
           - name: macos-aarch64
-            runner: macos-26
+            runner: macos-latest
             target: aarch64-apple-darwin
             architecture: arm64
             python: "3.11"
@@ -191,7 +191,7 @@ jobs:
           python -m pip install --no-deps dist/*.whl
           python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py \
             tests/test_exception_serialization.py tests/test_refactor_compatibility.py tests/test_column_metadata.py \
-            tests/test_phase_04_rows.py
+            tests/test_phase_04_rows.py tests/test_phase_05_rows.py
       - name: Stress-test the installed wheel
         if: ${{ !startsWith(matrix.name, 'musllinux-') }}
         timeout-minutes: 10

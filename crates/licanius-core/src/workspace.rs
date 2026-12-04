@@ -24,6 +24,7 @@ pub struct WorkspacePlan {
     pub scheduler_bytes: usize,
     pub summary_bytes: usize,
     pub dictionary_cache_bytes: usize,
+    pub pattern_bytes: usize,
     pub required_bytes: usize,
     pub requested_workers: usize,
     pub effective_workers_upper_bound: usize,
@@ -57,7 +58,8 @@ impl WorkspacePlan {
             summarize,
             schema.has_dictionary(),
             max_errors,
-        )
+        )?
+        .with_pattern_states(schema.max_pattern_states())
     }
 
     /// Reserves a count-only structural report for large cell caps. The caller
@@ -75,7 +77,24 @@ impl WorkspacePlan {
             summarize,
             schema.has_dictionary(),
             validation_schema_cap(max_errors),
-        )
+        )?
+        .with_pattern_states(schema.max_pattern_states())
+    }
+
+    fn with_pattern_states(mut self, states: usize) -> Result<Self, CoreError> {
+        let locals = if self.requested_workers > 1 {
+            self.requested_workers
+        } else {
+            0
+        };
+        self.pattern_bytes = crate::PatternScratch::required_bytes(states)
+            .and_then(|bytes| bytes.checked_mul(1 + locals))
+            .ok_or(CoreError::WorkspaceOverflow)?;
+        self.required_bytes = self
+            .required_bytes
+            .checked_add(self.pattern_bytes)
+            .ok_or(CoreError::WorkspaceOverflow)?;
+        Ok(self)
     }
 
     fn plan(
@@ -135,6 +154,7 @@ impl WorkspacePlan {
                 scheduler_bytes,
                 summary_bytes,
                 dictionary_cache_bytes,
+                pattern_bytes: 0,
                 required_bytes,
                 requested_workers: workers,
                 effective_workers_upper_bound: workers,
@@ -174,7 +194,12 @@ impl WorkspacePlan {
             .checked_mul(size_of::<JoinHandle<()>>())
             .ok_or(CoreError::WorkspaceOverflow)?;
         plan.dictionary_cache_bytes = total.dictionary_cache.bytes();
+        plan.pattern_bytes = total.pattern_scratch.bytes();
         for local in partitions {
+            plan.pattern_bytes = plan
+                .pattern_bytes
+                .checked_add(local.pattern_scratch.bytes())
+                .ok_or(CoreError::WorkspaceOverflow)?;
             plan.partition_bytes = plan
                 .partition_bytes
                 .checked_add(local.sample_capacity_bytes()?)
@@ -198,6 +223,7 @@ impl WorkspacePlan {
             plan.scheduler_bytes,
             plan.summary_bytes,
             plan.dictionary_cache_bytes,
+            plan.pattern_bytes,
         ]
         .into_iter()
         .try_fold(0usize, usize::checked_add)

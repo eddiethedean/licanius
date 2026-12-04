@@ -22,7 +22,7 @@ impl Accumulator {
         schema: &CompiledSchema,
         batch: &RecordBatch,
     ) -> Result<(), CoreError> {
-        let final_rows = self.preflight_batch(schema, batch)?;
+        let final_rows = self.preflight_batch(schema, batch, false)?;
         self.scan_batch(schema, batch, 0..batch.num_rows(), None)?;
         self.rows_examined = final_rows;
         Ok(())
@@ -32,6 +32,7 @@ impl Accumulator {
         &self,
         schema: &CompiledSchema,
         batch: &RecordBatch,
+        binary_text: bool,
     ) -> Result<u64, CoreError> {
         let actual = batch.schema_ref();
         check_record_root(actual.metadata().contains_key(EXTENSION_TYPE_NAME_KEY))?;
@@ -45,7 +46,7 @@ impl Accumulator {
                     "record batch field name or order mismatch",
                 ));
             }
-            if !matches_physical_type(expected, schema.arrow_storage(index), actual) {
+            if !matches_physical_type(expected, schema.arrow_storage(index), actual, binary_text) {
                 return Err(CoreError::BatchSchema(
                     "record batch physical type mismatch",
                 ));
@@ -70,11 +71,18 @@ impl Accumulator {
             return Ok(());
         }
         for (field_index, &rule) in schema.prepared_rules().iter().enumerate() {
-            let field = &schema.fields()[field_index];
+            let compiled = schema.field(field_index).expect("known field index");
+            let field = compiled.spec();
             let array = batch.column(field_index).as_ref();
             let storage = schema.arrow_storage(field_index);
             let previous = self.error_count;
             let first_possible = match storage {
+                ArrowStorage::Flat
+                    if field.primitive.is_variable() || compiled.scalar_rules().is_some() =>
+                {
+                    self.scan_extended_flat(array, compiled, field_index, rows.clone())?;
+                    rows.start
+                }
                 ArrowStorage::Flat if partition_failures.is_some() => {
                     self.scan_flat_for_prefix(array, field, field_index, rule, rows.clone())?
                 }
@@ -83,7 +91,7 @@ impl Accumulator {
                     rows.start
                 }
                 _ => {
-                    self.scan_encoded(array, field, field_index, rule, storage, rows.clone())?;
+                    self.scan_encoded(array, compiled, field_index, rule, storage, rows.clone())?;
                     rows.start
                 }
             };
@@ -247,6 +255,9 @@ impl Accumulator {
                     .downcast_ref::<BooleanArray>()
                     .ok_or(CoreError::PhysicalType(PrimitiveType::Bool))?;
                 self.scan_boolean(values, field, field_index, rows, false_code, true_code)?;
+            }
+            PreparedRule::Variable => {
+                unreachable!("variable-width scans use the borrowed scalar view")
             }
         }
         Ok(())
@@ -696,6 +707,7 @@ impl PreparedRule {
                 match self {
                     $(Self::$kind(range) => !range.is_some_and(|(lo, hi)| <$native>::full_domain(lo, hi)),)+
                     Self::Bool(false_code, true_code) => false_code.is_some() || true_code.is_some(),
+                    Self::Variable => false,
                 }
             };
         }

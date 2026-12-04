@@ -3,20 +3,35 @@ use crate::ErrorCode;
 use std::mem::size_of;
 
 // Presentation order is independent of the discriminants used for indexing.
-const CODES: [ErrorCode; 15] = [
+const CODES: [ErrorCode; ErrorCode::COUNT] = [
+    ErrorCode::Blank,
     ErrorCode::ExtraField,
     ErrorCode::ForbiddenValue,
+    ErrorCode::InvalidEmail,
     ErrorCode::InvalidKey,
     ErrorCode::InvalidRow,
     ErrorCode::InvalidToken,
+    ErrorCode::InvalidUnicode,
+    ErrorCode::InvalidUrl,
+    ErrorCode::InvalidUuid,
     ErrorCode::LowerBound,
+    ErrorCode::MaxByteLength,
+    ErrorCode::MaxLength,
+    ErrorCode::MinByteLength,
+    ErrorCode::MinLength,
     ErrorCode::MissingField,
     ErrorCode::NonFinite,
     ErrorCode::NotEqual,
+    ErrorCode::NotInSet,
     ErrorCode::NotMultipleOf,
     ErrorCode::NullNotAllowed,
     ErrorCode::OutOfRange,
+    ErrorCode::PatternInputTooLong,
+    ErrorCode::PatternMismatch,
     ErrorCode::PrecisionLoss,
+    ErrorCode::PrefixMismatch,
+    ErrorCode::SubstringMissing,
+    ErrorCode::SuffixMismatch,
     ErrorCode::TypeMismatch,
     ErrorCode::UpperBound,
 ];

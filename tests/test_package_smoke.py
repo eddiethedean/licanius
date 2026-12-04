@@ -1,5 +1,8 @@
 """Wheel smoke tests that do not require an Arrow producer package."""
 
+from importlib.metadata import distribution
+from pathlib import Path
+import re
 from typing import Annotated
 
 import pytest
@@ -313,3 +316,20 @@ def test_adaptive_wide_key_identity_switches_without_changing_row_errors():
         assert report.managed_bytes == estimate.required_bytes
         assert report.error_count == len(expected)
         assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
+
+
+@pytest.mark.parametrize("location", ["source", "installed"])
+def test_third_party_notice_inventory_links_resolve(location):
+    filename = "THIRD-PARTY-NOTICES.md"
+    if location == "installed":
+        package = distribution("licanius")
+        entry, = (entry for entry in package.files if entry.name == filename)
+        inventory = package.locate_file(entry)
+    else:
+        inventory = Path(__file__).resolve().parents[1] / "LICENSES" / filename
+
+    targets = re.findall(r"\]\(([^)]+)\)", inventory.read_text(encoding="utf-8"))
+    assert targets
+    assert all(target.startswith("third_party/") for target in targets)
+    missing = [target for target in targets if not (inventory.parent / target).is_file()]
+    assert not missing

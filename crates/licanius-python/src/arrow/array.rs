@@ -1,4 +1,4 @@
-//! Preflight for the supported fixed-width C Data layouts.
+//! Preflight for the supported C Data layouts.
 use arrow_array::ffi::{FFI_ArrowArray, from_ffi_and_data_type};
 use arrow_array::{RecordBatch, StructArray};
 use arrow_buffer::{
@@ -7,14 +7,58 @@ use arrow_buffer::{
 use arrow_schema::{DataType, Schema};
 use pyo3::PyResult;
 use std::mem::{MaybeUninit, align_of, size_of};
+use std::sync::Arc;
 use std::{ptr, slice};
 
 use super::ensure_nonnull_record_root;
 use crate::NativeUnsupportedInputError;
 
-pub(super) fn import_batch(array: FFI_ArrowArray, schema: &Schema) -> PyResult<RecordBatch> {
-    check_record(&array, schema).map_err(NativeUnsupportedInputError::new_err)?;
-    let data_type = DataType::Struct(schema.fields().clone());
+pub(crate) struct ImportSchema {
+    logical: Arc<Schema>,
+    storage: Arc<Schema>,
+}
+
+impl ImportSchema {
+    pub(super) fn new(logical: Arc<Schema>) -> Self {
+        let storage = if logical
+            .fields()
+            .iter()
+            .any(|field| matches!(field.data_type(), DataType::Utf8 | DataType::LargeUtf8))
+        {
+            // Arrow Rust's string arrays require UTF-8 even behind nulls.
+            // The binary layouts borrow the same buffers and allow arbitrary
+            // bytes. The core checks UTF-8 only when it visits present cells.
+            Arc::new(Schema::new(
+                logical
+                    .fields()
+                    .iter()
+                    .map(|field| match field.data_type() {
+                        DataType::Utf8 => {
+                            Arc::new(field.as_ref().clone().with_data_type(DataType::Binary))
+                        }
+                        DataType::LargeUtf8 => {
+                            Arc::new(field.as_ref().clone().with_data_type(DataType::LargeBinary))
+                        }
+                        _ => Arc::clone(field),
+                    })
+                    .collect::<Vec<_>>(),
+            ))
+        } else {
+            Arc::clone(&logical)
+        };
+        Self { logical, storage }
+    }
+}
+
+pub(super) fn import_batch(array: FFI_ArrowArray, schema: &ImportSchema) -> PyResult<RecordBatch> {
+    let canonicalize_empty =
+        check_record(&array, &schema.logical).map_err(NativeUnsupportedInputError::new_err)?;
+    if canonicalize_empty {
+        // Arrow's importer expects a zero terminal offset for an empty,
+        // zero-offset child. Canonicalize children without that offset.
+        return Ok(RecordBatch::new_empty(Arc::clone(&schema.storage)));
+    }
+    let data_type = DataType::Struct(schema.storage.fields().clone());
     // SAFETY: the live C Data owner supplies stable, readable buffers and
     // pointer tables. Layouts, spans and encoded invariants were checked
     // above. Arrow takes ownership exactly once and realigns flat value
@@ -128,9 +172,13 @@ impl<'a> ArrayView<'a> {
             }
             return Ok(None);
         }
+        let len = self.end.div_ceil(8);
+        if (bitmap as usize).checked_add(len).is_none() {
+            return Err("Arrow validity address span overflow");
+        }
         // SAFETY: C Data guarantees a readable bitmap through the checked
         // logical span. A producer's allocation extent is outside the ABI.
-        let bytes = unsafe { slice::from_raw_parts(bitmap, self.end.div_ceil(8)) };
+        let bytes = unsafe { slice::from_raw_parts(bitmap, len) };
         Ok(Some(Validity {
             bytes,
             offset: self.offset,
@@ -222,7 +270,7 @@ impl Validity<'_> {
     }
 }
 
-fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<()> {
+fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<bool> {
     let root = ArrayView::new(array)?;
     root.shape(1, schema.fields().len(), false)?;
     if root.raw.null_count > 0
@@ -232,6 +280,7 @@ fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<()> {
     {
         return Err("Arrow record root may not contain null rows");
     }
+    let mut canonicalize_empty = false;
     for (index, field) in schema.fields().iter().enumerate() {
         let column = root.child(index)?;
         if column.len < root.end {
@@ -242,13 +291,78 @@ fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<()> {
             DataType::RunEndEncoded(ends, values) => {
                 check_runs(column, ends.data_type(), values.data_type())?
             }
+            DataType::Utf8 | DataType::Binary => {
+                canonicalize_empty |= check_variable::<i32>(&column)?;
+            }
+            DataType::LargeUtf8 | DataType::LargeBinary => {
+                canonicalize_empty |= check_variable::<i64>(&column)?;
+            }
             ty => {
                 let validity = column.primitive(ty)?;
                 column.check_known_nulls(validity.map_or(0, |bits| bits.null_count(column.len)))?;
             }
         }
     }
-    Ok(())
+    Ok(canonicalize_empty)
+}
+
+fn check_variable<T>(column: &ArrayView<'_>) -> Check<bool>
+where
+    T: ArrowNativeType,
+    usize: TryFrom<T>,
+{
+    column.shape(3, 0, false)?;
+
+    let offset_ptr = column.buffer(1)?.cast::<T>();
+    if column.end == 0 && offset_ptr.is_null() {
+        // Arrow C++ permits an empty, zero-offset array to omit its offsets.
+        column.validity()?;
+        return Ok(true);
+    }
+    let offset_bytes = column
+        .end
+        .checked_add(1)
+        .and_then(|len| len.checked_mul(size_of::<T>()))
+        .filter(|&bytes| bytes <= isize::MAX as usize)
+        .ok_or("Arrow offsets buffer span overflow")?;
+    if offset_ptr.is_null()
+        || !offset_ptr.is_aligned()
+        || (offset_ptr as usize).checked_add(offset_bytes).is_none()
+    {
+        return Err("missing, misaligned or overflowing Arrow offsets buffer");
+    }
+    // SAFETY: The producer owns and guarantees initialized offsets in the
+    // checked span. The C ABI does not expose independent allocation lengths.
+    let offsets = unsafe { slice::from_raw_parts(offset_ptr.add(column.offset), column.len + 1) };
+    let offset = |raw| usize::try_from(raw).map_err(|_| "invalid Arrow byte offset");
+    // The importer derives the buffer extent from the supplied child's final
+    // offset, even when the record root selects only a part of that child.
+    let terminal = offset(offsets[column.len])?;
+    let data = column.buffer(2)?;
+    let validity = column.validity()?;
+    column.check_known_nulls(validity.map_or(0, |bits| bits.null_count(column.len)))?;
+    if column.end == 0 {
+        // No payload is referenced, even when the only offset is nonzero.
+        return Ok(terminal != 0);
+    }
+    if terminal > isize::MAX as usize
+        || (terminal != 0 && data.is_null())
+        || (data as usize).checked_add(terminal).is_none()
+    {
+        return Err("invalid Arrow data buffer span");
+    }
+
+    // The importer constructs the full binary child before slicing the record
+    // view. All of that child's offsets must satisfy its invariants.
+    let mut previous = 0;
+    for &raw in offsets {
+        let next = offset(raw)?;
+        if next < previous || next > terminal {
+            return Err("Arrow offsets are decreasing or exceed the data span");
+        }
+        previous = next;
+    }
+    Ok(false)
 }
 
 fn check_dictionary(array: ArrayView<'_>, key: &DataType, value: &DataType) -> Check<()> {
@@ -376,6 +490,75 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn variable_capsule_import_preserves_exported_offsets_values_and_validity() {
+        use arrow_array::{BinaryArray, LargeBinaryArray, LargeStringArray, StringArray};
+
+        let text = [Some("ignored"), None, Some("é"), Some("💡"), Some("")];
+        let binary = [
+            Some(&b"unused"[..]),
+            None,
+            Some(&b"\xff"[..]),
+            Some(&b"\0"[..]),
+            Some(&b""[..]),
+        ];
+        let original = RecordBatch::try_from_iter([
+            ("text", Arc::new(StringArray::from(text.to_vec())) as _),
+            (
+                "large_text",
+                Arc::new(LargeStringArray::from(text.to_vec())) as _,
+            ),
+            ("binary", Arc::new(BinaryArray::from(binary.to_vec())) as _),
+            (
+                "large_binary",
+                Arc::new(LargeBinaryArray::from(binary.to_vec())) as _,
+            ),
+        ])
+        .unwrap()
+        .slice(1, 4);
+
+        let (ffi_array, _schema) = to_ffi(&StructArray::from(original.clone()).to_data()).unwrap();
+        let exported: Vec<_> = (0..4)
+            .map(|index| {
+                let column = ffi_array.child(index);
+                (
+                    column.buffer(1) as usize,
+                    column.buffer(2) as usize,
+                    column.offset(),
+                    validity_address(column),
+                )
+            })
+            .collect();
+        let imported = import_batch(ffi_array, &ImportSchema::new(original.schema())).unwrap();
+        for (index, (offsets, bytes, offset, validity)) in exported.into_iter().enumerate() {
+            let column = imported.column(index);
+            let data = column.to_data();
+            let width = if index % 2 == 0 {
+                size_of::<i32>()
+            } else {
+                size_of::<i64>()
+            };
+            assert_eq!(
+                data.buffers()[0].as_ptr() as usize,
+                offsets + offset * width
+            );
+            assert_eq!(data.buffers()[1].as_ptr() as usize, bytes);
+            assert_same_validity(validity, column.as_ref());
+            assert_eq!(column.len(), original.num_rows());
+            let original_data = original.column(index).to_data();
+            assert_eq!(data.buffers()[0], original_data.buffers()[0]);
+            assert_eq!(data.buffers()[1], original_data.buffers()[1]);
+            if index < 2 {
+                assert!(matches!(
+                    column.data_type(),
+                    DataType::Binary | DataType::LargeBinary
+                ));
+            } else {
+                assert_eq!(column.as_ref(), original.column(index).as_ref());
+            }
+        }
+    }
+
+    #[test]
     fn encoded_capsule_import_borrows_keys_ends_values_and_validity() {
         let values = UInt8Array::from(vec![None, Some(5), Some(8), None]).slice(1, 3);
         let keys = Int16Array::from(vec![Some(0), None, Some(1), Some(0), Some(2)]);
@@ -396,7 +579,7 @@ mod tests {
         let keys_validity = validity_address(ffi_array.child(0));
         let dictionary_validity = validity_address(ffi_array.child(0).dictionary().unwrap());
         let runs_validity = validity_address(ffi_array.child(1).child(1));
-        let result = import_batch(ffi_array, original.schema_ref()).unwrap();
+        let result = import_batch(ffi_array, &ImportSchema::new(original.schema())).unwrap();
 
         let old = original.column(0).as_dictionary::<Int16Type>();
         let new = result.column(0).as_dictionary::<Int16Type>();

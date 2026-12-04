@@ -1,7 +1,13 @@
+from typing import Annotated, ClassVar
+
 import pyarrow as pa
 import pytest
 
-from licanius import MemoryBudgetError, SchemaMismatchError, UInt64, ValidationModel
+from licanius import (
+    Binary, Bool, Column, Float64, Int64, MemoryBudgetError, SchemaMismatchError,
+    UInt64, Utf8, ValidationModel,
+)
+from test_phase_04 import ArrayOnly, as_stream
 
 
 class Expected(ValidationModel):
@@ -28,6 +34,7 @@ def test_schema_name_index_preserves_exact_count_and_diagnostic_prefix(cap):
         ("duplicate_field", "junk", None, 6),
         ("missing_field", "c", 2, None),
         ("extra_field", "extra", None, 1),
+        ("extra_field", "junk", None, 3),
         ("field_order", "a", 0, 4),
         ("field_order", "d", 3, 0),
         ("physical_type", "d", 3, 0),
@@ -37,6 +44,29 @@ def test_schema_name_index_preserves_exact_count_and_diagnostic_prefix(cap):
     assert [(i.code, i.name, i.declaration_index, i.source_index) for i in report.issues] == expected[:cap]
     assert dict(report.capacities)["schema_name_lookup"] > 0
     assert report.managed_bytes == sum(size for _, size in report.capacities)
+
+
+@pytest.mark.parametrize("cap", [0, 1, 2, 100, 1025])
+def test_repeated_unexpected_column_keeps_first_extra_field_issue(cap):
+    class Reading(ValidationModel):
+        x: int
+
+    schema = Reading.compile()
+    batch = pa.record_batch([[1], [1], [1]], names=["x", "y", "y"])
+    report = schema.check_schema(batch.schema, max_errors=cap)
+    assert report.issue_count == 2
+    assert report.truncated == (cap < 2)
+    assert [(issue.code, issue.source_index) for issue in report.issues] == [
+        ("duplicate_field", 2),
+        ("extra_field", 1),
+    ][:cap]
+
+    with pytest.raises(SchemaMismatchError) as error:
+        schema.validate_many(batch, max_errors=cap)
+    validation_report = error.value.report
+    assert validation_report.issue_count == report.issue_count
+    assert validation_report.truncated == report.truncated
+    assert validation_report.issues == report.issues
 
 
 @pytest.mark.parametrize("cap", [0, 1])
@@ -112,3 +142,61 @@ def test_validation_budgets_name_lookup_alongside_scan_workspace(stream):
     with pytest.raises(SchemaMismatchError) as mismatch:
         schema.validate_many(source(), workers=4, summarize=True, memory_budget=budget)
     assert mismatch.value.report == report
+
+
+@pytest.mark.parametrize(("annotation", "alias"), [(float, "float"), (Float64, None)])
+def test_float_schema_mismatch_preserves_canonical_types_and_annotation_alias(annotation, alias):
+    reading = type("Reading", (ValidationModel,), {"__annotations__": {"salary": annotation}})
+    schema = reading.compile()
+    batch = pa.record_batch([pa.array([1.5], type=pa.float32())], names=["salary"])
+
+    report = schema.check_schema(batch.schema)
+    issue, = report.issues
+    assert (issue.code, issue.name, issue.expected_type, issue.actual_type) == (
+        "physical_type", "salary", "Float64", "Float32",
+    )
+    assert issue.annotation_alias == alias
+    if alias:
+        assert "annotation_alias='float'" in repr(issue)
+    for source in (ArrayOnly(batch), as_stream(batch)):
+        with pytest.raises(SchemaMismatchError) as error:
+            schema.validate_many(source)
+        assert error.value.report.issues == report.issues
+
+
+def test_wrapped_aliases_follow_declaration_indices_in_bounded_schema_issues():
+    class Reading(ValidationModel):
+        helper: ClassVar[int] = 1
+        text: Annotated[str | None, Column("source text")]
+        raw: bytes
+        active: bool
+        count: int
+
+    class Explicit(ValidationModel):
+        text: Annotated[Utf8 | None, Column("source text")]
+        raw: Binary
+        active: Bool
+        count: Int64
+
+    metadata = pa.schema([
+        ("source text", pa.large_string()), ("active", pa.uint8()),
+        ("raw", pa.large_binary()), ("count", pa.int32()),
+    ])
+    schema = Reading.compile()
+    canonical = Explicit.compile().check_schema(metadata)
+    full = schema.check_schema(metadata)
+    assert [(issue.code, issue.annotation_alias) for issue in full.issues] == [
+        ("field_order", None),
+        ("field_order", None),
+        ("physical_type", "str"),
+        ("physical_type", "bytes"),
+        ("physical_type", "bool"),
+        ("physical_type", "int"),
+    ]
+    assert [issue.annotation_alias for issue in canonical.issues] == [None] * full.issue_count
+    for cap in (0, 1, 4, 100):
+        report = schema.check_schema(metadata, max_errors=cap)
+        assert report.issues == full.issues[:cap]
+        assert report.issue_count == canonical.issue_count
+        assert report.truncated == (cap < report.issue_count)
+        assert report.managed_bytes == Explicit.compile().check_schema(metadata, max_errors=cap).managed_bytes

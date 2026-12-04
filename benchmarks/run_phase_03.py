@@ -531,6 +531,16 @@ def worker(args, prepare_case=None, *, verify_every_call=False):
             sys.dont_write_bytecode = previous_write
 
 
+def _rss_hwm():
+    import psutil
+
+    try:
+        import resource
+    except ImportError:
+        return getattr(psutil.Process().memory_info(), "peak_wset", None)
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+
+
 def _run_worker(args, prepare_case, verify_every_call):
     if args.package_path:
         site = Path(args.package_path).resolve()
@@ -548,7 +558,13 @@ def _run_worker(args, prepare_case, verify_every_call):
                     f"expected {module.__name__} in {expected}, loaded from {loaded_from}"
                 )
     call, verify, metadata, executor = (prepare_case or prepare)(args.scenario, args.engine)
+    sample_before_verification = getattr(args, "sample_before_verification", False)
     try:
+        if sample_before_verification:
+            require(args.warmups == 0 and args.repetitions == 1,
+                    "sampling before verification requires one first call")
+            _rss_hwm()  # Load the RSS dependencies before reporting readiness.
+        measured_hwm = None
         for _ in range(args.warmups):
             verify(call())
         gc.collect()
@@ -576,20 +592,16 @@ def _run_worker(args, prepare_case, verify_every_call):
                 for _ in range(calls_per_sample):
                     value = call()
                 timings.append((time.perf_counter_ns() - start) / calls_per_sample)
+                if sample_before_verification:
+                    measured_hwm = _rss_hwm()
+                    print("MEASURED", flush=True)
+                    require(sys.stdin.readline().strip() == "VERIFY", "parent did not finish RSS sampling")
                 verified = verify(value)
             individual_ns = verified.pop("individual_ns", None)
             if individual_ns is not None:
                 individual.append(individual_ns)
             del value
-        import psutil
-
-        hwm = getattr(psutil.Process().memory_info(), "peak_wset", None)
-        try:
-            import resource
-        except ImportError:
-            pass
-        else:
-            hwm = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+        hwm = measured_hwm if sample_before_verification else _rss_hwm()
         print(json.dumps({"phase": "result", "timings_ns": timings, "median_ns": statistics.median(timings),
                           "verification": verified, "rss_hwm_bytes": hwm, "concurrent_individual_ns": individual}),
               flush=True)

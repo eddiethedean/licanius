@@ -1,6 +1,6 @@
 # Validate records from CSV
 
-Use Python's `csv.reader` to check the header and row widths before building dictionaries. A CSV reader returns text fields, so choose strict validation for values you already converted, report-only coercion to check convertible text, or `coerce_rows` to return normalized values. [Python-record install](INSTALL.md#python-records)
+Use Python's `csv.reader` to check the header and row widths before building dictionaries. A CSV reader returns strings that can go directly into declared `str` fields. For numeric and Boolean targets, choose strict validation for values you already converted, report-only coercion to check convertible text, or `coerce_rows` to return normalized values. [Python-record install](INSTALL.md#python-records)
 
 ```python
 import csv

@@ -31,6 +31,8 @@ else:
 
 Licanius compares Arrow field names directly from the live export and copies only the bounded names retained in diagnostics. When field names or order differ, it reserves a name index sized by the supplied and declared field counts. Mismatch reports include this capacity as `schema_name_lookup`. Matching ordered names, including a type-only mismatch, require no name index.
 
+The `text_scratch` category includes reusable regex search state and, on Python record paths, bounded UTF-8 staging for regex or format checks. Compiled patterns and membership tables are part of the schema snapshot. [Scalar workspace accounting](../phases/0.5.md#5-diagnostics-execution-and-workspace)
+
 At caps through 1,024, Arrow partitions can retain local samples. Above 1,024, Licanius reserves one native cell sample buffer for the entire call. Each partition counts its failures, then the engine fills the global prefix in batch and row order. Matching-input estimates cover the whole requested cell capacity even for a short source. A wide or incompatible source may need more budget after export to retain its structural issue details. Python objects are materialized only for retained details.
 
 !!! warning "Managed bytes are not process RAM"

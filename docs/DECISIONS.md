@@ -21,7 +21,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-008 | implemented baseline; release evidence pending (ADR-019) | Public API, error codes/defaults, schema/value semantics and managed memory are implemented; tag-triggered release artifact checks remain. |
 | ADR-009 | 0.3 plan refined; implementation pending (ADR-027) | Choose parallel/SIMD dispatch/pool policy by scalar parity and measured threshold; fallback required. |
 | ADR-010 | implemented in 0.4.0 | Explicit encoded Arrow metadata, logical reports and checked call-wide quotas. |
-| ADR-011 | pending 0.5+ | Variable-width/nested type semantics and bounded algorithm choices; scoped later rule model. |
+| ADR-011 | implemented in 0.5.0 | Flat variable-width types, canonical membership and bounded compiled scalar rules. |
 | ADR-012 | release configuration verified; 0.2.0 published (ADR-026) | Project-scoped PyPI API token (`PYPI_API_TOKEN`), approved candidate manifest, release matrix and protected tag/maintainer approval setup. |
 | ADR-013 | accepted (direction) | Normalize familiar Python annotations to deterministic canonical Licanius types at schema compilation, phased by type availability. |
 | ADR-014 | accepted (direction) | Phased usability helpers for explanations, estimates, reports, individual rows, external names, schema comparison and typed FastAPI declarations (timing refined by ADR-017). |
@@ -140,6 +140,13 @@ The roadmap assigns the first npm release to 0.16.0, after 0.15.0, and adds tabl
 - Use a single call-wide native sample capacity above cap 1,024, with exact counts followed by deterministic batch-local quotas. Preserve the pre-export cell reservation even for short sources. Size structural details from the observed mismatch count under the same caller budget, so matching calls with large caps avoid reserving schema issues they never produce. Reserve bounded dictionary cache capacity separately.
 - The [0.4 implementation plan](phases/0.4.md) specifies the supported layouts, accounting and 4A–4E gates.
 
+
+### ADR-011 — variable-width scalars and bounded rules
+
+- Add flat Arrow UTF-8 and binary with exact offset widths and borrowed buffers. Both widths share Python scalar types. Invalid Arrow UTF-8 is structural and Python surrogate code points are cell failures.
+- Compile membership over exact canonical values, including explicit enum snapshots. The extended predicates compose with existing fixed-width coercion and null rules. Keep representation and constraint precedence fixed across count and sample passes.
+- Use the locked Rust regex compiler to prepare Thompson states. Reserve one fallible search arena for each reserved partition and reuse the total accumulator's arena for ordered fill. The Python row path reserves a single staging buffer for regex or bounded offline format input and scans exact Unicode via the stable ABI.
+- See the [0.5 implementation plan](phases/0.5.md) for semantics and evidence requirements.
 
 ### ADR-017 — 2026-11-30: split the roadmap into fifteen releases
 

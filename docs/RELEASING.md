@@ -4,7 +4,7 @@ Licanius uses one release path: merge a finished version to `main`, push its ver
 
 ## Release steps
 
-1. Finish the phase and its required checks. Update the changelog and set the same final `0.x.0` version in `pyproject.toml`, `Cargo.toml`, and `Cargo.lock`. Update the exact `licanius-core` dependency version in `crates/licanius-python/Cargo.toml` to match. In PR CI, verify all tested wheel targets, the source-archive rebuild, the assembled nine-file distribution bundle, and the Cargo package dry run. For Phase 0.2 candidate evidence, the optional `release-benchmarks` PR label runs the benchmark suite on its own ephemeral Ubuntu runner, independently of the build/test jobs. PR checks use no publishing credentials. Merge to `main` only after gates and CI pass.
+1. Finish the phase and its required checks. Update the changelog and set the same final `0.x.0` version in `pyproject.toml`, `Cargo.toml`, and `Cargo.lock`. Update the exact `licanius-core` dependency version in `crates/licanius-python/Cargo.toml` to match. Point the README's hosted documentation links and the package's `Documentation` and `Changelog` URLs at the same Read the Docs version. In PR CI, verify all tested wheel targets, the source-archive rebuild, the assembled nine-file distribution bundle, and the Cargo package dry run. For Phase 0.2 candidate evidence, the optional `release-benchmarks` PR label runs the benchmark suite on its own ephemeral Ubuntu runner, independently of the build/test jobs. PR checks use no publishing credentials. Merge to `main` only after gates and CI pass.
 2. Once per repository, create the PyPI project and add a project-scoped token as the repository Actions secret `PYPI_API_TOKEN`. Add a crates.io API token as repository Actions secret `CARGO_REGISTRY_TOKEN` with permission to publish `licanius-core` and `licanius-python`, including first publication when applicable. Set the Actions variable `RELEASE_MAINTAINERS` to a comma-separated list of GitHub usernames allowed to publish by tagging; if unset, only the repository owner is allowed. Protect `v*` tags so only release maintainers can create them. The active [Maintainer release tags ruleset](https://github.com/eddiethedean/licanius/rules/28511381) limits creation to the owner, matching the default workflow allowlist; if maintainers are added, update both this ruleset and the variable.
 3. From the release commit, create and push the matching tag:
 
@@ -19,6 +19,8 @@ Licanius uses one release path: merge a finished version to `main`, push its ver
 5. After PyPI and both crates.io uploads succeed, the workflow checks that the remote tag still points to the tested commit and publishes a GitHub Release. It includes generated change notes and links to the packages, versioned documentation, release evidence, and workflow run. The job uses the built-in Actions token with repository contents write access.
 6. Confirm the GitHub Release is public, verify the version and files on PyPI, install the Python package in a clean environment, and confirm both crate versions on crates.io.
 
+When `Cargo.lock` changes, run `python scripts/collect_dependency_licenses.py` to refresh the third-party notice bundle. The collector stages the complete bundle before replacing the installed files and restores the prior bundle if installation fails. If rollback fails, restore the previous license directory from the reported staging path before removing the `LICENSES/.license-refresh` lock. If the collector reports a cleanup warning, the active bundle is ready and subsequent refreshes can run. Remove the leftover staging directory once its files can be deleted.
+
 If a release needs source changes after any artifact was published, use a new version. Never replace files on PyPI or reuse a published version for different source. For a partial upload, first check which files and crate versions landed. If the core job succeeded and the binding job failed before crates.io accepted its upload, use **Re-run failed jobs** to publish the binding from the same tag. That rerun preserves the successful preflight and core jobs. If a registry accepted an upload from a failed job, verify the published artifacts against the tagged release before recovering only the missing artifacts.
 
 If GitHub Release publishing fails after the registry jobs succeed, select **Re-run failed jobs**. An existing published stable release satisfies the job on rerun. Review any existing draft or prerelease and publish it as a stable release before retrying.
@@ -26,6 +28,8 @@ If GitHub Release publishing fails after the registry jobs succeed, select **Re-
 The release workflow performs build, test, package and version checks. It does not certify manual phase gates. Complete the required correctness, ownership, memory, performance, documentation and support evidence in the relevant [roadmap phase](../ROADMAP.md) before tagging. Keep benchmark results and known tradeoffs in the release notes or evidence record; the CI manifest is automatically generated from the release build.
 
 ## Review a candidate wheel
+
+CI verifies that each wheel and the sdist contain the declared license and notice files and that their contents match the source checkout. The sdist must contain exactly one regular file at each declared license or notice path. LF and CRLF line endings are equivalent for this comparison.
 
 Use the pull request's successful **CI** run. Open its `release-distributions` artifact and choose the wheel that matches your operating system, architecture, and Linux libc where applicable. The `manifest.json` records the tested commit, version, and SHA-256 for each file. A pull-request run usually records GitHub's test-merge commit. Compare it with the commit in the CI checkout log.
 
@@ -81,11 +85,11 @@ Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.1
 | Linux musl x86_64 | x86_64-unknown-linux-musl | ubuntu-24.04 | musllinux_1_2 |
 | Linux musl AArch64 | aarch64-unknown-linux-musl | ubuntu-24.04-arm | musllinux_1_2 |
 | macOS Intel | x86_64-apple-darwin | macos-15-intel | Native macOS |
-| macOS Apple Silicon | aarch64-apple-darwin | macos-26 | macOS 11.0+ ARM64 |
+| macOS Apple Silicon | aarch64-apple-darwin | macos-latest | macOS 11.0+ ARM64 |
 | Windows x86_64 | x86_64-pc-windows-msvc | windows-2022 | win_amd64 |
 | Windows ARM64 | aarch64-pc-windows-msvc | windows-11-arm | win_arm64 |
 
-The macOS Apple Silicon job uses the standard ARM64 hosted `macos-26` image, preserving `MACOSX_DEPLOYMENT_TARGET=11.0`, after repeated `macos-15` runner queue cancellations. The platform and wheel architecture are unchanged. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
+The macOS Apple Silicon job uses the standard ARM64 hosted `macos-latest` runner. The wheel targets macOS 11.0 and later through `MACOSX_DEPLOYMENT_TARGET=11.0`. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
 
 Linux wheels use Zig for portable libc compatibility. Musl wheels are installed and tested in matching-architecture Alpine containers pinned by image index digest. Other wheels are tested on native runners. The matrix tests CPython 3.11 and 3.14 on each supported runner where available. Windows ARM64 builds the stable-ABI wheel and smoke-tests it with native CPython 3.14. The release workflow pins the PyPI publishing action by commit SHA.
 

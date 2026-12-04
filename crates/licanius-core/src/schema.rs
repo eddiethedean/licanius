@@ -3,8 +3,8 @@ use arrow_schema::{DataType, Schema};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::ErrorCode;
 use crate::numeric::{PreparedRule, ScalarValue, bound_as_float, check_scalar, float_is_multiple};
+use crate::{BoundedText, ErrorCode, RULE_SCHEMA_BYTES, ScalarRuleDeclaration, ScalarRules};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrimitiveType {
@@ -19,6 +19,10 @@ pub enum PrimitiveType {
     Float32,
     Float64,
     Bool,
+    Utf8,
+    LargeUtf8,
+    Binary,
+    LargeBinary,
 }
 
 impl PrimitiveType {
@@ -35,8 +39,20 @@ impl PrimitiveType {
             "Float32" => Ok(Self::Float32),
             "Float64" => Ok(Self::Float64),
             "Bool" => Ok(Self::Bool),
-            _ => Err(format!("unsupported fixed-width primitive type: {value}")),
+            "Utf8" => Ok(Self::Utf8),
+            "LargeUtf8" => Ok(Self::LargeUtf8),
+            "Binary" => Ok(Self::Binary),
+            "LargeBinary" => Ok(Self::LargeBinary),
+            _ => Err(format!("unsupported scalar type: {value}")),
         }
+    }
+
+    pub fn is_variable(self) -> bool {
+        self.is_text() || matches!(self, Self::Binary | Self::LargeBinary)
+    }
+
+    pub fn is_text(self) -> bool {
+        matches!(self, Self::Utf8 | Self::LargeUtf8)
     }
 
     pub fn arrow_type(self) -> DataType {
@@ -52,6 +68,10 @@ impl PrimitiveType {
             Self::Float32 => DataType::Float32,
             Self::Float64 => DataType::Float64,
             Self::Bool => DataType::Boolean,
+            Self::Utf8 => DataType::Utf8,
+            Self::LargeUtf8 => DataType::LargeUtf8,
+            Self::Binary => DataType::Binary,
+            Self::LargeBinary => DataType::LargeBinary,
         }
     }
 }
@@ -124,7 +144,7 @@ pub struct FieldSpec {
 
 /// A field whose constraints have been checked by schema compilation.
 #[derive(Clone, Copy)]
-pub struct CompiledField<'a>(&'a FieldSpec);
+pub struct CompiledField<'a>(&'a FieldSpec, Option<&'a ScalarRules>);
 
 impl<'a> CompiledField<'a> {
     pub fn spec(self) -> &'a FieldSpec {
@@ -132,7 +152,14 @@ impl<'a> CompiledField<'a> {
     }
 
     pub fn check_scalar(self, value: ScalarValue) -> Option<ErrorCode> {
-        check_scalar(self.0, value)
+        check_scalar(self.0, value).or_else(|| {
+            self.1
+                .and_then(|rules| rules.check_scalar_membership(value))
+        })
+    }
+
+    pub fn scalar_rules(self) -> Option<&'a ScalarRules> {
+        self.1
     }
 }
 
@@ -143,6 +170,10 @@ pub struct CompiledSchema {
     has_dictionary: bool,
     lookup: Option<HashMap<String, usize>>,
     prepared_rules: Vec<PreparedRule>,
+    scalar_rules: Vec<Option<ScalarRules>>,
+    max_pattern_states: usize,
+    max_staging_bytes: usize,
+    prepared_scalar_bytes: usize,
 }
 
 impl CompiledSchema {
@@ -152,8 +183,18 @@ impl CompiledSchema {
 
     /// An empty storage vector declares flat storage for every field.
     pub fn with_arrow_storage(
+        fields: Vec<FieldSpec>,
+        storage: Vec<ArrowStorage>,
+    ) -> Result<Self, String> {
+        Self::with_scalar_rules(fields, storage, Vec::new())
+    }
+
+    /// Compile additional scalar rules using the same physical schema and bounds.
+    /// An empty declaration vector applies the original fixed-width rules only.
+    pub fn with_scalar_rules(
         mut fields: Vec<FieldSpec>,
         mut storage: Vec<ArrowStorage>,
+        declarations: Vec<Option<ScalarRuleDeclaration>>,
     ) -> Result<Self, String> {
         if fields.is_empty() {
             return Err("a ValidationModel must declare at least one supported field".into());
@@ -164,8 +205,26 @@ impl CompiledSchema {
         if !storage.is_empty() && storage.len() != fields.len() {
             return Err("Arrow storage count must match declared field count".into());
         }
-        for layout in &storage {
+        for (field, layout) in fields.iter().zip(&storage) {
             layout.validate()?;
+            if field.primitive.is_variable() && *layout != ArrowStorage::Flat {
+                return Err("variable-width value types require flat Arrow storage".into());
+            }
+        }
+        if !declarations.is_empty() && declarations.len() != fields.len() {
+            return Err("scalar rule count must match declared field count".into());
+        }
+        let input_bytes =
+            ScalarRuleDeclaration::table_bytes(declarations.capacity()).and_then(|table| {
+                declarations
+                    .iter()
+                    .flatten()
+                    .try_fold(table, |total, rule| {
+                        total.checked_add(rule.input_heap_bytes()?)
+                    })
+            });
+        if input_bytes.is_none_or(|bytes| bytes > RULE_SCHEMA_BYTES) {
+            return Err("scalar rule declarations exceed the schema size limit".into());
         }
         let has_dictionary = storage
             .iter()
@@ -179,12 +238,57 @@ impl CompiledSchema {
                 return Err("field names must not be empty".into());
             }
             if !names.insert(field.name.as_str()) {
-                return Err(format!("duplicate field name: {}", field.name));
+                let name = BoundedText::<256>::new(&field.name);
+                return Err(format!("duplicate field name: {}", name.as_str()));
             }
         }
         for field in &mut fields {
-            validate_bounds(field)?;
-            validate_rules(field)?;
+            if field.primitive.is_variable() {
+                if field.lower.is_some()
+                    || field.upper.is_some()
+                    || field.rules != FieldRules::default()
+                {
+                    return Err("variable-width fields do not support numeric rules".into());
+                }
+            } else {
+                validate_bounds(field)?;
+                validate_rules(field)?;
+            }
+        }
+        let mut scalar_rules = Vec::new();
+        let mut max_pattern_states = 0;
+        let mut max_staging_bytes = 0;
+        let mut prepared_scalar_bytes = 0;
+        if declarations.iter().any(Option::is_some) {
+            let entry_bytes = std::mem::size_of::<Option<ScalarRules>>();
+            fields
+                .len()
+                .checked_mul(entry_bytes)
+                .filter(|&n| n <= RULE_SCHEMA_BYTES)
+                .ok_or("prepared scalar rules exceed the schema size limit")?;
+            scalar_rules
+                .try_reserve_exact(fields.len())
+                .map_err(|_| "could not reserve compiled scalar rules")?;
+            // The vector's actual capacity is the retained field-table size.
+            let mut retained = entry_bytes
+                .checked_mul(scalar_rules.capacity())
+                .filter(|&n| n <= RULE_SCHEMA_BYTES)
+                .ok_or("prepared scalar rules exceed the schema size limit")?;
+            for (declaration, field) in declarations.into_iter().zip(&fields) {
+                let rule = declaration
+                    .map(|rule| ScalarRules::compile(rule, field.primitive))
+                    .transpose()?;
+                if let Some(rules) = &rule {
+                    retained = retained
+                        .checked_add(rules.retained_bytes())
+                        .filter(|&n| n <= RULE_SCHEMA_BYTES)
+                        .ok_or("prepared scalar rules exceed the schema size limit")?;
+                    max_pattern_states = max_pattern_states.max(rules.pattern_states());
+                    max_staging_bytes = max_staging_bytes.max(rules.staging_bytes());
+                }
+                scalar_rules.push(rule);
+            }
+            prepared_scalar_bytes = retained;
         }
         let lookup = if fields.len() > 8 {
             let mut index = HashMap::new();
@@ -210,6 +314,10 @@ impl CompiledSchema {
             has_dictionary,
             lookup,
             prepared_rules,
+            scalar_rules,
+            max_pattern_states,
+            max_staging_bytes,
+            prepared_scalar_bytes,
         })
     }
 
@@ -226,15 +334,36 @@ impl CompiledSchema {
     }
 
     pub fn field(&self, index: usize) -> Option<CompiledField<'_>> {
-        self.fields.get(index).map(CompiledField)
+        self.fields
+            .get(index)
+            .map(|field| CompiledField(field, self.scalar_rules(index)))
     }
 
     pub fn compiled_fields(&self) -> impl Iterator<Item = CompiledField<'_>> {
-        self.fields.iter().map(CompiledField)
+        self.fields
+            .iter()
+            .enumerate()
+            .map(|(index, field)| CompiledField(field, self.scalar_rules(index)))
+    }
+
+    pub fn scalar_rules(&self, index: usize) -> Option<&ScalarRules> {
+        self.scalar_rules.get(index).and_then(Option::as_ref)
+    }
+
+    pub fn max_pattern_states(&self) -> usize {
+        self.max_pattern_states
+    }
+
+    pub fn max_staging_bytes(&self) -> usize {
+        self.max_staging_bytes
     }
 
     pub fn prepared_rules(&self) -> &[PreparedRule] {
         &self.prepared_rules
+    }
+
+    pub fn prepared_scalar_bytes(&self) -> usize {
+        self.prepared_scalar_bytes
     }
 
     pub fn field_index(&self, name: &str) -> Option<usize> {
@@ -512,6 +641,6 @@ fn effective_range(field: &FieldSpec) -> Option<(BoundValue, BoundValue)> {
         PrimitiveType::Bool if field.lower.is_none() && field.upper.is_none() => {
             Some((BoundValue::Boolean(false), BoundValue::Boolean(true)))
         }
-        PrimitiveType::Bool => None,
+        _ => None,
     }
 }

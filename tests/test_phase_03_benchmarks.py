@@ -342,3 +342,75 @@ def test_concurrent_worker_records_timings_outside_verification(benchmark, monke
     result = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert result["verification"] == report_fields
     assert result["concurrent_individual_ns"] == [[10, 20], [10, 20]]
+
+def test_first_call_rss_excludes_verification(benchmark, monkeypatch, capsys):
+    events = []
+    input_lines = iter(("START", "VERIFY"))
+
+    def reply():
+        command = next(input_lines)
+        if command == "VERIFY":
+            assert capsys.readouterr().out.splitlines()[-1] == "MEASURED"
+            events.append("sampling stopped")
+        return command
+
+    def call():
+        events.append("compile")
+        return object()
+
+    def high_water_mark():
+        events.append("read peak")
+        return 4096
+
+    def verify(schema):
+        assert schema is not None
+        events.append("verify")
+        return {"valid": True}
+
+    monkeypatch.setattr(benchmark, "_rss_hwm", high_water_mark)
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(readline=reply))
+    args = Namespace(package_path=None, scenario="compile:2", engine="candidate",
+                     warmups=0, repetitions=1, sample_before_verification=True)
+    benchmark.worker(args, lambda *_: (call, verify, {"rows": 0}, None), verify_every_call=True)
+    result = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert events == ["read peak", "compile", "read peak", "sampling stopped", "verify"]
+    assert result["rss_hwm_bytes"] == 4096
+    assert result["verification"] == {"valid": True}
+
+
+def test_optimized_phase_05_worker_rejects_incorrect_results(benchmark):
+    pytest.importorskip("numpy")
+    pytest.importorskip("pyarrow")
+    code = """
+import sys
+from types import SimpleNamespace
+
+sys.path.insert(0, sys.argv[1])
+from run_phase_05 import prepare
+
+for scenario, engine, bad_result, message in (
+    ("text:100:unicode:sparse:32:100:1:combined", "pyarrow", ({}, []),
+     "PyArrow result differs"),
+    ("records:10:ascii:sparse:32:100:1:output", "candidate", None,
+     "normalized record differs"),
+    ("compile:2", "candidate",
+     SimpleNamespace(validate_row=lambda row: SimpleNamespace(valid=False)),
+     "compiled schema rejected"),
+):
+    call, verify, _, _ = prepare(scenario, engine)
+    if bad_result is None:
+        report, output = call()
+        output[0]["number"] = -1
+        bad_result = report, output
+    try:
+        verify(bad_result)
+    except RuntimeError as error:
+        if message not in str(error):
+            raise
+    else:
+        sys.exit(f"optimized worker accepted an incorrect result for {scenario}")
+"""
+    subprocess.run(
+        [sys.executable, "-O", "-c", code, str(Path(benchmark.__file__).parent)],
+        check=True,
+    )

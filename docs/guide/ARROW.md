@@ -23,8 +23,8 @@ assert (report.errors[0].row, report.errors[0].code) == (1, "lower_bound")
 
 - Use compatible CPU Arrow tables, record batches, or finite streams exporting `__arrow_c_stream__` or `__arrow_c_array__`. Stream export is preferred when both are available; no implicit fallback or conversion schema is requested.
 - Physical types, column names and order must match exactly. Names are case-sensitive; missing, extra, or duplicate columns reject. A nullable metadata flag does not change the declared value-nullability rule.
-- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. Fixed-width scalars support flat storage and explicit dictionary or run-end storage. Nested values, stacked encodings, GPU or device-only exports and raw pointer integers are unsupported.
-- Dictionary and run-end buffers must have native alignment. For unaligned flat values, the Arrow importer can allocate a temporary aligned copy outside the managed workspace.
+- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. Fixed-width scalars support flat storage and explicit dictionary or run-end storage. Flat text and binary support 32- and 64-bit offsets. Nested values, stacked encodings, GPU or device-only exports, and raw pointer integers are unsupported.
+- Dictionary and run-end buffers, and text and binary offsets, must have native alignment. Unaligned flat fixed-width values can require a temporary aligned copy outside the managed workspace.
 - Licanius consumes one batch at a time and releases its acquired ownership on return or failure. Keep all buffers stable (including writable aliases) throughout validation. The caller and producer must not mutate them concurrently. Exporters may allocate while exposing buffers; zero-copy applies to compatible buffers received by Licanius, not to arbitrary producer conversion or to all process allocations.
 
 ## Preflight and limits
@@ -60,6 +60,33 @@ assert tuple((group.code, group.count) for group in report.failure_summary) == (
 
 The caller thread exports, imports and releases Arrow owners with Python attached. Native scanning can run without the GIL. Keep all backing buffers stable until the call returns, including through writable NumPy aliases. The call checks Python signals at batch boundaries after joining scans and before requesting more input. A running native scan or a producer blocked inside a pull must return before the next boundary check. Concurrent callers each get an independent workspace and worker ceiling, so choose the sum of your requests with the machine's available cores and memory bandwidth in mind.
 
+## Text and binary columns
+
+`str` or `Utf8` matches `pa.string()`, and `bytes` or `Binary` matches `pa.binary()`. Use `LargeUtf8` with `pa.large_string()` and `LargeBinary` with `pa.large_binary()`. Match the producer's offset width explicitly.
+
+```python
+from typing import Annotated
+
+import pyarrow as pa
+from licanius import ExactLength, LargeBinary, LargeUtf8, MaxByteLength, ValidationModel
+
+class Payload(ValidationModel):
+    label: Annotated[LargeUtf8, MaxByteLength(4)]
+    digest: Annotated[LargeBinary, ExactLength(2)]
+
+table = pa.table({
+    "label": pa.array(["é", "ééé"], type=pa.large_string()),
+    "digest": pa.array([b"ab", b"cd"], type=pa.large_binary()),
+})
+schema = Payload.compile()
+assert schema.check_schema(table.schema).valid
+
+report = schema.validate_many(table)
+assert [(issue.row, issue.code) for issue in report.errors] == [(1, "max_byte_length")]
+```
+
+Licanius checks offsets and present UTF-8 before applying field rules. A malformed offset or invalid UTF-8 in a present Arrow string raises `UnsupportedInputError`. Text and binary require flat offset-based layouts. Arrow view types, fixed-size binary, and encoded text or binary are unsupported. Flat text and binary can share a batch with encoded fixed-width fields. [Text constraints](SCHEMAS.md#text-binary-and-membership)
+
 ## Encoded columns
 
 Declare the scalar rules and the exact storage together. In this example, an unused dictionary value never contributes an error. The last run contributes two errors, since it represents two logical rows.
@@ -87,4 +114,4 @@ assert report.error_count == 2 and report.truncated
 assert [(issue.row, issue.code) for issue in report.errors] == [(2, "upper_bound")]
 ```
 
-The same declaration accepts logical scalar values on the Python-record path. In Arrow, a null key, a referenced null value, or a null run follows the declared field's nullability. Malformed encoded layouts raise `UnsupportedInputError`. Storage mismatches raise `SchemaMismatchError`. Dictionary keys use an explicit signed or unsigned 8-, 16-, 32-, or 64-bit integer descriptor. Run ends use `Int16`, `Int32`, or `Int64`. Both layouts support sliced views. The encoded children use the same fixed-width scalar types as flat fields. [Encoded Arrow semantics](../phases/0.4.md#2-encoded-semantics-and-failure-boundary)
+The same declaration accepts logical scalar values on the Python-record path. In Arrow, a null key, a referenced null value, or a null run follows the declared field's nullability. Malformed encoded layouts raise `UnsupportedInputError`. Storage mismatches raise `SchemaMismatchError`. Dictionary keys use an explicit signed or unsigned 8-, 16-, 32-, or 64-bit integer descriptor. Run ends use `Int16`, `Int32`, or `Int64`. Both layouts support sliced views. The encoded children use fixed-width scalar types. [Encoded Arrow semantics](../phases/0.4.md#2-encoded-semantics-and-failure-boundary)
