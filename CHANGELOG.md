@@ -2,6 +2,8 @@
 
 ## 0.4.0
 
+Published on December 3, 2026 (December 4 UTC) to PyPI and crates.io. All 24 required tag workflow jobs passed. See the [release record](docs/releases/0.4.0.md#distribution-and-compatibility) for the verified distribution hashes and installed-wheel results.
+
 - Add `Dictionary(index_type)` and `RunEndEncoded(run_end_type)` for strict validation of encoded CPU Arrow columns. Check raw layouts before import and apply scalar rules and nullability to logical values.
 - Use a call-wide sample buffer for Arrow caps above 1,024. Preserve exact counts and ordered details across batches while allowing adaptive partitioning.
 - Specialize dictionary key scans and Float64 range cache misses. Speed up dense flat report fill and frozen issue construction while preserving exact counts and the bounded ordered prefix.
