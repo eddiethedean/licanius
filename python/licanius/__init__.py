@@ -46,6 +46,10 @@ class SchemaIssue:
     source_index: int | None = None
     expected_type: str | None = None
     actual_type: str | None = None
+    annotation_alias: str | None = None
+
+    def __setstate__(self, state: list[object]) -> None:
+        _restore_report_state(self, state)
 
 
 @dataclass(frozen=True, slots=True)
@@ -419,14 +423,22 @@ NonPositiveInt = Annotated[Int64, Le(0)]
 class CompiledSchema:
     """Immutable compiled schema. Construct instances with ``Model.compile()``."""
 
-    __slots__ = ("_native_schema", "fields", "model_name")
+    __slots__ = ("_native_schema", "fields", "model_name", "_annotation_aliases")
 
-    def __init__(self, native_schema: _native.NativeSchema, fields: tuple[str, ...], model_name: str):
+    def __init__(
+        self,
+        native_schema: _native.NativeSchema,
+        fields: tuple[str, ...],
+        model_name: str,
+        *,
+        annotation_aliases: tuple[str | None, ...] = (),
+    ):
         if hasattr(self, "_native_schema"):
             raise AttributeError("CompiledSchema instances are immutable")
         object.__setattr__(self, "_native_schema", native_schema)
         object.__setattr__(self, "fields", fields)
         object.__setattr__(self, "model_name", model_name)
+        object.__setattr__(self, "_annotation_aliases", annotation_aliases)
 
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError("CompiledSchema instances are immutable")
@@ -466,12 +478,13 @@ class CompiledSchema:
         budget = _option_int("memory_budget", memory_budget)
         try:
             return _schema_report_from_native(
-                self._native_schema.check_schema(metadata, max_errors=cap, memory_budget=budget)
+                self._native_schema.check_schema(metadata, max_errors=cap, memory_budget=budget),
+                self._annotation_aliases,
             )
         except MemoryError:
             raise
         except Exception as error:
-            raise _translate_native_error(error) from error
+            raise _translate_native_error(error, annotation_aliases=self._annotation_aliases) from error
 
     def validate_many(
         self,
@@ -497,7 +510,7 @@ class CompiledSchema:
         except MemoryError:
             raise
         except Exception as error:
-            raise _translate_native_error(error) from error
+            raise _translate_native_error(error, annotation_aliases=self._annotation_aliases) from error
         return _report_from_native(data)
 
     def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False, summarize: bool = False) -> ValidationReport:
@@ -574,8 +587,8 @@ class ValidationModel:
 
     @classmethod
     def _compile_uncached(cls) -> CompiledSchema:
-        native, names = _compiler.compile_model(cls, ValidationModel)
-        return CompiledSchema(native, names, cls.__name__)
+        native, names, aliases = _compiler.compile_model(cls, ValidationModel)
+        return CompiledSchema(native, names, cls.__name__, annotation_aliases=aliases)
 
     @classmethod
     def clear_schema_cache(cls) -> None:

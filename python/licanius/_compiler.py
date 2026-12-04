@@ -131,23 +131,18 @@ def _float_endpoint(value: object, name: str, primitive: type[object]) -> float:
     return result
 
 
-def _compile_field(name: str, annotation: object, nullable: bool, metadata: list[object]) -> tuple[str, bool, tuple[str, bool] | None, tuple[str, bool] | None, tuple[tuple[str, str], ...]]:
-    if annotation is float:
-        primitive: type[object] = Float64
-    elif annotation is int:
-        primitive = Int64
-    elif annotation is bool:
-        primitive = Bool
-    elif annotation is str:
-        primitive = Utf8
-    elif annotation is bytes:
-        primitive = Binary
-    elif any(annotation is kind for kind in (UInt8, UInt16, UInt32, UInt64, Int8, Int16, Int32, Int64, Float32, Float64, Bool, *VARIABLE)):
-        primitive = annotation
-    else:
-        raise SchemaError(
-            f"field {name!r} uses an unsupported scalar annotation"
-        )
+_PYTHON_TYPE_ALIASES = (
+    (float, Float64),
+    (int, Int64),
+    (bool, Bool),
+    (str, Utf8),
+    (bytes, Binary),
+)
+
+
+def _compile_field(name: str, primitive: object, nullable: bool, metadata: list[object]) -> tuple[str, bool, tuple[str, bool] | None, tuple[str, bool] | None, tuple[tuple[str, str], ...]]:
+    if not any(primitive is kind for kind in (UInt8, UInt16, UInt32, UInt64, Int8, Int16, Int32, Int64, Float32, Float64, Bool, *VARIABLE)):
+        raise SchemaError(f"field {name!r} uses an unsupported scalar annotation")
 
     if primitive in VARIABLE:
         if any(isinstance(rule, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf)) for rule in metadata):
@@ -246,7 +241,9 @@ def _compile_field(name: str, annotation: object, nullable: bool, metadata: list
     return primitive.__name__, nullable, encode(lower), encode(upper), encoded_rules
 
 
-def compile_model(model: type, base: type) -> tuple[_native.NativeSchema, tuple[str, ...]]:
+def compile_model(
+    model: type, base: type,
+) -> tuple[_native.NativeSchema, tuple[str, ...], tuple[str | None, ...]]:
     if model is base:
         raise SchemaError("ValidationModel itself has no fields")
     if model.__bases__ != (base,):
@@ -270,6 +267,7 @@ def compile_model(model: type, base: type) -> tuple[_native.NativeSchema, tuple[
     scalar_rules = []
     remaining = BUDGET
     declared_names = []
+    annotation_aliases = []
     for name in declared:
         annotation = resolved.get(name)
         if annotation is None:
@@ -279,6 +277,12 @@ def compile_model(model: type, base: type) -> tuple[_native.NativeSchema, tuple[
         if name in model.__dict__:
             raise SchemaError(f"defaults are not supported for validation field {name!r}")
         primitive, nullable, metadata = _bound_items(annotation)
+        alias = None
+        for python_type, descriptor in _PYTHON_TYPE_ALIASES:
+            if primitive is python_type:
+                primitive = descriptor
+                alias = python_type.__name__
+                break
         mapped = [item.name for item in metadata if type(item) is Column] or [name]
         for mapped_name in mapped:
             if type(mapped_name) is not str or not mapped_name:
@@ -295,6 +299,7 @@ def compile_model(model: type, base: type) -> tuple[_native.NativeSchema, tuple[
         rules, remaining = lower_scalar_rules(fields[-1][1], metadata, remaining)
         scalar_rules.append(rules)
         declared_names.append(name)
+        annotation_aliases.append(alias)
     if not fields:
         raise SchemaError("a ValidationModel must declare at least one supported field")
     try:
@@ -306,4 +311,4 @@ def compile_model(model: type, base: type) -> tuple[_native.NativeSchema, tuple[
     external_names = [item[0] for item in fields]
     if len(set(external_names)) != len(external_names):
         raise SchemaError("Column mappings must be unique within a model")
-    return native, tuple(declared_names)
+    return native, tuple(declared_names), tuple(annotation_aliases)
