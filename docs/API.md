@@ -331,6 +331,8 @@ Reports, issues and estimates are frozen dataclasses. Tuples are immutable; no r
 | `managed_bytes: int` | Accounted native workspace capacity in bytes |
 | `capacities: tuple[tuple[str, int], ...]` | Itemized managed byte categories |
 
+`str(report)` summarizes `rows_examined`, `error_count`, `retained_errors` (the length of `report.errors`), `truncated`, and `managed_bytes`. Read `report.errors` for the individual retained issues.
+
 **Inputs** `ValidationReport.raise_for_errors()` uses the completed report and takes no arguments.
 
 **Returns** `None` when the report is valid.

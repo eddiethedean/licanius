@@ -140,6 +140,13 @@ class ValidationReport:
     def __setstate__(self, state: list[object]) -> None:
         _restore_report_state(self, state)
 
+    def __str__(self) -> str:
+        return (
+            f"ValidationReport(rows_examined={self.rows_examined}, "
+            f"error_count={self.error_count}, retained_errors={len(self.errors)}, "
+            f"truncated={self.truncated}, managed_bytes={self.managed_bytes})"
+        )
+
     def raise_for_errors(self) -> None:
         if not self.valid:
             raise ValidationError(self)

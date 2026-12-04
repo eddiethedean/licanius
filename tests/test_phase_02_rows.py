@@ -10,6 +10,28 @@ from licanius import (
 )
 
 
+@pytest.mark.parametrize(
+    "valid_rows, invalid_rows, max_errors, retained_errors",
+    [(0, 0, 100, 0), (1, 2, 0, 0), (0, 1000, 1000, 1000)],
+    ids=["empty", "zero-cap", "large-sample"],
+)
+def test_validation_report_str_summarizes_retained_errors(
+    valid_rows, invalid_rows, max_errors, retained_errors,
+):
+    class Reading(ValidationModel):
+        value: int
+
+    rows = [{"value": 1}] * valid_rows + [{}] * invalid_rows
+    report = Reading.compile().validate_rows(rows, max_errors=max_errors, summarize=True)
+
+    assert len(report.errors) == retained_errors
+    assert str(report) == (
+        f"ValidationReport(rows_examined={valid_rows + invalid_rows}, "
+        f"error_count={invalid_rows}, retained_errors={retained_errors}, "
+        f"truncated={invalid_rows > retained_errors}, managed_bytes={report.managed_bytes})"
+    )
+
+
 def test_rule_compilation_rejects_conflicts_and_unsupported_bool_rules():
     with pytest.raises(SchemaError):
         class Conflicting(ValidationModel):
