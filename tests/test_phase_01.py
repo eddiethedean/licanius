@@ -578,21 +578,17 @@ def test_rendered_field_names_are_utf8_bounded():
 @pytest.mark.parametrize(
     "annotation",
     [
-        int,
-        bool,
-        str,
-        bytes,
+        bytearray,
+        memoryview,
         list[int],
         UInt8 | UInt64,
         Annotated[UInt64, object()],
     ],
 )
 def test_unsupported_annotations_fail_during_compile(annotation):
-    class Invalid(ValidationModel):
-        value: annotation
-
+    invalid = type("Invalid", (ValidationModel,), {"__annotations__": {"value": annotation}})
     with pytest.raises(SchemaError):
-        Invalid.compile()
+        invalid.compile()
 
 
 def test_defaults_empty_models_inheritance_and_instantiation_are_rejected():

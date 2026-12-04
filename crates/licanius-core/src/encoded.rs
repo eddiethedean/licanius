@@ -1,7 +1,8 @@
 //! Borrowed encoded-column views, weighted counting and ordered report cursors.
 use arrow_array::{
-    Array, BooleanArray, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Int64Array,
-    RecordBatch, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
+    Array, BinaryArray, BooleanArray, Float32Array, Float64Array, Int8Array, Int16Array,
+    Int32Array, Int64Array, LargeBinaryArray, LargeStringArray, RecordBatch, StringArray,
+    UInt8Array, UInt16Array, UInt32Array, UInt64Array,
     cast::AsArray,
     types::{Int16Type, Int32Type, Int64Type},
 };
@@ -16,8 +17,8 @@ use crate::numeric::check_scalar;
 use crate::report::Accumulator;
 use crate::simd::PORTABLE;
 use crate::{
-    ArrowStorage, CompiledSchema, CoreError, ErrorCode, ErrorSample, FieldSpec, PreparedRule,
-    PrimitiveType, ScalarValue,
+    ArrowStorage, CompiledField, CompiledSchema, CoreError, ErrorCode, ErrorSample, FieldSpec,
+    PatternScratch, PreparedRule, PrimitiveType, ScalarValue,
 };
 
 const KEYED_CACHE_SLOTS: usize = 64;
@@ -91,6 +92,11 @@ macro_rules! scalar_views {
         enum Values<'a> {
             $($primitive(&'a [$native]),)+
             Bool(&'a BooleanArray),
+            Utf8(&'a StringArray),
+            LargeUtf8(&'a LargeStringArray),
+            Binary(&'a BinaryArray),
+            LargeBinary(&'a LargeBinaryArray),
+
         }
         impl<'a> Values<'a> {
             fn new(array: &'a dyn Array, primitive: PrimitiveType) -> Result<Self, CoreError> {
@@ -100,6 +106,11 @@ macro_rules! scalar_views {
                         array.as_any().downcast_ref::<$array>().ok_or_else(err)?.values(),
                     ),)+
                     PrimitiveType::Bool => Self::Bool(array.as_any().downcast_ref().ok_or_else(err)?),
+                    PrimitiveType::Utf8 => Self::Utf8(array.as_any().downcast_ref().ok_or_else(err)?),
+                    PrimitiveType::LargeUtf8 => Self::LargeUtf8(array.as_any().downcast_ref().ok_or_else(err)?),
+                    PrimitiveType::Binary => Self::Binary(array.as_any().downcast_ref().ok_or_else(err)?),
+                    PrimitiveType::LargeBinary => Self::LargeBinary(array.as_any().downcast_ref().ok_or_else(err)?),
+
                 })
             }
 
@@ -107,6 +118,7 @@ macro_rules! scalar_views {
                 match self {
                     $(Self::$primitive(values) => ScalarValue::$variant(values[index] as $converted),)+
                     Self::Bool(values) => ScalarValue::Boolean(values.value(index)),
+                    _ => unreachable!("fixed-width scalar view required"),
                 }
             }
         }
@@ -144,6 +156,40 @@ impl<'a> ScalarView<'a> {
             return (!field.nullable).then_some(ErrorCode::NullNotAllowed);
         }
         check_scalar(field, self.values.scalar(index))
+    }
+
+    fn extended_code(
+        &self,
+        field: CompiledField<'_>,
+        index: usize,
+        scratch: &mut PatternScratch,
+    ) -> Option<ErrorCode> {
+        if self.nulls.is_some_and(|nulls| nulls.is_null(index)) {
+            return (!field.spec().nullable).then_some(ErrorCode::NullNotAllowed);
+        }
+        let rules = field.scalar_rules();
+        match &self.values {
+            Values::Utf8(values) => {
+                rules.and_then(|rules| rules.check_text(values.value(index), scratch))
+            }
+            Values::LargeUtf8(values) => {
+                rules.and_then(|rules| rules.check_text(values.value(index), scratch))
+            }
+            Values::Binary(values) => {
+                rules.and_then(|rules| rules.check_binary(values.value(index)))
+            }
+            Values::LargeBinary(values) => {
+                rules.and_then(|rules| rules.check_binary(values.value(index)))
+            }
+            _ => field.check_scalar(self.values.scalar(index)),
+        }
+    }
+
+    fn encoded_code(&self, field: CompiledField<'_>, index: usize) -> Option<ErrorCode> {
+        if self.nulls.is_some_and(|nulls| nulls.is_null(index)) {
+            return (!field.spec().nullable).then_some(ErrorCode::NullNotAllowed);
+        }
+        field.check_scalar(self.values.scalar(index))
     }
 }
 
@@ -306,10 +352,31 @@ struct DictionaryScan<'a, K> {
 }
 
 impl Accumulator {
+    pub(crate) fn scan_extended_flat(
+        &mut self,
+        array: &dyn Array,
+        field: CompiledField<'_>,
+        index: usize,
+        rows: Range<usize>,
+    ) -> Result<(), CoreError> {
+        if field.scalar_rules().is_none() && (field.spec().nullable || array.null_count() == 0) {
+            return Ok(());
+        }
+        let view = ScalarView::new(array, field.spec().primitive)?;
+        self.backends |= PORTABLE;
+        let mut scratch = std::mem::take(&mut self.pattern_scratch);
+        let result = self.scan_key_outcomes(
+            index,
+            rows.map(|row| Ok((row, view.extended_code(field, row, &mut scratch)))),
+        );
+        self.pattern_scratch = scratch;
+        result
+    }
+
     pub(crate) fn scan_encoded(
         &mut self,
         array: &dyn Array,
-        field: &FieldSpec,
+        field: CompiledField<'_>,
         index: usize,
         rule: PreparedRule,
         storage: ArrowStorage,
@@ -318,12 +385,12 @@ impl Accumulator {
         self.backends |= PORTABLE;
         match storage {
             ArrowStorage::RunEndEncoded(end_type) => {
-                let runs = Runs::new(array, end_type, field.primitive)?;
+                let runs = Runs::new(array, end_type, field.spec().primitive)?;
                 let mut physical = runs.physical_index(rows.start);
                 let mut start = rows.start;
                 while start < rows.end {
                     let end = runs.end(physical, rows.end);
-                    if let Some(code) = runs.values.code(field, physical) {
+                    if let Some(code) = runs.values.encoded_code(field, physical) {
                         self.add_group(index, code, (end - start) as u64)?;
                         for row in start..end {
                             let row = self.rows_examined + row as u64;
@@ -338,7 +405,7 @@ impl Accumulator {
                 }
             }
             ArrowStorage::Dictionary(key_type) => {
-                let view = DictionaryView::new(array, key_type, field.primitive)?;
+                let view = DictionaryView::new(array, key_type, field.spec().primitive)?;
                 macro_rules! scan {
                     ($keys:expr) => {{
                         self.scan_keys($keys, &view, field, index, rule, rows)?;
@@ -365,7 +432,7 @@ impl Accumulator {
         &mut self,
         keys: &[K],
         view: &DictionaryView<'_>,
-        field: &FieldSpec,
+        field: CompiledField<'_>,
         index: usize,
         rule: PreparedRule,
         rows: Range<usize>,
@@ -376,11 +443,12 @@ impl Accumulator {
         let scan = DictionaryScan {
             keys,
             nulls: view.keys.nulls.filter(|bits| bits.null_count() != 0),
-            null_code: (!field.nullable).then_some(ErrorCode::NullNotAllowed),
+            null_code: (!field.spec().nullable).then_some(ErrorCode::NullNotAllowed),
             index,
             rows,
         };
-        if view.values_len > DENSE_CACHE_SLOTS
+        if field.scalar_rules().is_none()
+            && view.values_len > DENSE_CACHE_SLOTS
             && view.values.nulls.is_none_or(|bits| bits.null_count() == 0)
             && let (Values::Float64(values), PreparedRule::Float64(Some(bounds))) =
                 (&view.values.values, rule)
@@ -389,7 +457,7 @@ impl Accumulator {
         }
 
         let mut cache = std::mem::take(&mut self.dictionary_cache);
-        let evaluate = |key| view.values.code(field, key);
+        let evaluate = |key| view.values.encoded_code(field, key);
         let checked_key = |raw: K| {
             usize::try_from(raw)
                 .ok()
@@ -703,10 +771,11 @@ impl PrefixFill {
         schema: &CompiledSchema,
         batch: &RecordBatch,
         partition: ReportPartition,
-        output: &mut Vec<ErrorSample>,
-        row_base: u64,
+        accumulator: &mut Accumulator,
         quota: usize,
     ) -> Result<u8, CoreError> {
+        let output = &mut accumulator.samples;
+        let row_base = accumulator.rows_examined;
         if quota == 0 {
             return Ok(0);
         }
@@ -732,7 +801,11 @@ impl PrefixFill {
                 >= (rows.len() as u64)
                     .saturating_mul(fields as u64)
                     .div_ceil(2)
-            && (0..fields).all(|index| schema.arrow_storage(index) == ArrowStorage::Flat)
+            && (0..fields).all(|index| {
+                schema.arrow_storage(index) == ArrowStorage::Flat
+                    && !schema.fields()[index].primitive.is_variable()
+                    && schema.scalar_rules(index).is_none()
+            })
         {
             let mut views: [Option<(usize, &FieldSpec, ScalarView<'_>)>; DENSE_FIELDS] =
                 std::array::from_fn(|_| None);
@@ -783,7 +856,13 @@ impl PrefixFill {
                 row: rows.start.max(*field.first_failure_span.get_mut()),
                 ..FailureCursor::default()
             };
-            backends |= cursor.seek(schema, batch, index, rows.end)?;
+            backends |= cursor.seek(
+                schema,
+                batch,
+                index,
+                rows.end,
+                &mut accumulator.pattern_scratch,
+            )?;
             if cursor.code.is_some() {
                 self.heads.push(Reverse((cursor.row, index)));
             }
@@ -801,7 +880,13 @@ impl PrefixFill {
             });
             if slot + 1 < quota {
                 cursor.row += 1;
-                backends |= cursor.seek(schema, batch, index, rows.end)?;
+                backends |= cursor.seek(
+                    schema,
+                    batch,
+                    index,
+                    rows.end,
+                    &mut accumulator.pattern_scratch,
+                )?;
                 if cursor.code.is_some() {
                     self.heads.push(Reverse((cursor.row, index)));
                 }
@@ -818,6 +903,7 @@ impl FailureCursor {
         batch: &RecordBatch,
         index: usize,
         limit: usize,
+        scratch: &mut PatternScratch,
     ) -> Result<u8, CoreError> {
         if self.run.is_some() && self.row < self.end {
             return Ok(0);
@@ -827,9 +913,18 @@ impl FailureCursor {
             return Ok(0);
         }
         let array = batch.column(index).as_ref();
-        let field = &schema.fields()[index];
+        let compiled = schema.field(index).expect("known field index");
+        let field = compiled.spec();
         let row = self.row;
         match schema.arrow_storage(index) {
+            ArrowStorage::Flat
+                if field.primitive.is_variable() || compiled.scalar_rules().is_some() =>
+            {
+                let view = ScalarView::new(array, field.primitive)?;
+                self.find_cell(row..limit, |pos| {
+                    Ok(view.extended_code(compiled, pos, scratch))
+                })?;
+            }
             ArrowStorage::Flat => {
                 return self.seek_flat(array, field, index, schema.prepared_rules()[index], limit);
             }
@@ -839,7 +934,7 @@ impl FailureCursor {
                     if view.keys.nulls.is_some_and(|nulls| nulls.is_null(pos)) {
                         return Ok((!field.nullable).then_some(ErrorCode::NullNotAllowed));
                     }
-                    Ok(view.values.code(field, view.key(pos)?))
+                    Ok(view.values.encoded_code(compiled, view.key(pos)?))
                 })?;
             }
             ArrowStorage::RunEndEncoded(end) => {
@@ -847,7 +942,7 @@ impl FailureCursor {
                 let mut physical = self.run.unwrap_or_else(|| runs.physical_index(row));
                 while self.row < limit {
                     self.end = runs.end(physical, limit);
-                    let code = runs.values.code(field, physical);
+                    let code = runs.values.encoded_code(compiled, physical);
                     physical += 1;
                     if code.is_some() {
                         self.code = code;

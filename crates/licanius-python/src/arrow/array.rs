@@ -1,4 +1,4 @@
-//! Preflight for the supported fixed-width C Data layouts.
+//! Preflight for the supported C Data layouts.
 use arrow_array::ffi::{FFI_ArrowArray, from_ffi_and_data_type};
 use arrow_array::{RecordBatch, StructArray};
 use arrow_buffer::{
@@ -128,9 +128,13 @@ impl<'a> ArrayView<'a> {
             }
             return Ok(None);
         }
+        let len = self.end.div_ceil(8);
+        if (bitmap as usize).checked_add(len).is_none() {
+            return Err("Arrow validity address span overflow");
+        }
         // SAFETY: C Data guarantees a readable bitmap through the checked
         // logical span. A producer's allocation extent is outside the ABI.
-        let bytes = unsafe { slice::from_raw_parts(bitmap, self.end.div_ceil(8)) };
+        let bytes = unsafe { slice::from_raw_parts(bitmap, len) };
         Ok(Some(Validity {
             bytes,
             offset: self.offset,
@@ -242,11 +246,83 @@ fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<()> {
             DataType::RunEndEncoded(ends, values) => {
                 check_runs(column, ends.data_type(), values.data_type())?
             }
+            DataType::Utf8 | DataType::Binary => {
+                check_variable::<i32>(
+                    &column,
+                    root.offset..root.end,
+                    field.data_type() == &DataType::Utf8,
+                )?;
+            }
+            DataType::LargeUtf8 | DataType::LargeBinary => {
+                check_variable::<i64>(
+                    &column,
+                    root.offset..root.end,
+                    field.data_type() == &DataType::LargeUtf8,
+                )?;
+            }
             ty => {
                 let validity = column.primitive(ty)?;
                 column.check_known_nulls(validity.map_or(0, |bits| bits.null_count(column.len)))?;
             }
         }
+    }
+    Ok(())
+}
+
+fn check_variable<T>(column: &ArrayView<'_>, rows: std::ops::Range<usize>, text: bool) -> Check<()>
+where
+    T: ArrowNativeType,
+    usize: TryFrom<T>,
+{
+    column.shape(3, 0, false)?;
+
+    let offset_bytes = column
+        .end
+        .checked_add(1)
+        .and_then(|len| len.checked_mul(size_of::<T>()))
+        .filter(|&bytes| bytes <= isize::MAX as usize)
+        .ok_or("Arrow offsets buffer span overflow")?;
+    let offset_ptr = column.buffer(1)?.cast::<T>();
+    if offset_ptr.is_null()
+        || !offset_ptr.is_aligned()
+        || (offset_ptr as usize).checked_add(offset_bytes).is_none()
+    {
+        return Err("missing, misaligned or overflowing Arrow offsets buffer");
+    }
+    // SAFETY: The producer owns and guarantees initialized offsets in the
+    // checked span. The C ABI does not expose independent allocation lengths.
+    let offsets = unsafe { slice::from_raw_parts(offset_ptr.add(column.offset), column.len + 1) };
+    let offset = |raw| usize::try_from(raw).map_err(|_| "invalid Arrow byte offset");
+    // The importer derives the buffer extent from the supplied child's final
+    // offset, even when the record root selects only a part of that child.
+    let terminal = offset(offsets[column.len])?;
+    let data = column.buffer(2)?;
+    if (column.end == 0 && terminal != 0)
+        || terminal > isize::MAX as usize
+        || (terminal != 0 && data.is_null())
+        || (data as usize).checked_add(terminal).is_none()
+    {
+        return Err("invalid Arrow data buffer span");
+    }
+
+    let validity = column.validity()?;
+    column.check_known_nulls(validity.map_or(0, |bits| bits.null_count(column.len)))?;
+    let mut previous = offset(offsets[rows.start])?;
+    if previous > terminal {
+        return Err("Arrow offset exceeds the data span");
+    }
+    for row in rows {
+        let next = offset(offsets[row + 1])?;
+        if next < previous || next > terminal {
+            return Err("Arrow offsets are decreasing or exceed the data span");
+        }
+        if text && next != previous && validity.is_none_or(|validity| validity.is_valid(row)) {
+            // SAFETY: Only present payloads are initialized. Bounds and address
+            // arithmetic were checked, and the producer owns this live span.
+            let bytes = unsafe { slice::from_raw_parts(data.add(previous), next - previous) };
+            std::str::from_utf8(bytes).map_err(|_| "invalid UTF-8 in a present Arrow string")?;
+        }
+        previous = next;
     }
     Ok(())
 }
@@ -374,6 +450,64 @@ mod tests {
     use arrow_array::types::{Int16Type, Int32Type};
     use arrow_array::{Array, DictionaryArray, Int16Array, Int32Array, RunArray, UInt8Array};
     use std::sync::Arc;
+
+    #[test]
+    fn variable_capsule_import_preserves_exported_offsets_values_and_validity() {
+        use arrow_array::{BinaryArray, LargeBinaryArray, LargeStringArray, StringArray};
+
+        let text = [Some("ignored"), None, Some("é"), Some("💡"), Some("")];
+        let binary = [
+            Some(&b"unused"[..]),
+            None,
+            Some(&b"\xff"[..]),
+            Some(&b"\0"[..]),
+            Some(&b""[..]),
+        ];
+        let original = RecordBatch::try_from_iter([
+            ("text", Arc::new(StringArray::from(text.to_vec())) as _),
+            (
+                "large_text",
+                Arc::new(LargeStringArray::from(text.to_vec())) as _,
+            ),
+            ("binary", Arc::new(BinaryArray::from(binary.to_vec())) as _),
+            (
+                "large_binary",
+                Arc::new(LargeBinaryArray::from(binary.to_vec())) as _,
+            ),
+        ])
+        .unwrap()
+        .slice(1, 4);
+
+        let (ffi_array, _schema) = to_ffi(&StructArray::from(original.clone()).to_data()).unwrap();
+        let exported: Vec<_> = (0..4)
+            .map(|index| {
+                let column = ffi_array.child(index);
+                (
+                    column.buffer(1) as usize,
+                    column.buffer(2) as usize,
+                    column.offset(),
+                    validity_address(column),
+                )
+            })
+            .collect();
+        let imported = import_batch(ffi_array, original.schema_ref()).unwrap();
+        for (index, (offsets, bytes, offset, validity)) in exported.into_iter().enumerate() {
+            let column = imported.column(index);
+            let data = column.to_data();
+            let width = if index % 2 == 0 {
+                size_of::<i32>()
+            } else {
+                size_of::<i64>()
+            };
+            assert_eq!(
+                data.buffers()[0].as_ptr() as usize,
+                offsets + offset * width
+            );
+            assert_eq!(data.buffers()[1].as_ptr() as usize, bytes);
+            assert_same_validity(validity, column.as_ref());
+            assert_eq!(column.as_ref(), original.column(index).as_ref());
+        }
+    }
 
     #[test]
     fn encoded_capsule_import_borrows_keys_ends_values_and_validity() {

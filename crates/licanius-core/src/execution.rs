@@ -148,6 +148,7 @@ impl<'schema> ArrowExecution<'schema> {
     ) -> Result<Self, CoreError> {
         let fields = schema.fields().len();
         let mut total = Accumulator::try_new(cap)?;
+        total.pattern_scratch = crate::PatternScratch::try_new(schema.max_pattern_states())?;
         let quota_fill = cap > PARALLEL_SAMPLE_CAP;
         let fill = if quota_fill {
             PrefixFill::try_new(fields)?
@@ -178,6 +179,7 @@ impl<'schema> ArrowExecution<'schema> {
         }
         for _ in 0..locals {
             let mut local = Accumulator::try_new(if quota_fill { 0 } else { cap })?;
+            local.pattern_scratch = crate::PatternScratch::try_new(schema.max_pattern_states())?;
             if schema.has_dictionary() {
                 local.dictionary_cache = DictionaryCache::try_new()?;
             }
@@ -254,7 +256,7 @@ impl<'schema> ArrowExecution<'schema> {
                 self.total.sample_limit = cap;
                 let failures = self.total.error_count - previous;
                 let quota = available_details(remaining, failures);
-                self.total.backends |= self.fill.append(
+                let backends = self.fill.append(
                     schema,
                     batch,
                     ReportPartition {
@@ -262,10 +264,10 @@ impl<'schema> ArrowExecution<'schema> {
                         index: 0,
                         failures,
                     },
-                    &mut self.total.samples,
-                    row_base,
+                    &mut self.total,
                     quota,
                 )?;
+                self.total.backends |= backends;
             } else {
                 self.total.scan_batch(schema, batch, 0..rows, None)?;
             }
@@ -294,7 +296,7 @@ impl<'schema> ArrowExecution<'schema> {
                 let mut unfilled = remaining;
                 for (index, local) in partitions.iter().enumerate() {
                     let quota = available_details(unfilled, local.error_count);
-                    self.total.backends |= self.fill.append(
+                    let backends = self.fill.append(
                         schema,
                         batch,
                         ReportPartition {
@@ -302,10 +304,10 @@ impl<'schema> ArrowExecution<'schema> {
                             index,
                             failures: local.error_count,
                         },
-                        &mut self.total.samples,
-                        row_base,
+                        &mut self.total,
                         quota,
                     )?;
+                    self.total.backends |= backends;
                     unfilled -= quota;
                     if unfilled == 0 {
                         break;
@@ -367,7 +369,17 @@ fn estimated_work(schema: &CompiledSchema, batch: &RecordBatch) -> Result<usize,
                 )?));
             }
             let nulls = array.null_count();
-            let value_work = if rule.validates_values() {
+            let value_work = if field.primitive.is_variable() {
+                let bytes_per_offset = match field.primitive {
+                    PrimitiveType::LargeUtf8 | PrimitiveType::LargeBinary => 8,
+                    _ => 4,
+                };
+                if schema.scalar_rules(index).is_some() {
+                    (rows - nulls).saturating_mul(bytes_per_offset + 8)
+                } else {
+                    0
+                }
+            } else if rule.validates_values() || schema.scalar_rules(index).is_some() {
                 let bytes = match field.primitive {
                     PrimitiveType::Bool => (rows - nulls).div_ceil(8),
                     _ => (rows - nulls).saturating_mul(

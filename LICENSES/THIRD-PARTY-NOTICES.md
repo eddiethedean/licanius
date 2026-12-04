@@ -8,6 +8,7 @@ Regenerate this inventory when `Cargo.lock` changes.
 | Crate | Version | Cargo license expression | Selected option | Included upstream files |
 |---|---:|---|---|---|
 | `ahash` | `0.8.15` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`0444c6991eead682-LICENSE-MIT`](LICENSES/third_party/0444c6991eead682-LICENSE-MIT) |
+| `aho-corasick` | `1.1.5` | `Unlicense OR MIT` | `MIT` | [`0f96a83840e146e4-LICENSE-MIT`](LICENSES/third_party/0f96a83840e146e4-LICENSE-MIT) |
 | `android_system_properties` | `0.1.6` | `MIT OR Apache-2.0` | `MIT` | [`216486f29671a426-LICENSE-APACHE`](LICENSES/third_party/216486f29671a426-LICENSE-APACHE), [`80f275e90d799911-LICENSE-MIT`](LICENSES/third_party/80f275e90d799911-LICENSE-MIT) |
 | `arrow-array` | `60.1.0` | `Apache-2.0 AND MIT` | `Apache-2.0 AND MIT` | [`a01a418b6ffb1de8-LICENSE-MIT`](LICENSES/third_party/a01a418b6ffb1de8-LICENSE-MIT), [`03548525ec3706de-LICENSE.txt`](LICENSES/third_party/03548525ec3706de-LICENSE.txt), [`e5b198d7f8093117-NOTICE.txt`](LICENSES/third_party/e5b198d7f8093117-NOTICE.txt) |
 | `arrow-buffer` | `60.2.0` | `Apache-2.0` | `Apache-2.0` | [`03548525ec3706de-LICENSE.txt`](LICENSES/third_party/03548525ec3706de-LICENSE.txt), [`e5b198d7f8093117-NOTICE.txt`](LICENSES/third_party/e5b198d7f8093117-NOTICE.txt) |
@@ -42,6 +43,7 @@ Regenerate this inventory when `Cargo.lock` changes.
 | `libc` | `0.2.191` | `MIT OR Apache-2.0` | `MIT` | [`62c7a1e35f564068-LICENSE-APACHE`](LICENSES/third_party/62c7a1e35f564068-LICENSE-APACHE), [`123a331b5dbf04c3-LICENSE-MIT`](LICENSES/third_party/123a331b5dbf04c3-LICENSE-MIT) |
 | `libm` | `0.2.16` | `MIT` | `MIT` | [`3823dda7cf046602-LICENSE.txt`](LICENSES/third_party/3823dda7cf046602-LICENSE.txt) |
 | `log` | `0.4.35` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`6485b8ed310d3f03-LICENSE-MIT`](LICENSES/third_party/6485b8ed310d3f03-LICENSE-MIT) |
+| `memchr` | `2.8.3` | `Unlicense OR MIT` | `MIT` | [`0f96a83840e146e4-LICENSE-MIT`](LICENSES/third_party/0f96a83840e146e4-LICENSE-MIT) |
 | `num-bigint` | `0.5.1` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`6485b8ed310d3f03-LICENSE-MIT`](LICENSES/third_party/6485b8ed310d3f03-LICENSE-MIT) |
 | `num-complex` | `0.4.6` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`6485b8ed310d3f03-LICENSE-MIT`](LICENSES/third_party/6485b8ed310d3f03-LICENSE-MIT) |
 | `num-integer` | `0.1.47` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`6485b8ed310d3f03-LICENSE-MIT`](LICENSES/third_party/6485b8ed310d3f03-LICENSE-MIT) |
@@ -59,6 +61,8 @@ Regenerate this inventory when `Cargo.lock` changes.
 | `r-efi` | `6.0.0` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` | `MIT` | [`d027e91dbc9cdbb2-AUTHORS`](LICENSES/third_party/d027e91dbc9cdbb2-AUTHORS) |
 | `rayon` | `1.12.0` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`0621878e61f0d0fd-LICENSE-MIT`](LICENSES/third_party/0621878e61f0d0fd-LICENSE-MIT) |
 | `rayon-core` | `1.13.0` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`0621878e61f0d0fd-LICENSE-MIT`](LICENSES/third_party/0621878e61f0d0fd-LICENSE-MIT) |
+| `regex-automata` | `0.4.19` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`6485b8ed310d3f03-LICENSE-MIT`](LICENSES/third_party/6485b8ed310d3f03-LICENSE-MIT) |
+| `regex-syntax` | `0.8.12` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](LICENSES/third_party/a60eea8175145316-LICENSE-APACHE), [`6485b8ed310d3f03-LICENSE-MIT`](LICENSES/third_party/6485b8ed310d3f03-LICENSE-MIT) |
 | `rustversion` | `1.0.23` | `MIT OR Apache-2.0` | `MIT` | [`62c7a1e35f564068-LICENSE-APACHE`](LICENSES/third_party/62c7a1e35f564068-LICENSE-APACHE), [`23f18e03dc49df91-LICENSE-MIT`](LICENSES/third_party/23f18e03dc49df91-LICENSE-MIT) |
 | `shlex` | `2.0.1` | `MIT OR Apache-2.0` | `MIT` | [`553fffcd9b1cb158-LICENSE-APACHE`](LICENSES/third_party/553fffcd9b1cb158-LICENSE-APACHE), [`4455bf75a9115410-LICENSE-MIT`](LICENSES/third_party/4455bf75a9115410-LICENSE-MIT) |
 | `slab` | `0.4.12` | `MIT` | `MIT` | [`8ce0830173fdac60-LICENSE`](LICENSES/third_party/8ce0830173fdac60-LICENSE) |

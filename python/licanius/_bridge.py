@@ -56,6 +56,8 @@ def _capacities(data: dict[str, typing.Any], *, rows: bool) -> tuple[tuple[str, 
         capacities.append(("worker_handles", data["scheduler_bytes"]))
     if data.get("summary_bytes"):
         capacities.append(("failure_summary", data["summary_bytes"]))
+    if data.get("text_scratch_bytes"):
+        capacities.append(("text_scratch", data["text_scratch_bytes"]))
     if data.get("dictionary_cache_bytes"):
         capacities.append(("dictionary_cache", data["dictionary_cache_bytes"]))
     if data.get("report_fill_bytes"):

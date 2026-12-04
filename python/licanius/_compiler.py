@@ -7,7 +7,10 @@ import types
 import typing
 from typing import Annotated, ClassVar, get_args, get_origin, get_type_hints
 
+from ._scalar_compiler import BUDGET, VARIABLE, is_scalar_rule, lower_scalar_rules
+
 from . import (
+    Binary,
     Bool,
     Column,
     Dictionary,
@@ -34,6 +37,7 @@ from . import (
     UInt32,
     UInt64,
     UInt8,
+    Utf8,
     _native,
 )
 
@@ -64,7 +68,7 @@ def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
     for item in metadata:
         if isinstance(item, Nullable):
             nullable = True
-        elif type(item) is not Column and not _is_arrow_storage(item) and not isinstance(
+        elif type(item) is not Column and not _is_arrow_storage(item) and not is_scalar_rule(item) and not isinstance(
             item, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf)
         ):
             raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
@@ -134,12 +138,21 @@ def _compile_field(name: str, annotation: object, nullable: bool, metadata: list
         primitive = Int64
     elif annotation is bool:
         primitive = Bool
-    elif annotation in (UInt8, UInt16, UInt32, UInt64, Int8, Int16, Int32, Int64, Float32, Float64, Bool):
+    elif annotation is str:
+        primitive = Utf8
+    elif annotation is bytes:
+        primitive = Binary
+    elif any(annotation is kind for kind in (UInt8, UInt16, UInt32, UInt64, Int8, Int16, Int32, Int64, Float32, Float64, Bool, *VARIABLE)):
         primitive = annotation
     else:
         raise SchemaError(
-            f"field {name!r} uses unsupported type {annotation!r}; phase 0.2 supports fixed-width integer, float, and Bool types"
+            f"field {name!r} uses an unsupported scalar annotation"
         )
+
+    if primitive in VARIABLE:
+        if any(isinstance(rule, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf)) for rule in metadata):
+            raise SchemaError("text and binary fields do not support numeric rules")
+        return primitive.__name__, nullable, None, None, ()
 
     lower: tuple[object, bool] | None = None
     upper: tuple[object, bool] | None = None
@@ -254,6 +267,8 @@ def compile_model(model: type, base: type) -> tuple[_native.NativeSchema, tuple[
         raise SchemaError(f"could not resolve schema annotations: {error}") from error
     fields = []
     storage = []
+    scalar_rules = []
+    remaining = BUDGET
     declared_names = []
     for name in declared:
         annotation = resolved.get(name)
@@ -277,11 +292,13 @@ def compile_model(model: type, base: type) -> tuple[_native.NativeSchema, tuple[
             raise SchemaError(f"field {name!r} has conflicting Column mappings")
         fields.append((external, *_compile_field(name, primitive, nullable, metadata)))
         storage.append(_arrow_storage(name, metadata))
+        rules, remaining = lower_scalar_rules(fields[-1][1], metadata, remaining)
+        scalar_rules.append(rules)
         declared_names.append(name)
     if not fields:
         raise SchemaError("a ValidationModel must declare at least one supported field")
     try:
-        native = _native.NativeSchema(fields, storage)
+        native = _native.NativeSchema(fields, storage, scalar_rules if any(scalar_rules) else None)
     except MemoryError:
         raise
     except Exception as error:

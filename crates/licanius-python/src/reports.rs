@@ -27,6 +27,9 @@ pub(super) fn validation_report_to_dict(
     }
     output.set_item("sample_bytes", plan.sample_bytes)?;
     output.set_item("schema_bytes", plan.schema_bytes)?;
+    if plan.pattern_bytes != 0 {
+        output.set_item("text_scratch_bytes", plan.pattern_bytes)?;
+    }
     if plan.dictionary_cache_bytes != 0 {
         output.set_item("dictionary_cache_bytes", plan.dictionary_cache_bytes)?;
     }
@@ -51,7 +54,7 @@ pub(super) fn validation_report_to_dict(
     }
     let errors = PyList::empty(py);
     // Only the engine's fixed diagnostic labels enter this call-local cache.
-    let mut code_names = [const { None }; ErrorCode::InvalidKey as usize];
+    let mut code_names = [const { None }; ErrorCode::COUNT];
     for sample in report.samples {
         let label = &*code_names[sample.code as usize - 1]
             .get_or_insert_with(|| PyString::new(py, sample.code.as_str()));

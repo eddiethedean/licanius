@@ -7,7 +7,7 @@ search:
 
 # Validation contract
 
-This is the engineering contract and forward design for Licanius. The [API reference](API.md) covers the 0.4.0 interface. Features scheduled after 0.4 remain proposals. Changes after release require migration notes. [0.4.0 release record](releases/0.4.0.md)
+This is the engineering contract and forward design for Licanius. The [API reference](API.md) covers the 0.4.0 interface. The 0.5 candidate implements the string, binary and membership contract below. Subsequent phases remain proposals. Changes after release require migration notes. [0.4.0 release record](releases/0.4.0.md)
 
 ## API shape
 
@@ -29,15 +29,15 @@ The [0.1 implementation plan](phases/0.1.md#2-definition-of-the-public-api) spec
 
 ## Python annotation mappings
 
-Users may mix familiar Python types and explicit Licanius descriptors within a `ValidationModel`. In 0.2.0, `float` maps to `Float64`, `int` to `Int64`, and `bool` to `Bool`. String, binary, collection and date annotations remain planned for the listed phases. The compiler normalizes supported aliases into the same canonical descriptor as the explicit annotation before applying rules. The mapping is deterministic, independent of the input, platform, value range or producer. Later mappings remain plans until their underlying type ships.
+Users may mix familiar Python types and explicit Licanius descriptors within a `ValidationModel`. In 0.2.0, `float` maps to `Float64`, `int` to `Int64`, and `bool` to `Bool`. The 0.5 candidate adds strings and binary. Collection and date annotations remain planned for the listed phases. The compiler normalizes supported aliases into the same canonical descriptor as the explicit annotation before applying rules. The mapping is deterministic, independent of the input, platform, value range or producer. Later mappings remain plans until their underlying type ships.
 
 | Python annotation | Canonical Licanius type / Arrow physical type | Phase |
 |---|---|---|
 | `float` | `Float64` / float64 | 0.1 |
 | `int` | `Int64` / int64 (signed, fixed 64-bit) | 0.2 |
 | `bool` | `Bool` / boolean | 0.2 |
-| `str` | UTF-8 / utf8 (32-bit offsets) | 0.5 |
-| `bytes` | Binary / binary (32-bit offsets) | 0.5 |
+| `str` | `Utf8` / utf8 (32-bit offsets) | 0.5 candidate |
+| `bytes` | `Binary` / binary (32-bit offsets) | 0.5 candidate |
 | `list[T]` | Supported standard list of recursively normalized `T` (32-bit offsets), including nested lists and declared models | 0.7 |
 | Nested `ValidationModel` / supported TypedDict | Fixed-schema struct with recursively compiled fields | 0.7 |
 | `datetime.date` | Date32 / date32 | 0.11 |
@@ -60,7 +60,7 @@ class Employee(ValidationModel):
 
 ## Basic constraints and reusable types
 
-Names in phases 0.1 and 0.2 are implemented. Later names are proposed and are finalized with their release gates. Constraints are declarative metadata on `Annotated[T, ...]` and are compiled once. Combine compatible constraints into one predicate/kernel pass where possible, reject unsupported rules and the [specified rule conflicts](phases/0.2.md#3-scalar-representation-and-constraints) at schema compilation, and preserve stable primary error attribution and exact counts. Compilation checks empty representable intervals, equality conflicts and excluded singleton intervals. Other combinations can compile and reject every value during validation. Rules apply to converted target values only when coercion is explicitly enabled.
+The 0.5 candidate adds the string, binary and membership rules below. Later names are proposals. Constraints are declarative metadata on `Annotated[T, ...]` and are compiled once. Combine compatible constraints into one predicate/kernel pass where possible, reject unsupported rules and the [specified rule conflicts](phases/0.2.md#3-scalar-representation-and-constraints) at schema compilation, and preserve stable primary error attribution and exact counts. Compilation checks empty representable intervals, equality conflicts and excluded singleton intervals. Other combinations can compile and reject every value during validation. Rules apply to converted target values only when coercion is explicitly enabled.
 
 | Phase | Constraint (0.3+ proposed) | Meaning |
 |---|---|---|
@@ -70,16 +70,17 @@ Names in phases 0.1 and 0.2 are implemented. Later names are proposed and are fi
 | 0.2 | `Eq(x)`, `Ne(x)`, `MultipleOf(x)` | Exact numeric equality/inequality and documented divisibility; available on supported fixed-width numeric types. |
 | 0.2 | `PositiveInt`, `NonNegativeInt`, `NegativeInt`, `NonPositiveInt` | Canonical signed Int64 plus the corresponding zero comparison. |
 | 0.5 | `MinLength(n)`, `MaxLength(n)`, `ExactLength(n)` | Inclusive lower/upper length or exact length for strings and binary values. |
+| 0.5 | `MinByteLength(n)`, `MaxByteLength(n)`, `ExactByteLength(n)` | Length checks in UTF-8 bytes on string fields. |
 | 0.7 | List length constraints | Extend min/max/exact length to supported lists. |
 | 0.5 | `StartsWith(s)`, `EndsWith(s)`, `Contains(s)`, `Pattern(p)` | Explicit string content constraints and bounded compiled regular expressions. |
 | 0.5 | `NonEmptyStr`, `NotBlank()` | UTF-8 with at least one code point; an explicit whitespace-only rejection rule, respectively. |
-| 0.5 | `OneOf(...)`, enum declarations | Exact membership in a finite declared set with immutable prepared rules. |
+| 0.5 | `OneOf(...)`, `OneOf.from_enum(EnumType)` | Exact membership in a finite declared set with immutable prepared rules. |
 | 0.5 | `Email()`, `Url()`, `Uuid()` | Documented, bounded offline string format checks. |
 | 0.12 | Field comparisons and compound predicates | Explicit cross-field and row constraints with scoped counts and ordering. |
 | 0.13 | Aggregate, uniqueness and dataset rules | Dataset-scoped constraints under the explicit memory policy. |
 
 - Numeric comparison parameters must be representable in the canonical type and valid for the rule. Exclusive endpoints are handled exactly (including signed zero, integer extrema and adjacent floats) without overflowing/narrowing bounds or introducing a hidden tolerance. `MultipleOf` requires a finite, strictly positive divisor; integer modulus semantics are exact. In 0.2, floating-point divisibility is exact on represented binary values: the exact quotient must be integral, so Float64 `0.3` is not a multiple of `0.1`. No tolerance or rounded division. See the [0.2 scalar rules](phases/0.2.md#3-scalar-representation-and-constraints) for supported repeated constraints, Bool rules and compile-time rejection. Decimal divisibility uses the declared fixed-point representation.
-- Length limits are nonnegative integers. String length counts Unicode code points, binary length counts bytes, and list length counts elements, including nullable elements. Provide separately named byte-length constraints for strings. No implicit Unicode normalization, whitespace stripping, or grapheme-cluster interpretation. Supported parent-null behavior follows field nullability; present empty values are distinct from null. `NonEmptyStr` allows whitespace-only text; `NotBlank()` uses a documented whitespace definition.
+- Length limits are nonnegative integers. String length counts Unicode code points, binary length counts bytes, and list length counts elements, including nullable elements. Use the byte-length constraints to count UTF-8 bytes on strings. No implicit Unicode normalization, whitespace stripping, or grapheme-cluster interpretation. Supported parent-null behavior follows field nullability; present empty values are distinct from null. `NonEmptyStr` allows whitespace-only text; `NotBlank()` uses a documented whitespace definition.
 - String content matching is case-sensitive by default and operates on the declared original string. `Pattern` defines its default search vs full-match behavior and any explicit options, supported syntax and pattern/input resource limits. Compile once using a bounded-complexity engine. Reject unsupported constructs instead of silently changing regex semantics.
 - Membership and enum rules compare exact canonical values under the existing null/type rules. Format checks validate syntax according to documented version/variant policies; they do not perform DNS, HTTP requests, email delivery checks, normalization or parsing to a different type. Extents such as accepted URL schemes/UUID spellings/email syntax are documented before release. Unsupported representations fail explicitly.
 - Reusable aliases compose canonical types with constraints exactly like `Annotated`, preserve the physical width and user-specified additional constraints, and incur no per-row alias dispatch. Alias normalization and all applicable constraints have identical acceptance and diagnostics to the explicit schema.
@@ -267,6 +268,10 @@ Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/boo
 ## 0.4 encoded Arrow and large reports
 
 `Dictionary(index_type)` and `RunEndEncoded(run_end_type)` declare exact Arrow storage on existing scalar fields through `Annotated`. Python record methods use the logical scalar rules for those fields. Actual nulls, including null keys, referenced null dictionary values and null runs, follow the Licanius field declaration independently of Arrow nullable metadata. Both Arrow ingestion paths check encoded structure before any import step that assumes it. Malformed encoded batches fail with `UnsupportedInputError` at any cap. Metadata checks reject extensions on encoded children even when their physical storage matches. Reports retain exact logical counts and the global row-major prefix across batches and workers. Large-cap reservations use one native sample buffer for the call. See the [0.4 implementation plan](phases/0.4.md) for supported widths, slice rules, accounting and acceptance gates.
+
+## 0.5 strings, binary and scalar constraints
+
+The 0.5 candidate adds flat `Utf8`, `LargeUtf8`, `Binary` and `LargeBinary` with borrowed Arrow buffers. Python records use exact `str` or `bytes` for either offset width. A Python surrogate reports `invalid_unicode`. A malformed Arrow layout or invalid present UTF-8 raises `UnsupportedInputError`. Existing fixed-width coercion is explicit and membership checks the resulting canonical value. The [0.5 phase plan](phases/0.5.md) specifies grammar, precedence, limits and acceptance gates.
 
 ## 0.2 streaming limits
 

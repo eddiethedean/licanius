@@ -6,6 +6,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySlice, PyString};
 use std::mem::size_of;
 
+use super::text::TextScratch;
 use crate::reports::render_failure_summary;
 
 #[derive(Clone, Copy)]
@@ -28,6 +29,7 @@ pub(super) struct RowCounters {
 }
 
 pub(super) struct RowWorkspace {
+    pub(super) text: TextScratch,
     pub(super) counters: RowCounters,
     pub(super) summary: Option<FailureCounts>,
     pub(super) samples: Vec<RowIssue>,
@@ -42,11 +44,13 @@ pub(super) struct RowWorkspace {
 
 impl RowWorkspace {
     pub(super) fn try_new(
-        field_count: usize,
+        schema: &CompiledSchema,
         max_errors: usize,
         mode: RowWorkspaceMode,
         summarize: bool,
     ) -> Result<Self, CoreError> {
+        let field_count = schema.fields().len();
+        let text = TextScratch::try_new(schema)?;
         let mut samples = Vec::new();
         samples
             .try_reserve_exact(max_errors)
@@ -109,8 +113,10 @@ impl RowWorkspace {
                 )
             })
             .and_then(|n| n.checked_add(summary.as_ref().map_or(0, FailureCounts::bytes)))
+            .and_then(|bytes| bytes.checked_add(text.bytes()))
             .ok_or(CoreError::WorkspaceOverflow)?;
         Ok(Self {
+            text,
             counters: RowCounters {
                 rows_examined: 0,
                 error_count: 0,
@@ -184,16 +190,20 @@ pub(crate) struct RowWorkspaceLayout {
     pub(crate) extra_sample_bytes: usize,
     pub(crate) conversion_bytes: usize,
     pub(crate) summary_bytes: usize,
+    pub(crate) text_scratch_bytes: usize,
     pub(crate) required_bytes: usize,
 }
 
 impl RowWorkspaceLayout {
     pub(crate) fn new(
-        field_count: usize,
+        schema: &CompiledSchema,
         max_errors: usize,
         mode: RowWorkspaceMode,
         summarize: bool,
     ) -> Result<Self, CoreError> {
+        let field_count = schema.fields().len();
+        let text_scratch_bytes =
+            TextScratch::required_bytes(schema).ok_or(CoreError::WorkspaceOverflow)?;
         let report_bytes = size_of::<RowWorkspace>();
         let field_slot_bytes = field_count
             .checked_mul(size_of::<Option<ErrorCode>>())
@@ -222,6 +232,7 @@ impl RowWorkspaceLayout {
             .and_then(|value| value.checked_add(extra_sample_bytes))
             .and_then(|value| value.checked_add(conversion_bytes))
             .and_then(|value| value.checked_add(summary_bytes))
+            .and_then(|value| value.checked_add(text_scratch_bytes))
             .ok_or(CoreError::WorkspaceOverflow)?;
         Ok(Self {
             report_bytes,
@@ -230,6 +241,7 @@ impl RowWorkspaceLayout {
             extra_sample_bytes,
             conversion_bytes,
             summary_bytes,
+            text_scratch_bytes,
             required_bytes,
         })
     }
@@ -295,6 +307,9 @@ pub(super) fn row_report_to_dict(
     )?;
     output.set_item("schema_bytes", 0)?;
     output.set_item("row_mode", true)?;
+    if workspace.text.bytes() != 0 {
+        output.set_item("text_scratch_bytes", workspace.text.bytes())?;
+    }
     output.set_item(
         "effective_workers",
         usize::from(workspace.counters.rows_examined != 0),

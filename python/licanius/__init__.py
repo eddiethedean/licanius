@@ -8,6 +8,7 @@ from typing import Annotated
 from . import _native, _schema_cache
 
 
+
 class LicaniusError(Exception):
     """Base class for Licanius errors."""
 
@@ -284,6 +285,120 @@ class Column:
         return hash(self.name) if type(self.name) is str else id(self.name)
 
 
+class Utf8:
+    """Flat Arrow UTF-8 with signed 32-bit offsets."""
+
+
+class LargeUtf8:
+    """Flat Arrow UTF-8 with signed 64-bit offsets."""
+
+
+class Binary:
+    """Flat Arrow binary with signed 32-bit offsets."""
+
+
+class LargeBinary:
+    """Flat Arrow binary with signed 64-bit offsets."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _Length:
+    value: int
+
+
+class MinLength(_Length):
+    __slots__ = ()
+
+
+class MaxLength(_Length):
+    __slots__ = ()
+
+
+class ExactLength(_Length):
+    __slots__ = ()
+
+
+class MinByteLength(_Length):
+    __slots__ = ()
+
+
+class MaxByteLength(_Length):
+    __slots__ = ()
+
+
+class ExactByteLength(_Length):
+    __slots__ = ()
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _Literal:
+    value: str
+
+
+class StartsWith(_Literal):
+    __slots__ = ()
+
+
+class EndsWith(_Literal):
+    __slots__ = ()
+
+
+class Contains(_Literal):
+    __slots__ = ()
+
+
+@dataclass(frozen=True, slots=True)
+class NotBlank:
+    """Require a character outside the documented whitespace set."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Pattern:
+    """Declare a bounded Rust Unicode regex search or full match."""
+
+    expr: str
+    mode: str = field(default="search", kw_only=True)
+
+
+@dataclass(frozen=True, slots=True, eq=False, init=False)
+class OneOf:
+    """Declare exact membership in a finite set of canonical scalar values."""
+
+    _values: tuple[object, ...]
+    _enum_type: object = field(default=None, repr=False)
+    _from_enum: bool = field(default=False, repr=False)
+
+    def __init__(self, *values: object):
+        object.__setattr__(self, "_values", values)
+        object.__setattr__(self, "_enum_type", None)
+        object.__setattr__(self, "_from_enum", False)
+
+    @classmethod
+    def from_enum(cls, enum_type: type) -> "OneOf":
+        rule = cls()
+        object.__setattr__(rule, "_enum_type", enum_type)
+        object.__setattr__(rule, "_from_enum", True)
+        return rule
+
+
+@dataclass(frozen=True, slots=True)
+class Email:
+    """Check the documented offline ASCII email syntax."""
+
+
+@dataclass(frozen=True, slots=True)
+class Url:
+    """Check the documented absolute HTTP(S) URL syntax."""
+
+
+@dataclass(frozen=True, slots=True)
+class Uuid:
+    """Check the hyphenated hexadecimal UUID spelling."""
+
+
+NonEmptyStr = Annotated[Utf8, MinLength(1)]
+
+
 PositiveFloat = Annotated[Float64, Gt(0.0)]
 NegativeFloat = Annotated[Float64, Lt(0.0)]
 NonNegativeFloat = Annotated[Float64, Ge(0.0)]
@@ -478,7 +593,10 @@ from ._results import _restore_report_state
 __all__ = [
     "CompiledSchema", "ValidationModel", "UInt8", "UInt16", "UInt32", "UInt64", "Int8", "Int16", "Int32", "Int64", "Float32", "Float64", "Bool", "Gt", "Ge",
     "Lt", "Le", "Range", "Min", "Max", "Eq", "Ne", "MultipleOf", "Nullable", "Column", "PositiveFloat",
-    "Dictionary", "RunEndEncoded",
+    "Dictionary", "RunEndEncoded", "Utf8", "LargeUtf8", "Binary", "LargeBinary",
+    "MinLength", "MaxLength", "ExactLength", "MinByteLength", "MaxByteLength", "ExactByteLength",
+    "StartsWith", "EndsWith", "Contains", "NonEmptyStr", "NotBlank", "Pattern", "OneOf",
+    "Email", "Url", "Uuid",
     "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat", "PositiveInt", "NonNegativeInt",
     "NegativeInt", "NonPositiveInt", "ValidationReport",
     "ValidationIssue", "FailureCount", "SchemaReport", "SchemaIssue", "WorkspaceEstimate", "LicaniusError",

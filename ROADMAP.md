@@ -7,7 +7,7 @@ search:
 
 # Licanius release roadmap
 
-[Licanius 0.4.0](https://pypi.org/project/licanius/0.4.0/) is the published feature baseline. The roadmap covers releases 0.1.0 through 0.18.0, with 0.5.0 through 0.18.0 still planned. Each phase has a defined scope and release gates. Dependencies flow in order. See the [API reference](docs/API.md) and [0.4.0 release record](docs/releases/0.4.0.md).
+[Licanius 0.4.0](https://pypi.org/project/licanius/0.4.0/) is the published feature baseline. The roadmap covers releases 0.1.0 through 0.18.0, with 0.5.0 in candidate verification and 0.6.0 through 0.18.0 planned. Each phase has a defined scope and release gates. Dependencies flow in order. See the [API reference](docs/API.md) and [0.4.0 release record](docs/releases/0.4.0.md).
 
 Phase 0.16.0 brings the broadest verified set of shared Licanius features to the first Node.js npm release. Phase 0.17.0 extends shared feature coverage and Arrow JS interoperability. Phase 0.18.0 adds capabilities specific to TypeScript and JavaScript.
 
@@ -123,15 +123,19 @@ Phase gates:
 
 Depends on 0.4.0. Outcome: validate common text and binary fields in Arrow and Python rows with familiar declarative rules.
 
-- Arrow UTF-8 / LargeUTF-8, binary / large binary, and exact Python str/bytes row values; `str` → UTF-8 and `bytes` → binary annotations, with alternative physical offset widths explicit. No copying value payloads internally; validate offsets and use bounded per-value algorithms.
-- Add `MinLength`, `MaxLength`, `ExactLength`, string byte-length rules, `StartsWith`, `EndsWith`, `Contains`, `NonEmptyStr`, and explicit nonblank rule. String length counts Unicode code points by default; binary length counts bytes.
-- Add compiled `Pattern` with explicit match/search semantics, supported syntax and bounded complexity; reject unsupported constructs, excessive patterns or limits at compilation.
-- Add allowed-value membership (`OneOf`), enum constraints for supported scalar types, and common string-format validators (`Email`, `Url`, `Uuid` or equivalent), using defined offline syntax and bounded algorithms. Immutable prepared rule storage and separate compile-time accounting; extend constraint composition where supported.
-- Gate **5A:** independent oracle for empty/zero-length values, safely allocated malformed offset fixtures, slices/chunks, nulls and both offset widths; ownership and exact Python row types; canonical descriptor parity for str/bytes, unsupported annotations and large-offset substitutions.
-- Gate **5B:** account metadata, prepared pattern/member storage and algorithm scratch; no expanded string/binary dataset or unbounded per-value allocation. Measure at least three string length distributions, membership cardinalities, valid/boundary/mixed-invalid cases and applicable baselines in bytes/s and rows/s; report compile and validation separately.
-- Gate **5C:** all U gates pass; document supported types/rules and reject others.
-- Gate **5E:** length/content/pattern oracle on Unicode code points vs bytes, combining marks, empty/blank/null strings, prefix/suffix/substring, exact boundaries and adversarial long inputs. Test byte-length aliases, nonempty aliases, contradictory rules, bounded regex workspace and fused compatible rules.
-- Gate **5F:** membership/enum and format syntax match independent references, including invalid/empty/null/Unicode and boundaries; duplicate/unsupported allowed values, explicit format variants, no network access or normalization, maximum rule sizes and bounded compile/runtime resources, deterministic attribution.
+The [0.5 implementation plan](docs/phases/0.5.md) specifies declarations, strict input semantics, resource limits, work packages and release evidence against published 0.4.0.
+
+- Support flat Arrow `Utf8`, `LargeUtf8`, `Binary` and `LargeBinary` with borrowed buffers. The Python aliases `str` and `bytes` select 32-bit offsets for Arrow. Both widths use exact Python `str` or `bytes` values on record paths. Variable-width encodings and views remain outside this phase.
+- Add code-point, byte and binary lengths, literal text predicates, `NonEmptyStr`, `NotBlank()` and bounded `Pattern` search and full matching.
+- Add exact `OneOf` membership, including sets declared from enum values, and offline `Email()`, `Url()` and `Uuid()` syntax checks. Preserve strict defaults and the existing fixed-width coercion matrix.
+
+Phase gates:
+
+- **5A:** verify both offset widths, alias/type parity, malformed layouts and UTF-8, nulls, slices, chunking and exactly-once ownership for C Array and C Stream.
+- **5B:** prove bounded prepared rules and checked call reservations, then execute the [benchmark protocol](docs/phases/0.5.md#7-benchmark-protocol), including installed-wheel regression controls against published 0.4.0.
+- **5C:** pass all U gates on the declared release matrix and publish supported representations, grammar, precedence, limits and release evidence.
+- **5E:** prove length, literal, nonblank and regex semantics against an independent oracle, including Unicode, composition, error ordering and adversarial inputs.
+- **5F:** prove membership, enum and format semantics against independent fixtures, including canonical values, grammar and variant boundaries, resource limits and unchanged inputs.
 
 ## 0.6.0 — optimized coercion and native JSON/CSV ingestion
 

@@ -12,6 +12,7 @@ use crate::protocol::row_iterator;
 
 mod output;
 mod scalar;
+mod text;
 mod workspace;
 
 use output::{NormalizedRows, changed_dictionary};
@@ -160,6 +161,8 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                     (!field.spec().nullable).then_some(ErrorCode::NullNotAllowed),
                     None,
                 )
+            } else if field.spec().primitive.is_variable() {
+                (workspace.text.validate(&value, field)?, None)
             } else {
                 config.row_rules[index].validate::<COERCE>(&value, field)
             };
@@ -339,8 +342,8 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     } else {
         RowWorkspaceMode::Report
     };
-    let requested = RowWorkspaceLayout::new(schema.fields().len(), max_errors, mode, SUMMARY)
-        .map_err(invalid_option)?;
+    let requested =
+        RowWorkspaceLayout::new(schema, max_errors, mode, SUMMARY).map_err(invalid_option)?;
     if requested.required_bytes > memory_budget {
         return Err(memory_budget_error(
             py,
@@ -348,7 +351,7 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             memory_budget,
         ));
     }
-    let mut workspace = RowWorkspace::try_new(schema.fields().len(), max_errors, mode, SUMMARY)
+    let mut workspace = RowWorkspace::try_new(schema, max_errors, mode, SUMMARY)
         .map_err(|_| memory_budget_error(py, requested.required_bytes, memory_budget))?;
     if workspace.managed_bytes > memory_budget {
         return Err(memory_budget_error(

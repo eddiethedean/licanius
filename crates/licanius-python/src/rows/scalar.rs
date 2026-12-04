@@ -155,8 +155,13 @@ impl RowRule {
         value: &Bound<'_, PyAny>,
         field: CompiledField<'_>,
     ) -> (Option<ErrorCode>, Option<ScalarValue>) {
-        if !matches!(self, Self::General) {
-            let code = self.strict(value);
+        let rule = if field.scalar_rules().is_some() {
+            Self::General
+        } else {
+            self
+        };
+        if !matches!(rule, Self::General) {
+            let code = rule.strict(value);
             if !COERCE || code != Some(ErrorCode::TypeMismatch) {
                 return (code, None);
             }
@@ -164,13 +169,13 @@ impl RowRule {
         let primitive = field.spec().primitive;
         if COERCE && let Ok(string) = value.cast_exact::<PyString>() {
             return match parse_text_string(string, primitive) {
-                Ok(scalar) => (self.converted(scalar, field), Some(scalar)),
+                Ok(scalar) => (rule.converted(scalar, field), Some(scalar)),
                 Err(code) => (Some(code), None),
             };
         }
         match parse_row_scalar(value, primitive, COERCE) {
             Err(code) => (Some(code), None),
-            Ok((scalar, replacement)) => (self.converted(scalar, field), replacement),
+            Ok((scalar, replacement)) => (rule.converted(scalar, field), replacement),
         }
     }
 }

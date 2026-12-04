@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (phase 0.5)
+
+- Add flat Arrow UTF-8 and binary at both offset widths and strict Python `str` and `bytes` record fields.
+- Add length and literal rules, nonblank checks, bounded regex, exact scalar membership and offline email, URL and UUID syntax checks.
+- Add text-rule diagnostics and reserves, preserving ordered counts and strict conversion semantics. Rust callers with exhaustive matches over `PrimitiveType`, `PreparedRule` or `ErrorCode` must handle the new variants.
+
 ## 0.4.0
 
 Published on December 3, 2026 (December 4 UTC) to PyPI and crates.io. All 24 required tag workflow jobs passed. See the [release record](docs/releases/0.4.0.md#distribution-and-compatibility) for the verified distribution hashes and installed-wheel results.

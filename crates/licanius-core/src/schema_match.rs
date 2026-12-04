@@ -162,6 +162,10 @@ impl From<&DataType> for SourceType {
             DataType::Float32 => Float32,
             DataType::Float64 => Float64,
             DataType::Boolean => Bool,
+            DataType::Utf8 => Utf8,
+            DataType::LargeUtf8 => LargeUtf8,
+            DataType::Binary => Binary,
+            DataType::LargeBinary => LargeBinary,
             _ => return Self::Unsupported(data_type_name(data_type)),
         })
     }

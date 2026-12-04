@@ -459,6 +459,37 @@ Native allocation failures and interpreter interruptions may propagate standard 
 
 In 0.3.0, `SchemaMismatchError`, `MemoryBudgetError`, `LimitExceededError`, and `ValidationError` preserve their structured attributes when serialized through Python process pools.
 
+## Text and binary in the 0.5 candidate
+
+Use `str` or `Utf8` for Arrow UTF-8, and `bytes` or `Binary` for Arrow binary. `LargeUtf8` and `LargeBinary` select signed 64-bit offsets. On Python record paths the types accept exact `str` and `bytes`, respectively. Use the same validation methods and worker settings.
+
+```python
+from typing import Annotated
+from licanius import ExactLength, MaxByteLength, NonEmptyStr, OneOf, ValidationModel
+
+class Event(ValidationModel):
+    name: Annotated[NonEmptyStr, MaxByteLength(128)]
+    digest: Annotated[bytes, ExactLength(32)]
+    status: Annotated[str, OneOf("new", "done")]
+
+assert Event.compile().validate_row({
+    "name": "Imported",
+    "digest": b"0" * 32,
+    "status": "new",
+}).valid
+```
+
+| Rules | Behavior |
+|---|---|
+| `MinLength(n)`, `MaxLength(n)`, `ExactLength(n)`, `NonEmptyStr` | Unicode code points on text and octets on binary. The alias requires one code point on `Utf8`. |
+| `MinByteLength(n)`, `MaxByteLength(n)`, `ExactByteLength(n)` | UTF-8 bytes on text. |
+| `StartsWith(s)`, `EndsWith(s)`, `Contains(s)`, `NotBlank()` | Literal and whitespace checks on text. |
+| `Pattern(expr, mode="search")` | Bounded regex search or full match on text. |
+| `OneOf(...)`, `OneOf.from_enum(EnumType)` | Finite membership on canonical values. |
+| `Email()`, `Url()`, `Uuid()` | Offline ASCII syntax checks on text. |
+
+ `Pattern(expr, mode="search")` searches anywhere. Set `mode="full"` to match the entire value. `OneOf.from_enum(MyEnum)` accepts the underlying stored scalars. The [phase contract](phases/0.5.md) documents all predicates, format subsets, limits, diagnostic codes and precedence. For regular expressions, workspace estimates include the reusable search arena under `text_scratch`. Python estimates also include bounded staging for regex and format inputs.
+
 ## Release scope
 
 Licanius 0.4.0 supports fixed-width numeric and Boolean fields in flat, dictionary-encoded, and run-end-encoded Arrow columns. Python record validation uses the same scalar types and supports explicit coercion. Both paths support exact optional failure summaries. See the [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) for later phases.

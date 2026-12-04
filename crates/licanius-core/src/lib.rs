@@ -8,8 +8,11 @@ mod arrow_kernels;
 mod encoded;
 mod error;
 mod execution;
+mod formats;
 mod numeric;
+mod pattern;
 mod report;
+mod scalar_rules;
 mod schema;
 mod schema_match;
 mod simd;
@@ -18,9 +21,14 @@ mod workspace;
 
 pub use error::CoreError;
 pub use execution::ArrowExecution;
+pub use formats::StringFormat;
 pub use numeric::{PreparedRule, ScalarValue, float_is_multiple};
+pub use pattern::PatternScratch;
 pub use report::{
     BoundedText, ErrorCode, ErrorSample, SAMPLE_BYTES, ValidationReport, bounded_text,
+};
+pub use scalar_rules::{
+    LengthLimits, Member, RULE_LITERAL_BYTES, RULE_SCHEMA_BYTES, ScalarRuleDeclaration, ScalarRules,
 };
 pub use schema::{
     ArrowStorage, Bound, BoundValue, CompiledField, CompiledSchema, FieldRules, FieldSpec,
