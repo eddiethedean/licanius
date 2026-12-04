@@ -54,8 +54,8 @@ pub(super) fn import_batch(array: FFI_ArrowArray, schema: &ImportSchema) -> PyRe
     let canonicalize_empty =
         check_record(&array, &schema.logical).map_err(NativeUnsupportedInputError::new_err)?;
     if canonicalize_empty {
-        // Arrow's importer discards the payload of an empty, zero-offset
-        // child. Use a canonical empty batch without importing its lone offset.
+        // Arrow's importer expects a zero terminal offset for an empty,
+        // zero-offset child. Canonicalize children without that offset.
         return Ok(RecordBatch::new_empty(Arc::clone(&schema.storage)));
     }
     let data_type = DataType::Struct(schema.storage.fields().clone());
@@ -313,13 +313,18 @@ where
 {
     column.shape(3, 0, false)?;
 
+    let offset_ptr = column.buffer(1)?.cast::<T>();
+    if column.end == 0 && offset_ptr.is_null() {
+        // Arrow C++ permits an empty, zero-offset array to omit its offsets.
+        column.validity()?;
+        return Ok(true);
+    }
     let offset_bytes = column
         .end
         .checked_add(1)
         .and_then(|len| len.checked_mul(size_of::<T>()))
         .filter(|&bytes| bytes <= isize::MAX as usize)
         .ok_or("Arrow offsets buffer span overflow")?;
-    let offset_ptr = column.buffer(1)?.cast::<T>();
     if offset_ptr.is_null()
         || !offset_ptr.is_aligned()
         || (offset_ptr as usize).checked_add(offset_bytes).is_none()

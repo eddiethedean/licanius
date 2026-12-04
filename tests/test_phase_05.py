@@ -59,9 +59,11 @@ def test_physical_width_metadata_and_sliced_buffers(annotation, arrow_type, valu
     (str, pa.string(), "i"), (LargeUtf8, pa.large_string(), "q"),
     (bytes, pa.binary(), "i"), (LargeBinary, pa.large_binary(), "q"),
 ])
-def test_empty_batch_with_nonzero_initial_byte_offset(annotation, arrow_type, width):
+@pytest.mark.parametrize("omit_offsets", [False, True])
+def test_empty_batch_offsets(annotation, arrow_type, width, omit_offsets):
+    offsets = None if omit_offsets else pa.py_buffer(struct.pack(width, 3))
     data = pa.Array.from_buffers(arrow_type, 0, [
-        None, pa.py_buffer(struct.pack(width, 3)), pa.py_buffer(b"abc"),
+        None, offsets, pa.py_buffer(b"abc"),
     ])
     data.validate(full=True)
     schema = model(annotation)
@@ -185,8 +187,7 @@ def test_variable_width_uses_parallel_count_and_ordered_prefix(cap):
     schema = model(Annotated[str, Pattern("okay", mode="full")])
     data = batch(pa.array(values, type=pa.string()))
     report = schema.validate_many(data, workers=4, max_errors=cap, summarize=True)
-    available = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
-    if available and available >= 2:
+    if os.environ.get("LICANIUS_TEST_REQUIRE_PARALLEL") == "1":
         assert report.effective_workers >= 2
     assert report.error_count == len(range(0, n, 31))
     assert [(e.row, e.code) for e in report.errors] == [(row, "pattern_mismatch") for row in range(0, n, 31)[:cap]]

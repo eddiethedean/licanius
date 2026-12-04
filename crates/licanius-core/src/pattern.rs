@@ -48,10 +48,17 @@ impl Pattern {
         self.nfa.states().len()
     }
 
-    pub(crate) fn matches(&self, text: &str, scratch: &mut PatternScratch) -> bool {
+    pub(crate) fn matches(
+        &self,
+        text: &str,
+        scratch: &mut PatternScratch,
+    ) -> Result<bool, CoreError> {
         let bytes = text.as_bytes();
         let n = self.states();
-        let (arena, rest) = scratch.0[..n * 4].split_at_mut(n * 2);
+        let scratch = scratch.0.get_mut(..n * 4).ok_or(CoreError::InvalidOption(
+            "regex scratch is too small for the compiled pattern",
+        ))?;
+        let (arena, rest) = scratch.split_at_mut(n * 2);
         let (mut current, mut next) = (StateSet::new(arena), StateSet::new(rest));
         next.clear();
         current.clear();
@@ -90,7 +97,7 @@ impl Pattern {
                         current.insert(*next);
                         None
                     }
-                    State::Match { .. } if !self.full || at == bytes.len() => return true,
+                    State::Match { .. } if !self.full || at == bytes.len() => return Ok(true),
                     State::Fail | State::Match { .. } => None,
                 };
                 if let Some(id) = consuming {
@@ -103,7 +110,7 @@ impl Pattern {
             current.clear();
             std::mem::swap(&mut current, &mut next);
         }
-        false
+        Ok(false)
     }
 }
 

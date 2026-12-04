@@ -376,3 +376,41 @@ def test_first_call_rss_excludes_verification(benchmark, monkeypatch, capsys):
     assert events == ["read peak", "compile", "read peak", "sampling stopped", "verify"]
     assert result["rss_hwm_bytes"] == 4096
     assert result["verification"] == {"valid": True}
+
+
+def test_optimized_phase_05_worker_rejects_incorrect_results(benchmark):
+    pytest.importorskip("numpy")
+    pytest.importorskip("pyarrow")
+    code = """
+import sys
+from types import SimpleNamespace
+
+sys.path.insert(0, sys.argv[1])
+from run_phase_05 import prepare
+
+for scenario, engine, bad_result, message in (
+    ("text:100:unicode:sparse:32:100:1:combined", "pyarrow", ({}, []),
+     "PyArrow result differs"),
+    ("records:10:ascii:sparse:32:100:1:output", "candidate", None,
+     "normalized record differs"),
+    ("compile:2", "candidate",
+     SimpleNamespace(validate_row=lambda row: SimpleNamespace(valid=False)),
+     "compiled schema rejected"),
+):
+    call, verify, _, _ = prepare(scenario, engine)
+    if bad_result is None:
+        report, output = call()
+        output[0]["number"] = -1
+        bad_result = report, output
+    try:
+        verify(bad_result)
+    except RuntimeError as error:
+        if message not in str(error):
+            raise
+    else:
+        sys.exit(f"optimized worker accepted an incorrect result for {scenario}")
+"""
+    subprocess.run(
+        [sys.executable, "-O", "-c", code, str(Path(benchmark.__file__).parent)],
+        check=True,
+    )

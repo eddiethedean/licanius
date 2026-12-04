@@ -4,7 +4,7 @@ use std::mem::size_of;
 
 use crate::formats::StringFormat;
 use crate::pattern::{PATTERN_INPUT_BYTES, Pattern, PatternScratch};
-use crate::{ErrorCode, PrimitiveType, ScalarValue};
+use crate::{CoreError, ErrorCode, PrimitiveType, ScalarValue};
 
 pub const RULE_SCHEMA_BYTES: usize = 8 * 1024 * 1024;
 pub const RULE_LITERAL_BYTES: usize = 4096;
@@ -350,33 +350,44 @@ impl ScalarRules {
         None
     }
 
-    pub fn check_text_tail(&self, value: &str, scratch: &mut PatternScratch) -> Option<ErrorCode> {
-        self.check_text_size(value.len() as u64).or_else(|| {
-            if self
-                .pattern
-                .as_ref()
-                .is_some_and(|pattern| !pattern.matches(value, scratch))
-            {
-                return Some(ErrorCode::PatternMismatch);
-            }
-            self.format
-                .filter(|format| !format.matches(value))
-                .map(format_code)
-        })
+    /// Runs the pattern and format rules after the earlier text predicates pass.
+    ///
+    /// Reserve scratch with `PatternScratch::try_new(self.pattern_states())` or
+    /// use the maximum state count for the schema. Returns an invalid-option
+    /// error if a pattern needs more scratch than the caller supplied.
+    pub fn check_text_tail(
+        &self,
+        value: &str,
+        scratch: &mut PatternScratch,
+    ) -> Result<Option<ErrorCode>, CoreError> {
+        if let Some(code) = self.check_text_size(value.len() as u64) {
+            return Ok(Some(code));
+        }
+        if let Some(pattern) = &self.pattern
+            && !pattern.matches(value, scratch)?
+        {
+            return Ok(Some(ErrorCode::PatternMismatch));
+        }
+        Ok(self
+            .format
+            .filter(|format| !format.matches(value))
+            .map(format_code))
     }
 
     pub(crate) fn check_text(
         &self,
         value: &str,
         scratch: &mut PatternScratch,
-    ) -> Option<ErrorCode> {
+    ) -> Result<Option<ErrorCode>, CoreError> {
         let count = if self.length == LengthLimits::default() && self.suffix.is_none() {
             0
         } else {
             value.chars().count()
         };
-        self.check_text_prefix(value.chars(), count, value.len() as u64)
-            .or_else(|| self.check_text_tail(value, scratch))
+        if let Some(code) = self.check_text_prefix(value.chars(), count, value.len() as u64) {
+            return Ok(Some(code));
+        }
+        self.check_text_tail(value, scratch)
     }
 
     fn check_members(&self, compare: impl FnMut(&Member) -> Ordering) -> Option<ErrorCode> {
@@ -456,4 +467,34 @@ fn is_whitespace(ch: char) -> bool {
     matches!(ch, '\u{0009}'..='\u{000d}' | '\u{0020}' | '\u{0085}' | '\u{00a0}'
         | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}'..='\u{2029}'
         | '\u{202f}' | '\u{205f}' | '\u{3000}')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_text_checks_require_sufficient_regex_scratch() {
+        let rules = ScalarRules::compile(
+            ScalarRuleDeclaration {
+                pattern: Some(("abc".into(), true)),
+                ..Default::default()
+            },
+            PrimitiveType::Utf8,
+        )
+        .unwrap();
+        for states in [0, rules.pattern_states() - 1] {
+            let mut scratch = PatternScratch::try_new(states).unwrap();
+            assert!(matches!(
+                rules.check_text_tail("abc", &mut scratch),
+                Err(CoreError::InvalidOption(_))
+            ));
+        }
+        let mut scratch = PatternScratch::try_new(rules.pattern_states()).unwrap();
+        assert_eq!(rules.check_text_tail("abc", &mut scratch), Ok(None));
+        assert_eq!(
+            rules.check_text_tail("ab", &mut scratch),
+            Ok(Some(ErrorCode::PatternMismatch))
+        );
+    }
 }

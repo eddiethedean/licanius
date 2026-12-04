@@ -16,7 +16,7 @@ import time
 from typing import Annotated
 
 from run_phase_02 import command_version, cpu_model, file_sha256, parent_run
-from run_phase_03 import check_artifact, report_verifier, worker
+from run_phase_03 import check_artifact, report_verifier, require, worker
 from run_phase_04 import prepare as prepare_inherited
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +37,9 @@ def cases(groups):
             for n in (100_000, 1_000_000, 5_000_000):
                 engines = ("candidate", "pyarrow") if distribution == "unicode" and n < 5_000_000 else ("candidate",)
                 yield f"text:{n}:{distribution}:sparse:32:100:1:combined", engines
+        # Match the one-worker Unicode case in a single batch large enough
+        # for the scheduler to use multiple partitions.
+        yield "text:1000000:unicode:sparse:32:100:4:combined", ("candidate",)
         for variant, width, cap, workers in (
             ("valid", 64, 0, 4), ("boundary", 64, 100, 4),
             ("dense", 64, 100_000, 4), ("sparse", 32, 100, 4),
@@ -160,9 +163,11 @@ def prepare_text(scenario, engine):
             def verify_output(result):
                 report, output = result
                 measured = verify_report(report)
-                assert output is not None and len(output) == n
-                assert all(row["number"] == index and row["text"] == "abc!" and row["raw"] == b"\xff"
-                           for index, row in enumerate(output))
+                require(output is not None and len(output) == n,
+                        "normalized output length differs from input")
+                require(all(row["number"] == index and row["text"] == "abc!" and row["raw"] == b"\xff"
+                            for index, row in enumerate(output)),
+                        "normalized record differs from the oracle")
                 measured["python_output_containers_bytes"] = sys.getsizeof(output) + sum(map(sys.getsizeof, output))
                 return measured
 
@@ -205,7 +210,8 @@ def prepare_text(scenario, engine):
 
         def verify_peer(result):
             outcome, samples = result
-            assert outcome == groups and samples == prefix[:cap]
+            require(outcome == groups and samples == prefix[:cap],
+                    "PyArrow result differs from the fixture oracle")
             return {"error_count": sum(outcome.values()), "samples": len(samples)}
 
         return compare, verify_peer, metadata, None
@@ -260,7 +266,8 @@ def prepare(scenario, engine):
         def call():
             return compile_schema((lc.OneOf(*members), lc.Pattern(r"token[0-9]{4}", mode="full")), 32)
         def verify(schema):
-            assert schema.validate_row({"text": members[-1], "raw": b"x"}).valid
+            require(schema.validate_row({"text": members[-1], "raw": b"x"}).valid,
+                    "compiled schema rejected an allowed record")
             return {"prepared_rule_bytes": schema._native_schema.prepared_scalar_bytes}
         return call, verify, {"rows": 0}, None
     layout = {"ree": "encoded", "dict": "encoded", "rows": "rows"}.get(category, "flat")
@@ -320,13 +327,13 @@ def main():
     def measure(index, scenario, engine, kind):
         site = sites["candidate"] if engine == "pyarrow" else sites[engine]
         warmups, repetitions = (args.warmups, args.repetitions) if kind == "timing" else (0, 1)
-        compile_rss = kind == "first_call_rss" and scenario.startswith("compile:")
+        first_call_rss = kind == "first_call_rss"
         record = parent_run(
             Path(__file__).resolve(), scenario, engine, site, index, warmups, repetitions, 0.5, env,
-            sample_before_verification=compile_rss,
+            sample_before_verification=first_call_rss,
         )
-        if compile_rss:
-            record["rss_scope"] = "compile_before_verification"
+        if first_call_rss:
+            record["rss_scope"] = "first_call_before_verification"
         evidence["runs"].append({"kind": kind, **record})
         args.output.write_text(json.dumps(evidence, separators=(",", ":")) + "\n")
         print(f"{kind} {index + 1} {scenario} {engine}", flush=True)

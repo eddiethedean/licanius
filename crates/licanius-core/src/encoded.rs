@@ -172,23 +172,22 @@ impl<'a> ScalarView<'a> {
             return Ok((!field.spec().nullable).then_some(ErrorCode::NullNotAllowed));
         }
         let rules = field.scalar_rules();
+        let check_text = |text: &str, scratch: &mut PatternScratch| {
+            rules.map_or(Ok(None), |rules| rules.check_text(text, scratch))
+        };
         let check_bytes = |bytes: &[u8], scratch: &mut PatternScratch| {
             if field.spec().primitive.is_text() {
                 let text = std::str::from_utf8(bytes).map_err(|_| {
                     CoreError::BatchSchema("invalid UTF-8 in a present Arrow string")
                 })?;
-                Ok(rules.and_then(|rules| rules.check_text(text, scratch)))
+                check_text(text, scratch)
             } else {
                 Ok(rules.and_then(|rules| rules.check_binary(bytes)))
             }
         };
         match &self.values {
-            Values::Utf8(values) => {
-                Ok(rules.and_then(|rules| rules.check_text(values.value(index), scratch)))
-            }
-            Values::LargeUtf8(values) => {
-                Ok(rules.and_then(|rules| rules.check_text(values.value(index), scratch)))
-            }
+            Values::Utf8(values) => check_text(values.value(index), scratch),
+            Values::LargeUtf8(values) => check_text(values.value(index), scratch),
             Values::Binary(values) => check_bytes(values.value(index), scratch),
             Values::LargeBinary(values) => check_bytes(values.value(index), scratch),
             _ => Ok(field.check_scalar(self.values.scalar(index))),

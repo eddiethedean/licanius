@@ -3,6 +3,8 @@ use licanius_core::{CompiledField, CompiledSchema, CoreError, ErrorCode, Pattern
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyString};
 
+use crate::errors::invalid_option;
+
 #[derive(Default)]
 pub(super) struct TextScratch {
     regex: PatternScratch,
@@ -85,6 +87,8 @@ impl TextScratch {
                 .extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
         }
         let value = std::str::from_utf8(&self.staging).expect("only encoded Unicode scalars");
-        Ok(rules.check_text_tail(value, &mut self.regex))
+        rules
+            .check_text_tail(value, &mut self.regex)
+            .map_err(invalid_option)
     }
 }
