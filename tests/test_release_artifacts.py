@@ -7,8 +7,8 @@ import pytest
 
 from scripts import release_artifacts
 from scripts.release_artifacts import (
-    RELEASE_TARGETS, check_sdist, check_wheel, distribution_hashes, expected_license_files,
-    prepare, validate_release_maintainer, validate_tag, verify,
+    RELEASE_TARGETS, check_sdist, check_wheel, check_wheel_license_bundle, distribution_hashes,
+    expected_license_files, prepare, validate_release_maintainer, validate_tag, verify,
 )
 
 
@@ -205,11 +205,79 @@ def _write_sdist(path, version, project, omit=None):
             archive.add(project / relative, arcname=prefix + relative)
 
 
+@pytest.mark.parametrize(
+    "write_artifact, check_artifact, filename",
+    [
+        (_write_wheel, check_wheel_license_bundle, "licanius-0.1.0-cp311-abi3-win_amd64.whl"),
+        (_write_sdist, check_sdist, "licanius-0.1.0.tar.gz"),
+    ],
+    ids=["wheel", "sdist"],
+)
+@pytest.mark.parametrize(
+    "relative", ["LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md", "LICENSES/third_party/dependency.txt"],
+)
+@pytest.mark.parametrize("change", ["empty", "different", "crlf"])
+def test_packaged_license_matches_source(
+    tmp_path, write_artifact, check_artifact, filename, relative, change,
+):
+    project = _license_tree(tmp_path / "project")
+    source = project / relative
+    original = source.read_bytes().replace(b"\r\n", b"\n")
+    if change == "empty":
+        source.write_bytes(b"")
+    elif change == "different":
+        source.write_bytes(b"!" + original[1:])
+    else:
+        source.write_bytes(original.replace(b"\n", b"\r\n"))
+
+    artifact = tmp_path / filename
+    write_artifact(artifact, "0.1.0", project)
+    source.write_bytes(original)
+
+    if change == "crlf":
+        check_artifact(artifact, version="0.1.0", project_root=project)
+    else:
+        with pytest.raises(ValueError, match="license contents differ") as exc:
+            check_artifact(artifact, version="0.1.0", project_root=project)
+        assert str(exc.value).endswith(relative)
+
+
 def test_sdist_carries_license_and_all_third_party_notices(tmp_path):
     project = _license_tree(tmp_path / "project")
     sdist = tmp_path / "licanius-0.1.0.tar.gz"
     _write_sdist(sdist, "0.1.0", project)
     check_sdist(sdist, "0.1.0", project)
+
+
+@pytest.mark.parametrize(
+    "entry_type",
+    [tarfile.REGTYPE, tarfile.SYMTYPE, tarfile.LNKTYPE],
+    ids=["regular-file", "symlink", "hard-link"],
+)
+def test_sdist_rejects_duplicate_license_paths(tmp_path, entry_type):
+    project = _license_tree(tmp_path / "project")
+    sdist = tmp_path / "licanius-0.1.0.tar.gz"
+    relative = "LICENSES/third_party/dependency.txt"
+    _write_sdist(sdist, "0.1.0", project)
+
+    name = f"licanius-0.1.0/{relative}"
+    with tarfile.open(sdist, "r:gz") as source:
+        members = [(member, source.extractfile(member).read()) for member in source]
+    with tarfile.open(sdist, "w:gz") as archive:
+        for member, data in members:
+            archive.addfile(member, BytesIO(data))
+        duplicate = tarfile.TarInfo(name)
+        duplicate.type = entry_type
+        if duplicate.isfile():
+            data = (project / relative).read_bytes()
+            duplicate.size = len(data)
+            archive.addfile(duplicate, BytesIO(data))
+        else:
+            archive.addfile(duplicate)
+
+    with pytest.raises(ValueError, match="Duplicate source archive license entry") as exc:
+        check_sdist(sdist, "0.1.0", project)
+    assert str(exc.value).endswith(relative)
 
 
 @pytest.mark.parametrize("missing", ["LICENSE", "LICENSES/third_party/dependency.txt"])
