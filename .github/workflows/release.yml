@@ -1,4 +1,4 @@
-name: Release to PyPI and crates.io
+name: Release to PyPI, crates.io, and GitHub
 on:
   push:
     tags:
@@ -128,3 +128,45 @@ jobs:
           user: __token__
           password: ${{ secrets.PYPI_API_TOKEN }}
           packages-dir: release/dist/
+
+  publish-github:
+    name: Publish GitHub Release
+    needs: [publish, publish-python-crate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Publish release notes for the validated tag
+        shell: bash
+        run: |
+          tag_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" \
+            -H 'Accept: application/vnd.github.sha')"
+          if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::Release tag $GITHUB_REF_NAME points to $tag_commit, but CI tested $GITHUB_SHA."
+            exit 1
+          fi
+
+          if published="$(gh release view "$GITHUB_REF_NAME" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease) | not')"; then
+            if [[ "$published" == true ]]; then
+              echo "GitHub Release $GITHUB_REF_NAME is already published."
+              exit 0
+            fi
+            echo "::error::An existing draft or prerelease needs maintainer review for $GITHUB_REF_NAME."
+            exit 1
+          fi
+
+          version="${GITHUB_REF_NAME#v}"
+          repository_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          notes="$(cat <<EOF
+          - [PyPI packages](https://pypi.org/project/licanius/${version}/#files)
+          - [licanius-core](https://crates.io/crates/licanius-core/${version}) and [licanius-python](https://crates.io/crates/licanius-python/${version}) on crates.io
+          - [Versioned documentation](https://licanius.readthedocs.io/en/${GITHUB_REF_NAME}/)
+          - [Changelog](${repository_url}/blob/${GITHUB_REF_NAME}/CHANGELOG.md) and [release evidence and limitations](${repository_url}/blob/${GITHUB_REF_NAME}/docs/releases/${version}.md)
+          - [Release workflow run](${repository_url}/actions/runs/${GITHUB_RUN_ID})
+          EOF
+          )"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Licanius $version" \
+            --generate-notes --notes "$notes"
