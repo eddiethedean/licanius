@@ -373,110 +373,127 @@ impl Accumulator {
             };
             return self.scan_summarized(index, start_row, len, code_at);
         }
-        let (reducer, backend) = range.map_or(
-            (A::Native::count as Reducer<A::Native>, PORTABLE),
-            |(lo, hi)| A::Native::reducer(lo, hi, len, validity.is_none()),
-        );
-        self.backends |= backend;
+        let Some(validity) = validity else {
+            let (reducer, backend) = range.map_or(
+                (A::Native::count as Reducer<A::Native>, PORTABLE),
+                |(lo, hi)| A::Native::reducer(lo, hi, len, true),
+            );
+            self.backends |= backend;
+            return self.scan_values(
+                values,
+                start_row,
+                index,
+                |slice| match range {
+                    Some((lo, hi)) => reducer(slice, lo, hi),
+                    None => count_by_code(slice, code),
+                },
+                code,
+            );
+        };
+        self.backends |= PORTABLE;
         let count = |slice: &[A::Native]| match range {
-            Some((lo, hi)) => reducer(slice, lo, hi),
-            None => slice
-                .iter()
-                .fold(0, |n, &value| n + usize::from(code(value).is_some())),
+            Some((lo, hi)) => A::Native::count(slice, lo, hi),
+            None => count_by_code(slice, code),
         };
         // Read only valid payloads. For mostly-valid columns, long contiguous spans
         // keep the same vectorizable reducer as the no-null path. Dense or fragmented
         // validity uses bounded 64-bit words and visits only set (valid) bits.
-        if let Some(validity) = validity {
-            if known_null_count.is_some_and(|count| count <= len / 8) || {
-                // Density alone is insufficient: a clustered 50% mask still has
-                // long valid spans. Probe up to 16 words for run fragmentation.
-                let chunks = validity.chunks();
-                let (runs, words) = chunks
-                    .iter_padded()
-                    .take(16)
-                    .fold((0, 0), |(runs, words), word| {
-                        (runs + (word & !(word << 1)).count_ones(), words + 1)
-                    });
-                runs <= 2 * words
-            } {
-                let mut previous = 0;
-                for (start, end) in validity.valid_slices() {
-                    if !field.nullable {
-                        self.null_run(start_row + previous, start_row + start, index)?;
+        if known_null_count.is_some_and(|count| count <= len / 8) || {
+            // Density alone is insufficient: a clustered 50% mask still has
+            // long valid spans. Probe up to 16 words for run fragmentation.
+            let chunks = validity.chunks();
+            let (runs, words) = chunks
+                .iter_padded()
+                .take(16)
+                .fold((0, 0), |(runs, words), word| {
+                    (runs + (word & !(word << 1)).count_ones(), words + 1)
+                });
+            runs <= 2 * words
+        } {
+            let mut runs = validity.valid_slices();
+            let mut previous = 0;
+            for (start, end) in runs.by_ref() {
+                if !self.can_sample(self.rows_examined + (start_row + previous) as u64, index) {
+                    // The rest of this field cannot change the ordered prefix.
+                    // Each disjoint span contributes at most its length, so
+                    // combine their counts before updating the checked total.
+                    let mut bad = count(&values[start..end]);
+                    let mut present = end - start;
+                    for (start, end) in runs {
+                        bad += count(&values[start..end]);
+                        present += end - start;
                     }
-                    self.scan_values(&values[start..end], start_row + start, index, count, code)?;
-                    previous = end;
+                    if !field.nullable {
+                        bad += len - previous - present;
+                    }
+                    return self.add_errors(bad as u64);
                 }
                 if !field.nullable {
-                    self.null_run(start_row + previous, start_row + len, index)?;
+                    self.null_run(start_row + previous, start_row + start, index)?;
                 }
-            } else {
-                let chunks = validity.chunks();
-                for (word_index, word) in chunks.iter_padded().enumerate() {
-                    let start = word_index * 64;
-                    let end = start.saturating_add(64).min(values.len());
-                    let mask = low_bits(end - start);
-                    let valid = word & mask;
-                    if valid == mask {
-                        self.scan_values(
-                            &values[start..end],
-                            start_row + start,
-                            index,
-                            count,
-                            code,
-                        )?;
-                        continue;
-                    }
-                    let null_bad = if field.nullable { 0 } else { mask & !valid };
-                    let values = &values[start..end];
-                    // Count before producing diagnostic codes. Select the typed
-                    // comparison once per word, and read only valid payloads.
-                    let numeric_bad = match range {
-                        Some((lo, hi)) => {
-                            count_valid_word(values, valid, |v| A::Native::bad(v, lo, hi))
-                        }
-                        None => count_valid_word(values, valid, |v| code(v).is_some()),
-                    };
-                    let bad = numeric_bad + null_bad.count_ones() as usize;
-                    self.add_errors(bad as u64)?;
-                    if bad == 0
-                        || !self.can_sample(self.rows_examined + (start_row + start) as u64, index)
-                    {
-                        continue;
-                    }
-                    // If numeric count is zero, examine null positions only. Otherwise
-                    // inspect valid and required-null positions to preserve row order.
-                    let mut candidates = if numeric_bad == 0 {
-                        null_bad
-                    } else {
-                        valid | null_bad
-                    };
-                    let mut remaining = bad;
-                    while candidates != 0 {
-                        let bit = candidates.trailing_zeros() as usize;
-                        let row = self.rows_examined + (start_row + start + bit) as u64;
-                        if !self.can_sample(row, index) {
-                            break;
-                        }
-                        let reason = if valid & (1u64 << bit) == 0 {
-                            Some(ErrorCode::NullNotAllowed)
-                        } else {
-                            code(values[bit])
-                        };
-                        if let Some(reason) = reason {
-                            self.sample(row, index, reason);
-                            remaining -= 1;
-                            if remaining == 0 {
-                                break;
-                            }
-                        }
-                        candidates &= candidates - 1;
-                    }
-                }
+                self.scan_values(&values[start..end], start_row + start, index, count, code)?;
+                previous = end;
+            }
+            if !field.nullable {
+                self.null_run(start_row + previous, start_row + len, index)?;
             }
         } else {
-            self.scan_values(values, start_row, index, count, code)?;
+            let chunks = validity.chunks();
+            for (word_index, word) in chunks.iter_padded().enumerate() {
+                let start = word_index * 64;
+                let end = start.saturating_add(64).min(values.len());
+                let mask = low_bits(end - start);
+                let valid = word & mask;
+                if valid == mask {
+                    self.scan_values(&values[start..end], start_row + start, index, count, code)?;
+                    continue;
+                }
+                let null_bad = if field.nullable { 0 } else { mask & !valid };
+                let values = &values[start..end];
+                // Count before producing diagnostic codes. Select the typed
+                // comparison once per word, and read only valid payloads.
+                let numeric_bad = match range {
+                    Some((lo, hi)) => {
+                        count_valid_word(values, valid, |v| A::Native::bad(v, lo, hi))
+                    }
+                    None => count_valid_word(values, valid, |v| code(v).is_some()),
+                };
+                let bad = numeric_bad + null_bad.count_ones() as usize;
+                self.add_errors(bad as u64)?;
+                if bad == 0
+                    || !self.can_sample(self.rows_examined + (start_row + start) as u64, index)
+                {
+                    continue;
+                }
+                // If numeric count is zero, examine null positions only. Otherwise
+                // inspect valid and required-null positions to preserve row order.
+                let mut candidates = if numeric_bad == 0 {
+                    null_bad
+                } else {
+                    valid | null_bad
+                };
+                let mut remaining = bad;
+                while candidates != 0 {
+                    let bit = candidates.trailing_zeros() as usize;
+                    let row = self.rows_examined + (start_row + start + bit) as u64;
+                    if !self.can_sample(row, index) {
+                        break;
+                    }
+                    let reason = if valid & (1u64 << bit) == 0 {
+                        Some(ErrorCode::NullNotAllowed)
+                    } else {
+                        code(values[bit])
+                    };
+                    if let Some(reason) = reason {
+                        self.sample(row, index, reason);
+                        remaining -= 1;
+                        if remaining == 0 {
+                            break;
+                        }
+                    }
+                    candidates &= candidates - 1;
+                }
+            }
         }
         Ok(())
     }
@@ -728,6 +745,13 @@ fn low_bits(len: usize) -> u64 {
     } else {
         (1u64 << len) - 1
     }
+}
+
+#[inline]
+fn count_by_code<T: Copy>(values: &[T], code: impl Fn(T) -> Option<ErrorCode>) -> usize {
+    values
+        .iter()
+        .fold(0, |n, &value| n + usize::from(code(value).is_some()))
 }
 
 /// Count selected positions without touching null payloads. Regular alternating

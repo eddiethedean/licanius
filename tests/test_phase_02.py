@@ -1,5 +1,6 @@
 """Initial fixed-width Arrow coverage for phase 0.2."""
 
+import math
 import traceback
 from typing import Annotated
 
@@ -250,6 +251,59 @@ def test_adaptive_validity_words_match_independent_oracle(density, offset, fragm
         report = Row.compile().validate_many(table, max_errors=cap)
         assert report.error_count == len(expected)
         assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
+
+
+@pytest.mark.parametrize("stream", [False, True], ids=["c-array", "c-stream"])
+@pytest.mark.parametrize("cap", [0, 1, 100, 10_000])
+def test_sparse_float_nulls_count_tail_after_prefix_is_full(stream, cap):
+    from licanius import Range
+
+    class Sparse(ValidationModel):
+        required: Annotated[Float64, Range(1, 8)]
+        optional: Annotated[Float64, Range(1, 8)] | None
+
+    def float_values(index):
+        if index % 32 == 1:
+            return None
+        if index % 53 == 0:
+            return float("nan")
+        return 0.0 if index % 32 == 0 else 3.0
+
+    columns = (
+        [float_values(index) for index in range(4099)],
+        [float_values(index + 13) for index in range(4099)],
+    )
+    names = ("required", "optional")
+    offset = 63
+    batch = pa.record_batch(
+        [pa.array(values, pa.float64()) for values in columns], names=names
+    ).slice(offset)
+    expected = []
+    for row, pair in enumerate(zip(*(values[offset:] for values in columns))):
+        for field, value in enumerate(pair):
+            if value is None:
+                if field == 0:
+                    expected.append((row, names[field], "null_not_allowed"))
+            elif not math.isfinite(value):
+                expected.append((row, names[field], "non_finite"))
+            elif value < 1:
+                expected.append((row, names[field], "lower_bound"))
+
+    class ArrayOnly:
+        def __arrow_c_array__(self):
+            return batch.__arrow_c_array__()
+
+    if stream:
+        source = pa.RecordBatchReader.from_batches(
+            batch.schema, [batch.slice(0, 1057), batch.slice(1057), batch.slice(batch.num_rows)]
+        )
+    else:
+        source = ArrayOnly()
+    report = Sparse.compile().validate_many(source, max_errors=cap)
+    assert report.rows_examined == batch.num_rows
+    assert report.error_count == len(expected)
+    assert report.truncated == (len(expected) > cap)
+    assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]
 
 
 @pytest.mark.parametrize('offset', [0, 1, 63])

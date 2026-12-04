@@ -5,7 +5,7 @@ use licanius_core::{
 };
 use pyo3::exceptions::{PyMemoryError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyDict, PyList, PyString};
+use pyo3::types::{PyAny, PyDict, PyList, PyString, PyTuple};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -301,7 +301,7 @@ impl NativeSchema {
         })
     }
 
-    #[pyo3(signature = (source, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_batches=None, workers=1, summarize=false))]
+    #[pyo3(signature = (source, max_errors, memory_budget, max_batches, workers, summarize, /))]
     fn validate_many(
         &self,
         source: &Bound<'_, PyAny>,
@@ -310,7 +310,7 @@ impl NativeSchema {
         max_batches: Option<usize>,
         workers: usize,
         summarize: bool,
-    ) -> PyResult<Py<PyDict>> {
+    ) -> PyResult<Py<PyTuple>> {
         arrow::validate_many(
             &self.schema,
             &self.import_schema,

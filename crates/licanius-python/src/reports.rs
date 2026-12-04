@@ -4,54 +4,32 @@ use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 
 use crate::NativeSchemaMismatchError;
 
-pub(super) fn validation_report_to_dict(
+/// Pack the fixed Arrow report fields for the private Python bridge.
+pub(super) fn validation_report_to_tuple(
     py: Python<'_>,
     report: licanius_core::ValidationReport,
     fields: &[FieldSpec],
     report_names: &[Py<PyString>],
-) -> PyResult<Py<PyDict>> {
-    let output = PyDict::new(py);
-    output.set_item("rows_examined", report.rows_examined)?;
-    output.set_item("error_count", report.error_count)?;
-    output.set_item("valid", report.error_count == 0)?;
-    output.set_item(
-        "truncated",
-        report.error_count > report.samples.len() as u64,
-    )?;
+) -> PyResult<Py<PyTuple>> {
     let plan = report.plan;
-    output.set_item("managed_bytes", plan.required_bytes)?;
-    output.set_item("report_bytes", plan.report_bytes)?;
-    output.set_item("field_view_bytes", plan.field_view_bytes)?;
-    if plan.report_fill_bytes != 0 {
-        output.set_item("report_fill_bytes", plan.report_fill_bytes)?;
-    }
-    output.set_item("sample_bytes", plan.sample_bytes)?;
-    output.set_item("schema_bytes", plan.schema_bytes)?;
-    if plan.pattern_bytes != 0 {
-        output.set_item("text_scratch_bytes", plan.pattern_bytes)?;
-    }
-    if plan.dictionary_cache_bytes != 0 {
-        output.set_item("dictionary_cache_bytes", plan.dictionary_cache_bytes)?;
-    }
-    if plan.partition_bytes != 0 {
-        output.set_item("partition_bytes", plan.partition_bytes)?;
-        output.set_item("scheduler_bytes", plan.scheduler_bytes)?;
-    }
-    if plan.requested_workers != 1 {
-        output.set_item("requested_workers", plan.requested_workers)?;
-    }
-    output.set_item("effective_workers", report.effective_workers)?;
-    let backends = report.simd_backends();
-    if !backends.is_empty() {
-        output.set_item("simd_backends", PyTuple::new(py, backends.iter().copied())?)?;
-    }
-    if let Some(summary) = &report.summary {
-        output.set_item("summary_bytes", plan.summary_bytes)?;
-        output.set_item(
-            "failure_summary",
-            render_failure_summary(py, summary, fields)?,
-        )?;
-    }
+    let capacities = (
+        plan.report_bytes,
+        plan.field_view_bytes,
+        plan.sample_bytes,
+        plan.schema_bytes,
+        plan.partition_bytes,
+        plan.scheduler_bytes,
+        plan.summary_bytes,
+        plan.pattern_bytes,
+        plan.dictionary_cache_bytes,
+        plan.report_fill_bytes,
+    );
+    let backends = PyTuple::new(py, report.simd_backends().iter().copied())?;
+    let summary = report
+        .summary
+        .as_ref()
+        .map(|summary| render_failure_summary(py, summary, fields))
+        .transpose()?;
     let errors = PyList::empty(py);
     // Only the engine's fixed diagnostic labels enter this call-local cache.
     let mut code_names = [const { None }; ErrorCode::COUNT];
@@ -65,8 +43,19 @@ pub(super) fn validation_report_to_dict(
             label,
         ))?;
     }
-    output.set_item("errors", errors)?;
-    Ok(output.into())
+    Ok((
+        report.rows_examined,
+        report.error_count,
+        plan.required_bytes,
+        capacities,
+        plan.requested_workers,
+        report.effective_workers,
+        backends,
+        summary,
+        errors,
+    )
+        .into_pyobject(py)?
+        .unbind())
 }
 
 pub(super) fn render_failure_summary<'py>(

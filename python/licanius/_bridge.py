@@ -40,28 +40,50 @@ def _summary_option(summarize: object) -> None:
         raise InvalidOptionError("summarize must be an exact bool")
 
 
+_ARROW_CAPACITY_FIELDS = (
+    "report_bytes", "field_view_bytes", "sample_bytes", "schema_bytes",
+    "partition_bytes", "scheduler_bytes", "summary_bytes", "text_scratch_bytes",
+    "dictionary_cache_bytes", "report_fill_bytes",
+)
+
+
+def _arrow_capacities(values: tuple[int, ...]) -> tuple[tuple[str, int], ...]:
+    report, views, samples, schema, partitions, scheduler, summary, text, dictionary, fill = values
+    required = (
+        ("report", report), ("primitive_field_views", views),
+        ("sample_records", samples), ("schema_compatibility", schema),
+    )
+    if not (partitions or summary or text or dictionary or fill):
+        return required
+
+    extra = []
+    if partitions:
+        extra.extend((("worker_partitions", partitions), ("worker_handles", scheduler)))
+    for name, size in (
+        ("failure_summary", summary), ("text_scratch", text),
+        ("dictionary_cache", dictionary), ("report_fill", fill),
+    ):
+        if size:
+            extra.append((name, size))
+    return required + tuple(extra)
+
+
 def _capacities(data: dict[str, typing.Any], *, rows: bool) -> tuple[tuple[str, int], ...]:
+    if not rows:
+        return _arrow_capacities(tuple(data.get(name, 0) for name in _ARROW_CAPACITY_FIELDS))
     capacities = [
         ("report", data["report_bytes"]),
-        ("row_field_slots" if rows else "primitive_field_views", data["field_view_bytes"]),
+        ("row_field_slots", data["field_view_bytes"]),
         ("sample_records", data["sample_bytes"]),
+        ("extra_key_samples", data["extra_sample_bytes"]),
     ]
-    if rows:
-        capacities.append(("extra_key_samples", data["extra_sample_bytes"]))
-        if data["conversion_bytes"]:
-            capacities.append(("conversion_values", data["conversion_bytes"]))
+    if data["conversion_bytes"]:
+        capacities.append(("conversion_values", data["conversion_bytes"]))
     capacities.append(("schema_compatibility", data["schema_bytes"]))
-    if data.get("partition_bytes"):
-        capacities.append(("worker_partitions", data["partition_bytes"]))
-        capacities.append(("worker_handles", data["scheduler_bytes"]))
     if data.get("summary_bytes"):
         capacities.append(("failure_summary", data["summary_bytes"]))
     if data.get("text_scratch_bytes"):
         capacities.append(("text_scratch", data["text_scratch_bytes"]))
-    if data.get("dictionary_cache_bytes"):
-        capacities.append(("dictionary_cache", data["dictionary_cache_bytes"]))
-    if data.get("report_fill_bytes"):
-        capacities.append(("report_fill", data["report_fill_bytes"]))
     return tuple(capacities)
 
 
@@ -101,6 +123,16 @@ def _issue_from_native(
     _set_issue_field(issue, field)
     _set_issue_code(issue, code)
     return issue
+
+
+def _arrow_report_from_native(data: tuple[typing.Any, ...]) -> ValidationReport:
+    rows, count, managed, capacities, requested, effective, backends, summary, errors = data
+    issues = tuple(starmap(_issue_from_native, errors)) if errors else ()
+    return ValidationReport(
+        rows, count, issues, count == 0, count > len(issues), managed,
+        _arrow_capacities(capacities), requested, effective, backends,
+        None if summary is None else tuple(FailureCount(*item) for item in summary),
+    )
 
 
 def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:

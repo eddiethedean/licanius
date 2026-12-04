@@ -504,14 +504,13 @@ class CompiledSchema:
             max_batches = _option_int("max_batches", max_batches)
         try:
             data = self._native_schema.validate_many(
-                source, max_errors=cap, memory_budget=budget, max_batches=max_batches,
-                workers=workers, summarize=summarize
+                source, cap, budget, max_batches, workers, summarize
             )
         except MemoryError:
             raise
         except Exception as error:
             raise _translate_native_error(error, annotation_aliases=self._annotation_aliases) from error
-        return _report_from_native(data)
+        return _arrow_report_from_native(data)
 
     def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False, summarize: bool = False) -> ValidationReport:
         _summary_option(summarize)
@@ -599,6 +598,7 @@ class ValidationModel:
 # These modules use the public classes defined above.
 from . import _compiler
 from ._bridge import (
+    _arrow_report_from_native,
     _option_int,
     _report_from_native,
     _schema_report_from_native,

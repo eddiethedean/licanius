@@ -7,7 +7,7 @@ use licanius_core::{
 };
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyString};
+use pyo3::types::{PyDict, PyString, PyTuple};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::OnceLock;
 
@@ -16,7 +16,7 @@ use crate::errors::{
     invalid_option, map_core_error, map_schema_error, memory_budget_error,
 };
 use crate::protocol::optional_protocol;
-use crate::reports::{schema_mismatch, schema_report_to_dict, validation_report_to_dict};
+use crate::reports::{schema_mismatch, schema_report_to_dict, validation_report_to_tuple};
 use crate::validate_count;
 
 mod array;
@@ -149,7 +149,7 @@ pub(super) fn validate_many(
     report_names: &[Py<PyString>],
     source: &Bound<'_, PyAny>,
     request: ArrowRequest,
-) -> PyResult<Py<PyDict>> {
+) -> PyResult<Py<PyTuple>> {
     let py = source.py();
     let SchemaRequest {
         max_errors,
@@ -243,7 +243,7 @@ fn validate_array(
     pair: &Bound<'_, PyAny>,
     call: ArrowCall<'_>,
     mut execution: ArrowExecution<'_>,
-) -> PyResult<Py<PyDict>> {
+) -> PyResult<Py<PyTuple>> {
     let ArrowCall {
         schema,
         import_schema,
@@ -268,7 +268,7 @@ fn validate_array(
     let report = execution
         .finish()
         .map_err(|error| map_core_error(py, error, memory_budget))?;
-    validation_report_to_dict(py, report, schema.fields(), report_names)
+    validation_report_to_tuple(py, report, schema.fields(), report_names)
 }
 
 fn validate_stream(
@@ -276,7 +276,7 @@ fn validate_stream(
     capsule: &Bound<'_, PyAny>,
     call: ArrowCall<'_>,
     mut execution: ArrowExecution<'_>,
-) -> PyResult<Py<PyDict>> {
+) -> PyResult<Py<PyTuple>> {
     let ArrowCall {
         schema,
         import_schema,
@@ -315,7 +315,7 @@ fn validate_stream(
     let report = execution
         .finish()
         .map_err(|error| map_core_error(py, error, memory_budget))?;
-    validation_report_to_dict(py, report, schema.fields(), report_names)
+    validation_report_to_tuple(py, report, schema.fields(), report_names)
 }
 
 fn scan_arrow_batch(
