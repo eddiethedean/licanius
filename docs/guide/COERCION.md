@@ -31,7 +31,7 @@ assert rows[0]["percent"] == "25"
 | `bool` | Bool only |
 | `None` | Nullable fields only |
 
-Other types, including scalar subclasses, do not convert. Numeric-object conversions are exact; float text is first parsed to correctly rounded binary64 and then checked for range and exact Float32 representation as applicable. No custom conversion hooks, input-type inference or text-to-null conversion occurs.
+Text and binary targets keep exact `str` and `bytes` acceptance in every mode. Other types, including scalar subclasses, do not convert. Numeric-object conversions are exact; float text is first parsed to correctly rounded binary64 and then checked for range and exact Float32 representation as applicable. No custom conversion hooks, input-type inference or text-to-null conversion occurs.
 
 ### Text grammar
 
@@ -43,7 +43,7 @@ The token limit is 128 characters **before trimming**; only ASCII is accepted. S
 | Float | `[+-]?(?:[0-9]+(?:\.[0-9]*)?\|\.[0-9]+)(?:[eE][+-]?[0-9]+)?` |
 | Bool | `true`, `false` (ASCII case-insensitive), `0`, `1` |
 
-Leading zeros and signed integer zero are allowed; negative nonzero unsigned values reject. The initial binary64 text parse may underflow to signed zero. A nonzero binary64 value that would become zero when narrowed to Float32 fails with `precision_loss`; a parsed signed zero remains signed zero. Empty tokens, Unicode digits/whitespace, underscores, hexadecimal, `nan`, `inf`, embedded whitespace and textual null reject. Parsed values must satisfy all declared constraints.
+Leading zeros and signed integer zero are allowed; negative nonzero unsigned values reject. The initial binary64 text parse may underflow to signed zero. A nonzero binary64 value that would become zero when narrowed to Float32 fails with `precision_loss`; a parsed signed zero remains signed zero. Empty tokens, Unicode digits/whitespace, underscores, hexadecimal, `nan`, `inf`, embedded whitespace and textual null reject. Parsed values must satisfy all declared constraints. For example, a numeric field declared with `OneOf(1, 2)` accepts the string `"2"` on the coercing path and rejects `"3"` with `not_in_set`.
 
 ## Output and memory
 

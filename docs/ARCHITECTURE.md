@@ -1,6 +1,6 @@
 # Architecture and implementation
 
-This document describes Licanius 0.4.0. See the [API reference](API.md) for public behavior, the [refactor record](REFACTORING.md) for source changes, and the [0.2.0 release record](releases/0.2.0.md) for earlier evidence.
+This document describes Licanius 0.5.0. See the [API reference](API.md) for public behavior, the [refactor record](REFACTORING.md) for source changes, and the [0.2.0 release record](releases/0.2.0.md) for earlier evidence.
 
 ## Layer boundaries
 
@@ -25,7 +25,7 @@ Rust core: typed Arrow scans        Native scalar checks and optional output
               Python report / requested output
 ```
 
-The core crate is Python-independent and owns eleven primitive descriptors, compiled numeric rules, typed flat and encoded Arrow scans, checked counters, bounded report samples and workspace planning. The PyO3 crate owns Arrow C Data/Stream capsule transfer, exact Python dictionary validation, scalar coercion, copy-on-write normalized output and error mapping. The Python package compiles ordered declarations, aliases, nullability, constraints and external names, caches immutable schemas by model class, and adapts native reports. It has no PyArrow or Polars runtime dependency. Arrow Rust array/buffer/schema crates are pinned in `Cargo.lock`. A pinned, call-owned Rayon executor handles adaptive Arrow partitioning. The [0.2 phase plan](phases/0.2.md) records implementation details.
+The core crate is Python-independent and owns scalar descriptors, compiled numeric and variable-width rules, typed flat and encoded Arrow scans, checked counters, bounded report samples and workspace planning. The PyO3 crate owns Arrow C Data/Stream capsule transfer, exact Python dictionary validation, scalar coercion, copy-on-write normalized output and error mapping. The Python package compiles ordered declarations, aliases, nullability, constraints and external names, caches immutable schemas by model class, and adapts native reports. It has no PyArrow or Polars runtime dependency. Arrow Rust array/buffer/schema crates are pinned in `Cargo.lock`. A pinned, call-owned Rayon executor handles adaptive Arrow partitioning. The [0.2 phase plan](phases/0.2.md) records implementation details.
 
 The planned 0.7 compiler will build immutable fixed-schema struct/list descriptors from reusable ValidationModel and supported TypedDict declarations. Share compiled acyclic child schemas, resolve forward annotations once, and retain local alias/nullability/constraint metadata at each reference. Reject unresolved or recursive schema graphs. Use the same descriptors for Arrow and exact Python nested values; maintain bounded depth-first traversal state, typed path segments and checked counters per worker. Null/invalid parents suppress inaccessible descendants; a valid container with a failed length rule still validates accessible children. Track active ancestors only for Python object cycles and allow shared acyclic subobjects. Strict/report-only leaves and containers remain untouched; explicit Python normalization reuses unchanged subtrees and copies modified ancestor paths. Account output separately.
 
@@ -37,6 +37,7 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 |---|---|
 | crates/licanius-core/src/lib.rs | Core crate exports |
 | crates/licanius-core/src/schema.rs and numeric.rs | Immutable primitive schema, shared preparation of representable ranges, and canonical numeric checks |
+| crates/licanius-core/src/scalar_rules.rs, pattern.rs and formats.rs | Compiled membership, text and binary predicates, bounded regex search, and offline format checks |
 | crates/licanius-core/src/arrow_kernels.rs and execution.rs | Typed Arrow batch scans, scheduling, joined batch-local scans, and ordered partition reduction |
 | crates/licanius-core/src/encoded.rs | Dictionary outcomes, weighted run traversal, and ordered large-report fill |
 | crates/licanius-core/src/report.rs and summary.rs | Checked counts, ordered bounded samples and summaries, and diagnostic text |

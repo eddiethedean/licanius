@@ -10,7 +10,7 @@
             <span>Licanius</span>
           </div>
           <h1 id="lc-hero-title">Fast bulk validation</h1>
-          <p>Check fixed-width numeric and Boolean data in Arrow and Python records. Get exact failure counts with a capped diagnostic sample and a native workspace budget.</p>
+          <p>Check numeric, Boolean, text, and binary fields in Arrow and Python records. Get exact failure counts with a capped diagnostic sample and a native workspace budget.</p>
           <div class="lc-hero__actions">
             <a class="lc-button lc-button--primary" href="{{ 'docs/guide/QUICKSTART/' | url }}#arrow-tables">Start with Arrow <span aria-hidden="true">→</span></a>
             <a class="lc-button lc-button--secondary" href="{{ 'docs/guide/QUICKSTART/' | url }}#python-records">Start with Python records</a>
@@ -56,11 +56,11 @@ report = schema.<span class="lc-c-call">validate_many</span>(
       <div class="lc-status">
         <div class="lc-status__published">
           <span class="lc-status__dot" aria-hidden="true"></span>
-          <a href="{{ 'docs/releases/0.4.0/' | url }}">0.4.0 release record</a>
+          <a href="{{ 'docs/releases/0.5.0/' | url }}">0.5.0 release notes</a>
           <span>Python 3.11+</span>
         </div>
-        <a class="lc-status__candidate" href="{{ 'docs/releases/0.3.0/' | url }}">
-          0.3.0 release archive <span aria-hidden="true">→</span>
+        <a class="lc-status__candidate" href="{{ 'docs/releases/0.4.0/' | url }}">
+          0.4.0 release archive <span aria-hidden="true">→</span>
         </a>
       </div>
 
@@ -82,7 +82,7 @@ report = schema.<span class="lc-c-call">validate_many</span>(
       {% if page.meta.licanius_cards %}
         <section class="lc-snapshot" aria-labelledby="lc-snapshot-title">
           <div class="lc-snapshot__header">
-            <p id="lc-snapshot-title">0.4.0 benchmark snapshot</p>
+            <p id="lc-snapshot-title">0.5 benchmark snapshot</p>
             <a href="{{ 'docs/BENCHMARKS/' | url }}">Workloads and methodology <span aria-hidden="true">→</span></a>
           </div>
           <dl class="lc-snapshot__grid">
@@ -93,7 +93,7 @@ report = schema.<span class="lc-c-call">validate_many</span>(
               </div>
             {% endfor %}
           </dl>
-          <p class="lc-snapshot__context">Apple M4 Pro. Each result uses one requested worker. The workspace measurement uses a three-column Arrow batch and cap 100,000.</p>
+          <p class="lc-snapshot__context">Release candidate measurements from Apple M4 Pro. The workspace case uses one requested worker, cap 100, and exact summaries.</p>
         </section>
       {% endif %}
 

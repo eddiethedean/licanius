@@ -26,7 +26,8 @@ Primary objective: validate large inputs with bounded native workspace. Preserve
 | [Large report (0.4)](phases/0.4.md#6-benchmark-protocol) | 1M invalid, cap 100K; 100 rows, cap 1M | ordered global count and samples, workspace cap |
 | [Encoded (0.4)](phases/0.4.md#6-benchmark-protocol) | 20M run-end logical rows / 1000 runs; dictionary 5M vs flat | valid/mixed invalid and null; physical bytes |
 | Nested order records (0.7–0.9) | natively represented nested Order/Address/Product, required and nullable children, typed multidimensional lists | 100/10K/100K/500K orders; fixed and variable child counts, depths, valid/sparse/all-invalid; see nested protocol below |
-| Later types and rules | strings/binary (0.5), temporal/decimal (0.11), cross-field (0.12), dataset aggregates/uniqueness (0.13) | representative lengths/cardinalities, nulls, scope-specific errors |
+| Text and binary | UTF-8 and binary columns, exact Python values, literal checks, regex, membership | representative lengths/cardinalities, nulls, rules and worker count |
+| Later types and rules | temporal/decimal (0.11), cross-field (0.12), dataset aggregates/uniqueness (0.13) | representative lengths/cardinalities, nulls, scope-specific errors |
 | Constraint composition | Single and multiple numeric bounds/equality/divisibility; string lengths, content, bounded regex, membership and common formats | 10K/100K/500K/1M as applicable, valid/boundary/invalid and repeated/unique values; compare equivalent scalar/combined predicates and record compile-time and scan costs |
 
 Declare all shapes, range rules, data generation/seeds, input physical/logical bytes, caps and requested/effective threads. Workload IDs are stable. Correctness oracle checks results before timing and each timed call checks comparable acceptance/count, not only successful execution.

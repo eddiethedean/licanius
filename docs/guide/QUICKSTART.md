@@ -1,6 +1,6 @@
-# Start with Licanius 0.4.0
+# Start with Licanius 0.5.0
 
-Compile one schema and reuse it to check existing data. Licanius 0.4.0 supports fixed-width integers, floating-point values, and Booleans. Choose [Arrow tables](#arrow-tables) for columnar inputs or [Python records](#python-records) for dictionaries. [Install and compatibility](INSTALL.md) · [Supported types](SCHEMAS.md#supported-types)
+Compile one schema and reuse it to check existing data. Licanius supports fixed-width integers, floating-point values, Booleans, text, and binary. Choose [Arrow tables](#arrow-tables) for columnar inputs or [Python records](#python-records) for dictionaries. [Install and compatibility](INSTALL.md) · [Supported types](SCHEMAS.md#supported-types)
 
 ## Arrow tables
 
@@ -40,7 +40,7 @@ Expected output:
 
 ## Python records
 
-Follow the [Python-record install steps](INSTALL.md#python-records). This path checks existing dictionaries and works on native Windows ARM64.
+Follow the [Python-record install steps](INSTALL.md#python-records). This path checks existing dictionaries and works on native Windows ARM64. The example checks text length in UTF-8 bytes and a binary payload in octets.
 
 ```python
 from typing import Annotated
@@ -48,14 +48,19 @@ from typing import Annotated
 import licanius as lc
 
 
-class Reading(lc.ValidationModel):
-    value: Annotated[lc.UInt64, lc.Ge(1)]
+class Event(lc.ValidationModel):
+    label: Annotated[str, lc.MaxByteLength(4)]
+    payload: Annotated[bytes, lc.ExactLength(2)]
 
 
-schema = Reading.compile()
-assert schema.validate_row({"value": 2}).valid
+schema = Event.compile()
+assert schema.validate_row({"label": "é", "payload": b"ok"}).valid
 
-report = schema.validate_rows(iter([{"value": 2}, {"value": 0}]), max_errors=1)
+rows = iter([
+    {"label": "éé", "payload": b"ok"},
+    {"label": "ééé", "payload": b"ok"},
+])
+report = schema.validate_rows(rows, max_errors=1)
 print(report.rows_examined, report.error_count, report.valid)
 print(report.errors[0].row, report.errors[0].code)
 ```
@@ -64,7 +69,7 @@ Expected output:
 
 ```text
 2 1 False
-1 lower_bound
+1 max_byte_length
 ```
 
-Use `validate_row` for one dictionary and `validate_rows` for a finite iterable of dictionaries. Supply every declared key, including nullable keys. [Validate CSV records](CSV_RECORDS.md) · [Troubleshooting](TROUBLESHOOTING.md)
+The second label contains three code points and six UTF-8 bytes. Use `MaxLength` when the limit is in code points. Use `validate_row` for one dictionary and `validate_rows` for a finite iterable. Supply every declared key, including nullable keys. [Text and binary rules](SCHEMAS.md#text-binary-and-membership) · [Validate CSV records](CSV_RECORDS.md) · [Troubleshooting](TROUBLESHOOTING.md)

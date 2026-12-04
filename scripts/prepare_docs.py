@@ -82,7 +82,13 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
     notices.write_text(notices.read_text(encoding="utf-8").replace("](LICENSES/third_party/", "](third_party/"), encoding="utf-8")
 
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    version_path = re.escape(f"v{project['version']}")
+    # Publication-ready README links can name the next release before the
+    # package version is stamped. Stage the version selected by the README.
+    readme = (destination / "README.md").read_text(encoding="utf-8")
+    version_link = re.search(
+        r"\[Documentation\]\(https://licanius\.readthedocs\.io/en/(v[0-9]+(?:\.[0-9]+)+)/\)", readme,
+    )
+    version_path = re.escape(version_link[1] if version_link else f"v{project['version']}")
     for path in destination.rglob("*.md"):
         text = path.read_text(encoding="utf-8")
 

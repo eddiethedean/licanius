@@ -21,7 +21,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-008 | implemented baseline; release evidence pending (ADR-019) | Public API, error codes/defaults, schema/value semantics and managed memory are implemented; tag-triggered release artifact checks remain. |
 | ADR-009 | 0.3 plan refined; implementation pending (ADR-027) | Choose parallel/SIMD dispatch/pool policy by scalar parity and measured threshold; fallback required. |
 | ADR-010 | implemented in 0.4.0 | Explicit encoded Arrow metadata, logical reports and checked call-wide quotas. |
-| ADR-011 | 0.5 candidate | Flat variable-width types, canonical membership and bounded compiled scalar rules. |
+| ADR-011 | implemented in 0.5.0 | Flat variable-width types, canonical membership and bounded compiled scalar rules. |
 | ADR-012 | release configuration verified; 0.2.0 published (ADR-026) | Project-scoped PyPI API token (`PYPI_API_TOKEN`), approved candidate manifest, release matrix and protected tag/maintainer approval setup. |
 | ADR-013 | accepted (direction) | Normalize familiar Python annotations to deterministic canonical Licanius types at schema compilation, phased by type availability. |
 | ADR-014 | accepted (direction) | Phased usability helpers for explanations, estimates, reports, individual rows, external names, schema comparison and typed FastAPI declarations (timing refined by ADR-017). |

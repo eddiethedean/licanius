@@ -4,6 +4,12 @@ Compare complete validation calls on prepared Arrow data and Python records. Eac
 
 <div class="lc-doc-cards" markdown="block">
 
+-   **Licanius 0.5.0**
+
+    Text and binary scans, worker scaling, regex and membership workloads, and comparisons to the published 0.4.0 wheel.
+
+    [Explore text and binary workloads](#text-and-binary-workloads) · [Read the candidate evidence](releases/phase-0.5-candidate.md)
+
 -   **Licanius 0.4.0**
 
     Matched flat and encoded Arrow layouts, large diagnostic caps, and managed workspace at increasing row counts.
@@ -23,6 +29,14 @@ Compare complete validation calls on prepared Arrow data and Python records. Eac
     [Explore 0.2.0 results](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html)
 
 </div>
+
+## Text and binary workloads
+
+The 0.5 candidate was measured on macOS ARM64 with PyArrow 23.0.1. The plots compare one million prepared Arrow rows with a text field and a binary field, a 1% injected invalid row rate, exact summaries, and a cap of 100. The checks cover Unicode code-point length, literal containment, and binary byte length. Each latency is the median of three fresh-process medians.
+
+![One-worker median validation time on one million rows. Short ASCII took 29.9 ms, mixed Unicode took 141.6 ms, and skewed lengths took 106.0 ms.](benchmark-graphics/phase-0.5.0-variable-width.png)
+
+On the same one-million-row mixed-Unicode batch, four requested and effective workers completed the scan in **37.412 ms**. With one requested worker and the same schema, cap, and summary setting, the mixed-Unicode workload reserved **56,504 bytes** of managed workspace at 100K, 1M, and 5M rows. Producer buffers and sampled process RSS are reported in the evidence. [Artifact hashes, raw timings, and memory](releases/phase-0.5-candidate.md#variable-width-throughput-and-memory) · [Reproduction commands](../benchmarks/README.md#phase-05-variable-width-scalars)
 
 ## Encoded Arrow and large reports
 

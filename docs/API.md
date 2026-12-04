@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers Licanius 0.4.0. Versions 0.4.0 and 0.3.0 share method signatures. Where 0.2.0 differs, use the synchronized version tabs to see its signature. PyArrow is optional and is only needed when you use it as an Arrow producer.
+This reference covers Licanius 0.5.0. The validation method signatures are shared by 0.5.0, 0.4.0, and 0.3.0. Where 0.2.0 differs, use the synchronized version tabs to see its signature. PyArrow is optional and is only needed when you use it as an Arrow producer.
 
 | Task | Method |
 |---|---|
@@ -10,7 +10,7 @@ This reference covers Licanius 0.4.0. Versions 0.4.0 and 0.3.0 share method sign
 | Check Arrow metadata without scanning values | [check_schema](#check_schema) |
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.4.0 release record](releases/0.4.0.md) for compatibility and measurements.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.5.0 release notes](releases/0.5.0.md) for upgrade guidance and verification.
 
 ## Models and descriptors
 
@@ -69,7 +69,7 @@ Construct using `Model.compile()`. `fields` is the tuple of declared Python fiel
 
 ### validate_many
 
-=== "0.4.0 / 0.3.0"
+=== "0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_many(
@@ -113,7 +113,7 @@ assert report.error_count == 1 and report.errors == ()
 
 ### validate_row
 
-=== "0.4.0 / 0.3.0"
+=== "0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_row(
@@ -153,7 +153,7 @@ assert (report.errors[0].row, report.errors[0].code) == (0, "lower_bound")
 
 ### validate_rows
 
-=== "0.4.0 / 0.3.0"
+=== "0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_rows(
@@ -195,7 +195,7 @@ assert report.rows_examined == 2 and report.errors[0].row == 1
 
 ### coerce_rows
 
-=== "0.4.0 / 0.3.0"
+=== "0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     coerce_rows(
@@ -270,7 +270,7 @@ assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
 
 ### estimate_workspace
 
-=== "0.4.0 / 0.3.0"
+=== "0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     estimate_workspace(
@@ -315,7 +315,7 @@ See [the Arrow budget example](guide/RESOURCES.md#try-an-arrow-workspace-budget)
 
 All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. `max_rows` and `max_batches` also accept `None`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. Estimates for Python row modes require `workers=1`. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
 
-In 0.4.0, Arrow detail caps above 1,024 use a single call-wide sample buffer and can still use multiple partitions up to the requested worker ceiling. In 0.3.0, Arrow validation runs serially at these caps.
+Since 0.4.0, Arrow detail caps above 1,024 use a single call-wide sample buffer and can still use multiple partitions up to the requested worker ceiling. In 0.3.0, Arrow validation runs serially at these caps.
 
 ## Reports and issues
 
@@ -426,8 +426,17 @@ Declared-field issues are emitted in declaration order for each row, then unexpe
 | `not_multiple_of` | Declared `MultipleOf` fails |
 | `extra_field` | Unexpected exact string key |
 | `invalid_key` | Key is not an exact string; no user-derived key representation |
+| `invalid_unicode` | A Python string contains a surrogate code point |
+| `min_length`, `max_length` | A code-point length for text or an octet length for binary is outside its bounds |
+| `min_byte_length`, `max_byte_length` | A text value's UTF-8 byte length is outside its bounds |
+| `blank` | `NotBlank()` found no non-whitespace code point |
+| `prefix_mismatch`, `suffix_mismatch`, `substring_missing` | The required literal test fails |
+| `not_in_set` | The scalar is outside the declared membership set |
+| `pattern_input_too_long` | The UTF-8 value exceeds 64 KiB and reaches the regex rule |
+| `pattern_mismatch` | The regex search or full match fails |
+| `invalid_email`, `invalid_url`, `invalid_uuid` | The value falls outside the selected offline format syntax |
 
-Coercion validates token grammar before interpreting numeric value, then finite/range/precision rules before declared constraints. For overlapping declared constraints, lower and upper bounds precede equality, inequality, then divisibility. Arrow physical-type mismatches are schema issues, not cell `type_mismatch` reports.
+Coercion validates token grammar before interpreting numeric value, then finite/range/precision rules before declared constraints. For overlapping declared constraints, lower and upper bounds precede equality, inequality, then divisibility. A physical Arrow type mismatch produces a schema issue. Malformed text buffers raise `UnsupportedInputError`. See the [primary-code order](phases/0.5.md#5-diagnostics-execution-and-workspace) for combined text and binary rules.
 
 | Schema code | Condition |
 |---|---|
@@ -459,7 +468,7 @@ Native allocation failures and interpreter interruptions may propagate standard 
 
 In 0.3.0, `SchemaMismatchError`, `MemoryBudgetError`, `LimitExceededError`, and `ValidationError` preserve their structured attributes when serialized through Python process pools.
 
-## Text and binary in the 0.5 candidate
+## Text and binary
 
 Use `str` or `Utf8` for Arrow UTF-8, and `bytes` or `Binary` for Arrow binary. `LargeUtf8` and `LargeBinary` select signed 64-bit offsets. On Python record paths the types accept exact `str` and `bytes`, respectively. Use the same validation methods and worker settings.
 
@@ -488,8 +497,8 @@ assert Event.compile().validate_row({
 | `OneOf(...)`, `OneOf.from_enum(EnumType)` | Finite membership on canonical values. |
 | `Email()`, `Url()`, `Uuid()` | Offline ASCII syntax checks on text. |
 
- `Pattern(expr, mode="search")` searches anywhere. Set `mode="full"` to match the entire value. `OneOf.from_enum(MyEnum)` accepts the underlying stored scalars. The [phase contract](phases/0.5.md) documents all predicates, format subsets, limits, diagnostic codes and precedence. For regular expressions, workspace estimates include the reusable search arena under `text_scratch`. Python estimates also include bounded staging for regex and format inputs.
+`Pattern(expr, mode="search")` searches anywhere. Set `mode="full"` to match the entire value. `OneOf.from_enum(MyEnum)` accepts the underlying stored scalars. The [phase contract](phases/0.5.md) documents all predicates, format subsets, limits, diagnostic codes and precedence. For regular expressions, workspace estimates include the reusable search arena under `text_scratch`. Python estimates also include bounded staging for regex and format inputs.
 
 ## Release scope
 
-Licanius 0.4.0 supports fixed-width numeric and Boolean fields in flat, dictionary-encoded, and run-end-encoded Arrow columns. Python record validation uses the same scalar types and supports explicit coercion. Both paths support exact optional failure summaries. See the [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) for later phases.
+Licanius 0.5.0 supports flat UTF-8 and binary columns with 32- or 64-bit offsets, plus fixed-width numeric and Boolean columns in flat, dictionary-encoded, and run-end-encoded layouts. Python records use the same logical scalar rules and support explicit numeric and Boolean coercion. Both paths support exact optional failure summaries. See the [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) for later phases.

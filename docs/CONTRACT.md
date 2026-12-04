@@ -7,7 +7,7 @@ search:
 
 # Validation contract
 
-This is the engineering contract and forward design for Licanius. The [API reference](API.md) covers the 0.4.0 interface. The 0.5 candidate implements the string, binary and membership contract below. Subsequent phases remain proposals. Changes after release require migration notes. [0.4.0 release record](releases/0.4.0.md)
+This is the engineering contract and forward design for Licanius. The [API reference](API.md) covers the 0.5.0 interface. Subsequent phases remain proposals. Changes after release require migration notes. [0.5.0 release notes](releases/0.5.0.md)
 
 ## API shape
 
@@ -29,15 +29,15 @@ The [0.1 implementation plan](phases/0.1.md#2-definition-of-the-public-api) spec
 
 ## Python annotation mappings
 
-Users may mix familiar Python types and explicit Licanius descriptors within a `ValidationModel`. In 0.2.0, `float` maps to `Float64`, `int` to `Int64`, and `bool` to `Bool`. The 0.5 candidate adds strings and binary. Collection and date annotations remain planned for the listed phases. The compiler normalizes supported aliases into the same canonical descriptor as the explicit annotation before applying rules. The mapping is deterministic, independent of the input, platform, value range or producer. Later mappings remain plans until their underlying type ships.
+Users may mix familiar Python types and explicit Licanius descriptors within a `ValidationModel`. In 0.2.0, `float` maps to `Float64`, `int` to `Int64`, and `bool` to `Bool`. Version 0.5.0 adds strings and binary. Collection and date annotations remain planned for the listed phases. The compiler normalizes supported aliases into the same canonical descriptor as the explicit annotation before applying rules. The mapping is deterministic, independent of the input, platform, value range or producer. Later mappings remain plans until their underlying type ships.
 
 | Python annotation | Canonical Licanius type / Arrow physical type | Phase |
 |---|---|---|
 | `float` | `Float64` / float64 | 0.1 |
 | `int` | `Int64` / int64 (signed, fixed 64-bit) | 0.2 |
 | `bool` | `Bool` / boolean | 0.2 |
-| `str` | `Utf8` / utf8 (32-bit offsets) | 0.5 candidate |
-| `bytes` | `Binary` / binary (32-bit offsets) | 0.5 candidate |
+| `str` | `Utf8` / utf8 (32-bit offsets) | 0.5 |
+| `bytes` | `Binary` / binary (32-bit offsets) | 0.5 |
 | `list[T]` | Supported standard list of recursively normalized `T` (32-bit offsets), including nested lists and declared models | 0.7 |
 | Nested `ValidationModel` / supported TypedDict | Fixed-schema struct with recursively compiled fields | 0.7 |
 | `datetime.date` | Date32 / date32 | 0.11 |
@@ -60,7 +60,7 @@ class Employee(ValidationModel):
 
 ## Basic constraints and reusable types
 
-The 0.5 candidate adds the string, binary and membership rules below. Later names are proposals. Constraints are declarative metadata on `Annotated[T, ...]` and are compiled once. Combine compatible constraints into one predicate/kernel pass where possible, reject unsupported rules and the [specified rule conflicts](phases/0.2.md#3-scalar-representation-and-constraints) at schema compilation, and preserve stable primary error attribution and exact counts. Compilation checks empty representable intervals, equality conflicts and excluded singleton intervals. Other combinations can compile and reject every value during validation. Rules apply to converted target values only when coercion is explicitly enabled.
+Version 0.5.0 adds the string, binary and membership rules below. Later names are proposals. Constraints are declarative metadata on `Annotated[T, ...]` and are compiled once. Combine compatible constraints into one predicate/kernel pass where possible, reject unsupported rules and the [specified rule conflicts](phases/0.2.md#3-scalar-representation-and-constraints) at schema compilation, and preserve stable primary error attribution and exact counts. Compilation checks empty representable intervals, equality conflicts and excluded singleton intervals. Other combinations can compile and reject every value during validation. Rules apply to converted target values only when coercion is explicitly enabled.
 
 | Phase | Constraint (0.3+ proposed) | Meaning |
 |---|---|---|
@@ -271,7 +271,7 @@ Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/boo
 
 ## 0.5 strings, binary and scalar constraints
 
-The 0.5 candidate adds flat `Utf8`, `LargeUtf8`, `Binary` and `LargeBinary` with borrowed Arrow buffers. Python records use exact `str` or `bytes` for either offset width. A Python surrogate reports `invalid_unicode`. A malformed Arrow layout or invalid present UTF-8 raises `UnsupportedInputError`. Existing fixed-width coercion is explicit and membership checks the resulting canonical value. The [0.5 phase plan](phases/0.5.md) specifies grammar, precedence, limits and acceptance gates.
+Version 0.5.0 adds flat `Utf8`, `LargeUtf8`, `Binary` and `LargeBinary` with borrowed Arrow buffers. Python records use exact `str` or `bytes` for either offset width. A Python surrogate reports `invalid_unicode`. A malformed Arrow layout or invalid present UTF-8 raises `UnsupportedInputError`. Existing fixed-width coercion is explicit and membership checks the resulting canonical value. The [0.5 phase plan](phases/0.5.md) specifies grammar, precedence, limits and acceptance gates.
 
 ## 0.2 streaming limits
 

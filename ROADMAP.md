@@ -7,7 +7,7 @@ search:
 
 # Licanius release roadmap
 
-[Licanius 0.4.0](https://pypi.org/project/licanius/0.4.0/) is the published feature baseline. The roadmap covers releases 0.1.0 through 0.18.0, with 0.5.0 in candidate verification and 0.6.0 through 0.18.0 planned. Each phase has a defined scope and release gates. Dependencies flow in order. See the [API reference](docs/API.md) and [0.4.0 release record](docs/releases/0.4.0.md).
+[Licanius 0.5.0](docs/releases/0.5.0.md) is the feature baseline for this roadmap. Releases 0.6.0 through 0.18.0 are planned. Each phase has a defined scope and release gates. Dependencies flow in order. See the [API reference](docs/API.md) for supported features.
 
 Phase 0.16.0 brings the broadest verified set of shared Licanius features to the first Node.js npm release. Phase 0.17.0 extends shared feature coverage and Arrow JS interoperability. Phase 0.18.0 adds capabilities specific to TypeScript and JavaScript.
 
@@ -291,4 +291,4 @@ GPU, persistent validation attestations or trusted statistics skipping, distribu
 
 ## Next work
 
-Phase 0.5 covers strings, binary values, and scalar constraints. The [0.4.0 release record](docs/releases/0.4.0.md) describes the current fixed-width and encoded Arrow support.
+The next planned phase is [0.6.0](#060--optimized-coercion-and-native-jsoncsv-ingestion), covering optimized coercion and native JSON and CSV ingestion.

@@ -1,6 +1,6 @@
 # Dependency and license inventory
 
-This inventory reflects the phase 0.5 candidate lockfile and its 77 registry packages. Cargo reports license metadata with `cargo metadata --format-version 1 --locked`. The chosen upstream license option and copied source license/notice files are recorded in [the bundled third-party inventory](../LICENSES/THIRD-PARTY-NOTICES.md).
+This inventory reflects the phase 0.5 lockfile and its 77 registry packages. Cargo reports license metadata with `cargo metadata --format-version 1 --locked`. The chosen upstream license option and copied source license/notice files are recorded in [the bundled third-party inventory](../LICENSES/THIRD-PARTY-NOTICES.md).
 
 ## Direct dependencies
 
