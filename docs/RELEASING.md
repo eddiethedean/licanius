@@ -85,11 +85,11 @@ Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.1
 | Linux musl x86_64 | x86_64-unknown-linux-musl | ubuntu-24.04 | musllinux_1_2 |
 | Linux musl AArch64 | aarch64-unknown-linux-musl | ubuntu-24.04-arm | musllinux_1_2 |
 | macOS Intel | x86_64-apple-darwin | macos-15-intel | Native macOS |
-| macOS Apple Silicon | aarch64-apple-darwin | macos-26 | macOS 11.0+ ARM64 |
+| macOS Apple Silicon | aarch64-apple-darwin | macos-latest | macOS 11.0+ ARM64 |
 | Windows x86_64 | x86_64-pc-windows-msvc | windows-2022 | win_amd64 |
 | Windows ARM64 | aarch64-pc-windows-msvc | windows-11-arm | win_arm64 |
 
-The macOS Apple Silicon job uses the standard ARM64 hosted `macos-26` image, preserving `MACOSX_DEPLOYMENT_TARGET=11.0`, after repeated `macos-15` runner queue cancellations. The platform and wheel architecture are unchanged. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
+The macOS Apple Silicon job uses the standard ARM64 hosted `macos-latest` runner. The wheel targets macOS 11.0 and later through `MACOSX_DEPLOYMENT_TARGET=11.0`. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
 
 Linux wheels use Zig for portable libc compatibility. Musl wheels are installed and tested in matching-architecture Alpine containers pinned by image index digest. Other wheels are tested on native runners. The matrix tests CPython 3.11 and 3.14 on each supported runner where available. Windows ARM64 builds the stable-ABI wheel and smoke-tests it with native CPython 3.14. The release workflow pins the PyPI publishing action by commit SHA.
 
