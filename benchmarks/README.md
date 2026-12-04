@@ -385,3 +385,14 @@ python benchmarks/run_phase_05.py \
 Use `--groups regression text rules compile` to select workloads. The defaults use three fresh process pairs for inherited comparisons, two warmups, five timed samples, and separate first-call RSS processes for the selected text, record and compile cases. Each call is checked outside timing. Every first-call worker pauses so the parent can finish sampling before verification begins. The one-million-row mixed Unicode workload includes matching single-batch cases with one and four requested workers. Check the recorded effective workers to confirm parallel execution on the benchmark host. The PyArrow comparator builds vector masks, exact counts and an ordered prefix using the same length and literal predicates. [0.5 benchmark protocol](../docs/phases/0.5.md#7-benchmark-protocol)
 
 Regenerate the [0.5 variable-width chart](../docs/BENCHMARKS.md#text-and-binary-workloads) from the retained data with `python benchmarks/plot_phase_05.py`. The chart uses Matplotlib.
+
+Compare two installed 0.5 wheels on Python text validation with the same fixtures, report checks and workspace estimates.
+
+```bash
+python benchmarks/run_python_text.py \
+  --build base BASE_COMMIT /path/to/base.whl /path/to/base/site-packages \
+  --build scalar SCALAR_COMMIT /path/to/scalar.whl /path/to/scalar/site-packages \
+  --output python-text.json
+```
+
+Supply a third `--build` to test all six run orders. Use `--case` to rerun selected workloads and `--seed` to change the order. The output records each process median, its timed samples and the workspace measurements. Use `run_phase_05.py --groups regression` for comparisons against the published 0.4.0 wheel.

@@ -1,5 +1,6 @@
 """Phase 0.5 Python record semantics with independent predicates."""
 
+from collections import Counter
 from enum import Enum, Flag, IntEnum, StrEnum
 import random
 import re
@@ -24,6 +25,87 @@ def model(annotation):
 def code(schema, value, **options):
     errors = schema.validate_row({"value": value}, **options).errors
     return errors[0].code if errors else None
+
+
+@pytest.mark.parametrize("text_type", [str, Utf8, LargeUtf8])
+@pytest.mark.parametrize("ruled", [False, True], ids=["plain", "text-rules"])
+def test_unicode_scan_preserves_diagnostics_and_workspace(text_type, ruled):
+    annotation = text_type | None
+    if ruled:
+        annotation = Annotated[
+            text_type | None, MinLength(1), MaxByteLength(256),
+            StartsWith("t"), Pattern(r"t[\s\S]*x", mode="full"),
+        ]
+    schema = model(annotation)
+    values = [None, "", "tx", "t\x00x", "wrong", "twrong", b"tx"]
+    for char in ("a", "é", "中", "💡", "\ud7ff", "\ue000", "\U0010ffff", "\ud800", "\udfff"):
+        values.extend("t" + char * length + "x" for length in (1, 31, 63, 64, 65, 129))
+    # These strings also fail earlier rule checks if Unicode validity is skipped.
+    values.extend(["wrong\ud800", "💡" * 129 + "\udfff"] * 51)
+
+    def expected_code(value):
+        if value is None:
+            return None
+        if type(value) is not str:
+            return "type_mismatch"
+        try:
+            encoded = value.encode("utf-8")
+        except UnicodeEncodeError:
+            return "invalid_unicode"
+        if ruled:
+            if not value:
+                return "min_length"
+            if len(encoded) > 256:
+                return "max_byte_length"
+            if not value.startswith("t"):
+                return "prefix_mismatch"
+            if re.fullmatch(r"t[\s\S]*x", value) is None:
+                return "pattern_mismatch"
+        return None
+
+    expected = [(index, code) for index, value in enumerate(values)
+                if (code := expected_code(value)) is not None]
+    counts = sorted(Counter(code for _, code in expected).items())
+    rows = [{"value": value} for value in values]
+
+    class NoPull:
+        def __iter__(self):
+            pytest.fail("workspace rejection must precede iteration")
+
+    for cap in (0, 1, 100):
+        estimate = schema.estimate_workspace(mode="rows", max_errors=cap, summarize=True)
+        if not ruled:
+            assert dict(estimate.categories).get("text_scratch", 0) == 0
+        with pytest.raises(MemoryBudgetError):
+            schema.validate_rows(
+                NoPull(), max_errors=cap, summarize=True, memory_budget=estimate.required_bytes - 1,
+            )
+        report = schema.validate_rows(
+            rows, max_errors=cap, summarize=True, memory_budget=estimate.required_bytes,
+        )
+        assert report.managed_bytes == estimate.required_bytes
+        assert report.error_count == len(expected)
+        assert report.truncated == (len(expected) > cap)
+        assert [(issue.row, issue.field, issue.code) for issue in report.errors] == [
+            (index, "value", code) for index, code in expected[:cap]
+        ]
+        assert [(item.field, item.code, item.count) for item in report.failure_summary] == [
+            ("value", code, count) for code, count in counts
+        ]
+
+    valid_rows = [row for row in rows if expected_code(row["value"]) is None]
+    estimate = schema.estimate_workspace(mode="rows_output", max_errors=1, summarize=True)
+    with pytest.raises(MemoryBudgetError):
+        schema.coerce_rows(
+            valid_rows, max_errors=1, summarize=True, memory_budget=estimate.required_bytes - 1,
+        )
+    report, normalized = schema.coerce_rows(
+        valid_rows, max_errors=1, summarize=True, memory_budget=estimate.required_bytes,
+    )
+    assert report.valid and normalized is valid_rows
+    rejected, output = schema.coerce_rows(rows, max_errors=1)
+    assert rejected.error_count == len(expected) and output is None
+    assert all(row["value"] is value for row, value in zip(rows, values, strict=True))
 
 
 @pytest.mark.parametrize("annotation", [str, Utf8, LargeUtf8, bytes, Binary, LargeBinary])
