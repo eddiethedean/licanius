@@ -10,6 +10,7 @@ from typing import Annotated, ClassVar, get_args, get_origin, get_type_hints
 from . import (
     Bool,
     Column,
+    Dictionary,
     Eq,
     Float32,
     Float64,
@@ -27,6 +28,7 @@ from . import (
     Ne,
     Nullable,
     Range,
+    RunEndEncoded,
     SchemaError,
     UInt16,
     UInt32,
@@ -34,6 +36,10 @@ from . import (
     UInt8,
     _native,
 )
+
+
+def _is_arrow_storage(item: object) -> bool:
+    return type(item) is Dictionary or type(item) is RunEndEncoded
 
 
 def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
@@ -58,11 +64,30 @@ def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
     for item in metadata:
         if isinstance(item, Nullable):
             nullable = True
-        elif type(item) is not Column and not isinstance(
+        elif type(item) is not Column and not _is_arrow_storage(item) and not isinstance(
             item, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf)
         ):
             raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
     return annotation, nullable, metadata
+
+
+def _arrow_storage(name: str, metadata: list[object]) -> tuple[str, str] | None:
+    markers = [item for item in metadata if _is_arrow_storage(item)]
+    if not markers:
+        return None
+    if len(markers) != 1:
+        raise SchemaError(f"field {name!r} requires a single Arrow storage marker")
+    marker = markers[0]
+    if type(marker) is Dictionary:
+        kind, width = "dictionary", marker.index_type
+        allowed = (Int8, Int16, Int32, Int64, UInt8, UInt16, UInt32, UInt64)
+    else:
+        kind, width = "run_end", marker.run_end_type
+        allowed = (Int16, Int32, Int64)
+    if not any(width is candidate for candidate in allowed):
+        choices = ", ".join(candidate.__name__ for candidate in allowed)
+        raise SchemaError(f"{type(marker).__name__} for field {name!r} requires one of {choices}")
+    return kind, width.__name__
 
 
 def _int_endpoint(value: object, primitive: type[object], name: str) -> int:
@@ -228,6 +253,7 @@ def compile_model(model: type, base: type) -> tuple[_native.NativeSchema, tuple[
     except (NameError, TypeError, SyntaxError) as error:
         raise SchemaError(f"could not resolve schema annotations: {error}") from error
     fields = []
+    storage = []
     declared_names = []
     for name in declared:
         annotation = resolved.get(name)
@@ -250,11 +276,12 @@ def compile_model(model: type, base: type) -> tuple[_native.NativeSchema, tuple[
         if any(item != external for item in mapped[1:]):
             raise SchemaError(f"field {name!r} has conflicting Column mappings")
         fields.append((external, *_compile_field(name, primitive, nullable, metadata)))
+        storage.append(_arrow_storage(name, metadata))
         declared_names.append(name)
     if not fields:
         raise SchemaError("a ValidationModel must declare at least one supported field")
     try:
-        native = _native.NativeSchema(fields)
+        native = _native.NativeSchema(fields, storage)
     except MemoryError:
         raise
     except Exception as error:

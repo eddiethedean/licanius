@@ -29,10 +29,12 @@ else:
 - `memory_budget=64 * 1024**2`: native capacity in bytes, default 64 MiB. Known insufficient reservations fail before export or iteration; metadata-dependent Arrow mismatch processing may need additional capacity or fail within the supplied budget.
 - `estimate_workspace(max_errors=..., mode=...)`: choose `arrow` for `validate_many`, `rows` for strict row validation, `rows_coerce` for report-only conversion, or `rows_output` for normalized output. Matching-input estimates use the checked reservation planner; inspect `required_bytes`, `categories`, and `estimate`. Metadata-only `check_schema` uses its own report capacity.
 
-When Arrow field names or order differ, 0.3.0 reserves a name index sized to the supplied and declared schemas. Mismatch reports include this capacity as `schema_name_lookup`. Matching ordered names, including a type-only mismatch, require no name index.
+Licanius compares Arrow field names directly from the live export and copies only the bounded names retained in diagnostics. When field names or order differ, it reserves a name index sized by the supplied and declared field counts. Mismatch reports include this capacity as `schema_name_lookup`. Matching ordered names, including a type-only mismatch, require no name index.
+
+At caps through 1,024, Arrow partitions can retain local samples. Above 1,024, Licanius reserves one native cell sample buffer for the entire call. Each partition counts its failures, then the engine fills the global prefix in batch and row order. Matching-input estimates cover the whole requested cell capacity even for a short source. A wide or incompatible source may need more budget after export to retain its structural issue details. Python objects are materialized only for retained details.
 
 !!! warning "Managed bytes are not process RAM"
-    The budget excludes compiled schemas, original source data, producer/export allocations, Python report objects, normalized output, and allocator/runtime overhead. RSS measures process memory and sampled peaks can miss short-lived allocations. A workspace estimate is not an RSS prediction or a hard process RAM limit.
+    The budget excludes compiled schemas, original source data, producer/export allocations, Arrow import realignment, Python report objects, normalized output, and allocator/runtime overhead. RSS measures process memory and sampled peaks can miss short-lived allocations. A workspace estimate is not an RSS prediction or a hard process RAM limit.
 
 ## Stream and row limits
 
@@ -46,7 +48,7 @@ Arrow schema incompatibility, unsupported inputs, invalid arguments, resource ex
 
 ## Exact failure summaries
 
-In 0.3.0, `summarize=True` counts each primary code for each declared field and groups non-field errors by code. Use it on Arrow, strict records, coercibility checks or normalized-output calls.
+`summarize=True` counts each primary code for each declared field and groups non-field errors by code. Use it on Arrow, strict records, coercibility checks or normalized-output calls.
 
 ```python
 from licanius import FailureCount, UInt8, ValidationModel
@@ -65,6 +67,92 @@ assert report.failure_summary == (
 )
 ```
 
-Before using the sample indices to classify records, check `report.truncated`. A truncated report can omit affected rows, and a single row can contribute several issues. Use per-row or bounded batches with complete diagnostics when every row must be classified.
+Before using the sample indices to classify records, check `report.truncated`. A truncated report can omit affected rows, and a single row can contribute several issues. Use [complete row classification](#identify-every-invalid-row) when every row must be classified.
 
-Pass `summarize=True` to both the workspace estimate and the matching validation call. For Arrow, also pass the same `workers` ceiling. Reservations include fixed counter slots and, when parallel scheduling is eligible, partition sample buffers and join handles. Thread stacks, scheduler runtime allocations, producer memory, and returned Python objects are outside managed capacity.
+Pass `summarize=True` to both the workspace estimate and the matching validation call. For Arrow, also pass the same `workers` ceiling. Reservations include fixed counter slots and worker bookkeeping. Small caps can include partition sample buffers. Large caps use the shared sample buffer and fill cursors. Thread stacks, scheduler runtime allocations, producer memory, and returned Python objects are outside managed capacity.
+
+## Identify every invalid row
+
+For Python records, check each record's `valid` flag. An error cap of zero preserves the decision and keeps no detail objects. Reuse the compiled schema.
+
+```python
+from licanius import UInt8, ValidationModel
+
+
+class Reading(ValidationModel):
+    percent: UInt8
+
+
+schema = Reading.compile()
+records = [{"percent": 10}, {"percent": 256}, {"percent": 20}]
+invalid = [
+    position
+    for position, row in enumerate(records)
+    if not schema.validate_row(row, max_errors=0).valid
+]
+assert invalid == [1]
+```
+
+For Arrow, you can validate bounded batches with room for every cell issue. Each cell has at most one primary issue. Reserve for `batch.num_rows * len(schema.fields)` details, check `truncated`, and deduplicate the retained row indices. If the reservation exceeds your budget, retry with smaller batches of the same source. When scanning batches independently, add the preceding row count to each index.
+
+```python
+import pyarrow as pa
+
+from licanius import PositiveInt, ValidationModel
+
+
+class Reading(ValidationModel):
+    value: PositiveInt
+
+
+schema = Reading.compile()
+batches = [
+    pa.record_batch([pa.array([1, 0], type=pa.int64())], names=["value"]),
+    pa.record_batch([pa.array([0, 3], type=pa.int64())], names=["value"]),
+]
+offset = 0
+invalid = []
+for batch in batches:
+    cap = batch.num_rows * len(schema.fields)
+    report = schema.validate_many(batch, max_errors=cap)
+    if report.truncated:
+        raise RuntimeError("Need complete diagnostic details for this batch")
+    invalid.extend(offset + row for row in sorted({issue.row for issue in report.errors}))
+    offset += batch.num_rows
+assert invalid == [1, 2]
+```
+
+A structural or producer exception ends the current call. If your application requires an all-or-nothing decision across multiple calls, stage the results and apply the decision after every batch succeeds.
+
+## Try an Arrow workspace budget
+
+Reuse the cap, worker ceiling, and summary setting for both the estimate and the validation call. This example uses a matching schema and one requested worker, so the serial reservation is exact.
+
+```python
+import pyarrow as pa
+
+from licanius import MemoryBudgetError, UInt64, ValidationModel
+
+
+class Reading(ValidationModel):
+    value: UInt64
+
+
+schema = Reading.compile()
+table = pa.table({"value": pa.array([2, 3], type=pa.uint64())})
+options = {"max_errors": 8, "workers": 1, "summarize": True}
+estimate = schema.estimate_workspace(mode="arrow", **options)
+assert estimate.estimate == "exact_for_matching_declared_schemas"
+
+report = schema.validate_many(table, memory_budget=estimate.required_bytes, **options)
+assert report.valid and report.managed_bytes == estimate.required_bytes
+
+try:
+    schema.validate_many(table, memory_budget=estimate.required_bytes - 1, **options)
+except MemoryBudgetError as exc:
+    assert exc.required_bytes == estimate.required_bytes
+else:
+    raise AssertionError("Expected a budget failure")
+```
+
+A larger worker request produces a conservative estimate. Check the observed capacity in `report.managed_bytes`. [Estimate statuses](../API.md#workspace-estimate-statuses)

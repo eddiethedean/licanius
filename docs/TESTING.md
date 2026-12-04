@@ -1,6 +1,6 @@
 # Testing and verification plan
 
-Every production behavior needs a test before release. Earlier proof-of-concept tests are research evidence only; the 0.1 and 0.2 suites in this repository exercise the production implementation. The checkpoints below record historical evidence at their specific commits; consult the [0.2 release record](releases/0.2.0.md) for the consolidated platform and artifact evidence.
+Every production behavior needs a test before release. Earlier proof-of-concept tests are research evidence only; the 0.1 and 0.2 suites in this repository exercise the production implementation. The checkpoints below record historical evidence at their specific commits; consult the [0.4.0 release record](releases/0.4.0.md) for current platform and artifact evidence.
 
 | Suite | Minimum coverage |
 |---|---|

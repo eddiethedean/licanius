@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "licanius"
-version = "0.3.0"
+version = "0.4.0"
 description = "Rust-first validation for Arrow data and Python records"
 requires-python = ">=3.11"
 readme = "README.md"
@@ -14,8 +14,8 @@ dependencies = []
 
 [project.urls]
 Repository = "https://github.com/eddiethedean/licanius"
-Documentation = "https://licanius.readthedocs.io/en/stable/"
-Changelog = "https://licanius.readthedocs.io/en/stable/CHANGELOG/"
+Documentation = "https://licanius.readthedocs.io/en/v0.4.0/"
+Changelog = "https://licanius.readthedocs.io/en/v0.4.0/CHANGELOG/"
 Issues = "https://github.com/eddiethedean/licanius/issues"
 
 [tool.maturin]

@@ -76,39 +76,54 @@ not_in_nav: |
 
 nav:
   - Overview: README.md
+  - Get started:
+      - Start here: docs/guide/QUICKSTART.md
+      - Install and compatibility: docs/guide/INSTALL.md
   - Guides:
       - Define schemas and constraints: docs/guide/SCHEMAS.md
       - Arrow validation: docs/guide/ARROW.md
+      - Validate a Parquet file: docs/guide/PARQUET.md
       - Python records: docs/guide/ROWS.md
+      - Validate CSV records: docs/guide/CSV_RECORDS.md
       - Optional coercion: docs/guide/COERCION.md
       - Memory, limits, and diagnostics: docs/guide/RESOURCES.md
-  - API reference: docs/API.md
-  - Performance:
+  - Troubleshooting: docs/guide/TROUBLESHOOTING.md
+  - Reference:
+      - Python API: docs/API.md
+      - Rust core: docs/guide/RUST.md
+  - Performance & production:
+      - Production use: docs/guide/PRODUCTION.md
       - Benchmark results: docs/BENCHMARKS.md
-      - Measurement protocol: docs/PERFORMANCE.md
+      - Benchmark your pipeline: docs/guide/BENCHMARK_PIPELINE.md
+      - Benchmark reproduction: benchmarks/README.md
   - Project:
-      - Roadmap: ROADMAP.md
+      - 0.4.0 release record: docs/releases/0.4.0.md
       - Changelog: CHANGELOG.md
-      - Release evidence:
-          - Phase 0.3.0: docs/releases/0.3.0.md
-          - Phase 0.3 candidate: docs/releases/phase-0.3-candidate.md
-          - Phase 0.2.0: docs/releases/0.2.0.md
-          - Optimization research: docs/releases/optimization-research/README.md
-  - Development:
-      - Contributing: CONTRIBUTING.md
-      - Architecture: docs/ARCHITECTURE.md
-      - Refactor evidence: docs/REFACTORING.md
-      - Engineering contract and planned APIs: docs/CONTRACT.md
-      - Testing: docs/TESTING.md
-      - Optimization inventory: docs/OPTIMIZATIONS.md
-      - Design decisions: docs/DECISIONS.md
+      - Upgrade from 0.3 to 0.4: docs/guide/UPGRADE_04.md
+      - Security: SECURITY.md
       - Dependencies: docs/DEPENDENCIES.md
       - Third-party notices: LICENSES/THIRD-PARTY-NOTICES.md
-      - Research: docs/RESEARCH.md
-      - Benchmark reproduction: benchmarks/README.md
+      - Roadmap: ROADMAP.md
+  - Contribute:
+      - Contributing: CONTRIBUTING.md
+      - Architecture: docs/ARCHITECTURE.md
+      - Engineering contract and proposals: docs/CONTRACT.md
+      - Testing: docs/TESTING.md
       - Releasing: docs/RELEASING.md
       - Documentation: docs/DOCUMENTATION.md
+  - Archive:
+      - Release records:
+          - 0.3.0: docs/releases/0.3.0.md
+          - 0.3 candidate: docs/releases/phase-0.3-candidate.md
+          - 0.2.0: docs/releases/0.2.0.md
       - Phase plans:
-          - Phase 0.1: docs/phases/0.1.md
-          - Phase 0.2: docs/phases/0.2.md
+          - Phase 0.4: docs/phases/0.4.md
           - Phase 0.3: docs/phases/0.3.md
+          - Phase 0.2: docs/phases/0.2.md
+          - Phase 0.1: docs/phases/0.1.md
+      - Measurement protocols and history: docs/PERFORMANCE.md
+      - Optimization research: docs/releases/optimization-research/README.md
+      - Optimization inventory: docs/OPTIMIZATIONS.md
+      - Research ledger: docs/RESEARCH.md
+      - Refactor evidence: docs/REFACTORING.md
+      - Design decisions: docs/DECISIONS.md

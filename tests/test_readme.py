@@ -5,30 +5,30 @@ from pathlib import Path
 def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
-    assert len(examples) == 2
+    assert len(examples) == 3
 
-    # Each quickstart works independently, including the Python-only budget
-    # and explicit coercion example.
-    for number, expected in enumerate(("lower_bound", "2")):
+    # Each quickstart works independently. The record example needs no producer.
+    for number, expected in enumerate(("3 1", "2 True\n1 reading lower_bound", "2 2")):
         namespace = {"__name__": "__main__"}
         exec(compile(examples[number], f"README.md example {number + 1}", "exec"), namespace)
         assert capsys.readouterr().out.strip() == expected
-        assert ("pa" in namespace) == (number == 1)
+        assert ("pa" in namespace) == (number in (0, 2))
 
 
 def test_readme_badges_and_hosted_guide_links():
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
-    badges = re.findall(r"\[!\[([^\]]+)\]\((https://[^)]+)\)\]\((https://[^)]+)\)", readme)
+    intro = readme.partition("\n## ")[0]
+    badges = re.findall(r"\[!\[([^\]]+)\]\((https://[^)]+)\)\]\((https://[^)]+)\)", intro)
     assert {name for name, _, _ in badges} == {
-        "PyPI version", "Documentation status", "CI status", "Python 3.11+",
-        "Native Rust", "MIT license",
+        "PyPI version", "Documentation status", "CI status", "MIT license",
     }
-    assert "https://licanius.readthedocs.io/en/latest/docs/BENCHMARKS/" in readme
-    assert "https://licanius.readthedocs.io/en/latest/docs/API/" in readme
-    assert "https://licanius.readthedocs.io/en/latest/docs/guide/RESOURCES/" in readme
+    assert "https://licanius.readthedocs.io/en/v0.4.0/docs/BENCHMARKS/" in readme
+    assert "https://licanius.readthedocs.io/en/v0.4.0/docs/API/" in readme
+    assert "https://licanius.readthedocs.io/en/v0.4.0/docs/guide/RESOURCES/" in readme
 
 
 def test_readme_benchmark_claims_match_versioned_evidence():
+    import gzip
     import json
     import statistics
 
@@ -108,12 +108,6 @@ def test_readme_benchmark_claims_match_versioned_evidence():
             if (r["engine"], r["pattern"], r["workers"]) == (engine, pattern, workers)
         ) / 1e6
 
-    for engine, workers in (
-        ("licanius-direct", 1), ("licanius-direct", 4), ("pandera-polars", 1),
-        ("proofframe-partitions", 4), ("pyarrow-acero", 4), ("polars-direct", 4),
-    ):
-        assert f"{peer_ms(engine, 'valid', workers):.3f} ms" in readme
-
     for label, engine in (
         ("Licanius 0.3.0", "licanius-direct"),
         ("Pandera 0.36.0 with Polars, whole table", "pandera-polars"),
@@ -142,10 +136,69 @@ def test_readme_benchmark_claims_match_versioned_evidence():
             ]
             assert len(samples_ns) == 3
             value = f"{statistics.median(samples_ns) / 1e6:.3f}"
-            if scenario == "valid" and engine != "pydantic-typed-dict-fail-fast":
-                assert f"**{value} ms**" in readme
             cells.append(value)
         assert "| " + " | ".join(cells) + " |" in benchmarks
+
+    wheel_evidence = root / "docs/releases/0.4.0-wheel-benchmarks-macos-arm64.json.gz"
+    with gzip.open(wheel_evidence, "rt", encoding="utf-8") as evidence_file:
+        current = json.load(evidence_file)
+    assert current["artifacts"]["candidate"]["filename"].startswith("licanius-0.4.0-")
+    assert len(current["runs"]) == 624
+
+    def wheel_runs(scenario, engine):
+        records = [
+            r for r in current["runs"] if (r["scenario"], r["engine"]) == (scenario, engine)
+        ]
+        assert len(records) == 3
+        return records
+
+    for scenario, readme_precision in (
+        ("ree:ree-valid:20000000:100", 3),
+        ("dict:valid:5000000:100", 2),
+    ):
+        for layout in ("flat", "encoded"):
+            records = wheel_runs(scenario, f"candidate/1/{layout}/1")
+            latency = statistics.median(r["median_ns"] for r in records) / 1e6
+            assert f"{latency:.{readme_precision}f} ms" in readme
+            assert f"{latency:.3f} ms" in benchmarks
+
+    for layout in ("flat", "encoded"):
+        records = wheel_runs("ree:ree-mixed:20000000:100", f"candidate/1/{layout}/1")
+        latency = statistics.median(r["median_ns"] for r in records) / 1e6
+        assert f"{latency:.3f} ms" in readme
+
+    for build, precision in (("published", 1), ("candidate", 2)):
+        flat = wheel_runs("arrow:5000000:valid:100", f"{build}/1/flat/0")
+        assert f"{statistics.median(r['median_ns'] for r in flat) / 1e6:.2f} ms" in readme
+
+        records = wheel_runs("report:dense:1000000:100000", f"{build}/1/flat/0")
+        latency = statistics.median(r["median_ns"] for r in records) / 1e6
+        assert f"{latency:.2f} ms" in readme
+        assert f"{latency:.3f} ms" in benchmarks
+        assert {(r["verification"]["error_count"], r["verification"]["samples"]) for r in records} == {
+            (3_000_000, 100_000),
+        }
+        reserved, = {r["verification"]["managed_bytes"] for r in records}
+        assert f"{reserved / 2**20:.{precision}f} MiB" in readme
+        assert f"{reserved:,} bytes" in benchmarks
+
+    for workers in (1, 4, 8):
+        capacities = {
+            r["verification"]["managed_bytes"]
+            for rows in (100_000, 1_000_000, 5_000_000)
+            for r in wheel_runs(f"memory:dense:{rows}:100", f"candidate/{workers}/encoded/1")
+        }
+        reserved, = capacities
+        assert f"{reserved / 2**10:.1f} KiB" in readme
+
+    with gzip.open(root / "docs/releases/phase-0.4-poc-prepared-issues-macos-arm64.json.gz", "rt") as evidence_file:
+        optimized = json.load(evidence_file)
+    samples_ns = [
+        r["median_ns"] for r in optimized["runs"]
+        if (r["scenario"], r["engine"], r["summarize"]) == ("rows:500000:valid:100", "candidate/rows/1", False)
+    ]
+    assert len(samples_ns) == 3
+    assert f"{statistics.median(samples_ns) / 1e6:.1f} ms" in readme
 
     prefix = "https://raw.githubusercontent.com/eddiethedean/licanius/"
     images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)
@@ -154,12 +207,15 @@ def test_readme_benchmark_claims_match_versioned_evidence():
     assert (root / logo[2]).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     assert "sword validation mark" in (root / "docs/assets/licanius-mark.svg").read_text(encoding="utf-8")
     chart_images = [image for image in images if image[2].startswith("docs/benchmark-graphics/")]
-    assert len(images) == 3 and len(chart_images) == 2
-    for alt, sha, asset in chart_images:
-        assert alt and len(sha) == 40 and asset.startswith("docs/benchmark-graphics/phase-0.3.0-")
-        png = root / asset
-        assert png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-        assert png.with_suffix(".svg").is_file()
+    assert len(images) == 4
+    assert {asset for _, _, asset in chart_images} == {
+        "docs/benchmark-graphics/phase-0.4.0-layout-latency.png",
+        "docs/benchmark-graphics/phase-0.4.0-managed-workspace.png",
+        "docs/benchmark-graphics/phase-0.3.0-peer-comparison.png",
+    }
+    for alt, commit, asset in chart_images:
+        assert alt and len(commit) == 40
+        assert (root / asset).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
     # The historical comparison retains its original PNG and SVG charts.
     peers, history = benchmarks.split("## Historical 0.2.0 comparisons", 1)

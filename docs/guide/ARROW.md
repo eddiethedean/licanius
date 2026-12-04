@@ -21,9 +21,10 @@ assert (report.errors[0].row, report.errors[0].code) == (1, "lower_bound")
 
 ## Input and ownership
 
-- Use compatible flat CPU Arrow tables, record batches, or finite streams exporting `__arrow_c_stream__` or `__arrow_c_array__`. Stream export is preferred when both are available; no implicit fallback or conversion schema is requested.
+- Use compatible CPU Arrow tables, record batches, or finite streams exporting `__arrow_c_stream__` or `__arrow_c_array__`. Stream export is preferred when both are available; no implicit fallback or conversion schema is requested.
 - Physical types, column names and order must match exactly. Names are case-sensitive; missing, extra, or duplicate columns reject. A nullable metadata flag does not change the declared value-nullability rule.
-- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. Encoded children, nested types, GPU/device-only exports and raw pointer integers are not supported.
+- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. Fixed-width scalars support flat storage and explicit dictionary or run-end storage. Nested values, stacked encodings, GPU or device-only exports and raw pointer integers are unsupported.
+- Dictionary and run-end buffers must have native alignment. For unaligned flat values, the Arrow importer can allocate a temporary aligned copy outside the managed workspace.
 - Licanius consumes one batch at a time and releases its acquired ownership on return or failure. Keep all buffers stable (including writable aliases) throughout validation. The caller and producer must not mutate them concurrently. Exporters may allocate while exposing buffers; zero-copy applies to compatible buffers received by Licanius, not to arbitrary producer conversion or to all process allocations.
 
 ## Preflight and limits
@@ -36,7 +37,7 @@ Arrow validation remains strict when using multiple workers. Use the [Python coe
 
 ## Native partitions
 
-Pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Small batches, low-work layouts and detail caps above 1024 use serial execution. A request is a ceiling. `report.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.simd_backends` identifies the kernels that actually ran, including the portable fallback.
+Pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. Above cap 1,024, partitions count failures and a single call-wide buffer retains the ordered detail prefix. A worker request is a ceiling. `report.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.simd_backends` identifies the kernels that actually ran, including the portable fallback.
 
 ```python
 import pyarrow as pa
@@ -58,3 +59,32 @@ assert tuple((group.code, group.count) for group in report.failure_summary) == (
 ```
 
 The caller thread exports, imports and releases Arrow owners with Python attached. Native scanning can run without the GIL. Keep all backing buffers stable until the call returns, including through writable NumPy aliases. The call checks Python signals at batch boundaries after joining scans and before requesting more input. A running native scan or a producer blocked inside a pull must return before the next boundary check. Concurrent callers each get an independent workspace and worker ceiling, so choose the sum of your requests with the machine's available cores and memory bandwidth in mind.
+
+## Encoded columns
+
+Declare the scalar rules and the exact storage together. In this example, an unused dictionary value never contributes an error. The last run contributes two errors, since it represents two logical rows.
+
+```python
+from typing import Annotated
+import pyarrow as pa
+from licanius import Dictionary, Int16, Int32, Range, RunEndEncoded, UInt8, ValidationModel
+
+class Reading(ValidationModel):
+    channel: Annotated[UInt8, Range(1, 4), Dictionary(Int16)]
+    score: Annotated[UInt8, Range(1, 10), RunEndEncoded(Int32)]
+
+channel = pa.DictionaryArray.from_arrays(
+    pa.array([0, 0, 1, 1], type=pa.int16()), pa.array([2, 3, 99], type=pa.uint8()),
+)
+score = pa.RunEndEncodedArray.from_arrays(
+    pa.array([2, 4], type=pa.int32()), pa.array([5, 11], type=pa.uint8()),
+)
+batch = pa.record_batch([channel, score], names=["channel", "score"])
+schema = Reading.compile()
+assert schema.check_schema(batch.schema).valid
+report = schema.validate_many(batch, max_errors=1)
+assert report.error_count == 2 and report.truncated
+assert [(issue.row, issue.code) for issue in report.errors] == [(2, "upper_bound")]
+```
+
+The same declaration accepts logical scalar values on the Python-record path. In Arrow, a null key, a referenced null value, or a null run follows the declared field's nullability. Malformed encoded layouts raise `UnsupportedInputError`. Storage mismatches raise `SchemaMismatchError`. Dictionary keys use an explicit signed or unsigned 8-, 16-, 32-, or 64-bit integer descriptor. Run ends use `Int16`, `Int32`, or `Int64`. Both layouts support sliced views. The encoded children use the same fixed-width scalar types as flat fields. [Encoded Arrow semantics](../phases/0.4.md#2-encoded-semantics-and-failure-boundary)

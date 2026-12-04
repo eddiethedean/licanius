@@ -1,6 +1,13 @@
+---
+tags:
+  - Planned work
+search:
+  boost: 0.25
+---
+
 # Licanius release roadmap
 
-Published feature baseline: **[0.3.0](https://pypi.org/project/licanius/0.3.0/)** (2026-12-02). Phases 0.1 through 0.3 have been published. Phases 0.4 through 0.18 remain planned. See the [API reference](docs/API.md), [0.2.0 release record](docs/releases/0.2.0.md), and [0.3.0 release evidence](docs/releases/0.3.0.md). The roadmap runs from 0.1.0 through 0.18.0, starting independently of the prototype's version number. A phase is a deliverable with an explicit release gate, not a sprint, estimate, or unconditional promise. Dependencies flow in order. Parallel research is fine, but new public behavior must pass its own release gate before publication.
+[Licanius 0.4.0](https://pypi.org/project/licanius/0.4.0/) is the feature baseline. The roadmap covers releases 0.1.0 through 0.18.0, with 0.5.0 through 0.18.0 still planned. Each phase has a defined scope and release gates. Dependencies flow in order. See the [API reference](docs/API.md) and [0.4.0 release record](docs/releases/0.4.0.md).
 
 Phase 0.16.0 brings the broadest verified set of shared Licanius features to the first Node.js npm release. Phase 0.17.0 extends shared feature coverage and Arrow JS interoperability. Phase 0.18.0 adds capabilities specific to TypeScript and JavaScript.
 
@@ -98,16 +105,17 @@ Phase gates:
 
 Depends on 0.3.0. Outcome: validate physical compression directly and collect globally bounded reports.
 
+The [0.4 implementation plan](docs/phases/0.4.md) documents the API, supported layouts, failure and ownership rules, checked reservations, and acceptance gates. Its [benchmark protocol](docs/phases/0.4.md#6-benchmark-protocol) defines the release evidence against published 0.3.0.
+
 Scope:
-- Explicit storage descriptors for run-end and dictionary encodings, logical rows preserved. Run-end weighted counts, slice clipping; dictionary checks referenced values only, null keys and null values separately, malformed indices rejected safely. No decode or silent storage interchange.
-- Use bounded cache for dictionary outcomes; measure cost vs flat path, no assumed speed advantage.
-- For small dictionaries prefer a fixed dense code table; for larger ones use a fixed-size direct-mapped outcome cache with key verification and collision fallback. Separate all-valid-key counting from nullable keys and stop sampling once later rows cannot improve the prefix. Schedule encoded work by physical runs/keys and visit one value per clipped run; expand only the requested diagnostic indices.
-- Global report quota/prefix allocation for large max_errors. Exact count then deterministic bounded fill or equivalent safe algorithm; small-cap strategy selected from evidence. Account output-construction costs separately.
+- Explicit Arrow storage markers for dictionary and run-end encoding over existing fixed-width scalars, including mixed flat and encoded columns. Preserve logical nulls, exact counts and summaries across slices, batches and workers. Reject incompatible or malformed storage explicitly.
+- Count by clipped run length and check dictionary values on reference. Use bounded outcome caches and schedule encoded work using physical runs and key traffic. Borrow buffers throughout the scan.
+- Reserve one call-wide native sample buffer for large `max_errors`, compute exact partition quotas and fill the ordered prefix. Keep one-pass stream consumption and account for Python report construction separately.
 
 Phase gates:
-- **4A:** encoded-vs-flat oracle for logical count and prefix, multiple index widths, nonzero slices, unreferenced invalid dictionary entries, nulls, empty/run-boundary and malformed safe fixtures.
-- **4B:** report capacity scales O(K + W + F + bounded cache) for adaptive large-cap strategy, not O(K×W). 1M all-invalid / 100K cap and 100 rows / 1M cap test budget boundaries and exact prefix at 1/4/8 workers. No expansion proportional to logical rows. Document Python report allocations separately.
-- **4C:** 20M logical run-end rows with 1K runs, flat equivalent; show algorithmic skip and physical bytes; 5M dictionary/flat measured even if slower. Repeat on two hardware families before claiming SIMD portability.
+- **4A:** independent encoded-vs-flat oracle for logical counts, summaries and prefixes across declared widths, slices and chunks. Require raw C Array and C Stream preflight, exactly-once cleanup, nullability flag parity and detection of encoded child extensions. See the [required ingestion regressions](docs/phases/0.4.md#required-4a-ingestion-regressions).
+- **4B:** large-report capacity scales as O(K + W + F + bounded cache). Test exact budgets and prefix at worker requests 1/4/8 for 1M all-invalid rows with cap 100K and 100 rows with cap 1M. Prove bounded scratch without logical expansion and itemize Python report allocations.
+- **4C:** measure 20M logical run-end rows with 1K runs and 5M dictionary rows against prepared flat equivalents. Record physical work and bytes, slower cases and inherited regressions against 0.3.0. Repeat on two hardware families before claiming SIMD portability or cross-family performance.
 - **4D:** all U gates pass; storage descriptors remain opt-in and unsupported encodings explicit.
 - **4E:** verify dense/cache/collision cases and unused dictionary values, small vs large cap crossover with exact disjoint quotas, in-place reuse, and physical-work scheduling. Compare cap 0/100/4096/100K/1M, short inputs with oversized caps, sliced runs and distributions around cache capacity; prove checked counts and complete ordered prefix without expansion. See [encoded and report optimizations](docs/OPTIMIZATIONS.md#04--encoded-layouts-and-large-reports).
 
@@ -218,11 +226,13 @@ Depends on 0.13.0. Outcome: interoperable, maintainable deployment interfaces.
 
 - Verify named producer compatibility against real versions (PyArrow, Polars, pandas only on supported Arrow paths; NumPy/PEP 3118 as separate adapter if justified). No guaranteed zero-copy for producers that allocate while exporting.
 - Stream integration, documented diagnostics adapters, optional type hints, ergonomic schema/report serialization. Safe pool lifecycle and interfaces for concurrent independent calls; no global budget promise.
+- **Streaming failure indexes.** Add an opt-in, pull-based Arrow output for every failed cell in supported top-level scalar fields. Emit bounded batches of global row indexes and declared field indexes, with an optional stable error code. Callers can write the batches to an audit sink or identify rows to quarantine as validation proceeds. Successful exhaustion gives exact totals and a field/code summary. See the [planned streaming contract](docs/CONTRACT.md#planned-streaming-failure-indexes).
 - Add schema version comparison (`OldModel.diff(NewModel)`) for canonical fields, source names, physical types, nullability, rules and nested structure. Identify demonstrably breaking changes and uncertain compatibility; report both directions where knowable.
 - Gate **14A:** real producer version/OS matrix, lifetime, repeated/concurrent calls, cancellation/interrupt and report serialization parity; unsupported devices/layouts fail explicitly.
 - Gate **14B:** reproduce nine-competitor matrix where applicable (PyArrow compute, Polars, Pandera, FrameLaw, Patito, Pydantic, msgspec, Great Expectations, Soda), valid/invalid, reporting differences and total/input-ready RSS. Test small and large real-shaped synthetic data.
 - Gate **14C:** deterministic schema diffs recognize equivalent normalized annotations, classify known compatibility changes and label unknowns; test nested/cross-field rules.
 - Gate **14D:** all U gates pass; docs/examples cover supported producers, optional dependencies isolated.
+- **14E — streaming failure indexes.** Check coordinates, primary codes and final counts against an independent oracle for empty, all-valid, sparse and dense failures across Arrow slices, flat and encoded layouts, input/output batch boundaries and supported worker settings. Verify first delivery before source exhaustion, bounded workspace under a slow consumer, exact-fit and one-byte-short budgets, emitted buffer lifetime, and exactly-once release on close, producer error, structural failure and limit failure. Benchmark time to first output and end-to-end throughput at 100K, 1M and 5M rows, with summary-only validation as a reference. Report managed workspace, sampled RSS, and producer and consumer-retained memory separately.
 
 ## 0.15.0 — release-candidate hardening
 
@@ -277,4 +287,4 @@ GPU, persistent validation attestations or trusted statistics skipping, distribu
 
 ## Next work
 
-Complete the maintainer tagging and publication steps for [0.3.0](docs/releases/0.3.0.md). Phase 0.4 remains planned and depends on the 0.3.0 release.
+Phase 0.5 covers strings, binary values, and scalar constraints. The [0.4.0 release record](docs/releases/0.4.0.md) describes the current fixed-width and encoded Arrow support.

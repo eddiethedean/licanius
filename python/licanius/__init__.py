@@ -253,6 +253,20 @@ class Nullable:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class Dictionary:
+    """Require dictionary-encoded Arrow storage with an explicit integer key type."""
+
+    index_type: type
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class RunEndEncoded:
+    """Require run-end-encoded Arrow storage with an explicit signed run-end type."""
+
+    run_end_type: type
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class Column:
     """Map a declared field to an existing external column name."""
 
@@ -464,6 +478,7 @@ from ._results import _restore_report_state
 __all__ = [
     "CompiledSchema", "ValidationModel", "UInt8", "UInt16", "UInt32", "UInt64", "Int8", "Int16", "Int32", "Int64", "Float32", "Float64", "Bool", "Gt", "Ge",
     "Lt", "Le", "Range", "Min", "Max", "Eq", "Ne", "MultipleOf", "Nullable", "Column", "PositiveFloat",
+    "Dictionary", "RunEndEncoded",
     "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat", "PositiveInt", "NonNegativeInt",
     "NegativeInt", "NonPositiveInt", "ValidationReport",
     "ValidationIssue", "FailureCount", "SchemaReport", "SchemaIssue", "WorkspaceEstimate", "LicaniusError",

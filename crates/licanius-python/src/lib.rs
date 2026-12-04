@@ -1,12 +1,14 @@
 //! Thin PyO3 adapter. All C Data ownership transitions live in this crate.
+use arrow_schema::Schema;
 use licanius_core::{
-    Bound as NumericBound, BoundValue, CompiledSchema, FieldRules, FieldSpec, PrimitiveType,
-    WorkspacePlan,
+    ArrowStorage, Bound as NumericBound, BoundValue, CompiledSchema, FieldRules, FieldSpec,
+    PrimitiveType, WorkspacePlan,
 };
 use pyo3::exceptions::{PyMemoryError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyString};
 use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 
 mod arrow;
 mod errors;
@@ -23,16 +25,9 @@ use rows::{RowInput, RowRule, RowValidationConfig, RowWorkspaceLayout, RowWorksp
 
 type BoundDeclaration = Option<(String, bool)>;
 type NativeRuleDeclaration = (String, String);
+type NativeStorageDeclaration = Option<(String, String)>;
 type NativeFieldDeclaration = (
     Py<PyString>,
-    String,
-    bool,
-    BoundDeclaration,
-    BoundDeclaration,
-    Vec<NativeRuleDeclaration>,
-);
-type NativeFieldDescriptor = (
-    String,
     String,
     bool,
     BoundDeclaration,
@@ -43,7 +38,9 @@ type NativeFieldDescriptor = (
 #[pyclass(module = "licanius._native", frozen)]
 struct NativeSchema {
     schema: CompiledSchema,
+    import_schema: OnceLock<Arc<Schema>>,
     field_keys: Vec<Py<PyString>>,
+    bounded_report_names: Option<Vec<Py<PyString>>>,
     field_key_index: Option<HashMap<usize, usize>>,
     max_field_name_chars: usize,
     row_rules: Vec<RowRule>,
@@ -52,7 +49,12 @@ struct NativeSchema {
 #[pymethods]
 impl NativeSchema {
     #[new]
-    fn new(py: Python<'_>, fields: Vec<NativeFieldDeclaration>) -> PyResult<Self> {
+    #[pyo3(signature = (fields, storage=None))]
+    fn new(
+        py: Python<'_>,
+        fields: Vec<NativeFieldDeclaration>,
+        storage: Option<Vec<NativeStorageDeclaration>>,
+    ) -> PyResult<Self> {
         let mut compiled = Vec::new();
         compiled
             .try_reserve_exact(fields.len())
@@ -98,7 +100,23 @@ impl NativeSchema {
                 rules: compiled_rules,
             });
         }
-        let schema = CompiledSchema::new(compiled).map_err(PyValueError::new_err)?;
+        let storage = storage
+            .unwrap_or_default()
+            .into_iter()
+            .map(|layout| {
+                let Some((kind, width)) = layout else {
+                    return Ok(ArrowStorage::Flat);
+                };
+                let width = PrimitiveType::parse(&width).map_err(PyValueError::new_err)?;
+                match kind.as_str() {
+                    "dictionary" => Ok(ArrowStorage::Dictionary(width)),
+                    "run_end" => Ok(ArrowStorage::RunEndEncoded(width)),
+                    _ => Err(PyValueError::new_err("unknown Arrow storage marker")),
+                }
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        let schema =
+            CompiledSchema::with_arrow_storage(compiled, storage).map_err(PyValueError::new_err)?;
         let mut row_rules = Vec::new();
         row_rules
             .try_reserve_exact(schema.fields().len())
@@ -124,59 +142,35 @@ impl NativeSchema {
             .map(|field| field.name.chars().count())
             .max()
             .unwrap_or(0);
+        // Most schemas can reuse their immutable Python field keys verbatim.
+        // Only schemas with long names need a separate bounded display table.
+        let bounded_report_names = if schema.fields().iter().any(|field| field.name.len() > 256) {
+            let mut names = Vec::new();
+            names
+                .try_reserve_exact(field_keys.len())
+                .map_err(|_| PyMemoryError::new_err("could not reserve report field names"))?;
+            for (field, key) in schema.fields().iter().zip(&field_keys) {
+                let name = if field.name.len() <= 256 {
+                    key.clone_ref(py)
+                } else {
+                    let bounded = licanius_core::BoundedText::<256>::new(&field.name);
+                    PyString::new(py, bounded.as_str()).unbind()
+                };
+                names.push(name);
+            }
+            Some(names)
+        } else {
+            None
+        };
         Ok(Self {
             schema,
+            import_schema: OnceLock::new(),
             field_keys,
+            bounded_report_names,
             row_rules,
             field_key_index,
             max_field_name_chars,
         })
-    }
-
-    fn field_descriptors(&self) -> Vec<NativeFieldDescriptor> {
-        self.schema
-            .fields()
-            .iter()
-            .map(|field| {
-                let encode = |bound: Option<NumericBound>| {
-                    bound.map(|bound| {
-                        let value = match bound.value {
-                            BoundValue::Integer(v) => v.to_string(),
-                            BoundValue::Signed(v) => v.to_string(),
-                            BoundValue::Float(v) => v.to_string(),
-                            BoundValue::Boolean(v) => v.to_string(),
-                        };
-                        (value, bound.inclusive)
-                    })
-                };
-                let rules = [
-                    ("eq", field.rules.equal),
-                    ("ne", field.rules.not_equal),
-                    ("multiple_of", field.rules.multiple_of),
-                ]
-                .into_iter()
-                .filter_map(|(kind, value)| {
-                    value.map(|value| {
-                        let value = match value {
-                            BoundValue::Integer(v) => v.to_string(),
-                            BoundValue::Signed(v) => v.to_string(),
-                            BoundValue::Float(v) => v.to_string(),
-                            BoundValue::Boolean(v) => v.to_string(),
-                        };
-                        (kind.to_string(), value)
-                    })
-                })
-                .collect();
-                (
-                    field.name.clone(),
-                    format!("{:?}", field.primitive),
-                    field.nullable,
-                    encode(field.lower),
-                    encode(field.upper),
-                    rules,
-                )
-            })
-            .collect()
     }
 
     #[pyo3(signature = (max_errors=100, mode="arrow", workers=1, summarize=false))]
@@ -200,8 +194,13 @@ impl NativeSchema {
         let fields = self.schema.fields().len();
         let estimate = match mode {
             "arrow" => Estimate::Arrow(
-                WorkspacePlan::new(fields, max_errors, workers, summarize)
-                    .map_err(invalid_option)?,
+                WorkspacePlan::with_deferred_schema_issues(
+                    &self.schema,
+                    max_errors,
+                    workers,
+                    summarize,
+                )
+                .map_err(invalid_option)?,
             ),
             "rows" | "rows_coerce" | "rows_output" => {
                 let mode = if mode == "rows_output" {
@@ -227,10 +226,12 @@ impl NativeSchema {
                     output.set_item("required_bytes", plan.required_bytes)?;
                     output.set_item("report_bytes", plan.report_bytes)?;
                     output.set_item("field_view_bytes", plan.field_view_bytes)?;
+                    output.set_item("report_fill_bytes", plan.report_fill_bytes)?;
                     output.set_item("sample_bytes", plan.sample_bytes)?;
                     output.set_item("extra_sample_bytes", 0)?;
                     output.set_item("conversion_bytes", 0)?;
                     output.set_item("schema_bytes", plan.schema_bytes)?;
+                    output.set_item("dictionary_cache_bytes", plan.dictionary_cache_bytes)?;
                     output.set_item("summary_bytes", plan.summary_bytes)?;
                     output.set_item("partition_bytes", plan.partition_bytes)?;
                     output.set_item("scheduler_bytes", plan.scheduler_bytes)?;
@@ -277,6 +278,10 @@ impl NativeSchema {
     ) -> PyResult<Py<PyDict>> {
         arrow::validate_many(
             &self.schema,
+            &self.import_schema,
+            self.bounded_report_names
+                .as_deref()
+                .unwrap_or(&self.field_keys),
             source,
             arrow::ArrowRequest {
                 metadata: arrow::SchemaRequest {

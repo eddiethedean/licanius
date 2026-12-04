@@ -32,8 +32,9 @@ class Model(licanius.ValidationModel):
 
 
 def test_public_types_support_source_lookup_and_original_pickle_names():
-    assert sorted(licanius.__all__) == sorted(PHASE_03_EXPORTS)
-    for name in PHASE_03_EXPORTS:
+    exports = (*PHASE_03_EXPORTS, "Dictionary", "RunEndEncoded")
+    assert sorted(licanius.__all__) == sorted(exports)
+    for name in exports:
         value = getattr(licanius, name)
         if isinstance(value, type):
             assert value.__module__ == "licanius"

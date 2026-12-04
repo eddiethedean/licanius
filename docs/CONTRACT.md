@@ -1,6 +1,13 @@
+---
+tags:
+  - Engineering design
+search:
+  boost: 0.5
+---
+
 # Validation contract
 
-This is the engineering contract and forward design for Licanius. Start with the [API reference](API.md) for published and candidate signatures or the [user guide](guide/SCHEMAS.md) for the published quick starts. The 0.1 and 0.2 contracts are published. The repository build implements the Phase 0.3 contracts below while its release gates remain open. Phase 0.4 and later sections are proposals. See [phase 0.1](phases/0.1.md), [phase 0.2](phases/0.2.md) and the [0.2 release record](releases/0.2.0.md) for historical gate evidence. Changes after release require migration notes.
+This is the engineering contract and forward design for Licanius. The [API reference](API.md) covers the 0.4.0 interface. Features scheduled after 0.4 remain proposals. Changes after release require migration notes. [0.4.0 release record](releases/0.4.0.md)
 
 ## API shape
 
@@ -238,6 +245,14 @@ API names for 0.1 and 0.2 are implemented; later names are proposals.
 
 - Phase 0.3 `summarize=True` provides an immutable `failure_summary` of exact counts grouped by declared field index and stable primary code on Arrow, strict rows and opt-in coercion/output. Non-field shape errors and unknown keys group by code under `None`, not dynamic names. Disabled mode returns `None`, enabled valid mode an empty tuple. Counts reconcile with `error_count` for every detail cap (including zero). Use bounded schema/rule-sized counters, checked worker reduction, deterministic field/code order, and explicit workspace reservation. No input values or per-failure allocation. Row indices in retained error details remain zero-based and sampled; a truncated report cannot identify all invalid rows. Complete row partitioning is not part of this phase. See [the summary contract](phases/0.3.md#4-exact-summaries-and-bounded-sample-semantics).
 
+### Planned streaming failure indexes
+
+Phase 0.14.0 plans a separate opt-in output for strict Arrow validation of supported top-level scalar fields. Check schema eligibility before consuming input. Nested, cross-field and dataset rules are outside this output mode's initial scope and fail explicitly.
+
+- Emit one entry per failed cell in order of zero-based logical row across the whole input, then declared field index. Each Arrow batch contains a `UInt64` row column and a `UInt32` field-index column, with an opt-in stable primary error code. The output carries coordinates and optional codes only. Document the Arrow schema and export protocol without requiring PyArrow to use the validator.
+- Bound the entries per output batch independently of the regular report detail cap. Pull on demand with bounded in-flight buffers and no whole-input position list. Include library-owned batch buffers, counters and scan scratch in checked managed-workspace reservations. Delivered batches own their buffers and remain readable after further pulls or close. Account for producer memory and batches retained by the caller separately.
+- Make the final rows examined, exact failure count and field/code summary available after successful exhaustion, including any required [input-limit probe](#02-streaming-limits). Treat delivered batches as provisional until then. On early close or any error, release acquired input and internal buffers exactly once and leave the final report unavailable. A caller requiring atomic output can stage delivered batches until completion.
+
 ### Schema evolution (0.14)
 
 - `OldModel.diff(NewModel)` compares compiled canonical schema metadata without inspecting input data. Include added/removed/reordered fields, source-name/type/nullability/bounds and other rule changes, nested paths and cross-field rules. Explain directional acceptance impact where provable (for example, a narrowed range rejects some previously accepted values). Distinguish equivalent, breaking, compatible/widening and unknown cases according to documented comparison semantics. Do not promise compatibility for rules whose implications cannot be determined.
@@ -247,7 +262,11 @@ API names for 0.1 and 0.2 are implemented; later names are proposals.
 
 ## Row validation and later explicit extensions
 
-Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. The [0.2 row-shape contract](phases/0.2.md#4-row-shape-diagnostics-and-limits) fixes primary error codes, missing/extra/malformed counts and ordering. Encoded storage (0.4): explicit physical descriptor, key and referenced logical values, correct logical rows and null semantics. Nested validation (0.7), later cross-field rules with typed nested-field references and explicit list-element scope (0.12), and dataset rules (0.13) require scoped counts and stable ordering; reserve extension points without prematurely implementing them.
+Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. The [0.2 row-shape contract](phases/0.2.md#4-row-shape-diagnostics-and-limits) fixes primary error codes, missing/extra/malformed counts and ordering. Nested validation (0.7), later cross-field rules with typed nested-field references and explicit list-element scope (0.12), and dataset rules (0.13) require scoped counts and stable ordering; reserve extension points without prematurely implementing them.
+
+## 0.4 encoded Arrow and large reports
+
+`Dictionary(index_type)` and `RunEndEncoded(run_end_type)` declare exact Arrow storage on existing scalar fields through `Annotated`. Python record methods use the logical scalar rules for those fields. Actual nulls, including null keys, referenced null dictionary values and null runs, follow the Licanius field declaration independently of Arrow nullable metadata. Both Arrow ingestion paths check encoded structure before any import step that assumes it. Malformed encoded batches fail with `UnsupportedInputError` at any cap. Metadata checks reject extensions on encoded children even when their physical storage matches. Reports retain exact logical counts and the global row-major prefix across batches and workers. Large-cap reservations use one native sample buffer for the call. See the [0.4 implementation plan](phases/0.4.md) for supported widths, slice rules, accounting and acceptance gates.
 
 ## 0.2 streaming limits
 

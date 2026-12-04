@@ -1,4 +1,5 @@
 from argparse import Namespace
+from importlib.util import cache_from_source
 from io import StringIO
 import json
 from pathlib import Path
@@ -31,11 +32,35 @@ def test_unknown_row_pattern_is_rejected_before_allocating_rows(benchmark, monke
 
 @pytest.mark.parametrize("package_matches", [False, True], ids=["python-package", "native-extension"])
 def test_worker_rejects_a_preloaded_install(benchmark, monkeypatch, tmp_path, package_matches):
+    previous_cache = sys.pycache_prefix
+    previous_write = sys.dont_write_bytecode
     if package_matches:
         monkeypatch.setattr(licanius, "__file__", str(tmp_path / "licanius" / "__init__.py"))
     module = "licanius._native" if package_matches else "licanius"
     with pytest.raises(RuntimeError, match=f"expected {module} in"):
         benchmark.worker(Namespace(package_path=str(tmp_path)))
+    assert sys.pycache_prefix == previous_cache
+    assert sys.dont_write_bytecode == previous_write
+
+
+def test_worker_reads_verified_source_with_an_empty_bytecode_cache(benchmark, monkeypatch, tmp_path):
+    package = tmp_path / "licanius"
+    monkeypatch.setattr(licanius, "__file__", str(package / "__init__.py"))
+    monkeypatch.setattr(licanius._native, "__file__", str(package / benchmark.NATIVE_MODULE_FILES[0]))
+    previous_cache = sys.pycache_prefix
+
+    class ReachedPreparation(Exception):
+        pass
+
+    def prepare_case(scenario, engine):
+        assert sys.pycache_prefix != previous_cache
+        assert not list(Path(sys.pycache_prefix).iterdir())
+        assert sys.dont_write_bytecode
+        raise ReachedPreparation
+
+    args = Namespace(package_path=str(tmp_path), scenario="fixture", engine="candidate")
+    with pytest.raises(ReachedPreparation):
+        benchmark.worker(args, prepare_case)
 
 
 def test_wheel_check_rejects_an_extra_native_module(benchmark, tmp_path):
@@ -48,7 +73,190 @@ def test_wheel_check_rejects_an_extra_native_module(benchmark, tmp_path):
     with ZipFile(wheel, "w") as archive:
         archive.write(package / expected, f"licanius/{expected}")
 
-    with pytest.raises(ValueError, match="contains a native module absent from"):
+    with pytest.raises(ValueError, match="contains a package path absent from"):
+        benchmark.check_artifact(package.parent, wheel)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    ["_bridge/__init__.py", "_bridge.pyc", "__pycache__/unrelated.cpython-311.pyc"],
+)
+def test_wheel_check_rejects_extra_files_in_the_package(benchmark, tmp_path, extra):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    source = package / "_bridge.py"
+    source.write_text("status = 'from wheel'\n", encoding="utf-8")
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.write(source, "licanius/_bridge.py")
+
+    cache = Path(cache_from_source(str(source)))
+    cache.parent.mkdir(exist_ok=True)
+    cache.touch()
+    assert benchmark.check_artifact(package.parent, wheel)["filename"] == "test.whl"
+
+    stale = package / extra
+    stale.parent.mkdir(exist_ok=True)
+    stale.touch()
+    with pytest.raises(ValueError, match="contains a package path absent from"):
+        benchmark.check_artifact(package.parent, wheel)
+
+
+@pytest.mark.parametrize(
+    ("known_baseline", "same_artifact", "message"),
+    [
+        (False, True, "baseline does not match the published 0.3.0 wheel"),
+        (True, True, "candidate and published baseline must be different wheels"),
+        (True, False, None),
+    ],
+    ids=["local-build-as-baseline", "published-wheel-as-both", "verified-pair"],
+)
+def test_phase04_cli_checks_published_baseline(
+    benchmark, monkeypatch, tmp_path, capsys, known_baseline, same_artifact, message,
+):
+    import run_phase_04
+
+    filename = "licanius-0.3.0-cp311-abi3-macosx_11_0_arm64.whl"
+    published = "0efe9daeb0524bdaf23f92d4046de5931b6aebf495097ca24037376b6bf8bbe9"
+    local = "a" * 64
+    artifacts = {
+        "published": published if known_baseline else local,
+        "candidate": published if known_baseline and same_artifact else local,
+    }
+
+    def check_artifact(site, wheel):
+        assert wheel.name == filename
+        return {"filename": wheel.name, "sha256": artifacts[site.name]}
+
+    class ReadyToRun(Exception):
+        pass
+
+    def cases(*args):
+        if message is not None:
+            pytest.fail("unverified wheel pair was accepted")
+        raise ReadyToRun
+
+    monkeypatch.setattr(run_phase_04, "check_artifact", check_artifact)
+    monkeypatch.setattr(run_phase_04, "cases", cases)
+    monkeypatch.setitem(sys.modules, "psutil", SimpleNamespace())
+    args = ["run_phase_04.py", "--output", str(tmp_path / "output.json")]
+    for variant in artifacts:
+        args.extend((f"--{variant}-site", variant, f"--{variant}-wheel", filename))
+    monkeypatch.setattr(sys, "argv", args)
+
+    if message is None:
+        with pytest.raises(ReadyToRun):
+            run_phase_04.main()
+    else:
+        with pytest.raises(SystemExit) as error:
+            run_phase_04.main()
+        assert error.value.code == 2
+        assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("matching", [True, False], ids=["matching", "different-final-chunk"])
+def test_wheel_check_compares_contents_across_chunks(benchmark, tmp_path, matching):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    payload = b"a" * (128 * 1024) + b"original"
+    installed = payload if matching else b"a" * (128 * 1024) + b"modified"
+    (package / "data.bin").write_bytes(installed)
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("licanius/data.bin", payload)
+
+    if matching:
+        assert benchmark.check_artifact(package.parent, wheel)["filename"] == "test.whl"
+    else:
+        with pytest.raises(ValueError, match="differs from"):
+            benchmark.check_artifact(package.parent, wheel)
+
+
+@pytest.mark.parametrize("scheme", ["purelib", "platlib"])
+def test_wheel_check_compares_relocated_package_files(benchmark, tmp_path, scheme):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_bytes(b"")
+    installed = package / "data.bin"
+    installed.write_bytes(b"original fixture")
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("licanius/__init__.py", b"")
+        archive.writestr(f"licanius-0.0.0.data/{scheme}/licanius/data.bin", b"original fixture")
+
+    assert benchmark.check_artifact(package.parent, wheel)["filename"] == "test.whl"
+    installed.write_bytes(b"modified fixture")
+    with pytest.raises(ValueError, match="differs from.*data[.]bin"):
+        benchmark.check_artifact(package.parent, wheel)
+
+
+def test_wheel_check_rejects_duplicate_installed_paths(benchmark, tmp_path):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    (package / "data.bin").write_bytes(b"fixture")
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("licanius/data.bin", b"fixture")
+        archive.writestr("licanius-0.0.0.data/platlib/licanius/data.bin", b"fixture")
+
+    with pytest.raises(ValueError, match="duplicate installed wheel member path.*licanius/data[.]bin"):
+        benchmark.check_artifact(package.parent, wheel)
+
+
+def test_wheel_check_detects_relocated_native_module(benchmark, tmp_path):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    extension = benchmark.NATIVE_MODULE_FILES[0]
+    (package / extension).write_bytes(b"packaged extension")
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr(f"licanius-0.0.0.data/platlib/licanius/{extension}", b"packaged extension")
+
+    assert benchmark.check_artifact(package.parent, wheel)["filename"] == "test.whl"
+
+
+def test_wheel_check_rejects_package_files_in_another_install_scheme(benchmark, tmp_path):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_bytes(b"")
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("licanius/__init__.py", b"")
+        archive.writestr("licanius-0.0.0.data/data/licanius/fixture.bin", b"fixture")
+
+    with pytest.raises(ValueError, match="installation scheme outside the supplied site"):
+        benchmark.check_artifact(package.parent, wheel)
+
+
+def test_wheel_check_rejects_a_member_outside_the_site(benchmark, tmp_path):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    (tmp_path / "outside.bin").write_bytes(b"fixture")
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("licanius/../../outside.bin", b"fixture")
+
+    with pytest.raises(ValueError, match="invalid wheel member path"):
+        benchmark.check_artifact(package.parent, wheel)
+
+
+@pytest.mark.parametrize("prefix", ["", "licanius-0.0.0.data/purelib/"], ids=["root", "relocated"])
+def test_wheel_check_rejects_a_symlink_outside_the_site(benchmark, tmp_path, prefix):
+    package = tmp_path / "site" / "licanius"
+    package.mkdir(parents=True)
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"fixture")
+    try:
+        (package / "data.bin").symlink_to(outside)
+    except OSError as error:
+        if getattr(error, "winerror", None) != 1314:
+            raise
+        pytest.skip("Windows runner does not grant permission to create symlinks")
+    wheel = tmp_path / "test.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr(f"{prefix}licanius/data.bin", b"fixture")
+
+    with pytest.raises(ValueError, match="resolves outside the installation"):
         benchmark.check_artifact(package.parent, wheel)
 
 

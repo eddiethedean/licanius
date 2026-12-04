@@ -314,3 +314,59 @@ python benchmarks/phase03_pydantic_bulk.py --wheel "$wheel" --cpu 'Apple M4 Pro'
 ```
 
 The runner uses 36 fresh processes with a matched 500K-record fixture, including the first error at index 99 or at the last index. It verifies the exact counts or fail-fast index on invalid input and the output representation on valid input. See the [benchmark results](../docs/BENCHMARKS.md#bulk-python-records-with-pydantic) and [original timing samples](../docs/releases/0.3.0-pydantic-bulk-macos-arm64.json).
+
+## Phase 0.4 encoded Arrow and report quotas
+
+The runner uses a release-profile 0.4 build from the checkout, a 0.3.0 comparison wheel from PyPI, and an optional 0.4 build with the dictionary outcome cache disabled. It checks the published wheel against the [0.3.0 release manifest](../docs/releases/0.3.0-release-manifest.json) and requires a distinct candidate wheel. Use separate, clean installation targets for the wheels. The `--candidate-*` options select the build under measurement. Install `requirements-benchmark.txt` and use the same Python and Arrow dependencies for each artifact. The full protocol runs three fresh processes per case, with two warmups and five measured public calls. The 10K-row latency controls group 64 calls per timed sample. The runner checks every call result after timing. Use `--groups` to select `ree`, `dictionary`, `report`, `memory`, or `regression`.
+
+```bash
+maturin build --release --locked --out "$benchmark_run/candidate"
+maturin build --release --locked --features pyo3/abi3-py311,dictionary-uncached --out "$benchmark_run/uncached"
+python -m pip download --no-deps --only-binary=:all: --dest "$benchmark_run/published" licanius==0.3.0
+for artifact in candidate published uncached; do
+  python -m pip install --no-deps --target "$benchmark_run/$artifact-site" "$benchmark_run/$artifact/"*.whl
+done
+python benchmarks/run_phase_04.py \
+  --candidate-site "$benchmark_run/candidate-site" --candidate-wheel "$benchmark_run/candidate/"*.whl \
+  --published-site "$benchmark_run/published-site" --published-wheel "$benchmark_run/published/"*.whl \
+  --uncached-site "$benchmark_run/uncached-site" --uncached-wheel "$benchmark_run/uncached/"*.whl \
+  --output "$benchmark_run/phase-0.4.json"
+```
+
+The matrix compares prepared encoded and flat Arrow layouts with matching rules and exact reports. Publication-baseline comparisons use flat input or prepared Python records. The export-only control times C Stream setup, one batch export through `get_next`, and release of the batch and stream through the benchmark harness. The evidence distinguishes managed bytes, producer buffers, shallow retained Python detail containers and externally sampled process RSS. [Benchmark protocol](../docs/phases/0.4.md#6-benchmark-protocol)
+
+Regenerate the README charts from the archived 0.4.0 wheel benchmarks and published 0.3.0 peer studies using Matplotlib from `requirements-benchmark.txt`.
+
+```bash
+python benchmarks/plot_phase_04.py
+```
+
+### Phase 0.4 vs the Python proof of concept
+
+The [prototype comparison runner](compare_phase04_prototype.py) uses the 0.4 phase fixtures and the archived Python-facing Licanius v0.6 research prototype. Use two `cp311-abi3` wheels on the same host. The [release record](../docs/releases/0.4.0.md#local-python-prototype-comparison) identifies the measured artifacts, and the [historical protocol](#same-abi-comparison) describes how the prototype wheel was built from its frozen source.
+
+```bash
+python -m pip install --no-deps --target "$benchmark_run/candidate-site" "$candidate_wheel"
+python -m pip install --no-deps --target "$benchmark_run/poc-site" "$poc_wheel"
+python benchmarks/compare_phase04_prototype.py \
+  --candidate-site "$benchmark_run/candidate-site" --candidate-wheel "$candidate_wheel" \
+  --poc-site "$benchmark_run/poc-site" --poc-wheel "$poc_wheel" \
+  --output "$benchmark_run/phase-0.4-poc.json"
+```
+
+Each workload uses identical prepared inputs, comparison bounds, caps, and worker requests. The runner checks counts, report flags and the ordered detail prefix after every timed call. It checks each engine's diagnostic labels against the fixture oracle. The POC's persistent worker pool and explicit row coercion cache are disabled. The raw record retains managed-workspace reports and process RSS sampled during the repeated calls and verification.
+
+### Prototype performance catch-up
+
+Use `--group catch-up` with `--baseline-site` and `--baseline-wheel` to compare the earlier phase 0.4 wheel, the optimized wheel, and the archived POC in the same randomized rounds. The matrix covers count-only and capped dictionary scans, both cache boundaries and collision controls, dense and late-failure reports, and flat Arrow, run-end and Python-record controls. `--group report-catch-up` limits the run to reports and accepts a field-name-only ablation through `--names-site` and `--names-wheel` and a build with the dense fill plus name reuse through `--dense-site` and `--dense-wheel`.
+
+```bash
+python benchmarks/compare_phase04_prototype.py \
+  --group catch-up \
+  --baseline-site "$benchmark_run/baseline-site" --baseline-wheel "$baseline_wheel" \
+  --candidate-site "$benchmark_run/candidate-site" --candidate-wheel "$candidate_wheel" \
+  --poc-site "$benchmark_run/poc-site" --poc-wheel "$poc_wheel" \
+  --output "$benchmark_run/phase-0.4-poc-catch-up.json"
+```
+
+The [catch-up results](../docs/releases/0.4.0.md#prototype-performance-catch-up) include wheel hashes and all timed samples. Compare managed capacities directly only within the accounting scope described for each build.

@@ -1,6 +1,6 @@
-use licanius_core::{BoundedText, FailureCounts, FieldSpec};
+use licanius_core::{BoundedText, ErrorCode, FailureCounts, FieldSpec};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyTuple};
+use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 
 use crate::NativeSchemaMismatchError;
 
@@ -8,6 +8,7 @@ pub(super) fn validation_report_to_dict(
     py: Python<'_>,
     report: licanius_core::ValidationReport,
     fields: &[FieldSpec],
+    report_names: &[Py<PyString>],
 ) -> PyResult<Py<PyDict>> {
     let output = PyDict::new(py);
     output.set_item("rows_examined", report.rows_examined)?;
@@ -21,8 +22,14 @@ pub(super) fn validation_report_to_dict(
     output.set_item("managed_bytes", plan.required_bytes)?;
     output.set_item("report_bytes", plan.report_bytes)?;
     output.set_item("field_view_bytes", plan.field_view_bytes)?;
+    if plan.report_fill_bytes != 0 {
+        output.set_item("report_fill_bytes", plan.report_fill_bytes)?;
+    }
     output.set_item("sample_bytes", plan.sample_bytes)?;
     output.set_item("schema_bytes", plan.schema_bytes)?;
+    if plan.dictionary_cache_bytes != 0 {
+        output.set_item("dictionary_cache_bytes", plan.dictionary_cache_bytes)?;
+    }
     if plan.partition_bytes != 0 {
         output.set_item("partition_bytes", plan.partition_bytes)?;
         output.set_item("scheduler_bytes", plan.scheduler_bytes)?;
@@ -43,12 +50,16 @@ pub(super) fn validation_report_to_dict(
         )?;
     }
     let errors = PyList::empty(py);
+    // Only the engine's fixed diagnostic labels enter this call-local cache.
+    let mut code_names = [const { None }; ErrorCode::InvalidKey as usize];
     for sample in report.samples {
+        let label = &*code_names[sample.code as usize - 1]
+            .get_or_insert_with(|| PyString::new(py, sample.code.as_str()));
         errors.append((
             sample.row,
             sample.field_index,
-            licanius_core::bounded_text(&fields[sample.field_index as usize].name, 256),
-            sample.code.as_str(),
+            report_names[sample.field_index as usize].bind(py),
+            label,
         ))?;
     }
     output.set_item("errors", errors)?;

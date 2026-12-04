@@ -1,0 +1,31 @@
+name: Bug report
+description: Report a reproducible installation, validation, or documentation problem
+title: "[Bug] "
+body:
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include Licanius, Python, OS and architecture, and the Arrow producer and version if applicable.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Share the smallest runnable example, install command, or documentation URL. Use synthetic data.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Observed behavior
+      description: Include the report fields or exception type. Remove secrets and private data from any traceback.
+    validations:
+      required: true

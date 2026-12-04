@@ -2,8 +2,8 @@
 use std::mem::size_of;
 use std::thread::JoinHandle;
 
-#[cfg(test)]
 use crate::CompiledSchema;
+use crate::encoded::{DictionaryCache, PrefixFill};
 use crate::report::Accumulator;
 use crate::{
     ArrowExecution, CoreError, FailureCounts, SAMPLE_BYTES, SchemaComparisonError, SchemaIssue,
@@ -17,11 +17,13 @@ pub const PARALLEL_SAMPLE_CAP: usize = 1024;
 pub struct WorkspacePlan {
     pub report_bytes: usize,
     pub field_view_bytes: usize,
+    pub report_fill_bytes: usize,
     pub sample_bytes: usize,
     pub schema_bytes: usize,
     pub partition_bytes: usize,
     pub scheduler_bytes: usize,
     pub summary_bytes: usize,
+    pub dictionary_cache_bytes: usize,
     pub required_bytes: usize,
     pub requested_workers: usize,
     pub effective_workers_upper_bound: usize,
@@ -39,22 +41,74 @@ impl WorkspacePlan {
         workers: usize,
         summarize: bool,
     ) -> Result<Self, CoreError> {
+        Self::plan(fields, max_errors, workers, summarize, false, max_errors)
+    }
+
+    pub fn for_arrow_schema(
+        schema: &CompiledSchema,
+        max_errors: usize,
+        workers: usize,
+        summarize: bool,
+    ) -> Result<Self, CoreError> {
+        Self::plan(
+            schema.fields().len(),
+            max_errors,
+            workers,
+            summarize,
+            schema.has_dictionary(),
+            max_errors,
+        )
+    }
+
+    /// Reserves a count-only structural report for large cell caps. The caller
+    /// must budget and reserve structural details if it finds a mismatch.
+    pub fn with_deferred_schema_issues(
+        schema: &CompiledSchema,
+        max_errors: usize,
+        workers: usize,
+        summarize: bool,
+    ) -> Result<Self, CoreError> {
+        Self::plan(
+            schema.fields().len(),
+            max_errors,
+            workers,
+            summarize,
+            schema.has_dictionary(),
+            validation_schema_cap(max_errors),
+        )
+    }
+
+    fn plan(
+        fields: usize,
+        max_errors: usize,
+        workers: usize,
+        summarize: bool,
+        has_dictionary: bool,
+        schema_cap: usize,
+    ) -> Result<Self, CoreError> {
         if !(1..=MAX_WORKERS).contains(&workers) {
             return Err(CoreError::InvalidOption("workers must be between 1 and 64"));
         }
-        let bound = if max_errors > PARALLEL_SAMPLE_CAP {
-            1
-        } else {
-            workers
-        };
-        let locals = if bound > 1 { bound } else { 0 };
+        let quota_fill = max_errors > PARALLEL_SAMPLE_CAP;
+        let locals = if workers > 1 { workers } else { 0 };
         let report_bytes = REPORT_FIXED_BYTES;
-        let schema_bytes = SchemaPlan::for_cap(max_errors)?.required_bytes;
+        let schema_bytes = SchemaPlan::for_cap(schema_cap)?.required_bytes;
         let planned = (|| {
             let sample_bytes = max_errors.checked_mul(SAMPLE_BYTES)?;
+            let local_samples = if quota_fill { 0 } else { sample_bytes };
             let partition_bytes =
-                locals.checked_mul(size_of::<Accumulator>().checked_add(sample_bytes)?)?;
+                locals.checked_mul(size_of::<Accumulator>().checked_add(local_samples)?)?;
             let scheduler_bytes = locals.checked_mul(size_of::<JoinHandle<()>>())?;
+            let report_fill_bytes = if quota_fill {
+                PrefixFill::required_bytes(fields)?
+            } else {
+                0
+            };
+            let dictionary_cache_bytes = if has_dictionary {
+                (1 + locals).checked_mul(DictionaryCache::RESERVED_BYTES)?
+            } else {
+                0
+            };
             let summary_bytes = if summarize {
                 FailureCounts::required_bytes(fields, false)
                     .ok()?
@@ -63,22 +117,27 @@ impl WorkspacePlan {
                 0
             };
             let required_bytes = report_bytes
+                .checked_add(FIELD_VIEW_BYTES)?
+                .checked_add(report_fill_bytes)?
                 .checked_add(sample_bytes)?
                 .checked_add(schema_bytes)?
                 .checked_add(partition_bytes)?
                 .checked_add(scheduler_bytes)?
-                .checked_add(summary_bytes)?;
+                .checked_add(summary_bytes)?
+                .checked_add(dictionary_cache_bytes)?;
             Some(Self {
                 report_bytes,
                 field_view_bytes: FIELD_VIEW_BYTES,
+                report_fill_bytes,
                 sample_bytes,
                 schema_bytes,
                 partition_bytes,
                 scheduler_bytes,
                 summary_bytes,
+                dictionary_cache_bytes,
                 required_bytes,
                 requested_workers: workers,
-                effective_workers_upper_bound: bound,
+                effective_workers_upper_bound: workers,
             })
         })();
         planned.ok_or(CoreError::WorkspaceOverflow)
@@ -101,13 +160,20 @@ impl WorkspacePlan {
         partition_capacity: usize,
         handle_capacity: usize,
         schema_bytes: usize,
+        report_fill_bytes: usize,
     ) -> Result<Self, CoreError> {
         let mut plan = self;
         plan.schema_bytes = schema_bytes;
+        plan.report_fill_bytes = report_fill_bytes;
         plan.sample_bytes = total.sample_capacity_bytes()?;
-        plan.partition_bytes = partition_capacity * size_of::<Accumulator>();
+        plan.partition_bytes = partition_capacity
+            .checked_mul(size_of::<Accumulator>())
+            .ok_or(CoreError::WorkspaceOverflow)?;
         plan.summary_bytes = total.summary.as_ref().map_or(0, FailureCounts::bytes);
-        plan.scheduler_bytes = handle_capacity * size_of::<JoinHandle<()>>();
+        plan.scheduler_bytes = handle_capacity
+            .checked_mul(size_of::<JoinHandle<()>>())
+            .ok_or(CoreError::WorkspaceOverflow)?;
+        plan.dictionary_cache_bytes = total.dictionary_cache.bytes();
         for local in partitions {
             plan.partition_bytes = plan
                 .partition_bytes
@@ -117,15 +183,21 @@ impl WorkspacePlan {
                 .summary_bytes
                 .checked_add(local.summary.as_ref().map_or(0, FailureCounts::bytes))
                 .ok_or(CoreError::WorkspaceOverflow)?;
+            plan.dictionary_cache_bytes = plan
+                .dictionary_cache_bytes
+                .checked_add(local.dictionary_cache.bytes())
+                .ok_or(CoreError::WorkspaceOverflow)?;
         }
         plan.required_bytes = [
             plan.report_bytes,
             plan.field_view_bytes,
+            plan.report_fill_bytes,
             plan.sample_bytes,
             plan.schema_bytes,
             plan.partition_bytes,
             plan.scheduler_bytes,
             plan.summary_bytes,
+            plan.dictionary_cache_bytes,
         ]
         .into_iter()
         .try_fold(0usize, usize::checked_add)
@@ -136,6 +208,16 @@ impl WorkspacePlan {
 
 pub const REPORT_FIXED_BYTES: usize = size_of::<ArrowExecution<'static>>();
 pub const FIELD_VIEW_BYTES: usize = 0;
+
+// Large caps reserve the cell prefix before export. The size of a structural
+// report becomes known from metadata, so the large path initially counts it.
+pub(crate) fn validation_schema_cap(max_errors: usize) -> usize {
+    if max_errors > PARALLEL_SAMPLE_CAP {
+        0
+    } else {
+        max_errors
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SchemaPlan {

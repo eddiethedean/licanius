@@ -1,6 +1,6 @@
 # Dependency and license inventory
 
-This snapshot reflects the locked Rust graph used by the Phase 0.3 repository build. It was generated from `cargo metadata --format-version 1 --locked` on 2026-12-01. Cargo returned license metadata for all 73 registry packages in the resolved graph. The chosen upstream license option and copied source license/notice files are recorded in [the bundled third-party inventory](../LICENSES/THIRD-PARTY-NOTICES.md).
+This snapshot reflects the locked Rust graph for Licanius 0.4.0. It was generated from `cargo metadata --format-version 1 --locked` on 2026-12-03. Cargo returned license metadata for all 73 registry packages in the resolved graph. The chosen upstream license option and copied source license/notice files are recorded in [the bundled third-party inventory](../LICENSES/THIRD-PARTY-NOTICES.md).
 
 ## Direct dependencies
 
@@ -59,7 +59,7 @@ This snapshot reflects the locked Rust graph used by the Phase 0.3 repository bu
 | `num-integer` | `0.1.47` | `MIT OR Apache-2.0` |
 | `num-traits` | `0.2.19` | `MIT OR Apache-2.0` |
 | `once_cell` | `1.21.4` | `MIT OR Apache-2.0` |
-| `pin-project-lite` | `0.2.18` | `Apache-2.0 OR MIT` |
+| `pin-project-lite` | `0.2.19` | `Apache-2.0 OR MIT` |
 | `portable-atomic` | `1.15.0` | `Apache-2.0 OR MIT` |
 | `proc-macro2` | `1.0.107` | `MIT OR Apache-2.0` |
 | `pyo3` | `0.29.0` | `MIT OR Apache-2.0` |

@@ -30,6 +30,10 @@ assert not schema.validate_row({"Employee ID": 1, "age": 30, "active": True}).va
 
 Unsigned values range from 0 to `2**width - 1`; signed values from `-2**(width-1)` to `2**(width-1)-1`. Strict validation never substitutes `bool` for an integer or `int` for a float; subclasses are not accepted. Python `0.5` is representable in Float32; `0.1` is not. NaN and infinity are invalid. Arrow Float32 values already have the declared physical representation.
 
+## Arrow storage
+
+Fixed-width scalar fields use flat Arrow storage by default. Add `Dictionary(index_type)` or `RunEndEncoded(run_end_type)` inside `Annotated` to require an encoded column. The declaration fixes its encoding, integer key or run-end width, and scalar value type. Python record methods validate the declared scalar values. [Encoded Arrow examples](ARROW.md#encoded-columns)
+
 ## Constraints
 
 Use `typing.Annotated` to combine rules. Constraints run against the declared representation, or against an explicitly converted value when coercion is enabled.
@@ -54,8 +58,8 @@ Compilation raises `SchemaError` for empty representable intervals, an `Eq` that
 
 ## Names, nullability, and cache
 
-Every declared field is required, including nullable fields. `Column("Employee ID")` changes the expected source name, not the original data. Source names must be nonempty, valid UTF-8, and unique. Use `Column` directly in annotations. Its subclasses raise `SchemaError` during compilation in 0.3.0. Arrow columns follow declaration order; Python dictionary order does not affect acceptance.
+Every declared field is required, including nullable fields. `Column("Employee ID")` changes the expected source name, not the original data. Source names must be nonempty, valid UTF-8, and unique. Use `Column` directly in annotations. Its subclasses raise `SchemaError` during compilation. Arrow columns follow declaration order; Python dictionary order does not affect acceptance.
 
-Compiled schemas are immutable and cached per model class. If you change declarations or their referenced types, call `Model.clear_schema_cache()` before compiling again; previously compiled objects remain snapshots. Validation models cannot be instantiated as data objects, and field defaults, model inheritance beyond the base, arbitrary unions and nested structures are not supported in 0.2.0. String values may be converted to numeric/boolean targets, but declared string fields are not supported yet.
+Compiled schemas are immutable and cached per model class. If you change declarations or their referenced types, call `Model.clear_schema_cache()` before compiling again; previously compiled objects remain snapshots. Validation models cannot be instantiated as data objects, and field defaults, model inheritance beyond the base, arbitrary unions and nested structures are outside the supported schema shapes. String values may be converted to numeric/boolean targets, but declared string fields are not supported yet.
 
 Next: [Arrow validation](ARROW.md), [Python records](ROWS.md), or the [API reference](../API.md).

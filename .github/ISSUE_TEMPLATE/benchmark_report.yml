@@ -1,0 +1,32 @@
+name: Benchmark report
+description: Share a measured performance or memory result with its workload
+title: "[Benchmark] "
+body:
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment and builds
+      description: Include Licanius and compared versions, OS, CPU and architecture, Python, and the producer and its version.
+    validations:
+      required: true
+  - type: textarea
+    id: workload
+    attributes:
+      label: Workload and validation settings
+      description: Include the input shape and layout, failure distribution, caps, requested workers, summary settings, and what each path returns.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduction and measurement protocol
+      description: Share commands or a synthetic fixture. Describe the timed stages, repetitions, and how you verified results.
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Results
+      description: Include recorded timings and any measured managed workspace, producer buffers, and process RSS as separate metrics.
+    validations:
+      required: true

@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.25
+---
+
 # Research ledger — lessons from the experimental prototype
 
 The previous Native Validator v0.1–v0.3 proof of concept was intentionally experimental. Its Rust/PyO3/Arrow approach worked and informed the roadmap; no production engine code is carried into this clean repository. Do not mark any new gate passed using these results.

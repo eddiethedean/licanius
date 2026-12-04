@@ -111,6 +111,7 @@
 .md-typeset :not(pre) > code { border: 1px solid var(--lc-border); border-radius: .22rem; }
 .md-typeset pre { border: 1px solid var(--lc-border); border-radius: .48rem; }
 .md-typeset pre > code { border-radius: .48rem; }
+.md-code__button:where([data-md-type="copy"]) { color: var(--lc-muted); }
 .md-typeset table:not([class]) {
   background: var(--lc-surface);
   border: 1px solid var(--lc-border);
@@ -349,7 +350,7 @@ a.lc-status__candidate {
   order: -1;
 }
 .lc-snapshot__grid dt, .lc-snapshot__context { color: var(--lc-muted); font-size: .66rem; line-height: 1.42; }
-.lc-home__source h2, .lc-home__source h3 { scroll-margin-top: 5.55rem; }
+.lc-home__source h2, .lc-home__source h3, .lc-home__source a[name] { scroll-margin-top: 5.55rem; }
 
 .lc-hero a:focus-visible, .lc-home a:focus-visible { outline: 2px solid var(--lc-accent); outline-offset: 3px; }
 .lc-hero a:focus-visible { outline-color: var(--lc-mint); }
@@ -360,7 +361,6 @@ a.lc-status__candidate {
 
 @media screen and (max-width: 51em) {
   .lc-hero__inner { gap: 1.25rem; padding-block: 1.75rem; }
-  .lc-hero__break { display: none; }
 }
 
 @media screen and (max-width: 44em) {
@@ -371,10 +371,21 @@ a.lc-status__candidate {
   .lc-paths a { padding: .55rem .63rem; }
 }
 
+@media screen and (max-width: 36em) {
+  .md-typeset :is(.lc-compact-table, .lc-home__source) table:not([class]) :is(th, td) {
+    min-width: 0;
+    padding-inline: .3rem;
+  }
+  .md-typeset .lc-home__source table:not([class]) td:nth-child(2) {
+    white-space: nowrap;
+  }
+}
+
 @media screen and (max-width: 28em) {
+  .md-typeset .lc-api-signatures pre > code { padding-inline: .4rem; }
   .lc-paths { grid-template-columns: 1fr; }
   .lc-snapshot__grid { grid-template-columns: 1fr; gap: .45rem; }
   .lc-snapshot__grid div + div { border-left: 0; border-top: 1px solid var(--lc-border); padding: .44rem 0 0; }
   .lc-hero__actions { gap: .35rem; }
-  .lc-home__source h2, .lc-home__source h3 { scroll-margin-top: 3rem; }
+  .lc-home__source h2, .lc-home__source h3, .lc-home__source a[name] { scroll-margin-top: 3rem; }
 }

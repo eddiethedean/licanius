@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.25
+---
+
 # Phase 0.3 candidate evidence
 
 Phase 0.3 adds adaptive Arrow workers, runtime-selected UInt64 kernels, and opt-in failure summaries. The release candidate carries 0.2.0 package metadata and uses the published 0.2.0 wheel as its baseline.

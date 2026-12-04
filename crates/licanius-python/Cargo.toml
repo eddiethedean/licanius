@@ -12,8 +12,12 @@ publish.workspace = true
 name = "_native"
 crate-type = ["cdylib"]
 
+[features]
+dictionary-uncached = ["licanius-core/dictionary-uncached"]
+
 [dependencies]
 arrow-array = { version = "=60.1.0", default-features = false, features = ["ffi"] }
+arrow-buffer = { version = "=60.2.0", default-features = false }
 arrow-schema = { version = "=60.1.0", default-features = false }
-licanius-core = { path = "../licanius-core", version = "=0.3.0" }
+licanius-core = { path = "../licanius-core", version = "=0.4.0" }
 pyo3 = "=0.29.0"

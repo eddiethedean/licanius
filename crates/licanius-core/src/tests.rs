@@ -1,9 +1,31 @@
 use crate::report::Accumulator;
 use crate::*;
 use arrow_array::{ArrayRef, Float64Array, RecordBatch, UInt8Array, UInt64Array};
+use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
 use arrow_schema::{DataType, Field, Schema};
 use std::mem::size_of;
 use std::sync::Arc;
+
+#[test]
+fn root_extension_is_rejected_by_schema_comparison_and_batch_validation() {
+    let expected =
+        CompiledSchema::new(vec![field("x", PrimitiveType::UInt64, false, None, None)]).unwrap();
+    let actual = expected
+        .arrow_schema()
+        .as_ref()
+        .clone()
+        .with_metadata([(EXTENSION_TYPE_NAME_KEY.to_owned(), "custom.root".to_owned())]);
+    let (mut execution, issues) = ArrowExecution::try_new(&expected, 0, 1, false, 4096).unwrap();
+    let invalid = check_record_root(true).unwrap_err();
+    assert!(
+        matches!(compare_schema(&expected, &actual, 0, issues, SchemaBudget {
+        other_bytes: 0, limit: 4096,
+    }), Err(SchemaComparisonError::Core(error)) if error == invalid)
+    );
+    let batch = RecordBatch::new_empty(Arc::new(actual));
+    assert_eq!(execution.add_batch(&batch), Err(invalid));
+    assert!(execution.finish().is_err());
+}
 
 fn field(
     name: &str,

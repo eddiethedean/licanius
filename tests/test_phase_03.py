@@ -83,7 +83,7 @@ def test_parallel_arrow_matches_independent_ordered_oracle(parallel_data, worker
         assert 1 <= report.effective_workers <= estimate.effective_workers_upper_bound
         assert report.managed_bytes == estimate.required_bytes == sum(dict(report.capacities).values())
         assert report.managed_bytes <= 128 * 1024 or cap > 100
-        if workers == 1 or cap > 1024:
+        if workers == 1:
             assert report.effective_workers == 1
         elif REQUIRE_PARALLEL:
             assert report.effective_workers > 1
@@ -137,12 +137,8 @@ def test_invalid_options_leave_producer_untouched(options):
 def test_arrow_workspace_preflight_and_stable_empty_capacity(cap):
     schema = Primitive.compile()
     estimate = schema.estimate_workspace(workers=8, summarize=True, max_errors=cap)
-    if cap > 1024:
-        assert estimate.effective_workers_upper_bound == 1
-        assert "exact" in estimate.estimate
-    else:
-        assert estimate.effective_workers_upper_bound == 8
-        assert "conservative" in estimate.estimate
+    assert estimate.effective_workers_upper_bound == 8
+    assert "conservative" in estimate.estimate
 
     class Producer:
         @property

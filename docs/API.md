@@ -1,6 +1,6 @@
 # API reference
 
-The reference shows the 0.3.0 interface first and includes 0.2.0 signatures where they differ. The version tabs move together. PyArrow is optional and is only needed when you use it as an Arrow producer.
+This reference covers Licanius 0.4.0. Versions 0.4.0 and 0.3.0 share method signatures. Where 0.2.0 differs, use the synchronized version tabs to see its signature. PyArrow is optional and is only needed when you use it as an Arrow producer.
 
 | Task | Method |
 |---|---|
@@ -10,7 +10,7 @@ The reference shows the 0.3.0 interface first and includes 0.2.0 signatures wher
 | Check Arrow metadata without scanning values | [check_schema](#check_schema) |
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). Follow the [0.3.0 release record](releases/0.3.0.md) for CI and release status.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.4.0 release record](releases/0.4.0.md) for compatibility and measurements.
 
 ## Models and descriptors
 
@@ -28,113 +28,294 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 | `Range(lower, upper)`, `Min(value)`, `Max(value)` | Inclusive range and bound aliases |
 | `Eq(value)`, `Ne(value)`, `MultipleOf(value)` | Exact equality, inequality, and divisibility |
 | `Nullable()`, `Column(name)` | Present-null permission and external source name |
+| `Dictionary(index_type)`, `RunEndEncoded(run_end_type)` | Require dictionary or run-end encoding for an Arrow scalar field |
 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
+
+Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
+
+## Example setup
+
+Run this setup once before the individual method examples. Use the [Arrow install path](guide/INSTALL.md#arrow-tables-batches-and-streams) for examples that import PyArrow.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+
+
+class Reading(lc.ValidationModel):
+    value: Annotated[lc.UInt64, lc.Ge(1)]
+
+
+schema = Reading.compile()
+records = [{"value": 2}, {"value": 0}]
+```
+
+`Model.compile()` takes the class's declarations and returns its cached compiled schema. It raises `SchemaError` when the declarations cannot be compiled. `Model.clear_schema_cache()` takes no arguments and returns `None`. The next call compiles a new snapshot.
+
+```python
+assert Reading.compile() is schema
+Reading.clear_schema_cache()
+assert Reading.compile() is not schema
+assert schema.validate_row({"value": 2}).valid
+```
 
 ## CompiledSchema
 
 Construct using `Model.compile()`. `fields` is the tuple of declared Python field names in declaration order, and `model_name` is the declared class name. The object is immutable.
 
+<div class="lc-api-signatures" markdown="1">
+
 ### validate_many
 
-=== "0.3.0"
+=== "0.4.0 / 0.3.0"
 
     ```text
-    validate_many(source, *, max_errors=100, memory_budget=64 * 1024**2,
-                  max_batches=None, workers=1, summarize=False) -> ValidationReport
+    validate_many(
+        source,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_batches=None,
+        workers=1,
+        summarize=False,
+    ) -> ValidationReport
     ```
 
 === "0.2.0"
 
     ```text
-    validate_many(source, *, max_errors=100, memory_budget=64 * 1024**2,
-                  max_batches=None) -> ValidationReport
+    validate_many(
+        source,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_batches=None,
+    ) -> ValidationReport
     ```
 
-Strict CPU Arrow validation of matching existing data. Returns a frozen report on completion. Structural mismatch raises rather than yielding a data report. Consumes a one-pass stream to exhaustion subject to `max_batches` (includes empty batches). See [Arrow validation](guide/ARROW.md).
+**Inputs** A compatible CPU Arrow table, record batch, or stream. Column names, order, and physical types must match. A one-pass stream is consumed to exhaustion within `max_batches`, which includes empty batches. See [Arrow validation](guide/ARROW.md).
+
+**Returns** A frozen `ValidationReport` with exact issue counts and an ordered detail sample. A completed scan with invalid values has `valid=False`. Use `summarize=True` for grouped counts.
+
+**Raises** `SchemaMismatchError` for readable incompatible schemas, `UnsupportedInputError` for unsupported inputs, `ProducerError` on export or iteration failure, and `LimitExceededError` on excess batches. Resource and option failures are listed under [Exceptions](#exceptions).
+
+**Example**
+
+```python
+import pyarrow as pa
+
+table = pa.table({"value": pa.array([2, 0], type=pa.uint64())})
+report = schema.validate_many(table, max_errors=0, summarize=True)
+assert report.error_count == 1 and report.errors == ()
+```
 
 ### validate_row
 
-=== "0.3.0"
+=== "0.4.0 / 0.3.0"
 
     ```text
-    validate_row(row, *, max_errors=100, memory_budget=64 * 1024**2,
-                 coerce=False, summarize=False) -> ValidationReport
+    validate_row(
+        row,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        coerce=False,
+        summarize=False,
+    ) -> ValidationReport
     ```
 
 === "0.2.0"
 
     ```text
-    validate_row(row, *, max_errors=100, memory_budget=64 * 1024**2,
-                 coerce=False) -> ValidationReport
+    validate_row(
+        row,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        coerce=False,
+    ) -> ValidationReport
     ```
 
-Validate one record with the same shape and value semantics as a one-item row batch. Zero-based row index is 0. An individual malformed record yields an invalid report.
+**Inputs** One Python record. The supported shape is an exact built-in dictionary with exact string keys. `coerce=True` checks explicit scalar conversions.
+
+**Returns** A `ValidationReport` with row index zero on any retained issue. A dict subclass or any other input that fails the exact `dict` type check produces one `invalid_row` issue. In an exact `dict`, each key that fails the exact `str` type check produces one `invalid_key` issue. `max_errors` caps retained details.
+
+**Raises** `InvalidOptionError` for invalid options and `MemoryBudgetError` for an insufficient managed workspace budget. See [Exceptions](#exceptions) for other runtime failures.
+
+**Example**
+
+```python
+report = schema.validate_row({"value": 0})
+assert (report.errors[0].row, report.errors[0].code) == (0, "lower_bound")
+```
 
 ### validate_rows
 
-=== "0.3.0"
+=== "0.4.0 / 0.3.0"
 
     ```text
-    validate_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
-                  max_rows=None, coerce=False, summarize=False) -> ValidationReport
+    validate_rows(
+        rows,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+        coerce=False,
+        summarize=False,
+    ) -> ValidationReport
     ```
 
 === "0.2.0"
 
     ```text
-    validate_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
-                  max_rows=None, coerce=False) -> ValidationReport
+    validate_rows(
+        rows,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+        coerce=False,
+    ) -> ValidationReport
     ```
 
-Validate a finite iterable of records without collecting or reconstructing it. `coerce=True` checks converted native values without returning converted Python objects. An unsupported top-level collection raises; malformed items and key/field errors are reported. See [Python records](guide/ROWS.md).
+**Inputs** A finite iterable of Python records. `max_rows` limits validated items and can require an extra read to distinguish exhaustion. `coerce=True` checks converted native values. See [Python record shape](guide/ROWS.md#shape-and-ordering).
+
+**Returns** One `ValidationReport`. Malformed items and field issues are reported at their input positions. The iterable is consumed and the return value contains diagnostics.
+
+**Raises** `UnsupportedInputError` for an unsupported top-level input, `ProducerError` for an iterator failure, and `LimitExceededError` for excess records. See [Exceptions](#exceptions) for resource and option errors.
+
+**Example**
+
+```python
+report = schema.validate_rows(iter(records), max_rows=2, max_errors=1)
+assert report.rows_examined == 2 and report.errors[0].row == 1
+```
 
 ### coerce_rows
 
-=== "0.3.0"
+=== "0.4.0 / 0.3.0"
 
     ```text
-    coerce_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
-                max_rows=None, summarize=False) -> tuple[ValidationReport, list[dict[str, object]] | None]
+    coerce_rows(
+        rows,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+        summarize=False,
+    ) -> tuple[
+        ValidationReport,
+        list[
+            dict[str, object]
+        ] | None,
+    ]
     ```
 
 === "0.2.0"
 
     ```text
-    coerce_rows(rows, *, max_errors=100, memory_budget=64 * 1024**2,
-                max_rows=None) -> tuple[ValidationReport, list[dict[str, object]] | None]
+    coerce_rows(
+        rows,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+    ) -> tuple[
+        ValidationReport,
+        list[
+            dict[str, object]
+        ] | None,
+    ]
     ```
 
-Require an exact list, validate with explicit coercion, and return canonical dictionaries on success. Return the input list by identity if no conversions are needed; otherwise copy only changed dictionaries into a new list. Invalid input returns `(report, None)`; unsupported top-level inputs and resource failures raise. See [coercion](guide/COERCION.md).
+**Inputs** An exact built-in list of records. Scalar conversions follow the [coercion rules](guide/COERCION.md#conversion-rules).
+
+**Returns** `(report, normalized)`. A valid canonical list is returned by identity. If conversion changes values, the result is a new list with copies of changed dictionaries. Invalid records produce `(report, None)`.
+
+**Raises** `UnsupportedInputError` for an unsupported top-level input, `LimitExceededError` for excess records, and `MemoryBudgetError` or `InvalidOptionError` for resource or option failures.
+
+**Example**
+
+```python
+report, normalized = schema.coerce_rows([{"value": "2"}])
+assert report.valid and normalized == [{"value": 2}]
+```
 
 ### check_schema
 
 ```text
-check_schema(metadata, *, max_errors=100,
-             memory_budget=64 * 1024**2) -> SchemaReport
+check_schema(
+    metadata,
+    *,
+    max_errors=100,
+    memory_budget=64 * 1024**2,
+) -> SchemaReport
 ```
 
-Metadata-only Arrow compatibility, using an available schema exporter such as `table.schema`. Does not export data, pull a batch or scan values. Readable incompatible metadata yields a `SchemaReport`; unsupported or failed metadata export raises.
+**Inputs** An Arrow schema exporter, such as `table.schema`. The operation reads schema metadata.
+
+**Returns** A `SchemaReport` with compatibility issues for readable metadata. Its `valid` field describes structure. Use `validate_many` to scan values.
+
+**Raises** `UnsupportedInputError` for unsupported metadata, `ProducerError` for a failed export, and `MemoryBudgetError` or `InvalidOptionError` for resource or option failures.
+
+**Example**
+
+```python
+import pyarrow as pa
+
+assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
+```
 
 ### estimate_workspace
 
-=== "0.3.0"
+=== "0.4.0 / 0.3.0"
 
     ```text
-    estimate_workspace(*, max_errors=100, mode="arrow", workers=1, summarize=False) -> WorkspaceEstimate
+    estimate_workspace(
+        *,
+        max_errors=100,
+        mode="arrow",
+        workers=1,
+        summarize=False,
+    ) -> WorkspaceEstimate
     ```
 
 === "0.2.0"
 
     ```text
-    estimate_workspace(*, max_errors=100, mode="arrow") -> WorkspaceEstimate
+    estimate_workspace(
+        *,
+        max_errors=100,
+        mode="arrow",
+    ) -> WorkspaceEstimate
     ```
 
-Estimate native capacity through the same checked planner as validation; modes are `arrow`, `rows`, `rows_coerce`, and `rows_output`. Pass the same cap, worker ceiling and summary setting as validation. Estimates are exact for known serial reservations and conservative for adaptive worker requests. The estimate covers reserved capacity in bytes.
+**Inputs** Mode `arrow`, `rows`, `rows_coerce`, or `rows_output`. Pass the same cap, worker ceiling, and summary setting as the intended validation call. Row modes use `workers=1`.
+
+**Returns** A `WorkspaceEstimate` in managed native bytes. Its status describes the reservation assumptions. See [workspace estimate statuses](#workspace-estimate-statuses).
+
+**Raises** `InvalidOptionError` for invalid modes, options, or overflow in a checked capacity calculation.
+
+**Example**
+
+```python
+options = {"max_errors": 0, "summarize": True}
+estimate = schema.estimate_workspace(mode="rows", **options)
+report = schema.validate_rows(records, memory_budget=estimate.required_bytes, **options)
+assert report.managed_bytes == estimate.required_bytes
+```
+
+See [the Arrow budget example](guide/RESOURCES.md#try-an-arrow-workspace-budget) for a matching budget and a one-byte-short failure.
+
+</div>
 
 ### Options and limits
 
-All error caps, byte budgets and finite limits require exact nonnegative Python integers (not bool) within the native size range. `max_rows` and `max_batches` also accept `None`. `coerce` and the Phase 0.3 option `summarize` require exact bools. Phase 0.3 Arrow worker requests require exact ints from 1 through 64. Estimates for Python row modes require `workers=1`. Arrow detail caps above 1024 use one partition. `max_errors=0` retains no details but still counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
+All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. `max_rows` and `max_batches` also accept `None`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. Estimates for Python row modes require `workers=1`. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
+
+In 0.4.0, Arrow detail caps above 1,024 use a single call-wide sample buffer and can still use multiple partitions up to the requested worker ceiling. In 0.3.0, Arrow validation runs serially at these caps.
 
 ## Reports and issues
 
@@ -150,7 +331,24 @@ Reports, issues and estimates are frozen dataclasses. Tuples are immutable; no r
 | `managed_bytes: int` | Accounted native workspace capacity in bytes |
 | `capacities: tuple[tuple[str, int], ...]` | Itemized managed byte categories |
 
-`ValidationReport.raise_for_errors() -> None` returns normally on a valid report; otherwise raises `ValidationError` containing that report. No rescan occurs.
+**Inputs** `ValidationReport.raise_for_errors()` uses the completed report and takes no arguments.
+
+**Returns** `None` when the report is valid.
+
+**Raises** `ValidationError` containing the same report when the report is invalid.
+
+**Example**
+
+```python
+report = schema.validate_row({"value": 0})
+try:
+    report.raise_for_errors()
+except lc.ValidationError as exc:
+    assert exc.report is report
+else:
+    raise AssertionError("Expected an invalid report")
+```
+
 
 | `ValidationIssue` field | Meaning |
 |---|---|
@@ -178,7 +376,7 @@ A `SchemaIssue` has `code: str`, `name: str`, `declaration_index: int | None`, `
 | `categories: tuple[tuple[str, int], ...]` | Itemized capacity in bytes |
 | `estimate: str` | Estimate status from the reservation planner |
 
-### Phase 0.3 report and workspace fields
+### Arrow execution and failure summaries
 
 | `ValidationReport` field | Meaning |
 |---|---|
@@ -198,6 +396,14 @@ A `FailureCount` has `field_index: int | None`, `field: str | None`, `code: str`
 | `requested_workers: int` | Accepted worker ceiling |
 | `effective_workers_upper_bound: int` | Maximum partition count covered by the reservation |
 | `worker_assumptions: tuple[str, ...]` | Conditions used to derive the bound |
+
+### Workspace estimate statuses
+
+| `WorkspaceEstimate.estimate` | Reservation described |
+|---|---|
+| `exact_for_matching_declared_schemas` | Serial Arrow capacity for matching inputs. A metadata mismatch can need additional managed diagnostic space. |
+| `conservative_for_requested_workers` | Arrow capacity for the requested worker ceiling. Actual partition planning can use fewer workers. |
+| `exact_for_reserved_rust_vectors` | Reserved native capacity for the selected Python-record mode. Returned Python objects use separate memory. |
 
 ## Diagnostic codes
 
@@ -255,4 +461,4 @@ In 0.3.0, `SchemaMismatchError`, `MemoryBudgetError`, `LimitExceededError`, and 
 
 ## Release scope
 
-Licanius 0.3.0 supports flat fixed-width numeric and Boolean data, native Arrow scheduling, exact optional summaries, and explicit Python scalar coercion. See the [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) for later phases.
+Licanius 0.4.0 supports fixed-width numeric and Boolean fields in flat, dictionary-encoded, and run-end-encoded Arrow columns. Python record validation uses the same scalar types and supports explicit coercion. Both paths support exact optional failure summaries. See the [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) for later phases.

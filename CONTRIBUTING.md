@@ -1,38 +1,68 @@
 # Contributing to Licanius
 
-Licanius is a clean implementation informed by the prior prototype as research only. Start with [the roadmap](ROADMAP.md), [validation contract](docs/CONTRACT.md), and the relevant phase plan and release evidence. Make small, test-driven changes; keep a simple independent oracle and make unsafe boundaries reviewable. Do not copy experimental implementation simply because it benchmarked well.
+## Your first pull request
 
-Before implementation, read the validation contract and relevant architecture/testing/performance sections. Update the contract with a decision when behavior changes. Add negative tests before optimizing. Retain exact error ordering and count, workspace bound, ownership, strict default behavior and the documented opt-in coercion contract. Explicitly reject unsupported data. Avoid extra dependencies without benefit and review their wheel implications.
+1. Choose an open [issue](https://github.com/eddiethedean/licanius/issues), or file a bug report or benchmark report with a small reproduction. Include the Licanius, Python, and producer versions and your platform.
+2. Check the [current API](docs/API.md) and the [architecture map](docs/ARCHITECTURE.md#current-and-planned-modules) for the code and docs that own the behavior. Use the [roadmap](ROADMAP.md) and [validation contract](docs/CONTRACT.md) to confirm scope before changing public behavior.
+3. Make the smallest complete change and run its focused check below. Add a regression case for behavioral fixes and keep the reference oracle independent of the implementation.
+4. In the PR, describe the behavior, link the issue, list the checks you ran, and call out support, compatibility, or ownership changes. Include the fixture, options, versions, and raw evidence for benchmark claims.
+
+Keep validation strict by default, coercion explicit, counts exact, and diagnostic order and workspace reservations bounded. Preserve input ownership. See [testing and verification](docs/TESTING.md) for the release coverage.
 
 ## Local setup and checks
 
-Use CPython 3.11 or newer and install Rust through [rustup](https://rustup.rs/). Run the commands from the repository root so rustup selects the pinned Rust toolchain, rustfmt and Clippy from `rust-toolchain.toml`. On Windows, run the equivalent environment activation command `.venv\Scripts\Activate.ps1` in PowerShell.
+Use CPython 3.11 or newer. Run commands from the repository root. Rust changes require [rustup](https://rustup.rs/), which selects the compiler, rustfmt, and Clippy pinned in `rust-toolchain.toml`.
 
-```sh
+Create a virtual environment for the Python and docs commands.
+
+```bash
 python -m venv .venv
-. .venv/bin/activate
-python -m pip install -r requirements-build.txt -r requirements-test.txt
-cargo fmt --all -- --check
-cargo test --workspace --locked
-maturin develop --release --locked
-python -m pytest -q
+source .venv/bin/activate
 ```
 
-On Windows ARM64, install `requirements-build.txt` and the pinned pytest version from `requirements-test.txt`. Use the Windows ARM64 wheel job in the [CI workflow](https://github.com/eddiethedean/licanius/blob/main/.github/workflows/ci.yml) for the integration test selection and see the [installed-wheel testing guide](docs/TESTING.md#installed-wheel-stress-tests) for the row stress suite.
+In Windows PowerShell use `.\.venv\Scripts\Activate.ps1` or call `.\.venv\Scripts\python.exe` directly.
 
-For release verification, run the Python suite in a clean environment that installs the wheel from `maturin build --release --locked` and the pinned test dependencies. See the [testing guide](docs/TESTING.md) and [release procedure](docs/RELEASING.md). Separate benchmark results from correctness CI and label each result with its inputs and versions. Keep generated datasets and binaries out of Git. Tag and publish only with maintainer approval and the required release evidence.
-
-Licanius is MIT-licensed; bundled third-party notices remain separate. Never assume permission to publish or copy third-party code based on the public repository alone.
-
-
-## Documentation
-
-The root README and repository Markdown files are the canonical documentation sources. For Read the Docs or a local preview, install the documentation-only dependencies, stage the sources, and build with strict link/anchor validation:
+### Documentation only
 
 ```bash
 python -m pip install -r requirements-docs.txt
 python scripts/prepare_docs.py
-mkdocs build --strict
+python -m mkdocs build --strict
+python -m mkdocs serve
 ```
 
-See [documentation setup](docs/DOCUMENTATION.md) for hosting and preview details.
+Open the URL printed by MkDocs. Edit the Markdown source and rerun `python scripts/prepare_docs.py` to refresh the staged pages while the server runs. For Python example changes, also run the installed-package checks below with `tests/test_readme.py tests/test_prepare_docs.py`. [Documentation setup](docs/DOCUMENTATION.md)
+
+### Python integration
+
+```bash
+python -m pip install -r requirements-build.txt -r requirements-test.txt
+maturin develop --release --locked
+python -m pytest -q tests/test_package_smoke.py tests/test_phase_04.py tests/test_phase_04_rows.py
+```
+
+Select the tests closest to your change. Use `python -m pytest -q` for the full integration suite. On native Windows ARM64, install the build requirements and `pytest==9.1.1` separately. Run the [Windows ARM64 row selection](https://github.com/eddiethedean/licanius/blob/main/.github/workflows/ci.yml) and the [row stress suite](docs/TESTING.md#installed-wheel-stress-tests).
+
+### Rust core and binding
+
+```bash
+cargo fmt --all -- --check
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo run --locked -p licanius-core --example validate_batch
+```
+
+Add a matching Python integration case when a Rust change affects a public validation path. Keep borrowed Arrow buffers stable and document invariants at any unsafe boundary.
+
+### Installed wheel and source archive
+
+```bash
+maturin build --release --locked --out dist
+maturin sdist --out dist
+```
+
+In a fresh virtual environment, install the matching wheel and the pinned test requirements, then run `python -m pytest -q`. Repeat against a wheel rebuilt from the source archive when checking packaging changes. [Release matrix and artifact verification](docs/RELEASING.md)
+
+## License and reporting
+
+Licanius is MIT-licensed. Bundled third-party notices remain separate. [License](LICENSE) · [Third-party notices](LICENSES/THIRD-PARTY-NOTICES.md) · [Security reporting](SECURITY.md)

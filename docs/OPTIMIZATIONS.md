@@ -1,6 +1,13 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.25
+---
+
 # Prototype optimization inventory and implementation plan
 
-Status: planned unless explicitly marked present in phase 0.1. This is the detailed crosswalk from the experimental Native Validator v0.1–v0.3 and Licanius v0.4–v0.6 source, their optimization studies and measured package builds to the clean project's 15 releases. The [roadmap](../ROADMAP.md) is authoritative; these items refine its gates, rather than importing prototype code or marking gates complete. Thresholds and struct sizes below are experimental reference points, not production constants or API guarantees.
+Phases 0.1 through 0.4 describe shipped optimizations. Later sections track planned work. This is the detailed crosswalk from the experimental Native Validator v0.1–v0.3 and Licanius v0.4–v0.6 source, their optimization studies and measured package builds to the release roadmap. The [roadmap](../ROADMAP.md) is authoritative; these items refine its gates, rather than importing prototype code or marking gates complete. Thresholds and struct sizes below are experimental reference points, not production constants or API guarantees.
 
 ## Why this matters
 
@@ -75,11 +82,12 @@ The [candidate's isolated comparisons](releases/phase-0.3-candidate.md#isolated-
 
 ## 0.4 — encoded layouts and large reports
 
-Gates **4A–4E**:
+See the [0.4 plan](phases/0.4.md) and [benchmark protocol](phases/0.4.md#6-benchmark-protocol) for gates **4A–4E**.
 
 - Run-end: preflight exact physical types, alignment/offset identity and run structure; locate the first touched run once, clip to logical slices/partition edges and weight count by clipped run length. Sample at most the remaining prefix quota without logical expansion. Estimate work by physical run count; repeated value checks across partition boundaries are permitted when bounded/correct.
-- Dictionaries: check key width, null keys and validity, index bounds and value representation. Prototype used a dense 64-entry outcome table for small dictionaries and a fixed 64-slot direct-mapped cache for large dictionaries; cache key equality and collision fallback must be exact. Only referenced values contribute logical counts; prechecking unused values for small tables must not report them as failed rows. Separate all-valid keys from nullable path; reduce directly over remaining keys once sampling cannot improve prefix. Account fixed cache for each active/reserved worker.
-- Adaptive large-report quota: prototype switches at K≥4096. Compute exact counts per disjoint, globally ordered partition, compute `q[i] = min(count[i], max(0, K - sum(count[j] for j<i)))` with checked arithmetic, allocate a single report capacity K and fill only contributing partitions into disjoint slices, without large per-worker temporary heaps. Small-cap strategy remains measured and bounded; cap zero does no detail work. Maintain global stream prefix, compact sample records and in-place reuse; no hidden proportional staging. Compare short inputs/huge requested K as capacity, not resident bytes.
+- Dictionaries: check the key validity and bounds before lookup. Fill dense or direct-mapped outcome entries only for referenced keys. Verify the full key on a hit and use the scalar predicate on collisions. Reuse fixed worker cache capacity across fields and batches with entries reset at each scope boundary. Compare the prototype's 64-entry capacities with an uncached control and measure the effect of key validity and cardinality.
+- Adaptive large-report quota: the prototype switches at K≥4096. Start from one capacity `K` for the whole call. For each batch let `R` be the remaining prefix quota. Compute exact partition counts, then assign each partition `min(count[i], max(0, R - sum(count[j] for j<i)))` with checked arithmetic. Fill only contributing partitions into disjoint slices, including for mixed storage. Keep compact samples, reuse reserved storage and measure the crossover. For short sources, distinguish reserved capacity from populated details and sampled RSS.
+- The [catch-up run](releases/0.4.0.md#prototype-performance-catch-up) measures typed key scans, bounded live-span preflight, and the narrow dense flat fill. Arrow issue rendering reuses schema-owned bounded field names and call-local diagnostic labels. The Python bridge initializes frozen issue slots directly from checked native tuples. Larger dictionaries with non-null Float64 values use prepared range endpoints on cache misses. The [final path comparison](releases/0.4.0.md#prepared-float64-and-issue-materialization) measures both changes. Python object allocation remains separate from managed workspace.
 - Test all primitive types, index widths, sliced runs, cache capacity ±1, collisions/repeated/unreferenced keys, malformed safe fixtures, null precedence, different partitions, caps 0/1/100/4096/100K/1M and small/big input. Demonstrate no expansion and exact ordered code parity. Measure encoded vs flat on matching logical values, including slower cases.
 
 ## 0.6 — optimized coercion and raw text

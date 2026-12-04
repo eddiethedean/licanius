@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import tomllib
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -21,23 +22,23 @@ MARKER = ".licanius-docs-source"
 def homepage_metadata(text: str) -> str:
     """Reuse the measured metrics table in the README for the visual homepage."""
     match = re.search(
-        r"## Performance and memory at a glance\n\n"
-        r"(?P<table>\| (?P<values>[^\n]+) \|\n\|[^\n]+\|\n\| (?P<labels>[^\n]+) \|)",
+        r'^## (?:<a name="[^"]+"></a>)?Benchmarks\n\n'
+        r"\| Workload \| [^|\n]+ \| Comparison \|\n"
+        r"\|[^\n]+\|\n"
+        r"(?P<rows>(?:\|[^|\n]+\|[^|\n]+\|[^|\n]+\|\n)+)",
         text,
+        re.M,
     )
     if not match:
         return text
-    values = [part.strip().strip("*") for part in match.group("values").split(" | ")]
-    labels = [part.strip() for part in match.group("labels").split(" | ")]
-    if len(values) != len(labels) or not values:
-        return text
-    cards = [{"value": value, "label": label} for value, label in zip(values, labels)]
+    cards = []
+    for row in match.group("rows").splitlines():
+        label, value, _ = (cell.strip() for cell in row.strip("|").split("|"))
+        cards.append({"label": label, "value": value.strip("*")})
     metadata = {"licanius_cards": cards, "hide": ["navigation", "toc"]}
-    # The themed hero and snapshot render these parts of the canonical README.
-    # Keep the staged links available to MkDocs' validator.
+    # The themed hero replaces the introduction. Keep its staged links
+    # available to MkDocs' validator.
     wrapper = '<div class="lc-readme-duplicate" markdown data-search-exclude>'
-    table = f'{wrapper}\n\n{match.group("table")}\n\n</div>'
-    text = text[:match.start("table")] + table + text[match.end():]
     title, separator, body = text.partition("\n\n")
     intro, first_section, content = body.partition("\n## ")
     if separator and first_section:
@@ -53,7 +54,7 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
         shutil.rmtree(destination)
     destination.mkdir()
     (destination / MARKER).touch()
-    for name in ("README.md", "ROADMAP.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE"):
+    for name in ("README.md", "ROADMAP.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSE"):
         shutil.copy2(root / name, destination / name)
     for name in ("docs", "LICENSES"):
         shutil.copytree(root / name, destination / name, ignore=shutil.ignore_patterns(".DS_Store", "__pycache__"))
@@ -80,6 +81,8 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
     notices = destination / "LICENSES" / "THIRD-PARTY-NOTICES.md"
     notices.write_text(notices.read_text(encoding="utf-8").replace("](LICENSES/third_party/", "](third_party/"), encoding="utf-8")
 
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    version_path = re.escape(f"v{project['version']}")
     for path in destination.rglob("*.md"):
         text = path.read_text(encoding="utf-8")
 
@@ -117,7 +120,7 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
             )
             # The published README links to hosted documentation. Rewrite those
             # links only in the staged homepage so tagged builds never jump
-            # from their own documentation version to /en/latest/.
+            # from their own documentation version to a different deployment.
             def local_hosted_link(match: re.Match[str]) -> str:
                 slug, fragment = match.group(1), match.group(2) or ""
                 if not slug:
@@ -132,7 +135,7 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
                 return match.group(0)
 
             text = re.sub(
-                r"\]\(https://licanius\.readthedocs\.io/en/latest/([^#)\s]*)(#[^)\s]+)?\)",
+                rf"\]\(https://licanius\.readthedocs\.io/en/(?:latest|{version_path})/([^#)\s]*)(#[^)\s]+)?\)",
                 local_hosted_link, text,
             )
             # The PyPI README uses absolute immutable URLs. Serve the same

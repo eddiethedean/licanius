@@ -6,11 +6,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use arrow_array::RecordBatch;
 use arrow_buffer::Buffer;
 use arrow_ipc::reader::StreamDecoder;
+use arrow_ipc::{MessageHeader, root_as_message};
+use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
 use arrow_schema::{DataType, Schema, SchemaRef};
 use licanius_core::{
     ArrowExecution, Bound, BoundValue, CompiledSchema, CoreError, FieldRules, FieldSpec,
     PrimitiveType, SchemaBudget, SchemaIssue, ValidationReport, WorkspacePlan, bounded_text,
-    compare_schema,
+    check_record_root, compare_schema,
 };
 use napi::bindgen_prelude::BufferSlice;
 use napi::{Error, Result};
@@ -19,8 +21,8 @@ use napi_derive::napi;
 const MAX_IPC_BYTES: usize = 128 * 1024 * 1024;
 const MAX_FIELDS: usize = 64;
 const MAX_BATCHES: usize = 4096;
-const END_OF_STREAM: [u8; 8] = [255, 255, 255, 255, 0, 0, 0, 0];
-const EXTENSION_NAME: &str = "ARROW:extension:name";
+const CONTINUATION: [u8; 4] = [255; 4];
+const INCOMPLETE_IPC: &str = "expected a complete Arrow IPC stream of at most 128 MiB";
 
 #[napi(object)]
 pub struct FieldDeclaration {
@@ -222,10 +224,8 @@ fn decode_ipc(
     inspect: impl FnOnce(&Schema) -> Result<()>,
     mut visit: impl FnMut(RecordBatch) -> Result<()>,
 ) -> Result<SchemaRef> {
-    if input.len() > MAX_IPC_BYTES || !input.ends_with(&END_OF_STREAM) {
-        return Err(Error::from_reason(
-            "expected a complete Arrow IPC stream of at most 128 MiB",
-        ));
+    if input.len() > MAX_IPC_BYTES {
+        return Err(Error::from_reason(INCOMPLETE_IPC));
     }
     // Own the input before decoding so prepared arrays never retain a Node-owned pointer.
     let mut bytes = Vec::new();
@@ -234,16 +234,12 @@ fn decode_ipc(
     let mut bytes = Buffer::from_vec(bytes);
     let mut decoder = StreamDecoder::new();
     let parse = AssertUnwindSafe(|| {
-        let mut batches = 0;
+        check_ipc_framing(&bytes)?;
         let mut inspect = Some(|schema: &Schema| {
             check_source_layout(schema)?;
             inspect(schema)
         });
         while let Some(batch) = decoder.decode(&mut bytes).map_err(native_error)? {
-            batches += 1;
-            if batches > MAX_BATCHES {
-                return Err(Error::from_reason("stream exceeds 4096 batches"));
-            }
             if let Some(inspect) = inspect.take() {
                 inspect(batch.schema_ref())?;
             }
@@ -261,12 +257,49 @@ fn decode_ipc(
     catch_unwind(parse).map_err(|_| Error::from_reason("native Arrow IPC processing failed"))?
 }
 
+fn check_ipc_framing(mut bytes: &[u8]) -> Result<()> {
+    let incomplete = || Error::from_reason(INCOMPLETE_IPC);
+    let mut batches = 0;
+    while !bytes.is_empty() {
+        // Arrow accepts a legacy four-byte length as well as a continuation
+        // marker followed by the length. This bridge requires a modern EOS.
+        let continued = bytes.starts_with(&CONTINUATION);
+        if continued {
+            bytes = &bytes[CONTINUATION.len()..];
+        }
+        let (length, rest) = bytes.split_first_chunk::<4>().ok_or_else(incomplete)?;
+        let length = u32::from_le_bytes(*length) as usize;
+        if length == 0 {
+            if !rest.is_empty() {
+                return Err(Error::from_reason(
+                    "Unexpected EOS before the end of the IPC input",
+                ));
+            }
+            return if continued { Ok(()) } else { Err(incomplete()) };
+        }
+        let (metadata, body) = rest.split_at_checked(length).ok_or_else(incomplete)?;
+        let message = root_as_message(metadata).map_err(native_error)?;
+        let body_len = usize::try_from(message.bodyLength()).map_err(native_error)?;
+        bytes = body.get(body_len..).ok_or_else(incomplete)?;
+        if message.header_type() == MessageHeader::RecordBatch {
+            batches += 1;
+            if batches > MAX_BATCHES {
+                return Err(Error::from_reason(format!(
+                    "stream exceeds {MAX_BATCHES} batches"
+                )));
+            }
+        }
+    }
+    Err(incomplete())
+}
+
 fn check_source_layout(schema: &Schema) -> Result<()> {
+    check_record_root(schema.metadata().contains_key(EXTENSION_TYPE_NAME_KEY))
+        .map_err(native_error)?;
     if schema.fields().is_empty()
         || schema.fields().len() > MAX_FIELDS
-        || schema.metadata().contains_key(EXTENSION_NAME)
         || schema.fields().iter().any(|field| {
-            field.metadata().contains_key(EXTENSION_NAME)
+            field.metadata().contains_key(EXTENSION_TYPE_NAME_KEY)
                 || !matches!(
                     field.data_type(),
                     DataType::UInt32 | DataType::UInt64 | DataType::Float64 | DataType::Boolean

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from itertools import starmap
 import sys
 import typing
 
@@ -55,6 +56,10 @@ def _capacities(data: dict[str, typing.Any], *, rows: bool) -> tuple[tuple[str, 
         capacities.append(("worker_handles", data["scheduler_bytes"]))
     if data.get("summary_bytes"):
         capacities.append(("failure_summary", data["summary_bytes"]))
+    if data.get("dictionary_cache_bytes"):
+        capacities.append(("dictionary_cache", data["dictionary_cache_bytes"]))
+    if data.get("report_fill_bytes"):
+        capacities.append(("report_fill", data["report_fill_bytes"]))
     return tuple(capacities)
 
 
@@ -64,8 +69,6 @@ def _workspace_estimate_from_native(data: dict[str, typing.Any], mode: str, work
         assumptions = ("Python record traversal is serial",)
     elif workers == 1:
         assumptions = ("One requested Arrow partition",)
-    elif bound == 1:
-        assumptions = ("Arrow detail caps above 1024 use serial execution",)
     else:
         assumptions = (
             "Reserve for the requested maximum before Arrow export",
@@ -77,12 +80,33 @@ def _workspace_estimate_from_native(data: dict[str, typing.Any], mode: str, work
     )
 
 
+# Native issue tuples contain the complete, checked field values. Assign the
+# exact dataclass's slots directly before making the object visible.
+_new_issue = object.__new__
+_issue_slots = vars(ValidationIssue)
+_set_issue_row = _issue_slots["row"].__set__
+_set_issue_field_index = _issue_slots["field_index"].__set__
+_set_issue_field = _issue_slots["field"].__set__
+_set_issue_code = _issue_slots["code"].__set__
+
+
+def _issue_from_native(
+    row: int, field_index: int | None, field: str | None, code: str
+) -> ValidationIssue:
+    issue = _new_issue(ValidationIssue)
+    _set_issue_row(issue, row)
+    _set_issue_field_index(issue, field_index)
+    _set_issue_field(issue, field)
+    _set_issue_code(issue, code)
+    return issue
+
+
 def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
     summary = data.get("failure_summary")
     return ValidationReport(
         rows_examined=data["rows_examined"],
         error_count=data["error_count"],
-        errors=tuple(ValidationIssue(*item) for item in data["errors"]),
+        errors=tuple(starmap(_issue_from_native, data["errors"])),
         valid=data["valid"],
         truncated=data["truncated"],
         managed_bytes=data["managed_bytes"],

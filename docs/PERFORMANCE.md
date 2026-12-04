@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.25
+---
+
 # Performance and benchmark plan
 
 For the measured 0.2.0 comparison charts, see [Benchmark results](BENCHMARKS.md) and the [final hardened local peer matrix](releases/0.2.0-final-peer-matrix.json). This document records measurement policy, historical results and the benchmark plans for upcoming phases; later workload descriptions are targets, not claims of implemented support.
@@ -16,8 +23,8 @@ Primary objective: validate large inputs with bounded native workspace. Preserve
 | Raw text (0.6) and Arrow strings (0.10) | Identical logical rows serialized to JSON/CSV or existing UTF-8 buffers | 100K/500K/1M, report-only, streamed and normalized output; short/long tokens, escapes, null/empty, valid/sparse/all-invalid, input byte counts and bytes/s |
 | Expanded | 11 fixed width types; 1/4/8 workers and cap 0/100 | 1M/5M; valid/all-invalid |
 | Bitmaps | UInt64 with null fractions 0.1%,12.5%,50%,90%, random/nonzero offsets | 5M; sparse 10M/last-row failure |
-| Large report | 1M invalid, cap 100K; 100 rows, cap 1M | ordered global count and samples, workspace cap |
-| Encoded | 20M run-end logical rows / 1000 runs; dictionary 5M vs flat | valid/mixed invalid and null; physical bytes |
+| [Large report (0.4)](phases/0.4.md#6-benchmark-protocol) | 1M invalid, cap 100K; 100 rows, cap 1M | ordered global count and samples, workspace cap |
+| [Encoded (0.4)](phases/0.4.md#6-benchmark-protocol) | 20M run-end logical rows / 1000 runs; dictionary 5M vs flat | valid/mixed invalid and null; physical bytes |
 | Nested order records (0.7–0.9) | natively represented nested Order/Address/Product, required and nullable children, typed multidimensional lists | 100/10K/100K/500K orders; fixed and variable child counts, depths, valid/sparse/all-invalid; see nested protocol below |
 | Later types and rules | strings/binary (0.5), temporal/decimal (0.11), cross-field (0.12), dataset aggregates/uniqueness (0.13) | representative lengths/cardinalities, nulls, scope-specific errors |
 | Constraint composition | Single and multiple numeric bounds/equality/divisibility; string lengths, content, bounded regex, membership and common formats | 10K/100K/500K/1M as applicable, valid/boundary/invalid and repeated/unique values; compare equivalent scalar/combined predicates and record compile-time and scan costs |
@@ -299,6 +306,10 @@ The [Arrow peer benchmarks](BENCHMARKS.md#arrow-peer-benchmarks) reuse the 0.3.0
 Each timed call starts with an already prepared Arrow table. Reusable Licanius and Pandera schemas and Acero expressions are built before timing. The timer includes conversion to Polars, Arrow slice or batch wrappers, per-call plans and thread pools where used, ProofFrame’s per-call contract compilation, and result materialization. CPU time divided by elapsed time estimates core use during a call. The raw record preserves both series for every measured call.
 
 The five-million-row case verifies valid results. In the one-million-row sparse case only the ID column fails, so the oracle can also check the case counts exposed by Pandera’s first failing check. This study covers flat numeric row-local checks on prepared data. The timed runs record latency and CPU time. See the [reproduction commands](../benchmarks/README.md#03-arrow-peer-worker-study) for the pinned environment.
+
+## Phase 0.4 encoded layouts and report quotas
+
+The [0.4.0 benchmark results](BENCHMARKS.md#encoded-arrow-and-large-reports) compare dictionary and run-end storage with prepared flat equivalents. The [release record](releases/0.4.0.md) includes phase-specific artifact hashes, raw timings, exact report checks, and sampled RSS. The [phase protocol](phases/0.4.md#6-benchmark-protocol) defines the layouts, large-cap crossover cases, and inherited 0.3.0 comparisons.
 
 ## Nested model benchmarks (0.7–0.9)
 

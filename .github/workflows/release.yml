@@ -62,6 +62,8 @@ jobs:
           done
       - name: Check release versions are available
         run: python scripts/release_artifacts.py check-unpublished
+      - name: Verify tagged documentation is public
+        run: python scripts/check_published_docs.py
 
   publish-core:
     name: Publish licanius-core to crates.io
@@ -121,7 +123,7 @@ jobs:
           python scripts/release_artifacts.py verify release
           cat release/manifest.json
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           user: __token__
           password: ${{ secrets.PYPI_API_TOKEN }}
