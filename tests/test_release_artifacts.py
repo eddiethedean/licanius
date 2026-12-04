@@ -249,6 +249,37 @@ def test_sdist_carries_license_and_all_third_party_notices(tmp_path):
     check_sdist(sdist, "0.1.0", project)
 
 
+@pytest.mark.parametrize(
+    "entry_type",
+    [tarfile.REGTYPE, tarfile.SYMTYPE, tarfile.LNKTYPE],
+    ids=["regular-file", "symlink", "hard-link"],
+)
+def test_sdist_rejects_duplicate_license_paths(tmp_path, entry_type):
+    project = _license_tree(tmp_path / "project")
+    sdist = tmp_path / "licanius-0.1.0.tar.gz"
+    relative = "LICENSES/third_party/dependency.txt"
+    _write_sdist(sdist, "0.1.0", project)
+
+    name = f"licanius-0.1.0/{relative}"
+    with tarfile.open(sdist, "r:gz") as source:
+        members = [(member, source.extractfile(member).read()) for member in source]
+    with tarfile.open(sdist, "w:gz") as archive:
+        for member, data in members:
+            archive.addfile(member, BytesIO(data))
+        duplicate = tarfile.TarInfo(name)
+        duplicate.type = entry_type
+        if duplicate.isfile():
+            data = (project / relative).read_bytes()
+            duplicate.size = len(data)
+            archive.addfile(duplicate, BytesIO(data))
+        else:
+            archive.addfile(duplicate)
+
+    with pytest.raises(ValueError, match="Duplicate source archive license entry") as exc:
+        check_sdist(sdist, "0.1.0", project)
+    assert str(exc.value).endswith(relative)
+
+
 @pytest.mark.parametrize("missing", ["LICENSE", "LICENSES/third_party/dependency.txt"])
 def test_sdist_rejects_incomplete_license_bundle(tmp_path, missing):
     project = _license_tree(tmp_path / "project")

@@ -27,7 +27,7 @@ The release workflow performs build, test, package and version checks. It does n
 
 ## Review a candidate wheel
 
-CI verifies that each wheel and the sdist contain the declared license and notice files and that their contents match the source checkout. LF and CRLF line endings are equivalent for this comparison.
+CI verifies that each wheel and the sdist contain the declared license and notice files and that their contents match the source checkout. The sdist must contain exactly one regular file at each declared license or notice path. LF and CRLF line endings are equivalent for this comparison.
 
 Use the pull request's successful **CI** run. Open its `release-distributions` artifact and choose the wheel that matches your operating system, architecture, and Linux libc where applicable. The `manifest.json` records the tested commit, version, and SHA-256 for each file. A pull-request run usually records GitHub's test-merge commit. Compare it with the commit in the CI checkout log.
 

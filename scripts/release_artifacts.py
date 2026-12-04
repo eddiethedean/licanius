@@ -148,15 +148,21 @@ def check_sdist(path, version, project_root=Path.cwd()):
         readme = archive.extractfile(prefix + "README.md")
         if readme is None or readme.read().decode("utf-8").replace("\r\n", "\n") != (Path(project_root) / "README.md").read_text(encoding="utf-8"):
             raise ValueError("Source archive does not contain the root README")
-        licenses = [
-            (member.name[len(prefix):], member)
-            for member in members
-            if member.isfile()
-            and (member.name == prefix + "LICENSE" or member.name.startswith(prefix + "LICENSES/"))
-        ]
-        if {relative for relative, _ in licenses} != expected:
+        licenses = {}
+        for member in members:
+            if not (member.name == prefix + "LICENSE" or member.name.startswith(prefix + "LICENSES/")):
+                continue
+            relative = member.name[len(prefix):]
+            if member.isdir() and relative not in expected:
+                continue
+            if relative in licenses:
+                raise ValueError(f"Duplicate source archive license entry: {relative}")
+            if not member.isfile():
+                raise ValueError(f"Source archive license entry must be a regular file: {relative}")
+            licenses[relative] = member
+        if licenses.keys() != expected:
             raise ValueError("Source archive does not contain the complete declared license bundle")
-        for relative, member in licenses:
+        for relative, member in licenses.items():
             with archive.extractfile(member) as contents:
                 _check_license_contents(project_root, relative, contents.read())
 
