@@ -370,7 +370,7 @@ For a declared field with a `Column` mapping, use `schema.fields[issue.field_ind
 | `managed_bytes: int` | Managed metadata-check workspace in bytes |
 | `capacities: tuple[tuple[str, int], ...]` | Itemized managed byte categories |
 
-A `SchemaIssue` has `code: str`, `name: str`, `declaration_index: int | None`, `source_index: int | None`, `expected_type: str | None`, and `actual_type: str | None`. Optional fields are populated when applicable. Indices are zero-based.
+A `SchemaIssue` has `code: str`, `name: str`, `declaration_index: int | None`, `source_index: int | None`, `expected_type: str | None`, `actual_type: str | None`, and `annotation_alias: str | None`. Optional fields are populated when applicable. Indices are zero-based. On a physical type mismatch for a field declared with a built-in Python alias, `annotation_alias` contains that alias. A `float` field supplied as Arrow Float32 reports `expected_type="Float64"`, `actual_type="Float32"`, and `annotation_alias="float"`.
 
 | `WorkspaceEstimate` field | Meaning |
 |---|---|

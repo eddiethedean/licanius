@@ -7,6 +7,7 @@ from dataclasses import MISSING, fields
 from . import (
     LimitExceededError as LimitExceededError,
     MemoryBudgetError as MemoryBudgetError,
+    SchemaIssue,
     SchemaMismatchError as SchemaMismatchError,
     ValidationError as ValidationError,
     ValidationReport as ValidationReport,
@@ -14,9 +15,9 @@ from . import (
 )
 
 
-def _restore_report_state(report: ValidationReport | WorkspaceEstimate, state: list[object]) -> None:
+def _restore_report_state(report: SchemaIssue | ValidationReport | WorkspaceEstimate, state: list[object]) -> None:
     # Frozen, slotted dataclasses pickle field values in declaration order.
-    # The published 0.2.0 objects omit the appended execution fields.
+    # Reports saved by older versions can omit fields added later.
     for index, slot in enumerate(fields(report)):
         value = state[index] if index < len(state) else slot.default
         if value is MISSING:

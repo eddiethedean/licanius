@@ -120,7 +120,19 @@ def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
     )
 
 
-def _schema_report_from_native(data: dict[str, typing.Any]) -> SchemaReport:
+def _schema_issue_from_native(
+    item: dict[str, typing.Any], annotation_aliases: tuple[str | None, ...],
+) -> SchemaIssue:
+    index = item["declaration_index"]
+    alias = None
+    if item["code"] == "physical_type" and index is not None and index < len(annotation_aliases):
+        alias = annotation_aliases[index]
+    return SchemaIssue(**item, annotation_alias=alias)
+
+
+def _schema_report_from_native(
+    data: dict[str, typing.Any], annotation_aliases: tuple[str | None, ...],
+) -> SchemaReport:
     capacities = (
         ("schema_report", data["report_bytes"]),
         ("schema_issue_samples", data["sample_bytes"]),
@@ -129,7 +141,7 @@ def _schema_report_from_native(data: dict[str, typing.Any]) -> SchemaReport:
         capacities += (("schema_name_lookup", data["schema_name_lookup_bytes"]),)
     return SchemaReport(
         issue_count=data["issue_count"],
-        issues=tuple(SchemaIssue(**item) for item in data["issues"]),
+        issues=tuple(_schema_issue_from_native(item, annotation_aliases) for item in data["issues"]),
         valid=data["valid"],
         truncated=data["truncated"],
         managed_bytes=data["managed_bytes"],
@@ -147,7 +159,9 @@ def _bounded_error_text(error: BaseException) -> str:
     return prefix[:1021].decode("utf-8", errors="ignore") + "…"
 
 
-def _translate_native_error(error: BaseException) -> LicaniusError:
+def _translate_native_error(
+    error: BaseException, *, annotation_aliases: tuple[str | None, ...] = (),
+) -> LicaniusError:
     if isinstance(error, _native.NativeLimitExceededError):
         return LimitExceededError(getattr(error, "limit_name", "unknown"), getattr(error, "limit", 0))
     if isinstance(error, _native.NativeMemoryBudgetError):
@@ -160,7 +174,7 @@ def _translate_native_error(error: BaseException) -> LicaniusError:
     if isinstance(error, _native.NativeSchemaMismatchError):
         report_data = getattr(error, "report", None)
         if report_data is not None:
-            return SchemaMismatchError(_schema_report_from_native(report_data))
+            return SchemaMismatchError(_schema_report_from_native(report_data, annotation_aliases))
         return UnsupportedInputError(_bounded_error_text(error))
     if isinstance(error, _native.NativeProducerError):
         return ProducerError(_bounded_error_text(error))
