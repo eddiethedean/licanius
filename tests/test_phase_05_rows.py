@@ -274,3 +274,17 @@ def test_offline_format_corpus(rule, accepted, rejected, expected, monkeypatch):
     with pytest.raises(Exception) as caught:
         schema.validate_row({"value": "hidden-input-value"}).raise_for_errors()
     assert "hidden-input-value" not in str(caught.value)
+
+
+def test_membership_payload_limits_and_aggregate_rule_admission():
+    members = tuple(f"{i:02d}" + "x" * 4094 for i in range(64))
+    sized = model(Annotated[str, OneOf(*members)])
+    assert code(sized, members[-1]) is None
+    with pytest.raises(SchemaError, match="payload limit"):
+        model(Annotated[str, OneOf(*members, "y")])
+
+    rule = StartsWith("x" * 4096)
+    # Reusing the same object still counts each declaration before deduplication.
+    assert code(model(Annotated[str, *((rule,) * 2000)]), "x" * 4096) is None
+    with pytest.raises(SchemaError, match="size limit"):
+        model(Annotated[str, *((rule,) * 2050)])

@@ -370,3 +370,16 @@ python benchmarks/compare_phase04_prototype.py \
 ```
 
 The [catch-up results](../docs/releases/0.4.0.md#prototype-performance-catch-up) include wheel hashes and all timed samples. Compare managed capacities directly only within the accounting scope described for each build.
+
+## Phase 0.5 variable-width scalars
+
+Install the candidate and the published 0.4.0 wheel in separate environments. Use the benchmark dependencies in the candidate environment and retain both wheel files to verify the installations byte for byte. The runner checks the baseline against the 0.4.0 release manifest.
+
+```bash
+python benchmarks/run_phase_05.py \
+  --candidate-site /path/to/candidate/site-packages --candidate-wheel /path/to/candidate.whl \
+  --published-site /path/to/published/site-packages --published-wheel /path/to/published.whl \
+  --output phase-0.5-evidence.json
+```
+
+Use `--groups regression text rules compile` to select workloads. The defaults use three fresh process pairs for inherited comparisons, two warmups, five timed samples, and separate first-call RSS processes for the selected text, record and compile cases. Each call is checked outside timing. The PyArrow comparator builds vector masks, exact counts and an ordered prefix using the same length and literal predicates. These results cover the prepared workloads specified in the [0.5 phase plan](../docs/phases/0.5.md#7-benchmark-protocol).
