@@ -142,6 +142,13 @@ jobs:
       - name: Publish release notes for the validated tag
         shell: bash
         run: |
+          tag_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" \
+            -H 'Accept: application/vnd.github.sha')"
+          if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::Release tag $GITHUB_REF_NAME points to $tag_commit, but CI tested $GITHUB_SHA."
+            exit 1
+          fi
+
           if published="$(gh release view "$GITHUB_REF_NAME" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease) | not')"; then
             if [[ "$published" == true ]]; then
               echo "GitHub Release $GITHUB_REF_NAME is already published."
