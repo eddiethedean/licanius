@@ -97,6 +97,7 @@ nav:
       - Benchmark your pipeline: docs/guide/BENCHMARK_PIPELINE.md
       - Benchmark reproduction: benchmarks/README.md
   - Project:
+      - 0.5 candidate verification: docs/releases/phase-0.5-candidate.md
       - 0.4.0 release record: docs/releases/0.4.0.md
       - Changelog: CHANGELOG.md
       - Upgrade from 0.3 to 0.4: docs/guide/UPGRADE_04.md
