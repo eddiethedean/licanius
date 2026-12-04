@@ -1,6 +1,6 @@
 //! Immutable prepared rules for variable-width values and scalar membership.
 use std::cmp::Ordering;
-use std::mem::size_of;
+use std::mem::{discriminant, size_of};
 
 use crate::formats::StringFormat;
 use crate::pattern::{PATTERN_INPUT_BYTES, Pattern, PatternScratch};
@@ -273,7 +273,26 @@ impl ScalarRules {
         }
     }
 
+    /// Checks membership in a fixed-width scalar set, if one is declared.
+    ///
+    /// A different scalar kind returns `TypeMismatch`, and a nonfinite value
+    /// supplied to a floating-point set returns `NonFinite`. Use
+    /// [`crate::CompiledField::check_scalar`] for the full field contract,
+    /// including width, precision, and any numeric bounds.
     pub fn check_scalar(&self, value: ScalarValue) -> Option<ErrorCode> {
+        let first = self.membership.as_ref()?.first();
+        if !matches!(first, Some(Member::Scalar(member)) if discriminant(member) == discriminant(&value))
+        {
+            return Some(ErrorCode::TypeMismatch);
+        }
+        if matches!(value, ScalarValue::Float(number) if !number.is_finite()) {
+            return Some(ErrorCode::NonFinite);
+        }
+        self.check_scalar_membership(value)
+    }
+
+    // The caller has checked the scalar kind and finiteness.
+    pub(crate) fn check_scalar_membership(&self, value: ScalarValue) -> Option<ErrorCode> {
         self.check_members(|member| member.compare(&Member::Scalar(value)))
     }
 

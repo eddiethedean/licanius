@@ -152,7 +152,10 @@ impl<'a> CompiledField<'a> {
     }
 
     pub fn check_scalar(self, value: ScalarValue) -> Option<ErrorCode> {
-        check_scalar(self.0, value).or_else(|| self.1.and_then(|rules| rules.check_scalar(value)))
+        check_scalar(self.0, value).or_else(|| {
+            self.1
+                .and_then(|rules| rules.check_scalar_membership(value))
+        })
     }
 
     pub fn scalar_rules(self) -> Option<&'a ScalarRules> {
