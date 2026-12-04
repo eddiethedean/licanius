@@ -257,13 +257,13 @@ def compile_model(model: type, base: type) -> tuple[_native.NativeSchema, tuple[
     # annotations from a base class.
     try:
         declared = inspect.get_annotations(model, eval_str=False)
-    except (NameError, TypeError, SyntaxError) as error:
+    except (AttributeError, NameError, TypeError, SyntaxError) as error:
         raise SchemaError(f"could not inspect schema annotations: {error}") from error
     if not declared:
         raise SchemaError("a ValidationModel must declare at least one field")
     try:
         resolved = get_type_hints(model, include_extras=True)
-    except (NameError, TypeError, SyntaxError) as error:
+    except (AttributeError, NameError, TypeError, SyntaxError) as error:
         raise SchemaError(f"could not resolve schema annotations: {error}") from error
     fields = []
     storage = []
