@@ -119,9 +119,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
             assert run["verification"]["error_count"] == run["expected_errors"]
             assert run["verification"]["rows_examined"] == 500_000
             assert run["verification"]["sampled_errors"] == min(100, run["expected_errors"])
-    notices = (destination / "LICENSES/THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")
-    assert "](third_party/" in notices
-    assert "](LICENSES/third_party/" not in notices
+    notices = "LICENSES/THIRD-PARTY-NOTICES.md"
+    assert (destination / notices).read_text(encoding="utf-8") == (ROOT / notices).read_text(encoding="utf-8")
 
     stale = destination / "stale.md"
     stale.write_text("generated", encoding="utf-8")

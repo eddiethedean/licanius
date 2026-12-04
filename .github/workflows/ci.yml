@@ -122,7 +122,7 @@ jobs:
             python: "3.11"
             compatibility: ""
           - name: macos-aarch64
-            runner: macos-26
+            runner: macos-latest
             target: aarch64-apple-darwin
             architecture: arm64
             python: "3.11"

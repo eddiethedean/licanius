@@ -125,7 +125,7 @@ def _write_bundle(registry_packages: list[dict], license_dir: Path, notice_file:
                     raise SystemExit(f"License hash collision at {target}")
             else:
                 target.write_bytes(content)
-            copied.append((LICENSE_DIR / filename).relative_to(ROOT).as_posix())
+            copied.append(target.relative_to(notice_file.parent).as_posix())
 
         expression = package.get("license") or "UNSPECIFIED"
         rows.append(
