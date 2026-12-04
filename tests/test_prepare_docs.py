@@ -50,13 +50,13 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Start with Arrow](docs/guide/QUICKSTART.md#arrow-tables)" in home
     assert "[Start with Python records](docs/guide/QUICKSTART.md#python-records)" in home
     assert home.index('<a name="arrow-tables"></a>') < home.index('<a name="quick-start"></a>')
-    assert "| 141.557 ms with one worker on the same prepared batch |" in home
+    assert "| 140.758 ms with one worker on the same prepared batch |" in home
     install = home.split("## Install", 1)[1].split("## ", 1)[0]
     assert "native Windows ARM64" in install
     assert "[Python records quickstart](docs/guide/QUICKSTART.md#python-records)" in install
     assert frontmatter["licanius_cards"] == [
-        {"label": "5M valid fixed-width Arrow rows", "value": "1.875 ms"},
-        {"label": "1M mixed-Unicode and binary Arrow rows, four workers", "value": "37.412 ms"},
+        {"label": "5M valid fixed-width Arrow rows", "value": "2.013 ms"},
+        {"label": "1M mixed-Unicode and binary Arrow rows, four workers", "value": "38.321 ms"},
         {"label": "Managed workspace for mixed-Unicode and binary Arrow", "value": "56,504 B"},
     ]
     assert (destination / "docs/assets/licanius.css").is_file()

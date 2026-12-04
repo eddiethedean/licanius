@@ -8,6 +8,9 @@
 - Raise `SchemaError` for unresolved qualified annotations and preserve the original `AttributeError` as the cause.
 - Make `str(ValidationReport)` a concise summary that includes the retained error count.
 - The Rust `WorkspacePlan` struct adds `pattern_bytes`. Update struct literals and exhaustive destructuring. [Rust workspace plan migration](docs/releases/0.5.0.md#rust-workspace-plans)
+- Show Python annotation aliases and Arrow extension markers in physical type mismatch reports. Bound duplicate column names in schema errors.
+- Return typed Rust scalar membership errors for nonfinite floats and mismatched scalar kinds.
+- Fix links in bundled third-party notices and verify license declarations from artifact metadata headers.
 
 ## 0.4.0
 

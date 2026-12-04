@@ -145,8 +145,8 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 
 | Workload | 0.5 release candidate | Comparison |
 | --- | ---: | --- |
-| 5M valid fixed-width Arrow rows | **1.875 ms** | 1.898 ms in published 0.4.0 |
-| 1M mixed-Unicode and binary Arrow rows, four workers | **37.412 ms** | 141.557 ms with one worker on the same prepared batch |
+| 5M valid fixed-width Arrow rows | **2.013 ms** | 2.017 ms in published 0.4.0 |
+| 1M mixed-Unicode and binary Arrow rows, four workers | **38.321 ms** | 140.758 ms with one worker on the same prepared batch |
 | Managed workspace for mixed-Unicode and binary Arrow | **56,504 B** | Same reservation at 100K, 1M, and 5M rows with one worker |
 
 The variable-width cases checked text length, literal containment, and binary length with exact summaries and a cap of 100. The fixed-width case used one worker and cap 100 with summaries off. Timings are medians of three fresh-process medians on an Apple M4 Pro. [0.5.0 benchmark evidence and raw measurements](https://licanius.readthedocs.io/en/v0.5.0/docs/releases/phase-0.5-candidate/#variable-width-throughput-and-memory) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.5.0/benchmarks/#phase-05-variable-width-scalars)
