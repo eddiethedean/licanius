@@ -211,10 +211,15 @@ impl CompiledSchema {
         if !declarations.is_empty() && declarations.len() != fields.len() {
             return Err("scalar rule count must match declared field count".into());
         }
-        let input_bytes = declarations
-            .iter()
-            .flatten()
-            .try_fold(0usize, |total, rule| total.checked_add(rule.input_bytes()?));
+        let input_bytes =
+            ScalarRuleDeclaration::table_bytes(declarations.capacity()).and_then(|table| {
+                declarations
+                    .iter()
+                    .flatten()
+                    .try_fold(table, |total, rule| {
+                        total.checked_add(rule.input_heap_bytes()?)
+                    })
+            });
         if input_bytes.is_none_or(|bytes| bytes > RULE_SCHEMA_BYTES) {
             return Err("scalar rule declarations exceed the schema size limit".into());
         }

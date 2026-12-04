@@ -106,6 +106,10 @@ macro_rules! scalar_views {
                         array.as_any().downcast_ref::<$array>().ok_or_else(err)?.values(),
                     ),)+
                     PrimitiveType::Bool => Self::Bool(array.as_any().downcast_ref().ok_or_else(err)?),
+                    PrimitiveType::Utf8 if array.data_type() == &arrow_schema::DataType::Binary =>
+                        Self::Binary(array.as_any().downcast_ref().ok_or_else(err)?),
+                    PrimitiveType::LargeUtf8 if array.data_type() == &arrow_schema::DataType::LargeBinary =>
+                        Self::LargeBinary(array.as_any().downcast_ref().ok_or_else(err)?),
                     PrimitiveType::Utf8 => Self::Utf8(array.as_any().downcast_ref().ok_or_else(err)?),
                     PrimitiveType::LargeUtf8 => Self::LargeUtf8(array.as_any().downcast_ref().ok_or_else(err)?),
                     PrimitiveType::Binary => Self::Binary(array.as_any().downcast_ref().ok_or_else(err)?),
@@ -163,25 +167,31 @@ impl<'a> ScalarView<'a> {
         field: CompiledField<'_>,
         index: usize,
         scratch: &mut PatternScratch,
-    ) -> Option<ErrorCode> {
+    ) -> Result<Option<ErrorCode>, CoreError> {
         if self.nulls.is_some_and(|nulls| nulls.is_null(index)) {
-            return (!field.spec().nullable).then_some(ErrorCode::NullNotAllowed);
+            return Ok((!field.spec().nullable).then_some(ErrorCode::NullNotAllowed));
         }
         let rules = field.scalar_rules();
+        let check_bytes = |bytes: &[u8], scratch: &mut PatternScratch| {
+            if field.spec().primitive.is_text() {
+                let text = std::str::from_utf8(bytes).map_err(|_| {
+                    CoreError::BatchSchema("invalid UTF-8 in a present Arrow string")
+                })?;
+                Ok(rules.and_then(|rules| rules.check_text(text, scratch)))
+            } else {
+                Ok(rules.and_then(|rules| rules.check_binary(bytes)))
+            }
+        };
         match &self.values {
             Values::Utf8(values) => {
-                rules.and_then(|rules| rules.check_text(values.value(index), scratch))
+                Ok(rules.and_then(|rules| rules.check_text(values.value(index), scratch)))
             }
             Values::LargeUtf8(values) => {
-                rules.and_then(|rules| rules.check_text(values.value(index), scratch))
+                Ok(rules.and_then(|rules| rules.check_text(values.value(index), scratch)))
             }
-            Values::Binary(values) => {
-                rules.and_then(|rules| rules.check_binary(values.value(index)))
-            }
-            Values::LargeBinary(values) => {
-                rules.and_then(|rules| rules.check_binary(values.value(index)))
-            }
-            _ => field.check_scalar(self.values.scalar(index)),
+            Values::Binary(values) => check_bytes(values.value(index), scratch),
+            Values::LargeBinary(values) => check_bytes(values.value(index), scratch),
+            _ => Ok(field.check_scalar(self.values.scalar(index))),
         }
     }
 
@@ -359,7 +369,15 @@ impl Accumulator {
         index: usize,
         rows: Range<usize>,
     ) -> Result<(), CoreError> {
-        if field.scalar_rules().is_none() && (field.spec().nullable || array.null_count() == 0) {
+        let needs_utf8 = field.spec().primitive.is_text()
+            && matches!(
+                array.data_type(),
+                arrow_schema::DataType::Binary | arrow_schema::DataType::LargeBinary
+            );
+        if !needs_utf8
+            && field.scalar_rules().is_none()
+            && (field.spec().nullable || array.null_count() == 0)
+        {
             return Ok(());
         }
         let view = ScalarView::new(array, field.spec().primitive)?;
@@ -367,7 +385,10 @@ impl Accumulator {
         let mut scratch = std::mem::take(&mut self.pattern_scratch);
         let result = self.scan_key_outcomes(
             index,
-            rows.map(|row| Ok((row, view.extended_code(field, row, &mut scratch)))),
+            rows.map(|row| {
+                view.extended_code(field, row, &mut scratch)
+                    .map(|code| (row, code))
+            }),
         );
         self.pattern_scratch = scratch;
         result
@@ -921,9 +942,7 @@ impl FailureCursor {
                 if field.primitive.is_variable() || compiled.scalar_rules().is_some() =>
             {
                 let view = ScalarView::new(array, field.primitive)?;
-                self.find_cell(row..limit, |pos| {
-                    Ok(view.extended_code(compiled, pos, scratch))
-                })?;
+                self.find_cell(row..limit, |pos| view.extended_code(compiled, pos, scratch))?;
             }
             ArrowStorage::Flat => {
                 return self.seek_flat(array, field, index, schema.prepared_rules()[index], limit);

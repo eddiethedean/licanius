@@ -232,6 +232,24 @@ def test_enum_snapshot_numeric_precedence_and_value_sharing():
             model(Annotated[UInt8, OneOf.from_enum(enum_type)])
 
 
+
+def test_enum_members_can_store_values_in_slots():
+    class Slotted(Enum):
+        __slots__ = ("_value_",)
+        FIRST = 1
+        ALIAS = 1
+        SECOND = 2
+
+        @property
+        def value(self):
+            pytest.fail("compilation should read the stored value")
+
+    schema = model(Annotated[int, OneOf.from_enum(Slotted)])
+    assert code(schema, 1) is None
+    assert code(schema, 2) is None
+    assert code(schema, 3) == "not_in_set"
+
+
 @pytest.mark.parametrize(("annotation", "members", "candidate"), [
     *[(kind, (0, 2), (0, 1, 2)) for kind in (UInt8, UInt16, UInt32, UInt64, Int8, Int16, Int32, Int64)],
     (Float32, (-0.0, 0.5), (0.0, 0.25, 0.5)), (Float64, (-0.0, 0.5), (0.0, 0.25, 0.5)),
@@ -288,3 +306,11 @@ def test_membership_payload_limits_and_aggregate_rule_admission():
     assert code(model(Annotated[str, *((rule,) * 2000)]), "x" * 4096) is None
     with pytest.raises(SchemaError, match="size limit"):
         model(Annotated[str, *((rule,) * 2050)])
+
+
+def test_wide_schema_charges_the_full_native_declaration_table():
+    annotations = {f"field_{i}": int for i in range(60_000)}
+    annotations["ruled"] = Annotated[int, OneOf(1)]
+    wide = type("Wide", (ValidationModel,), {"__annotations__": annotations})
+    with pytest.raises(SchemaError, match="scalar rule declarations exceed the schema size limit"):
+        wide.compile()

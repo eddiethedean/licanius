@@ -22,7 +22,7 @@ impl Accumulator {
         schema: &CompiledSchema,
         batch: &RecordBatch,
     ) -> Result<(), CoreError> {
-        let final_rows = self.preflight_batch(schema, batch)?;
+        let final_rows = self.preflight_batch(schema, batch, false)?;
         self.scan_batch(schema, batch, 0..batch.num_rows(), None)?;
         self.rows_examined = final_rows;
         Ok(())
@@ -32,6 +32,7 @@ impl Accumulator {
         &self,
         schema: &CompiledSchema,
         batch: &RecordBatch,
+        binary_text: bool,
     ) -> Result<u64, CoreError> {
         let actual = batch.schema_ref();
         check_record_root(actual.metadata().contains_key(EXTENSION_TYPE_NAME_KEY))?;
@@ -45,7 +46,7 @@ impl Accumulator {
                     "record batch field name or order mismatch",
                 ));
             }
-            if !matches_physical_type(expected, schema.arrow_storage(index), actual) {
+            if !matches_physical_type(expected, schema.arrow_storage(index), actual, binary_text) {
                 return Err(CoreError::BatchSchema(
                     "record batch physical type mismatch",
                 ));

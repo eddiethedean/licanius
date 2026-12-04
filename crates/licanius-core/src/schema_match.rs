@@ -126,8 +126,14 @@ pub(crate) fn matches_physical_type(
     expected: &FieldSpec,
     storage: ArrowStorage,
     actual: &Field,
+    binary_text: bool,
 ) -> bool {
-    SourceField::from(actual).matches(expected.primitive, storage)
+    let primitive = match (binary_text, expected.primitive) {
+        (true, PrimitiveType::Utf8) => PrimitiveType::Binary,
+        (true, PrimitiveType::LargeUtf8) => PrimitiveType::LargeBinary,
+        (_, primitive) => primitive,
+    };
+    SourceField::from(actual).matches(primitive, storage)
 }
 
 /// A supported scalar or the diagnostic name of an unsupported physical type.

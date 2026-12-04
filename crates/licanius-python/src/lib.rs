@@ -1,14 +1,13 @@
 //! Thin PyO3 adapter. All C Data ownership transitions live in this crate.
-use arrow_schema::Schema;
 use licanius_core::{
     ArrowStorage, Bound as NumericBound, BoundValue, CompiledSchema, FieldRules, FieldSpec,
-    PrimitiveType, WorkspacePlan,
+    PrimitiveType, ScalarRuleDeclaration, WorkspacePlan,
 };
 use pyo3::exceptions::{PyMemoryError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyString};
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 mod arrow;
 mod errors;
@@ -39,7 +38,7 @@ type NativeFieldDeclaration = (
 #[pyclass(module = "licanius._native", frozen)]
 struct NativeSchema {
     schema: CompiledSchema,
-    import_schema: OnceLock<Arc<Schema>>,
+    import_schema: OnceLock<arrow::ImportSchema>,
     field_keys: Vec<Py<PyString>>,
     bounded_report_names: Option<Vec<Py<PyString>>>,
     field_key_index: Option<HashMap<usize, usize>>,
@@ -55,7 +54,7 @@ impl NativeSchema {
         py: Python<'_>,
         fields: Vec<NativeFieldDeclaration>,
         storage: Option<Vec<NativeStorageDeclaration>>,
-        scalar_rules: Option<Vec<Option<Py<PyDict>>>>,
+        scalar_rules: Option<&Bound<'_, PyList>>,
     ) -> PyResult<Self> {
         let mut compiled = Vec::new();
         compiled
@@ -124,27 +123,25 @@ impl NativeSchema {
                     "scalar rule count must match declared fields",
                 ));
             }
+            let mut budget = scalar_declarations::InputBudget::new();
+            budget.charge(ScalarRuleDeclaration::table_bytes(scalar_rules.len()))?;
             rules.try_reserve_exact(scalar_rules.len()).map_err(|_| {
                 PyMemoryError::new_err("could not reserve scalar rule declarations")
             })?;
-            let mut input_bytes = 0usize;
+            budget.charge(ScalarRuleDeclaration::table_bytes(
+                rules.capacity() - scalar_rules.len(),
+            ))?;
             for (rule, field) in scalar_rules.iter().zip(&compiled) {
-                let rule = rule
-                    .as_ref()
-                    .map(|rule| scalar_declarations::parse(rule.bind(py), field.primitive))
-                    .transpose()?;
-                if let Some(declaration) = &rule {
-                    input_bytes = declaration
-                        .input_bytes()
-                        .and_then(|bytes| input_bytes.checked_add(bytes))
-                        .filter(|&bytes| bytes <= licanius_core::RULE_SCHEMA_BYTES)
-                        .ok_or_else(|| {
-                            PyValueError::new_err(
-                                "scalar rule declarations exceed the schema size limit",
-                            )
-                        })?;
-                }
-                rules.push(rule);
+                let declaration = if rule.is_none() {
+                    None
+                } else {
+                    Some(scalar_declarations::parse(
+                        rule.cast_exact::<PyDict>()?,
+                        field.primitive,
+                        &mut budget,
+                    )?)
+                };
+                rules.push(declaration);
             }
         }
         let schema = CompiledSchema::with_scalar_rules(compiled, storage, rules)

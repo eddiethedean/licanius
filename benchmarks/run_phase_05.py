@@ -270,6 +270,7 @@ def prepare(scenario, engine):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker", action="store_true")
+    parser.add_argument("--sample-before-verification", action="store_true")
     for name in ("scenario", "engine", "package-path"):
         parser.add_argument(f"--{name}")
     for engine in ("candidate", "published"):
@@ -319,7 +320,13 @@ def main():
     def measure(index, scenario, engine, kind):
         site = sites["candidate"] if engine == "pyarrow" else sites[engine]
         warmups, repetitions = (args.warmups, args.repetitions) if kind == "timing" else (0, 1)
-        record = parent_run(Path(__file__).resolve(), scenario, engine, site, index, warmups, repetitions, 0.5, env)
+        compile_rss = kind == "first_call_rss" and scenario.startswith("compile:")
+        record = parent_run(
+            Path(__file__).resolve(), scenario, engine, site, index, warmups, repetitions, 0.5, env,
+            sample_before_verification=compile_rss,
+        )
+        if compile_rss:
+            record["rss_scope"] = "compile_before_verification"
         evidence["runs"].append({"kind": kind, **record})
         args.output.write_text(json.dumps(evidence, separators=(",", ":")) + "\n")
         print(f"{kind} {index + 1} {scenario} {engine}", flush=True)

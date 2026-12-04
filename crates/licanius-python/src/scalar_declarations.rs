@@ -1,17 +1,35 @@
 //! Lower checked Python declarations to the core's owned scalar rule inputs.
 use licanius_core::{
-    LengthLimits, Member, PrimitiveType, RULE_LITERAL_BYTES, ScalarRuleDeclaration, ScalarValue,
-    StringFormat,
+    LengthLimits, Member, PrimitiveType, RULE_LITERAL_BYTES, RULE_SCHEMA_BYTES,
+    ScalarRuleDeclaration, ScalarValue, StringFormat,
 };
 use pyo3::exceptions::{PyMemoryError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyString, PyTuple};
+use pyo3::types::{PyBool, PyBoolMethods, PyBytes, PyDict, PyFloat, PyInt, PyString, PyTuple};
+use std::mem::size_of;
+
+pub(crate) struct InputBudget(usize);
+
+impl InputBudget {
+    pub(crate) fn new() -> Self {
+        Self(RULE_SCHEMA_BYTES)
+    }
+
+    pub(crate) fn charge(&mut self, bytes: Option<usize>) -> PyResult<()> {
+        self.0 = bytes
+            .and_then(|bytes| self.0.checked_sub(bytes))
+            .ok_or_else(|| {
+                PyValueError::new_err("scalar rule declarations exceed the schema size limit")
+            })?;
+        Ok(())
+    }
+}
 
 fn invalid_member() -> PyErr {
     PyValueError::new_err("OneOf requires exact values of the declared scalar type")
 }
 
-fn literal(value: &Bound<'_, PyAny>) -> PyResult<String> {
+fn literal(value: &Bound<'_, PyAny>, budget: &mut InputBudget) -> PyResult<String> {
     let value = value
         .cast_exact::<PyString>()
         .map_err(|_| invalid_member())?;
@@ -24,18 +42,24 @@ fn literal(value: &Bound<'_, PyAny>) -> PyResult<String> {
     if value.len() > RULE_LITERAL_BYTES {
         return Err(PyValueError::new_err("oversized rule literal"));
     }
+    budget.charge(Some(value.len()))?;
     let mut owned = String::new();
     owned
         .try_reserve_exact(value.len())
         .map_err(|_| PyMemoryError::new_err("could not reserve rule literal"))?;
+    budget.charge(Some(owned.capacity() - value.len()))?;
     owned.push_str(value);
     Ok(owned)
 }
 
-fn member(value: &Bound<'_, PyAny>, ty: PrimitiveType) -> PyResult<Member> {
+fn member(
+    value: &Bound<'_, PyAny>,
+    ty: PrimitiveType,
+    budget: &mut InputBudget,
+) -> PyResult<Member> {
     use PrimitiveType::*;
     if ty.is_text() {
-        return literal(value).map(Member::Text);
+        return literal(value, budget).map(Member::Text);
     }
     if matches!(ty, Binary | LargeBinary) {
         let bytes = value
@@ -45,10 +69,12 @@ fn member(value: &Bound<'_, PyAny>, ty: PrimitiveType) -> PyResult<Member> {
         if bytes.len() > RULE_LITERAL_BYTES {
             return Err(PyValueError::new_err("oversized binary member"));
         }
+        budget.charge(Some(bytes.len()))?;
         let mut owned = Vec::new();
         owned
             .try_reserve_exact(bytes.len())
             .map_err(|_| PyMemoryError::new_err("could not reserve binary member"))?;
+        budget.charge(Some(owned.capacity() - bytes.len()))?;
         owned.extend_from_slice(bytes);
         return Ok(Member::Binary(owned));
     }
@@ -72,6 +98,7 @@ fn member(value: &Bound<'_, PyAny>, ty: PrimitiveType) -> PyResult<Member> {
 pub(crate) fn parse(
     inputs: &Bound<'_, PyDict>,
     ty: PrimitiveType,
+    budget: &mut InputBudget,
 ) -> PyResult<ScalarRuleDeclaration> {
     let number = |key| -> PyResult<Option<u64>> {
         inputs
@@ -79,12 +106,22 @@ pub(crate) fn parse(
             .map(|value| value.extract())
             .transpose()
     };
-    let text = |key| -> PyResult<Option<String>> {
-        inputs.get_item(key)?.as_ref().map(literal).transpose()
+    let text = |key, budget: &mut InputBudget| -> PyResult<Option<String>> {
+        inputs
+            .get_item(key)?
+            .as_ref()
+            .map(|value| literal(value, budget))
+            .transpose()
     };
     let pattern = if let Some(value) = inputs.get_item("pattern")? {
         let args = value.cast_exact::<PyTuple>()?;
-        Some((literal(&args.get_item(0)?)?, args.get_item(1)?.extract()?))
+        if args.len() != 2 {
+            return Err(PyValueError::new_err(
+                "Pattern requires an expression and match mode",
+            ));
+        }
+        let full = args.get_item(1)?.cast_exact::<PyBool>()?.is_true();
+        Some((literal(&args.get_item(0)?, budget)?, full))
     } else {
         None
     };
@@ -93,13 +130,15 @@ pub(crate) fn parse(
         if values.is_empty() || values.len() > 4096 {
             return Err(invalid_member());
         }
+        budget.charge(values.len().checked_mul(size_of::<Member>()))?;
         let mut members = Vec::new();
         members
             .try_reserve_exact(values.len())
             .map_err(|_| PyMemoryError::new_err("could not reserve allowed values"))?;
+        budget.charge((members.capacity() - values.len()).checked_mul(size_of::<Member>()))?;
         let mut payload = 0;
         for value in values.iter() {
-            let member = member(&value, ty)?;
+            let member = member(&value, ty, budget)?;
             payload += member.payload();
             if payload > 256 * 1024 {
                 return Err(PyValueError::new_err("OneOf exceeds its payload limit"));
@@ -130,9 +169,9 @@ pub(crate) fn parse(
             max: number("max_byte_length")?,
         },
         not_blank: inputs.get_item("not_blank")?.is_some(),
-        prefix: text("prefix")?,
-        suffix: text("suffix")?,
-        substring: text("substring")?,
+        prefix: text("prefix", budget)?,
+        suffix: text("suffix", budget)?,
+        substring: text("substring", budget)?,
         membership,
         pattern,
         format,

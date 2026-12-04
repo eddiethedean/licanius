@@ -51,7 +51,10 @@ def _enum_members(rule: OneOf) -> tuple[object, ...]:
         identity = id(member)
         if identity not in seen:
             seen.add(identity)
-            values.append(object.__getattribute__(member, "__dict__")["_value_"])
+            try:
+                values.append(object.__getattribute__(member, "_value_"))
+            except AttributeError:
+                raise SchemaError("OneOf.from_enum member has no stored value") from None
     return tuple(values)
 
 

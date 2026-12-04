@@ -342,3 +342,37 @@ def test_concurrent_worker_records_timings_outside_verification(benchmark, monke
     result = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert result["verification"] == report_fields
     assert result["concurrent_individual_ns"] == [[10, 20], [10, 20]]
+
+def test_first_call_rss_excludes_verification(benchmark, monkeypatch, capsys):
+    events = []
+    input_lines = iter(("START", "VERIFY"))
+
+    def reply():
+        command = next(input_lines)
+        if command == "VERIFY":
+            assert capsys.readouterr().out.splitlines()[-1] == "MEASURED"
+            events.append("sampling stopped")
+        return command
+
+    def call():
+        events.append("compile")
+        return object()
+
+    def high_water_mark():
+        events.append("read peak")
+        return 4096
+
+    def verify(schema):
+        assert schema is not None
+        events.append("verify")
+        return {"valid": True}
+
+    monkeypatch.setattr(benchmark, "_rss_hwm", high_water_mark)
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(readline=reply))
+    args = Namespace(package_path=None, scenario="compile:2", engine="candidate",
+                     warmups=0, repetitions=1, sample_before_verification=True)
+    benchmark.worker(args, lambda *_: (call, verify, {"rows": 0}, None), verify_every_call=True)
+    result = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert events == ["read peak", "compile", "read peak", "sampling stopped", "verify"]
+    assert result["rss_hwm_bytes"] == 4096
+    assert result["verification"] == {"valid": True}

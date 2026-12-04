@@ -5,6 +5,7 @@ import ctypes as c
 import os
 import random
 import re
+import struct
 import sys
 from typing import Annotated
 
@@ -51,6 +52,26 @@ def test_physical_width_metadata_and_sliced_buffers(annotation, arrow_type, valu
     assert not schema.check_schema(swapped.schema).valid
     with pytest.raises(SchemaMismatchError):
         schema.validate_many(swapped)
+
+
+
+@pytest.mark.parametrize(("annotation", "arrow_type", "width"), [
+    (str, pa.string(), "i"), (LargeUtf8, pa.large_string(), "q"),
+    (bytes, pa.binary(), "i"), (LargeBinary, pa.large_binary(), "q"),
+])
+def test_empty_batch_with_nonzero_initial_byte_offset(annotation, arrow_type, width):
+    data = pa.Array.from_buffers(arrow_type, 0, [
+        None, pa.py_buffer(struct.pack(width, 3)), pa.py_buffer(b"abc"),
+    ])
+    data.validate(full=True)
+    schema = model(annotation)
+    array = TrackedArray(batch(data))
+    assert schema.validate_many(array).rows_examined == 0
+    assert array.released == {"batch": 1, "schema": 1}
+    value = "x" if annotation in (str, LargeUtf8) else b"x"
+    stream = TrackedStream([batch(data), batch(pa.array([value], type=arrow_type))])
+    assert schema.validate_many(stream).rows_examined == 1
+    assert stream.released == {"batch": 2, "schema": 1, "stream": 1}
 
 
 def test_unsupported_variable_storage_is_explicit():
@@ -252,6 +273,33 @@ def test_nonzero_null_spans_and_limit_probe():
         model(Annotated[str, ExactLength(2)]).validate_many(source, max_batches=1, max_errors=1)
     assert source.pulls == 2
     assert source.released == {"batch": 2, "schema": 1, "stream": 1}
+
+
+
+@pytest.mark.parametrize(("annotation", "arrow_type", "width"), [
+    (str, pa.string(), 32), (LargeUtf8, pa.large_string(), 64),
+])
+@pytest.mark.parametrize("cap", [0, 1, 1025])
+def test_nullable_text_uses_only_present_utf8_even_after_prefix_fills(annotation, arrow_type, width, cap):
+    data = batch(pa.array([None, "a", "b"], type=arrow_type))
+    schema = model(Annotated[annotation | None, ExactLength(2)])
+    def patch(raw, payload):
+        return patch_buffers(child(raw, 0), offsets=[0, 1, 2, 3], data=payload, width=width)
+
+    array = TrackedArray(data, patch_batch=lambda raw: patch(raw, b"\xffab"))
+    report = schema.validate_many(array, max_errors=cap, summarize=True)
+    assert report.error_count == 2
+    assert [(error.row, error.code) for error in report.errors] == [
+        (1, "min_length"), (2, "min_length"),
+    ][:cap]
+    assert array.released == {"batch": 1, "schema": 1}
+
+    # The first batch fills the sample when cap=1. A later invalid present
+    # string still aborts the call, even when the detail pass is skipped.
+    stream = TrackedStream([data, data], bad_batch=2, patch_batch=lambda raw: patch(raw, b"xa\xff"))
+    with pytest.raises(UnsupportedInputError, match="invalid UTF-8"):
+        schema.validate_many(stream, max_errors=cap)
+    assert stream.released == {"batch": 2, "schema": 1, "stream": 1}
 
 
 def test_sliced_root_and_child_validate_only_the_visible_text():

@@ -126,11 +126,13 @@ pub struct ScalarRules {
 }
 
 impl ScalarRuleDeclaration {
-    pub fn input_bytes(&self) -> Option<usize> {
-        let members = self.membership.as_ref().map_or(0, Vec::len);
-        let mut bytes = members
-            .checked_mul(size_of::<Member>())?
-            .checked_add(size_of::<Self>())?;
+    pub fn table_bytes(slots: usize) -> Option<usize> {
+        slots.checked_mul(size_of::<Option<Self>>())
+    }
+
+    pub fn input_heap_bytes(&self) -> Option<usize> {
+        let members = self.membership.as_ref().map_or(0, Vec::capacity);
+        let mut bytes = members.checked_mul(size_of::<Member>())?;
         for literal in [
             self.prefix.as_ref(),
             self.suffix.as_ref(),
@@ -140,10 +142,10 @@ impl ScalarRuleDeclaration {
         .into_iter()
         .flatten()
         {
-            bytes = bytes.checked_add(literal.len())?;
+            bytes = bytes.checked_add(literal.capacity())?;
         }
         for member in self.membership.iter().flatten() {
-            bytes = bytes.checked_add(member.payload())?;
+            bytes = bytes.checked_add(member.capacity())?;
         }
         Some(bytes)
     }

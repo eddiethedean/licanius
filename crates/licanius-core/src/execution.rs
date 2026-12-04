@@ -207,9 +207,24 @@ impl<'schema> ArrowExecution<'schema> {
 
     /// Scans a matching batch. An error ends the run.
     pub fn add_batch(&mut self, batch: &RecordBatch) -> Result<(), CoreError> {
+        self.add_batch_with_layout(batch, false)
+    }
+
+    /// Scan imported Arrow UTF-8 columns held in their equivalent binary layout.
+    /// Every present string is checked for UTF-8, including fields with no rules.
+    #[doc(hidden)]
+    pub fn add_batch_with_binary_text(&mut self, batch: &RecordBatch) -> Result<(), CoreError> {
+        self.add_batch_with_layout(batch, true)
+    }
+
+    fn add_batch_with_layout(
+        &mut self,
+        batch: &RecordBatch,
+        binary_text: bool,
+    ) -> Result<(), CoreError> {
         self.check_active()?;
         self.failed = true;
-        self.scan_batch(batch)?;
+        self.scan_batch(batch, binary_text)?;
         self.failed = false;
         Ok(())
     }
@@ -221,9 +236,9 @@ impl<'schema> ArrowExecution<'schema> {
         Ok(())
     }
 
-    fn scan_batch(&mut self, batch: &RecordBatch) -> Result<(), CoreError> {
+    fn scan_batch(&mut self, batch: &RecordBatch, binary_text: bool) -> Result<(), CoreError> {
         let schema = self.schema;
-        let final_rows = self.total.preflight_batch(schema, batch)?;
+        let final_rows = self.total.preflight_batch(schema, batch, binary_text)?;
         let rows = batch.num_rows();
         if rows == 0 {
             return Ok(());
