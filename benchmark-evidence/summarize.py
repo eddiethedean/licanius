@@ -10,6 +10,7 @@ import sys
 
 def summaries(path):
     trial = json.loads(path.read_text())
+    rounds = trial.get("timing_processes") or trial["process_rounds"]
     pairs = defaultdict(dict)
     for run in trial["runs"]:
         assert run.get("kind", "timing") == "timing"
@@ -21,7 +22,7 @@ def summaries(path):
         pairs[key][version] = run
 
     for fixture in sorted({fixture for fixture, _ in pairs}):
-        selected = [pairs[fixture, i] for i in range(trial["timing_processes"])]
+        selected = [pairs[fixture, i] for i in range(rounds)]
         assert all(set(pair) == {"published", "candidate"} for pair in selected), fixture
         baseline = [pair["published"] for pair in selected]
         candidate = [pair["candidate"] for pair in selected]
