@@ -53,6 +53,18 @@ impl TextScratch {
             // attached. Every index comes from 0..len(), in the Py_ssize_t domain.
             unsafe { pyo3::ffi::PyUnicode_ReadChar(value.as_ptr(), index as pyo3::ffi::Py_ssize_t) }
         };
+        let Some(rules) = rules else {
+            for index in 0..count {
+                let point = read(index);
+                if point == u32::MAX {
+                    return Err(PyErr::fetch(value.py()));
+                }
+                if char::from_u32(point).is_none() {
+                    return Ok(Some(ErrorCode::InvalidUnicode));
+                }
+            }
+            return Ok(None);
+        };
         let mut bytes = 0u64;
         for index in 0..count {
             let point = read(index);
@@ -68,9 +80,6 @@ impl TextScratch {
                 pyo3::exceptions::PyOverflowError::new_err("UTF-8 length overflow")
             })?;
         }
-        let Some(rules) = rules else {
-            return Ok(None);
-        };
         let chars =
             (0..count).map(|index| char::from_u32(read(index)).expect("verified Unicode scalar"));
         let code = rules
