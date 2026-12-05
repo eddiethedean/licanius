@@ -1,0 +1,67 @@
+#![allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ErrorCode {
+    NullNotAllowed = 1,
+    NonFinite = 2,
+    LowerBound = 3,
+    UpperBound = 4,
+    NotEqual = 5,
+    ForbiddenValue = 6,
+    NotMultipleOf = 7,
+    TypeMismatch = 8,
+    OutOfRange = 9,
+    InvalidToken = 10,
+    PrecisionLoss = 11,
+    MissingField = 12,
+    InvalidRow = 13,
+    ExtraField = 14,
+    InvalidKey = 15,
+    InvalidUnicode = 16,
+    MinLength = 17,
+    MaxLength = 18,
+    MinByteLength = 19,
+    MaxByteLength = 20,
+    Blank = 21,
+    PrefixMismatch = 22,
+    SuffixMismatch = 23,
+    SubstringMissing = 24,
+    NotInSet = 25,
+    PatternInputTooLong = 26,
+    PatternMismatch = 27,
+    InvalidEmail = 28,
+    InvalidUrl = 29,
+    InvalidUuid = 30,
+}
+#[derive(Clone, Copy)]
+pub(crate) enum BaselineRowRule {
+    U8(u8, u8),
+    U16(u16, u16),
+    U32(u32, u32),
+    U64(u64, u64),
+    I8(i8, i8),
+    I16(i16, i16),
+    I32(i32, i32),
+    I64(i64, i64),
+    F32(f32, f32),
+    F64(f64, f64),
+    Bool(Option<ErrorCode>, Option<ErrorCode>),
+    General,
+}
+#[derive(Clone, Copy)]
+pub(crate) enum CandidateRowRule {
+    U8(u8, u8),
+    U16(u16, u16),
+    U32(u32, u32),
+    U64(u64, u64),
+    I8(i8, i8),
+    I16(i16, i16),
+    I32(i32, i32),
+    I64(i64, i64),
+    F32(f32, f32),
+    F64(f64, f64),
+    Bool(Option<ErrorCode>, Option<ErrorCode>),
+    General,
+    Variable,
+}
+fn main() { use std::mem::size_of; println!("baseline {} bytes, candidate {} bytes", size_of::<BaselineRowRule>(), size_of::<CandidateRowRule>()); assert_eq!(size_of::<BaselineRowRule>(), size_of::<CandidateRowRule>()); }
