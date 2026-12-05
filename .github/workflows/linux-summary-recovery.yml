@@ -27,11 +27,13 @@ jobs:
           lscpu > evidence/cpu.txt
       - name: Build and install the matched wheels
         run: |
-          builds=(candidate ordered)
+          builds=(candidate valid safe)
           for build in "${builds[@]}"; do
             git worktree add --detach "$RUNNER_TEMP/$build" "$SOURCE"
           done
-          git -C "$RUNNER_TEMP/ordered" apply --unidiff-zero "$PWD/benchmark-evidence/ordered-summary.experiment"
+          for build in valid safe; do
+            git -C "$RUNNER_TEMP/$build" apply --unidiff-zero "$PWD/benchmark-evidence/$build-summary.experiment"
+          done
           pids=()
           for build in "${builds[@]}"; do
             (
@@ -57,8 +59,10 @@ jobs:
           sha256sum "$RUNNER_TEMP"/wheel-*/*.whl > evidence/wheel-sha256.txt
       - name: Verify the experiment wheels
         run: |
-          cd "$RUNNER_TEMP/ordered"
-          PYTHONPATH="$RUNNER_TEMP/site-ordered" python -m pytest -q > "$GITHUB_WORKSPACE/evidence/test-ordered.log" 2>&1
+          for build in valid safe; do
+            cd "$RUNNER_TEMP/$build"
+            PYTHONPATH="$RUNNER_TEMP/site-$build" python -m pytest -q > "$GITHUB_WORKSPACE/evidence/test-$build.log" 2>&1
+          done
       - name: Measure the summary and retained controls
         run: |
           runner="$GITHUB_WORKSPACE/benchmark-evidence/run_linux_investigation.py"
@@ -67,7 +71,7 @@ jobs:
           cpu="$(python -c 'import os; print(min(os.sched_getaffinity(0)))')"
           printf '%s\n' "$cpu" > "$out/pinned-cpu.txt"
           common=()
-          for build in candidate ordered; do
+          for build in candidate valid safe; do
             common+=(--build "$build" "$SOURCE" "$RUNNER_TEMP/wheel-$build"/*.whl "$RUNNER_TEMP/site-$build")
           done
           primary=(
@@ -93,7 +97,7 @@ jobs:
           python "$runner" "${common[@]}" --seed 74876 \
             --case arrow:1000000:nullable:100/4/flat/1 --case arrow:5000000:valid:100/4/flat/0 \
             --output "$out/arrow-controls.json"
-          for build in candidate ordered; do
+          for build in candidate valid safe; do
             nm -S --size-sort -C "$RUNNER_TEMP/site-$build/licanius/_native.abi3.so" \
               | awk '/rows::(run|scan_row)/' > "$out/row-symbols-$build.txt"
           done
