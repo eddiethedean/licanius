@@ -121,6 +121,8 @@ Phase gates:
 
 ## 0.5.0 — strings, binary and scalar constraints
 
+Published on December 4, 2026 (December 5 UTC). The release record includes the tagged build, installed-wheel checks, and independently verified registry artifacts. [0.5.0 release record](docs/releases/0.5.0.md#distribution-and-compatibility)
+
 Depends on 0.4.0. Outcome: validate common text and binary fields in Arrow and Python rows with familiar declarative rules.
 
 The [0.5 implementation plan](docs/phases/0.5.md) specifies declarations, strict input semantics, resource limits, work packages and release evidence against published 0.4.0.

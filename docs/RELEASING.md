@@ -69,7 +69,7 @@ For PowerShell, use the environment's `Scripts\python.exe` and the wheel selecte
 After the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching source ref. The check installs the exact public PyPI wheel in a fresh environment, runs the README and documentation examples, and follows the package and README documentation links to the matching tagged site. A failed link or missing anchor identifies the destination to repair.
 
 ```bash
-gh workflow run public-release-smoke.yml --ref v0.4.0 -f version=0.4.0
+gh workflow run public-release-smoke.yml --ref v0.5.0 -f version=0.5.0
 ```
 
 Use the same tag and package version for later releases. If the docs are still building, rerun this verification after deployment.
@@ -96,6 +96,8 @@ Linux wheels use Zig for portable libc compatibility. Musl wheels are installed 
 Windows ARM64 runs the dependency-free Python row suite on native CPython 3.14. Arrow ingestion is covered on the wheel targets with a compatible PyArrow producer. See [ADR-023](DECISIONS.md) and the [0.1 phase plan](phases/0.1.md).
 
 ## Current status
+
+The `v0.5.0` tag points to `8196c04bb270910e142579253208a68e6b7a5cae`. The tag workflow passed all 25 required jobs on its second attempt and published to PyPI, crates.io, and GitHub Releases. The public smoke test passed, and downloads of all nine PyPI distributions and both crate archives matched their recorded hashes. [Tag workflow](https://github.com/eddiethedean/licanius/actions/runs/47479575543) · [Public smoke test](https://github.com/eddiethedean/licanius/actions/runs/47481070041) · [0.5.0 release record](releases/0.5.0.md#distribution-and-compatibility)
 
 The [`v0.4.0` tag workflow](https://github.com/eddiethedean/licanius/actions/runs/47245945359) passed all 24 required jobs and published to PyPI and crates.io. The [0.4.0 release record](releases/0.4.0.md) links the tagged docs build and records checksums from the public registries, the independent installed-wheel test, and the measured builds. The optional `phase-0.3-evidence` PR label runs the historical native x86-64 benchmark with default and forced-portable release builds.
 
