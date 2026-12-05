@@ -1,0 +1,17 @@
+diff --git a/crates/licanius-python/src/rows/scalar.rs b/crates/licanius-python/src/rows/scalar.rs
+index b21eb082..ff931df9 100644
+--- a/crates/licanius-python/src/rows/scalar.rs
++++ b/crates/licanius-python/src/rows/scalar.rs
+@@ -358,11 +358 @@ fn parse_text_string(
+-    // The grammar accepts ASCII whitespace, including vertical tab. Most
+-    // tokens are already unpadded. Check the edges without decoding UTF-8.
+-    let ascii_space = |byte| matches!(byte, b' ' | b'\t'..=b'\r');
+-    let bytes = text.as_bytes();
+-    let token = if bytes.first().copied().is_some_and(ascii_space)
+-        || bytes.last().copied().is_some_and(ascii_space)
+-    {
+-        text.trim_matches(|character| matches!(character, ' ' | '\t'..='\r'))
+-    } else {
+-        text
+-    };
++    let token = text.trim_matches(|character| matches!(character, ' ' | '\t'..='\r'));

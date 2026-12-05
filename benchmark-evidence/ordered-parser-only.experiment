@@ -1,0 +1,15 @@
+diff --git a/crates/licanius-python/src/rows/mod.rs b/crates/licanius-python/src/rows/mod.rs
+index b70e8d54..2d386f92 100644
+--- a/crates/licanius-python/src/rows/mod.rs
++++ b/crates/licanius-python/src/rows/mod.rs
+@@ -180,7 +180,3 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-            if OUTPUT
+-                && build_output
+-                && code.is_none()
+-                && let Some(replacement) = replacement
+-            {
+-                workspace.conversions[index] = Some(replacement);
+-                changed_count += 1;
++            if OUTPUT && build_output && code.is_none() {
++                workspace.conversions[index] = replacement;
++                changed_count += usize::from(replacement.is_some());
