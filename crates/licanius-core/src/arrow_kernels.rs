@@ -317,6 +317,41 @@ impl Accumulator {
         Ok(())
     }
 
+    // Keep the masked summary loop out of the shared primitive scan.
+    #[inline(never)]
+    fn try_scan_range_summary_spans<T: RangeKernel>(
+        &mut self,
+        values: &[T],
+        validity: BitmapView<'_>,
+        nullable: bool,
+        field: usize,
+        (lo, hi): (T, T),
+        code: impl Fn(T) -> Option<ErrorCode>,
+    ) -> Result<bool, CoreError> {
+        if !validity.has_bounded_runs() {
+            return Ok(false);
+        }
+        let start_row = validity.offset;
+        let mut previous = 0;
+        for (start, end) in validity.valid_slices() {
+            if !nullable && start != previous {
+                self.null_run(start_row + previous, start_row + start, field)?;
+            }
+            self.scan_values(
+                &values[start..end],
+                start_row + start,
+                field,
+                |slice| T::summarize_range(slice, lo, hi),
+                &code,
+            )?;
+            previous = end;
+        }
+        if !nullable && previous != values.len() {
+            self.null_run(start_row + previous, start_row + values.len(), field)?;
+        }
+        Ok(true)
+    }
+
     fn scan_primitive<A>(
         &mut self,
         array: &arrow_array::PrimitiveArray<A>,
@@ -364,6 +399,18 @@ impl Accumulator {
                     |slice| A::Native::summarize_range(slice, lo, hi),
                     code,
                 );
+            }
+            if let (Some(validity), Some(bounds)) = (validity, range)
+                && self.try_scan_range_summary_spans(
+                    values,
+                    validity,
+                    field.nullable,
+                    index,
+                    bounds,
+                    code,
+                )?
+            {
+                return Ok(());
             }
             let code_at = |local: usize| {
                 if validity.is_some_and(|bits| !bits.value(local)) {
@@ -687,6 +734,23 @@ impl<'a> BitmapView<'a> {
             self.buffer.offset() + self.offset,
             self.len,
         )
+    }
+
+    /// Avoid expensive short runs in the summary path even if the first bitmap
+    /// words happen to be clustered. Allow one valid run per 32 rows, rounded
+    /// up for a partial block. Track cross-word runs in constant space.
+    fn has_bounded_runs(self) -> bool {
+        let limit = self.len.div_ceil(32);
+        let mut runs = 0;
+        let mut previous_high_bit = 0;
+        for word in self.chunks().iter_padded() {
+            runs += (word & !((word << 1) | previous_high_bit)).count_ones() as usize;
+            if runs > limit {
+                return false;
+            }
+            previous_high_bit = word >> 63;
+        }
+        true
     }
 }
 

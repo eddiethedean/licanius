@@ -150,7 +150,13 @@ impl NativeSchema {
         row_rules
             .try_reserve_exact(schema.fields().len())
             .map_err(|_| PyMemoryError::new_err("could not reserve compiled row rules"))?;
-        row_rules.extend(schema.prepared_rules().iter().copied().map(RowRule::from));
+        row_rules.extend(
+            schema
+                .prepared_rules()
+                .iter()
+                .enumerate()
+                .map(|(index, &rule)| RowRule::prepare(rule, schema.scalar_rules(index).is_some())),
+        );
         // The map contains addresses of owned schema keys only, never caller
         // keys. Equality with a live schema object proves exact string identity.
         let field_key_index = if field_keys.len() > 8 {

@@ -127,11 +127,10 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         } else if let Ok(string) = key.cast_exact::<PyString>() {
             // Reject keys that cannot match a declared name before requesting
             // UTF-8, which can allocate a full encoding cache for Unicode.
-            if string
-                .as_any()
-                .len()
-                .is_ok_and(|len| len <= config.max_field_name_chars)
-            {
+            // SAFETY: the key is a live exact str and Python is attached.
+            // The stable ABI Unicode length accessor cannot fail for this type.
+            let length = unsafe { pyo3::ffi::PyUnicode_GetLength(string.as_ptr()) } as usize;
+            if length <= config.max_field_name_chars {
                 string.to_str().ok().and_then(|name| {
                     if config
                         .schema
@@ -152,19 +151,27 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         };
         if let Some(index) = index {
             schema_order &= position == index;
-            let field = config
-                .schema
-                .field(index)
-                .expect("resolved schema field index");
+            let rule = config.row_rules[index];
             let (code, replacement) = if value.is_none() {
                 (
-                    (!field.spec().nullable).then_some(ErrorCode::NullNotAllowed),
+                    (!config.schema.fields()[index].nullable).then_some(ErrorCode::NullNotAllowed),
                     None,
                 )
-            } else if field.spec().primitive.is_variable() {
-                (workspace.text.validate(&value, field)?, None)
+            } else if let Some(code) = rule.check_prepared::<COERCE>(&value) {
+                (code, None)
             } else {
-                config.row_rules[index].validate::<COERCE>(&value, field)
+                let field = || {
+                    config
+                        .schema
+                        .field(index)
+                        .expect("resolved schema field index")
+                };
+                if matches!(rule, RowRule::Variable) {
+                    (workspace.text.validate(&value, field())?, None)
+                } else {
+                    let primitive = config.schema.fields()[index].primitive;
+                    rule.validate_fallback::<COERCE>(&value, primitive, field)
+                }
             };
             if OUTPUT && build_output && code.is_none() {
                 workspace.conversions[index] = replacement;
