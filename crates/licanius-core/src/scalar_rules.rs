@@ -267,6 +267,14 @@ impl ScalarRules {
         self.pattern.as_ref().map_or(0, Pattern::states)
     }
 
+    pub(crate) fn accelerate_pattern(&mut self, retained: &mut usize) {
+        if let Some(pattern) = &mut self.pattern {
+            let previous = pattern.retained_bytes();
+            pattern.accelerate(RULE_SCHEMA_BYTES - *retained);
+            *retained = *retained - previous + pattern.retained_bytes();
+        }
+    }
+
     pub fn staging_bytes(&self) -> usize {
         if self.pattern.is_some() {
             PATTERN_INPUT_BYTES
