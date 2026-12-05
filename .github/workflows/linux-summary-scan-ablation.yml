@@ -1,0 +1,62 @@
+name: Linux Python summary scan ablation
+on:
+  push:
+    branches: [codex/linux-summary-scan-ablation]
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: "1.96.0"
+  SOURCE: 3c216138b536562424995e4887d20f74a59dd38b
+  RELEASE_04: cfdb3823d322054fccd091fa33b30750ec7581dc
+jobs:
+  ablation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build and install the matched wheels
+        run: |
+          mkdir -p evidence
+          lscpu > evidence/cpu.txt
+          rustup toolchain install 1.96.0 --profile minimal
+          python -m pip install -r requirements-build.txt numpy==2.4.3 pyarrow==23.0.1 psutil==7.2.2
+          for build in candidate probe; do
+            git worktree add --detach "$RUNNER_TEMP/$build" "$SOURCE"
+          done
+          git -C "$RUNNER_TEMP/probe" apply --unidiff-zero "$PWD/benchmark-evidence/summary-scan.experiment"
+          for build in candidate probe; do
+            (
+              cd "$RUNNER_TEMP/$build"
+              CARGO_TARGET_DIR="$RUNNER_TEMP/target-$build" CARGO_BUILD_JOBS=2 \
+                maturin build --release --locked --compatibility linux --interpreter python \
+                --out "$RUNNER_TEMP/wheel-$build"
+            )
+            python -m pip install --no-deps --target "$RUNNER_TEMP/site-$build" "$RUNNER_TEMP/wheel-$build"/*.whl
+          done
+          python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/wheel-published" licanius==0.4.0
+          python -m pip install --no-deps --target "$RUNNER_TEMP/site-published" "$RUNNER_TEMP/wheel-published"/*.whl
+      - name: Compare the summary specializations
+        run: |
+          runner="$GITHUB_WORKSPACE/benchmark-evidence/run_linux_investigation.py"
+          out="$GITHUB_WORKSPACE/evidence"
+          cd "$RUNNER_TEMP/candidate"
+          cpu="$(python -c 'import os; print(min(os.sched_getaffinity(0)))')"
+          taskset -c "$cpu" python "$runner" \
+            --build published "$RELEASE_04" "$RUNNER_TEMP/wheel-published"/*.whl "$RUNNER_TEMP/site-published" \
+            --build candidate "$SOURCE" "$RUNNER_TEMP/wheel-candidate"/*.whl "$RUNNER_TEMP/site-candidate" \
+            --build probe "$SOURCE" "$RUNNER_TEMP/wheel-probe"/*.whl "$RUNNER_TEMP/site-probe" \
+            --seed 772315 --case rows:100000:mixed:100/1/rows/1 --case rows:100000:mixed:0/1/rows/1 \
+            --case rows:100000:valid:100/1/rows/1 --case rows:100000:mixed:100/1/rows/0 \
+            --case rows:100000:valid:100/1/rows/0 --output "$out/ablation.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-summary-scan-ablation
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30

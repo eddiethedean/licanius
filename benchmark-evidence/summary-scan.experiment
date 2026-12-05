@@ -1,0 +1,32 @@
+diff --git a/crates/licanius-python/src/rows/mod.rs b/crates/licanius-python/src/rows/mod.rs
+index 4f23fe31..f8f3ac0e 100644
+--- a/crates/licanius-python/src/rows/mod.rs
++++ b/crates/licanius-python/src/rows/mod.rs
+@@ -47,0 +48,17 @@ fn lookup_compiled_field(schema: &CompiledSchema, name: &str) -> Option<usize> {
++#[inline(never)]
++fn summarize_field_failures(
++    workspace: &mut RowWorkspace,
++    py: Python<'_>,
++    budget: usize,
++) -> PyResult<()> {
++    let summary = workspace.summary.as_mut().expect("enabled summary");
++    for (index, code) in workspace.codes.iter().enumerate() {
++        if let Some(code) = code {
++            summary
++                .add(Some(index), *code, 1)
++                .map_err(|error| map_core_error(py, error, budget))?;
++        }
++    }
++    Ok(())
++}
++
+@@ -222,8 +239 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-        let summary = workspace.summary.as_mut().expect("enabled summary");
+-        for (index, code) in workspace.codes.iter().enumerate() {
+-            if let Some(code) = code {
+-                summary
+-                    .add(Some(index), *code, 1)
+-                    .map_err(|error| map_core_error(py, error, config.memory_budget))?;
+-            }
+-        }
++        summarize_field_failures(workspace, py, config.memory_budget)?;
