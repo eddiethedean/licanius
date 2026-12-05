@@ -172,7 +172,7 @@ def test_patch_runner_saves_evidence_and_signals_mandatory_gate_failures(
     assert bool(evidence["workspace_differences"]) == (managed_bytes != 100)
     assert bool(evidence["regression_review"]) == (candidate_ns > 115)
     if candidate_ns > 115:
-        assert "Regressions to investigate — 1\n  - `wide:valid`" in step_summary.read_text()
+        assert "Regressions to investigate — 1\n  - `wide:valid`" in step_summary.read_text(encoding="utf-8")
 
 
 def test_text_peer_worker_uses_selected_installation(tmp_path):
