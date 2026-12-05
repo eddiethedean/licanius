@@ -30,6 +30,12 @@ Compare complete validation calls on prepared Arrow data and Python records. Eac
 
 </div>
 
+## 0.5.1 Python record benchmarks
+
+On Apple M4 Pro, the installed 0.5.1 candidate used 19%–56% less wall time than Pydantic 2.13.4 by paired median across eight cases. Each case used 100,000 prepared dictionaries. Licanius returned an exact summarized report with cap 100. Pydantic returned dictionaries on valid input and built an exception containing all 1,000 errors on sparse input. [Workloads, controls and raw samples](releases/0.5.1.md#apple-m4-pro-performance)
+
+![Median wall time for Licanius 0.5.0, the Licanius 0.5.1 candidate, and Pydantic 2.13.4 across eight prepared-record cases](benchmark-graphics/phase-0.5.1-python-records.png)
+
 ## Text and binary workloads
 
 The 0.5 release candidate with payload-aware UTF-8 scheduling was measured on macOS ARM64 with PyArrow 23.0.1. The plots compare one million prepared Arrow rows with a text field and a binary field, a 1% injected invalid row rate, exact summaries, and a cap of 100. The checks cover Unicode code-point length, literal containment, and binary byte length. Each latency is the median of three fresh-process medians.

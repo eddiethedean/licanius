@@ -1,0 +1,190 @@
+{
+  "probe": {
+    "path": "crates/licanius-core/examples/phase_05_allocations.rs",
+    "sha256": "2a5a4d04dbaadd83961f1607d390174e44818116994539f48ded5d3af014e742",
+    "command": "cargo run --release --locked -p licanius-core --example phase_05_allocations -- --patch",
+    "machine": "Apple M4 Pro",
+    "target": "aarch64-apple-darwin",
+    "rustc": "1.96.0 (ac68faa20 2026-05-25)"
+  },
+  "baseline": {
+    "version": "0.5.0",
+    "core_source_commit": "8196c04bb270910e142579253208a68e6b7a5cae",
+    "compile": [
+      {
+        "case": "compile",
+        "pattern": "[a-z][a-z0-9_]*",
+        "members": 0,
+        "peak_live_bytes": 4663,
+        "retained_schema_bytes": 1127,
+        "peak_above_retained_bytes": 3536,
+        "retained_rule_bytes": 931,
+        "pattern_states": 6,
+        "allocation_requests": 69
+      },
+      {
+        "case": "compile",
+        "pattern": "[0-9a-fé中💡é]{24}[p-z]?",
+        "members": 0,
+        "peak_live_bytes": 349946,
+        "retained_schema_bytes": 6854,
+        "peak_above_retained_bytes": 343092,
+        "retained_rule_bytes": 6658,
+        "pattern_states": 197,
+        "allocation_requests": 666
+      },
+      {
+        "case": "compile_aggregate",
+        "fields": 160,
+        "peak_live_bytes": 8267444,
+        "retained_schema_bytes": 8243098,
+        "retained_rule_bytes": 8201152,
+        "allocation_requests": 12774
+      }
+    ],
+    "scan": [
+      {
+        "pattern": "[a-z][a-z0-9_]*",
+        "caps": [
+          {
+            "rows": 2048,
+            "max_errors": 0,
+            "managed_bytes": 760,
+            "pattern_scratch_bytes": 96,
+            "allocation_requests": 0
+          },
+          {
+            "rows": 2048,
+            "max_errors": 100,
+            "managed_bytes": 56360,
+            "pattern_scratch_bytes": 96,
+            "allocation_requests": 0
+          },
+          {
+            "rows": 2048,
+            "max_errors": 1025,
+            "managed_bytes": 570732,
+            "pattern_scratch_bytes": 96,
+            "allocation_requests": 0
+          }
+        ]
+      },
+      {
+        "pattern": "[ab]*a[ab]{16}",
+        "caps": [
+          {
+            "rows": 2048,
+            "max_errors": 0,
+            "managed_bytes": 1016,
+            "pattern_scratch_bytes": 352,
+            "allocation_requests": 0
+          },
+          {
+            "rows": 2048,
+            "max_errors": 100,
+            "managed_bytes": 56616,
+            "pattern_scratch_bytes": 352,
+            "allocation_requests": 0
+          },
+          {
+            "rows": 2048,
+            "max_errors": 1025,
+            "managed_bytes": 570988,
+            "pattern_scratch_bytes": 352,
+            "allocation_requests": 0
+          }
+        ]
+      }
+    ]
+  },
+  "candidate": {
+    "version": "0.5.1",
+    "core_source_commit": "c19db644b3d865a1c808b889d6033b3337b7fa66",
+    "compile": [
+      {
+        "case": "compile",
+        "pattern": "[a-z][a-z0-9_]*",
+        "members": 0,
+        "peak_live_bytes": 4663,
+        "retained_schema_bytes": 851,
+        "peak_above_retained_bytes": 3812,
+        "retained_rule_bytes": 687,
+        "pattern_states": 6,
+        "allocation_requests": 71
+      },
+      {
+        "case": "compile",
+        "pattern": "[0-9a-fé中💡é]{24}[p-z]?",
+        "members": 0,
+        "peak_live_bytes": 349946,
+        "retained_schema_bytes": 6854,
+        "peak_above_retained_bytes": 343092,
+        "retained_rule_bytes": 6658,
+        "pattern_states": 197,
+        "allocation_requests": 666
+      },
+      {
+        "case": "compile_aggregate",
+        "fields": 160,
+        "peak_live_bytes": 8267444,
+        "retained_schema_bytes": 8201498,
+        "retained_rule_bytes": 8164672,
+        "allocation_requests": 13094
+      }
+    ],
+    "scan": [
+      {
+        "pattern": "[a-z][a-z0-9_]*",
+        "caps": [
+          {
+            "rows": 2048,
+            "max_errors": 0,
+            "managed_bytes": 760,
+            "pattern_scratch_bytes": 96,
+            "allocation_requests": 0
+          },
+          {
+            "rows": 2048,
+            "max_errors": 100,
+            "managed_bytes": 56360,
+            "pattern_scratch_bytes": 96,
+            "allocation_requests": 0
+          },
+          {
+            "rows": 2048,
+            "max_errors": 1025,
+            "managed_bytes": 570732,
+            "pattern_scratch_bytes": 96,
+            "allocation_requests": 0
+          }
+        ]
+      },
+      {
+        "pattern": "[ab]*a[ab]{16}",
+        "caps": [
+          {
+            "rows": 2048,
+            "max_errors": 0,
+            "managed_bytes": 1016,
+            "pattern_scratch_bytes": 352,
+            "allocation_requests": 0
+          },
+          {
+            "rows": 2048,
+            "max_errors": 100,
+            "managed_bytes": 56616,
+            "pattern_scratch_bytes": 352,
+            "allocation_requests": 0
+          },
+          {
+            "rows": 2048,
+            "max_errors": 1025,
+            "managed_bytes": 570988,
+            "pattern_scratch_bytes": 352,
+            "allocation_requests": 0
+          }
+        ]
+      }
+    ]
+  }
+}

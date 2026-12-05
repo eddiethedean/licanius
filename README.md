@@ -153,6 +153,8 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 
 The variable-width cases checked text length, literal containment, and binary length with exact summaries and a cap of 100. The fixed-width case used one worker and cap 100 with summaries off. Timings are medians of three fresh-process medians from an installed 0.5.0 candidate wheel with payload-aware UTF-8 scheduling on Apple M4 Pro. [0.5.0 benchmark evidence and raw measurements](https://licanius.readthedocs.io/en/v0.5.1/docs/releases/phase-0.5-candidate/#release-candidate-with-payload-aware-scheduling) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.5.1/benchmarks/#phase-05-variable-width-scalars)
 
+On Apple M4 Pro, the 0.5.1 candidate used 19%–56% less wall time than Pydantic 2.13.4 by paired median across eight cases on 100,000 prepared dictionaries. Licanius returned exact summaries and a capped report. Pydantic returned dictionaries or an exception containing all failures. [0.5.1 Python record benchmarks](https://licanius.readthedocs.io/en/v0.5.1/docs/BENCHMARKS/#051-python-record-benchmarks)
+
 ## <a name="why-licanius"></a>Reports and memory
 
 - **Choose the amount of detail.** `max_errors` is the number of diagnostics to keep. Set it to zero for counts without details. Add `summarize=True` for exact counts by field and error code at any cap.

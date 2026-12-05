@@ -109,7 +109,7 @@ fn compile(pattern: &str, cardinality: usize) -> CompiledSchema {
 fn measure_compile(pattern: &str, cardinality: usize) {
     let (schema, measurement) = measure(|| compile(pattern, cardinality));
     println!(
-        "{{\"case\":\"compile\",\"pattern\":{pattern:?},\"members\":{cardinality},\
+        "{{\"case\":\"compile\",\"pattern\":\"{pattern}\",\"members\":{cardinality},\
          \"peak_live_bytes\":{},\"retained_schema_bytes\":{},\"peak_above_retained_bytes\":{},\
          \"retained_rule_bytes\":{},\"pattern_states\":{},\"allocation_requests\":{}}}",
         measurement.peak_bytes,
@@ -165,7 +165,13 @@ fn compile_patch_aggregate() -> CompiledSchema {
         .map(|i| {
             let (pattern, membership) = if i < 32 {
                 let values = (0..64)
-                    .map(|member| Member::Text(format!("{}{member:02}", "a".repeat(3898))))
+                    .map(|member| {
+                        use std::fmt::Write;
+                        let mut value = String::with_capacity(3900);
+                        value.extend(std::iter::repeat_n('a', 3898));
+                        write!(value, "{member:02}").unwrap();
+                        Member::Text(value)
+                    })
                     .collect();
                 ("a+[0-9]{2}", Some(values))
             } else {
