@@ -1,4 +1,4 @@
-name: Arrow valid span benchmark
+name: Full 0.4.0 vs 0.5.0 benchmarks
 on:
   push:
     branches: [codex/arrow-valid-span-benchmark]
@@ -6,8 +6,7 @@ permissions:
   contents: read
 env:
   RUSTUP_TOOLCHAIN: "1.96.0"
-  BASE_COMMIT: 87591373696850cff759d7cbdac34b5b2a9a3c94
-  CANDIDATE_COMMIT: 0127f3a4cd0cabcc56d08c835111d118280a7806
+  CANDIDATE_COMMIT: 3c216138b536562424995e4887d20f74a59dd38b
   PUBLISHED_COMMIT: cfdb3823d322054fccd091fa33b30750ec7581dc
 jobs:
   comparison:
@@ -27,49 +26,56 @@ jobs:
       - name: Build and install the comparison wheels
         run: |
           mkdir -p evidence
-          cp benchmark-evidence/run_rows_and_masks.py benchmark-evidence/report.py evidence/
+          cp benchmark-evidence/run_rows_and_masks.py benchmark-evidence/run_supplemental.py \
+            benchmark-evidence/summarize.py evidence/
           lscpu > evidence/cpu.txt
           taskset -pc $$ > evidence/affinity.txt
-          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_COMMIT"
           git worktree add --detach "$RUNNER_TEMP/candidate" "$CANDIDATE_COMMIT"
-          for build in base candidate; do
-            (
-              cd "$RUNNER_TEMP/$build"
-              CARGO_TARGET_DIR="$RUNNER_TEMP/target-$build" maturin build --release --locked \
-                --compatibility linux --interpreter python --out "$RUNNER_TEMP/wheel-$build"
-            )
-            python -m pip install --no-deps --target "$RUNNER_TEMP/site-$build" "$RUNNER_TEMP/wheel-$build"/*.whl
-          done
+          (
+            cd "$RUNNER_TEMP/candidate"
+            CARGO_TARGET_DIR="$RUNNER_TEMP/target-candidate" maturin build --release --locked \
+              --compatibility linux --interpreter python --out "$RUNNER_TEMP/wheel-candidate"
+          )
+          python -m pip install --no-deps --target "$RUNNER_TEMP/site-candidate" "$RUNNER_TEMP/wheel-candidate"/*.whl
           python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/wheel-published" licanius==0.4.0
           python -m pip install --no-deps --target "$RUNNER_TEMP/site-published" "$RUNNER_TEMP/wheel-published"/*.whl
           sha256sum "$RUNNER_TEMP"/wheel-*/*.whl > evidence/wheel-sha256.txt
-      - name: Compare the Arrow and Python workloads
+      - name: Run the full matrix and repeat controls
         run: |
-          common=(
-            --build pr63 "$BASE_COMMIT" "$RUNNER_TEMP/wheel-base"/*.whl "$RUNNER_TEMP/site-base"
-            --build candidate "$CANDIDATE_COMMIT" "$RUNNER_TEMP/wheel-candidate"/*.whl "$RUNNER_TEMP/site-candidate"
+          export BENCHMARK_ROOT="$GITHUB_WORKSPACE"
+          cd "$RUNNER_TEMP/candidate"
+          output="$BENCHMARK_ROOT/evidence"
+          runner="$BENCHMARK_ROOT/benchmark-evidence"
+          args=(
+            --published-site "$RUNNER_TEMP/site-published"
+            --published-wheel "$RUNNER_TEMP/wheel-published"/*.whl
+            --candidate-site "$RUNNER_TEMP/site-candidate"
+            --candidate-wheel "$RUNNER_TEMP/wheel-candidate"/*.whl
           )
-          published=(
-            --build published "$PUBLISHED_COMMIT" "$RUNNER_TEMP/wheel-published"/*.whl "$RUNNER_TEMP/site-published"
-          )
-          arrow_cases=(
+          repeats=(
             --case arrow:1000000:nullable:100/4/flat/1
-            --case arrow:5000000:valid:100/4/flat/0
-            --case arrow:5000000:valid:100/1/flat/0
+            --case arrow:5000000:valid:100
+            --case ree:ree-mixed:20000000:100
+            --case rows:100000:coerce:100
+            --case rows:100000:valid:100
+            --case rows:100000:mixed:100/1/rows/1
+            --case rows:100000:valid+iterable:100/1/rows/0
+            --case rows:100000:valid+runtime-shuffled:100/1/rows/0
           )
-          python benchmark-evidence/run_rows_and_masks.py "${common[@]}" "${published[@]}" "${arrow_cases[@]}" \
-            --case mask:transition-4 --case mask:nullable --output evidence/arrow.json
-          python benchmark-evidence/run_rows_and_masks.py "${common[@]}" "${published[@]}" "${arrow_cases[@]}" \
-            --seed 227915 --output evidence/arrow-repeat.json
-          python benchmark-evidence/run_rows_and_masks.py "${common[@]}" \
-            --case rows:100000:valid:100/1/rows/0 --case wide:runtime-shuffled \
-            --case control:text --case control:binary --case control:membership --output evidence/rows.json
-          python benchmark-evidence/report.py evidence | tee evidence/report.md >> "$GITHUB_STEP_SUMMARY"
+          python benchmarks/run_phase_05.py "${args[@]}" --groups regression \
+            --processes 6 --warmups 3 --repetitions 9 --output "$output/inherited.json"
+          python "$runner/run_supplemental.py" "${args[@]}" --output "$output/supplemental.json"
+          python "$runner/run_supplemental.py" "${args[@]}" "${repeats[@]}" --seed 92377 --output "$output/repeat.json"
+          python "$runner/run_rows_and_masks.py" \
+            --build published "$PUBLISHED_COMMIT" "$RUNNER_TEMP/wheel-published"/*.whl "$RUNNER_TEMP/site-published" \
+            --build candidate "$CANDIDATE_COMMIT" "$RUNNER_TEMP/wheel-candidate"/*.whl "$RUNNER_TEMP/site-candidate" \
+            --case mask:nullable --case mask:transition-4 --output "$output/masks.json"
+          python "$runner/summarize.py" "$output/comparison.csv" "$output"/{inherited,supplemental,repeat,masks}.json
       - name: Upload the benchmark record
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: arrow-valid-span-results
+          name: full-040-050-results
           path: evidence/
           if-no-files-found: error
           retention-days: 30
