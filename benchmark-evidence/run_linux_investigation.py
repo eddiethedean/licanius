@@ -54,6 +54,8 @@ AVAILABLE = (
     "ree:ree-mixed:20000000:100/1/encoded/0",
     "arrow:10000:valid:100/1/flat/0",
     *CASES,
+    "rows:100000:valid+runtime-shuffled:100/1/rows/1",
+    "rows:100000:valid+iterable:100/1/rows/1",
     *(f"rows:100000:{pattern}:{cap}/1/rows/1" for pattern in ("valid", "mixed") for cap in (0, 1, 100)),
     *(f"coercion:{percent}:{output}" for percent in (0, 10, 100) for output in ("report", "output")),
     *(f"wide:{layout}" for layout in ("reused", "runtime", "runtime-shuffled")),

@@ -1,0 +1,104 @@
+diff --git a/crates/licanius-python/src/rows/mod.rs b/crates/licanius-python/src/rows/mod.rs
+index 4f23fe31..c2209892 100644
+--- a/crates/licanius-python/src/rows/mod.rs
++++ b/crates/licanius-python/src/rows/mod.rs
+@@ -211,2 +210,0 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-    // Emission is still in schema order, followed by unexpected keys in input order.
+-    let mut row_valid = extra_count == 0;
+@@ -214 +212,72 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-    row_valid &= field_errors == 0;
++    let row_valid = field_errors == 0 && extra_count == 0;
++    if SUMMARY {
++        if !row_valid {
++            finish_summary_row_failures(
++                workspace,
++                row_number,
++                field_errors,
++                extra_count,
++                py,
++                config.memory_budget,
++            )?;
++        }
++    } else {
++        finish_row_failures::<false>(
++            workspace,
++            row_number,
++            field_errors,
++            extra_count,
++            py,
++            config.memory_budget,
++        )?;
++    }
++
++    // A row must be fully validated before any output dictionary is allocated.
++    let changed_row = if OUTPUT && build_output && row_valid && changed_count != 0 {
++        Some(changed_dictionary(
++            dictionary,
++            config.field_keys,
++            &workspace.conversions,
++            changed_count,
++            all_keys_identical,
++            schema_order,
++        )?)
++    } else {
++        None
++    };
++    Ok(RowScanResult {
++        valid: row_valid,
++        changed_row,
++    })
++}
++
++#[cold]
++#[inline(never)]
++fn finish_summary_row_failures(
++    workspace: &mut RowWorkspace,
++    row_number: u64,
++    field_errors: u64,
++    extra_count: u64,
++    py: Python<'_>,
++    memory_budget: usize,
++) -> PyResult<()> {
++    finish_row_failures::<true>(
++        workspace,
++        row_number,
++        field_errors,
++        extra_count,
++        py,
++        memory_budget,
++    )
++}
++
++#[inline(always)]
++fn finish_row_failures<const SUMMARY: bool>(
++    workspace: &mut RowWorkspace,
++    row_number: u64,
++    field_errors: u64,
++    extra_count: u64,
++    py: Python<'_>,
++    memory_budget: usize,
++) -> PyResult<()> {
++    // Emit field details in schema order, followed by extras in input order.
+@@ -227 +296 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-                    .map_err(|error| map_core_error(py, error, config.memory_budget))?;
++                    .map_err(|error| map_core_error(py, error, memory_budget))?;
+@@ -252,18 +321 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-
+-    // A row must be fully validated before any output dictionary is allocated.
+-    let changed_row = if OUTPUT && build_output && row_valid && changed_count != 0 {
+-        Some(changed_dictionary(
+-            dictionary,
+-            config.field_keys,
+-            &workspace.conversions,
+-            changed_count,
+-            all_keys_identical,
+-            schema_order,
+-        )?)
+-    } else {
+-        None
+-    };
+-    Ok(RowScanResult {
+-        valid: row_valid,
+-        changed_row,
+-    })
++    Ok(())
