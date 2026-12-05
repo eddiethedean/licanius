@@ -27,6 +27,41 @@ def code(schema, value, **options):
     return errors[0].code if errors else None
 
 
+def test_reuse_text_scratch_across_fields_and_bulk_read_boundary():
+    class Record(ValidationModel):
+        token: Annotated[str, Pattern(r"(?:a|é|💡|\x00)+", mode="full")]
+        mailbox: Annotated[str, Email()]
+
+    values = ["", "é" * 63, "💡" * 64, "a" * 65, "\x00", "a!" + "\udfff",
+              "é" * 65536, "a" * 65536, "a\n", "é", "💡" * 64 + "\ud800"]
+    records, expected = [], []
+    for index, token in enumerate(values * 4):
+        mailbox = "a@example.com" if index % 2 else "bad"
+        records.append({"token": token, "mailbox": mailbox})
+        try:
+            encoded = token.encode("utf-8")
+        except UnicodeEncodeError:
+            expected.append((index, "token", "invalid_unicode"))
+        else:
+            if len(encoded) > 65536:
+                expected.append((index, "token", "pattern_input_too_long"))
+            elif not re.fullmatch(r"(?:a|é|💡|\x00)+", token):
+                expected.append((index, "token", "pattern_mismatch"))
+        if mailbox == "bad":
+            expected.append((index, "mailbox", "invalid_email"))
+
+    schema = Record.compile()
+    for cap in (0, 1, 100):
+        budget = schema.estimate_workspace(mode="rows", max_errors=cap, summarize=True).required_bytes
+        report = schema.validate_rows(records, memory_budget=budget, max_errors=cap, summarize=True)
+        assert report.managed_bytes == budget
+        assert report.error_count == len(expected)
+        assert [(issue.row, issue.field, issue.code) for issue in report.errors] == expected[:cap]
+        assert {(g.field, g.code): g.count for g in report.failure_summary} == Counter(
+            (field, code) for _, field, code in expected
+        )
+
+
 @pytest.mark.parametrize("text_type", [str, Utf8, LargeUtf8])
 @pytest.mark.parametrize("ruled", [False, True], ids=["plain", "text-rules"])
 def test_unicode_scan_preserves_diagnostics_and_workspace(text_type, ruled):
