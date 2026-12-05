@@ -8,7 +8,7 @@ from statistics import median
 from plot_phase_04 import OUTPUT, ROOT, axes_style, panel, plt
 from plot_phase_02_lines import GRID, MINT, MUTED, setup_plot
 
-EVIDENCE = ROOT / "docs/releases/phase-0.5-candidate-macos-arm64.json.gz"
+EVIDENCE = ROOT / "docs/releases/phase-0.5-release-candidate-macos-arm64.json.gz"
 
 
 def main():

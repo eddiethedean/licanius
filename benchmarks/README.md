@@ -378,11 +378,24 @@ Install the candidate and the published 0.4.0 wheel in separate environments. Us
 ```bash
 python benchmarks/run_phase_05.py \
   --candidate-site /path/to/candidate/site-packages --candidate-wheel /path/to/candidate.whl \
+  --candidate-commit "$candidate_build_commit" \
   --published-site /path/to/published/site-packages --published-wheel /path/to/published.whl \
   --output phase-0.5-evidence.json
 ```
 
 Use `--groups regression text rules compile` to select workloads. The defaults use three fresh process pairs for inherited comparisons, two warmups, five timed samples, and separate first-call RSS processes for the selected text, record and compile cases. Each call is checked outside timing. Every first-call worker pauses so the parent can finish sampling before verification begins. The one-million-row mixed Unicode workload includes matching single-batch cases with one and four requested workers. Check the recorded effective workers to confirm parallel execution on the benchmark host. The PyArrow comparator builds vector masks, exact counts and an ordered prefix using the same length and literal predicates. [0.5 benchmark protocol](../docs/phases/0.5.md#7-benchmark-protocol)
+
+Set `candidate_build_commit` to the full Git commit ID used to build the candidate wheel. The runner records that supplied revision alongside its verified wheel hash. It resolves its own commit and lockfile from the checkout containing the script.
+
+The `text` group also runs unconstrained UTF-8 columns with one and four requested workers. At 8,192 rows it compares 16-byte and 4 KiB values. At 800,000 rows it compares empty and four-byte values. These cases report payload and offset bytes, effective workers, and exact validation results at cap zero.
+
+Run the native allocation probe independently of the wheel and RSS benchmarks.
+
+```sh
+cargo run --release --locked -p licanius-core --example phase_05_allocations
+```
+
+The probe prints JSON Lines with peak live Rust allocation bytes above the pre-call baseline, bytes still live with the compiled schema, and the difference between those measurements. The peak includes native declaration construction and the regex compiler. Peak minus retained is a lower bound on the maximum temporary live bytes, since some retained allocations may occur after the peak. The probe also checks that serial regex count and sample fill make zero allocator requests after workspace reservation. [Recorded measurements](../docs/releases/phase-0.5-candidate.md#native-allocation-follow-up)
 
 Regenerate the [0.5 variable-width chart](../docs/BENCHMARKS.md#text-and-binary-workloads) from the retained data with `python benchmarks/plot_phase_05.py`. The chart uses Matplotlib.
 

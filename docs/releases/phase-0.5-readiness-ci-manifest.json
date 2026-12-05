@@ -1,0 +1,15 @@
+{
+  "commit": "57a2d348dff98fd5905fc40b92004d8724d6bdfe",
+  "files": {
+    "licanius-0.5.0-cp311-abi3-macosx_10_12_x86_64.whl": "73daadb463f1d4c1863f084355901ddf4ecd8b13993caf351fd47f4a4e4c6fda",
+    "licanius-0.5.0-cp311-abi3-macosx_11_0_arm64.whl": "fd490492f93f99f61347a8f5ca88fbd4b89298ce9c6dc0f2f20805bc45b32209",
+    "licanius-0.5.0-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "ccd0a5f6b7e35e2b43e66582343ccc8167f4692a590e034d3b314a8ec1c71d7c",
+    "licanius-0.5.0-cp311-abi3-manylinux_2_28_aarch64.whl": "9a2947328695824731c51b7f64f4b770f18c5c7d3210d160138e3daea7d96005",
+    "licanius-0.5.0-cp311-abi3-musllinux_1_2_aarch64.whl": "6c81e3fe1cf405baadd3cf71be72687501d8a57c6da2de854f89e6ef5385cd23",
+    "licanius-0.5.0-cp311-abi3-musllinux_1_2_x86_64.whl": "5a1659868c275a4d88f5f3c6fa6113288837bfa6887dcd04d5c4caad58334c2a",
+    "licanius-0.5.0-cp311-abi3-win_amd64.whl": "82cd8f85e5a818b7c97ae6b1d8d81e80b97bf347e3066909496f914dfae4a612",
+    "licanius-0.5.0-cp311-abi3-win_arm64.whl": "ed5f1d1a854fb1c38408c859f5f46ec1905ffb3049d3f2560b23e0ea8fa8dc00",
+    "licanius-0.5.0.tar.gz": "60b4f5448abc568f31df5903ba91187fcb57417452de780e032740cc6010e5d3"
+  },
+  "version": "0.5.0"
+}
