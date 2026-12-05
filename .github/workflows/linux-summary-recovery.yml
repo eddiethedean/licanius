@@ -92,7 +92,7 @@ jobs:
             nm -S --size-sort -C "$RUNNER_TEMP/site-$build/licanius/_native.abi3.so" \
               | awk '/rows::(run|scan_row)/' > "$out/row-symbols-$build.txt"
           done
-      - uses: actions/upload-artifact@v4
+      - name: Archive the experimental results
         if: always()
         uses: actions/upload-artifact@v4
         with:
