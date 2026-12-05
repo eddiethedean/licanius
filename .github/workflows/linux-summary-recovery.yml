@@ -10,6 +10,10 @@ env:
   RELEASE_04: cfdb3823d322054fccd091fa33b30750ec7581dc
 jobs:
   recovery:
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [a, b]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -27,11 +31,11 @@ jobs:
           lscpu > evidence/cpu.txt
       - name: Build and install the matched wheels
         run: |
-          builds=(candidate isolated)
+          builds=(candidate selected)
           for build in "${builds[@]}"; do
             git worktree add --detach "$RUNNER_TEMP/$build" "$SOURCE"
           done
-          for build in isolated; do
+          for build in selected; do
             git -C "$RUNNER_TEMP/$build" apply --unidiff-zero "$PWD/benchmark-evidence/$build-summary.experiment"
           done
           pids=()
@@ -59,7 +63,7 @@ jobs:
           sha256sum "$RUNNER_TEMP"/wheel-*/*.whl > evidence/wheel-sha256.txt
       - name: Verify the experiment wheels
         run: |
-          for build in isolated; do
+          for build in selected; do
             cd "$RUNNER_TEMP/$build"
             PYTHONPATH="$RUNNER_TEMP/site-$build" python -m pytest -q > "$GITHUB_WORKSPACE/evidence/test-$build.log" 2>&1
           done
@@ -71,7 +75,7 @@ jobs:
           cpu="$(python -c 'import os; print(min(os.sched_getaffinity(0)))')"
           printf '%s\n' "$cpu" > "$out/pinned-cpu.txt"
           common=()
-          for build in candidate isolated; do
+          for build in candidate selected; do
             common+=(--build "$build" "$SOURCE" "$RUNNER_TEMP/wheel-$build"/*.whl "$RUNNER_TEMP/site-$build")
           done
           primary=(
@@ -101,7 +105,7 @@ jobs:
             --build published "$RELEASE_04" "$RUNNER_TEMP/wheel-published"/*.whl "$RUNNER_TEMP/site-published" \
             --case coercion:0:output --case coercion:10:output --case coercion:100:output \
             --output "$out/normalization-controls.json"
-          for build in candidate isolated; do
+          for build in candidate selected; do
             nm -S --size-sort -C "$RUNNER_TEMP/site-$build/licanius/_native.abi3.so" \
               | awk '/rows::(run|scan_row)/' > "$out/row-symbols-$build.txt"
           done
@@ -109,7 +113,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: linux-summary-recovery
+          name: linux-summary-recovery-${{ matrix.trial }}
           path: evidence/
           if-no-files-found: error
           retention-days: 30

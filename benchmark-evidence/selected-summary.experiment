@@ -1,0 +1,188 @@
+diff --git a/crates/licanius-python/src/rows/mod.rs b/crates/licanius-python/src/rows/mod.rs
+index 4f23fe31..3ba0c0d2 100644
+--- a/crates/licanius-python/src/rows/mod.rs
++++ b/crates/licanius-python/src/rows/mod.rs
+@@ -271,0 +272,42 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
++#[inline(never)]
++fn is_valid_ordered_row(config: &RowValidationConfig<'_>, row: &Bound<'_, PyAny>) -> bool {
++    let Ok(dictionary) = row.cast_exact::<PyDict>() else {
++        return false;
++    };
++    let py = row.py();
++
++    pyo3::sync::critical_section::with_critical_section(dictionary.as_any(), || {
++        if dictionary.len() != config.field_keys.len() {
++            return false;
++        }
++        let mut cursor = 0;
++        for (index, expected) in config.field_keys.iter().enumerate() {
++            let mut key = std::ptr::null_mut();
++            let mut value = std::ptr::null_mut();
++            // SAFETY: this is a live exact dict, the cursor starts at zero, and
++            // the interpreter's GIL or dict critical section protects PyDict_Next.
++            let found = unsafe {
++                pyo3::ffi::PyDict_Next(dictionary.as_ptr(), &mut cursor, &mut key, &mut value)
++            };
++            if found == 0 || key != expected.as_ptr() {
++                return false;
++            }
++            // SAFETY: a successful PyDict_Next yielded a non-null borrowed value.
++            // Own a reference while the critical section protects that pointer,
++            // before validation can make another Python C API call.
++            let value = unsafe { Bound::from_borrowed_ptr(py, value) };
++            let code = if value.is_none() {
++                (!config.schema.fields()[index].nullable).then_some(ErrorCode::NullNotAllowed)
++            } else {
++                config.row_rules[index]
++                    .check_prepared::<false>(&value)
++                    .expect("ordered scan requires prepared rules")
++            };
++            if code.is_some() {
++                return false;
++            }
++        }
++        true
++    })
++}
++
+@@ -280,0 +323,32 @@ pub(super) enum RowInput<'a, 'py> {
++fn can_use_ordered_scan(input: RowInput<'_, '_>, config: &RowValidationConfig<'_>) -> bool {
++    let RowInput::Many { rows, max_rows } = input else {
++        return false;
++    };
++    let Ok(list) = rows.cast_exact::<PyList>() else {
++        return false;
++    };
++    let count = list.len();
++    if count < 32 || max_rows.is_some_and(|limit| count > limit) || config.field_keys.len() > 8 {
++        return false;
++    }
++    // Honor the checked plan before peeking at a caller-owned exact list. The
++    // ordinary entry point still validates actual capacity before iterating.
++    if !RowWorkspaceLayout::new(
++        config.schema,
++        config.max_errors,
++        RowWorkspaceMode::Report,
++        true,
++    )
++    .is_ok_and(|plan| plan.required_bytes <= config.memory_budget)
++    {
++        return false;
++    }
++    config
++        .row_rules
++        .iter()
++        .all(|rule| !matches!(rule, RowRule::General | RowRule::Variable))
++        && list
++            .get_item(0)
++            .is_ok_and(|row| is_valid_ordered_row(config, &row))
++}
++
+@@ -287,4 +361,7 @@ pub(super) fn validate<'py>(
+-        (false, false) => run::<false, false, false>(input, config, None),
+-        (true, false) => run::<true, false, false>(input, config, None),
+-        (false, true) => run::<false, false, true>(input, config, None),
+-        (true, true) => run::<true, false, true>(input, config, None),
++        (false, false) => run::<false, false, false, false>(input, config, None),
++        (true, false) => run::<true, false, false, false>(input, config, None),
++        (false, true) if can_use_ordered_scan(input, &config) => {
++            run::<false, false, true, true>(input, config, None)
++        }
++        (false, true) => run::<false, false, true, false>(input, config, None),
++        (true, true) => run::<true, false, true, false>(input, config, None),
+@@ -305 +382 @@ pub(super) fn normalize<'py>(
+-        run::<true, true, true>(input, config, Some(rows))
++        run::<true, true, true, false>(input, config, Some(rows))
+@@ -307 +384 @@ pub(super) fn normalize<'py>(
+-        run::<true, true, false>(input, config, Some(rows))
++        run::<true, true, false, false>(input, config, Some(rows))
+@@ -311 +388 @@ pub(super) fn normalize<'py>(
+-fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
++fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool, const ORDERED: bool>(
+@@ -370,0 +448 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
++    let mut ordered_credit: u8 = if ORDERED { 8 } else { 0 };
+@@ -412,12 +490,18 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-        let scanned = scan_row::<COERCE, OUTPUT, SUMMARY>(
+-            &config,
+-            &row,
+-            row_index,
+-            output.is_some(),
+-            &mut workspace,
+-        )?;
+-        if let Some(normalized) = &mut output {
+-            if scanned.valid {
+-                normalized.push(&row, scanned.changed_row, row_number)?;
+-            } else {
+-                output = None;
++        if ordered_credit != 0 && is_valid_ordered_row(&config, &row) {
++            ordered_credit = (ordered_credit + 1).min(8);
++        } else {
++            // Stop attempting the specialized check when fallback scans are common.
++            ordered_credit = ordered_credit.saturating_sub(3);
++            let scanned = scan_row::<COERCE, OUTPUT, SUMMARY>(
++                &config,
++                &row,
++                row_index,
++                output.is_some(),
++                &mut workspace,
++            )?;
++            if let Some(normalized) = &mut output {
++                if scanned.valid {
++                    normalized.push(&row, scanned.changed_row, row_number)?;
++                } else {
++                    output = None;
++                }
+diff --git a/tests/test_phase_05_rows.py b/tests/test_phase_05_rows.py
+index 1fdbb2ca..22b9972e 100644
+--- a/tests/test_phase_05_rows.py
++++ b/tests/test_phase_05_rows.py
+@@ -163,0 +164,49 @@ def test_prepared_row_rules_preserve_mixed_diagnostics_budgets_and_identity():
++@pytest.mark.parametrize("cap", [0, 1, 100])
++def test_summarized_prepared_rows_preserve_diagnostics_across_shape_fallbacks(cap):
++    class Reading(ValidationModel):
++        count: Annotated[UInt8, Ge(1)]
++        reading: Float64 | None
++
++    class IndexLike:
++        def __index__(self):
++            pytest.fail("strict validation must not call __index__")
++
++    schema = Reading.compile()
++    valid_prefix = [{"count": 2, "reading": None}] * 32
++    rows = valid_prefix + [
++        {"count": 0, "reading": None},
++        {"count": 2, "extra": True},
++        {"count": 3, "reading": 0.5},
++        {"count": IndexLike(), "reading": None},
++        {"reading": None, "count": 256},
++        {"count": 4},
++        {"reading": 0.5},
++        object(),
++        {"count": 5, "reading": "0.5"},
++    ]
++    expected = [
++        (0, "count", "lower_bound"),
++        (1, "reading", "missing_field"),
++        (1, "extra", "extra_field"),
++        (3, "count", "type_mismatch"),
++        (4, "count", "out_of_range"),
++        (5, "reading", "missing_field"),
++        (6, "count", "missing_field"),
++        (7, None, "invalid_row"),
++        (8, "reading", "type_mismatch"),
++    ]
++    expected = [(len(valid_prefix) + index, field, code) for index, field, code in expected]
++    options = {"max_errors": cap, "summarize": True}
++    plan = schema.estimate_workspace(mode="rows", **options)
++    for source in (rows, iter(rows)):
++        report = schema.validate_rows(source, memory_budget=plan.required_bytes, **options)
++        assert report.rows_examined == len(rows)
++        assert report.managed_bytes == plan.required_bytes
++        assert dict(report.capacities) == dict(plan.categories)
++        assert report.error_count == len(expected)
++        assert report.truncated == (len(expected) > cap)
++        assert [(error.row, error.field, error.code) for error in report.errors] == expected[:cap]
++        counts = Counter((None if code == "extra_field" else field, code) for _, field, code in expected)
++        assert {(group.field, group.code): group.count for group in report.failure_summary} == counts
++
++
