@@ -4,13 +4,13 @@ Licanius uses one release path: merge a finished version to `main`, push its ver
 
 ## Release steps
 
-1. Finish the phase and its required checks. Update the changelog and set the same final `0.x.0` version in `pyproject.toml`, `Cargo.toml`, and `Cargo.lock`. Update the exact `licanius-core` dependency version in `crates/licanius-python/Cargo.toml` to match. Point the README's hosted documentation links and the package's `Documentation` and `Changelog` URLs at the same Read the Docs version. In PR CI, verify all tested wheel targets, the source-archive rebuild, the assembled nine-file distribution bundle, and the Cargo package dry run. For Phase 0.2 candidate evidence, the optional `release-benchmarks` PR label runs the benchmark suite on its own ephemeral Ubuntu runner, independently of the build/test jobs. PR checks use no publishing credentials. Merge to `main` only after gates and CI pass.
+1. Finish the phase or patch plan and its required checks. Update the changelog and set the same final numeric version in `pyproject.toml`, `Cargo.toml`, and `Cargo.lock`. Use `0.x.0` for a completed feature phase and increment the patch component for an approved follow-up within that phase. Update the exact `licanius-core` dependency version in `crates/licanius-python/Cargo.toml` to match. Point the README's hosted documentation links and the package's `Documentation` and `Changelog` URLs at the same Read the Docs version. In PR CI, verify all tested wheel targets, the source-archive rebuild, the assembled nine-file distribution bundle, and the Cargo package dry run. For Phase 0.2 candidate evidence, the optional `release-benchmarks` PR label runs the benchmark suite on its own ephemeral Ubuntu runner, independently of the build/test jobs. PR checks use no publishing credentials. Merge to `main` only after gates and CI pass.
 2. Once per repository, create the PyPI project and add a project-scoped token as the repository Actions secret `PYPI_API_TOKEN`. Add a crates.io API token as repository Actions secret `CARGO_REGISTRY_TOKEN` with permission to publish `licanius-core` and `licanius-python`, including first publication when applicable. Set the Actions variable `RELEASE_MAINTAINERS` to a comma-separated list of GitHub usernames allowed to publish by tagging; if unset, only the repository owner is allowed. Protect `v*` tags so only release maintainers can create them. The active [Maintainer release tags ruleset](https://github.com/eddiethedean/licanius/rules/28511381) limits creation to the owner, matching the default workflow allowlist; if maintainers are added, update both this ruleset and the variable.
-3. From the release commit, create and push the matching tag:
+3. From the release commit, create and push the matching tag. Substitute the approved version for `X.Y.Z`.
 
    ```sh
-   git tag v0.x.0
-   git push origin v0.x.0
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
    ```
 
    Activate the matching version in Read the Docs and wait for its public build. [Versioned docs setup](DOCUMENTATION.md#read-the-docs-setup-one-time)

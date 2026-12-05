@@ -409,3 +409,35 @@ python benchmarks/run_python_text.py \
 ```
 
 Supply a third `--build` to test all six run orders. Use `--case` to rerun selected workloads and `--seed` to change the order. The output records each process median, its timed samples and the workspace measurements. Use `run_phase_05.py --groups regression` for comparisons against the published 0.4.0 wheel.
+
+## 0.5 text and binary peer study
+
+In a fresh CPython 3.11 environment on macOS ARM64, download the published wheel and run the peer study.
+
+```bash
+python -m pip download --only-binary=:all: --no-deps licanius==0.5.0 -d ./wheels
+python -m pip install ./wheels/licanius-0.5.0-cp311-abi3-macosx_11_0_arm64.whl \
+  pyarrow==23.0.1 polars==1.39.3 numpy==2.4.3 pandas==3.1.2 \
+  'pandera[polars]==0.36.0' proofframe==0.7.2 'pydantic[email]==2.13.4' msgspec==0.21.1
+python benchmarks/phase05_peers.py \
+  --wheel ./wheels/licanius-0.5.0-cp311-abi3-macosx_11_0_arm64.whl \
+  --output phase-0.5-peers.json
+```
+
+The output records installed dependency versions, worker settings, all timed samples, verified results, and the format acceptance matrix. Use `--workloads mixed text python` to select the workloads. [Results and output contracts](../docs/releases/0.5.0-text-peers.md)
+
+## 0.5.1 patch performance gates
+
+Use CPython 3.11 with `numpy==2.4.3`, `pyarrow==23.0.1`, `psutil==7.2.2`, and `pydantic==2.13.4`. Download the published 0.5.0 wheel and retain the 0.5.1 release-profile candidate wheel. Install each into a separate directory with `python -m pip install --no-deps --target /path/to/site /path/to/wheel`.
+
+```bash
+python benchmarks/python_record_candidates.py --profile release \
+  --build published /path/to/published.whl /path/to/published-site \
+  --build candidate /path/to/0.5.1-candidate.whl /path/to/candidate-site \
+  --candidate-commit "$candidate_build_commit" \
+  --output 0.5.1-macos-arm64.json.gz
+```
+
+Set `candidate_build_commit` to the exact source commit used to build the candidate wheel. The release profile checks all eight peer fixtures, the Python and Arrow controls and the first-call RSS cases. It records paired ratios and flags speed targets, regression reviews and workspace differences. Use `--profile linux` for the Linux subset or dispatch the regular CI workflow with `python_record_benchmarks=true` to run it on the tested manylinux x86-64 wheel. Use repeatable `--case CASE` flags to rerun a subset of a profile. The default historical profile keeps the original four peer cases and six controls. [Patch gate definitions](../docs/phases/0.5.md#4-pass-the-expanded-performance-gates)
+
+Use `run_phase_05.py --baseline-version 0.5.0 --groups regression` to rerun the inherited Phase 0.5 checks with the published 0.5.0 wheel. The command without `--baseline-version` still verifies the original 0.4.0 baseline.

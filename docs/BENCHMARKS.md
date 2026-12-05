@@ -38,6 +38,8 @@ The 0.5 release candidate with payload-aware UTF-8 scheduling was measured on ma
 
 On the same one-million-row mixed-Unicode batch, four requested and effective workers completed the scan in **37.901 ms**. With one requested worker and the same schema, cap, and summary setting, the mixed-Unicode workload reserved **56,504 bytes** of managed workspace at 100K, 1M, and 5M rows. Producer buffers and sampled process RSS are reported in the evidence. [Artifact hashes, raw timings, and memory](releases/phase-0.5-candidate.md#release-candidate-with-payload-aware-scheduling) · [Reproduction commands](../benchmarks/README.md#phase-05-variable-width-scalars)
 
+A follow-up on the published wheel compares mixed Unicode and binary checks, Arrow regex and allowlists, and strict Python records with six peer libraries. [Published-wheel peer results](releases/0.5.0-text-peers.md)
+
 ## Encoded Arrow and large reports
 
 Licanius 0.4.0 validates dictionary and run-end layouts directly. The versioned macOS ARM64 wheel was measured on an Apple M4 Pro with PyArrow 23.0.1. The layout comparisons use equivalent prepared input, one requested worker, exact summaries, and cap 100. Each result is a median of three fresh-process medians.

@@ -32,8 +32,9 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Arrow validation](docs/guide/ARROW.md)" in home
     assert "[Memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
     assert "[Documentation](README.md)" in home
-    assert "https://licanius.readthedocs.io/en/v0.5.0/" not in home
+    assert "https://licanius.readthedocs.io/en/v0.5.1/" not in home
     assert "[What's new in 0.5.0](docs/releases/0.5.0.md)" in home
+    assert "[What's new in 0.5.1](docs/releases/0.5.1.md)" in home
     assert "[Text and binary rules](docs/guide/SCHEMAS.md#text-binary-and-membership)" in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]

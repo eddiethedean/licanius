@@ -335,6 +335,22 @@ def test_regex_matcher_limit_uses_final_nfa_size():
         model(Annotated[str, Pattern(r"a{50000}", mode="full")])
 
 
+def test_optional_regex_tables_preserve_aggregate_schema_admission():
+    allowed = tuple("a" * 3898 + f"{i:02d}" for i in range(64))
+    member = Annotated[str, Pattern(r"a+[0-9]{2}", mode="full"), OneOf(*allowed)]
+    plain = Annotated[str, Pattern(r"[a-z][a-z0-9_]*", mode="full")]
+
+    def compile_schema(size):
+        annotations = {**{f"member{i}": member for i in range(size)},
+                       **{f"plain{i}": plain for i in range(128)}}
+        return type("LargeSchema", (ValidationModel,), {"__annotations__": annotations}).compile()
+
+    schema = compile_schema(32)
+    assert 7 * 1024**2 < schema._native_schema.prepared_scalar_bytes <= 8 * 1024**2
+    with pytest.raises(SchemaError, match="schema size limit"):
+        compile_schema(34)
+
+
 def test_regex_resource_boundary_precedence_and_preflight():
     schema = model(Annotated[str, Pattern(r"(a+)+z", mode="full")])
     assert code(schema, "a" * 65534 + "z") is None

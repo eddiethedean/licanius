@@ -80,3 +80,39 @@ def test_python_text_evidence_uses_runner_checkout_and_keeps_verified_rounds(mon
     assert evidence["cwd"] == str(tmp_path.resolve())
     assert sorted(run["engine"] for run in evidence["runs"]) == ["base", "candidate"]
     assert [run["fresh_process_index"] for run in evidence["runs"]] == [0, 0]
+
+
+def test_patch_evidence_gates_peer_arrow_and_compile_cases(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "benchmarks"))
+    import python_record_candidates as patch
+
+    macos, memory = patch.workloads("release")
+    linux, _ = patch.workloads("linux")
+    assert len(set(macos)) == len(macos)
+    assert len(patch.PEER_CASES) == 8
+    assert set(patch.PEER_CASES) <= set(macos) & set(linux)
+    assert len(memory) == 6
+
+    def run(case, engine, index, time):
+        return {"kind": "timing", "scenario": case, "engine": engine, "fresh_process_index": index,
+                "median_ns": time, "verification": {"error_count": 0}}
+
+    peer = "wide:valid"
+    arrow = patch.ARROW_SPEED_CASES[0]
+    compile = "compile:accelerated"
+    runs = []
+    for i in (0, 1):
+        runs += [
+            run(peer, "published", i, 20), run(peer, "pydantic", i, 10),
+            run(peer, "candidate", i, 11), run(arrow, "published", i, 20),
+            run(arrow, "candidate", i, 10), run(compile, "published", i, 10),
+            run(compile, "candidate", i, 12),
+        ]
+    summary, review, missed = patch.record_results(runs, "release")
+    assert summary[peer]["candidate"]["paired_ratio_to_published"] == 0.55
+    assert summary[arrow]["candidate"]["paired_ratio_to_published"] == 0.5
+    assert review == [{"case": compile, "paired_ratio": 1.2}]
+    assert missed == [{"case": peer, "baseline": "pydantic", "paired_ratio": 1.1}]
+    assert patch.record_results(runs, "linux")[2] == []
+    with pytest.raises(RuntimeError, match="rounds differ"):
+        patch.record_results(runs[:-1], "release")

@@ -2,7 +2,7 @@
 
 `licanius-core` is the Python-independent engine. Rust applications with existing Arrow Rust `RecordBatch` values can construct a `CompiledSchema`, reserve an `ArrowExecution`, and collect exact counts and bounded diagnostics. The `licanius-python` crate builds the PyO3 extension for the Python package. Use the Python API for Python producer protocols and dictionary validation.
 
-[licanius-core 0.5.0 API](https://docs.rs/licanius-core/0.5.0/licanius_core/) · [licanius-python 0.5.0 crate](https://crates.io/crates/licanius-python/0.5.0) · [Architecture](../ARCHITECTURE.md)
+[licanius-core 0.5.1 API](https://docs.rs/licanius-core/0.5.1/licanius_core/) · [licanius-python 0.5.1 crate](https://crates.io/crates/licanius-python/0.5.1) · [Architecture](../ARCHITECTURE.md)
 
 ## Validate one Arrow batch
 
@@ -10,12 +10,12 @@ Use Rust 1.96 or newer. In a new Cargo project, add these dependencies to `Cargo
 
 ```toml
 [dependencies]
-licanius-core = "=0.5.0"
+licanius-core = "=0.5.1"
 arrow-array = "=60.1.0"
 arrow-schema = "=60.1.0"
 ```
 
-Copy [the versioned example](https://github.com/eddiethedean/licanius/blob/v0.5.0/crates/licanius-core/examples/validate_batch.rs) into `src/main.rs`, then run `cargo run`. From the Licanius checkout, run `cargo run --locked -p licanius-core --example validate_batch`.
+Copy [the versioned example](https://github.com/eddiethedean/licanius/blob/v0.5.1/crates/licanius-core/examples/validate_batch.rs) into `src/main.rs`, then run `cargo run`. From the Licanius checkout, run `cargo run --locked -p licanius-core --example validate_batch`.
 
 Expected output:
 

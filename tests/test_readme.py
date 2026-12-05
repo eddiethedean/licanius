@@ -16,15 +16,18 @@ def test_readme_python_examples(capsys):
 
 
 def test_readme_badges_and_hosted_guide_links():
-    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    import tomllib
+
+    root = Path(__file__).resolve().parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    readme = (root / "README.md").read_text(encoding="utf-8")
     intro = readme.partition("\n## ")[0]
     badges = re.findall(r"\[!\[([^\]]+)\]\((https://[^)]+)\)\]\((https://[^)]+)\)", intro)
     assert {name for name, _, _ in badges} == {
         "PyPI version", "Documentation status", "CI status", "MIT license",
     }
-    assert "https://licanius.readthedocs.io/en/v0.5.0/docs/BENCHMARKS/" in readme
-    assert "https://licanius.readthedocs.io/en/v0.5.0/docs/API/" in readme
-    assert "https://licanius.readthedocs.io/en/v0.5.0/docs/guide/RESOURCES/" in readme
+    for path in ("docs/BENCHMARKS/", "docs/API/", "docs/guide/RESOURCES/"):
+        assert project["urls"]["Documentation"] + path in readme
 
 
 def test_readme_benchmark_claims_match_versioned_evidence():

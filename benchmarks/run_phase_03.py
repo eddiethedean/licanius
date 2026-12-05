@@ -570,7 +570,7 @@ def _run_worker(args, prepare_case, verify_every_call):
         gc.collect()
         # Calibrate the tiny public calls while keeping first-call RSS separate.
         tiny = args.scenario.startswith("arrow:") and metadata["rows"] <= 10_000
-        calls_per_sample = 64 if tiny and args.warmups else 1
+        calls_per_sample = metadata.get("timing_batch_size", 64 if tiny else 1) if args.warmups else 1
         retain_results = verify_every_call and calls_per_sample > 1
         if verify_every_call:
             metadata["verified_calls_per_sample"] = calls_per_sample
@@ -580,6 +580,8 @@ def _run_worker(args, prepare_case, verify_every_call):
         timings = []
         individual = []
         for _ in range(args.repetitions):
+            if metadata.get("collect_before_sample") and not sample_before_verification:
+                gc.collect()
             if retain_results:
                 start = time.perf_counter_ns()
                 results = [call() for _ in range(calls_per_sample)]

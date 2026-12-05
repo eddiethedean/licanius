@@ -5,6 +5,11 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
+    inputs:
+      python_record_benchmarks:
+        description: Run the 0.5.1 Linux x86-64 performance gates
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       upload_artifacts:
@@ -335,6 +340,41 @@ jobs:
           name: release-distributions
           path: release/
           if-no-files-found: error
+          retention-days: 30
+
+  python-record-benchmarks:
+    if: github.event_name == 'workflow_dispatch' && inputs.python_record_benchmarks
+    needs: release-wheel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-manylinux-x86_64
+          path: candidate
+      - name: Install benchmark dependencies and exact wheels
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal
+          python -m pip install numpy==2.4.3 pyarrow==23.0.1 psutil==7.2.2 pydantic==2.13.4
+          python -m pip download --only-binary=:all: --no-deps licanius==0.5.0 -d published
+          python -m pip install --no-deps --target candidate-site candidate/*.whl
+          python -m pip install --no-deps --target published-site published/*.whl
+      - name: Compare the installed Linux x86-64 wheels
+        run: |
+          python benchmarks/python_record_candidates.py --profile linux \
+            --build published published/*.whl published-site \
+            --build candidate candidate/*.whl candidate-site \
+            --candidate-commit "$GITHUB_SHA" --output evidence/0.5.1-linux-x86_64.json.gz
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with:
+          name: python-record-benchmarks-linux-x86_64
+          path: evidence/
+          if-no-files-found: warn
           retention-days: 30
 
   release-benchmarks:
