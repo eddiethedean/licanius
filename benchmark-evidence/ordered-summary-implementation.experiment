@@ -1,0 +1,286 @@
+diff --git a/crates/licanius-python/src/rows/mod.rs b/crates/licanius-python/src/rows/mod.rs
+index 4f23fe31..b70e8d54 100644
+--- a/crates/licanius-python/src/rows/mod.rs
++++ b/crates/licanius-python/src/rows/mod.rs
+@@ -47,0 +48,7 @@ fn lookup_compiled_field(schema: &CompiledSchema, name: &str) -> Option<usize> {
++#[inline]
++fn exact_string_len(string: &Bound<'_, PyString>) -> usize {
++    // SAFETY: callers have checked that this is a live exact str. The Python
++    // token is attached, and the stable-ABI accessor cannot fail for this type.
++    unsafe { pyo3::ffi::PyUnicode_GetLength(string.as_ptr()) as usize }
++}
++
+@@ -130,4 +137 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-            // SAFETY: the key is a live exact str and Python is attached.
+-            // The stable ABI Unicode length accessor cannot fail for this type.
+-            let length = unsafe { pyo3::ffi::PyUnicode_GetLength(string.as_ptr()) } as usize;
+-            if length <= config.max_field_name_chars {
++            if exact_string_len(string) <= config.max_field_name_chars {
+@@ -176,3 +180,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-            if OUTPUT && build_output && code.is_none() {
+-                workspace.conversions[index] = replacement;
+-                changed_count += usize::from(replacement.is_some());
++            if OUTPUT
++                && build_output
++                && code.is_none()
++                && let Some(replacement) = replacement
++            {
++                workspace.conversions[index] = Some(replacement);
++                changed_count += 1;
+@@ -271,0 +280,42 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
++#[inline(never)]
++fn is_valid_ordered_row(config: &RowValidationConfig<'_>, row: &Bound<'_, PyAny>) -> bool {
++    let Ok(dictionary) = row.cast_exact::<PyDict>() else {
++        return false;
++    };
++    let py = row.py();
++
++    pyo3::sync::critical_section::with_critical_section(dictionary.as_any(), || {
++        if dictionary.len() != config.field_keys.len() {
++            return false;
++        }
++        let mut cursor = 0;
++        for (index, expected) in config.field_keys.iter().enumerate() {
++            let mut key = std::ptr::null_mut();
++            let mut value = std::ptr::null_mut();
++            // SAFETY: this is a live exact dict, the cursor starts at zero, and
++            // the interpreter's GIL or dict critical section protects PyDict_Next.
++            let found = unsafe {
++                pyo3::ffi::PyDict_Next(dictionary.as_ptr(), &mut cursor, &mut key, &mut value)
++            };
++            if found == 0 || key != expected.as_ptr() {
++                return false;
++            }
++            // SAFETY: a successful PyDict_Next yielded a non-null borrowed value.
++            // Own a reference while the critical section protects that pointer,
++            // before validation can make another Python C API call.
++            let value = unsafe { Bound::from_borrowed_ptr(py, value) };
++            let code = if value.is_none() {
++                (!config.schema.fields()[index].nullable).then_some(ErrorCode::NullNotAllowed)
++            } else {
++                config.row_rules[index]
++                    .check_prepared::<false>(&value)
++                    .expect("ordered scan requires prepared rules")
++            };
++            if code.is_some() {
++                return false;
++            }
++        }
++        true
++    })
++}
++
+@@ -280,0 +331,42 @@ pub(super) enum RowInput<'a, 'py> {
++// A one-row probe only pays off for a batch. Admit at most the same narrow
++// schemas that already use linear identity lookup in the fallback scanner.
++const ORDERED_SCAN_MIN_ROWS: usize = 32;
++const ORDERED_SCAN_MAX_FIELDS: usize = 8;
++const ORDERED_SCAN_MAX_CREDIT: u8 = 8;
++const ORDERED_SCAN_MISS_COST: u8 = 3;
++
++fn can_use_ordered_scan(input: RowInput<'_, '_>, config: &RowValidationConfig<'_>) -> bool {
++    let RowInput::Many { rows, max_rows } = input else {
++        return false;
++    };
++    let Ok(list) = rows.cast_exact::<PyList>() else {
++        return false;
++    };
++    let count = list.len();
++    if count < ORDERED_SCAN_MIN_ROWS
++        || max_rows.is_some_and(|limit| count > limit)
++        || config.field_keys.len() > ORDERED_SCAN_MAX_FIELDS
++    {
++        return false;
++    }
++    // Honor the checked plan before peeking at a caller-owned exact list. The
++    // ordinary entry point still validates actual capacity before iterating.
++    if !RowWorkspaceLayout::new(
++        config.schema,
++        config.max_errors,
++        RowWorkspaceMode::Report,
++        true,
++    )
++    .is_ok_and(|plan| plan.required_bytes <= config.memory_budget)
++    {
++        return false;
++    }
++    config
++        .row_rules
++        .iter()
++        .all(|rule| !matches!(rule, RowRule::General | RowRule::Variable))
++        && list
++            .get_item(0)
++            .is_ok_and(|row| is_valid_ordered_row(config, &row))
++}
++
+@@ -287,4 +379,7 @@ pub(super) fn validate<'py>(
+-        (false, false) => run::<false, false, false>(input, config, None),
+-        (true, false) => run::<true, false, false>(input, config, None),
+-        (false, true) => run::<false, false, true>(input, config, None),
+-        (true, true) => run::<true, false, true>(input, config, None),
++        (false, false) => run::<false, false, false, false>(input, config, None),
++        (true, false) => run::<true, false, false, false>(input, config, None),
++        (false, true) if can_use_ordered_scan(input, &config) => {
++            run::<false, false, true, true>(input, config, None)
++        }
++        (false, true) => run::<false, false, true, false>(input, config, None),
++        (true, true) => run::<true, false, true, false>(input, config, None),
+@@ -305 +400 @@ pub(super) fn normalize<'py>(
+-        run::<true, true, true>(input, config, Some(rows))
++        run::<true, true, true, false>(input, config, Some(rows))
+@@ -307 +402 @@ pub(super) fn normalize<'py>(
+-        run::<true, true, false>(input, config, Some(rows))
++        run::<true, true, false, false>(input, config, Some(rows))
+@@ -311 +406 @@ pub(super) fn normalize<'py>(
+-fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
++fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool, const ORDERED: bool>(
+@@ -370,0 +466 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
++    let mut ordered_credit = if ORDERED { ORDERED_SCAN_MAX_CREDIT } else { 0 };
+@@ -412,12 +508,18 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-        let scanned = scan_row::<COERCE, OUTPUT, SUMMARY>(
+-            &config,
+-            &row,
+-            row_index,
+-            output.is_some(),
+-            &mut workspace,
+-        )?;
+-        if let Some(normalized) = &mut output {
+-            if scanned.valid {
+-                normalized.push(&row, scanned.changed_row, row_number)?;
+-            } else {
+-                output = None;
++        if ordered_credit != 0 && is_valid_ordered_row(&config, &row) {
++            ordered_credit = (ordered_credit + 1).min(ORDERED_SCAN_MAX_CREDIT);
++        } else {
++            // Stop attempting the specialized check when fallback scans are common.
++            ordered_credit = ordered_credit.saturating_sub(ORDERED_SCAN_MISS_COST);
++            let scanned = scan_row::<COERCE, OUTPUT, SUMMARY>(
++                &config,
++                &row,
++                row_index,
++                output.is_some(),
++                &mut workspace,
++            )?;
++            if let Some(normalized) = &mut output {
++                if scanned.valid {
++                    normalized.push(&row, scanned.changed_row, row_number)?;
++                } else {
++                    output = None;
++                }
+diff --git a/crates/licanius-python/src/rows/scalar.rs b/crates/licanius-python/src/rows/scalar.rs
+index 89cd5cff..b21eb082 100644
+--- a/crates/licanius-python/src/rows/scalar.rs
++++ b/crates/licanius-python/src/rows/scalar.rs
+@@ -5,0 +6,2 @@ use pyo3::types::{PyBool, PyBoolMethods, PyFloat, PyFloatMethods, PyInt, PyStrin
++use super::exact_string_len;
++
+@@ -352 +354 @@ fn parse_text_string(
+-    if string.as_any().len().map_err(|_| ErrorCode::InvalidToken)? > 128 {
++    if exact_string_len(string) > 128 {
+@@ -356,3 +358,11 @@ fn parse_text_string(
+-    // All successful grammar/parser paths consume ASCII only, including bool matching.
+-    let token = text
+-        .trim_matches(|character| matches!(character, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'));
++    // The grammar accepts ASCII whitespace, including vertical tab. Most
++    // tokens are already unpadded. Check the edges without decoding UTF-8.
++    let ascii_space = |byte| matches!(byte, b' ' | b'\t'..=b'\r');
++    let bytes = text.as_bytes();
++    let token = if bytes.first().copied().is_some_and(ascii_space)
++        || bytes.last().copied().is_some_and(ascii_space)
++    {
++        text.trim_matches(|character| matches!(character, ' ' | '\t'..='\r'))
++    } else {
++        text
++    };
+diff --git a/docs/phases/0.5.md b/docs/phases/0.5.md
+index 47c3ae81..4b02f26c 100644
+--- a/docs/phases/0.5.md
++++ b/docs/phases/0.5.md
+@@ -100,0 +101,4 @@ Python rows select their prepared fixed-width checks at schema compilation. Cano
++For strict Python summaries, probe the first row of a sufficiently large exact list after checking the workspace plan and row limit. Narrow schemas with only prepared fixed-width rules can use an ordered scan when dictionary keys are the same objects as the compiled keys. A fully valid row bypasses field diagnostic writes. A shape, order or value mismatch goes through the general scanner, which produces the same summary and detail prefix. Disable the probe for the rest of the call if fallbacks become common. The probe retains no row references and uses the existing workspace reservation.
++
++Numeric and Boolean coercion checks the exact string's code-point limit through the stable ABI before accessing UTF-8. Already unpadded tokens go directly to the existing parsers. Keep the same ASCII whitespace grammar and write normalization slots only for actual replacements.
++
+diff --git a/tests/test_phase_02_rows.py b/tests/test_phase_02_rows.py
+index 57bf3877..cd365f52 100644
+--- a/tests/test_phase_02_rows.py
++++ b/tests/test_phase_02_rows.py
+@@ -260,0 +261,22 @@ def test_coercion_token_boundaries_and_float_underflow_bits():
++def test_numeric_string_coercion_trims_ascii_whitespace_and_reuses_canonical_rows():
++    class Row(ValidationModel):
++        count: UInt64
++        ratio: Float64
++        active: Bool
++
++    schema = Row.compile()
++    canonical = {"count": 2, "ratio": 0.5, "active": True}
++    rows = [
++        {"count": f"{pad}2{pad}", "ratio": f"{pad}0.5{pad}", "active": f"{pad}true{pad}"}
++        for pad in ("", " ", "\t", "\n", "\r", "\x0b", "\x0c")
++    ]
++    report, output = schema.coerce_rows([*rows, canonical])
++    assert report.valid and output == [canonical] * (len(rows) + 1)
++    assert output[-1] is canonical
++
++    with_non_ascii_space = schema.validate_row({**canonical, "count": "\u00a02"}, coerce=True)
++    assert [(issue.field, issue.code) for issue in with_non_ascii_space.errors] == [
++        ("count", "invalid_token"),
++    ]
++
++
+diff --git a/tests/test_phase_05_rows.py b/tests/test_phase_05_rows.py
+index 1fdbb2ca..591200f8 100644
+--- a/tests/test_phase_05_rows.py
++++ b/tests/test_phase_05_rows.py
+@@ -163,0 +164,51 @@ def test_prepared_row_rules_preserve_mixed_diagnostics_budgets_and_identity():
++@pytest.mark.parametrize("cap", [0, 1, 100])
++def test_summarized_prepared_rows_preserve_diagnostics_across_shape_fallbacks(cap):
++    class Reading(ValidationModel):
++        count: Annotated[UInt8, Ge(1)]
++        reading: Float64 | None
++
++    class IndexLike:
++        def __index__(self):
++            pytest.fail("strict validation must not call __index__")
++
++    schema = Reading.compile()
++    valid_prefix = [{"count": 2, "reading": None}] * 32
++    rows = valid_prefix + [
++        {"count": 0, "reading": None},
++        {"count": 2, "extra": True},
++        {"count": 3, "reading": 0.5},
++        {"count": IndexLike(), "reading": None},
++        {"reading": None, "count": 256},
++        {"count": 4},
++        {"reading": 0.5},
++        object(),
++        {"count": 5, "reading": "0.5"},
++    ]
++    expected = [
++        (0, "count", "lower_bound"),
++        (1, "reading", "missing_field"),
++        (1, "extra", "extra_field"),
++        (3, "count", "type_mismatch"),
++        (4, "count", "out_of_range"),
++        (5, "reading", "missing_field"),
++        (6, "count", "missing_field"),
++        (7, None, "invalid_row"),
++        (8, "reading", "type_mismatch"),
++    ]
++    expected = [(len(valid_prefix) + index, field, code) for index, field, code in expected]
++    options = {"max_errors": cap, "summarize": True}
++    plan = schema.estimate_workspace(mode="rows", **options)
++    with pytest.raises(MemoryBudgetError):
++        schema.validate_rows(rows, memory_budget=plan.required_bytes - 1, **options)
++    for source in (rows, iter(rows)):
++        report = schema.validate_rows(source, memory_budget=plan.required_bytes, **options)
++        assert report.rows_examined == len(rows)
++        assert report.managed_bytes == plan.required_bytes
++        assert dict(report.capacities) == dict(plan.categories)
++        assert report.error_count == len(expected)
++        assert report.truncated == (len(expected) > cap)
++        assert [(error.row, error.field, error.code) for error in report.errors] == expected[:cap]
++        counts = Counter((None if code == "extra_field" else field, code) for _, field, code in expected)
++        assert {(group.field, group.code): group.count for group in report.failure_summary} == counts
++
++
