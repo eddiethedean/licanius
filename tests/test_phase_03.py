@@ -1,3 +1,4 @@
+from array import array
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import math
@@ -8,7 +9,6 @@ import random
 import sys
 from typing import Annotated
 
-import numpy as np
 import pyarrow as pa
 import pytest
 
@@ -100,43 +100,49 @@ def test_masked_ranges_preserve_sliced_summary_and_workspace(nullable, fragmente
         "before": bounds, "value": bounds | None if nullable else bounds, "after": bounds,
     }}).compile()
     size = n + offset
-    values = np.zeros(size, dtype="<f8")
-    mask = np.zeros(size, dtype=np.bool_)
+    values = array("d", [0.0]) * size
+    mask = bytearray(size)
     if fragmented:
-        mask[::2] = True
+        mask[::2] = b"\x01" * ((size + 1) // 2)
         for start in range(offset, size, n // 4):
-            mask[start:start + 1024] = False
+            stop = min(size, start + 1024)
+            mask[start:stop] = bytes(stop - start)
     else:
-        mask[::997] = True
-    values[mask] = -999.0
-    for row, value in ((0, np.nan), (1, 11.0), (32, -11.0), (249_999, np.inf), (n - 1, 11.0)):
-        mask[offset + row] = False
+        mask[::997] = b"\x01" * ((size + 996) // 997)
+    for row, value in ((0, math.nan), (1, 11.0), (32, -11.0), (249_999, math.inf), (n - 1, 11.0)):
+        mask[offset + row] = 0
         values[offset + row] = value
 
-    # Use raw buffers so masked values retain their out-of-range payloads.
-    column = pa.Array.from_buffers(pa.float64(), size, [
-        pa.py_buffer(np.packbits(~mask, bitorder="little")), pa.py_buffer(values),
-    ], null_count=int(np.count_nonzero(mask)))
-    zeros = pa.array(np.zeros(size, dtype=np.float64))
-    batch = pa.record_batch([zeros, column, zeros], names=names).slice(offset)
-    mask = mask[offset:]
-    values = values[offset:]
-    finite = np.isfinite(values)
+    validity = bytearray((size + 7) // 8)
     prefix = []
-    groups = []
-    for code, bad in (
-        ("null_not_allowed", mask & (not nullable)),
-        ("non_finite", ~mask & ~finite),
-        ("lower_bound", ~mask & finite & (values < -10.0)),
-        ("upper_bound", ~mask & finite & (values > 10.0)),
-    ):
-        indices = np.flatnonzero(bad)
-        if len(indices):
-            groups.append(FailureCount(1, "value", code, len(indices)))
-            prefix.extend(ValidationIssue(int(row), 1, "value", code) for row in indices[:1025])
-    prefix.sort(key=lambda issue: issue.row)
-    summary = tuple(sorted(groups, key=lambda group: group.code))
-    count = sum(group.count for group in groups)
+    counts = Counter()
+    for index, (value, is_null) in enumerate(zip(values, mask, strict=True)):
+        if is_null:
+            # Use raw buffers so masked slots retain these out-of-range payloads.
+            values[index] = -999.0
+            code = None if nullable else "null_not_allowed"
+        else:
+            validity[index // 8] |= 1 << (index % 8)
+            if not math.isfinite(value):
+                code = "non_finite"
+            elif value < -10.0:
+                code = "lower_bound"
+            elif value > 10.0:
+                code = "upper_bound"
+            else:
+                code = None
+        if index >= offset and code is not None:
+            counts[code] += 1
+            if len(prefix) < 1025:
+                prefix.append(ValidationIssue(index - offset, 1, "value", code))
+
+    column = pa.Array.from_buffers(pa.float64(), size, [
+        pa.py_buffer(validity), pa.py_buffer(values),
+    ], null_count=sum(mask))
+    zeros = pa.Array.from_buffers(pa.float64(), size, [None, pa.py_buffer(bytes(size * 8))])
+    batch = pa.record_batch([zeros, column, zeros], names=names).slice(offset)
+    summary = tuple(FailureCount(1, "value", code, total) for code, total in sorted(counts.items()))
+    count = sum(counts.values())
 
     for workers in (1, 4):
         for cap in (0, 1, 100, 1025):
