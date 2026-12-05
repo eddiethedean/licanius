@@ -11,7 +11,7 @@ import pytest
 
 from licanius import (
     Binary, Bool, Contains, Email, EndsWith, ExactByteLength, ExactLength, Float32,
-    Float64, Ge, Int8, Int16, Int32, Int64, LargeBinary, LargeUtf8, MaxByteLength,
+    Float64, Ge, Int8, Int16, Int32, Int64, LargeBinary, LargeUtf8, Le, MaxByteLength,
     MaxLength, MemoryBudgetError, MinByteLength, MinLength, NonEmptyStr, NotBlank,
     OneOf, Pattern, SchemaError, StartsWith, UInt8, UInt16, UInt32, UInt64, Url,
     Utf8, Uuid, ValidationModel,
@@ -106,6 +106,59 @@ def test_unicode_scan_preserves_diagnostics_and_workspace(text_type, ruled):
     rejected, output = schema.coerce_rows(rows, max_errors=1)
     assert rejected.error_count == len(expected) and output is None
     assert all(row["value"] is value for row, value in zip(rows, values, strict=True))
+
+
+def test_prepared_row_rules_preserve_mixed_diagnostics_budgets_and_identity():
+    class Record(ValidationModel):
+        count: Annotated[UInt8, Ge(1), Le(8)]
+        level: Annotated[UInt8, OneOf(2, 4)] | None
+        name: Annotated[str, Pattern("ok", mode="full")]
+        blob: bytes
+
+    schema = Record.compile()
+    names = ("blob", "name", "level", "count")
+    raw = [bytes([value]) for value in (65, 66, 67)]
+    rows = [
+        {(" " + key)[1:]: value for key, value in zip(names, values, strict=True)}
+        for values in ((raw[0], "ok", None, 7), (raw[1], "ok", "4", "7"), (raw[2], "bad", 3, 0))
+    ]
+    strict_errors = [(1, "count", "type_mismatch"), (1, "level", "type_mismatch")]
+    tail_errors = [
+        (2, "count", "lower_bound"), (2, "level", "not_in_set"), (2, "name", "pattern_mismatch"),
+    ]
+
+    class NoPull:
+        def __iter__(self):
+            pytest.fail("workspace rejection must precede iteration")
+
+    for cap in (0, 1, 100):
+        for coerce, mode in ((False, "rows"), (True, "rows_coerce")):
+            expected = tail_errors if coerce else strict_errors + tail_errors
+            options = {"max_errors": cap, "summarize": True, "coerce": coerce}
+            plan = schema.estimate_workspace(mode=mode, max_errors=cap, summarize=True)
+            with pytest.raises(MemoryBudgetError):
+                schema.validate_rows(NoPull(), memory_budget=plan.required_bytes - 1, **options)
+            report = schema.validate_rows(iter(rows), memory_budget=plan.required_bytes, **options)
+            assert report.managed_bytes == plan.required_bytes
+            assert report.error_count == len(expected)
+            assert report.truncated == (len(expected) > cap)
+            assert [(issue.row, issue.field, issue.code) for issue in report.errors] == expected[:cap]
+            counts = Counter((field, code) for _, field, code in expected)
+            assert {(group.field, group.code): group.count for group in report.failure_summary} == counts
+
+    options = {"max_errors": 1, "summarize": True}
+    plan = schema.estimate_workspace(mode="rows_output", **options)
+    source = rows[:2]
+    with pytest.raises(MemoryBudgetError):
+        schema.coerce_rows(source, memory_budget=plan.required_bytes - 1, **options)
+    report, output = schema.coerce_rows(source, memory_budget=plan.required_bytes, **options)
+    assert report.valid and report.managed_bytes == plan.required_bytes
+    assert output[0] is source[0]
+    assert output[1]["count"] == 7 and output[1]["level"] == 4
+    assert output[1]["name"] is source[1]["name"] and output[1]["blob"] is raw[1]
+    assert source[1]["count"] == "7" and source[1]["level"] == "4"
+    report, output = schema.coerce_rows(rows, **options)
+    assert report.error_count == len(tail_errors) and output is None
 
 
 @pytest.mark.parametrize("annotation", [str, Utf8, LargeUtf8, bytes, Binary, LargeBinary])
