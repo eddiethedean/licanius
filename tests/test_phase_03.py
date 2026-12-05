@@ -1,3 +1,4 @@
+from array import array
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import math
@@ -87,6 +88,76 @@ def test_parallel_arrow_matches_independent_ordered_oracle(parallel_data, worker
             assert report.effective_workers == 1
         elif REQUIRE_PARALLEL:
             assert report.effective_workers > 1
+
+
+@pytest.mark.parametrize("nullable", [False, True])
+@pytest.mark.parametrize("fragmented", [False, True])
+def test_masked_ranges_preserve_sliced_summary_and_workspace(nullable, fragmented):
+    n, offset = 1_000_000, 13
+    names = ("before", "value", "after")
+    bounds = Annotated[Float64, Range(-10.0, 10.0)]
+    schema = type("Masked", (ValidationModel,), {"__annotations__": {
+        "before": bounds, "value": bounds | None if nullable else bounds, "after": bounds,
+    }}).compile()
+    size = n + offset
+    values = array("d", [0.0]) * size
+    mask = bytearray(size)
+    if fragmented:
+        mask[::2] = b"\x01" * ((size + 1) // 2)
+        for start in range(offset, size, n // 4):
+            stop = min(size, start + 1024)
+            mask[start:stop] = bytes(stop - start)
+    else:
+        mask[::997] = b"\x01" * ((size + 996) // 997)
+    for row, value in ((0, math.nan), (1, 11.0), (32, -11.0), (249_999, math.inf), (n - 1, 11.0)):
+        mask[offset + row] = 0
+        values[offset + row] = value
+
+    validity = bytearray((size + 7) // 8)
+    prefix = []
+    counts = Counter()
+    for index, (value, is_null) in enumerate(zip(values, mask, strict=True)):
+        if is_null:
+            # Use raw buffers so masked slots retain these out-of-range payloads.
+            values[index] = -999.0
+            code = None if nullable else "null_not_allowed"
+        else:
+            validity[index // 8] |= 1 << (index % 8)
+            if not math.isfinite(value):
+                code = "non_finite"
+            elif value < -10.0:
+                code = "lower_bound"
+            elif value > 10.0:
+                code = "upper_bound"
+            else:
+                code = None
+        if index >= offset and code is not None:
+            counts[code] += 1
+            if len(prefix) < 1025:
+                prefix.append(ValidationIssue(index - offset, 1, "value", code))
+
+    column = pa.Array.from_buffers(pa.float64(), size, [
+        pa.py_buffer(validity), pa.py_buffer(values),
+    ], null_count=sum(mask))
+    zeros = pa.Array.from_buffers(pa.float64(), size, [None, pa.py_buffer(bytes(size * 8))])
+    batch = pa.record_batch([zeros, column, zeros], names=names).slice(offset)
+    summary = tuple(FailureCount(1, "value", code, total) for code, total in sorted(counts.items()))
+    count = sum(counts.values())
+
+    for workers in (1, 4):
+        for cap in (0, 1, 100, 1025):
+            options = {"workers": workers, "max_errors": cap, "summarize": True}
+            plan = schema.estimate_workspace(**options)
+            with pytest.raises(MemoryBudgetError):
+                schema.validate_many(batch, memory_budget=plan.required_bytes - 1, **options)
+            report = schema.validate_many(batch, memory_budget=plan.required_bytes, **options)
+            assert report.rows_examined == n
+            assert report.error_count == count and report.truncated == (count > cap)
+            assert report.errors == tuple(prefix[:cap])
+            assert report.failure_summary == summary
+            assert report.managed_bytes == plan.required_bytes == sum(dict(report.capacities).values())
+            if workers == 4 and REQUIRE_PARALLEL:
+                assert report.effective_workers > 1
 
 
 def test_parallel_stream_prefix_survives_repeated_and_concurrent_calls(parallel_data):
