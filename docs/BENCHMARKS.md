@@ -32,11 +32,11 @@ Compare complete validation calls on prepared Arrow data and Python records. Eac
 
 ## Text and binary workloads
 
-The 0.5 candidate was measured on macOS ARM64 with PyArrow 23.0.1. The plots compare one million prepared Arrow rows with a text field and a binary field, a 1% injected invalid row rate, exact summaries, and a cap of 100. The checks cover Unicode code-point length, literal containment, and binary byte length. Each latency is the median of three fresh-process medians.
+The 0.5 release candidate with payload-aware UTF-8 scheduling was measured on macOS ARM64 with PyArrow 23.0.1. The plots compare one million prepared Arrow rows with a text field and a binary field, a 1% injected invalid row rate, exact summaries, and a cap of 100. The checks cover Unicode code-point length, literal containment, and binary byte length. Each latency is the median of three fresh-process medians.
 
-![One-worker median validation time on one million rows. Short ASCII took 32.1 ms, mixed Unicode took 140.8 ms, and skewed lengths took 107.3 ms.](benchmark-graphics/phase-0.5.0-variable-width.png)
+![One-worker median validation time on one million rows. Short ASCII took 29.2 ms, mixed Unicode took 136.1 ms, and skewed lengths took 106.2 ms.](benchmark-graphics/phase-0.5.0-variable-width.png)
 
-On the same one-million-row mixed-Unicode batch, four requested and effective workers completed the scan in **38.321 ms**. With one requested worker and the same schema, cap, and summary setting, the mixed-Unicode workload reserved **56,504 bytes** of managed workspace at 100K, 1M, and 5M rows. Producer buffers and sampled process RSS are reported in the evidence. [Artifact hashes, raw timings, and memory](releases/phase-0.5-candidate.md#variable-width-throughput-and-memory) · [Reproduction commands](../benchmarks/README.md#phase-05-variable-width-scalars)
+On the same one-million-row mixed-Unicode batch, four requested and effective workers completed the scan in **37.901 ms**. With one requested worker and the same schema, cap, and summary setting, the mixed-Unicode workload reserved **56,504 bytes** of managed workspace at 100K, 1M, and 5M rows. Producer buffers and sampled process RSS are reported in the evidence. [Artifact hashes, raw timings, and memory](releases/phase-0.5-candidate.md#release-candidate-with-payload-aware-scheduling) · [Reproduction commands](../benchmarks/README.md#phase-05-variable-width-scalars)
 
 ## Encoded Arrow and large reports
 

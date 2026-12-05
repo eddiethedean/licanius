@@ -145,13 +145,13 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-| Workload | Measured 0.5.0 build | Comparison |
+| Workload | Measured 0.5.0 candidate | Comparison |
 | --- | ---: | --- |
-| 5M valid fixed-width Arrow rows | **2.013 ms** | 2.017 ms in published 0.4.0 |
-| 1M mixed-Unicode and binary Arrow rows, four workers | **38.321 ms** | 140.758 ms with one worker on the same prepared batch |
+| 5M valid fixed-width Arrow rows | **1.918 ms** | 1.860 ms in published 0.4.0 |
+| 1M mixed-Unicode and binary Arrow rows, four workers | **37.901 ms** | 136.076 ms with one worker on the same prepared batch |
 | Managed workspace for mixed-Unicode and binary Arrow | **56,504 B** | Same reservation at 100K, 1M, and 5M rows with one worker |
 
-The variable-width cases checked text length, literal containment, and binary length with exact summaries and a cap of 100. The fixed-width case used one worker and cap 100 with summaries off. Timings are medians of three fresh-process medians from a pre-publication 0.5.0 wheel on an Apple M4 Pro. [0.5.0 benchmark evidence and raw measurements](https://licanius.readthedocs.io/en/v0.5.0/docs/releases/phase-0.5-candidate/#variable-width-throughput-and-memory) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.5.0/benchmarks/#phase-05-variable-width-scalars)
+The variable-width cases checked text length, literal containment, and binary length with exact summaries and a cap of 100. The fixed-width case used one worker and cap 100 with summaries off. Timings are medians of three fresh-process medians from an installed 0.5.0 candidate wheel with payload-aware UTF-8 scheduling on Apple M4 Pro. [0.5.0 benchmark evidence and raw measurements](https://licanius.readthedocs.io/en/v0.5.0/docs/releases/phase-0.5-candidate/#release-candidate-with-payload-aware-scheduling) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.5.0/benchmarks/#phase-05-variable-width-scalars)
 
 ## <a name="why-licanius"></a>Reports and memory
 

@@ -22,7 +22,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
     assert "[Reproduction commands](benchmarks/README.md#phase-05-variable-width-scalars)" in home
-    assert "[0.5.0 benchmark evidence and raw measurements](docs/releases/phase-0.5-candidate.md#variable-width-throughput-and-memory)" in home
+    assert "[0.5.0 benchmark evidence and raw measurements](docs/releases/phase-0.5-candidate.md#release-candidate-with-payload-aware-scheduling)" in home
     assert "[Roadmap](ROADMAP.md)" in home
     assert "[Platform matrix](docs/guide/INSTALL.md#tested-compatibility)" in home
     assert "[Coercion guide](docs/guide/COERCION.md)" in home
@@ -50,13 +50,13 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Start with Arrow](docs/guide/QUICKSTART.md#arrow-tables)" in home
     assert "[Start with Python records](docs/guide/QUICKSTART.md#python-records)" in home
     assert home.index('<a name="arrow-tables"></a>') < home.index('<a name="quick-start"></a>')
-    assert "| 140.758 ms with one worker on the same prepared batch |" in home
+    assert "| 136.076 ms with one worker on the same prepared batch |" in home
     install = home.split("## Install", 1)[1].split("## ", 1)[0]
     assert "native Windows ARM64" in install
     assert "[Python records quickstart](docs/guide/QUICKSTART.md#python-records)" in install
     assert frontmatter["licanius_cards"] == [
-        {"label": "5M valid fixed-width Arrow rows", "value": "2.013 ms"},
-        {"label": "1M mixed-Unicode and binary Arrow rows, four workers", "value": "38.321 ms"},
+        {"label": "5M valid fixed-width Arrow rows", "value": "1.918 ms"},
+        {"label": "1M mixed-Unicode and binary Arrow rows, four workers", "value": "37.901 ms"},
         {"label": "Managed workspace for mixed-Unicode and binary Arrow", "value": "56,504 B"},
     ]
     assert (destination / "docs/assets/licanius.css").is_file()
@@ -79,6 +79,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
                  "docs/releases/0.3.0-pre-tag-manifest.json",
                  "docs/releases/0.5.0.md", "docs/releases/phase-0.5-candidate.md",
                  "docs/releases/phase-0.5-candidate-macos-arm64.json.gz",
+                 "docs/releases/phase-0.5-release-candidate-macos-arm64.json.gz",
                  "docs/releases/0.4.0.md", "docs/releases/phase-0.4-macos-arm64.json.gz",
                  "docs/releases/0.4.0-wheel-benchmarks-macos-arm64.json.gz",
                  "docs/benchmark-graphics/phase-0.4.0-arrow.png",

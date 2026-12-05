@@ -137,6 +137,10 @@ The complete matrix was repeated on the same host with the macOS ARM64 wheel dow
 | 1,000,000 | 4 | 38.684 | 65,464 | 165,659,504 | 248.53 → 249.25 |
 | 5,000,000 | 1 | 692.448 | 56,504 | 828,299,336 | 947.98 → 948.56 |
 
+### Fixed-width timing follow-up
+
+The 8.35% slowdown in the three-pair CI-wheel run prompted a repeat with the same hash-verified 0.4.0 and 0.5.0 wheels. The paired median change was +0.78% across 16 fresh pairs with the original timing settings and +1.44% across 16 pairs with longer warmup. With both wheels reading the same read-only Arrow buffers in alternating order, the paired median change was +0.19% across 12 pairs. A same-wheel control varied by up to 8.82% in a single fresh pair, and the three native numeric reducers used in this case had identical machine code in both wheels. [Samples, same-wheel controls, and reproduction scripts](phase-0.5-fixed-width-follow-up-macos-arm64.json.gz)
+
 ## Unconstrained UTF-8 scheduling follow-up
 
 The verified CI wheel scheduled unconstrained text from row count alone. The local follow-up wheel uses the visible payload span in addition to accounting for per-value work. On Apple M4 Pro, the comparison alternated the wheel order across five fresh process pairs per configuration, with three warmups and seven timed calls per process. Both wheels validated the same prepared 32-bit-offset Arrow data at cap zero and checked the complete report outside timing. The candidate was built from the PR working tree. [Raw results, wheel hashes, and paired runner](phase-0.5-utf8-scheduling-macos-arm64.json.gz)
@@ -153,3 +157,31 @@ The verified CI wheel scheduled unconstrained text from row count alone. The loc
 | 800,000 | 4 | 4 | 2 | 2 | 2.939 | 2.941 |
 
 The 32 MiB batch qualified for four partitions with the payload-based estimate. The 8,192 short values stayed serial, and the 800,000 empty or short values kept two effective workers with four requested. The short-value cases support keeping the per-row cost in the estimate.
+
+## Release candidate with payload-aware scheduling
+
+The full matrix ran on Apple M4 Pro with macOS 26.7.3, CPython 3.11.15, and PyArrow 23.0.1. The locally built and installed release-profile ARM64 wheel from `7b8c46d054904b9723e234e3d9ecbc1f7e6d724f` has SHA-256 `e6227a2987137868138ffee321bdd901581a66c0899e6099e29719c7a4239809`. The 0.4.0 baseline matched the published manifest. The matrix completed 255 fresh timing processes and 49 first-call RSS processes. Each call was checked against the fixture oracle outside timing. [Raw results and artifact hashes](phase-0.5-release-candidate-macos-arm64.json.gz) · [Reproduction](../../benchmarks/README.md#phase-05-variable-width-scalars)
+
+The paired median change stayed below the +15% investigation threshold for all ten inherited workloads.
+
+| Prepared workload | Published 0.4.0 (ms) | Candidate (ms) | Paired change |
+|---|---:|---:|---:|
+| Empty Arrow | 0.0053 | 0.0046 | +0.91% |
+| 10K valid Arrow rows | 0.0103 | 0.0122 | +1.77% |
+| 5M valid Arrow rows | 1.860 | 1.918 | +3.13% |
+| 1M dense-invalid Arrow rows, cap 100 | 0.465 | 0.436 | -6.15% |
+| 1M dense-invalid Arrow rows, cap 100K | 25.356 | 25.300 | -1.18% |
+| 5M dictionary rows | 1.162 | 1.151 | -0.93% |
+| 20M run-end rows, mixed failures | 0.0367 | 0.0297 | -8.28% |
+| 100K strict Python records | 5.373 | 4.943 | -4.35% |
+| 100K coercibility checks | 8.976 | 8.608 | -5.54% |
+| 100K normalized Python records | 14.647 | 14.246 | -2.74% |
+
+The mixed-Unicode and binary batch uses 32-bit offsets, a 1% injected invalid row rate, exact summaries, and cap 100. The worker comparison uses the same prepared one-million-row batch.
+
+| Rows | Effective workers | Median (ms) | Managed bytes | Producer buffer bytes | Sampled RSS baseline → peak (MiB) |
+|---:|---:|---:|---:|---:|---:|
+| 100,000 | 1 | 13.646 | 56,504 | 16,565,864 | 106.05 → 106.64 |
+| 1,000,000 | 1 | 136.076 | 56,504 | 165,659,504 | 248.66 → 249.22 |
+| 1,000,000 | 4 | 37.901 | 65,464 | 165,659,504 | 248.50 → 249.22 |
+| 5,000,000 | 1 | 678.454 | 56,504 | 828,299,336 | 949.00 → 949.58 |

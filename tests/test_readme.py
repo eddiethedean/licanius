@@ -198,7 +198,7 @@ def test_readme_benchmark_claims_match_versioned_evidence():
     assert len(samples_ns) == 3
     assert f"{statistics.median(samples_ns) / 1e6:.3f}" in archive_04
 
-    with gzip.open(root / "docs/releases/phase-0.5-candidate-macos-arm64.json.gz", "rt") as archive:
+    with gzip.open(root / "docs/releases/phase-0.5-release-candidate-macos-arm64.json.gz", "rt") as archive:
         phase_05_runs = json.load(archive)["runs"]
 
     def phase_05_latency(scenario, engine):
