@@ -97,6 +97,8 @@ Windows ARM64 runs the dependency-free Python row suite on native CPython 3.14. 
 
 ## Current status
 
+The `v0.5.1` tag points to `d1f3ebebae705e952d6ddda54f3606642dd36069`. All 25 required tag workflow jobs passed on the first attempt. The release is public on PyPI, crates.io, and GitHub. The public smoke test passed, and independent downloads of all nine PyPI distributions and both crate archives matched their recorded SHA-256 digests. [Tag workflow](https://github.com/eddiethedean/licanius/actions/runs/47554814176) · [Public smoke test](https://github.com/eddiethedean/licanius/actions/runs/47555370126) · [0.5.1 release record](releases/0.5.1.md#distribution-and-compatibility)
+
 The `v0.5.0` tag points to `8196c04bb270910e142579253208a68e6b7a5cae`. The tag workflow passed all 25 required jobs on its second attempt and published to PyPI, crates.io, and GitHub Releases. The public smoke test passed, and downloads of all nine PyPI distributions and both crate archives matched their recorded hashes. [Tag workflow](https://github.com/eddiethedean/licanius/actions/runs/47479575543) · [Public smoke test](https://github.com/eddiethedean/licanius/actions/runs/47481070041) · [0.5.0 release record](releases/0.5.0.md#distribution-and-compatibility)
 
 The [`v0.4.0` tag workflow](https://github.com/eddiethedean/licanius/actions/runs/47245945359) passed all 24 required jobs and published to PyPI and crates.io. The [0.4.0 release record](releases/0.4.0.md) links the tagged docs build and records checksums from the public registries, the independent installed-wheel test, and the measured builds. The optional `phase-0.3-evidence` PR label runs the historical native x86-64 benchmark with default and forced-portable release builds.
