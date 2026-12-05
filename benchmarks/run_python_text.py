@@ -110,11 +110,12 @@ def main():
         orders[case] = list(permutations(sites)) * (3 if len(sites) == 2 else 1)
         rng.shuffle(orders[case])
 
+    script = Path(__file__).resolve()
     evidence = {
         "artifacts": artifacts, "baseline": next(iter(sites)), "seed": args.seed,
         "command": shlex.join([sys.executable, *sys.argv]), "cwd": str(Path.cwd()),
         "cpu": cpu_model(), "platform": platform.platform(), "python": platform.python_version(),
-        "runner_commit": command_version(["git", "rev-parse", "HEAD"]),
+        "runner_commit": command_version(["git", "-C", str(script.parent), "rev-parse", "HEAD"]),
         "rustc": command_version(["rustc", "-Vv"]),
         "dependencies": {"psutil": version("psutil")},
         "process_rounds": ROUNDS, "warmups": args.warmups, "repetitions": args.repetitions, "runs": [],
@@ -126,15 +127,15 @@ def main():
         for case in cases:
             round_runs = []
             for name in orders[case][index]:
-                run = parent_run(Path(__file__).resolve(), case, name, sites[name], index,
+                run = parent_run(script, case, name, sites[name], index,
                                  args.warmups, args.repetitions, 0.5, env)
                 round_runs.append(run)
-                evidence["runs"].append(run)
-            args.output.write_text(json.dumps(evidence, separators=(",", ":")) + "\n")
             require(all(run["workspace_estimate_categories"] == round_runs[0]["workspace_estimate_categories"]
                         and run["workspace_estimate_bytes"] == round_runs[0]["workspace_estimate_bytes"]
                         and run["verification"]["capacities"] == round_runs[0]["verification"]["capacities"]
                         for run in round_runs), f"workspace differs across builds on {case}")
+            evidence["runs"].extend(round_runs)
+            args.output.write_text(json.dumps(evidence, separators=(",", ":")) + "\n")
             print(index + 1, case, {run["engine"]: run["median_ns"] for run in round_runs}, flush=True)
 
 

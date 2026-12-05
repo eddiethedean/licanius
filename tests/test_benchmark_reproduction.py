@@ -1,3 +1,7 @@
+import json
+from pathlib import Path
+import sys
+
 import pytest
 
 from benchmarks.phase03_arrow_peers import acero_partitioned_input, run_benchmark_worker
@@ -32,3 +36,47 @@ def test_acero_partitioning_keeps_all_batches_in_every_slice():
 
     assert partitioned.num_rows == table.num_rows
     assert partitioned.equals(table)
+
+
+def test_python_text_evidence_uses_runner_checkout_and_keeps_verified_rounds(monkeypatch, tmp_path):
+    benchmarks = Path(__file__).resolve().parents[1] / "benchmarks"
+    monkeypatch.syspath_prepend(str(benchmarks))
+    import run_python_text as benchmark
+
+    monkeypatch.chdir(tmp_path)
+    output = tmp_path / "evidence.json"
+    monkeypatch.setattr(sys, "argv", [
+        str(benchmarks / "run_python_text.py"),
+        "--build", "base", "base-commit", "base.whl", "base",
+        "--build", "candidate", "candidate-commit", "candidate.whl", "candidate",
+        "--case", "ascii:4:repeated", "--output", str(output),
+    ])
+    monkeypatch.setattr(benchmark, "check_artifact", lambda site, wheel: {"sha256": wheel.name})
+    monkeypatch.setattr(benchmark, "version", lambda _: "test")
+
+    def command_version(command):
+        if command == ["git", "-C", str(benchmarks), "rev-parse", "HEAD"]:
+            return "runner-commit"
+        return None
+
+    def parent_run(script, case, engine, site, index, *args):
+        workspace = {"samples": 128 if index == 1 and engine == "candidate" else 64}
+        return {
+            "engine": engine,
+            "median_ns": 100,
+            "fresh_process_index": index,
+            "workspace_estimate_categories": workspace,
+            "workspace_estimate_bytes": workspace["samples"],
+            "verification": {"capacities": workspace},
+        }
+
+    monkeypatch.setattr(benchmark, "command_version", command_version)
+    monkeypatch.setattr(benchmark, "parent_run", parent_run)
+    with pytest.raises(RuntimeError, match="workspace differs across builds"):
+        benchmark.main()
+
+    evidence = json.loads(output.read_text())
+    assert evidence["runner_commit"] == "runner-commit"
+    assert evidence["cwd"] == str(tmp_path.resolve())
+    assert sorted(run["engine"] for run in evidence["runs"]) == ["base", "candidate"]
+    assert [run["fresh_process_index"] for run in evidence["runs"]] == [0, 0]
