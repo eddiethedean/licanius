@@ -2,6 +2,8 @@
 
 ## 0.5.1
 
+Published on December 5, 2026 to PyPI and crates.io. All 25 required tag workflow jobs passed on the first attempt. The public installation and documentation smoke test passed. [Release record and verified artifacts](docs/releases/0.5.1.md#distribution-and-compatibility)
+
 - Read short exact Python strings in bulk for regex and format checks, reusing the reserved UTF-8 workspace.
 - Accelerate eligible full-string regexes on Python records and Arrow with bounded deterministic matchers. Preserve the existing regex dialect, diagnostic ordering and workspace budget behavior.
 - Compare the patch against the published 0.5.0 wheel and Pydantic on username, multibyte and mixed-record fixtures. [Release verification and benchmarks](docs/releases/0.5.1.md)
