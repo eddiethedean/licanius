@@ -1,0 +1,41 @@
+diff --git a/crates/licanius-python/src/rows/mod.rs b/crates/licanius-python/src/rows/mod.rs
+index 4f23fe31..9b798d87 100644
+--- a/crates/licanius-python/src/rows/mod.rs
++++ b/crates/licanius-python/src/rows/mod.rs
+@@ -48 +48,2 @@ fn lookup_compiled_field(schema: &CompiledSchema, name: &str) -> Option<usize> {
+-fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
++#[inline(never)]
++fn scan_row<'py, const COERCE: bool, const OUTPUT: bool>(
+@@ -66,5 +67,2 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-        if SUMMARY {
+-            workspace
+-                .summary
+-                .as_mut()
+-                .expect("enabled summary")
++        if let Some(summary) = workspace.summary.as_mut() {
++            summary
+@@ -185 +183 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-            if SUMMARY {
++            if let Some(summary) = workspace.summary.as_mut() {
+@@ -191,4 +189 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-                workspace
+-                    .summary
+-                    .as_mut()
+-                    .expect("enabled summary")
++                summary
+@@ -221,2 +216,3 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-    if SUMMARY && field_errors != 0 {
+-        let summary = workspace.summary.as_mut().expect("enabled summary");
++    if field_errors != 0
++        && let Some(summary) = workspace.summary.as_mut()
++    {
+@@ -412,7 +408,2 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-        let scanned = scan_row::<COERCE, OUTPUT, SUMMARY>(
+-            &config,
+-            &row,
+-            row_index,
+-            output.is_some(),
+-            &mut workspace,
+-        )?;
++        let scanned =
++            scan_row::<COERCE, OUTPUT>(&config, &row, row_index, output.is_some(), &mut workspace)?;

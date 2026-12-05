@@ -1,0 +1,32 @@
+diff --git a/crates/licanius-python/src/rows/mod.rs b/crates/licanius-python/src/rows/mod.rs
+index 4f23fe31..9b596fa4 100644
+--- a/crates/licanius-python/src/rows/mod.rs
++++ b/crates/licanius-python/src/rows/mod.rs
+@@ -36,0 +37 @@ struct RowScanResult<'py> {
++    has_field_errors: bool,
+@@ -75,0 +77 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
++            has_field_errors: false,
+@@ -221,10 +222,0 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
+-    if SUMMARY && field_errors != 0 {
+-        let summary = workspace.summary.as_mut().expect("enabled summary");
+-        for (index, code) in workspace.codes.iter().enumerate() {
+-            if let Some(code) = code {
+-                summary
+-                    .add(Some(index), *code, 1)
+-                    .map_err(|error| map_core_error(py, error, config.memory_budget))?;
+-            }
+-        }
+-    }
+@@ -267,0 +260 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
++        has_field_errors: field_errors != 0,
+@@ -418,0 +412,10 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
++        if SUMMARY && scanned.has_field_errors {
++            let summary = workspace.summary.as_mut().expect("enabled summary");
++            for (index, code) in workspace.codes.iter().enumerate() {
++                if let Some(code) = code {
++                    summary
++                        .add(Some(index), *code, 1)
++                        .map_err(|error| map_core_error(py, error, memory_budget))?;
++                }
++            }
++        }

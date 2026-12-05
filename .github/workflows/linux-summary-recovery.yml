@@ -1,0 +1,102 @@
+name: Linux Python summary recovery
+on:
+  push:
+    branches: [codex/linux-summary-recovery]
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: "1.96.0"
+  SOURCE: 3c216138b536562424995e4887d20f74a59dd38b
+  RELEASE_04: cfdb3823d322054fccd091fa33b30750ec7581dc
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned tools
+        run: |
+          mkdir -p evidence
+          rustup toolchain install 1.96.0 --profile minimal
+          python -m pip install -r requirements-build.txt -r requirements-test.txt numpy==2.4.3 psutil==7.2.2
+          lscpu > evidence/cpu.txt
+      - name: Build and install the matched wheels
+        run: |
+          builds=(candidate shared deferred)
+          for build in "${builds[@]}"; do
+            git worktree add --detach "$RUNNER_TEMP/$build" "$SOURCE"
+          done
+          git -C "$RUNNER_TEMP/shared" apply --unidiff-zero "$PWD/benchmark-evidence/shared-row-scan.experiment"
+          git -C "$RUNNER_TEMP/deferred" apply --unidiff-zero "$PWD/benchmark-evidence/deferred-summary.experiment"
+          pids=()
+          for build in "${builds[@]}"; do
+            (
+              cd "$RUNNER_TEMP/$build"
+              CARGO_TARGET_DIR="$RUNNER_TEMP/target-$build" CARGO_BUILD_JOBS=1 \
+                maturin build --release --locked --compatibility linux --interpreter python \
+                --out "$RUNNER_TEMP/wheel-$build"
+            ) > "evidence/build-$build.log" 2>&1 &
+            pids+=("$!")
+          done
+          result=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || result=1
+          done
+          if [ "$result" -ne 0 ]; then
+            tail -n 20 evidence/build-*.log
+            exit "$result"
+          fi
+          python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/wheel-published" licanius==0.4.0
+          for build in "${builds[@]}" published; do
+            python -m pip install --no-deps --target "$RUNNER_TEMP/site-$build" "$RUNNER_TEMP/wheel-$build"/*.whl
+          done
+          sha256sum "$RUNNER_TEMP"/wheel-*/*.whl > evidence/wheel-sha256.txt
+      - name: Verify the experiment wheels
+        run: |
+          for build in shared deferred; do
+            PYTHONPATH="$RUNNER_TEMP/site-$build" python -m pytest -q \
+              tests/test_phase_02_rows.py tests/test_phase_05_rows.py > "evidence/test-$build.log" 2>&1
+          done
+      - name: Measure the summary and retained controls
+        run: |
+          runner="$GITHUB_WORKSPACE/benchmark-evidence/run_linux_investigation.py"
+          out="$GITHUB_WORKSPACE/evidence"
+          cd "$RUNNER_TEMP/candidate"
+          cpu="$(python -c 'import os; print(min(os.sched_getaffinity(0)))')"
+          printf '%s\n' "$cpu" > "$out/pinned-cpu.txt"
+          common=()
+          for build in candidate shared deferred; do
+            common+=(--build "$build" "$SOURCE" "$RUNNER_TEMP/wheel-$build"/*.whl "$RUNNER_TEMP/site-$build")
+          done
+          primary=(
+            --case rows:100000:mixed:100/1/rows/1
+            --case rows:100000:mixed:0/1/rows/1
+            --case rows:100000:valid:100/1/rows/1
+            --case rows:100000:valid:100/1/rows/0
+          )
+          taskset -c "$cpu" python "$runner" "${common[@]}" "${primary[@]}" \
+            --build published "$RELEASE_04" "$RUNNER_TEMP/wheel-published"/*.whl "$RUNNER_TEMP/site-published" \
+            --output "$out/primary.json"
+          taskset -c "$cpu" python "$runner" "${common[@]}" "${primary[@]}" \
+            --seed 815037 --output "$out/repeat.json"
+          taskset -c "$cpu" python "$runner" "${common[@]}" --seed 50531 \
+            --case rows:100000:mixed:100/1/rows/0 --case rows:100000:valid+runtime-shuffled:100/1/rows/0 \
+            --case wide:runtime-shuffled --case coercion:100:output --case control:text \
+            --case control:binary --case control:membership --output "$out/controls.json"
+          for build in candidate shared deferred; do
+            nm -S --size-sort -C "$RUNNER_TEMP/site-$build/licanius/_native.abi3.so" \
+              | awk '/rows::(run|scan_row)/' > "$out/row-symbols-$build.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-summary-recovery
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
