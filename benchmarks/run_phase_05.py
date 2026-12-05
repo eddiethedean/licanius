@@ -283,6 +283,7 @@ def main():
     for engine in ("candidate", "published"):
         parser.add_argument(f"--{engine}-site", type=Path)
         parser.add_argument(f"--{engine}-wheel", type=Path)
+    parser.add_argument("--candidate-commit", help="Full Git commit ID of the source used to build the candidate wheel")
     parser.add_argument("--processes", type=int, default=3)
     parser.add_argument("--warmups", type=int, default=2)
     parser.add_argument("--repetitions", type=int, default=5)
@@ -295,6 +296,8 @@ def main():
         return
     if args.output is None or min(args.processes, args.repetitions) < 1 or args.warmups < 0:
         parser.error("specify --output and valid repetition counts")
+    if not args.candidate_commit or not re.fullmatch(r"[0-9a-f]{40}", args.candidate_commit):
+        parser.error("specify --candidate-commit with the candidate wheel's full Git commit ID")
     sites, artifacts = {}, {}
     for engine in ("candidate", "published"):
         site, wheel = getattr(args, f"{engine}_site"), getattr(args, f"{engine}_wheel")
@@ -307,6 +310,7 @@ def main():
         parser.error("the baseline must match the published 0.4.0 manifest")
     if artifacts["candidate"]["sha256"] == published["sha256"]:
         parser.error("the candidate and published baseline must differ")
+    artifacts["candidate"]["source_commit"] = args.candidate_commit
 
     from importlib.metadata import version
     import psutil
@@ -315,8 +319,8 @@ def main():
         artifacts=artifacts, seed=SEED, groups=args.groups, timing_processes=args.processes,
         warmups=args.warmups, repetitions=args.repetitions, platform=platform.platform(),
         cpu=cpu_model(), python=platform.python_version(), rustc=command_version(["rustc", "-Vv"]),
-        source_commit=command_version(["git", "rev-parse", "HEAD"]),
-        cargo_lock_sha256=file_sha256(ROOT / "Cargo.lock"), ram_bytes=psutil.virtual_memory().total,
+        runner_commit=command_version(["git", "-C", str(ROOT), "rev-parse", "HEAD"]),
+        runner_cargo_lock_sha256=file_sha256(ROOT / "Cargo.lock"), ram_bytes=psutil.virtual_memory().total,
         dependencies={name: version(name) for name in ("numpy", "pyarrow", "psutil")}, runs=[],
     )
     env = {**os.environ, "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1"}

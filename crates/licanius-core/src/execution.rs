@@ -389,7 +389,12 @@ fn estimated_work(schema: &CompiledSchema, batch: &RecordBatch) -> Result<usize,
                     PrimitiveType::LargeUtf8 | PrimitiveType::LargeBinary => 8,
                     _ => 4,
                 };
-                if schema.scalar_rules(index).is_some() {
+                let validates_utf8 = field.primitive.is_text()
+                    && matches!(
+                        array.data_type(),
+                        arrow_schema::DataType::Binary | arrow_schema::DataType::LargeBinary
+                    );
+                if validates_utf8 || schema.scalar_rules(index).is_some() {
                     (rows - nulls).saturating_mul(bytes_per_offset + 8)
                 } else {
                     0

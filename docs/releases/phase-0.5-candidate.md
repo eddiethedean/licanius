@@ -69,3 +69,25 @@ The cold compile workload prepares a regex and a set of allowed values. The work
 | 32 | 0.053 | 2,641 | 35.09 → 35.47 |
 | 1,024 | 0.333 | 43,313 | 34.84 → 35.23 |
 | 4,096 | 1.172 | 169,265 | 35.00 → 35.45 |
+
+## Native allocation follow-up
+
+The release-profile Rust probe ran on Apple M4 Pro with macOS 26.7.3 and Rust 1.96.0, using the Phase 0.5 fixes based on `58f25237`. It counts successful allocation and reallocation requests and tracks live bytes requested from the Rust allocator above the pre-call baseline. The compile window includes native declaration construction and schema compilation. It covers the Rust core without the Python bridge, process RSS, or allocator overhead. The difference between peak and retained bytes is a lower bound on peak temporary live bytes. [Reproduction](../../benchmarks/README.md#phase-05-variable-width-scalars)
+
+The rebuilt macOS ARM64 wheel from the same working tree passed 836 tests with one skipped on CPython 3.11.15 and PyArrow 23.0.1. Its SHA-256 was `b8717ab5a9a3b9e59a7046ae0601200006000167dfb431c95ed98e4b6b48480d`. The latency and RSS tables above apply to the earlier wheel identified in [Artifacts and local checks](#artifacts-and-local-checks).
+
+| Pattern | Allowed values | Peak live bytes | Retained schema bytes | Peak above retained (bytes) | Retained rule bytes | Matcher states | Allocation requests |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `token[0-9]{4}` | 2 | 3,942 | 1,329 | 2,613 | 1,133 | 12 | 80 |
+| `token[0-9]{4}` | 32 | 5,202 | 2,589 | 2,613 | 2,393 | 12 | 110 |
+| `token[0-9]{4}` | 1,024 | 46,866 | 44,253 | 2,613 | 44,057 | 12 | 1,102 |
+| `token[0-9]{4}` | 4,096 | 175,890 | 173,277 | 2,613 | 173,081 | 12 | 4,174 |
+| `a{32768}` | — | 4,097,425 | 787,456 | 3,309,969 | 787,260 | 32,771 | 67 |
+
+For each cap, the probe reserved the exact planned workspace and scanned 2,048 prepared rows with one worker and summaries enabled. It checked the exact failure count and ordered prefix. The final row was a 64 KiB nonmatch for `(a+)+z` in full mode.
+
+| Detail cap | Managed bytes | Regex scratch bytes | Scan allocation requests |
+|---|---:|---:|---:|
+| 0 | 776 | 112 | 0 |
+| 100 | 56,376 | 112 | 0 |
+| 1,025 | 570,748 | 112 | 0 |

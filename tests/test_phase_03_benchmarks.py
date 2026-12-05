@@ -1,4 +1,5 @@
 from argparse import Namespace
+import importlib.metadata
 from importlib.util import cache_from_source
 from io import StringIO
 import json
@@ -28,6 +29,41 @@ def test_unknown_row_pattern_is_rejected_before_allocating_rows(benchmark, monke
     monkeypatch.setattr(benchmark, "make_rows", unexpected_input)
     with pytest.raises(ValueError, match="unknown Python record pattern: misssing"):
         benchmark.rows_case(101, "misssing+iterable", 100, "candidate-1")
+
+
+def test_phase_05_records_runner_and_wheel_revisions_separately(benchmark, monkeypatch, tmp_path):
+    import run_phase_05
+
+    root = run_phase_05.ROOT
+    manifest = json.loads((root / "docs/releases/0.4.0-release-manifest.json").read_text())
+    published_name, published_hash = next(iter(manifest["files"].items()))
+    candidate_commit = "a" * 40
+    output = tmp_path / "evidence.json"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", [
+        "run_phase_05.py", "--candidate-site", "candidate", "--candidate-wheel", "candidate.whl",
+        "--candidate-commit", candidate_commit, "--published-site", "published",
+        "--published-wheel", published_name, "--output", str(output),
+    ])
+    monkeypatch.setattr(run_phase_05, "check_artifact", lambda site, wheel: {
+        "filename": wheel.name, "sha256": published_hash if site.name == "published" else "candidate-hash",
+    })
+    monkeypatch.setattr(run_phase_05, "cases", lambda groups: [("test", ("candidate",))])
+    monkeypatch.setattr(run_phase_05, "parent_run", lambda *args, **kwargs: {})
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: "test")
+    monkeypatch.setitem(sys.modules, "psutil", SimpleNamespace(virtual_memory=lambda: SimpleNamespace(total=0)))
+
+    def revision(command):
+        if command == ["git", "-C", str(root), "rev-parse", "HEAD"]:
+            return "runner-revision"
+        return None
+
+    monkeypatch.setattr(run_phase_05, "command_version", revision)
+    run_phase_05.main()
+    evidence = json.loads(output.read_text())
+    assert evidence["runner_commit"] == "runner-revision"
+    assert evidence["runner_cargo_lock_sha256"] == run_phase_05.file_sha256(root / "Cargo.lock")
+    assert evidence["artifacts"]["candidate"]["source_commit"] == candidate_commit
 
 
 @pytest.mark.parametrize("package_matches", [False, True], ids=["python-package", "native-extension"])

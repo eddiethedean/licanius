@@ -293,6 +293,13 @@ def test_regex_dialect(expr, mode, value, valid):
     assert (code(schema, value) is None) == valid
 
 
+def test_regex_matcher_limit_uses_final_nfa_size():
+    schema = model(Annotated[str, Pattern(r"a{32768}", mode="full")])
+    assert code(schema, "a" * 32768) is None
+    with pytest.raises(SchemaError, match="compiled regular expression exceeds its size limit"):
+        model(Annotated[str, Pattern(r"a{50000}", mode="full")])
+
+
 def test_regex_resource_boundary_precedence_and_preflight():
     schema = model(Annotated[str, Pattern(r"(a+)+z", mode="full")])
     assert code(schema, "a" * 65534 + "z") is None

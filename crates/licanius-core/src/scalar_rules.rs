@@ -114,6 +114,7 @@ impl Needle {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScalarRules {
+    primitive: PrimitiveType,
     length: LengthLimits,
     byte_length: LengthLimits,
     not_blank: bool,
@@ -221,6 +222,7 @@ impl ScalarRules {
             }
         }
         Ok(Self {
+            primitive: ty,
             length: decl.length,
             byte_length: decl.byte_length,
             not_blank: decl.not_blank,
@@ -296,7 +298,14 @@ impl ScalarRules {
         self.check_members(|member| member.compare(&Member::Scalar(value)))
     }
 
+    /// Checks binary length and membership. Other field kinds return `TypeMismatch`.
     pub fn check_binary(&self, value: &[u8]) -> Option<ErrorCode> {
+        if !matches!(
+            self.primitive,
+            PrimitiveType::Binary | PrimitiveType::LargeBinary
+        ) {
+            return Some(ErrorCode::TypeMismatch);
+        }
         self.length.check(value.len() as u64, false).or_else(|| {
             self.check_members(|member| {
                 let Member::Binary(member) = member else {
@@ -307,12 +316,17 @@ impl ScalarRules {
         })
     }
 
+    /// Checks early text rules using the caller's code points and measured lengths.
+    /// Other field kinds return `TypeMismatch`.
     pub fn check_text_prefix(
         &self,
         value: impl Iterator<Item = char> + Clone,
         count: usize,
         bytes: u64,
     ) -> Option<ErrorCode> {
+        if !self.primitive.is_text() {
+            return Some(ErrorCode::TypeMismatch);
+        }
         if let Some(code) = self
             .length
             .check(count as u64, false)
@@ -355,8 +369,12 @@ impl ScalarRules {
         })
     }
 
-    /// Returns the primary tail failure if no staging or regex execution is required.
+    /// Returns a tail failure that can be decided before staging or regex execution.
+    /// Other field kinds return `TypeMismatch`.
     pub fn check_text_size(&self, bytes: u64) -> Option<ErrorCode> {
+        if !self.primitive.is_text() {
+            return Some(ErrorCode::TypeMismatch);
+        }
         if self.pattern.is_some() && bytes > PATTERN_INPUT_BYTES as u64 {
             return Some(ErrorCode::PatternInputTooLong);
         }
@@ -370,6 +388,7 @@ impl ScalarRules {
     }
 
     /// Runs the pattern and format rules after the earlier text predicates pass.
+    /// Other field kinds return `Ok(Some(ErrorCode::TypeMismatch))`.
     ///
     /// Reserve scratch with `PatternScratch::try_new(self.pattern_states())` or
     /// use the maximum state count for the schema. Returns an invalid-option
@@ -491,6 +510,42 @@ fn is_whitespace(ch: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_variable_width_checks_reject_other_field_kinds() {
+        for membership in [None, Some(vec![Member::Text("a".into())])] {
+            let text = ScalarRules::compile(
+                ScalarRuleDeclaration {
+                    prefix: Some("a".into()),
+                    membership,
+                    ..Default::default()
+                },
+                PrimitiveType::Utf8,
+            )
+            .unwrap();
+            assert_eq!(text.check_binary(b"a"), Some(ErrorCode::TypeMismatch));
+        }
+
+        let binary = ScalarRules::compile(
+            ScalarRuleDeclaration {
+                membership: Some(vec![Member::Binary(b"a".to_vec())]),
+                ..Default::default()
+            },
+            PrimitiveType::LargeBinary,
+        )
+        .unwrap();
+        let mut scratch = PatternScratch::default();
+        assert_eq!(binary.check_binary(b"a"), None);
+        assert_eq!(
+            binary.check_text_prefix("a".chars(), 1, 1),
+            Some(ErrorCode::TypeMismatch)
+        );
+        assert_eq!(binary.check_text_size(1), Some(ErrorCode::TypeMismatch));
+        assert_eq!(
+            binary.check_text_tail("a", &mut scratch),
+            Ok(Some(ErrorCode::TypeMismatch))
+        );
+    }
 
     #[test]
     fn public_text_checks_require_sufficient_regex_scratch() {

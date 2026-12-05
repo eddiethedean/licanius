@@ -12,7 +12,7 @@ from typing import Annotated
 import pytest
 
 from licanius import (
-    Binary, Contains, Dictionary, ExactLength, Float32, Ge, Int16, Int32,
+    Binary, Contains, Dictionary, ExactLength, FailureCount, Float32, Ge, Int16, Int32,
     LargeBinary, LargeUtf8, LimitExceededError, MaxByteLength, MemoryBudgetError,
     MinLength, Nullable, OneOf, Pattern, RunEndEncoded, SchemaError,
     SchemaMismatchError, UInt8, UnsupportedInputError, Utf8, ValidationModel,
@@ -201,7 +201,7 @@ def test_arrow_workspace_reserves_before_export(mixed_oracle):
         assert report.managed_bytes == plan.required_bytes
 
 
-@pytest.mark.parametrize("cap", [100, 1025])
+@pytest.mark.parametrize("cap", [0, 1, 100, 1024, 1025, 100_000])
 def test_variable_width_uses_parallel_count_and_ordered_prefix(cap):
     n = 800_000
     values = ["bad" if row % 31 == 0 else "okay" for row in range(n)]
@@ -210,8 +210,22 @@ def test_variable_width_uses_parallel_count_and_ordered_prefix(cap):
     report = schema.validate_many(data, workers=4, max_errors=cap, summarize=True)
     if os.environ.get("LICANIUS_TEST_REQUIRE_PARALLEL") == "1":
         assert report.effective_workers >= 2
-    assert report.error_count == len(range(0, n, 31))
-    assert [(e.row, e.code) for e in report.errors] == [(row, "pattern_mismatch") for row in range(0, n, 31)[:cap]]
+    failures = range(0, n, 31)
+    assert report.error_count == len(failures)
+    assert report.truncated == (len(failures) > cap)
+    assert report.failure_summary == (FailureCount(0, "value", "pattern_mismatch", len(failures)),)
+    assert [(e.row, e.code) for e in report.errors] == [(row, "pattern_mismatch") for row in failures[:cap]]
+
+
+@pytest.mark.parametrize(("annotation", "arrow_type"), [(str, pa.string()), (LargeUtf8, pa.large_string())])
+def test_unconstrained_arrow_text_utf8_work_can_use_parallel_partitions(annotation, arrow_type):
+    data = batch(pa.array(["word"] * 800_000, type=arrow_type))
+    schema = model(annotation)
+    for source in (ArrayOnly(data), as_stream(data)):
+        report = schema.validate_many(source, workers=4)
+        assert report.valid and report.rows_examined == len(data)
+        if os.environ.get("LICANIUS_TEST_REQUIRE_PARALLEL") == "1":
+            assert report.effective_workers >= 2
 
 
 def test_flat_float_membership_preserves_numeric_precedence():

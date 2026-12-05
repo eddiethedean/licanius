@@ -62,7 +62,7 @@ class Employee(ValidationModel):
 
 Version 0.5.0 adds the string, binary and membership rules below. Later names are proposals. Constraints are declarative metadata on `Annotated[T, ...]` and are compiled once. Combine compatible constraints into one predicate/kernel pass where possible, reject unsupported rules and the [specified rule conflicts](phases/0.2.md#3-scalar-representation-and-constraints) at schema compilation, and preserve stable primary error attribution and exact counts. Compilation checks empty representable intervals, equality conflicts and excluded singleton intervals. Other combinations can compile and reject every value during validation. Rules apply to converted target values only when coercion is explicitly enabled.
 
-| Phase | Constraint (0.3+ proposed) | Meaning |
+| Phase | Constraint | Meaning |
 |---|---|---|
 | 0.1 | `Gt(x)`, `Ge(x)`, `Lt(x)`, `Le(x)` | Exclusive/inclusive numeric comparisons, respectively `>`, `>=`, `<`, `<=`. |
 | 0.1 | `Range(lo, hi)`, `Min(x)`, `Max(x)` | Inclusive range and inclusive lower/upper aliases for `Ge`/`Le`. |
@@ -70,11 +70,11 @@ Version 0.5.0 adds the string, binary and membership rules below. Later names ar
 | 0.2 | `Eq(x)`, `Ne(x)`, `MultipleOf(x)` | Exact numeric equality/inequality and documented divisibility; available on supported fixed-width numeric types. |
 | 0.2 | `PositiveInt`, `NonNegativeInt`, `NegativeInt`, `NonPositiveInt` | Canonical signed Int64 plus the corresponding zero comparison. |
 | 0.5 | `MinLength(n)`, `MaxLength(n)`, `ExactLength(n)` | Inclusive lower/upper length or exact length for strings and binary values. |
-| 0.5 | `MinByteLength(n)`, `MaxByteLength(n)`, `ExactByteLength(n)` | Length checks in UTF-8 bytes on string fields. |
+| 0.5 | `MinByteLength(n)`, `MaxByteLength(n)`, `ExactByteLength(n)` | Inclusive minimum, inclusive maximum, or exact length in UTF-8 bytes on string fields. |
 | 0.7 | List length constraints | Extend min/max/exact length to supported lists. |
 | 0.5 | `StartsWith(s)`, `EndsWith(s)`, `Contains(s)`, `Pattern(p)` | Explicit string content constraints and bounded compiled regular expressions. |
 | 0.5 | `NonEmptyStr`, `NotBlank()` | UTF-8 with at least one code point; an explicit whitespace-only rejection rule, respectively. |
-| 0.5 | `OneOf(...)`, `OneOf.from_enum(EnumType)` | Exact membership in a finite declared set with immutable prepared rules. |
+| 0.5 | `OneOf(...)`, `OneOf.from_enum(EnumType)` | Exact membership in a finite set of canonical values using immutable prepared rules. Enum declarations use the stored scalar values. |
 | 0.5 | `Email()`, `Url()`, `Uuid()` | Documented, bounded offline string format checks. |
 | 0.12 | Field comparisons and compound predicates | Explicit cross-field and row constraints with scoped counts and ordering. |
 | 0.13 | Aggregate, uniqueness and dataset rules | Dataset-scoped constraints under the explicit memory policy. |

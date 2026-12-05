@@ -119,8 +119,8 @@ nav:
           - 0.3 candidate: docs/releases/phase-0.3-candidate.md
           - 0.2.0: docs/releases/0.2.0.md
       - Phase plans:
-          - Phase 0.4: docs/phases/0.4.md
           - Phase 0.5: docs/phases/0.5.md
+          - Phase 0.4: docs/phases/0.4.md
           - Phase 0.3: docs/phases/0.3.md
           - Phase 0.2: docs/phases/0.2.md
           - Phase 0.1: docs/phases/0.1.md

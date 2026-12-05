@@ -9,6 +9,9 @@ use crate::CoreError;
 
 pub const PATTERN_INPUT_BYTES: usize = 64 * 1024;
 const NFA_BYTES: usize = 1024 * 1024;
+// The builder's intermediate states can be larger than the finished NFA's.
+// Bound the intermediate separately and check the finished matcher.
+const NFA_BUILD_BYTES: usize = 4 * NFA_BYTES;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Pattern {
@@ -29,7 +32,7 @@ impl Pattern {
             .configure(
                 NFA::config()
                     .which_captures(WhichCaptures::None)
-                    .nfa_size_limit(Some(NFA_BYTES)),
+                    .nfa_size_limit(Some(NFA_BUILD_BYTES)),
             )
             .syntax(syntax::Config::new().nest_limit(64))
             .build(&source)
