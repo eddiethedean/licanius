@@ -1,6 +1,6 @@
 # Phase 0.5 candidate verification
 
-The candidate adds flat UTF-8 and binary storage, strict text and bytes on Python record paths, and compiled scalar constraints. The release procedure still requires maintainer approval of the exact 0.5.0 artifacts. [Scope and acceptance gates](../phases/0.5.md)
+This record preserves pre-publication measurements for flat UTF-8 and binary storage, strict text and bytes on Python record paths, and compiled scalar constraints. Licanius 0.5.0 was published on December 4, 2026 (December 5 UTC). [Published artifacts and verification](0.5.0.md#distribution-and-compatibility) · [Scope and acceptance gates](../phases/0.5.md)
 
 ## Artifacts and local checks
 
