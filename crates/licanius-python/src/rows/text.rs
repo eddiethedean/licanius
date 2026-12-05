@@ -5,6 +5,41 @@ use pyo3::types::{PyBytes, PyString};
 
 use crate::errors::invalid_option;
 
+// Bulk reading pays off for short ruled strings. Both the UCS-4 input and
+// its UTF-8 encoding fit in the schema's existing regex/format reservation.
+const SHORT_TEXT_POINTS: usize = 64;
+
+fn short_utf8<'a>(
+    value: &Bound<'_, PyString>,
+    count: usize,
+    scratch: &'a mut [u8],
+) -> PyResult<Option<&'a str>> {
+    let (utf8, rest) = scratch.split_at_mut(4 * count);
+    // SAFETY: all bit patterns are valid u32s and the scratch is exclusively
+    // borrowed. The caller allows up to align_of::<u32>() - 1 bytes of padding.
+    let (_, aligned, _) = unsafe { rest.align_to_mut::<u32>() };
+    let points = &mut aligned[..count];
+    // SAFETY: the exact str stays live while attached to Python. The caller
+    // supplied its code-point length and the aligned output needs no terminator.
+    if unsafe {
+        pyo3::ffi::PyUnicode_AsUCS4(value.as_ptr(), points.as_mut_ptr(), count as isize, 0)
+    }
+    .is_null()
+    {
+        return Err(PyErr::fetch(value.py()));
+    }
+    let mut written = 0;
+    for &point in points.iter() {
+        let Some(ch) = char::from_u32(point) else {
+            return Ok(None);
+        };
+        written += ch.encode_utf8(&mut utf8[written..]).len();
+    }
+    Ok(Some(
+        std::str::from_utf8(&utf8[..written]).expect("encoded Unicode scalars"),
+    ))
+}
+
 #[derive(Default)]
 pub(super) struct TextScratch {
     regex: PatternScratch,
@@ -48,6 +83,27 @@ impl TextScratch {
             return Ok(Some(ErrorCode::TypeMismatch));
         };
         let count = value.as_any().len()?;
+        if let Some(rules) = rules
+            && (1..=SHORT_TEXT_POINTS).contains(&count)
+            && rules.staging_bytes() != 0
+        {
+            let needed = 2 * size_of::<u32>() * count + align_of::<u32>() - 1;
+            if needed <= self.staging.capacity() {
+                if self.staging.len() < needed {
+                    self.staging.resize(needed, 0);
+                }
+                let Some(text) = short_utf8(value, count, &mut self.staging[..needed])? else {
+                    return Ok(Some(ErrorCode::InvalidUnicode));
+                };
+                if let Some(code) = rules.check_text_prefix(text.chars(), count, text.len() as u64)
+                {
+                    return Ok(Some(code));
+                }
+                return rules
+                    .check_text_tail(text, &mut self.regex)
+                    .map_err(invalid_option);
+            }
+        }
         let read = |index| {
             // SAFETY: the exact immutable str stays live and the interpreter is
             // attached. Every index comes from 0..len(), in the Py_ssize_t domain.

@@ -1,4 +1,4 @@
-# Release record: 0.x.0
+# Release record
 
 Complete this short record for each release. CI automatically retains the exact distribution bundle and its hash manifest.
 

@@ -30,6 +30,12 @@ Compare complete validation calls on prepared Arrow data and Python records. Eac
 
 </div>
 
+## 0.5.1 Python record benchmarks
+
+On Apple M4 Pro, the installed 0.5.1 candidate used 19%–56% less wall time than Pydantic 2.13.4 by paired median across eight cases. Each case used 100,000 prepared dictionaries. Licanius returned an exact summarized report with cap 100. Pydantic returned dictionaries on valid input and built an exception containing all 1,000 errors on sparse input. [Workloads, controls and raw samples](releases/0.5.1.md#apple-m4-pro-performance)
+
+![Median wall time for Licanius 0.5.0, the Licanius 0.5.1 candidate, and Pydantic 2.13.4 across eight prepared-record cases](benchmark-graphics/phase-0.5.1-python-records.png)
+
 ## Text and binary workloads
 
 The 0.5 release candidate with payload-aware UTF-8 scheduling was measured on macOS ARM64 with PyArrow 23.0.1. The plots compare one million prepared Arrow rows with a text field and a binary field, a 1% injected invalid row rate, exact summaries, and a cap of 100. The checks cover Unicode code-point length, literal containment, and binary byte length. Each latency is the median of three fresh-process medians.
@@ -37,6 +43,8 @@ The 0.5 release candidate with payload-aware UTF-8 scheduling was measured on ma
 ![One-worker median validation time on one million rows. Short ASCII took 29.2 ms, mixed Unicode took 136.1 ms, and skewed lengths took 106.2 ms.](benchmark-graphics/phase-0.5.0-variable-width.png)
 
 On the same one-million-row mixed-Unicode batch, four requested and effective workers completed the scan in **37.901 ms**. With one requested worker and the same schema, cap, and summary setting, the mixed-Unicode workload reserved **56,504 bytes** of managed workspace at 100K, 1M, and 5M rows. Producer buffers and sampled process RSS are reported in the evidence. [Artifact hashes, raw timings, and memory](releases/phase-0.5-candidate.md#release-candidate-with-payload-aware-scheduling) · [Reproduction commands](../benchmarks/README.md#phase-05-variable-width-scalars)
+
+A follow-up on the published wheel compares mixed Unicode and binary checks, Arrow regex and allowlists, and strict Python records with six peer libraries. [Published-wheel peer results](releases/0.5.0-text-peers.md)
 
 ## Encoded Arrow and large reports
 

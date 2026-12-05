@@ -1,4 +1,4 @@
-# Start with Licanius 0.5.0
+# Start with Licanius 0.5.1
 
 Compile one schema and reuse it to check existing data. Licanius supports fixed-width integers, floating-point values, Booleans, text, and binary. Choose [Arrow tables](#arrow-tables) for columnar inputs or [Python records](#python-records) for dictionaries. [Install and compatibility](INSTALL.md) · [Supported types](SCHEMAS.md#supported-types)
 

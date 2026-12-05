@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+- Read short exact Python strings in bulk for regex and format checks, reusing the reserved UTF-8 workspace.
+- Accelerate eligible full-string regexes on Python records and Arrow with bounded deterministic matchers. Preserve the existing regex dialect, diagnostic ordering and workspace budget behavior.
+- Compare the patch against the published 0.5.0 wheel and Pydantic on username, multibyte and mixed-record fixtures. [Release verification and benchmarks](docs/releases/0.5.1.md)
+
 ## 0.5.0
 
 Published on December 4, 2026 (December 5 UTC) to PyPI and crates.io. All 25 required tag workflow jobs passed on the second attempt. The public installation and documentation smoke test also passed. [Release record and verified artifacts](docs/releases/0.5.0.md#distribution-and-compatibility)

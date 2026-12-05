@@ -288,6 +288,9 @@ impl CompiledSchema {
                 }
                 scalar_rules.push(rule);
             }
+            for rules in scalar_rules.iter_mut().flatten() {
+                rules.accelerate_pattern(&mut retained);
+            }
             prepared_scalar_bytes = retained;
         }
         let lookup = if fields.len() > 8 {

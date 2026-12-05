@@ -81,15 +81,18 @@ fn measure<T>(call: impl FnOnce() -> T) -> (T, Measurement) {
     (result, measurement)
 }
 
-fn compile(pattern: &str, cardinality: usize) -> CompiledSchema {
-    let field = FieldSpec {
-        name: "text".into(),
+fn text_field(name: String) -> FieldSpec {
+    FieldSpec {
+        name,
         primitive: PrimitiveType::Utf8,
         nullable: false,
         lower: None,
         upper: None,
         rules: FieldRules::default(),
-    };
+    }
+}
+
+fn compile(pattern: &str, cardinality: usize) -> CompiledSchema {
     let rules = ScalarRuleDeclaration {
         pattern: Some((pattern.into(), true)),
         membership: (cardinality != 0).then(|| {
@@ -99,13 +102,14 @@ fn compile(pattern: &str, cardinality: usize) -> CompiledSchema {
         }),
         ..Default::default()
     };
-    CompiledSchema::with_scalar_rules(vec![field], vec![], vec![Some(rules)]).unwrap()
+    CompiledSchema::with_scalar_rules(vec![text_field("text".into())], vec![], vec![Some(rules)])
+        .unwrap()
 }
 
 fn measure_compile(pattern: &str, cardinality: usize) {
     let (schema, measurement) = measure(|| compile(pattern, cardinality));
     println!(
-        "{{\"case\":\"compile\",\"pattern\":{pattern:?},\"members\":{cardinality},\
+        "{{\"case\":\"compile\",\"pattern\":\"{pattern}\",\"members\":{cardinality},\
          \"peak_live_bytes\":{},\"retained_schema_bytes\":{},\"peak_above_retained_bytes\":{},\
          \"retained_rule_bytes\":{},\"pattern_states\":{},\"allocation_requests\":{}}}",
         measurement.peak_bytes,
@@ -117,13 +121,12 @@ fn measure_compile(pattern: &str, cardinality: usize) {
     );
 }
 
-fn verify_scan_allocations() {
-    let schema = compile("(a+)+z", 0);
-    let long_nonmatch = "a".repeat(65_536);
+fn verify_scan_allocations(pattern: &str, valid: &str, invalid: &str, long_nonmatch: &str) {
+    let schema = compile(pattern, 0);
     let values = (0..2048).map(|index| match index {
-        2047 => long_nonmatch.as_str(),
-        _ if index % 4 == 0 => "az",
-        _ => "aaaa",
+        2047 => long_nonmatch,
+        _ if index % 4 == 0 => valid,
+        _ => invalid,
     });
     let batch = RecordBatch::try_new(
         schema.arrow_schema(),
@@ -156,10 +159,60 @@ fn verify_scan_allocations() {
     }
 }
 
+fn compile_patch_aggregate() -> CompiledSchema {
+    let fields = (0..160).map(|i| text_field(format!("field{i}"))).collect();
+    let declarations = (0..160)
+        .map(|i| {
+            let (pattern, membership) = if i < 32 {
+                let values = (0..64)
+                    .map(|member| {
+                        use std::fmt::Write;
+                        let mut value = String::with_capacity(3900);
+                        value.extend(std::iter::repeat_n('a', 3898));
+                        write!(value, "{member:02}").unwrap();
+                        Member::Text(value)
+                    })
+                    .collect();
+                ("a+[0-9]{2}", Some(values))
+            } else {
+                ("[a-z]+[0-9]*", None)
+            };
+            Some(ScalarRuleDeclaration {
+                pattern: Some((pattern.into(), true)),
+                membership,
+                ..Default::default()
+            })
+        })
+        .collect();
+    CompiledSchema::with_scalar_rules(fields, vec![], declarations).unwrap()
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--patch") {
+        for pattern in ["[a-z][a-z0-9_]*", "[0-9a-fé中💡é]{24}[p-z]?"] {
+            measure_compile(pattern, 0);
+        }
+        let (schema, measurement) = measure(compile_patch_aggregate);
+        println!(
+            "{{\"case\":\"compile_aggregate\",\"fields\":160,\"peak_live_bytes\":{},\
+             \"retained_schema_bytes\":{},\"retained_rule_bytes\":{},\"allocation_requests\":{}}}",
+            measurement.peak_bytes,
+            measurement.retained_bytes,
+            schema.prepared_scalar_bytes(),
+            measurement.allocation_requests,
+        );
+        println!("{{\"case\":\"scan_pattern\",\"pattern\":\"[a-z][a-z0-9_]*\"}}");
+        let mut long_nonmatch = "a".repeat(65_535);
+        long_nonmatch.push('!');
+        verify_scan_allocations("[a-z][a-z0-9_]*", "user_1000", "Bad!", &long_nonmatch);
+        println!("{{\"case\":\"scan_pattern\",\"pattern\":\"[ab]*a[ab]{{16}}\"}}");
+        let valid = format!("bba{}", "b".repeat(16));
+        verify_scan_allocations("[ab]*a[ab]{16}", &valid, "bbbbb", &"b".repeat(65_536));
+        return;
+    }
     for cardinality in [2, 32, 1024, 4096] {
         measure_compile("token[0-9]{4}", cardinality);
     }
     measure_compile("a{32768}", 0);
-    verify_scan_allocations();
+    verify_scan_allocations("(a+)+z", "az", "aaaa", &"a".repeat(65_536));
 }

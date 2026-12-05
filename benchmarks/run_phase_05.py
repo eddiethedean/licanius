@@ -309,6 +309,7 @@ def main():
         parser.add_argument(f"--{engine}-site", type=Path)
         parser.add_argument(f"--{engine}-wheel", type=Path)
     parser.add_argument("--candidate-commit", help="Full Git commit ID of the source used to build the candidate wheel")
+    parser.add_argument("--baseline-version", choices=("0.4.0", "0.5.0"), default="0.4.0")
     parser.add_argument("--processes", type=int, default=3)
     parser.add_argument("--warmups", type=int, default=2)
     parser.add_argument("--repetitions", type=int, default=5)
@@ -329,13 +330,14 @@ def main():
         if site is None or wheel is None:
             parser.error(f"--{engine}-site and --{engine}-wheel are required")
         sites[engine], artifacts[engine] = str(site.resolve()), check_artifact(site, wheel)
-    manifest = ROOT / "docs/releases/0.4.0-release-manifest.json"
+    manifest = json.loads((ROOT / f"docs/releases/{args.baseline_version}-release-manifest.json").read_text())
     published = artifacts["published"]
-    if json.loads(manifest.read_text())["files"].get(published["filename"]) != published["sha256"]:
-        parser.error("the baseline must match the published 0.4.0 manifest")
+    if manifest["files"].get(published["filename"]) != published["sha256"]:
+        parser.error(f"the baseline must match the published {args.baseline_version} manifest")
     if artifacts["candidate"]["sha256"] == published["sha256"]:
         parser.error("the candidate and published baseline must differ")
     artifacts["candidate"]["source_commit"] = args.candidate_commit
+    artifacts["published"]["source_commit"] = manifest["commit"]
 
     from importlib.metadata import version
     import psutil

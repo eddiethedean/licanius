@@ -494,10 +494,11 @@ def parent_run(
     env: dict[str, str],
     *,
     sample_before_verification: bool = False,
+    measure_rss: bool = True,
 ) -> dict[str, object]:
     import psutil
 
-    if sample_before_verification and (warmups != 0 or repetitions != 1):
+    if sample_before_verification and (not measure_rss or warmups != 0 or repetitions != 1):
         raise ValueError("sampling before verification requires one first call")
 
     command = [
@@ -525,20 +526,21 @@ def parent_run(
         text=True,
         env=env,
     )
-    rss_process = psutil.Process(process.pid)
     ready_line = process.stdout.readline()
     if not ready_line:
         raise RuntimeError(f"worker exited before readiness: {process.stderr.read()}")
     ready = json.loads(ready_line)
     if ready.get("phase") != "ready":
         raise RuntimeError(f"unexpected readiness record: {ready}")
-    baseline = rss_process.memory_info().rss
+    rss_process = psutil.Process(process.pid) if measure_rss else None
+    baseline = rss_process.memory_info().rss if rss_process is not None else 0
     peak = baseline
     samples = 1
     process.stdin.write("START\n")
     process.stdin.flush()
     def sample():
         nonlocal peak, samples
+        assert rss_process is not None
         peak = max(peak, rss_process.memory_info().rss)
         samples += 1
 
@@ -562,7 +564,7 @@ def parent_run(
         sample()
         process.stdin.write("VERIFY\n")
         process.stdin.flush()
-    else:
+    elif measure_rss:
         while process.poll() is None:
             try:
                 sample()
@@ -580,16 +582,14 @@ def parent_run(
     result = json.loads(result_lines[-1])
     if result.get("phase") != "result":
         raise RuntimeError(f"unexpected result record: {result}")
-    return {
-        **ready,
-        **result,
-        "fresh_process_index": process_index,
+    measurements = {
         "rss_external_baseline_bytes": baseline,
         "rss_external_peak_bytes": peak,
         "rss_external_delta_bytes": max(0, peak - baseline),
         "rss_external_samples": samples,
         "rss_external_interval_ms": rss_interval_ms,
-    }
+    } if measure_rss else {}
+    return {**ready, **result, "fresh_process_index": process_index, **measurements}
 
 
 def file_sha256(path: Path) -> str:

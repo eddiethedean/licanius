@@ -7,7 +7,7 @@ search:
 
 # Licanius release roadmap
 
-[Licanius 0.5.0](docs/releases/0.5.0.md) is the feature baseline for this roadmap. Releases 0.6.0 through 0.18.0 are planned. Each phase has a defined scope and release gates. Dependencies flow in order. See the [API reference](docs/API.md) for supported features.
+[Licanius 0.5.0](docs/releases/0.5.0.md) is the feature baseline for this roadmap. The 0.5.1 patch and feature releases 0.6.0 through 0.18.0 are planned. Each release has a defined scope and release gates. Dependencies flow in order. See the [API reference](docs/API.md) for supported features.
 
 Phase 0.16.0 brings the broadest verified set of shared Licanius features to the first Node.js npm release. Phase 0.17.0 extends shared feature coverage and Arrow JS interoperability. Phase 0.18.0 adds capabilities specific to TypeScript and JavaScript.
 
@@ -138,6 +138,10 @@ Phase gates:
 - **5C:** pass all U gates on the declared release matrix and publish supported representations, grammar, precedence, limits and release evidence.
 - **5E:** prove length, literal, nonblank and regex semantics against an independent oracle, including Unicode, composition, error ordering and adversarial inputs.
 - **5F:** prove membership, enum and format semantics against independent fixtures, including canonical values, grammar and variant boundaries, resource limits and unchanged inputs.
+
+## 0.5.1 — faster text validation for Python records
+
+Ship the measured short-string Unicode reader and bounded full-string regex matcher as a compatibility-preserving patch to Phase 0.5. On Apple M4 Pro, the candidate must beat both Pydantic and published 0.5.0 on eight Python record cases covering usernames, multibyte text and wider mixed records. The shared Arrow matcher has its own full-match speed target. The plan also gates regressions in record and Arrow validation, matcher fallback, schema compilation and workspace, with selected repeats on Linux x86-64. [0.5.1 performance gates](docs/phases/0.5.md#4-pass-the-expanded-performance-gates)
 
 ## 0.6.0 — optimized coercion and native JSON/CSV ingestion
 
