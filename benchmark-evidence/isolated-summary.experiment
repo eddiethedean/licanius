@@ -1,0 +1,131 @@
+diff --git a/crates/licanius-python/src/rows/mod.rs b/crates/licanius-python/src/rows/mod.rs
+index 4f23fe31..d44536c6 100644
+--- a/crates/licanius-python/src/rows/mod.rs
++++ b/crates/licanius-python/src/rows/mod.rs
+@@ -54,0 +55,11 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
++    if SUMMARY && !COERCE && !OUTPUT && workspace.ordered_credit != 0 {
++        if is_valid_ordered_row(config, row) {
++            workspace.ordered_credit = (workspace.ordered_credit + 1).min(8);
++            return Ok(RowScanResult {
++                valid: true,
++                changed_row: None,
++            });
++        }
++        // Stop attempting the specialized check when fallback scans are common.
++        workspace.ordered_credit = workspace.ordered_credit.saturating_sub(3);
++    }
+@@ -271,0 +283,42 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
++#[inline(never)]
++fn is_valid_ordered_row(config: &RowValidationConfig<'_>, row: &Bound<'_, PyAny>) -> bool {
++    let Ok(dictionary) = row.cast_exact::<PyDict>() else {
++        return false;
++    };
++    let py = row.py();
++
++    pyo3::sync::critical_section::with_critical_section(dictionary.as_any(), || {
++        if dictionary.len() != config.field_keys.len() {
++            return false;
++        }
++        let mut cursor = 0;
++        for (index, expected) in config.field_keys.iter().enumerate() {
++            let mut key = std::ptr::null_mut();
++            let mut value = std::ptr::null_mut();
++            // SAFETY: this is a live exact dict, the cursor starts at zero, and
++            // the interpreter's GIL or dict critical section protects PyDict_Next.
++            let found = unsafe {
++                pyo3::ffi::PyDict_Next(dictionary.as_ptr(), &mut cursor, &mut key, &mut value)
++            };
++            if found == 0 || key != expected.as_ptr() {
++                return false;
++            }
++            // SAFETY: a successful PyDict_Next yielded a non-null borrowed value.
++            // Own a reference while the critical section protects that pointer,
++            // before validation can make another Python C API call.
++            let value = unsafe { Bound::from_borrowed_ptr(py, value) };
++            let code = if value.is_none() {
++                (!config.schema.fields()[index].nullable).then_some(ErrorCode::NullNotAllowed)
++            } else {
++                config.row_rules[index]
++                    .check_prepared::<false>(&value)
++                    .expect("ordered scan requires prepared rules")
++            };
++            if code.is_some() {
++                return false;
++            }
++        }
++        true
++    })
++}
++
+@@ -370,0 +424,11 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
++    if SUMMARY
++        && !COERCE
++        && !OUTPUT
++        && config.field_keys.len() <= 8
++        && config
++            .row_rules
++            .iter()
++            .all(|rule| !matches!(rule, RowRule::General | RowRule::Variable))
++    {
++        workspace.ordered_credit = 8;
++    }
+diff --git a/crates/licanius-python/src/rows/workspace.rs b/crates/licanius-python/src/rows/workspace.rs
+index c4e24cae..4a431a93 100644
+--- a/crates/licanius-python/src/rows/workspace.rs
++++ b/crates/licanius-python/src/rows/workspace.rs
+@@ -42,0 +43 @@ pub(super) struct RowWorkspace {
++    pub(super) ordered_credit: u8,
+@@ -132,0 +134 @@ impl RowWorkspace {
++            ordered_credit: 0,
+diff --git a/tests/test_phase_05_rows.py b/tests/test_phase_05_rows.py
+index 1fdbb2ca..6f173550 100644
+--- a/tests/test_phase_05_rows.py
++++ b/tests/test_phase_05_rows.py
+@@ -163,0 +164,47 @@ def test_prepared_row_rules_preserve_mixed_diagnostics_budgets_and_identity():
++@pytest.mark.parametrize("cap", [0, 1, 100])
++def test_summarized_prepared_rows_preserve_diagnostics_across_shape_fallbacks(cap):
++    class Reading(ValidationModel):
++        count: Annotated[UInt8, Ge(1)]
++        reading: Float64 | None
++
++    class IndexLike:
++        def __index__(self):
++            pytest.fail("strict validation must not call __index__")
++
++    schema = Reading.compile()
++    rows = [
++        {"count": 0, "reading": None},
++        {"count": 2, "extra": True},
++        {"count": 3, "reading": 0.5},
++        {"count": IndexLike(), "reading": None},
++        {"reading": None, "count": 256},
++        {"count": 4},
++        {"reading": 0.5},
++        object(),
++        {"count": 5, "reading": "0.5"},
++    ]
++    expected = [
++        (0, "count", "lower_bound"),
++        (1, "reading", "missing_field"),
++        (1, "extra", "extra_field"),
++        (3, "count", "type_mismatch"),
++        (4, "count", "out_of_range"),
++        (5, "reading", "missing_field"),
++        (6, "count", "missing_field"),
++        (7, None, "invalid_row"),
++        (8, "reading", "type_mismatch"),
++    ]
++    options = {"max_errors": cap, "summarize": True}
++    plan = schema.estimate_workspace(mode="rows", **options)
++    for source in (rows, iter(rows)):
++        report = schema.validate_rows(source, memory_budget=plan.required_bytes, **options)
++        assert report.rows_examined == len(rows)
++        assert report.managed_bytes == plan.required_bytes
++        assert dict(report.capacities) == dict(plan.categories)
++        assert report.error_count == len(expected)
++        assert report.truncated == (len(expected) > cap)
++        assert [(error.row, error.field, error.code) for error in report.errors] == expected[:cap]
++        counts = Counter((None if code == "extra_field" else field, code) for _, field, code in expected)
++        assert {(group.field, group.code): group.count for group in report.failure_summary} == counts
++
++
