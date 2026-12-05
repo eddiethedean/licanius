@@ -218,14 +218,23 @@ def test_variable_width_uses_parallel_count_and_ordered_prefix(cap):
 
 
 @pytest.mark.parametrize(("annotation", "arrow_type"), [(str, pa.string()), (LargeUtf8, pa.large_string())])
-def test_unconstrained_arrow_text_utf8_work_can_use_parallel_partitions(annotation, arrow_type):
-    data = batch(pa.array(["word"] * 800_000, type=arrow_type))
+def test_unconstrained_arrow_text_scheduling_uses_visible_utf8_payload(annotation, arrow_type):
+    long_rows = 8192
+    values = ["é" * 2048] * long_rows + [""] * (800_000 + long_rows)
+    data = batch(pa.array(values, type=arrow_type))
     schema = model(annotation)
-    for source in (ArrayOnly(data), as_stream(data)):
-        report = schema.validate_many(source, workers=4)
-        assert report.valid and report.rows_examined == len(data)
-        if os.environ.get("LICANIUS_TEST_REQUIRE_PARALLEL") == "1":
-            assert report.effective_workers >= 2
+    for sliced, parallel in (
+        (data.slice(1, long_rows - 1), True),
+        (data.slice(long_rows, long_rows), False),
+        (data.slice(long_rows + long_rows), True),
+    ):
+        for source in (ArrayOnly(sliced), as_stream(sliced)):
+            report = schema.validate_many(source, workers=4, max_errors=0)
+            assert report.valid and report.rows_examined == len(sliced)
+            if not parallel:
+                assert report.effective_workers == 1
+            elif os.environ.get("LICANIUS_TEST_REQUIRE_PARALLEL") == "1":
+                assert report.effective_workers >= 2
 
 
 def test_flat_float_membership_preserves_numeric_precedence():

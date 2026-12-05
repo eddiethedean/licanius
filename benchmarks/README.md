@@ -387,6 +387,8 @@ Use `--groups regression text rules compile` to select workloads. The defaults u
 
 Set `candidate_build_commit` to the full Git commit ID used to build the candidate wheel. The runner records that supplied revision alongside its verified wheel hash. It resolves its own commit and lockfile from the checkout containing the script.
 
+The `text` group also runs unconstrained UTF-8 columns with one and four requested workers. At 8,192 rows it compares 16-byte and 4 KiB values. At 800,000 rows it compares empty and four-byte values. These cases report payload and offset bytes, effective workers, and exact validation results at cap zero.
+
 Run the native allocation probe independently of the wheel and RSS benchmarks.
 
 ```sh

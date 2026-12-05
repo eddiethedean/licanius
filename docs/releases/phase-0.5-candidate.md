@@ -136,3 +136,20 @@ The complete matrix was repeated on the same host with the macOS ARM64 wheel dow
 | 1,000,000 | 1 | 136.725 | 56,504 | 165,659,504 | 248.56 → 249.12 |
 | 1,000,000 | 4 | 38.684 | 65,464 | 165,659,504 | 248.53 → 249.25 |
 | 5,000,000 | 1 | 692.448 | 56,504 | 828,299,336 | 947.98 → 948.56 |
+
+## Unconstrained UTF-8 scheduling follow-up
+
+The verified CI wheel scheduled unconstrained text from row count alone. The local follow-up wheel uses the visible payload span in addition to accounting for per-value work. On Apple M4 Pro, the comparison alternated the wheel order across five fresh process pairs per configuration, with three warmups and seven timed calls per process. Both wheels validated the same prepared 32-bit-offset Arrow data at cap zero and checked the complete report outside timing. The candidate was built from the PR working tree. [Raw results, wheel hashes, and paired runner](phase-0.5-utf8-scheduling-macos-arm64.json.gz)
+
+| Rows | UTF-8 bytes per value | Requested workers | CI wheel effective workers | Follow-up effective workers | CI wheel median (ms) | Follow-up median (ms) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 8,192 | 16 | 1 | 1 | 1 | 0.104 | 0.098 |
+| 8,192 | 16 | 4 | 1 | 1 | 0.094 | 0.099 |
+| 8,192 | 4,096 | 1 | 1 | 1 | 9.702 | 9.706 |
+| 8,192 | 4,096 | 4 | 1 | 4 | 9.668 | 2.897 |
+| 800,000 | 0 | 1 | 1 | 1 | 3.758 | 3.728 |
+| 800,000 | 0 | 4 | 2 | 2 | 2.147 | 2.207 |
+| 800,000 | 4 | 1 | 1 | 1 | 5.073 | 5.230 |
+| 800,000 | 4 | 4 | 2 | 2 | 2.939 | 2.941 |
+
+The 32 MiB batch qualified for four partitions with the payload-based estimate. The 8,192 short values stayed serial, and the 800,000 empty or short values kept two effective workers with four requested. The short-value cases support keeping the per-row cost in the estimate.

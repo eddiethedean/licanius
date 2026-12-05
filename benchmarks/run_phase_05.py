@@ -40,6 +40,9 @@ def cases(groups):
         # Match the one-worker Unicode case in a single batch large enough
         # for the scheduler to use multiple partitions.
         yield "text:1000000:unicode:sparse:32:100:4:combined", ("candidate",)
+        for rows, value_bytes in ((8192, 16), (8192, 4096), (800_000, 0), (800_000, 4)):
+            for workers in (1, 4):
+                yield f"utf8:{rows}:{value_bytes}:{workers}", ("candidate",)
         for variant, width, cap, workers in (
             ("valid", 64, 0, 4), ("boundary", 64, 100, 4),
             ("dense", 64, 100_000, 4), ("sparse", 32, 100, 4),
@@ -253,10 +256,32 @@ def prepare_membership(scenario):
     return lambda: schema.validate_many(batch, summarize=True), verify, metadata, None
 
 
+def prepare_unconstrained_utf8(scenario):
+    import licanius as lc
+    import pyarrow as pa
+
+    class Text(lc.ValidationModel):
+        value: str
+
+    _, rows, value_bytes, workers = scenario.split(":")
+    rows, value_bytes, workers = map(int, (rows, value_bytes, workers))
+    value = "é" * (value_bytes // 2) + "a" * (value_bytes % 2)
+    column = pa.array([value] * rows, type=pa.string())
+    batch = pa.record_batch([column], names=["value"])
+    schema = Text.compile()
+    verify = report_verifier(rows, {}, [], 0, ["value"], False)
+    metadata = dict(rows=rows, requested_workers=workers, source_payload_bytes=rows * value_bytes,
+                    producer_buffer_bytes=batch.get_total_buffer_size(),
+                    source_offset_bytes=column.buffers()[1].size, source_validity_bytes=0)
+    return lambda: schema.validate_many(batch, workers=workers, max_errors=0), verify, metadata, None
+
+
 def prepare(scenario, engine):
     category = scenario.split(":")[0]
     if category == "membership":
         return prepare_membership(scenario)
+    if category == "utf8":
+        return prepare_unconstrained_utf8(scenario)
     if category in {"text", "chunked", "records"}:
         return prepare_text(scenario, engine)
     if category == "compile":
@@ -349,7 +374,7 @@ def main():
             for engine in order:
                 measure(index, scenario, engine, "timing")
     for scenario, engines in matrix:
-        if scenario.startswith(("text:", "chunked:", "compile:", "records:")):
+        if scenario.startswith(("text:", "utf8:", "chunked:", "compile:", "records:")):
             for engine in engines:
                 measure(0, scenario, engine, "first_call_rss")
 

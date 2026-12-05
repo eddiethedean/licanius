@@ -6,12 +6,15 @@ use crate::{
     ArrowStorage, CompiledSchema, FailureCounts, PARALLEL_SAMPLE_CAP, PrimitiveType, SchemaIssue,
     SchemaPlan, ValidationReport, WorkspacePlan, reserve_schema_issues,
 };
-use arrow_array::RecordBatch;
+use arrow_array::{Array, GenericBinaryArray, OffsetSizeTrait, RecordBatch};
+use arrow_schema::DataType;
 use rayon::prelude::*;
+use std::mem::size_of;
 use std::ops::Range;
 use std::thread::{self, JoinHandle};
 
 const MIN_PARTITION_BYTES: usize = 4 * 1024 * 1024;
+const UTF8_ROW_WORK: usize = 8;
 
 #[derive(Default)]
 struct Executor {
@@ -364,8 +367,8 @@ fn available_details(remaining: usize, count: u64) -> usize {
     remaining.min(usize::try_from(count).unwrap_or(usize::MAX))
 }
 
-// Estimate touched input, with a cost weight for combined scalar rules. Null
-// payloads, mathematically vacuous fields and all-valid bitmaps cost no scan.
+// Estimate touched input, with a cost weight for combined scalar rules.
+// Skip vacuous fields, all-null payloads and all-valid bitmaps.
 fn estimated_work(schema: &CompiledSchema, batch: &RecordBatch) -> Result<usize, CoreError> {
     let rows = batch.num_rows();
     schema
@@ -389,15 +392,24 @@ fn estimated_work(schema: &CompiledSchema, batch: &RecordBatch) -> Result<usize,
                     PrimitiveType::LargeUtf8 | PrimitiveType::LargeBinary => 8,
                     _ => 4,
                 };
-                let validates_utf8 = field.primitive.is_text()
-                    && matches!(
-                        array.data_type(),
-                        arrow_schema::DataType::Binary | arrow_schema::DataType::LargeBinary
-                    );
-                if validates_utf8 || schema.scalar_rules(index).is_some() {
-                    (rows - nulls).saturating_mul(bytes_per_offset + 8)
+                if schema.scalar_rules(index).is_some() {
+                    (rows - nulls).saturating_mul(bytes_per_offset + UTF8_ROW_WORK)
                 } else {
-                    0
+                    match (field.primitive, array.data_type()) {
+                        (PrimitiveType::Utf8, DataType::Binary) => utf8_validation_work::<i32>(
+                            array.as_ref(),
+                            rows - nulls,
+                            field.primitive,
+                        )?,
+                        (PrimitiveType::LargeUtf8, DataType::LargeBinary) => {
+                            utf8_validation_work::<i64>(
+                                array.as_ref(),
+                                rows - nulls,
+                                field.primitive,
+                            )?
+                        }
+                        _ => 0,
+                    }
                 }
             } else if rule.validates_values() || schema.scalar_rules(index).is_some() {
                 let bytes = match field.primitive {
@@ -429,6 +441,29 @@ fn estimated_work(schema: &CompiledSchema, batch: &RecordBatch) -> Result<usize,
                 .saturating_add(value_work)
                 .saturating_add(validity_work))
         })
+}
+
+fn utf8_validation_work<O: OffsetSizeTrait>(
+    array: &dyn Array,
+    present: usize,
+    primitive: PrimitiveType,
+) -> Result<usize, CoreError> {
+    if present == 0 {
+        return Ok(0);
+    }
+    let binary = array
+        .as_any()
+        .downcast_ref::<GenericBinaryArray<O>>()
+        .ok_or(CoreError::PhysicalType(primitive))?;
+    let offsets = binary.value_offsets();
+    // These are the endpoints of the sliced array. With mixed validity the
+    // span is an upper bound, so estimating work needs no additional pass.
+    let payload = offsets[binary.len()].as_usize() - offsets[0].as_usize();
+    // Many short or empty values still incur per-value scan work.
+    let value_work = payload.max(present.saturating_mul(UTF8_ROW_WORK));
+    Ok(present
+        .saturating_mul(size_of::<O>())
+        .saturating_add(value_work))
 }
 
 #[cfg(test)]
