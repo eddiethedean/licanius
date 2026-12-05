@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import gc
-from importlib.metadata import distributions
+from importlib.metadata import distributions, version
 import json
 import os
 from pathlib import Path
@@ -21,7 +21,7 @@ from typing import Annotated
 from uuid import UUID
 
 from run_phase_02 import cpu_model
-from run_phase_03 import check_artifact, report_verifier, require
+from run_phase_03 import check_artifact, report_verifier, require, use_verified_installation
 from run_phase_05 import token_cases
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -464,13 +464,18 @@ def benchmark(workload, variant, engine, workers, warmups, samples):
 
 def run_matrix(args):
     manifest = json.loads((ROOT / "docs/releases/0.5.0-release-manifest.json").read_text())
-    wheel = check_artifact(Path(site.getsitepackages()[0]), args.wheel)
+    package_path = Path(site.getsitepackages()[0]).resolve()
+    wheel = check_artifact(package_path, args.wheel)
     require(manifest["files"].get(wheel["filename"]) == wheel["sha256"], "expected a published 0.5.0 wheel")
+    with use_verified_installation(package_path):
+        formats = format_matrix()
+        packages = dict(sorted((pkg.metadata["Name"], pkg.version) for pkg in distributions()))
+        packages["licanius"] = version("licanius")
     result = {"release_commit": manifest["commit"], "wheel": wheel, "cpu": cpu_model(),
               "platform": platform.platform(), "python": platform.python_version(),
-              "packages": dict(sorted((pkg.metadata["Name"], pkg.version) for pkg in distributions())),
+              "packages": packages,
               "seed": SEED, "cap": CAP, "processes": args.processes, "warmups": args.warmups,
-              "samples_per_process": args.samples, "timings": {}, "formats": format_matrix()}
+              "samples_per_process": args.samples, "timings": {}, "formats": formats}
     cases = [(workload, variant, engine, threads)
              for workload in args.workloads
              for variant in ("valid", "sparse")
@@ -485,6 +490,8 @@ def run_matrix(args):
                        OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
             command = [sys.executable, str(Path(__file__).resolve()), "--worker", workload, variant,
                        engine, str(threads), "--warmups", str(args.warmups), "--samples", str(args.samples)]
+            if engine == "licanius":
+                command.extend(("--package-path", str(package_path)))
             measurement = json.loads(subprocess.check_output(command, env=env, timeout=180))
             entry = result["timings"].setdefault(key, {"workload": workload, "variant": variant,
                                                       "engine": engine, "workers": threads, "runs": []})
@@ -506,12 +513,19 @@ def main():
     parser.add_argument("--warmups", type=int, default=2)
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--worker", nargs=4, metavar=("WORKLOAD", "VARIANT", "ENGINE", "WORKERS"))
+    parser.add_argument("--package-path", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.processes < 1 or args.warmups < 0 or args.samples < 1:
         parser.error("invalid repetition counts")
     if args.worker:
         workload, variant, engine, workers = args.worker
-        print(json.dumps(benchmark(workload, variant, engine, int(workers), args.warmups, args.samples)))
+        inputs = (workload, variant, engine, int(workers), args.warmups, args.samples)
+        if args.package_path is None:
+            result = benchmark(*inputs)
+        else:
+            with use_verified_installation(args.package_path):
+                result = benchmark(*inputs)
+        print(json.dumps(result))
     elif args.wheel is None or args.output is None:
         parser.error("--wheel and --output are required")
     else:

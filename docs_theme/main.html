@@ -56,7 +56,7 @@ report = schema.<span class="lc-c-call">validate_many</span>(
       <div class="lc-status">
         <div class="lc-status__published">
           <span class="lc-status__dot" aria-hidden="true"></span>
-          <a href="{{ 'docs/releases/0.5.0/' | url }}">0.5.0 release notes</a>
+          <a href="{{ ('docs/releases/' ~ page.meta.licanius_release ~ '/') | url }}">{{ page.meta.licanius_release }} release notes</a>
           <span>Python 3.11+</span>
         </div>
         <a class="lc-status__candidate" href="{{ 'docs/releases/0.4.0/' | url }}">

@@ -207,6 +207,21 @@ def main():
         print(case, values)
     for key in ("regression_review", "missed_speed_targets", "workspace_differences"):
         print(f"{key}: {json.dumps(result[key])}")
+    if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with Path(summary_path).open("a", encoding="utf-8") as summary:
+            print("### Python record benchmark gates", file=summary)
+            print(file=summary)
+            for label, key in (
+                ("Regressions to investigate", "regression_review"),
+                ("Missed speed targets", "missed_speed_targets"),
+                ("Workspace differences", "workspace_differences"),
+            ):
+                print(f"- {label} — {len(result[key])}", file=summary)
+                for item in result[key]:
+                    case = item if isinstance(item, str) else item["case"]
+                    print(f"  - `{case}`", file=summary)
+    if result["missed_speed_targets"] or result["workspace_differences"]:
+        raise SystemExit("Benchmark gates failed. The completed evidence was saved.")
 
 
 if __name__ == "__main__":

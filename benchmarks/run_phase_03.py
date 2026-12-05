@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import gc
 from importlib.machinery import EXTENSION_SUFFIXES
 from importlib.metadata import version
@@ -518,15 +519,35 @@ def prepare(scenario, engine):
 def worker(args, prepare_case=None, *, verify_every_call=False):
     if not args.package_path:
         return _run_worker(args, prepare_case, verify_every_call)
+    with use_verified_installation(Path(args.package_path)):
+        return _run_worker(args, prepare_case, verify_every_call)
+
+
+@contextmanager
+def use_verified_installation(site: Path):
+    """Select a wheel-checked installation before importing its Python and native modules."""
+    expected = site.resolve() / "licanius"
     # Measure the verified sources even if a reused installation has stale bytecode.
     with TemporaryDirectory(prefix="licanius-benchmark-") as cache:
         previous_cache = sys.pycache_prefix
         previous_write = sys.dont_write_bytecode
         sys.pycache_prefix = cache
         sys.dont_write_bytecode = True
+        sys.path.insert(0, str(expected.parent))
         try:
-            return _run_worker(args, prepare_case, verify_every_call)
+            import licanius
+            from licanius import _native
+
+            # Startup hooks can import a different wheel before sys.path changes.
+            for module, names in ((licanius, ("__init__.py",)), (_native, NATIVE_MODULE_FILES)):
+                loaded_from = getattr(module, "__file__", None)
+                if loaded_from is None or Path(loaded_from).resolve() not in {expected / name for name in names}:
+                    raise RuntimeError(
+                        f"expected {module.__name__} in {expected}, loaded from {loaded_from}"
+                    )
+            yield
         finally:
+            sys.path.remove(str(expected.parent))
             sys.pycache_prefix = previous_cache
             sys.dont_write_bytecode = previous_write
 
@@ -542,21 +563,6 @@ def _rss_hwm():
 
 
 def _run_worker(args, prepare_case, verify_every_call):
-    if args.package_path:
-        site = Path(args.package_path).resolve()
-        sys.path.insert(0, str(site))
-
-        import licanius
-        from licanius import _native
-
-        expected = site / "licanius"
-        # Python startup hooks can import a different install before sys.path changes.
-        for module, names in ((licanius, ("__init__.py",)), (_native, NATIVE_MODULE_FILES)):
-            loaded_from = getattr(module, "__file__", None)
-            if loaded_from is None or Path(loaded_from).resolve() not in {expected / name for name in names}:
-                raise RuntimeError(
-                    f"expected {module.__name__} in {expected}, loaded from {loaded_from}"
-                )
     call, verify, metadata, executor = (prepare_case or prepare)(args.scenario, args.engine)
     sample_before_verification = getattr(args, "sample_before_verification", False)
     try:

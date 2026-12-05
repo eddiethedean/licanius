@@ -38,6 +38,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Text and binary rules](docs/guide/SCHEMAS.md#text-binary-and-membership)" in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
+    assert frontmatter["licanius_release"] == "0.5.1"
+    assert (destination / f"docs/releases/{frontmatter['licanius_release']}.md").is_file()
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
     for heading, previous_slug in (
         ("Python records", "quick-start"),
@@ -142,7 +144,7 @@ def test_documentation_staging_refuses_to_replace_unowned_directory(tmp_path):
 
 def test_homepage_without_metrics_leaves_markdown_unchanged():
     source = "# Documentation\n\nNo benchmark data.\n"
-    assert homepage_metadata(source) == source
+    assert homepage_metadata(source, "0.5.1") == source
 
 
 def test_homepage_code_example_is_executable(capsys):

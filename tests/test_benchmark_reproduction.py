@@ -1,6 +1,10 @@
+import gzip
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -116,3 +120,72 @@ def test_patch_evidence_gates_peer_arrow_and_compile_cases(monkeypatch):
     assert patch.record_results(runs, "linux")[2] == []
     with pytest.raises(RuntimeError, match="rounds differ"):
         patch.record_results(runs[:-1], "release")
+
+
+@pytest.mark.parametrize(("profile", "candidate_ns", "managed_bytes", "fails"), [
+    ("release", 120, 100, True),
+    ("release", 80, 200, True),
+    ("linux", 120, 100, False),
+])
+def test_patch_runner_saves_evidence_and_signals_mandatory_gate_failures(
+    monkeypatch, tmp_path, profile, candidate_ns, managed_bytes, fails,
+):
+    benchmarks = Path(__file__).resolve().parents[1] / "benchmarks"
+    monkeypatch.syspath_prepend(str(benchmarks))
+    import python_record_candidates as patch
+
+    manifest = json.loads((patch.ROOT / "docs/releases/0.5.0-release-manifest.json").read_text())
+    baseline, baseline_sha = next(iter(manifest["files"].items()))
+    output = tmp_path / "evidence.json.gz"
+    step_summary = tmp_path / "step-summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(step_summary))
+    monkeypatch.setattr(sys, "argv", [
+        "runner", "--profile", profile, "--rounds", "1",
+        "--build", "published", baseline, "published-site",
+        "--build", "candidate", "licanius-0.5.1-test.whl", "candidate-site",
+        "--output", str(output),
+    ])
+    monkeypatch.setattr(patch, "check_artifact", lambda site, wheel: {
+        "filename": wheel.name, "sha256": baseline_sha if wheel.name == baseline else "candidate-sha",
+    })
+    monkeypatch.setattr(patch, "version", lambda _: "2.13.4")
+    monkeypatch.setitem(sys.modules, "psutil", SimpleNamespace(
+        virtual_memory=lambda: SimpleNamespace(total=1),
+    ))
+    monkeypatch.setattr(patch, "workloads", lambda _: (("wide:valid",), ("records-memory:100000",)))
+
+    def parent_run(script, scenario, engine, site, index, *args, **kwargs):
+        return {"scenario": scenario, "engine": engine, "fresh_process_index": index,
+                "median_ns": candidate_ns if engine == "candidate" else 100,
+                "verification": {"managed_bytes": managed_bytes if engine == "candidate" else 100}}
+
+    monkeypatch.setattr(patch, "parent_run", parent_run)
+    if fails:
+        with pytest.raises(SystemExit, match="Benchmark gates failed"):
+            patch.main()
+    else:
+        patch.main()
+    with gzip.open(output, "rt", encoding="utf-8") as source:
+        evidence = json.load(source)
+    assert evidence["complete"]
+    assert bool(evidence["missed_speed_targets"]) == (profile == "release" and candidate_ns >= 100)
+    assert bool(evidence["workspace_differences"]) == (managed_bytes != 100)
+    assert bool(evidence["regression_review"]) == (candidate_ns > 115)
+    if candidate_ns > 115:
+        assert "Regressions to investigate — 1\n  - `wide:valid`" in step_summary.read_text()
+
+
+def test_text_peer_worker_uses_selected_installation(tmp_path):
+    import licanius
+
+    shadow = tmp_path / "licanius"
+    shadow.mkdir()
+    (shadow / "__init__.py").write_text("raise RuntimeError('shadowed wheel')\n", encoding="utf-8")
+    benchmarks = Path(__file__).resolve().parents[1] / "benchmarks"
+    installed_site = Path(licanius.__file__).resolve().parents[1]
+    run = subprocess.run([
+        sys.executable, str(benchmarks / "phase05_peers.py"),
+        "--worker", "python", "valid", "licanius", "1",
+        "--warmups", "0", "--samples", "1", "--package-path", str(installed_site),
+    ], env={**os.environ, "PYTHONPATH": str(tmp_path)}, check=True, capture_output=True, text=True)
+    assert json.loads(run.stdout)["verified"]["error_count"] == 0

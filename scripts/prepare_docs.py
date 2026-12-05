@@ -19,7 +19,7 @@ DEST = ROOT / ".docs-source"
 MARKER = ".licanius-docs-source"
 
 
-def homepage_metadata(text: str) -> str:
+def homepage_metadata(text: str, release_version: str) -> str:
     """Reuse the measured metrics table in the README for the visual homepage."""
     match = re.search(
         r'^## (?:<a name="[^"]+"></a>)?Benchmarks\n\n'
@@ -35,7 +35,11 @@ def homepage_metadata(text: str) -> str:
     for row in match.group("rows").splitlines():
         label, value, _ = (cell.strip() for cell in row.strip("|").split("|"))
         cards.append({"label": label, "value": value.strip("*")})
-    metadata = {"licanius_cards": cards, "hide": ["navigation", "toc"]}
+    metadata = {
+        "licanius_cards": cards,
+        "licanius_release": release_version,
+        "hide": ["navigation", "toc"],
+    }
     # The themed hero replaces the introduction. Keep its staged links
     # available to MkDocs' validator.
     wrapper = '<div class="lc-readme-duplicate" markdown data-search-exclude>'
@@ -83,7 +87,8 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
     version_link = re.search(
         r"\[Documentation\]\(https://licanius\.readthedocs\.io/en/(v[0-9]+(?:\.[0-9]+)+)/\)", readme,
     )
-    version_path = re.escape(version_link[1] if version_link else f"v{project['version']}")
+    release_version = version_link[1][1:] if version_link else project["version"]
+    version_path = re.escape(f"v{release_version}")
     for path in destination.rglob("*.md"):
         text = path.read_text(encoding="utf-8")
 
@@ -151,7 +156,7 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
                 lambda m: m.group(1) if (destination / m.group(1)).is_file() else m.group(0),
                 text,
             )
-            text = homepage_metadata(text)
+            text = homepage_metadata(text, release_version)
         path.write_text(text, encoding="utf-8")
 
 
