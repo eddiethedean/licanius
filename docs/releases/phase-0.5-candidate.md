@@ -91,3 +91,48 @@ For each cap, the probe reserved the exact planned workspace and scanned 2,048 p
 | 0 | 776 | 112 | 0 |
 | 100 | 56,376 | 112 | 0 |
 | 1,025 | 570,748 | 112 | 0 |
+
+## Release readiness benchmark rerun
+
+GitHub CI passed the eight-wheel matrix, the source-distribution rebuild, and bundle assembly for `57a2d348dff98fd5905fc40b92004d8724d6bdfe`. All nine downloaded distribution hashes matched the CI manifest. [CI run](https://github.com/eddiethedean/licanius/actions/runs/47475409708) · [Candidate manifest](phase-0.5-readiness-ci-manifest.json)
+
+### Local wheel
+
+The full matrix ran again on Apple M4 Pro with macOS 26.7.3, CPython 3.11.15, PyArrow 23.0.1, and Rust 1.96.0. The installed release-profile 0.5.0 wheel came from the clean `57a2d348dff98fd5905fc40b92004d8724d6bdfe` checkout and had SHA-256 `56f7c53fa3b76adf3b35692ff1d5c5ef2b8328a5f08b65bff17a397bc0ed360e`. The 0.4.0 comparator matched the published wheel hash above. All 231 timing processes and 41 separate first-call RSS processes completed. The runner used three fresh processes per configuration, two warmups, and five timed samples per timing process. Each result was checked outside timing. [Raw results](phase-0.5-readiness-macos-arm64.json.gz) · [Reproduction](../../benchmarks/README.md#phase-05-variable-width-scalars)
+
+The paired change is the median of within-round latency ratios. All ten inherited workloads stayed below the +15% median investigation threshold. The unrounded per-round results, including individual observations above the threshold, are in the archive.
+
+| Prepared workload | Published 0.4.0 (ms) | Candidate (ms) | Paired change |
+|---|---:|---:|---:|
+| Empty Arrow | 0.0044 | 0.0050 | +1.93% |
+| 10K valid Arrow rows | 0.0117 | 0.0111 | −7.98% |
+| 5M valid Arrow rows | 1.905 | 1.903 | +3.62% |
+| 1M dense-invalid Arrow rows, cap 100 | 0.382 | 0.419 | +9.55% |
+| 1M dense-invalid Arrow rows, cap 100K | 25.110 | 25.452 | +1.26% |
+| 5M dictionary rows | 1.162 | 1.161 | +0.19% |
+| 20M run-end rows, mixed failures | 0.0323 | 0.0341 | +8.14% |
+| 100K strict Python records | 5.703 | 4.803 | −16.46% |
+| 100K coercibility checks | 8.669 | 8.408 | −2.54% |
+| 100K normalized Python records | 14.682 | 14.480 | −1.37% |
+
+The mixed-Unicode and binary workload uses 32-bit offsets, 1% invalid rows, exact summaries, and cap 100. The first-call sample includes the process and prepared input. The worker comparison uses the same prepared one-million-row batch.
+
+| Rows | Effective workers | Median (ms) | Managed bytes | Producer buffer bytes | Sampled RSS baseline → peak (MiB) |
+|---:|---:|---:|---:|---:|---:|
+| 100,000 | 1 | 13.869 | 56,504 | 16,565,864 | 105.95 → 106.55 |
+| 1,000,000 | 1 | 136.139 | 56,504 | 165,659,504 | 248.48 → 249.06 |
+| 1,000,000 | 4 | 37.851 | 65,464 | 165,659,504 | 248.92 → 249.67 |
+| 5,000,000 | 1 | 676.000 | 56,504 | 828,299,336 | 784.61 → 889.66 |
+
+Two additional first-call processes repeated the five-million-row mixed-Unicode case. Sampled RSS rose from 756.48 to 925.22 MiB and from 948.08 to 948.67 MiB. The three runs each reserved 56,504 managed bytes and used the same 828,299,336 bytes of producer buffer capacity. Process RSS and the amount of producer memory resident before the call can vary between workers. The archive retains both follow-ups.
+
+### Verified CI wheel
+
+The complete matrix was repeated on the same host with the macOS ARM64 wheel downloaded from the tested bundle. Its SHA-256 `fd490492f93f99f61347a8f5ca88fbd4b89298ce9c6dc0f2f20805bc45b32209` matches the manifest. The same 0.4.0 baseline, timing protocol, and fixture oracles applied. Across the ten inherited workloads the paired median changes ranged from −5.67% for strict Python records to +8.35% for five million valid fixed-width Arrow rows. All ten were below the +15% investigation threshold. [Raw results](phase-0.5-readiness-ci-macos-arm64.json.gz)
+
+| Mixed-Unicode and binary rows | Effective workers | Median (ms) | Managed bytes | Producer buffer bytes | Sampled RSS baseline → peak (MiB) |
+|---:|---:|---:|---:|---:|---:|
+| 100,000 | 1 | 13.505 | 56,504 | 16,565,864 | 106.73 → 107.31 |
+| 1,000,000 | 1 | 136.725 | 56,504 | 165,659,504 | 248.56 → 249.12 |
+| 1,000,000 | 4 | 38.684 | 65,464 | 165,659,504 | 248.53 → 249.25 |
+| 5,000,000 | 1 | 692.448 | 56,504 | 828,299,336 | 947.98 → 948.56 |
