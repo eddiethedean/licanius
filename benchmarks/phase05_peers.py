@@ -1,4 +1,4 @@
-"""Compare the published Licanius 0.5.0 wheel with text and binary validation peers."""
+"""Compare published Licanius wheels with text and binary validation peers."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from run_phase_03 import check_artifact, report_verifier, require, use_verified_
 from run_phase_05 import token_cases
 
 ROOT = Path(__file__).resolve().parents[1]
+BASELINE_MANIFEST = ROOT / "docs/releases/0.5.0-release-manifest.json"
 CAP = 100
 SEED = 505072
 ARROW_ROWS = 1_000_000
@@ -462,20 +463,50 @@ def benchmark(workload, variant, engine, workers, warmups, samples):
             "wall_ns": wall, "cpu_ns": cpu, "verified": observations[0]}
 
 
+def verified_release(package_path, wheel_path, manifest_path):
+    manifest = json.loads(manifest_path.read_text())
+    wheel = check_artifact(package_path, wheel_path)
+    require(manifest["files"].get(wheel["filename"]) == wheel["sha256"],
+            f"wheel SHA-256 does not match {manifest_path}")
+    return {"release_commit": manifest["commit"], "version": manifest["version"], "wheel": wheel}
+
+
+def measure_case(result, args, workload, variant, engine, threads, name, package_path, round_index):
+    key = f"{workload}:{variant}:{name}:{threads}"
+    env = dict(os.environ, POLARS_MAX_THREADS=str(threads), PYTHONHASHSEED="0",
+               OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
+    command = [sys.executable, str(Path(__file__).resolve()), "--worker", workload, variant,
+               engine, str(threads), "--warmups", str(args.warmups), "--samples", str(args.samples)]
+    if engine == "licanius":
+        command.extend(("--package-path", str(package_path)))
+    measurement = json.loads(subprocess.check_output(command, env=env, timeout=180))
+    entry = result["timings"].setdefault(key, {"workload": workload, "variant": variant,
+                                              "engine": name, "workers": threads, "runs": []})
+    entry["runs"].append(measurement)
+    entry["median_ms"] = median(median(run["wall_ns"]) for run in entry["runs"]) / 1_000_000
+    print(f"{round_index + 1}/{args.processes} {key} {entry['median_ms']:.3f} ms", flush=True)
+
+
 def run_matrix(args):
-    manifest = json.loads((ROOT / "docs/releases/0.5.0-release-manifest.json").read_text())
-    package_path = Path(site.getsitepackages()[0]).resolve()
-    wheel = check_artifact(package_path, args.wheel)
-    require(manifest["files"].get(wheel["filename"]) == wheel["sha256"], "expected a published 0.5.0 wheel")
+    package_path = (args.site or Path(site.getsitepackages()[0])).resolve()
+    release = verified_release(package_path, args.wheel, args.manifest)
+    baseline_path = None
+    baseline = None
+    if args.baseline:
+        baseline_wheel, baseline_path = args.baseline
+        baseline = verified_release(baseline_path, baseline_wheel, BASELINE_MANIFEST)
     with use_verified_installation(package_path):
         formats = format_matrix()
         packages = dict(sorted((pkg.metadata["Name"], pkg.version) for pkg in distributions()))
         packages["licanius"] = version("licanius")
-    result = {"release_commit": manifest["commit"], "wheel": wheel, "cpu": cpu_model(),
+    require(packages["licanius"] == release["version"], "measured package version differs from the release")
+    result = {**release, "cpu": cpu_model(),
               "platform": platform.platform(), "python": platform.python_version(),
               "packages": packages,
               "seed": SEED, "cap": CAP, "processes": args.processes, "warmups": args.warmups,
               "samples_per_process": args.samples, "timings": {}, "formats": formats}
+    if baseline:
+        result["paired_baseline"] = baseline
     cases = [(workload, variant, engine, threads)
              for workload in args.workloads
              for variant in ("valid", "sparse")
@@ -485,19 +516,13 @@ def run_matrix(args):
     for round_index in range(args.processes):
         order.shuffle(cases)
         for workload, variant, engine, threads in cases:
-            key = f"{workload}:{variant}:{engine}:{threads}"
-            env = dict(os.environ, POLARS_MAX_THREADS=str(threads), PYTHONHASHSEED="0",
-                       OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
-            command = [sys.executable, str(Path(__file__).resolve()), "--worker", workload, variant,
-                       engine, str(threads), "--warmups", str(args.warmups), "--samples", str(args.samples)]
-            if engine == "licanius":
-                command.extend(("--package-path", str(package_path)))
-            measurement = json.loads(subprocess.check_output(command, env=env, timeout=180))
-            entry = result["timings"].setdefault(key, {"workload": workload, "variant": variant,
-                                                      "engine": engine, "workers": threads, "runs": []})
-            entry["runs"].append(measurement)
-            entry["median_ms"] = median(median(run["wall_ns"]) for run in entry["runs"]) / 1_000_000
-            print(f"{round_index + 1}/{args.processes} {key} {entry['median_ms']:.3f} ms", flush=True)
+            measurements = [(engine, package_path)]
+            if engine == "licanius" and baseline_path is not None:
+                measurements.append(("licanius-baseline", baseline_path))
+                if round_index % 2:
+                    measurements.reverse()
+            for name, measured_path in measurements:
+                measure_case(result, args, workload, variant, engine, threads, name, measured_path, round_index)
     for entry in result["timings"].values():
         require(all(run["verified"] == entry["runs"][0]["verified"] for run in entry["runs"]),
                 "verified result changed across processes")
@@ -507,6 +532,10 @@ def run_matrix(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wheel", type=Path)
+    parser.add_argument("--site", type=Path, help="Wheel installation directory, defaulting to the active environment")
+    parser.add_argument("--manifest", type=Path, default=BASELINE_MANIFEST, help="Expected release wheel hashes")
+    parser.add_argument("--baseline", type=Path, nargs=2, metavar=("WHEEL", "SITE"),
+                        help="Alternate the published 0.5.0 wheel with each Licanius timing")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--workloads", nargs="+", choices=CASES, default=list(CASES))
     parser.add_argument("--processes", type=int, default=3)

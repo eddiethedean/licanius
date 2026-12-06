@@ -426,6 +426,24 @@ python benchmarks/phase05_peers.py \
 
 The output records installed dependency versions, worker settings, all timed samples, verified results, and the format acceptance matrix. Use `--workloads mixed text python` to select the workloads. [Results and output contracts](../docs/releases/0.5.0-text-peers.md)
 
+### Repeat with published 0.5.1
+
+Keep the peer environment and the verified 0.5.0 wheel from the commands above. Install 0.5.1 in a separate directory. The runner verifies both installed packages and alternates the two Licanius versions for each workload while running each peer in the same study.
+
+```bash
+python -m pip download --only-binary=:all: --no-deps licanius==0.5.1 -d ./wheels
+python -m pip install --no-deps --target ./peer-site-051 \
+  ./wheels/licanius-0.5.1-cp311-abi3-macosx_11_0_arm64.whl
+baseline_site=$(python -c 'import site; print(site.getsitepackages()[0])')
+python benchmarks/phase05_peers.py \
+  --wheel ./wheels/licanius-0.5.1-cp311-abi3-macosx_11_0_arm64.whl \
+  --manifest docs/releases/0.5.1-release-manifest.json --site ./peer-site-051 \
+  --baseline ./wheels/licanius-0.5.0-cp311-abi3-macosx_11_0_arm64.whl "$baseline_site" \
+  --output phase-0.5.1-peers.json
+```
+
+Use the patch runner below with the same 0.5.1 wheel for the eight expanded Pydantic cases. Pass a `--case` for each combination of `repeated`, `distinct`, `multibyte`, and `wide` with `:valid` and `:sparse`. [Published-wheel peer results](../docs/releases/0.5.1-text-peers.md)
+
 ## 0.5.1 patch performance gates
 
 Use CPython 3.11 with `numpy==2.4.3`, `pyarrow==23.0.1`, `psutil==7.2.2`, and `pydantic==2.13.4`. Download the published 0.5.0 wheel and retain the 0.5.1 release-profile candidate wheel. Install each into a separate directory with `python -m pip install --no-deps --target /path/to/site /path/to/wheel`.

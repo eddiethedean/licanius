@@ -36,6 +36,8 @@ On Apple M4 Pro, the installed 0.5.1 candidate used 19%–56% less wall time tha
 
 ![Median wall time for Licanius 0.5.0, the Licanius 0.5.1 candidate, and Pydantic 2.13.4 across eight prepared-record cases](benchmark-graphics/phase-0.5.1-python-records.png)
 
+The published-wheel rerun includes the eight Pydantic cases and the full six-peer study for Arrow and prepared Python dictionaries. [Published 0.5.1 peer results](releases/0.5.1-text-peers.md)
+
 ## Text and binary workloads
 
 The 0.5 release candidate with payload-aware UTF-8 scheduling was measured on macOS ARM64 with PyArrow 23.0.1. The plots compare one million prepared Arrow rows with a text field and a binary field, a 1% injected invalid row rate, exact summaries, and a cap of 100. The checks cover Unicode code-point length, literal containment, and binary byte length. Each latency is the median of three fresh-process medians.
