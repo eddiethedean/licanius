@@ -12,9 +12,11 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
 import sys
 import sysconfig
+import tarfile
 import tempfile
 from zipfile import ZipFile
 
@@ -27,9 +29,11 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _tool_version(command: list[str]) -> str | None:
+def _tool_version(command: list[str], *, cwd: Path | None = None) -> str | None:
     try:
-        return subprocess.run(command, check=True, text=True, capture_output=True).stdout.strip()
+        return subprocess.run(
+            command, cwd=cwd, check=True, text=True, capture_output=True,
+        ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return None
 
@@ -45,18 +49,57 @@ def _report_behavior(report: object) -> dict[str, object]:
     return asdict(report)
 
 
+def _require(condition: bool, message: str) -> None:
+    if not condition:
+        raise RuntimeError(message)
+
+
 def _check_report(
     report: object,
     expected_issues: list[tuple[int, int | None, str | None, str]],
     expected_count: int,
     expected_rows: int = 2,
 ) -> None:
-    assert _issues(report) == expected_issues
-    assert report.error_count == expected_count
-    assert report.rows_examined == expected_rows
-    assert report.valid is (expected_count == 0)
-    assert report.truncated is (expected_count > len(report.errors))
-    assert report.managed_bytes == sum(size for _, size in report.capacities)
+    _require(_issues(report) == expected_issues, "unexpected ordered findings")
+    _require(
+        report.error_count == expected_count,
+        f"expected {expected_count} errors, got {report.error_count}",
+    )
+    _require(
+        report.rows_examined == expected_rows,
+        f"expected {expected_rows} rows, got {report.rows_examined}",
+    )
+    _require(report.valid is (expected_count == 0), "unexpected report validity")
+    _require(report.truncated is (expected_count > len(report.errors)), "unexpected report truncation")
+    _require(
+        report.managed_bytes == sum(size for _, size in report.capacities),
+        "report capacities do not add up to managed bytes",
+    )
+
+
+def _check_summary(report: object, expected_count: int) -> None:
+    summary = report.failure_summary
+    _require(summary is not None, "missing failure summary")
+    _require(sum(item.count for item in summary) == expected_count, "unexpected failure summary total")
+
+
+def _check_normalized_output(output, expected, keys, route: str) -> None:
+    _require(
+        type(output) is list and len(output) == len(expected),
+        f"{route}: expected an exact list of rows",
+    )
+    for index, (row, expected_row) in enumerate(zip(output, expected, strict=True)):
+        _require(type(row) is dict, f"{route}: row {index} must be an exact dict")
+        _require(
+            all(type(key) is str for key in row) and list(row) == keys,
+            f"{route}: unexpected keys or key order in row {index}",
+        )
+        for key, expected_value in expected_row.items():
+            value = row[key]
+            _require(
+                type(value) is type(expected_value) and value == expected_value,
+                f"{route}: incorrect type or value for row {index}, field {key}",
+            )
 
 
 def _verify_installed_wheel(site: Path, wheel: Path) -> int:
@@ -123,8 +166,7 @@ def _capture(site: Path) -> dict[str, object]:
     json_strict = schema.validate_json(payload, max_errors=3)
     _check_report(row_strict, strict_issues, 4)
     _check_report(json_strict, strict_issues, 4)
-    assert row_strict.failure_summary is not None
-    assert sum(item.count for item in row_strict.failure_summary) == 4
+    _check_summary(row_strict, 4)
 
     strict_full_issues = [
         *strict_issues,
@@ -139,8 +181,7 @@ def _capture(site: Path) -> dict[str, object]:
     json_coercion = schema.validate_json(payload, max_errors=3, coerce=True)
     _check_report(row_coercion, coercion_issues, 3)
     _check_report(json_coercion, coercion_issues, 3)
-    assert row_coercion.failure_summary is not None
-    assert sum(item.count for item in row_coercion.failure_summary) == 3
+    _check_summary(row_coercion, 3)
 
     row_output_report, row_output_failure = schema.coerce_rows(
         rows, max_errors=3, summarize=True,
@@ -148,18 +189,21 @@ def _capture(site: Path) -> dict[str, object]:
     json_output_report, json_output_failure = schema.coerce_json(payload, max_errors=3)
     _check_report(row_output_report, coercion_issues, 3)
     _check_report(json_output_report, coercion_issues, 3)
-    assert row_output_failure is json_output_failure is None
+    _require(row_output_failure is json_output_failure is None, "invalid inputs produced normalized rows")
 
     valid_rows = [{"label": "ready", "quantity": "2", "ident": 9007199254740993}]
     valid_payload = b'[{"label":"ready","quantity":"2","ident":9007199254740993}]'
     row_success_report, row_success = schema.coerce_rows(valid_rows, max_errors=3)
     json_success_report, json_success = schema.coerce_json(valid_payload, max_errors=3)
-    assert row_success_report.valid and json_success_report.valid
+    _check_report(row_success_report, [], 0, expected_rows=1)
+    _check_report(json_success_report, [], 0, expected_rows=1)
     expected_output = [{"ident": 9007199254740993, "quantity": 2, "label": "ready"}]
-    assert row_success == json_success == expected_output
-    row_output_keys = list(row_success[0])
-    assert row_output_keys == ["label", "quantity", "ident"]
-    assert list(json_success[0]) == ["ident", "quantity", "label"]
+    _check_normalized_output(
+        row_success, expected_output, ["label", "quantity", "ident"], "Python rows",
+    )
+    _check_normalized_output(
+        json_success, expected_output, ["ident", "quantity", "label"], "JSON",
+    )
 
     arrow_source = pa.table({
         "ident": pa.array([9007199254740993, 9007199254740994], type=pa.uint64()),
@@ -169,8 +213,7 @@ def _capture(site: Path) -> dict[str, object]:
     arrow_report = schema.validate_many(arrow_source, max_errors=3, summarize=True)
     arrow_issues = [(0, 1, "quantity", "lower_bound")]
     _check_report(arrow_report, arrow_issues, 1)
-    assert arrow_report.failure_summary is not None
-    assert sum(item.count for item in arrow_report.failure_summary) == 1
+    _check_summary(arrow_report, 1)
 
     modes = (
         "arrow", "rows", "rows_coerce", "rows_output",
@@ -194,8 +237,11 @@ def _capture(site: Path) -> dict[str, object]:
             max_errors=3, mode="rows_output", summarize=True,
         )),
     })
-    for estimate in estimates.values():
-        assert sum(size for _, size in estimate["categories"]) == estimate["required_bytes"]
+    for mode, estimate in estimates.items():
+        _require(
+            sum(size for _, size in estimate["categories"]) == estimate["required_bytes"],
+            f"{mode}: estimate categories do not add up to required bytes",
+        )
     for report, mode in (
         (row_strict, "rows_summarize"),
         (row_coercion, "rows_coerce_summarize"),
@@ -207,8 +253,14 @@ def _capture(site: Path) -> dict[str, object]:
         (json_success_report, "json_output"),
         (arrow_report, "arrow_summarize"),
     ):
-        assert report.managed_bytes == estimates[mode]["required_bytes"]
-        assert report.capacities == tuple(tuple(item) for item in estimates[mode]["categories"])
+        _require(
+            report.managed_bytes == estimates[mode]["required_bytes"],
+            f"{mode}: report bytes differ from estimate",
+        )
+        _require(
+            report.capacities == estimates[mode]["categories"],
+            f"{mode}: report categories differ from estimate",
+        )
 
     json_only_estimate = estimates["json"]
     try:
@@ -225,9 +277,12 @@ def _capture(site: Path) -> dict[str, object]:
             "message": str(error),
         }
     else:
-        raise AssertionError("one-byte-short JSON budget unexpectedly succeeded")
-    assert budget_error["required_bytes"] == json_only_estimate["required_bytes"]
-    assert budget_error["budget_bytes"] == json_only_estimate["required_bytes"] - 1
+        raise RuntimeError("one-byte-short JSON budget unexpectedly succeeded")
+    _require(
+        budget_error["required_bytes"] == json_only_estimate["required_bytes"]
+        and budget_error["budget_bytes"] == json_only_estimate["required_bytes"] - 1,
+        "unexpected required or supplied byte count in JSON budget error",
+    )
 
     try:
         schema.validate_json(b"[]x")
@@ -239,11 +294,17 @@ def _capture(site: Path) -> dict[str, object]:
             "message": str(error),
         }
     else:
-        raise AssertionError("trailing JSON input unexpectedly succeeded")
-    assert document_error["code"] == "trailing_input"
-    assert document_error["byte_offset"] == 2
+        raise RuntimeError("trailing JSON input unexpectedly succeeded")
+    _require(
+        (document_error["code"], document_error["byte_offset"]) == ("trailing_input", 2),
+        "unexpected code or offset for trailing JSON input",
+    )
     restored = pickle_round_trip(licanius.JsonDocumentError("duplicate_key", 8))
-    assert (restored.code, restored.byte_offset) == ("duplicate_key", 8)
+    _require(
+        type(restored) is licanius.JsonDocumentError
+        and (restored.code, restored.byte_offset) == ("duplicate_key", 8),
+        "JSON document error did not survive pickle round trip",
+    )
 
     signatures = {
         name: str(inspect.signature(getattr(schema, name)))
@@ -251,7 +312,7 @@ def _capture(site: Path) -> dict[str, object]:
     }
     for name in ("validate_json", "coerce_json"):
         method = getattr(licanius.CompiledSchema, name)
-        assert pickle_round_trip(method) is method
+        _require(pickle_round_trip(method) is method, f"{name} did not survive pickle round trip")
 
     return {
         "public_exports": sorted(licanius.__all__),
@@ -274,7 +335,7 @@ def _capture(site: Path) -> dict[str, object]:
             "json_output_failure": json_output_failure,
             "rows_output_success": row_success,
             "json_output_success": json_success,
-            "rows_output_keys": row_output_keys,
+            "rows_output_keys": list(row_success[0]),
             "json_output_keys": list(json_success[0]),
         },
         "workspace_estimates": estimates,
@@ -338,21 +399,90 @@ def _run_capture(site: Path, wheel: Path) -> dict[str, object]:
     return json.loads(result.stdout)
 
 
+def _build_wheel(ref: str, output: Path) -> Path:
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
+        text=True,
+    ).strip()
+    output = output.resolve()
+    output.mkdir(parents=True)
+    with tempfile.TemporaryDirectory(prefix="licanius-refactor-build-") as directory:
+        root = Path(directory)
+        source = root / "source"
+        source.mkdir()
+        archive = root / "source.tar"
+        subprocess.run(
+            ["git", "archive", "--format=tar", "--output", str(archive), commit],
+            check=True,
+        )
+        with tarfile.open(archive) as snapshot:
+            snapshot.extractall(source, filter="data")
+        lock_hash = _sha256(source / "Cargo.lock")
+        subprocess.run(
+            ["maturin", "build", "--release", "--locked", "--interpreter", sys.executable, "--out", str(output)],
+            cwd=source,
+            check=True,
+        )
+        toolchain = {
+            "rustc": _tool_version(["rustc", "--version"], cwd=source),
+            "cargo": _tool_version(["cargo", "--version"], cwd=source),
+            "maturin": _tool_version(["maturin", "--version"], cwd=source),
+            "python": sys.version,
+            "platform": platform.platform(),
+        }
+    wheels = list(output.glob("*.whl"))
+    _require(len(wheels) == 1, f"expected exactly one wheel in {output}")
+    wheel = wheels[0]
+    manifest = output / "wheel-manifest.json"
+    manifest.write_text(json.dumps({
+        "schema_version": 1,
+        "commit": commit,
+        "cargo_lock_sha256": lock_hash,
+        "wheel": wheel.name,
+        "wheel_sha256": _sha256(wheel),
+        "build_environment": toolchain,
+    }, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return manifest
+
+
+def _verified_manifest(manifest: Path, wheel: Path) -> dict[str, object]:
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    _require(
+        isinstance(data, dict) and data.get("schema_version") == 1,
+        f"{manifest}: unsupported wheel manifest",
+    )
+    commit = data.get("commit")
+    lock_hash = data.get("cargo_lock_sha256")
+    _require(
+        isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit) is not None,
+        f"{manifest}: expected a full source commit hash",
+    )
+    _require(
+        isinstance(lock_hash, str) and re.fullmatch(r"[0-9a-f]{64}", lock_hash) is not None,
+        f"{manifest}: expected a Cargo.lock SHA-256",
+    )
+    _require(isinstance(data.get("build_environment"), dict), f"{manifest}: missing build environment")
+    _require(data.get("wheel") == wheel.name, f"{manifest}: wheel filename does not match")
+    _require(data.get("wheel_sha256") == _sha256(wheel), f"{manifest}: wheel SHA-256 does not match")
+    return data
+
+
 def _record(
     *,
     label: str,
     wheel: Path,
     site: Path,
-    commit: str,
-    lockfile: Path | None,
+    manifest: Path,
 ) -> dict[str, object]:
+    provenance = _verified_manifest(manifest, wheel)
     capture = _run_capture(site, wheel)
     return {
         "label": label,
-        "commit": commit,
-        "cargo_lock_sha256": None if lockfile is None else _sha256(lockfile),
-        "wheel": wheel.name,
-        "wheel_sha256": _sha256(wheel),
+        "commit": provenance["commit"],
+        "cargo_lock_sha256": provenance["cargo_lock_sha256"],
+        "wheel": provenance["wheel"],
+        "wheel_sha256": provenance["wheel_sha256"],
+        "build_environment": provenance["build_environment"],
         "installed_wheel_verified": capture["installed_files_checked"] > 0,
         "installed_files_checked": capture["installed_files_checked"],
         "package_version": capture["package_version"],
@@ -364,12 +494,10 @@ def _compare_args() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline-wheel", type=Path, required=True)
     parser.add_argument("--baseline-site", type=Path, required=True)
-    parser.add_argument("--baseline-commit", required=True)
-    parser.add_argument("--baseline-lockfile", type=Path)
+    parser.add_argument("--baseline-manifest", type=Path, required=True)
     parser.add_argument("--candidate-wheel", type=Path, required=True)
     parser.add_argument("--candidate-site", type=Path, required=True)
-    parser.add_argument("--candidate-commit", required=True)
-    parser.add_argument("--candidate-lockfile", type=Path)
+    parser.add_argument("--candidate-manifest", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     return parser
 
@@ -379,19 +507,19 @@ def _write_record(args: argparse.Namespace) -> bool:
         label="baseline",
         wheel=args.baseline_wheel.resolve(),
         site=args.baseline_site.resolve(),
-        commit=args.baseline_commit,
-        lockfile=None if args.baseline_lockfile is None else args.baseline_lockfile.resolve(),
+        manifest=args.baseline_manifest,
     )
     candidate = _record(
         label="candidate",
         wheel=args.candidate_wheel.resolve(),
         site=args.candidate_site.resolve(),
-        commit=args.candidate_commit,
-        lockfile=None if args.candidate_lockfile is None else args.candidate_lockfile.resolve(),
+        manifest=args.candidate_manifest,
     )
-    behavior_equal = baseline["behavior"] == candidate["behavior"]
+    behavior_equal = json.dumps(baseline["behavior"], sort_keys=True) == json.dumps(
+        candidate["behavior"], sort_keys=True,
+    )
     record = {
-        "schema_version": 1,
+        "schema_version": 2,
         "comparison": {"behavior_equal": behavior_equal},
         "environment": {
             "python": sys.version,
@@ -401,9 +529,6 @@ def _write_record(args: argparse.Namespace) -> bool:
             "hardware_model": _tool_version(["sysctl", "-n", "hw.model"])
             or platform.machine(),
             "platform_tag": sysconfig.get_platform(),
-            "rustc": _tool_version(["rustc", "--version"]),
-            "cargo": _tool_version(["cargo", "--version"]),
-            "maturin": _tool_version(["maturin", "--version"]),
         },
         "baseline": baseline,
         "candidate": candidate,
@@ -414,6 +539,13 @@ def _write_record(args: argparse.Namespace) -> bool:
 
 
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "--build-wheel":
+        parser = argparse.ArgumentParser(description="Build a wheel and manifest from a committed source tree.")
+        parser.add_argument("--build-wheel", metavar="REF", required=True)
+        parser.add_argument("--out", type=Path, required=True)
+        options = parser.parse_args()
+        print(f"wheel manifest written to {_build_wheel(options.build_wheel, options.out)}")
+        return 0
     if len(sys.argv) > 1 and sys.argv[1] == "--capture":
         parser = argparse.ArgumentParser()
         parser.add_argument("--capture", action="store_true")
@@ -427,6 +559,7 @@ def main() -> int:
         raise FileNotFoundError("both installed wheel files must be available")
     if not args.baseline_site.is_dir() or not args.candidate_site.is_dir():
         raise FileNotFoundError("install both wheels into separate site directories first")
+    _require(args.baseline_site.resolve() != args.candidate_site.resolve(), "use separate install sites")
     if not _write_record(args):
         print(f"installed-wheel behavior differs; see {args.output}", file=sys.stderr)
         return 1

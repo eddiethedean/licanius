@@ -7,40 +7,47 @@ verified wheel before starting the next refactor PR.
 
 ## Reproduce the installed-wheel comparison
 
-Use the checked-in Rust toolchain, pinned Maturin, and test dependencies. Install each
-wheel into a separate target so the capture process cannot silently compare against the
-checkout package.
+Use the checked-in Rust toolchain, pinned Maturin, and test dependencies. Run the
+following commands from the repository root. The build command archives the requested
+Git revision and builds from that archive. It records the resolved commit, Cargo.lock
+digest, toolchain, and wheel digest in a manifest.
 
 ```sh
 run=$(mktemp -d "${TMPDIR:-/tmp}/licanius-refactor-baseline.XXXXXXXX")
 python -m pip install -r requirements-build.txt -r requirements-test.txt
-maturin build --release --locked --interpreter python --out "$run/dist"
+python benchmarks/run_refactor_compatibility.py \
+  --build-wheel 01a66827134426472887161af983fbf9e0297a12 --out "$run/dist"
 wheel=$(find "$run/dist" -name 'licanius-*.whl' -print -quit)
 python -m pip install --no-deps --target "$run/baseline-site" "$wheel"
 python -m pip install --no-deps --target "$run/candidate-site" "$wheel"
 python benchmarks/run_refactor_compatibility.py \
   --baseline-wheel "$wheel" --baseline-site "$run/baseline-site" \
-  --baseline-commit 01a66827134426472887161af983fbf9e0297a12 \
-  --baseline-lockfile Cargo.lock \
+  --baseline-manifest "$run/dist/wheel-manifest.json" \
   --candidate-wheel "$wheel" --candidate-site "$run/candidate-site" \
-  --candidate-commit 01a66827134426472887161af983fbf9e0297a12 \
-  --candidate-lockfile Cargo.lock \
+  --candidate-manifest "$run/dist/wheel-manifest.json" \
   --output "$run/refactor-compatibility.json"
 ```
 
-The capture checks every installed package file against its wheel (apart from pip's
-regenerated `RECORD`), checks imports against each installed site, then runs independent
-fixture expectations across Arrow, Python records and all JSON routes. It records complete public
-reports, output values and key order, workspace estimates and categories, required bytes,
-structured JSON and budget errors, Python signatures, public exports and pickle behavior.
-The comparison exits nonzero if any captured behavior differs. The same command can
-compare two different installed wheels for later refactor PRs.
+Keep each generated build manifest with its wheel. The comparison verifies the wheel
+name and digest against its manifest, then checks the installed package files and
+import paths in each site. The independent fixtures cover Arrow, Python records and all
+JSON routes, including exact normalized types and key order. Fixture checks run with or
+without Python optimization. The runner exits nonzero if a fixture fails or if the
+captured behavior differs.
 
-Run the Python and Rust path checks against the installed candidate as well:
+For a refactor comparison, run the build command again with the candidate commit and
+a separate output directory. Pass the candidate wheel, install site, and manifest to
+the corresponding `--candidate-*` options. A local rebuild captures behavior from the
+same committed source and can produce a different wheel digest from the historical
+artifact below.
+
+Run the Python compatibility checks against the installed wheel and the Rust path checks
+from the repository.
 
 ```sh
 PYTHONPATH="$run/baseline-site" python -m pytest -q \
-  tests/test_refactor_compatibility.py tests/test_exception_serialization.py
+  tests/test_refactor_compatibility.py tests/test_refactor_compatibility_harness.py \
+  tests/test_exception_serialization.py
 cargo test --workspace --locked
 ```
 
