@@ -75,6 +75,81 @@ of the three process medians in nanoseconds per call.
 This is a local small-call comparison for one host and interpreter. It is advisory and
 does not close Phase 0.6 release gates or certify other platforms.
 
+### PR 3 parent comparison
+
+[`pr3-parent-comparison-macos-arm64.json`](pr3-parent-comparison-macos-arm64.json)
+compares merged PR 2 commit `2bed7840adf3fff7ffa018fcd7f4a3e8b799d136` with scalar
+conversion extraction commit `8e8f80f31676ee8f20c1b6d1e0c2d0912ae04dd2`. The installed
+wheel snapshots matched. Three fresh processes per wheel used two warmup batches, five
+timed batches, and 50 calls per batch on the same Apple M4 Pro Mac mini, macOS 26.7.3,
+CPython 3.11.14, Rust 1.96.0, and Maturin 1.14.1. Each value below is the median of the
+three process medians in nanoseconds per call.
+
+| Case | PR 2 parent | PR 3 | Change |
+|---|---:|---:|---:|
+| Prepared Python row validation | 2,180 | 2,172 | -0.4% |
+| Python row coercion | 2,306 | 2,283 | -1.0% |
+| JSON validation | 2,780 | 2,741 | -1.4% |
+| JSON normalization | 2,878 | 2,864 | -0.5% |
+
+These one-row measurements cover small-call latency for one host and interpreter. They are
+advisory, do not claim bulk throughput improvements, and do not close Phase 0.6 release
+gates. Parent wheel SHA-256: `e6b7136304ffc0f44ab2d81a03769a556b5eab51d62d79328a95751e77cd49f4`.
+PR 3 wheel SHA-256: `3ab042c3cfdbe5d5c189a18093603b83f46ed7c5b4d7dd31a2e2e68c06ecafb8`.
+
+#### Scalar batches
+
+The [scalar batch record](pr3-scalar-batches-macos-arm64.json) compares the same wheels
+on 100,000 valid records per call with a cap of 100. The inputs exercise the prepared
+Python row path, integral float to UInt16, signed and unsigned integer to float, integer
+to Boolean, and decoded numeric and Boolean text. Row and JSON coercibility checks
+return reports, and numeric normalization also returns canonical dictionaries.
+
+The runner starts one fresh process per wheel in each of three rounds, reversing wheel
+order in the middle round. Each case uses two warmups and five timed public calls per
+process. Fixture generation and schema compilation precede timing. The runner verifies
+every report and checks all normalized values, exact types, and key order after timing.
+The raw record contains workspace reservations, JSON input sizes and hashes, the wheel
+manifests, and every measured call. Workspace reservations describe managed scratch and
+exclude the input and returned Python objects.
+
+The comparison ran on the Apple M4 Pro with CPython 3.11.14 and `PYTHONOPTIMIZE=1`.
+The timing columns are medians of process medians in milliseconds per call.
+The final column is the median of the three within-round percentage changes.
+
+| Case | PR 2 parent | PR 3 | Paired change |
+|---|---:|---:|---:|
+| Prepared Python rows | 7.313 | 7.261 | -0.1% |
+| Python numeric coercibility | 12.461 | 11.370 | -8.6% |
+| Python text coercibility | 9.768 | 10.344 | +4.3% |
+| Python numeric normalization | 18.967 | 18.671 | -1.5% |
+| JSON numeric coercibility | 18.325 | 18.031 | -1.6% |
+| JSON text coercibility | 19.582 | 18.661 | -4.7% |
+| JSON numeric normalization | 24.736 | 23.826 | -3.7% |
+
+The largest median paired increase was 4.3%, below the 15% investigation threshold.
+
+To reproduce either comparison, build and install both wheels, then pass the two wheel
+manifests to the runner. Drop `--scalar-batches` to reproduce the small-call comparison.
+
+```sh
+run=$(mktemp -d "${TMPDIR:-/tmp}/licanius-refactor-pr3.XXXXXXXX")
+python benchmarks/run_refactor_compatibility.py \
+  --build-wheel 2bed7840adf3fff7ffa018fcd7f4a3e8b799d136 --out "$run/parent-dist"
+python benchmarks/run_refactor_compatibility.py \
+  --build-wheel 8e8f80f31676ee8f20c1b6d1e0c2d0912ae04dd2 --out "$run/candidate-dist"
+parent=$(find "$run/parent-dist" -name 'licanius-*.whl' -print -quit)
+candidate=$(find "$run/candidate-dist" -name 'licanius-*.whl' -print -quit)
+python -m pip install --no-deps --target "$run/parent-site" "$parent"
+python -m pip install --no-deps --target "$run/candidate-site" "$candidate"
+PYTHONOPTIMIZE=1 python benchmarks/run_refactor_compatibility.py --scalar-batches \
+  --baseline-wheel "$parent" --baseline-site "$run/parent-site" \
+  --baseline-manifest "$run/parent-dist/wheel-manifest.json" \
+  --candidate-wheel "$candidate" --candidate-site "$run/candidate-site" \
+  --candidate-manifest "$run/candidate-dist/wheel-manifest.json" \
+  --output "$run/pr3-scalar-batches.json"
+```
+
 Run the Python compatibility checks against the installed wheel and the Rust path checks
 from the repository.
 

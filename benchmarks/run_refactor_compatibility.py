@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import platform
 import re
+from statistics import median
 import subprocess
 import sys
 import sysconfig
@@ -491,36 +492,111 @@ def _dispatch_timings(
     }
 
 
-def _measurement_worker(site: Path, wheel: Path) -> None:
+def _scalar_batch_timings(
+    licanius: ModuleType, *, rows: int = 100_000, warmups: int = 2, repetitions: int = 5,
+) -> dict[str, object]:
+    """Time public calls on prepared inputs and verify each result outside the timer."""
+    from typing import Annotated
+
+    model = type("ScalarBatchRecord", (licanius.ValidationModel,), {"__annotations__": {
+        "whole": Annotated[licanius.UInt16, licanius.Ge(1)],
+        "exact": licanius.Float32,
+        "wide": licanius.Float64,
+        "flag": licanius.Bool,
+    }})
+    schema = model.compile()
+    keys = ["whole", "exact", "wide", "flag"]
+    canonical, numeric, strings = [], [], []
+    for index in range(rows):
+        n = index % 100 + 1
+        flag = bool(index % 2)
+        # Above the signed 64-bit maximum on odd rows, with an exact binary64
+        # representation. This exercises both integer widening helpers.
+        wide = (1 << 63) + n * 2048 if flag else -n * 2048
+        canonical.append(dict(zip(keys, (n, float(n), float(wide), flag), strict=True)))
+        numeric.append(dict(zip(keys, (float(n), n, wide, int(flag)), strict=True)))
+        strings.append(dict(zip(keys, (str(n), str(n), str(wide), str(flag).lower()), strict=True)))
+    numeric_json = json.dumps(numeric, separators=(",", ":")).encode("ascii")
+    text_json = json.dumps(strings, separators=(",", ":")).encode("ascii")
+
+    options = {"max_errors": 100}
+    cases = {
+        "prepared_rows": (lambda: schema.validate_rows(canonical, **options), False),
+        "numeric_rows_report": (lambda: schema.validate_rows(numeric, coerce=True, **options), False),
+        "text_rows_report": (lambda: schema.validate_rows(strings, coerce=True, **options), False),
+        "numeric_rows_output": (lambda: schema.coerce_rows(numeric, **options), True),
+        "numeric_json_report": (lambda: schema.validate_json(numeric_json, coerce=True, **options), False),
+        "text_json_report": (lambda: schema.validate_json(text_json, coerce=True, **options), False),
+        "numeric_json_output": (lambda: schema.coerce_json(numeric_json, **options), True),
+    }
+    reports = {}
+    samples = {}
+    for name, (call, normalize) in cases.items():
+        samples[name] = []
+        for index in range(warmups + repetitions):
+            started = perf_counter_ns()
+            result = call()
+            elapsed = perf_counter_ns() - started
+            report, output = result if normalize else (result, None)
+            try:
+                _check_report(report, [], 0, expected_rows=rows)
+                if normalize:
+                    _check_normalized_output(output, canonical, keys, name)
+                behavior = _report_behavior(report)
+                _require(
+                    behavior == reports.setdefault(name, behavior),
+                    "report changed between calls",
+                )
+            except RuntimeError as error:
+                raise RuntimeError(f"{name}, call {index + 1}: {error}") from error
+            if index >= warmups:
+                samples[name].append(elapsed)
+            del result, report, output
+    return {
+        "rows_per_call": rows,
+        "max_errors": options["max_errors"],
+        "warmups": warmups,
+        "timed_calls": repetitions,
+        "json_inputs": {
+            name: {"bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
+            for name, payload in (("numeric", numeric_json), ("text", text_json))
+        },
+        "reports": reports,
+        "samples_ns": samples,
+    }
+
+
+def _measurement_worker(site: Path, wheel: Path, *, scalar_batches: bool = False) -> None:
     package, _ = _import_verified_wheel(site, wheel)
-    print(json.dumps(_dispatch_timings(package), sort_keys=True, separators=(",", ":")))
+    measurements = _scalar_batch_timings(package) if scalar_batches else _dispatch_timings(package)
+    print(json.dumps(measurements, sort_keys=True, separators=(",", ":")))
+
+
+def _run_measurement(site: Path, wheel: Path, *, scalar_batches: bool = False) -> dict[str, object]:
+    with tempfile.TemporaryDirectory(prefix="licanius-refactor-measure-") as working_dir:
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "--measure",
+                "--site",
+                str(site.resolve()),
+                "--wheel",
+                str(wheel.resolve()),
+                *(["--scalar-batches"] if scalar_batches else []),
+            ],
+            cwd=working_dir,
+            env={**os.environ, "PYTHONPATH": str(site.resolve())},
+            text=True,
+            capture_output=True,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(f"installed-wheel measurement failed:\n{result.stderr}")
+        return json.loads(result.stdout)
 
 
 def _run_measurements(site: Path, wheel: Path) -> dict[str, object]:
-    process_samples = []
-    for _ in range(3):
-        with tempfile.TemporaryDirectory(prefix="licanius-refactor-measure-") as working_dir:
-            environment = os.environ.copy()
-            environment.pop("PYTHONPATH", None)
-            environment["PYTHONPATH"] = str(site.resolve())
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    str(Path(__file__).resolve()),
-                    "--measure",
-                    "--site",
-                    str(site.resolve()),
-                    "--wheel",
-                    str(wheel.resolve()),
-                ],
-                cwd=working_dir,
-                env=environment,
-                text=True,
-                capture_output=True,
-            )
-            if result.returncode != 0:
-                raise RuntimeError(f"installed-wheel measurement failed:\n{result.stderr}")
-            process_samples.append(json.loads(result.stdout))
+    process_samples = [_run_measurement(site, wheel) for _ in range(3)]
     first = process_samples[0]
     for process in process_samples[1:]:
         _require(
@@ -675,7 +751,57 @@ def _compare_args() -> argparse.ArgumentParser:
     parser.add_argument("--candidate-site", type=Path, required=True)
     parser.add_argument("--candidate-manifest", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--scalar-batches", action="store_true",
+        help="time prepared row and JSON scalar conversions in paired 100,000-record batches",
+    )
     return parser
+
+
+def _write_scalar_batch_record(args: argparse.Namespace) -> None:
+    labels = ("baseline", "candidate")
+    sites = {label: getattr(args, f"{label}_site") for label in labels}
+    wheels = {label: getattr(args, f"{label}_wheel") for label in labels}
+    manifests = {
+        label: _verified_manifest(getattr(args, f"{label}_manifest"), wheels[label])
+        for label in labels
+    }
+    rounds = []
+    fixture = None
+    for index in range(3):
+        order = labels if index % 2 == 0 else labels[::-1]
+        samples = {}
+        for label in order:
+            result = _run_measurement(sites[label], wheels[label], scalar_batches=True)
+            samples[label] = result.pop("samples_ns")
+            if fixture is None:
+                fixture = result
+            _require(result == fixture, f"{label} round {index + 1}: batch fixture or reports changed")
+        rounds.append({"order": order, "samples_ns": samples})
+    paired_changes = {
+        case: 100 * (median(
+            median(run["samples_ns"]["candidate"][case]) / median(run["samples_ns"]["baseline"][case])
+            for run in rounds
+        ) - 1)
+        for case in fixture["reports"]
+    }
+    record = {
+        "schema_version": 1,
+        "runner_git_commit": _tool_version(["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parent),
+        "environment": {
+            "python": sys.version,
+            "platform": platform.platform(),
+            "cpu": _tool_version(["sysctl", "-n", "machdep.cpu.brand_string"]) or platform.processor(),
+            "hardware_model": _tool_version(["sysctl", "-n", "hw.model"]) or platform.machine(),
+            "ram_bytes": _tool_version(["sysctl", "-n", "hw.memsize"]),
+        },
+        "artifacts": manifests,
+        "fixture": fixture,
+        "rounds": rounds,
+        "median_paired_change_percent": paired_changes,
+    }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def _write_record(args: argparse.Namespace) -> bool:
@@ -735,8 +861,9 @@ def main() -> int:
         parser.add_argument("--measure", action="store_true")
         parser.add_argument("--site", type=Path, required=True)
         parser.add_argument("--wheel", type=Path, required=True)
+        parser.add_argument("--scalar-batches", action="store_true")
         options = parser.parse_args(sys.argv[1:])
-        _measurement_worker(options.site, options.wheel)
+        _measurement_worker(options.site, options.wheel, scalar_batches=options.scalar_batches)
         return 0
     args = _compare_args().parse_args()
     if not args.baseline_wheel.is_file() or not args.candidate_wheel.is_file():
@@ -744,6 +871,10 @@ def main() -> int:
     if not args.baseline_site.is_dir() or not args.candidate_site.is_dir():
         raise FileNotFoundError("install both wheels into separate site directories first")
     _require(args.baseline_site.resolve() != args.candidate_site.resolve(), "use separate install sites")
+    if args.scalar_batches:
+        _write_scalar_batch_record(args)
+        print(f"scalar batch results match; timing evidence written to {args.output}")
+        return 0
     if not _write_record(args):
         print(f"installed-wheel behavior differs; see {args.output}", file=sys.stderr)
         return 1

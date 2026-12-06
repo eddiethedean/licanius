@@ -20,7 +20,7 @@ use crate::errors::{
     NativeMemoryBudgetError, NativeSchemaError, NativeUnsupportedInputError, map_core_error,
     memory_budget_error,
 };
-use crate::rows::scalar::{parse_json_number, parse_text_value};
+use crate::scalar_conversion::{JsonNumberKind, parse_json_number, parse_text_value};
 
 const MAX_RECORD_BYTES: usize = 1_048_576;
 const MAX_STRING_TOKEN_BYTES: usize = 262_144;
@@ -668,10 +668,10 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                     let _ = self.parse_number()?;
                     return Ok(Some(ErrorCode::TypeMismatch));
                 }
-                let (start, end, integer) = self.parse_number()?;
+                let (start, end, kind) = self.parse_number()?;
                 let token = std::str::from_utf8(&self.source[start..end])
                     .expect("JSON numbers contain only ASCII");
-                let scalar = match parse_json_number(token, integer, primitive, self.coerce) {
+                let scalar = match parse_json_number(token, kind, primitive, self.coerce) {
                     Ok(scalar) => scalar,
                     Err(code) => return Ok(Some(code)),
                 };
@@ -1066,7 +1066,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
         Ok(byte)
     }
 
-    fn parse_number(&mut self) -> Result<(usize, usize, bool), JsonError> {
+    fn parse_number(&mut self) -> Result<(usize, usize, JsonNumberKind), JsonError> {
         let start = self.cursor;
         if self.peek() == Some(b'-') {
             self.consume_number_byte(start)?;
@@ -1086,9 +1086,9 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
             }
             _ => return Err(self.syntax_error()),
         }
-        let mut integer = true;
+        let mut kind = JsonNumberKind::Integer;
         if self.peek() == Some(b'.') {
-            integer = false;
+            kind = JsonNumberKind::FractionOrExponent;
             self.consume_number_byte(start)?;
             if !self.peek().is_some_and(|byte| byte.is_ascii_digit()) {
                 return Err(self.syntax_error());
@@ -1098,7 +1098,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
             }
         }
         if matches!(self.peek(), Some(b'e' | b'E')) {
-            integer = false;
+            kind = JsonNumberKind::FractionOrExponent;
             self.consume_number_byte(start)?;
             if matches!(self.peek(), Some(b'+' | b'-')) {
                 self.consume_number_byte(start)?;
@@ -1110,7 +1110,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 self.consume_number_byte(start)?;
             }
         }
-        Ok((start, self.cursor, integer))
+        Ok((start, self.cursor, kind))
     }
 
     fn consume_number_byte(&mut self, start: usize) -> Result<u8, JsonError> {

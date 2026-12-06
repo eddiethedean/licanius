@@ -1,7 +1,12 @@
-//! Canonical Python scalar checks and explicit conversion to the declared type.
+//! Exact Python scalar extraction and prepared checks for row inputs.
 use licanius_core::{CompiledField, ErrorCode, PreparedRule, PrimitiveType, ScalarValue};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBoolMethods, PyFloat, PyFloatMethods, PyInt, PyString};
+
+use crate::scalar_conversion::{
+    float_for_target, float_to_integer, parse_text_value, signed_integer_to_float,
+    supports_integer, supports_unsigned, unsigned_integer_to_float,
+};
 
 /// Prepared range-only rules for canonical Python values. Combined rules and
 /// conversions retain the existing general scalar contract. Preparation happens
@@ -179,14 +184,14 @@ impl RowRule {
                 Err(code) => (Some(code), None),
             };
         }
-        match parse_row_scalar(value, primitive, COERCE) {
+        match extract_python_scalar(value, primitive, COERCE) {
             Err(code) => (Some(code), None),
             Ok((scalar, replacement)) => (self.converted(scalar, field), replacement),
         }
     }
 }
 
-fn parse_row_scalar(
+fn extract_python_scalar(
     value: &Bound<'_, PyAny>,
     primitive: PrimitiveType,
     coerce: bool,
@@ -212,9 +217,9 @@ fn parse_row_scalar(
         return Err(ErrorCode::TypeMismatch);
     }
 
-    if primitive.supports_integer() {
+    if supports_integer(primitive) {
         if value.is_exact_instance_of::<PyInt>() {
-            let parsed = if primitive.supports_unsigned() {
+            let parsed = if supports_unsigned(primitive) {
                 ScalarValue::Unsigned(value.extract::<u64>().map_err(|_| ErrorCode::OutOfRange)?)
             } else {
                 ScalarValue::Signed(value.extract::<i64>().map_err(|_| ErrorCode::OutOfRange)?)
@@ -246,17 +251,9 @@ fn parse_row_scalar(
     }
     if coerce && value.is_exact_instance_of::<PyInt>() {
         let number = if let Ok(signed) = value.extract::<i64>() {
-            let converted = signed as f64;
-            if converted as i128 != signed as i128 {
-                return Err(ErrorCode::PrecisionLoss);
-            }
-            converted
+            signed_integer_to_float(signed)?
         } else if let Ok(unsigned) = value.extract::<u64>() {
-            let converted = unsigned as f64;
-            if converted as u128 != unsigned as u128 {
-                return Err(ErrorCode::PrecisionLoss);
-            }
-            converted
+            unsigned_integer_to_float(unsigned)?
         } else {
             return Err(ErrorCode::OutOfRange);
         };
@@ -266,273 +263,10 @@ fn parse_row_scalar(
     Err(ErrorCode::TypeMismatch)
 }
 
-trait PrimitiveTypeExt {
-    fn supports_integer(self) -> bool;
-    fn supports_unsigned(self) -> bool;
-}
-
-impl PrimitiveTypeExt for PrimitiveType {
-    fn supports_integer(self) -> bool {
-        matches!(
-            self,
-            PrimitiveType::UInt8
-                | PrimitiveType::UInt16
-                | PrimitiveType::UInt32
-                | PrimitiveType::UInt64
-                | PrimitiveType::Int8
-                | PrimitiveType::Int16
-                | PrimitiveType::Int32
-                | PrimitiveType::Int64
-        )
-    }
-
-    fn supports_unsigned(self) -> bool {
-        matches!(
-            self,
-            PrimitiveType::UInt8
-                | PrimitiveType::UInt16
-                | PrimitiveType::UInt32
-                | PrimitiveType::UInt64
-        )
-    }
-}
-
-fn float_for_target(value: f64, primitive: PrimitiveType) -> Result<ScalarValue, ErrorCode> {
-    if !value.is_finite() {
-        return Err(ErrorCode::NonFinite);
-    }
-    if primitive == PrimitiveType::Float64 {
-        return Ok(ScalarValue::Float(value));
-    }
-    if value.abs() > f32::MAX as f64 {
-        return Err(ErrorCode::OutOfRange);
-    }
-    let narrowed = value as f32;
-    if narrowed as f64 != value
-        || (value == 0.0 && narrowed.is_sign_negative() != value.is_sign_negative())
-    {
-        return Err(ErrorCode::PrecisionLoss);
-    }
-    Ok(ScalarValue::Float(narrowed as f64))
-}
-
-fn float_to_integer(value: f64, primitive: PrimitiveType) -> Result<ScalarValue, ErrorCode> {
-    // Narrow integer maxima are exactly representable in binary64. For the
-    // 64-bit domains, the upper-exclusive power of two is exact instead.
-    let in_range = match primitive {
-        PrimitiveType::UInt8 => (0.0..=u8::MAX as f64).contains(&value),
-        PrimitiveType::UInt16 => (0.0..=u16::MAX as f64).contains(&value),
-        PrimitiveType::UInt32 => (0.0..=u32::MAX as f64).contains(&value),
-        PrimitiveType::UInt64 => (0.0..18_446_744_073_709_551_616.0).contains(&value),
-        PrimitiveType::Int8 => (i8::MIN as f64..=i8::MAX as f64).contains(&value),
-        PrimitiveType::Int16 => (i16::MIN as f64..=i16::MAX as f64).contains(&value),
-        PrimitiveType::Int32 => (i32::MIN as f64..=i32::MAX as f64).contains(&value),
-        PrimitiveType::Int64 => {
-            (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&value)
-        }
-        _ => return Err(ErrorCode::TypeMismatch),
-    };
-    if !in_range {
-        return Err(ErrorCode::OutOfRange);
-    }
-    if value.fract() != 0.0 {
-        return Err(ErrorCode::PrecisionLoss);
-    }
-    if primitive.supports_unsigned() {
-        Ok(ScalarValue::Unsigned(value as u64))
-    } else {
-        Ok(ScalarValue::Signed(value as i64))
-    }
-}
-
 fn parse_text_string(
     string: &Bound<'_, PyString>,
     primitive: PrimitiveType,
 ) -> Result<ScalarValue, ErrorCode> {
     let text = string.to_str().map_err(|_| ErrorCode::InvalidToken)?;
     parse_text_value(text, primitive)
-}
-
-pub(crate) fn parse_text_value(
-    text: &str,
-    primitive: PrimitiveType,
-) -> Result<ScalarValue, ErrorCode> {
-    if text.chars().count() > 128 {
-        return Err(ErrorCode::InvalidToken);
-    }
-    // All successful grammar/parser paths consume ASCII only, including bool matching.
-    let token = text
-        .trim_matches(|character| matches!(character, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'));
-    if token.is_empty() {
-        return Err(ErrorCode::InvalidToken);
-    }
-    if primitive == PrimitiveType::Bool {
-        if token.eq_ignore_ascii_case("true") {
-            return Ok(ScalarValue::Boolean(true));
-        }
-        if token.eq_ignore_ascii_case("false") {
-            return Ok(ScalarValue::Boolean(false));
-        }
-        return match token {
-            "0" => Ok(ScalarValue::Boolean(false)),
-            "1" => Ok(ScalarValue::Boolean(true)),
-            _ => Err(ErrorCode::InvalidToken),
-        };
-    }
-    if primitive.supports_integer() {
-        // Rust's successful fixed-width integer parses are a subset of the
-        // specified decimal grammar. Only failures need the full lexical pass
-        // to distinguish invalid tokens from well-formed overflow.
-        if primitive.supports_unsigned() {
-            if let Ok(number) = token.parse::<u64>() {
-                return Ok(ScalarValue::Unsigned(number));
-            }
-            if !integer_grammar(token.as_bytes()) {
-                return Err(ErrorCode::InvalidToken);
-            }
-            if token
-                .strip_prefix('-')
-                .is_some_and(|digits| digits.bytes().all(|b| b == b'0'))
-            {
-                return Ok(ScalarValue::Unsigned(0));
-            }
-        } else {
-            if let Ok(number) = token.parse::<i64>() {
-                return Ok(ScalarValue::Signed(number));
-            }
-            if !integer_grammar(token.as_bytes()) {
-                return Err(ErrorCode::InvalidToken);
-            }
-        }
-        return Err(ErrorCode::OutOfRange);
-    }
-    // Successful finite Rust float parsing accepts the decimal grammar. For
-    // nonfinite results, distinguish numeric overflow from forbidden NaN/inf
-    // spellings using the explicit grammar.
-    match token.parse::<f64>() {
-        Ok(parsed) if parsed.is_finite() || float_grammar(token.as_bytes()) => {
-            float_for_target(parsed, primitive)
-        }
-        _ => Err(ErrorCode::InvalidToken),
-    }
-}
-
-pub(crate) fn parse_json_number(
-    token: &str,
-    integer_token: bool,
-    primitive: PrimitiveType,
-    coerce: bool,
-) -> Result<ScalarValue, ErrorCode> {
-    if primitive == PrimitiveType::Bool {
-        if !integer_token || !coerce {
-            return Err(ErrorCode::TypeMismatch);
-        }
-        let value = token.parse::<i64>().map_err(|_| ErrorCode::OutOfRange)?;
-        return match value {
-            0 => Ok(ScalarValue::Boolean(false)),
-            1 => Ok(ScalarValue::Boolean(true)),
-            _ => Err(ErrorCode::OutOfRange),
-        };
-    }
-
-    if primitive.supports_integer() {
-        if integer_token {
-            let parsed = if primitive.supports_unsigned() {
-                if token.starts_with('-') {
-                    let value = token.parse::<i64>().map_err(|_| ErrorCode::OutOfRange)?;
-                    if value != 0 {
-                        return Err(ErrorCode::OutOfRange);
-                    }
-                    ScalarValue::Unsigned(0)
-                } else {
-                    ScalarValue::Unsigned(token.parse::<u64>().map_err(|_| ErrorCode::OutOfRange)?)
-                }
-            } else {
-                ScalarValue::Signed(token.parse::<i64>().map_err(|_| ErrorCode::OutOfRange)?)
-            };
-            return Ok(parsed);
-        }
-        if !coerce {
-            return Err(ErrorCode::TypeMismatch);
-        }
-        let value = token.parse::<f64>().map_err(|_| ErrorCode::InvalidToken)?;
-        if !value.is_finite() {
-            return Err(ErrorCode::NonFinite);
-        }
-        return float_to_integer(value, primitive);
-    }
-
-    if integer_token {
-        if !coerce {
-            return Err(ErrorCode::TypeMismatch);
-        }
-        let number = if token.starts_with('-') {
-            let value = token.parse::<i64>().map_err(|_| ErrorCode::OutOfRange)?;
-            let converted = value as f64;
-            if converted as i128 != value as i128 {
-                return Err(ErrorCode::PrecisionLoss);
-            }
-            converted
-        } else {
-            let value = token.parse::<u64>().map_err(|_| ErrorCode::OutOfRange)?;
-            let converted = value as f64;
-            if converted as u128 != value as u128 {
-                return Err(ErrorCode::PrecisionLoss);
-            }
-            converted
-        };
-        return float_for_target(number, primitive);
-    }
-
-    let value = token.parse::<f64>().map_err(|_| ErrorCode::InvalidToken)?;
-    if !value.is_finite() {
-        return Err(ErrorCode::NonFinite);
-    }
-    float_for_target(value, primitive)
-}
-
-fn integer_grammar(bytes: &[u8]) -> bool {
-    let digits = if matches!(bytes.first(), Some(b'+') | Some(b'-')) {
-        &bytes[1..]
-    } else {
-        bytes
-    };
-    !digits.is_empty() && digits.iter().all(u8::is_ascii_digit)
-}
-
-fn float_grammar(bytes: &[u8]) -> bool {
-    let mut index = 0;
-    if matches!(bytes.first(), Some(b'+') | Some(b'-')) {
-        index += 1;
-    }
-    let mut integer_digits = 0;
-    while bytes.get(index).is_some_and(u8::is_ascii_digit) {
-        integer_digits += 1;
-        index += 1;
-    }
-    let mut fraction_digits = 0;
-    if bytes.get(index) == Some(&b'.') {
-        index += 1;
-        while bytes.get(index).is_some_and(u8::is_ascii_digit) {
-            fraction_digits += 1;
-            index += 1;
-        }
-    }
-    if integer_digits + fraction_digits == 0 {
-        return false;
-    }
-    if matches!(bytes.get(index), Some(b'e') | Some(b'E')) {
-        index += 1;
-        if matches!(bytes.get(index), Some(b'+') | Some(b'-')) {
-            index += 1;
-        }
-        let start = index;
-        while bytes.get(index).is_some_and(u8::is_ascii_digit) {
-            index += 1;
-        }
-        if index == start {
-            return false;
-        }
-    }
-    index == bytes.len()
 }

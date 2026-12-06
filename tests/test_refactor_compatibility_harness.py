@@ -90,6 +90,25 @@ def test_dispatch_timing_checks_results_after_the_first_call(monkeypatch, bad_ca
         harness._dispatch_timings(licanius, warmups=1, repetitions=2, calls_per_sample=2)
 
 
+def test_scalar_batch_checks_later_numeric_output(monkeypatch):
+    import licanius
+
+    original = licanius.CompiledSchema.coerce_json
+    calls = 0
+
+    def coerce_json(schema, source, **options):
+        nonlocal calls
+        calls += 1
+        report, rows = original(schema, source, **options)
+        if calls == 3:
+            rows[1]["wide"] = int(rows[1]["wide"])
+        return report, rows
+
+    monkeypatch.setattr(licanius.CompiledSchema, "coerce_json", coerce_json)
+    with pytest.raises(RuntimeError, match="numeric_json_output, call 3: .*field wide"):
+        harness._scalar_batch_timings(licanius, rows=4, warmups=1, repetitions=2)
+
+
 def test_manifest_binds_the_wheel_digest(tmp_path):
     wheel = tmp_path / "licanius.whl"
     wheel.write_bytes(b"wheel bytes")
