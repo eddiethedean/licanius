@@ -1,0 +1,2739 @@
+{
+  "baseline": {
+    "behavior": {
+      "fixture_expectations": {
+        "arrow_issues": [
+          [
+            0,
+            1,
+            "quantity",
+            "lower_bound"
+          ]
+        ],
+        "coercion_issues": [
+          [
+            0,
+            1,
+            "quantity",
+            "lower_bound"
+          ],
+          [
+            0,
+            null,
+            "rogue",
+            "extra_field"
+          ],
+          [
+            1,
+            2,
+            "label",
+            "missing_field"
+          ]
+        ],
+        "normalized_output": [
+          {
+            "ident": 9007199254740993,
+            "label": "ready",
+            "quantity": 2
+          }
+        ],
+        "strict_full_issues": [
+          [
+            0,
+            1,
+            "quantity",
+            "lower_bound"
+          ],
+          [
+            0,
+            null,
+            "rogue",
+            "extra_field"
+          ],
+          [
+            1,
+            1,
+            "quantity",
+            "type_mismatch"
+          ],
+          [
+            1,
+            2,
+            "label",
+            "missing_field"
+          ]
+        ],
+        "strict_issues": [
+          [
+            0,
+            1,
+            "quantity",
+            "lower_bound"
+          ],
+          [
+            0,
+            null,
+            "rogue",
+            "extra_field"
+          ],
+          [
+            1,
+            1,
+            "quantity",
+            "type_mismatch"
+          ]
+        ]
+      },
+      "outputs": {
+        "json_output_failure": null,
+        "json_output_keys": [
+          "ident",
+          "quantity",
+          "label"
+        ],
+        "json_output_success": [
+          {
+            "ident": 9007199254740993,
+            "label": "ready",
+            "quantity": 2
+          }
+        ],
+        "rows_output_failure": null,
+        "rows_output_keys": [
+          "label",
+          "quantity",
+          "ident"
+        ],
+        "rows_output_success": [
+          {
+            "ident": 9007199254740993,
+            "label": "ready",
+            "quantity": 2
+          }
+        ]
+      },
+      "pickle_checks": {
+        "json_document_error_round_trip": true,
+        "json_method_round_trips": [
+          "validate_json",
+          "coerce_json"
+        ]
+      },
+      "producer": {
+        "pyarrow": "23.0.1"
+      },
+      "public_exports": [
+        "Binary",
+        "Bool",
+        "Column",
+        "CompiledSchema",
+        "Contains",
+        "CountOverflowError",
+        "Dictionary",
+        "Email",
+        "EndsWith",
+        "Eq",
+        "ExactByteLength",
+        "ExactLength",
+        "FailureCount",
+        "Float32",
+        "Float64",
+        "Ge",
+        "Gt",
+        "Int16",
+        "Int32",
+        "Int64",
+        "Int8",
+        "InvalidOptionError",
+        "JsonDocumentError",
+        "LargeBinary",
+        "LargeUtf8",
+        "Le",
+        "LicaniusError",
+        "LimitExceededError",
+        "Lt",
+        "Max",
+        "MaxByteLength",
+        "MaxLength",
+        "MemoryBudgetError",
+        "Min",
+        "MinByteLength",
+        "MinLength",
+        "MultipleOf",
+        "Ne",
+        "NegativeFloat",
+        "NegativeInt",
+        "NonEmptyStr",
+        "NonNegativeFloat",
+        "NonNegativeInt",
+        "NonPositiveFloat",
+        "NonPositiveInt",
+        "NotBlank",
+        "Nullable",
+        "OneOf",
+        "Pattern",
+        "PositiveFloat",
+        "PositiveInt",
+        "ProducerError",
+        "Range",
+        "RunEndEncoded",
+        "SchemaError",
+        "SchemaIssue",
+        "SchemaMismatchError",
+        "SchemaReport",
+        "StartsWith",
+        "UInt16",
+        "UInt32",
+        "UInt64",
+        "UInt8",
+        "UnsupportedInputError",
+        "Url",
+        "Utf8",
+        "Uuid",
+        "ValidationError",
+        "ValidationIssue",
+        "ValidationModel",
+        "ValidationReport",
+        "WorkspaceEstimate"
+      ],
+      "public_signatures": {
+        "coerce_json": "(source: 'object', *, max_errors: 'int' = 100, memory_budget: 'int' = 67108864, max_rows: 'int | None' = None) -> 'tuple[ValidationReport, list[dict[str, object]] | None]'",
+        "estimate_workspace": "(*, max_errors: 'int' = 100, mode: 'str' = 'arrow', workers: 'int' = 1, summarize: 'bool' = False) -> 'WorkspaceEstimate'",
+        "validate_json": "(source: 'object', *, max_errors: 'int' = 100, memory_budget: 'int' = 67108864, max_rows: 'int | None' = None, coerce: 'bool' = False) -> 'ValidationReport'"
+      },
+      "reports": {
+        "arrow": {
+          "capacities": [
+            [
+              "report",
+              368
+            ],
+            [
+              "primitive_field_views",
+              0
+            ],
+            [
+              "sample_records",
+              48
+            ],
+            [
+              "schema_compatibility",
+              1676
+            ],
+            [
+              "failure_summary",
+              720
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 1,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            }
+          ],
+          "failure_summary": [
+            {
+              "code": "lower_bound",
+              "count": 1,
+              "field": "quantity",
+              "field_index": 1
+            }
+          ],
+          "managed_bytes": 2812,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [
+            "portable"
+          ],
+          "truncated": false,
+          "valid": false
+        },
+        "json_coerce": {
+          "capacities": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              1548
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 3,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "missing_field",
+              "field": "label",
+              "field_index": 2,
+              "row": 1
+            }
+          ],
+          "failure_summary": null,
+          "managed_bytes": 1443779,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": false
+        },
+        "json_output_failure": {
+          "capacities": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              1548
+            ],
+            [
+              "conversion_values",
+              24
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 3,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "missing_field",
+              "field": "label",
+              "field_index": 2,
+              "row": 1
+            }
+          ],
+          "failure_summary": null,
+          "managed_bytes": 1443803,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": false
+        },
+        "json_output_success": {
+          "capacities": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              1548
+            ],
+            [
+              "conversion_values",
+              24
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 0,
+          "errors": [],
+          "failure_summary": null,
+          "managed_bytes": 1443803,
+          "requested_workers": 1,
+          "rows_examined": 1,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": true
+        },
+        "json_strict": {
+          "capacities": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              1548
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 4,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "type_mismatch",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 1
+            }
+          ],
+          "failure_summary": null,
+          "managed_bytes": 1443779,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": true,
+          "valid": false
+        },
+        "json_strict_full": {
+          "capacities": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              160
+            ],
+            [
+              "extra_key_samples",
+              2580
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 4,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "type_mismatch",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 1
+            },
+            {
+              "code": "missing_field",
+              "field": "label",
+              "field_index": 2,
+              "row": 1
+            }
+          ],
+          "failure_summary": null,
+          "managed_bytes": 1444875,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": false
+        },
+        "rows_coerce": {
+          "capacities": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "failure_summary",
+              960
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 3,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "missing_field",
+              "field": "label",
+              "field_index": 2,
+              "row": 1
+            }
+          ],
+          "failure_summary": [
+            {
+              "code": "lower_bound",
+              "count": 1,
+              "field": "quantity",
+              "field_index": 1
+            },
+            {
+              "code": "missing_field",
+              "count": 1,
+              "field": "label",
+              "field_index": 2
+            },
+            {
+              "code": "extra_field",
+              "count": 1,
+              "field": null,
+              "field_index": null
+            }
+          ],
+          "managed_bytes": 2169,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": false
+        },
+        "rows_output_failure": {
+          "capacities": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "conversion_values",
+              48
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "failure_summary",
+              960
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 3,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "missing_field",
+              "field": "label",
+              "field_index": 2,
+              "row": 1
+            }
+          ],
+          "failure_summary": [
+            {
+              "code": "lower_bound",
+              "count": 1,
+              "field": "quantity",
+              "field_index": 1
+            },
+            {
+              "code": "missing_field",
+              "count": 1,
+              "field": "label",
+              "field_index": 2
+            },
+            {
+              "code": "extra_field",
+              "count": 1,
+              "field": null,
+              "field_index": null
+            }
+          ],
+          "managed_bytes": 2217,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": false
+        },
+        "rows_output_success": {
+          "capacities": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "conversion_values",
+              48
+            ],
+            [
+              "schema_compatibility",
+              0
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 0,
+          "errors": [],
+          "failure_summary": null,
+          "managed_bytes": 1257,
+          "requested_workers": 1,
+          "rows_examined": 1,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": true
+        },
+        "rows_strict": {
+          "capacities": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "failure_summary",
+              960
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 4,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "type_mismatch",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 1
+            }
+          ],
+          "failure_summary": [
+            {
+              "code": "lower_bound",
+              "count": 1,
+              "field": "quantity",
+              "field_index": 1
+            },
+            {
+              "code": "type_mismatch",
+              "count": 1,
+              "field": "quantity",
+              "field_index": 1
+            },
+            {
+              "code": "missing_field",
+              "count": 1,
+              "field": "label",
+              "field_index": 2
+            },
+            {
+              "code": "extra_field",
+              "count": 1,
+              "field": null,
+              "field_index": null
+            }
+          ],
+          "managed_bytes": 2169,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": true,
+          "valid": false
+        },
+        "rows_strict_full": {
+          "capacities": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              160
+            ],
+            [
+              "extra_key_samples",
+              1450
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "failure_summary",
+              960
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 4,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "type_mismatch",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 1
+            },
+            {
+              "code": "missing_field",
+              "field": "label",
+              "field_index": 2,
+              "row": 1
+            }
+          ],
+          "failure_summary": [
+            {
+              "code": "lower_bound",
+              "count": 1,
+              "field": "quantity",
+              "field_index": 1
+            },
+            {
+              "code": "type_mismatch",
+              "count": 1,
+              "field": "quantity",
+              "field_index": 1
+            },
+            {
+              "code": "missing_field",
+              "count": 1,
+              "field": "label",
+              "field_index": 2
+            },
+            {
+              "code": "extra_field",
+              "count": 1,
+              "field": null,
+              "field_index": null
+            }
+          ],
+          "managed_bytes": 2813,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": false
+        }
+      },
+      "structured_errors": {
+        "json_document": {
+          "byte_offset": 2,
+          "class": "JsonDocumentError",
+          "code": "trailing_input",
+          "message": "trailing_input at byte 2"
+        },
+        "one_byte_short_budget": {
+          "budget_bytes": 1443778,
+          "class": "MemoryBudgetError",
+          "message": "managed workspace requires 1443779 bytes; budget is 1443778 bytes",
+          "required_bytes": 1443779
+        }
+      },
+      "workspace_estimates": {
+        "arrow": {
+          "categories": [
+            [
+              "report",
+              368
+            ],
+            [
+              "primitive_field_views",
+              0
+            ],
+            [
+              "sample_records",
+              48
+            ],
+            [
+              "schema_compatibility",
+              1676
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_matching_declared_schemas",
+          "requested_workers": 1,
+          "required_bytes": 2092,
+          "worker_assumptions": [
+            "One requested Arrow partition"
+          ]
+        },
+        "arrow_summarize": {
+          "categories": [
+            [
+              "report",
+              368
+            ],
+            [
+              "primitive_field_views",
+              0
+            ],
+            [
+              "sample_records",
+              48
+            ],
+            [
+              "schema_compatibility",
+              1676
+            ],
+            [
+              "failure_summary",
+              720
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_matching_declared_schemas",
+          "requested_workers": 1,
+          "required_bytes": 2812,
+          "worker_assumptions": [
+            "One requested Arrow partition"
+          ]
+        },
+        "json": {
+          "categories": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              1548
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_json_vectors",
+          "requested_workers": 1,
+          "required_bytes": 1443779,
+          "worker_assumptions": [
+            "Native JSON scanning is serial"
+          ]
+        },
+        "json_coerce": {
+          "categories": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              1548
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_json_vectors",
+          "requested_workers": 1,
+          "required_bytes": 1443779,
+          "worker_assumptions": [
+            "Native JSON scanning is serial"
+          ]
+        },
+        "json_output": {
+          "categories": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              1548
+            ],
+            [
+              "conversion_values",
+              24
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_json_vectors",
+          "requested_workers": 1,
+          "required_bytes": 1443803,
+          "worker_assumptions": [
+            "Native JSON scanning is serial"
+          ]
+        },
+        "rows": {
+          "categories": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "schema_compatibility",
+              0
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_rust_vectors",
+          "requested_workers": 1,
+          "required_bytes": 1209,
+          "worker_assumptions": [
+            "Python record traversal is serial"
+          ]
+        },
+        "rows_coerce": {
+          "categories": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "schema_compatibility",
+              0
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_rust_vectors",
+          "requested_workers": 1,
+          "required_bytes": 1209,
+          "worker_assumptions": [
+            "Python record traversal is serial"
+          ]
+        },
+        "rows_coerce_summarize": {
+          "categories": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "failure_summary",
+              960
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_rust_vectors",
+          "requested_workers": 1,
+          "required_bytes": 2169,
+          "worker_assumptions": [
+            "Python record traversal is serial"
+          ]
+        },
+        "rows_output": {
+          "categories": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "conversion_values",
+              48
+            ],
+            [
+              "schema_compatibility",
+              0
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_rust_vectors",
+          "requested_workers": 1,
+          "required_bytes": 1257,
+          "worker_assumptions": [
+            "Python record traversal is serial"
+          ]
+        },
+        "rows_output_summarize": {
+          "categories": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "conversion_values",
+              48
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "failure_summary",
+              960
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_rust_vectors",
+          "requested_workers": 1,
+          "required_bytes": 2217,
+          "worker_assumptions": [
+            "Python record traversal is serial"
+          ]
+        },
+        "rows_summarize": {
+          "categories": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "failure_summary",
+              960
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_rust_vectors",
+          "requested_workers": 1,
+          "required_bytes": 2169,
+          "worker_assumptions": [
+            "Python record traversal is serial"
+          ]
+        }
+      }
+    },
+    "cargo_lock_sha256": "914ad54e42622a233905872db2caf117ac1ba3495af2ab05fa1f62ec89d5b019",
+    "commit": "01a66827134426472887161af983fbf9e0297a12",
+    "installed_files_checked": 63,
+    "installed_wheel_verified": true,
+    "label": "baseline",
+    "package_version": "0.5.1",
+    "wheel": "licanius-0.5.1-cp311-abi3-macosx_11_0_arm64.whl",
+    "wheel_sha256": "084869cffe011f5d9c8a2091b13c0bcf7cc873321365c5b0fc44baf56c940352"
+  },
+  "candidate": {
+    "behavior": {
+      "fixture_expectations": {
+        "arrow_issues": [
+          [
+            0,
+            1,
+            "quantity",
+            "lower_bound"
+          ]
+        ],
+        "coercion_issues": [
+          [
+            0,
+            1,
+            "quantity",
+            "lower_bound"
+          ],
+          [
+            0,
+            null,
+            "rogue",
+            "extra_field"
+          ],
+          [
+            1,
+            2,
+            "label",
+            "missing_field"
+          ]
+        ],
+        "normalized_output": [
+          {
+            "ident": 9007199254740993,
+            "label": "ready",
+            "quantity": 2
+          }
+        ],
+        "strict_full_issues": [
+          [
+            0,
+            1,
+            "quantity",
+            "lower_bound"
+          ],
+          [
+            0,
+            null,
+            "rogue",
+            "extra_field"
+          ],
+          [
+            1,
+            1,
+            "quantity",
+            "type_mismatch"
+          ],
+          [
+            1,
+            2,
+            "label",
+            "missing_field"
+          ]
+        ],
+        "strict_issues": [
+          [
+            0,
+            1,
+            "quantity",
+            "lower_bound"
+          ],
+          [
+            0,
+            null,
+            "rogue",
+            "extra_field"
+          ],
+          [
+            1,
+            1,
+            "quantity",
+            "type_mismatch"
+          ]
+        ]
+      },
+      "outputs": {
+        "json_output_failure": null,
+        "json_output_keys": [
+          "ident",
+          "quantity",
+          "label"
+        ],
+        "json_output_success": [
+          {
+            "ident": 9007199254740993,
+            "label": "ready",
+            "quantity": 2
+          }
+        ],
+        "rows_output_failure": null,
+        "rows_output_keys": [
+          "label",
+          "quantity",
+          "ident"
+        ],
+        "rows_output_success": [
+          {
+            "ident": 9007199254740993,
+            "label": "ready",
+            "quantity": 2
+          }
+        ]
+      },
+      "pickle_checks": {
+        "json_document_error_round_trip": true,
+        "json_method_round_trips": [
+          "validate_json",
+          "coerce_json"
+        ]
+      },
+      "producer": {
+        "pyarrow": "23.0.1"
+      },
+      "public_exports": [
+        "Binary",
+        "Bool",
+        "Column",
+        "CompiledSchema",
+        "Contains",
+        "CountOverflowError",
+        "Dictionary",
+        "Email",
+        "EndsWith",
+        "Eq",
+        "ExactByteLength",
+        "ExactLength",
+        "FailureCount",
+        "Float32",
+        "Float64",
+        "Ge",
+        "Gt",
+        "Int16",
+        "Int32",
+        "Int64",
+        "Int8",
+        "InvalidOptionError",
+        "JsonDocumentError",
+        "LargeBinary",
+        "LargeUtf8",
+        "Le",
+        "LicaniusError",
+        "LimitExceededError",
+        "Lt",
+        "Max",
+        "MaxByteLength",
+        "MaxLength",
+        "MemoryBudgetError",
+        "Min",
+        "MinByteLength",
+        "MinLength",
+        "MultipleOf",
+        "Ne",
+        "NegativeFloat",
+        "NegativeInt",
+        "NonEmptyStr",
+        "NonNegativeFloat",
+        "NonNegativeInt",
+        "NonPositiveFloat",
+        "NonPositiveInt",
+        "NotBlank",
+        "Nullable",
+        "OneOf",
+        "Pattern",
+        "PositiveFloat",
+        "PositiveInt",
+        "ProducerError",
+        "Range",
+        "RunEndEncoded",
+        "SchemaError",
+        "SchemaIssue",
+        "SchemaMismatchError",
+        "SchemaReport",
+        "StartsWith",
+        "UInt16",
+        "UInt32",
+        "UInt64",
+        "UInt8",
+        "UnsupportedInputError",
+        "Url",
+        "Utf8",
+        "Uuid",
+        "ValidationError",
+        "ValidationIssue",
+        "ValidationModel",
+        "ValidationReport",
+        "WorkspaceEstimate"
+      ],
+      "public_signatures": {
+        "coerce_json": "(source: 'object', *, max_errors: 'int' = 100, memory_budget: 'int' = 67108864, max_rows: 'int | None' = None) -> 'tuple[ValidationReport, list[dict[str, object]] | None]'",
+        "estimate_workspace": "(*, max_errors: 'int' = 100, mode: 'str' = 'arrow', workers: 'int' = 1, summarize: 'bool' = False) -> 'WorkspaceEstimate'",
+        "validate_json": "(source: 'object', *, max_errors: 'int' = 100, memory_budget: 'int' = 67108864, max_rows: 'int | None' = None, coerce: 'bool' = False) -> 'ValidationReport'"
+      },
+      "reports": {
+        "arrow": {
+          "capacities": [
+            [
+              "report",
+              368
+            ],
+            [
+              "primitive_field_views",
+              0
+            ],
+            [
+              "sample_records",
+              48
+            ],
+            [
+              "schema_compatibility",
+              1676
+            ],
+            [
+              "failure_summary",
+              720
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 1,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            }
+          ],
+          "failure_summary": [
+            {
+              "code": "lower_bound",
+              "count": 1,
+              "field": "quantity",
+              "field_index": 1
+            }
+          ],
+          "managed_bytes": 2812,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [
+            "portable"
+          ],
+          "truncated": false,
+          "valid": false
+        },
+        "json_coerce": {
+          "capacities": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              1548
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 3,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "missing_field",
+              "field": "label",
+              "field_index": 2,
+              "row": 1
+            }
+          ],
+          "failure_summary": null,
+          "managed_bytes": 1443779,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": false
+        },
+        "json_output_failure": {
+          "capacities": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              1548
+            ],
+            [
+              "conversion_values",
+              24
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 3,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "missing_field",
+              "field": "label",
+              "field_index": 2,
+              "row": 1
+            }
+          ],
+          "failure_summary": null,
+          "managed_bytes": 1443803,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": false
+        },
+        "json_output_success": {
+          "capacities": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              1548
+            ],
+            [
+              "conversion_values",
+              24
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 0,
+          "errors": [],
+          "failure_summary": null,
+          "managed_bytes": 1443803,
+          "requested_workers": 1,
+          "rows_examined": 1,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": true
+        },
+        "json_strict": {
+          "capacities": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              1548
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 4,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "type_mismatch",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 1
+            }
+          ],
+          "failure_summary": null,
+          "managed_bytes": 1443779,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": true,
+          "valid": false
+        },
+        "json_strict_full": {
+          "capacities": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              160
+            ],
+            [
+              "extra_key_samples",
+              2580
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 4,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "type_mismatch",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 1
+            },
+            {
+              "code": "missing_field",
+              "field": "label",
+              "field_index": 2,
+              "row": 1
+            }
+          ],
+          "failure_summary": null,
+          "managed_bytes": 1444875,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": false
+        },
+        "rows_coerce": {
+          "capacities": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "failure_summary",
+              960
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 3,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "missing_field",
+              "field": "label",
+              "field_index": 2,
+              "row": 1
+            }
+          ],
+          "failure_summary": [
+            {
+              "code": "lower_bound",
+              "count": 1,
+              "field": "quantity",
+              "field_index": 1
+            },
+            {
+              "code": "missing_field",
+              "count": 1,
+              "field": "label",
+              "field_index": 2
+            },
+            {
+              "code": "extra_field",
+              "count": 1,
+              "field": null,
+              "field_index": null
+            }
+          ],
+          "managed_bytes": 2169,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": false
+        },
+        "rows_output_failure": {
+          "capacities": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "conversion_values",
+              48
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "failure_summary",
+              960
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 3,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "missing_field",
+              "field": "label",
+              "field_index": 2,
+              "row": 1
+            }
+          ],
+          "failure_summary": [
+            {
+              "code": "lower_bound",
+              "count": 1,
+              "field": "quantity",
+              "field_index": 1
+            },
+            {
+              "code": "missing_field",
+              "count": 1,
+              "field": "label",
+              "field_index": 2
+            },
+            {
+              "code": "extra_field",
+              "count": 1,
+              "field": null,
+              "field_index": null
+            }
+          ],
+          "managed_bytes": 2217,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": false
+        },
+        "rows_output_success": {
+          "capacities": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "conversion_values",
+              48
+            ],
+            [
+              "schema_compatibility",
+              0
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 0,
+          "errors": [],
+          "failure_summary": null,
+          "managed_bytes": 1257,
+          "requested_workers": 1,
+          "rows_examined": 1,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": true
+        },
+        "rows_strict": {
+          "capacities": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "failure_summary",
+              960
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 4,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "type_mismatch",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 1
+            }
+          ],
+          "failure_summary": [
+            {
+              "code": "lower_bound",
+              "count": 1,
+              "field": "quantity",
+              "field_index": 1
+            },
+            {
+              "code": "type_mismatch",
+              "count": 1,
+              "field": "quantity",
+              "field_index": 1
+            },
+            {
+              "code": "missing_field",
+              "count": 1,
+              "field": "label",
+              "field_index": 2
+            },
+            {
+              "code": "extra_field",
+              "count": 1,
+              "field": null,
+              "field_index": null
+            }
+          ],
+          "managed_bytes": 2169,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": true,
+          "valid": false
+        },
+        "rows_strict_full": {
+          "capacities": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              160
+            ],
+            [
+              "extra_key_samples",
+              1450
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "failure_summary",
+              960
+            ]
+          ],
+          "effective_workers": 1,
+          "error_count": 4,
+          "errors": [
+            {
+              "code": "lower_bound",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 0
+            },
+            {
+              "code": "extra_field",
+              "field": "rogue",
+              "field_index": null,
+              "row": 0
+            },
+            {
+              "code": "type_mismatch",
+              "field": "quantity",
+              "field_index": 1,
+              "row": 1
+            },
+            {
+              "code": "missing_field",
+              "field": "label",
+              "field_index": 2,
+              "row": 1
+            }
+          ],
+          "failure_summary": [
+            {
+              "code": "lower_bound",
+              "count": 1,
+              "field": "quantity",
+              "field_index": 1
+            },
+            {
+              "code": "type_mismatch",
+              "count": 1,
+              "field": "quantity",
+              "field_index": 1
+            },
+            {
+              "code": "missing_field",
+              "count": 1,
+              "field": "label",
+              "field_index": 2
+            },
+            {
+              "code": "extra_field",
+              "count": 1,
+              "field": null,
+              "field_index": null
+            }
+          ],
+          "managed_bytes": 2813,
+          "requested_workers": 1,
+          "rows_examined": 2,
+          "simd_backends": [],
+          "truncated": false,
+          "valid": false
+        }
+      },
+      "structured_errors": {
+        "json_document": {
+          "byte_offset": 2,
+          "class": "JsonDocumentError",
+          "code": "trailing_input",
+          "message": "trailing_input at byte 2"
+        },
+        "one_byte_short_budget": {
+          "budget_bytes": 1443778,
+          "class": "MemoryBudgetError",
+          "message": "managed workspace requires 1443779 bytes; budget is 1443778 bytes",
+          "required_bytes": 1443779
+        }
+      },
+      "workspace_estimates": {
+        "arrow": {
+          "categories": [
+            [
+              "report",
+              368
+            ],
+            [
+              "primitive_field_views",
+              0
+            ],
+            [
+              "sample_records",
+              48
+            ],
+            [
+              "schema_compatibility",
+              1676
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_matching_declared_schemas",
+          "requested_workers": 1,
+          "required_bytes": 2092,
+          "worker_assumptions": [
+            "One requested Arrow partition"
+          ]
+        },
+        "arrow_summarize": {
+          "categories": [
+            [
+              "report",
+              368
+            ],
+            [
+              "primitive_field_views",
+              0
+            ],
+            [
+              "sample_records",
+              48
+            ],
+            [
+              "schema_compatibility",
+              1676
+            ],
+            [
+              "failure_summary",
+              720
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_matching_declared_schemas",
+          "requested_workers": 1,
+          "required_bytes": 2812,
+          "worker_assumptions": [
+            "One requested Arrow partition"
+          ]
+        },
+        "json": {
+          "categories": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              1548
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_json_vectors",
+          "requested_workers": 1,
+          "required_bytes": 1443779,
+          "worker_assumptions": [
+            "Native JSON scanning is serial"
+          ]
+        },
+        "json_coerce": {
+          "categories": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              1548
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_json_vectors",
+          "requested_workers": 1,
+          "required_bytes": 1443779,
+          "worker_assumptions": [
+            "Native JSON scanning is serial"
+          ]
+        },
+        "json_output": {
+          "categories": [
+            [
+              "report",
+              304
+            ],
+            [
+              "json_field_state",
+              6
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              1548
+            ],
+            [
+              "conversion_values",
+              24
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "json_string_scratch",
+              262144
+            ],
+            [
+              "json_duplicate_keys",
+              1179648
+            ],
+            [
+              "json_parser_state",
+              33
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_json_vectors",
+          "requested_workers": 1,
+          "required_bytes": 1443803,
+          "worker_assumptions": [
+            "Native JSON scanning is serial"
+          ]
+        },
+        "rows": {
+          "categories": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "schema_compatibility",
+              0
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_rust_vectors",
+          "requested_workers": 1,
+          "required_bytes": 1209,
+          "worker_assumptions": [
+            "Python record traversal is serial"
+          ]
+        },
+        "rows_coerce": {
+          "categories": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "schema_compatibility",
+              0
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_rust_vectors",
+          "requested_workers": 1,
+          "required_bytes": 1209,
+          "worker_assumptions": [
+            "Python record traversal is serial"
+          ]
+        },
+        "rows_coerce_summarize": {
+          "categories": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "failure_summary",
+              960
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_rust_vectors",
+          "requested_workers": 1,
+          "required_bytes": 2169,
+          "worker_assumptions": [
+            "Python record traversal is serial"
+          ]
+        },
+        "rows_output": {
+          "categories": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "conversion_values",
+              48
+            ],
+            [
+              "schema_compatibility",
+              0
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_rust_vectors",
+          "requested_workers": 1,
+          "required_bytes": 1257,
+          "worker_assumptions": [
+            "Python record traversal is serial"
+          ]
+        },
+        "rows_output_summarize": {
+          "categories": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "conversion_values",
+              48
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "failure_summary",
+              960
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_rust_vectors",
+          "requested_workers": 1,
+          "required_bytes": 2217,
+          "worker_assumptions": [
+            "Python record traversal is serial"
+          ]
+        },
+        "rows_summarize": {
+          "categories": [
+            [
+              "report",
+              240
+            ],
+            [
+              "row_field_slots",
+              3
+            ],
+            [
+              "sample_records",
+              96
+            ],
+            [
+              "extra_key_samples",
+              870
+            ],
+            [
+              "schema_compatibility",
+              0
+            ],
+            [
+              "failure_summary",
+              960
+            ]
+          ],
+          "effective_workers_upper_bound": 1,
+          "estimate": "exact_for_reserved_rust_vectors",
+          "requested_workers": 1,
+          "required_bytes": 2169,
+          "worker_assumptions": [
+            "Python record traversal is serial"
+          ]
+        }
+      }
+    },
+    "cargo_lock_sha256": "914ad54e42622a233905872db2caf117ac1ba3495af2ab05fa1f62ec89d5b019",
+    "commit": "01a66827134426472887161af983fbf9e0297a12",
+    "installed_files_checked": 63,
+    "installed_wheel_verified": true,
+    "label": "candidate",
+    "package_version": "0.5.1",
+    "wheel": "licanius-0.5.1-cp311-abi3-macosx_11_0_arm64.whl",
+    "wheel_sha256": "084869cffe011f5d9c8a2091b13c0bcf7cc873321365c5b0fc44baf56c940352"
+  },
+  "comparison": {
+    "behavior_equal": true
+  },
+  "environment": {
+    "cargo": "cargo 1.96.0 (30a34c682 2026-05-25)",
+    "hardware_model": "Mac16,11",
+    "implementation": "cpython",
+    "machine": "arm64",
+    "maturin": "maturin 1.14.1",
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "platform_tag": "macosx-26.0-arm64",
+    "python": "3.11.14 (main, Oct  9 2025, 16:16:55) [Clang 17.0.0 (clang-1700.6.3.2)]",
+    "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)"
+  },
+  "schema_version": 1
+}
