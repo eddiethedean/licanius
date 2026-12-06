@@ -322,7 +322,7 @@ The [0.4.0 benchmark results](BENCHMARKS.md#encoded-arrow-and-large-reports) com
 
 ## Arrow conversion fixtures
 
-- For 9C, encode equivalent date, timestamp and fixed-scale decimal test values as Python strings, JSON strings and Arrow UTF-8. Use exact coefficients and independently authored expected representations. Include date boundaries, timezone and unit edge cases, overflow and malformed tokens. Separate report-only costs from retained normalized output.
+- For 9C, encode equivalent date, timestamp and fixed-scale decimal test values as Python strings, JSON strings and Arrow UTF-8. Use exact coefficients and independently authored expected representations. Include date boundaries, timezone and unit edge cases, overflow and malformed tokens. Pair an exact microsecond timestamp on all routes with a sub-microsecond case that preserves nanoseconds in Arrow and fails on routes returning `datetime`. Separate report-only costs from retained normalized output.
 - For 14C, pair offset-based text and binary with view input over the same logical values. Include inline and referenced spans, shared references, unique and repeated tokens, and sparse and dense failures. Compare exact reports and typed conversion outputs where supported. Measure from caller input and account for producer copies, retained output, managed scratch and sampled RSS separately.
 
 ## Proposed FastAPI HTTP benchmark protocol

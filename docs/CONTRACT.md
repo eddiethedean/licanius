@@ -233,6 +233,7 @@ Float-target decimal strings use correctly rounded float-text parsing per the de
 - A separate explicit normalization request produces typed Arrow arrays or batches within documented output limits. Apply the same scalar grammar and failure precedence as report-only checks. Reject invalid tokens without null substitution or partial output. Account for output buffers separately from managed scratch and verify ownership after input release.
 
 - For the supported date, timestamp and fixed-scale decimal text targets, use documented locale-independent grammars with exact units, timezone handling, precision and scale. Apply the same rules to text in explicit Python record, raw JSON and Arrow conversion modes. Keep strict token and physical-type matching.
+- Compare acceptance and normalized values across routes for values in their shared exact input and output domain. Each report-only check uses the exact range and precision of its corresponding normalized output. A sub-microsecond timestamp supported by a nanosecond Arrow target retains its full precision. A Python record or raw JSON route returning `datetime` rejects that value explicitly and returns no partial output.
 
 ### 0.14 Arrow text and binary views
 
@@ -274,6 +275,15 @@ API names for 0.1 and 0.2 are implemented; later names are proposals.
 ## Row validation and later explicit extensions
 
 Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. The [0.2 row-shape contract](phases/0.2.md#4-row-shape-diagnostics-and-limits) fixes primary error codes, missing/extra/malformed counts and ordering. Nested validation (0.7), typed cross-field rules (0.10), and ordered dataset rules (0.11) use defined failure scopes, exact counts and stable ordering. Compile cross-field paths against the declared schema and apply list-item predicates only within their explicit scope. Bind sibling references to the same logical item and apply the declared null policy when a parent is null. Reject ambiguous cross-list comparisons at compilation.
+
+### List-item predicate findings (0.10)
+
+- Count one finding per failed declared predicate per logical item. Report it at the item's typed path, such as `products[0]`. Within each item, order predicate findings by declaration before descendant findings. Keep the existing row, field and list-index traversal order. An independent leaf-rule failure counts separately.
+- In row zero, let two products fail `shipped <= ordered`, with only the first product also failing its `price` lower bound. The exact count is three at every cap. The full order is the predicate at `products[0]`, the leaf finding at `products[0].price`, then the predicate at `products[1]`. At cap zero retain no findings. At cap one retain the first predicate. At cap two retain the first predicate and the price finding.
+
+### Ordered integer steps (0.11)
+
+- Compare adjacent values using exact integer arithmetic. Count a mismatched step at the later global row, including when the pair spans a batch boundary. A transition across an integer representation boundary cannot satisfy a step by wrapping. The signed minimum following the signed maximum fails a `+1` step, as does zero following the unsigned maximum.
 
 ## 0.4 encoded Arrow and large reports
 
