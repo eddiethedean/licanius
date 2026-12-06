@@ -5,14 +5,36 @@ from pathlib import Path
 def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
-    assert len(examples) == 4
+    assert len(examples) == 5
 
-    # Each quickstart works independently. The record example needs no producer.
-    for number, expected in enumerate(("3 1", "2 True\n1 reading lower_bound", "", "2 2")):
+    # Each quickstart works independently. Only the Arrow examples import PyArrow.
+    for number, expected in enumerate(("3 1", "2 True\n1 reading lower_bound", "", "", "2 2")):
         namespace = {"__name__": "__main__"}
         exec(compile(examples[number], f"README.md example {number + 1}", "exec"), namespace)
         assert capsys.readouterr().out.strip() == expected
-        assert ("pa" in namespace) == (number in (0, 3))
+        assert ("pa" in namespace) == (number in (0, 4))
+
+
+def test_readme_json_candidate_benchmark_matches_local_evidence():
+    import json
+
+    root = Path(__file__).resolve().parents[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    section = readme.split("### Phase 0.6 local JSON benchmark\n", 1)[1].split("\n## ", 1)[0]
+    evidence_dir = root / "docs" / "benchmark-results"
+    primary = json.loads((evidence_dir / "phase-0.6-primary-local.json").read_text(encoding="utf-8"))
+    assert primary["rows"] == 1_000_000 and primary["mode"] == "strict"
+    for engine in ("native", "python_json_rows"):
+        median_ms = primary["medians"][engine]["median_ns"] / 1_000_000
+        assert f"**{median_ms:.3f} ms**" in section
+    assert {(run["error_count"], run["retained_errors"]) for run in primary["runs"]} == {(1000, 100)}
+
+    capacities = set()
+    for size in ("100k", "1m", "5m"):
+        evidence = json.loads((evidence_dir / f"phase-0.6-memory-{size}.json").read_text(encoding="utf-8"))
+        capacities.update(run["managed_bytes"] for run in evidence["runs"] if run["engine"] == "native")
+    capacity, = capacities
+    assert f"**{capacity:,} bytes**" in section
 
 
 def test_readme_badges_and_hosted_guide_links():

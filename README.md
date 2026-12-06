@@ -7,15 +7,17 @@
 [![CI status](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/License-MIT-087f8c)](https://github.com/eddiethedean/licanius/blob/main/LICENSE)
 
-**Fast bulk validation for Arrow pipelines, with a native workspace budget.**
+**Bulk data validation with exact failure counts and a native workspace budget.**
 
 Validate numeric, Boolean, text, and binary fields in existing Arrow tables, batches, streams, and Python dictionaries. Compile a schema once to get exact failure counts and an ordered sample of diagnostics. Arrow validation borrows compatible flat buffers and supports dictionary and run-end storage for fixed-width values.
 
-[Start with Arrow](https://licanius.readthedocs.io/en/v0.5.1/docs/guide/QUICKSTART/#arrow-tables) · [Start with Python records](https://licanius.readthedocs.io/en/v0.5.1/docs/guide/QUICKSTART/#python-records) · [Documentation](https://licanius.readthedocs.io/en/v0.5.1/) · [API reference](https://licanius.readthedocs.io/en/v0.5.1/docs/API/)
+[Start with Arrow](https://licanius.readthedocs.io/en/v0.5.1/docs/guide/QUICKSTART/#arrow-tables) · [Start with Python records](https://licanius.readthedocs.io/en/v0.5.1/docs/guide/QUICKSTART/#python-records) · [Flat JSON candidate](#flat-json-candidate) · [Documentation](https://licanius.readthedocs.io/en/v0.5.1/) · [API reference](https://licanius.readthedocs.io/en/v0.5.1/docs/API/)
 
 Licanius 0.5.1 speeds up short Python text checks and eligible full-string regexes. Licanius validates flat UTF-8 and binary fields, checks lengths and literals, and supports bounded regex, exact scalar membership and offline email, URL and UUID syntax checks. [What's new in 0.5.1](https://licanius.readthedocs.io/en/v0.5.1/docs/releases/0.5.1/) · [What's new in 0.5.0](https://licanius.readthedocs.io/en/v0.5.1/docs/releases/0.5.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.5.1/docs/BENCHMARKS/)
 
 ## Install
+
+Install the current PyPI release for Arrow and Python record validation.
 
 ```bash
 python -m pip install --only-binary=:all: "licanius==0.5.1"
@@ -86,6 +88,35 @@ assert report.failure_summary[0].count == 2
 
 Validation is strict by default. Use `validate_rows(..., coerce=True)` to check whether values such as numeric strings can be converted in a finite iterable of dictionaries. To get normalized records, pass an exact `list` of dictionaries to `coerce_rows(...)`. It returns `(report, normalized_rows)`. If any record is invalid, `normalized_rows` is `None`. Both calls preserve the original records. [Python records](https://licanius.readthedocs.io/en/v0.5.1/docs/guide/ROWS/) · [Coercion guide](https://licanius.readthedocs.io/en/v0.5.1/docs/guide/COERCION/)
 
+## Flat JSON candidate
+
+**Requires a Phase 0.6 build.** From a checkout of this branch, run `python -m pip install .` in a virtual environment with a Rust toolchain. The JSON API takes a UTF-8 `bytes` object containing one array of flat records. `validate_json` scans the bytes directly and returns a report. `coerce_json` explicitly converts values and returns new dictionaries when the whole document passes.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+
+class Order(lc.ValidationModel):
+    order_id: lc.UInt64
+    quantity: Annotated[lc.UInt16, lc.Ge(1)]
+    expedited: lc.Bool
+
+schema = Order.compile()
+payload = b'[{"order_id":9007199254740993,"quantity":"3","expedited":false}]'
+
+strict = schema.validate_json(payload)
+assert strict.error_count == 1
+assert (strict.errors[0].field, strict.errors[0].code) == ("quantity", "type_mismatch")
+assert schema.validate_json(payload, coerce=True).valid
+
+report, rows = schema.coerce_json(payload, max_rows=1)
+assert report.valid
+assert rows == [{"order_id": 9007199254740993, "quantity": 3, "expedited": False}]
+```
+
+JSON validation preserves integer IDs above `2**53` and keeps integer and floating-point token types distinct in strict mode. Malformed documents and duplicate keys raise `JsonDocumentError` with a byte offset. Report-only calls use bounded native parser workspace and require only the Licanius wheel. [Flat JSON guide and limits](https://github.com/eddiethedean/licanius/blob/589447de22f09d3fb3054ea8bf4da7074d82796b/docs/guide/JSON.md)
+
 ## Text and binary
 
 Declare text with `str` and binary with `bytes`. `MaxLength` counts Unicode code points for text and bytes for binary. Use `MaxByteLength` when a text limit is measured in UTF-8 bytes.
@@ -154,6 +185,10 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 The variable-width cases checked text length, literal containment, and binary length with exact summaries and a cap of 100. The fixed-width case used one worker and cap 100 with summaries off. Timings are medians of three fresh-process medians from an installed 0.5.0 candidate wheel with payload-aware UTF-8 scheduling on Apple M4 Pro. [0.5.0 benchmark evidence and raw measurements](https://licanius.readthedocs.io/en/v0.5.1/docs/releases/phase-0.5-candidate/#release-candidate-with-payload-aware-scheduling) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.5.1/benchmarks/#phase-05-variable-width-scalars)
 
 On Apple M4 Pro, the 0.5.1 candidate used 19%–56% less wall time than Pydantic 2.13.4 by paired median across eight cases on 100,000 prepared dictionaries. Licanius returned exact summaries and a capped report. Pydantic returned dictionaries or an exception containing all failures. [0.5.1 Python record benchmarks](https://licanius.readthedocs.io/en/v0.5.1/docs/BENCHMARKS/#051-python-record-benchmarks)
+
+### Phase 0.6 local JSON benchmark
+
+On Apple M4 Pro, the installed candidate validated the same 1M-order JSON payload in **140.050 ms** median versus **271.969 ms** for Python `json.loads` followed by `validate_rows`. Both paths counted all 1,000 findings and retained the first 100. Native managed workspace was **1,496,935 bytes** at 100K, 1M, and 5M rows. These measurements cover strict validation on one local host. [Method, memory measurements, and raw samples](https://github.com/eddiethedean/licanius/blob/589447de22f09d3fb3054ea8bf4da7074d82796b/docs/phases/0.6.md#local-candidate-measurements)
 
 ## <a name="why-licanius"></a>Reports and memory
 
