@@ -28,11 +28,12 @@ Keep the two existing crates. Rust modules can use ordinary functions, enums, an
 | 6. Separate Arrow execution policy from scanning | Move partition sizing, scheduling, and ordered reduction behind existing `ArrowExecution` entry points. Separate encoded layout access from dictionary caching and large-report prefix fill where they have distinct responsibilities. Keep C Data/C Stream import checks and ownership in the existing binding modules. Split into two PRs if scheduling and encoded scans require independent performance verification. | Compare flat and encoded results, sliced offsets, nullable data, large caps, and one versus multiple workers. Verify exactly-once releases, buffer identity, no hidden fallback or copies, and worker joins before owner release. |
 | 7. Close out the refactor | Update the architecture map and record the accepted dependency directions, compatibility results, and benchmark distributions. Remove temporary compatibility helpers only after checking that supported saved objects and public import paths still load. | Installed wheel CI across all eight targets, source-distribution rebuild, Rust tests and Clippy, strict docs build, and final paired runtime and memory comparisons. |
 
-PR 1 currently records a provisional baseline for the open Phase 0.6 candidate. The
-maintainer has approved PR 2 while the Phase 0.6 release gates remain open. PR 2 compares
-against the merged PR 1 candidate and does not re-pin the release baseline or mark any
-Phase 0.6 gate passed. Re-pin the baseline to the merged release commit and verified wheel
-after those gates pass, before starting the next production refactor PR. See the
+PR 1 records a provisional baseline for the open Phase 0.6 candidate. The maintainer
+approved PR 2 and has explicitly authorized PR 3 while the Phase 0.6 release gates remain
+open. PR 2 and PR 3 compare against their merged parent tree; neither re-pins the release
+baseline nor marks any Phase 0.6 gate passed. Before PR 4, re-pin the baseline to the
+merged release commit and verified wheel after those gates pass, unless the maintainer
+explicitly authorizes another provisional step. See the
 [baseline record](refactor-baseline/README.md).
 
 ## Compatibility and performance gates
