@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict
 import hashlib
+from importlib import import_module
 import importlib.metadata
 import inspect
 import json
@@ -13,12 +14,13 @@ import os
 from pathlib import Path
 import platform
 import re
-from time import perf_counter_ns
 import subprocess
 import sys
 import sysconfig
 import tarfile
 import tempfile
+from time import perf_counter_ns
+from types import ModuleType
 from zipfile import ZipFile
 
 
@@ -103,8 +105,9 @@ def _check_normalized_output(output, expected, keys, route: str) -> None:
             )
 
 
-def _verify_installed_wheel(site: Path, wheel: Path) -> int:
-    checked = 0
+def _import_verified_wheel(site: Path, wheel: Path) -> tuple[ModuleType, int]:
+    site = site.resolve()
+    verified_files = set()
     with ZipFile(wheel) as archive:
         for member in archive.namelist():
             if member.endswith("/") or member.endswith(".dist-info/RECORD"):
@@ -112,23 +115,21 @@ def _verify_installed_wheel(site: Path, wheel: Path) -> int:
             installed = site.joinpath(*Path(member).parts)
             if not installed.is_file() or installed.read_bytes() != archive.read(member):
                 raise RuntimeError(f"installed file does not match wheel: {member}")
-            checked += 1
-    if checked == 0:
+            verified_files.add(installed)
+    if not verified_files:
         raise RuntimeError("wheel contained no files to verify")
-    return checked
+
+    package = import_module("licanius")
+    for module in (package, import_module("licanius._native")):
+        source = getattr(module, "__file__", None)
+        if source is None or Path(source).resolve() not in verified_files:
+            raise RuntimeError(f"{module.__name__} imported outside verified wheel files: {source}")
+    return package, len(verified_files)
 
 
-def _capture(site: Path) -> dict[str, object]:
+def _capture(licanius: ModuleType) -> dict[str, object]:
     import pyarrow as pa
-    import licanius
     from typing import Annotated
-
-    package_file = Path(licanius.__file__).resolve()
-    if not package_file.is_relative_to(site.resolve()):
-        raise RuntimeError(f"licanius imported outside installed site: {package_file}")
-    native_file = Path(importlib.import_module("licanius._native").__file__).resolve()
-    if not native_file.is_relative_to(site.resolve()):
-        raise RuntimeError(f"native extension imported outside installed site: {native_file}")
 
     Record = type(
         "Record",
@@ -367,11 +368,10 @@ def pickle_round_trip(value: object) -> object:
 
 
 def _dispatch_timings(
-    *, warmups: int = 2, repetitions: int = 5, calls_per_sample: int = 50,
+    licanius: ModuleType, *, warmups: int = 2, repetitions: int = 5, calls_per_sample: int = 50,
 ) -> dict[str, object]:
     """Measure schema compilation, cached lookup, and small installed calls."""
     import pyarrow as pa
-    import licanius
     from typing import Annotated
 
     def make_model(index: int) -> type:
@@ -401,6 +401,7 @@ def _dispatch_timings(
     schema = model.compile()
     cached_schema = schema
     row = {"ident": 9007199254740993, "quantity": 3, "label": "ready"}
+    strict_rows = [row]
     text_row = {"ident": 9007199254740993, "quantity": "3", "label": "ready"}
     rows = [text_row]
     payload = b'[{"ident":9007199254740993,"quantity":3,"label":"ready"}]'
@@ -410,10 +411,14 @@ def _dispatch_timings(
         "quantity": pa.array([3], type=pa.uint16()),
         "label": pa.array(["ready"], type=pa.string()),
     })
+    metadata = table.schema
     expected = [{"ident": 9007199254740993, "quantity": 3, "label": "ready"}]
 
     def require_report(report, name: str) -> None:
-        _require(report.valid and report.rows_examined == 1, f"{name}: invalid small-call result")
+        try:
+            _check_report(report, [], 0, expected_rows=1)
+        except RuntimeError as error:
+            raise RuntimeError(f"{name}: {error}") from error
 
     cases = {
         "cold_compile": (cold_compile, lambda result: _require(
@@ -431,7 +436,7 @@ def _dispatch_timings(
         "estimate_json": (lambda: schema.estimate_workspace(mode="json"), lambda result: _require(
             result.required_bytes > 0, "JSON estimate was empty",
         )),
-        "check_schema": (lambda: schema.check_schema(table.schema), lambda result: _require(
+        "check_schema": (lambda: schema.check_schema(metadata), lambda result: _require(
             result.valid, "schema check rejected the matching schema",
         )),
         "validate_many": (lambda: schema.validate_many(table), lambda result: require_report(
@@ -440,7 +445,7 @@ def _dispatch_timings(
         "validate_row": (lambda: schema.validate_row(row), lambda result: require_report(
             result, "single-row validation",
         )),
-        "validate_rows": (lambda: schema.validate_rows([row]), lambda result: require_report(
+        "validate_rows": (lambda: schema.validate_rows(strict_rows), lambda result: require_report(
             result, "row validation",
         )),
         "coerce_rows": (lambda: schema.coerce_rows(rows), lambda result: (
@@ -461,13 +466,19 @@ def _dispatch_timings(
         verify(call())
         for _ in range(warmups):
             for _ in range(calls_per_sample):
-                call()
+                verify(call())
         case_samples = []
         for _ in range(repetitions):
+            # Keep each result until the timer stops, so checking and releasing
+            # the results happen outside the measured interval.
+            results = [None] * calls_per_sample
             started = perf_counter_ns()
-            for _ in range(calls_per_sample):
-                call()
+            for index in range(calls_per_sample):
+                results[index] = call()
             elapsed = perf_counter_ns() - started
+            for index in range(calls_per_sample):
+                verify(results[index])
+            del results
             case_samples.append(elapsed / calls_per_sample)
         samples[name] = case_samples
     return {
@@ -481,8 +492,8 @@ def _dispatch_timings(
 
 
 def _measurement_worker(site: Path, wheel: Path) -> None:
-    _verify_installed_wheel(site, wheel)
-    print(json.dumps(_dispatch_timings(), sort_keys=True, separators=(",", ":")))
+    package, _ = _import_verified_wheel(site, wheel)
+    print(json.dumps(_dispatch_timings(package), sort_keys=True, separators=(",", ":")))
 
 
 def _run_measurements(site: Path, wheel: Path) -> dict[str, object]:
@@ -529,8 +540,8 @@ def _run_measurements(site: Path, wheel: Path) -> dict[str, object]:
     }
 
 def _capture_worker(site: Path, wheel: Path) -> None:
-    installed_files_checked = _verify_installed_wheel(site, wheel)
-    behavior = _capture(site)
+    package, installed_files_checked = _import_verified_wheel(site, wheel)
+    behavior = _capture(package)
     print(json.dumps({
         "package_version": importlib.metadata.version("licanius"),
         "installed_files_checked": installed_files_checked,
