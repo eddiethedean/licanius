@@ -1,12 +1,13 @@
 # API reference
 
-This reference covers Licanius 0.5.1. The validation method signatures are shared by 0.5.x, 0.4.0, and 0.3.0. Where 0.2.0 differs, use the synchronized version tabs to see its signature. PyArrow is optional and is only needed when you use it as an Arrow producer.
+This reference covers Licanius 0.5.1 and the Phase 0.6 candidate API. The validation method signatures are shared by 0.5.x, 0.4.0, and 0.3.0. Where 0.2.0 differs, use the synchronized version tabs to see its signature. PyArrow is optional and is only needed when you use it as an Arrow producer.
 
 | Task | Method |
 |---|---|
 | Validate a CPU Arrow table, batch, or stream | [validate_many](#validate_many) |
 | Validate one Python record or an iterable | [validate_row](#validate_row) or [validate_rows](#validate_rows) |
 | Return normalized Python records | [coerce_rows](#coerce_rows) |
+| Validate or normalize a flat JSON array | [validate_json](#validate_json), [coerce_json](#coerce_json) |
 | Check Arrow metadata without scanning values | [check_schema](#check_schema) |
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 
@@ -243,6 +244,52 @@ report, normalized = schema.coerce_rows([{"value": "2"}])
 assert report.valid and normalized == [{"value": 2}]
 ```
 
+### validate_json
+
+=== "0.6.0"
+
+    ~~~text
+    validate_json(
+        source,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+        coerce=False,
+    ) -> ValidationReport
+    ~~~
+
+Inputs: One exact built-in `bytes` containing a UTF-8 JSON document whose root is an array of flat objects. The source is borrowed for the call. `coerce=True` checks the existing scalar conversions without returning rows. JSON strings, byte subclasses, mutable buffers, memory views, paths and file-like objects are unsupported.
+
+Returns: A `ValidationReport` with zero-based array row indices, exact counts and the deterministic capped prefix. Non-object array elements produce one `invalid_row` finding. Missing keys, nullability, declared value rules and unexpected keys follow the compiled schema. Strict mode is the default.
+
+Raises: `JsonDocumentError` for malformed framing or JSON, invalid UTF-8, duplicate keys or trailing input. It carries `code` and a zero-based `byte_offset`. `LimitExceededError` reports parser ceilings or a caller-supplied `max_rows`; `SchemaError` rejects unsupported binary descriptors.
+
+### coerce_json
+
+=== "0.6.0"
+
+    ~~~text
+    coerce_json(
+        source,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+    ) -> tuple[ValidationReport, list[dict[str, object]] | None]
+    ~~~
+
+Inputs: The same exact `bytes` and flat-schema contract as validate_json. Scalar conversions are enabled.
+
+Returns: (report, normalized). A fully valid document returns new dictionaries in schema order. Any validation finding returns (report, None). The source bytes are never modified, and no staged rows are returned if later framing, syntax, row or limit checks fail.
+
+Example:
+
+~~~python
+report, normalized = schema.coerce_json(b'[{"value":"2"}]')
+assert report.valid and normalized == [{"value": 2}]
+~~~
+
 ### check_schema
 
 ```text
@@ -292,7 +339,7 @@ assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
     ) -> WorkspaceEstimate
     ```
 
-**Inputs** Mode `arrow`, `rows`, `rows_coerce`, or `rows_output`. Pass the same cap, worker ceiling, and summary setting as the intended validation call. Row modes use `workers=1`.
+**Inputs** Modes `arrow`, `rows`, `rows_coerce`, `rows_output`, `json`, `json_coerce`, `json_output`. Pass the same cap as the intended call. Non-Arrow modes use `workers=1`. JSON report modes reserve parser scratch; `json_output` also reserves native scalar slots for `coerce_json`.
 
 **Returns** A `WorkspaceEstimate` in managed native bytes. Its status describes the reservation assumptions. See [workspace estimate statuses](#workspace-estimate-statuses).
 
@@ -406,6 +453,7 @@ A `FailureCount` has `field_index: int | None`, `field: str | None`, `code: str`
 | `exact_for_matching_declared_schemas` | Serial Arrow capacity for matching inputs. A metadata mismatch can need additional managed diagnostic space. |
 | `conservative_for_requested_workers` | Arrow capacity for the requested worker ceiling. Actual partition planning can use fewer workers. |
 | `exact_for_reserved_rust_vectors` | Reserved native capacity for the selected Python-record mode. Returned Python objects use separate memory. |
+| `exact_for_reserved_json_vectors` | Reserved native capacity for flat JSON parser scratch, diagnostics and optional scalar slots. Returned Python objects use separate memory. |
 
 ## Diagnostic codes
 
@@ -464,9 +512,10 @@ All package-defined exceptions derive from `LicaniusError`. Ordinary invalid val
 | `CountOverflowError` (also `OverflowError`) | Exact count exceeded its supported native range |
 | `ProducerError` | Export, iterator or stream callback failure; inspect the chained cause when available |
 | `LimitExceededError` | Source has more items than allowed; `limit_name: str`, `limit: int` |
+| `JsonDocumentError` (also `ValueError`) | JSON syntax, framing, UTF-8, duplicate-key or trailing-input failure; `code: str`, `byte_offset: int` |
 | `ValidationError` | Explicit raising helper; `report: ValidationReport` |
 
-Native allocation failures and interpreter interruptions may propagate standard Python exceptions. No partial success report is returned for failed operations.
+`JsonDocumentError` also exposes stable `code` and zero-based `byte_offset` attributes. Native allocation failures and interpreter interruptions may propagate standard Python exceptions. No partial success report is returned for failed operations.
 
 In 0.3.0, `SchemaMismatchError`, `MemoryBudgetError`, `LimitExceededError`, and `ValidationError` preserve their structured attributes when serialized through Python process pools.
 

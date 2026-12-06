@@ -8,11 +8,13 @@ from . import (
     CountOverflowError,
     FailureCount,
     InvalidOptionError,
+    JsonDocumentError,
     LicaniusError,
     LimitExceededError,
     MemoryBudgetError,
     ProducerError,
     SchemaIssue,
+    SchemaError,
     SchemaMismatchError,
     SchemaReport,
     UnsupportedInputError,
@@ -40,10 +42,17 @@ def _summary_option(summarize: object) -> None:
         raise InvalidOptionError("summarize must be an exact bool")
 
 
-def _capacities(data: dict[str, typing.Any], *, rows: bool) -> tuple[tuple[str, int], ...]:
+def _capacities(
+    data: dict[str, typing.Any], *, rows: bool, json_mode: bool = False,
+) -> tuple[tuple[str, int], ...]:
     capacities = [
         ("report", data["report_bytes"]),
-        ("row_field_slots" if rows else "primitive_field_views", data["field_view_bytes"]),
+        (
+            "json_field_state" if json_mode else (
+                "row_field_slots" if rows else "primitive_field_views"
+            ),
+            data["field_view_bytes"],
+        ),
         ("sample_records", data["sample_bytes"]),
     ]
     if rows:
@@ -58,6 +67,12 @@ def _capacities(data: dict[str, typing.Any], *, rows: bool) -> tuple[tuple[str, 
         capacities.append(("failure_summary", data["summary_bytes"]))
     if data.get("text_scratch_bytes"):
         capacities.append(("text_scratch", data["text_scratch_bytes"]))
+    if data.get("json_string_scratch_bytes"):
+        capacities.append(("json_string_scratch", data["json_string_scratch_bytes"]))
+    if data.get("json_duplicate_key_bytes"):
+        capacities.append(("json_duplicate_keys", data["json_duplicate_key_bytes"]))
+    if data.get("json_parser_state_bytes"):
+        capacities.append(("json_parser_state", data["json_parser_state_bytes"]))
     if data.get("dictionary_cache_bytes"):
         capacities.append(("dictionary_cache", data["dictionary_cache_bytes"]))
     if data.get("report_fill_bytes"):
@@ -67,7 +82,9 @@ def _capacities(data: dict[str, typing.Any], *, rows: bool) -> tuple[tuple[str, 
 
 def _workspace_estimate_from_native(data: dict[str, typing.Any], mode: str, workers: int) -> WorkspaceEstimate:
     bound = data["effective_workers_upper_bound"]
-    if mode != "arrow":
+    if mode.startswith("json"):
+        assumptions = ("Native JSON scanning is serial",)
+    elif mode != "arrow":
         assumptions = ("Python record traversal is serial",)
     elif workers == 1:
         assumptions = ("One requested Arrow partition",)
@@ -77,7 +94,8 @@ def _workspace_estimate_from_native(data: dict[str, typing.Any], mode: str, work
             "Effective Arrow partitions depend on host availability and per-batch work",
         )
     return WorkspaceEstimate(
-        data["required_bytes"], _capacities(data, rows=mode != "arrow"),
+        data["required_bytes"],
+        _capacities(data, rows=mode != "arrow", json_mode=mode.startswith("json")),
         data["estimate"], workers, bound, assumptions,
     )
 
@@ -112,7 +130,11 @@ def _report_from_native(data: dict[str, typing.Any]) -> ValidationReport:
         valid=data["valid"],
         truncated=data["truncated"],
         managed_bytes=data["managed_bytes"],
-        capacities=_capacities(data, rows=data.get("row_mode", False)),
+        capacities=_capacities(
+            data,
+            rows=data.get("row_mode", False),
+            json_mode=data.get("json_mode", False),
+        ),
         requested_workers=data.get("requested_workers", 1),
         effective_workers=data["effective_workers"],
         simd_backends=data.get("simd_backends", ()),
@@ -162,6 +184,11 @@ def _bounded_error_text(error: BaseException) -> str:
 def _translate_native_error(
     error: BaseException, *, annotation_aliases: tuple[str | None, ...] = (),
 ) -> LicaniusError:
+    if isinstance(error, _native.NativeJsonDocumentError):
+        return JsonDocumentError(
+            getattr(error, "code", "invalid_json"),
+            getattr(error, "byte_offset", 0),
+        )
     if isinstance(error, _native.NativeLimitExceededError):
         return LimitExceededError(getattr(error, "limit_name", "unknown"), getattr(error, "limit", 0))
     if isinstance(error, _native.NativeMemoryBudgetError):
@@ -182,4 +209,6 @@ def _translate_native_error(
         return CountOverflowError(str(error))
     if isinstance(error, _native.NativeInvalidOptionError):
         return InvalidOptionError(str(error))
+    if isinstance(error, _native.NativeSchemaError):
+        return SchemaError(_bounded_error_text(error))
     return ProducerError("producer or export callback failed")

@@ -11,7 +11,7 @@ use crate::errors::{
 use crate::protocol::row_iterator;
 
 mod output;
-mod scalar;
+pub(crate) mod scalar;
 mod text;
 mod workspace;
 

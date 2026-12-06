@@ -46,8 +46,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-033 | accepted (planning) | Ship each feature set with its supported routes, APIs and acceptance evidence in one release. |
 | ADR-034 | accepted (planning) | Assign matching GitHub enhancements and their acceptance criteria to existing phases. |
 | ADR-035 | accepted (planning) | Specify runnable phase workflows, fixture handoffs, transport evidence and primary benchmarks. |
+| ADR-036 | accepted; implementation in PR, release evidence pending | Flat JSON APIs, exact input boundary, parser limits, duplicate-key handling and benchmark target. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-036 — 2026-12-06 — Flat JSON API and parser boundaries
+
+- **Context.** Pipeline callers need to validate raw records without first constructing Python dictionaries, while keeping the released scalar rules and explicit output semantics.
+- **Decision.** Add `validate_json` and `coerce_json` to compiled Python schemas for one top-level array of flat records. Accept only exact built-in immutable UTF-8 bytes. Preserve raw numeric token kinds, strict-by-default behavior, explicit coercion, exact bounded diagnostics and immutable input. Reject decoded duplicate keys in every object, including ignored values. Reserve checked workspace from schema, cap, mode and fixed parser limits. Expose stable document error codes and byte offsets, and use `LimitExceededError` for parser ceilings and optional `max_rows`.
+- **Consequences.** Report-only calls create no Python row dictionaries or field values. Explicit normalization returns new schema-ordered rows only after the full document passes. Keep nested JSON for Phase 0.7 and separate managed parser memory from output allocations and process RSS.
+- **Acceptance target.** Retain the 1.25 primary benchmark ratio on the designated release-evidence host. Gates 6A, 6B and U1–U9 remain open until their installed-artifact evidence is recorded; this decision does not certify release readiness.
+- **Evidence.** [Phase 0.6 plan](phases/0.6.md), the installed conformance suite, and the pinned benchmark generator and results.
 
 ### ADR-035 — 2026-12-06 — Phase workflows and evidence handoffs
 

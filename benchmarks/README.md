@@ -461,3 +461,18 @@ Set `candidate_build_commit` to the exact source commit used to build the candid
 Use `run_phase_05.py --baseline-version 0.5.0 --groups regression` to rerun the inherited Phase 0.5 checks with the published 0.5.0 wheel. The command without `--baseline-version` still verifies the original 0.4.0 baseline.
 
 Run `cargo run --release --locked -p licanius-core --example phase_05_allocations -- --patch` for native compile and scan allocations. Run it separately from the installed-wheel timings. Use Matplotlib and `python benchmarks/plot_python_record_gates.py 0.5.1-macos-arm64.json.gz record-gates.png` to regenerate the peer chart.
+
+## Phase 0.6 native flat JSON
+
+The Phase 0.6 runner builds a deterministic flat order fixture, compares the installed native JSON path with Python JSON decoding plus installed row validation, checks an independent ordered-diagnostic oracle, and samples worker RSS externally. It records wheel and fixture hashes, throughput, managed bytes, decoded Python object estimates and output object estimates. See the [Phase 0.6 protocol](../docs/phases/0.6.md#4-primary-benchmark-and-controls).
+
+~~~bash
+maturin build --release --locked --interpreter python --out "$benchmark_run/dist"
+python -m pip install --no-deps --target "$benchmark_run/site" "$benchmark_run"/dist/licanius-*.whl
+python benchmarks/run_phase_06.py \
+  --site "$benchmark_run/site" \
+  --wheel "$benchmark_run"/dist/licanius-*.whl \
+  --output "$benchmark_run/phase-0.6-primary.json"
+~~~
+
+The default case is the 1M-row strict report-only primary fixture. Use --rows 100000 or --rows 500000 for size controls, --text-heavy for escaped UTF-8 values, --quantity-text-every for explicit coercion inputs, and --mode output for normalized rows. The primary target is advisory until the designated isolated release-evidence run is complete.

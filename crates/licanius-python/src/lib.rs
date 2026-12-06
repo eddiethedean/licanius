@@ -11,15 +11,16 @@ use std::sync::OnceLock;
 
 mod arrow;
 mod errors;
+mod json;
 mod protocol;
 mod reports;
 mod rows;
 mod scalar_declarations;
 
 use errors::{
-    NativeCountOverflowError, NativeInvalidOptionError, NativeLimitExceededError,
-    NativeMemoryBudgetError, NativeProducerError, NativeSchemaMismatchError,
-    NativeUnsupportedInputError, invalid_option,
+    NativeCountOverflowError, NativeInvalidOptionError, NativeJsonDocumentError,
+    NativeLimitExceededError, NativeMemoryBudgetError, NativeProducerError, NativeSchemaError,
+    NativeSchemaMismatchError, NativeUnsupportedInputError, invalid_option,
 };
 use rows::{RowInput, RowRule, RowValidationConfig, RowWorkspaceLayout, RowWorkspaceMode};
 
@@ -252,6 +253,32 @@ impl NativeSchema {
                         .map_err(invalid_option)?,
                 )
             }
+            "json" | "json_coerce" | "json_output" => {
+                let output = mode == "json_output";
+                let estimate = json::estimate_workspace(&self.schema, max_errors, output)?;
+                let required = estimate.total().ok_or_else(|| {
+                    NativeMemoryBudgetError::new_err("managed JSON workspace size overflow")
+                })?;
+                return Python::attach(|py| {
+                    let output_data = PyDict::new(py);
+                    output_data.set_item("required_bytes", required)?;
+                    output_data.set_item("report_bytes", estimate.report)?;
+                    output_data.set_item("field_view_bytes", estimate.field_view)?;
+                    output_data.set_item("sample_bytes", estimate.sample)?;
+                    output_data.set_item("extra_sample_bytes", estimate.extra_samples)?;
+                    output_data.set_item("conversion_bytes", estimate.conversion)?;
+                    output_data.set_item("schema_bytes", 0)?;
+                    output_data.set_item("summary_bytes", 0)?;
+                    output_data.set_item("text_scratch_bytes", estimate.text_scratch)?;
+                    output_data.set_item("json_string_scratch_bytes", estimate.json_string)?;
+                    output_data.set_item("json_duplicate_key_bytes", estimate.json_keys)?;
+                    output_data.set_item("json_parser_state_bytes", estimate.json_state)?;
+                    output_data.set_item("effective_workers_upper_bound", 1)?;
+                    output_data.set_item("estimate", "exact_for_reserved_json_vectors")?;
+                    output_data.set_item("mode", mode)?;
+                    Ok(output_data.into())
+                });
+            }
             _ => {
                 return Err(NativeInvalidOptionError::new_err(
                     "mode must be arrow, rows, rows_coerce, or rows_output",
@@ -390,6 +417,54 @@ impl NativeSchema {
             rows,
             max_rows,
             self.row_config(max_errors, memory_budget, summarize),
+        )
+    }
+
+    #[pyo3(signature = (source, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_rows=None, coerce=false))]
+    fn validate_json(
+        &self,
+        source: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        max_rows: Option<usize>,
+        coerce: bool,
+    ) -> PyResult<Py<PyDict>> {
+        validate_count(max_errors)?;
+        json::validate(
+            &self.schema,
+            &self.field_keys,
+            source,
+            json::JsonOptions {
+                max_errors,
+                memory_budget,
+                max_rows,
+                coerce,
+                output: false,
+            },
+        )
+        .map(|(report, _)| report)
+    }
+
+    #[pyo3(signature = (source, *, max_errors=100, memory_budget=64 * 1024 * 1024, max_rows=None))]
+    fn coerce_json(
+        &self,
+        source: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        max_rows: Option<usize>,
+    ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+        validate_count(max_errors)?;
+        json::validate(
+            &self.schema,
+            &self.field_keys,
+            source,
+            json::JsonOptions {
+                max_errors,
+                memory_budget,
+                max_rows,
+                coerce: true,
+                output: true,
+            },
         )
     }
 
@@ -548,6 +623,14 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add(
         "NativeLimitExceededError",
         module.py().get_type::<NativeLimitExceededError>(),
+    )?;
+    module.add(
+        "NativeSchemaError",
+        module.py().get_type::<NativeSchemaError>(),
+    )?;
+    module.add(
+        "NativeJsonDocumentError",
+        module.py().get_type::<NativeJsonDocumentError>(),
     )?;
     module.add("SAMPLE_BYTES", licanius_core::SAMPLE_BYTES)?;
     module.add("REPORT_FIXED_BYTES", licanius_core::REPORT_FIXED_BYTES)?;

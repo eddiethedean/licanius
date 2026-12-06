@@ -84,6 +84,7 @@ nav:
       - Arrow validation: docs/guide/ARROW.md
       - Validate a Parquet file: docs/guide/PARQUET.md
       - Python records: docs/guide/ROWS.md
+      - Flat JSON: docs/guide/JSON.md
       - Validate CSV records: docs/guide/CSV_RECORDS.md
       - Optional coercion: docs/guide/COERCION.md
       - Memory, limits, and diagnostics: docs/guide/RESOURCES.md

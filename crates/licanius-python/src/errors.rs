@@ -11,6 +11,8 @@ create_exception!(_native, NativeSchemaMismatchError, PyException);
 create_exception!(_native, NativeProducerError, PyException);
 create_exception!(_native, NativeCountOverflowError, PyException);
 create_exception!(_native, NativeLimitExceededError, PyException);
+create_exception!(_native, NativeSchemaError, PyException);
+create_exception!(_native, NativeJsonDocumentError, PyValueError);
 
 pub(crate) fn invalid_option(error: CoreError) -> PyErr {
     NativeInvalidOptionError::new_err(error.to_string())

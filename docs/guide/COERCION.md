@@ -1,6 +1,6 @@
 # Optional scalar coercion
 
-Strict validation never converts values implicitly. For Python records, opt in to checking converted values without changing the source, or explicitly request normalized dictionaries. This applies to already-decoded records, not raw JSON/CSV documents or Arrow string columns.
+Strict validation never converts values implicitly. For Python records, opt in to checking converted values without changing the source, or explicitly request normalized dictionaries. The native JSON methods accept raw UTF-8 bytes and share these scalar conversion rules while leaving the source untouched. CSV input is decoded by the CSV reader before it is passed to the Python-record methods; Arrow string columns remain strictly typed.
 
 ```python
 from licanius import Float64, UInt8, ValidationModel

@@ -349,10 +349,17 @@ fn parse_text_string(
     string: &Bound<'_, PyString>,
     primitive: PrimitiveType,
 ) -> Result<ScalarValue, ErrorCode> {
-    if string.as_any().len().map_err(|_| ErrorCode::InvalidToken)? > 128 {
+    let text = string.to_str().map_err(|_| ErrorCode::InvalidToken)?;
+    parse_text_value(text, primitive)
+}
+
+pub(crate) fn parse_text_value(
+    text: &str,
+    primitive: PrimitiveType,
+) -> Result<ScalarValue, ErrorCode> {
+    if text.chars().count() > 128 {
         return Err(ErrorCode::InvalidToken);
     }
-    let text = string.to_str().map_err(|_| ErrorCode::InvalidToken)?;
     // All successful grammar/parser paths consume ASCII only, including bool matching.
     let token = text
         .trim_matches(|character| matches!(character, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'));
@@ -408,6 +415,80 @@ fn parse_text_string(
         }
         _ => Err(ErrorCode::InvalidToken),
     }
+}
+
+pub(crate) fn parse_json_number(
+    token: &str,
+    integer_token: bool,
+    primitive: PrimitiveType,
+    coerce: bool,
+) -> Result<ScalarValue, ErrorCode> {
+    if primitive == PrimitiveType::Bool {
+        if !integer_token || !coerce {
+            return Err(ErrorCode::TypeMismatch);
+        }
+        let value = token.parse::<i64>().map_err(|_| ErrorCode::OutOfRange)?;
+        return match value {
+            0 => Ok(ScalarValue::Boolean(false)),
+            1 => Ok(ScalarValue::Boolean(true)),
+            _ => Err(ErrorCode::OutOfRange),
+        };
+    }
+
+    if primitive.supports_integer() {
+        if integer_token {
+            let parsed = if primitive.supports_unsigned() {
+                if token.starts_with('-') {
+                    let value = token.parse::<i64>().map_err(|_| ErrorCode::OutOfRange)?;
+                    if value != 0 {
+                        return Err(ErrorCode::OutOfRange);
+                    }
+                    ScalarValue::Unsigned(0)
+                } else {
+                    ScalarValue::Unsigned(token.parse::<u64>().map_err(|_| ErrorCode::OutOfRange)?)
+                }
+            } else {
+                ScalarValue::Signed(token.parse::<i64>().map_err(|_| ErrorCode::OutOfRange)?)
+            };
+            return Ok(parsed);
+        }
+        if !coerce {
+            return Err(ErrorCode::TypeMismatch);
+        }
+        let value = token.parse::<f64>().map_err(|_| ErrorCode::InvalidToken)?;
+        if !value.is_finite() {
+            return Err(ErrorCode::NonFinite);
+        }
+        return float_to_integer(value, primitive);
+    }
+
+    if integer_token {
+        if !coerce {
+            return Err(ErrorCode::TypeMismatch);
+        }
+        let number = if token.starts_with('-') {
+            let value = token.parse::<i64>().map_err(|_| ErrorCode::OutOfRange)?;
+            let converted = value as f64;
+            if converted as i128 != value as i128 {
+                return Err(ErrorCode::PrecisionLoss);
+            }
+            converted
+        } else {
+            let value = token.parse::<u64>().map_err(|_| ErrorCode::OutOfRange)?;
+            let converted = value as f64;
+            if converted as u128 != value as u128 {
+                return Err(ErrorCode::PrecisionLoss);
+            }
+            converted
+        };
+        return float_for_target(number, primitive);
+    }
+
+    let value = token.parse::<f64>().map_err(|_| ErrorCode::InvalidToken)?;
+    if !value.is_finite() {
+        return Err(ErrorCode::NonFinite);
+    }
+    float_for_target(value, primitive)
 }
 
 fn integer_grammar(bytes: &[u8]) -> bool {

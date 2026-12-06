@@ -36,7 +36,7 @@ def test_public_types_support_source_lookup_and_original_pickle_names():
         *PHASE_03_EXPORTS, "Dictionary", "RunEndEncoded", "Utf8", "LargeUtf8", "Binary", "LargeBinary",
         "MinLength", "MaxLength", "ExactLength", "MinByteLength", "MaxByteLength", "ExactByteLength",
         "StartsWith", "EndsWith", "Contains", "NonEmptyStr", "NotBlank", "Pattern", "OneOf",
-        "Email", "Url", "Uuid",
+        "Email", "Url", "Uuid", "JsonDocumentError",
     )
     assert sorted(licanius.__all__) == sorted(exports)
     for name in exports:
