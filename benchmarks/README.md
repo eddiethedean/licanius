@@ -437,7 +437,7 @@ python -m pip install --no-deps --target ./peer-site-051 \
 baseline_site=$(python -c 'import site; print(site.getsitepackages()[0])')
 python benchmarks/phase05_peers.py \
   --wheel ./wheels/licanius-0.5.1-cp311-abi3-macosx_11_0_arm64.whl \
-  --manifest docs/releases/0.5.1-release-manifest.json --site ./peer-site-051 \
+  --manifest docs/releases/0.5.1-pypi-manifest.json --site ./peer-site-051 \
   --baseline ./wheels/licanius-0.5.0-cp311-abi3-macosx_11_0_arm64.whl "$baseline_site" \
   --output phase-0.5.1-peers.json
 ```
