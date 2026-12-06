@@ -5,6 +5,7 @@ from multiprocessing import get_context
 import pytest
 
 from licanius import (
+    JsonDocumentError,
     LimitExceededError,
     MemoryBudgetError,
     SchemaIssue,
@@ -30,6 +31,7 @@ def validate_invalid_event():
 @pytest.mark.parametrize(
     ("error_type", "constructor_args"),
     [
+        (JsonDocumentError, ("duplicate_key", 8)),
         (LimitExceededError, ("max_rows", 20)),
         (MemoryBudgetError, (100, 10)),
         (MemoryBudgetError, (None, 10)),

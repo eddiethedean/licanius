@@ -109,6 +109,9 @@ nav:
   - Contribute:
       - Contributing: CONTRIBUTING.md
       - Architecture: docs/ARCHITECTURE.md
+      - SOLID refactor plan: docs/SOLID_REFACTOR_PLAN.md
+      - Refactor baseline: docs/refactor-baseline/README.md
+      - Public Rust API baseline: docs/refactor-baseline/public-rust-api.md
       - Engineering contract and proposals: docs/CONTRACT.md
       - Testing: docs/TESTING.md
       - Releasing: docs/RELEASING.md

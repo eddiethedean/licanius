@@ -1,6 +1,7 @@
 from dataclasses import asdict
 from inspect import Parameter, getsource, isfunction, signature
 import pickle
+from typing import Annotated
 
 import pytest
 
@@ -20,9 +21,9 @@ PHASE_03_EXPORTS = (
     "UnsupportedInputError", "SchemaMismatchError", "MemoryBudgetError", "CountOverflowError",
     "ProducerError", "ValidationError", "LimitExceededError",
 )
-PHASE_03_METHODS = {
+PUBLIC_METHODS = {
     "CompiledSchema": ("estimate_workspace", "check_schema", "validate_many", "validate_row",
-                       "validate_rows", "coerce_rows"),
+                       "validate_rows", "coerce_rows", "validate_json", "coerce_json"),
     "ValidationReport": ("raise_for_errors",),
 }
 
@@ -49,7 +50,7 @@ def test_public_types_support_source_lookup_and_original_pickle_names():
 
 
 def test_unbound_public_methods_pickle_through_the_package():
-    for owner_name, names in PHASE_03_METHODS.items():
+    for owner_name, names in PUBLIC_METHODS.items():
         owner = getattr(licanius, owner_name)
         for name in names:
             method = getattr(owner, name)
@@ -92,6 +93,8 @@ SUMMARY = ("summarize", False)
         ("validate_row", "row", (*BASE_OPTIONS, ("coerce", False), SUMMARY)),
         ("validate_rows", "rows", (*BASE_OPTIONS, ("max_rows", None), ("coerce", False), SUMMARY)),
         ("coerce_rows", "rows", (*BASE_OPTIONS, ("max_rows", None), SUMMARY)),
+        ("validate_json", "source", (*BASE_OPTIONS, ("max_rows", None), ("coerce", False))),
+        ("coerce_json", "source", (*BASE_OPTIONS, ("max_rows", None))),
     ],
 )
 def test_public_bound_method_signatures(method, argument, options):
@@ -147,3 +150,134 @@ def test_row_limit_preserves_payload_and_chains_native_error():
     assert error.value.args == ("max_rows exceeded (0)",)
     assert error.value.__cause__ is not None
     assert str(error.value.__cause__) == str(error.value)
+
+
+class JsonRecord(licanius.ValidationModel):
+    ident: licanius.UInt64
+    quantity: Annotated[licanius.UInt16, licanius.Ge(1)]
+    label: str
+
+
+def _issue_rows(report):
+    return [
+        (issue.row, issue.field_index, issue.field, issue.code)
+        for issue in report.errors
+    ]
+
+
+def _semantic_report(report):
+    return (
+        report.rows_examined,
+        report.error_count,
+        _issue_rows(report),
+        report.valid,
+        report.truncated,
+    )
+
+
+def test_json_reports_match_python_rows_against_independent_expectations():
+    schema = JsonRecord.compile()
+    rows = [
+        {"ident": 9007199254740993, "quantity": 0, "label": "ok", "rogue": True},
+        {"ident": 9007199254740994, "quantity": "2"},
+    ]
+    payload = (
+        b'[{"ident":9007199254740993,"quantity":0,"label":"ok","rogue":true},'
+        b'{"ident":9007199254740994,"quantity":"2"}]'
+    )
+    expected_strict = [
+        (0, 1, "quantity", "lower_bound"),
+        (0, None, "rogue", "extra_field"),
+        (1, 1, "quantity", "type_mismatch"),
+    ]
+    expected_strict_full = [
+        *expected_strict,
+        (1, 2, "label", "missing_field"),
+    ]
+    expected_coercible = [
+        (0, 1, "quantity", "lower_bound"),
+        (0, None, "rogue", "extra_field"),
+        (1, 2, "label", "missing_field"),
+    ]
+
+    row_strict = schema.validate_rows(rows, max_errors=3, summarize=True)
+    json_strict = schema.validate_json(payload, max_errors=3)
+    assert _issue_rows(row_strict) == expected_strict
+    assert row_strict.error_count == json_strict.error_count == 4
+    assert row_strict.truncated and json_strict.truncated
+    assert _semantic_report(row_strict) == _semantic_report(json_strict)
+    assert row_strict.failure_summary is not None
+    assert sum(item.count for item in row_strict.failure_summary) == 4
+
+    row_strict_full = schema.validate_rows(rows, max_errors=5, summarize=True)
+    json_strict_full = schema.validate_json(payload, max_errors=5)
+    assert _issue_rows(row_strict_full) == expected_strict_full
+    assert _semantic_report(row_strict_full) == _semantic_report(json_strict_full)
+    assert not row_strict_full.truncated and not json_strict_full.truncated
+
+    row_coercible = schema.validate_rows(rows, max_errors=3, coerce=True, summarize=True)
+    json_coercible = schema.validate_json(payload, max_errors=3, coerce=True)
+    assert _issue_rows(row_coercible) == expected_coercible
+    assert _semantic_report(row_coercible) == _semantic_report(json_coercible)
+    assert row_coercible.failure_summary is not None
+    assert sum(item.count for item in row_coercible.failure_summary) == 3
+
+    row_output_report, row_output = schema.coerce_rows(rows, max_errors=3, summarize=True)
+    json_output_report, json_output = schema.coerce_json(payload, max_errors=3)
+    assert row_output is json_output is None
+    assert _semantic_report(row_output_report) == _semantic_report(json_output_report)
+    assert _issue_rows(json_output_report) == expected_coercible
+
+
+def test_json_workspace_modes_and_normalized_output_are_pinned():
+    schema = JsonRecord.compile()
+    modes = (
+        "arrow", "rows", "rows_coerce", "rows_output",
+        "json", "json_coerce", "json_output",
+    )
+    estimates = {
+        mode: schema.estimate_workspace(max_errors=3, mode=mode)
+        for mode in modes
+    }
+    for estimate in estimates.values():
+        assert sum(size for _, size in estimate.categories) == estimate.required_bytes
+    assert tuple(name for name, _ in estimates["json"].categories) == (
+        "report", "json_field_state", "sample_records", "extra_key_samples",
+        "schema_compatibility", "json_string_scratch", "json_duplicate_keys",
+        "json_parser_state",
+    )
+    assert tuple(name for name, _ in estimates["json_output"].categories) == (
+        "report", "json_field_state", "sample_records", "extra_key_samples",
+        "conversion_values", "schema_compatibility", "json_string_scratch",
+        "json_duplicate_keys", "json_parser_state",
+    )
+    assert estimates["json_coerce"].categories == estimates["json"].categories
+
+    valid_rows = [{"label": "ready", "quantity": "2", "ident": 9007199254740993}]
+    valid_json = b'[{"label":"ready","quantity":"2","ident":9007199254740993}]'
+    row_report, row_output = schema.coerce_rows(valid_rows, max_errors=3)
+    json_report, json_output = schema.coerce_json(valid_json, max_errors=3)
+    assert row_report.valid and json_report.valid
+    assert row_output == json_output == [
+        {"ident": 9007199254740993, "quantity": 2, "label": "ready"},
+    ]
+    assert list(row_output[0]) == ["label", "quantity", "ident"]
+    assert list(json_output[0]) == ["ident", "quantity", "label"]
+    assert row_report.managed_bytes == estimates["rows_output"].required_bytes
+    assert json_report.managed_bytes == estimates["json_output"].required_bytes
+
+
+def test_arrow_report_and_estimate_stay_on_the_public_baseline():
+    pa = pytest.importorskip("pyarrow")
+    schema = JsonRecord.compile()
+    estimate = schema.estimate_workspace(max_errors=3, summarize=True)
+    source = pa.table({
+        "ident": pa.array([9007199254740993, 9007199254740994], type=pa.uint64()),
+        "quantity": pa.array([0, 1], type=pa.uint16()),
+        "label": pa.array(["ok", "ready"], type=pa.string()),
+    })
+    report = schema.validate_many(source, max_errors=3, summarize=True)
+    assert _issue_rows(report) == [(0, 1, "quantity", "lower_bound")]
+    assert report.rows_examined == 2 and report.error_count == 1
+    assert report.managed_bytes == estimate.required_bytes
+    assert sum(size for _, size in estimate.categories) == estimate.required_bytes
