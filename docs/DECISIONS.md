@@ -41,8 +41,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-028 | refined by ADR-029 | Assign the first TypeScript npm releases to phases 0.16 and 0.17. |
 | ADR-029 | accepted (planning) | Target broad shared feature coverage in the first npm release, close parity gaps in 0.17, and add TypeScript and JavaScript-specific APIs in 0.18. |
 | ADR-030 | accepted (planning) | Assign full Arrow type coverage to feature phases 0.19–0.24 and a final pre-1.0 qualification milestone. |
+| ADR-031 | accepted (planning) | Assign ordered and grouped rules, portable contracts and a CLI, and scope three validation follow-ups. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-031 — 2026-12-06 — Dataset rules and portable contracts
+
+- Context: Cross-batch checks and reusable contract artifacts make Licanius usable in data pipelines and CI. Advisory rollouts, nested failure streams and fixture generation build on those capabilities.
+- Options: Scope all five as one phase, or extend the existing dataset and operations phases and schedule the other features independently.
+- Decision (owner-approved planning scope): Add ordered and grouped rules to 0.13 and portable contracts and a validation CLI to 0.14. Verify Python and Node contract parity in 0.16. Record the remaining capabilities under [planned validation follow-ups](../ROADMAP.md#planned-validation-follow-ups), with release assignments pending.
+- Consequences: Preserve strict defaults, exact deterministic diagnostics and checked memory accounting. Keep the follow-up schedule independent of the full Arrow type coverage gate.
+- Evidence: Pending gates 13D, 14F, 16D and the acceptance criteria of the approved follow-up phases.
 
 ### ADR-030 — 2026-12-06 — Full Arrow coverage before stability
 
