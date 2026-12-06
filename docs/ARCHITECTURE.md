@@ -53,7 +53,7 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | python/licanius/_schema_cache.py | Weak identity-based schema caching |
 | python/licanius/_bridge.py | Option checks and conversion of native results and exceptions |
 | python/licanius/_results.py | Restoration of saved reports |
-| crates/licanius-core/src/text (0.6+) | bounded JSON/CSV readers; Arrow string adapters in 0.10 share coercion kernels |
+| Proposed native text code | Bounded flat and nested JSON parsing and Arrow text conversion share scalar coercion rules. |
 | tests | Installed-wheel integration and Rust unit tests; independent row/coercion and Arrow oracles |
 | benchmarks | Synthetic Arrow and Python peer/optimization benchmarks; measured evidence and limitations in the release record |
 
@@ -87,6 +87,6 @@ The 0.1 row-wise scan is the straightforward reference. 0.2 implements a portabl
 
 Row model validates existing exact dicts in one traversal, with schema-width reusable presence/code scratch, verified positional lookup and compiled small/wide fallback. Specialize strict and report-only paths to avoid conversion or boxing work. Bound retained compiled schemas and key metadata; Python object path retains GIL and does not promise parallelism. No dynamic Python callbacks on hot native buffers.
 
-From 0.2, compile optional coercion policies alongside strict schemas and route exact strings through a shared target-specific native parser. Keep the strict fast path and apply target validation immediately after scalar conversion. 0.2 already uses verified schema-key lookup, native scalar parsing and copy-on-write changed-row construction; 0.6 will investigate further text optimizations and adaptive bounded caches. In 0.6 feed bounded JSON/CSV token buffers into these same parsers; in 0.10 add borrowed Arrow UTF-8 buffers; parallelize only owned/borrowed native data whose lifetime is guaranteed. Explicit native output adapters produce typed values directly without an intermediate Python tree. In 0.8 introduce the FastAPI decoded-object adapter with nested schema references; in 0.9 reuse conversion and validation for direct raw JSON requests and fused JSON response serialization of supported nested shapes, keeping transport/serialization separate from the report contract. See [the coercion contract](CONTRACT.md#optional-coercion).
+Since 0.2, exact Python strings use target-specific scalar parsers in explicit coercion mode. The row path already checks schema keys, parses native scalar values and builds changed rows by copy-on-write. Phase 0.6 uses the same scalar semantics with bounded flat JSON token buffers, and 0.7 adds nested traversal to that reader. Phase 0.9 checks coercibility directly from borrowed Arrow UTF-8 buffers and constructs typed output on explicit request. Parallel execution requires stable backing data for the full native scan. See the [coercion contract](CONTRACT.md#optional-coercion).
 
 Upstream: [Arrow Columnar Format](https://arrow.apache.org/docs/format/Columnar.html), [PyO3](https://pyo3.rs/v0.29.0/), [maturin](https://www.maturin.rs/distribution.html).
