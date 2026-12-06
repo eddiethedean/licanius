@@ -1,6 +1,6 @@
 # Releasing Licanius
 
-Licanius uses one release path: merge a finished version to `main`, push its version tag, and let GitHub Actions test, build, verify, and publish that exact commit. There is no separate candidate dispatch or approval hash to copy into the tag.
+The current Python and Rust release path starts by merging a finished version to `main` and pushing its version tag. GitHub Actions tests, builds, verifies and publishes that exact commit. The protected tag identifies the approved commit directly. The same commit approval applies to the [planned npm release](#planned-npm-release-gates).
 
 ## Release steps
 
@@ -26,6 +26,18 @@ If a release needs source changes after any artifact was published, use a new ve
 If GitHub Release publishing fails after the registry jobs succeed, select **Re-run failed jobs**. An existing published stable release satisfies the job on rerun. Review any existing draft or prerelease and publish it as a stable release before retrying.
 
 The release workflow performs build, test, package and version checks. It does not certify manual phase gates. Complete the required correctness, ownership, memory, performance, documentation and support evidence in the relevant [roadmap phase](../ROADMAP.md) before tagging. Keep benchmark results and known tradeoffs in the release notes or evidence record; the CI manifest is automatically generated from the release build.
+
+## Planned npm release gates
+
+[Phase 0.13](../ROADMAP.md#0130--nodejs-arrow-validation) defines the npm package identity, native artifact layout, support matrix and reviewed tag workflow before implementation. Apply U1–U6 to the declared Node support matrix. For npm distribution use these equivalents of U7–U9.
+
+| Gate | npm evidence |
+|---|---|
+| U7 — packaging | Build the candidate tarballs and native addon artifacts from the approved commit. Record hashes, dependency lock and toolchain. Install the exact tarballs in clean environments on each declared platform and runtime. Verify native addon loading, TypeScript declarations and public examples. |
+| U8 — documentation | Complete the release evidence, npm README, versioned install and API examples, changelog, platform and producer support, known limitations and applicable migration notes. Include benchmark graphics grounded in the release measurements. |
+| U9 — publication | Rehearse the reviewed protected-tag procedure. Have an authorized maintainer approve the exact commit, version and artifact manifest before publication. Verify public artifact hashes and reinstall from npm in a clean environment to rerun the public smoke examples. |
+
+For 0.13, retain the contract exported by the installed Python 0.12 wheel and verify shared-contract behavior with both installed bindings. For the combined releases in 0.14–0.17, satisfy the Python and Rust release steps and the npm gates from the same approved commit. Keep separate manifests and installed-route evidence for each distribution in the release record. During a partial publication, verify artifacts already accepted by their registries against the approved manifests and resume only the missing publications from that tag. Use a new version for source changes after publication.
 
 ## Review a candidate wheel
 
