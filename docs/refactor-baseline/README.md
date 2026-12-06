@@ -44,6 +44,34 @@ the corresponding `--candidate-*` options. A local rebuild captures behavior fro
 same committed source and can produce a different wheel digest from the historical
 artifact below.
 
+### PR 2 parent comparison
+
+[`pr2-parent-comparison-macos-arm64.json`](pr2-parent-comparison-macos-arm64.json)
+compares merged PR 1 commit `18fbf294cdedfef25439098028a28afcbfecdff2` with PR 2 commit
+`ff01b983a533e6e43b125bb85a1f694854f76cd5`. Installed-wheel behavior and reservation
+snapshots matched. The timing record uses three fresh processes per wheel, two warmup
+batches, five timed batches, and 50 calls per batch on one Apple M4 Pro Mac mini running
+macOS 26.7.3 and CPython 3.11.14. Values below are nanoseconds per call, calculated as
+the median of each process's five batch medians.
+
+| Case | PR 1 parent | PR 2 | Change |
+|---|---:|---:|---:|
+| Cold compile | 13,910 | 13,748 | -1.2% |
+| Cached compile | 263 | 278 | +5.4% |
+| Arrow workspace estimate | 1,658 | 1,626 | -1.9% |
+| Row workspace estimate | 1,552 | 1,540 | -0.8% |
+| JSON workspace estimate | 1,738 | 1,740 | +0.1% |
+| Schema check | 1,742 | 1,719 | -1.3% |
+| Arrow validation | 4,604 | 4,717 | +2.4% |
+| Single-row validation | 2,137 | 2,135 | -0.1% |
+| Python rows validation | 2,192 | 2,172 | -0.9% |
+| Python rows normalization | 2,290 | 2,309 | +0.8% |
+| JSON validation | 2,782 | 2,742 | -1.4% |
+| JSON normalization | 2,926 | 2,863 | -2.1% |
+
+This is a local small-call comparison for one host and interpreter. It is advisory and
+does not close Phase 0.6 release gates or certify other platforms.
+
 Run the Python compatibility checks against the installed wheel and the Rust path checks
 from the repository.
 
