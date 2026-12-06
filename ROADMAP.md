@@ -170,6 +170,8 @@ Ship the measured short-string Unicode reader and bounded full-string regex matc
 
 ## 0.6.0 — native flat JSON validation
 
+> **User story** As a pipeline engineer ingesting JSON orders, I want to validate an array of records directly and request normalized rows when I need them so I can catch bad records before loading data and preserve exact order IDs.
+
 Build on 0.5.1 and the existing scalar coercion path. Validate a single JSON array against a flat record schema. An explicit normalization call can return canonical rows. The [0.6 phase plan](docs/phases/0.6.md) records framing, installed workflow cases, work packages and the 6B benchmark protocol.
 
 - Use released scalar descriptors for flat JSON objects. JSON strings use `Utf8` or `LargeUtf8`, booleans use `Bool`, and numbers use the declared signed or unsigned integer width or `Float32`/`Float64`. Preserve raw integer lexemes and follow the [numeric conversion contract](docs/CONTRACT.md#numeric-conversion-conformance-matrix). Declared keys are required. A present JSON null requires declared nullability.
@@ -178,6 +180,8 @@ Build on 0.5.1 and the existing scalar coercion path. Validate a single JSON arr
 - **6B — performance and memory.** Use the [1M-order strict report-only primary case](docs/phases/0.6.md#4-primary-benchmark-and-controls). Compare 100K/500K/1M text-heavy inputs with Python JSON decoding plus installed Licanius and applicable typed JSON peers under matched semantics. Measure normalization separately. Record throughput, input bytes, parser scratch, returned output and sampled RSS. Use the published 0.5.1 wheel for inherited row and coercion regressions and run U4's workspace cases. Apply U1–U9.
 
 ## 0.7.0 — nested validation across Python, Arrow and JSON
+
+> **User story** As an engineer processing nested orders, I want to reuse one schema across Python records, Arrow batches and JSON so I can apply the same rules and locate a failing product by its path.
 
 Build on released scalar schemas and the 0.6 JSON reader. Validate and explicitly normalize supported nested records with one reusable schema. Use exact Python dicts and lists, borrowed Arrow Struct and List buffers for strict validation, and the same declarations in the raw JSON API.
 
@@ -193,6 +197,8 @@ Build on released scalar schemas and the 0.6 JSON reader. Validate and explicitl
 
 ## 0.8.0 — strict Arrow temporal and decimal validation
 
+> **User story** As a financial data engineer, I want to check Arrow temporal and decimal columns against their declared units, timezones, precision and scale so I can enforce ledger rules on exact amounts and timestamps.
+
 Validate time, date and financial data across the Arrow temporal and decimal families. Build on exact scalar type declarations and ship the applicable metadata checks, value rules and supported Python representations together.
 
 Review date, time, timestamp and duration metadata and value domains first, then calendar intervals and their component rules, then decimal widths and exact rules. Assemble the published support table and rerun the full type family on the installed wheels in 8B.
@@ -204,6 +210,8 @@ Review date, time, timestamp and duration metadata and value domains first, then
 
 ## 0.9.0 — explicit Arrow text conversion
 
+> **User story** As a data engineer receiving Arrow columns as text, I want to check whether values convert exactly and request typed output when needed so I can identify invalid tokens before loading the batch.
+
 Check which Arrow text values can convert to supported scalar targets, or request typed Arrow output using the same exact conversion rules. Build on released scalar parsers and borrowed Arrow string buffers.
 
 - Provide a report-only path over supported UTF-8 and Large UTF-8 buffers. Keep strict `validate_many` on exact physical types. Separately request typed arrays or batches under documented output limits. Treat invalid tokens as validation failures and return no partial normalized result. Verify sources stay immutable and converted output owns its allocated buffers. [Typed output scope](https://github.com/eddiethedean/licanius/issues/91)
@@ -213,6 +221,8 @@ Check which Arrow text values can convert to supported scalar targets, or reques
 - **9C — exact temporal and decimal parsing.** Use an independent oracle for leap dates, negative epochs, offsets, malformed or ambiguous timestamps, target-unit precision, and decimal coefficients, scale and overflow. Compare reports and exact normalized values over the shared representable domain. Verify Arrow nanosecond output preserves sub-microsecond timestamps and routes returning Python `datetime` reject values outside their exact domain. For each requested representation, its report-only check must agree with normalization on acceptance. Measure parser and output costs separately.
 
 ## 0.10.0 — typed row predicates
+
+> **User story** As an engineer validating orders, I want to compare fields within a row or within the same product item so I can flag the exact item where the shipped quantity exceeds the ordered quantity.
 
 Build on compiled scalar and nested schemas. Express typed comparisons and compound predicates between fields of the same row, including nested struct fields and sibling fields of the same list item.
 
@@ -224,6 +234,8 @@ Build on compiled scalar and nested schemas. Express typed comparisons and compo
 
 ## 0.11.0 — ordered dataset validation
 
+> **User story** As a data engineer processing an ordered event stream, I want to check sequence continuity and exact group totals across Arrow batches so I can detect gaps and reconcile groups that span batch boundaries.
+
 Build on scoped diagnostic ordering and the relevant scalar descriptors. Carry bounded state across batches for monotonicity, integer sequence gaps, and exact grouped count and sum bounds over explicitly ordered keys.
 
 - For one globally ordered stream, support nondecreasing and strictly increasing checks and exact integer sequence steps across batches. Define null handling, adjacent duplicate semantics and deterministic attribution to the later row. Verify key ordering for grouped checks and define failure attribution across cell, row and dataset scopes. Support exact grouped sums over supported signed and unsigned integers and fixed-scale decimal coefficients. Reserve accumulator capacity for the supported row and value domains so partition totals and cancellation preserve the result. [Sortedness and sequence continuity](https://github.com/eddiethedean/licanius/issues/85)
@@ -231,6 +243,8 @@ Build on scoped diagnostic ordering and the relevant scalar descriptors. Carry b
 - **11B — resources and release.** Verify exact-fit and insufficient budgets, and demonstrate bounded managed state as row and group counts grow at fixed configuration. Benchmark against equivalent SQL or Polars checks where applicable. Apply U1–U9.
 
 ## 0.12.0 — portable validation contracts
+
+> **User story** As a pipeline maintainer, I want to export a versioned validation contract and load it in another job so I can deploy the same field definitions and rules across environments.
 
 Save and reuse a compiled validation schema across deployments. Build on compiled scalar and nested schemas and define a versioned, round-trippable [contract artifact](docs/CONTRACT.md#portable-contracts-012) with equivalent validation semantics and no user-code execution when loading.
 
@@ -241,6 +255,8 @@ Save and reuse a compiled validation schema across deployments. Build on compile
 - **12C — runtime compiler parity.** Verify equivalent class, runtime and loaded scalar declarations agree on acceptance, exact counts, capped order and managed reservations. Check repeated plan reuse and rejection of duplicate names, invalid or unsupported descriptors and oversized metadata before source access.
 
 ## 0.13.0 — Node.js Arrow validation
+
+> **User story** As a Node.js developer, I want to load a contract exported from Python and validate Arrow IPC data or a supported Arrow JS table so I can apply the same checks across both runtimes.
 
 Validate an Arrow pipeline on Node with the same portable schema and Rust rules as Python. Build on 0.12 portable contracts and ship the typed npm API, native Node-API addon, CPU Arrow IPC route and supported Apache Arrow JS table route together.
 
@@ -258,6 +274,8 @@ Phases 0.14–0.17 extend strict native Arrow coverage. Each newly added layout 
 
 ## 0.14.0 — remaining Arrow scalar and byte layouts
 
+> **User story** As an Arrow pipeline engineer, I want to validate Float16, fixed-size binary and view-backed text or bytes in the producer's declared layouts so I can work directly with those buffers and request typed output from text views when needed.
+
 Build on the flat Arrow validator. Add `Null`, `Float16`, `FixedSizeBinary`, `BinaryView`, and `Utf8View`.
 
 - Validate all-null arrays against the declared null policy, reuse applicable finite-value and numeric rules for Float16, and support applicable byte and text rules over fixed-stride and view buffers. Keep byte width and layout exact in strict schemas.
@@ -268,6 +286,8 @@ Build on the flat Arrow validator. Add `Null`, `Float16`, `FixedSizeBinary`, `Bi
 
 ## 0.15.0 — Arrow collections and unions
 
+> **User story** As a developer validating Arrow collections, I want rules to follow list ranges, map entries and the active union member so I can locate every failing logical item even when items share physical storage.
+
 Build on strict nested Arrow validation. Add `LargeList`, `FixedSizeList`, `ListView`, `LargeListView`, `Map`, `SparseUnion`, and `DenseUnion`.
 
 - Extend collection-length and per-item rules, add map key and value rules, and dispatch union rules by the declared type ID. Define map key uniqueness as an explicit constraint where supported. Specify its workspace cost separately. Reuse the [nested occurrence and path contract](docs/CONTRACT.md#planned-arrow-collections-and-encodings-015016).
@@ -277,6 +297,8 @@ Build on strict nested Arrow validation. Add `LargeList`, `FixedSizeList`, `List
 
 ## 0.16.0 — composable dictionary and run-end encoding
 
+> **User story** As a data engineer handling dictionary- and run-end-encoded Arrow data, I want to validate each logical occurrence directly from the encoded buffers so I can get exact counts and paths while keeping the data compressed.
+
 Build on verified strict validation for the underlying value layouts. Extend dictionary and run-end validation from the released scalar subset to the available built-in value types and nesting combinations permitted by each covered Arrow transport. The canonical extension phase covers permitted combinations involving its extension types.
 
 - Apply underlying rules at each logical occurrence. Preserve global counts and paths through null indices, referenced nulls, null runs, clipped slices, and shared nested values. Use checked counters, bounded scratch, and borrowed buffers without expanding the input.
@@ -285,6 +307,8 @@ Build on verified strict validation for the underlying value layouts. Extend dic
 - **16C — dictionary text.** Verify strict validation of declared UTF-8 dictionaries against a flat-text oracle. Cover unreachable entries, invalid indexes, null keys and values, and dictionary replacement across batches. Benchmark low and high cardinalities with exact ordered findings, borrowed buffers and checked cache capacity where a cache is used. [Dictionary-encoded text](https://github.com/eddiethedean/licanius/issues/77)
 
 ## 0.17.0 — canonical Arrow extensions
+
+> **User story** As a lakehouse engineer consuming Arrow data, I want to validate canonical extension types such as tensors and Parquet Variant so I can catch malformed values or metadata before downstream jobs interpret them.
 
 Build on verified Arrow storage, nested and encoding validation for the layouts each extension uses. Add JSON, UUID, Bool8, Opaque, fixed- and variable-shape tensors, Timestamp With Offset, and Parquet Variant in one release.
 
