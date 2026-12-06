@@ -75,6 +75,28 @@ of the three process medians in nanoseconds per call.
 This is a local small-call comparison for one host and interpreter. It is advisory and
 does not close Phase 0.6 release gates or certify other platforms.
 
+### PR 3 parent comparison
+
+[`pr3-parent-comparison-macos-arm64.json`](pr3-parent-comparison-macos-arm64.json)
+compares merged PR 2 commit `2bed7840adf3fff7ffa018fcd7f4a3e8b799d136` with scalar
+conversion extraction commit `8e8f80f31676ee8f20c1b6d1e0c2d0912ae04dd2`. The installed
+wheel snapshots matched. Three fresh processes per wheel used two warmup batches, five
+timed batches, and 50 calls per batch on the same Apple M4 Pro Mac mini, macOS 26.7.3,
+CPython 3.11.14, Rust 1.96.0, and Maturin 1.14.1. Each value below is the median of the
+three process medians in nanoseconds per call.
+
+| Case | PR 2 parent | PR 3 | Change |
+|---|---:|---:|---:|
+| Prepared Python row validation | 2,180 | 2,172 | -0.4% |
+| Python row coercion | 2,306 | 2,283 | -1.0% |
+| JSON validation | 2,780 | 2,741 | -1.4% |
+| JSON normalization | 2,878 | 2,864 | -0.5% |
+
+These one-row measurements cover small-call latency for one host and interpreter. They are
+advisory, do not claim bulk throughput improvements, and do not close Phase 0.6 release
+gates. Parent wheel SHA-256: `e6b7136304ffc0f44ab2d81a03769a556b5eab51d62d79328a95751e77cd49f4`.
+PR 3 wheel SHA-256: `3ab042c3cfdbe5d5c189a18093603b83f46ed7c5b4d7dd31a2e2e68c06ecafb8`.
+
 Run the Python compatibility checks against the installed wheel and the Rust path checks
 from the repository.
 
