@@ -181,22 +181,27 @@ jobs:
           maturin build --release --locked --target "$TARGET" --out dist "${args[@]}"
       - name: Verify wheel platform and stable ABI
         run: python scripts/release_artifacts.py check-wheel dist ${{ matrix.name }}
+      - name: Verify Phase 0.6 on the installed wheel without an Arrow producer
+        if: ${{ !startsWith(matrix.name, 'musllinux-') }}
+        shell: bash
+        run: |
+          python -m pip install 'pytest==9.1.1'
+          python -m pip install --no-deps dist/*.whl
+          python -c "import importlib.util as u; assert u.find_spec('pyarrow') is None"
+          python -m pytest -q tests/test_phase_06.py
       - name: Install and test on the build interpreter
         if: ${{ !startsWith(matrix.name, 'musllinux-') && matrix.name != 'windows-arm64' }}
         shell: bash
         run: |
           python -m pip install -r requirements-test.txt
-          python -m pip install --no-deps dist/*.whl
           python -m pytest -q
       - name: Smoke test Windows ARM64 wheel
         if: ${{ matrix.name == 'windows-arm64' }}
         shell: bash
         run: |
-          python -m pip install 'pytest==9.1.1'
-          python -m pip install --no-deps dist/*.whl
           python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py \
             tests/test_exception_serialization.py tests/test_refactor_compatibility.py tests/test_column_metadata.py \
-            tests/test_phase_04_rows.py tests/test_phase_05_rows.py tests/test_phase_06.py
+            tests/test_phase_04_rows.py tests/test_phase_05_rows.py
       - name: Stress-test the installed wheel
         if: ${{ !startsWith(matrix.name, 'musllinux-') }}
         timeout-minutes: 10
@@ -257,8 +262,11 @@ jobs:
           reports="$RUNNER_TEMP/stress-reports"
           mkdir -p "$reports"
           musl_checks='apk add --no-cache git
-          python -m pip install -r requirements-test.txt
+          python -m pip install pytest==9.1.1
           python -m pip install --no-deps dist/*.whl
+          python -c "import importlib.util as u; assert u.find_spec(\"pyarrow\") is None"
+          python -m pytest -q -p no:cacheprovider tests/test_phase_06.py
+          python -m pip install -r requirements-test.txt
           pytest_status=0
           python -m pytest -q -p no:cacheprovider || pytest_status=$?
           python -m pytest -q -p no:cacheprovider --junitxml="$STRESS_REPORT" \
