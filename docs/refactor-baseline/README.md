@@ -33,13 +33,47 @@ name and digest against its manifest, then checks the installed package files an
 import paths in each site. The independent fixtures cover Arrow, Python records and all
 JSON routes, including exact normalized types and key order. Fixture checks run with or
 without Python optimization. The runner exits nonzero if a fixture fails or if the
-captured behavior differs.
+captured behavior differs. It also records cold schema compilation, cached lookup,
+workspace estimates and small calls across Arrow, Python rows and JSON. Every timing
+process checks that the imported package and native extension came from files verified
+against its wheel. Each measurement uses three fresh processes, two warmup batches, five
+timed batches and 50 calls per batch. The runner checks every warmup and timed result.
+Each timed batch includes storing the results in preallocated slots. The runner checks
+and releases those results after the timer stops. These timings are advisory.
 
 For a refactor comparison, run the build command again with the candidate commit and
 a separate output directory. Pass the candidate wheel, install site, and manifest to
 the corresponding `--candidate-*` options. A local rebuild captures behavior from the
 same committed source and can produce a different wheel digest from the historical
 artifact below.
+
+### PR 2 parent comparison
+
+[`pr2-parent-comparison-macos-arm64.json`](pr2-parent-comparison-macos-arm64.json)
+compares merged PR 1 commit `18fbf294cdedfef25439098028a28afcbfecdff2` with PR 2 commit
+`b81c4be662fb9a78a765569dd2315e7ded68adb2`. Installed-wheel behavior and reservation
+snapshots matched. The timing record uses three fresh processes per wheel, two warmup
+batches, five timed batches, and 50 calls per batch on one Apple M4 Pro Mac mini running
+macOS 26.7.3 and CPython 3.11.14 with `PYTHONOPTIMIZE=1`. Each value below is the median
+of the three process medians in nanoseconds per call.
+
+| Case | PR 1 parent | PR 2 | Change |
+|---|---:|---:|---:|
+| Cold compile | 13,539 | 13,595 | +0.4% |
+| Cached compile | 279 | 272 | -2.7% |
+| Arrow workspace estimate | 1,618 | 1,602 | -1.0% |
+| Row workspace estimate | 1,476 | 1,459 | -1.1% |
+| JSON workspace estimate | 1,679 | 1,664 | -0.9% |
+| Schema check | 1,694 | 1,664 | -1.8% |
+| Arrow validation | 4,554 | 4,637 | +1.8% |
+| Single-row validation | 2,162 | 2,116 | -2.2% |
+| Python rows validation | 2,204 | 2,144 | -2.7% |
+| Python rows normalization | 2,303 | 2,293 | -0.4% |
+| JSON validation | 2,714 | 2,721 | +0.2% |
+| JSON normalization | 2,866 | 2,772 | -3.3% |
+
+This is a local small-call comparison for one host and interpreter. It is advisory and
+does not close Phase 0.6 release gates or certify other platforms.
 
 Run the Python compatibility checks against the installed wheel and the Rust path checks
 from the repository.

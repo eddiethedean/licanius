@@ -32,6 +32,82 @@ pub(super) struct RowValidationConfig<'a> {
     pub(super) summarize: bool,
 }
 
+/// Prepared Python-row lookup and scalar rules for one compiled schema.
+/// Python field objects remain owned by the schema boundary and are borrowed
+/// only while a row call is active.
+pub(super) struct PreparedSchema {
+    field_key_index: Option<HashMap<usize, usize>>,
+    max_field_name_chars: usize,
+    row_rules: Vec<RowRule>,
+}
+
+impl PreparedSchema {
+    pub(super) fn new(schema: &CompiledSchema, field_keys: &[Py<PyString>]) -> PyResult<Self> {
+        let mut row_rules = Vec::new();
+        row_rules
+            .try_reserve_exact(schema.fields().len())
+            .map_err(|_| {
+                pyo3::exceptions::PyMemoryError::new_err("could not reserve compiled row rules")
+            })?;
+        row_rules.extend(
+            schema
+                .prepared_rules()
+                .iter()
+                .enumerate()
+                .map(|(index, &rule)| RowRule::prepare(rule, schema.scalar_rules(index).is_some())),
+        );
+
+        // This map contains addresses of owned schema keys only, never caller
+        // keys. Equality with a live schema object proves exact string identity.
+        let field_key_index = if field_keys.len() > 8 {
+            let mut index = HashMap::new();
+            index.try_reserve(field_keys.len()).map_err(|_| {
+                pyo3::exceptions::PyMemoryError::new_err(
+                    "could not reserve compiled key identity lookup",
+                )
+            })?;
+            for (position, key) in field_keys.iter().enumerate() {
+                index.insert(key.as_ptr() as usize, position);
+            }
+            Some(index)
+        } else {
+            None
+        };
+        let max_field_name_chars = schema
+            .fields()
+            .iter()
+            .map(|field| field.name.chars().count())
+            .max()
+            .unwrap_or(0);
+
+        Ok(Self {
+            field_key_index,
+            max_field_name_chars,
+            row_rules,
+        })
+    }
+
+    pub(super) fn validation_config<'a>(
+        &'a self,
+        schema: &'a CompiledSchema,
+        field_keys: &'a [Py<PyString>],
+        max_errors: usize,
+        memory_budget: usize,
+        summarize: bool,
+    ) -> RowValidationConfig<'a> {
+        RowValidationConfig {
+            schema,
+            field_keys,
+            field_key_index: &self.field_key_index,
+            max_field_name_chars: self.max_field_name_chars,
+            row_rules: &self.row_rules,
+            max_errors,
+            memory_budget,
+            summarize,
+        }
+    }
+}
+
 struct RowScanResult<'py> {
     valid: bool,
     changed_row: Option<Bound<'py, PyDict>>,

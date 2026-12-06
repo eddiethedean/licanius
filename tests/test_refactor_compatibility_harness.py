@@ -1,8 +1,11 @@
+from dataclasses import replace
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+from types import ModuleType
+from zipfile import ZipFile
 
 import pytest
 
@@ -33,6 +36,58 @@ _check_report(report, [], 4)
     )
     assert result.returncode != 0
     assert "expected 4 errors, got 123" in result.stderr
+
+
+@pytest.mark.parametrize("worker", [harness._capture_worker, harness._measurement_worker])
+@pytest.mark.parametrize("mismatched_module", ["licanius", "licanius._native"])
+def test_worker_rejects_imports_that_do_not_match_wheel(monkeypatch, tmp_path, worker, mismatched_module):
+    site = tmp_path / "site"
+    wheel = tmp_path / "licanius.whl"
+    modules = {}
+    with ZipFile(wheel, "w") as archive:
+        for name, filename in (("licanius", "__init__.py"), ("licanius._native", "_native.so")):
+            member = f"licanius/{filename}"
+            installed = site / member
+            installed.parent.mkdir(parents=True, exist_ok=True)
+            installed.write_bytes(b"verified file")
+            archive.write(installed, member)
+            module = ModuleType(name)
+            module.__file__ = str(installed)
+            modules[name] = module
+
+    # Exercise both a package from another site and an extra extension inside
+    # the right site whose filename was absent from the wheel.
+    wrong_file = (
+        tmp_path / "other-site" / "licanius" / "__init__.py"
+        if mismatched_module == "licanius"
+        else site / "licanius" / "_native.other.so"
+    )
+    wrong_file.parent.mkdir(parents=True, exist_ok=True)
+    wrong_file.write_bytes(b"different file")
+    modules[mismatched_module].__file__ = str(wrong_file)
+    monkeypatch.setattr(harness, "import_module", modules.__getitem__)
+    with pytest.raises(RuntimeError, match="imported outside verified wheel files") as caught:
+        worker(site, wheel)
+    assert str(caught.value).startswith(f"{mismatched_module} imported outside")
+
+
+@pytest.mark.parametrize("bad_call", [2, 5], ids=["warmup", "timed"])
+def test_dispatch_timing_checks_results_after_the_first_call(monkeypatch, bad_call):
+    pytest.importorskip("pyarrow")
+    import licanius
+
+    original = licanius.CompiledSchema.validate_many
+    calls = 0
+
+    def validate_many(schema, source):
+        nonlocal calls
+        calls += 1
+        report = original(schema, source)
+        return replace(report, rows_examined=0) if calls == bad_call else report
+
+    monkeypatch.setattr(licanius.CompiledSchema, "validate_many", validate_many)
+    with pytest.raises(RuntimeError, match="Arrow validation: expected 1 rows, got 0"):
+        harness._dispatch_timings(licanius, warmups=1, repetitions=2, calls_per_sample=2)
 
 
 def test_manifest_binds_the_wheel_digest(tmp_path):
