@@ -39,11 +39,20 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-026 | accepted | Shared non-publishing candidate CI/release rehearsal, protected owner-only release tag creation, and separate isolated benchmark job. |
 | ADR-027 | implemented, acceptance open | Explicit Arrow workers, call-owned lifecycle, measured SIMD/fallback, opt-in exact summaries, and published-artifact regression plan. |
 | ADR-028 | refined by ADR-029 | Assign the first TypeScript npm releases to phases 0.16 and 0.17. |
-| ADR-029 | accepted (planning) | Target broad shared feature coverage in the first npm release, close parity gaps in 0.17, and add TypeScript and JavaScript-specific APIs in 0.18. |
-| ADR-030 | accepted (planning) | Assign full Arrow type coverage to feature phases 0.19–0.24 and a final pre-1.0 qualification milestone. |
-| ADR-031 | accepted (planning) | Assign ordered and grouped rules, portable contracts and a CLI, and scope three validation follow-ups. |
+| ADR-029 | superseded in schedule and initial scope by ADR-032 | Target broad shared feature coverage in the first npm release, close parity gaps in 0.17, and add TypeScript and JavaScript-specific APIs in 0.18. |
+| ADR-030 | coverage requirement retained, schedule revised by ADR-032 | Require full Arrow type coverage and a final pre-1.0 qualification milestone. |
+| ADR-031 | scope and schedule revised by ADR-032 | Plan ordered and grouped rules, portable contracts and validation follow-ups. |
+| ADR-032 | accepted (planning) | Narrow numbered releases and track optional features in GitHub enhancement issues. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-032 — 2026-12-06 — Narrow the feature release roadmap
+
+- **Context.** The maintainer approved moving optional integrations, output modes and research out of numbered release commitments. Several later gates depended on milestones that supplied no required capability.
+- **Options.** Keep the original version assignments with gaps, or renumber unpublished phases around their actual dependencies and track proposals independently. Use contiguous planned feature versions. Released versions keep their existing assignments.
+- **Decision.** Make flat native JSON the 0.6 deliverable and retain nested Arrow/Python models in 0.7. Schedule strict temporal/decimal, Arrow text coercibility, top-level predicates, ordered dataset rules, portable contracts, Node Arrow IPC and Arrow JS interoperability in 0.8–0.14. Move the optional CSV, cache, nested JSON, FastAPI, additional conversion and rule modes, CLI, diff, failure stream, broad peer study, and JavaScript-specific features to [GitHub enhancement issues](https://github.com/eddiethedean/licanius/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement). This supersedes their assignments in ADR-014, ADR-015, ADR-017, ADR-018 and ADR-028 through ADR-031 where applicable.
+- **Dependencies.** Export and hash the installed 0.12 contract fixture and use the same artifact in both bindings in gate 13D. Apply hardening where each affected path ships and perform final qualification after all strict Arrow coverage phases in 0.15–0.20. Preserve ADR-030's full-coverage requirement, including canonical extensions and Parquet Variant on verified public routes in both bindings.
+- **Evidence.** Revised phase gates and U1–U9 remain pending. Each phase requires its own approval and evidence. The [previous roadmap](https://github.com/eddiethedean/licanius/blob/2f445978d7fc3bd07f6d320f86adb751c712d993/ROADMAP.md#060--optimized-coercion-and-native-jsoncsv-ingestion) records former version assignments and gate IDs.
 
 ### ADR-031 — 2026-12-06 — Dataset rules and portable contracts
 
@@ -57,7 +66,7 @@ The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI
 
 - Context: The owner requires full Arrow type support before considering a stable release. The Python and Node bindings can encounter different producer and transport capabilities.
 - Options: A single comprehensive type release, or sequential feature releases with installed-artifact acceptance for each family.
-- Decision (owner-approved planning scope): Use [0.19–0.24](../ROADMAP.md#0190--remaining-scalars-and-byte-layouts) for scalar layouts, temporal and decimal coverage, collections and variants, encoding composition, canonical extensions and Parquet Variant. Start the coverage matrix in 0.16, verify fallback ingestion routes in 0.17, and make final qualification a separate milestone after 0.24.
+- Decision (owner-approved planning scope): Use [0.19–0.24 in the previous roadmap](https://github.com/eddiethedean/licanius/blob/2f445978d7fc3bd07f6d320f86adb751c712d993/ROADMAP.md#0190--remaining-scalars-and-byte-layouts) for scalar layouts, temporal and decimal coverage, collections and variants, encoding composition, canonical extensions and Parquet Variant. Start the coverage matrix in 0.16, verify fallback ingestion routes in 0.17, and make final qualification a separate milestone after 0.24.
 - Consequences: Strict native schema, layout and value validation must cover the stable Arrow baseline and canonical extensions through public routes in both bindings. Track producer, transport and validator coverage separately from host-value mappings, coercion and normalization. Each later implementation phase requires its own approval and evidence.
 - Evidence: Pending the applicable phase gates, U1–U9, and [final qualification](../ROADMAP.md#full-arrow-type-coverage-before-10).
 
