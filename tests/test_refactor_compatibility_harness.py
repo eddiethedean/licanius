@@ -62,9 +62,10 @@ def test_build_manifest_uses_the_requested_commit(monkeypatch, tmp_path):
     monkeypatch.chdir(repo)
     lockfile = repo / "Cargo.lock"
     lockfile.write_bytes(b"committed lockfile\n")
+    (repo / ".gitattributes").write_bytes(b"Cargo.lock text eol=lf\n")
     expected_digest = harness._sha256(lockfile)
     subprocess.run(["git", "init", "-q"], check=True)
-    subprocess.run(["git", "add", "Cargo.lock"], check=True)
+    subprocess.run(["git", "add", ".gitattributes", "Cargo.lock"], check=True)
     subprocess.run([
         "git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
         "-c", "commit.gpgsign=false", "commit", "-qm", "Pin the original lockfile",
