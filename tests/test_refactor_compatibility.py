@@ -49,6 +49,23 @@ def test_public_types_support_source_lookup_and_original_pickle_names():
             assert pickle.loads(pickle.dumps(value)) is value
 
 
+def test_native_schema_identity_and_workspace_option_precedence_are_stable():
+    from licanius import _native
+
+    schema = Model.compile()
+    assert type(schema._native_schema) is _native.NativeSchema
+    assert _native.NativeSchema.__module__ == "licanius._native"
+    assert _native.NativeSchema.__qualname__ == "NativeSchema"
+
+    with pytest.raises(_native.NativeInvalidOptionError) as error:
+        schema._native_schema.estimate_workspace(mode="unknown", workers=2)
+    assert str(error.value) == "row modes require workers=1"
+
+    with pytest.raises(_native.NativeInvalidOptionError) as error:
+        schema._native_schema.estimate_workspace(mode="unknown", workers=1)
+    assert str(error.value) == "mode must be arrow, rows, rows_coerce, or rows_output"
+
+
 def test_unbound_public_methods_pickle_through_the_package():
     for owner_name, names in PUBLIC_METHODS.items():
         owner = getattr(licanius, owner_name)

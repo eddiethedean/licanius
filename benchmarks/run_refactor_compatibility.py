@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import platform
 import re
+from time import perf_counter_ns
 import subprocess
 import sys
 import sysconfig
@@ -223,6 +224,7 @@ def _capture(site: Path) -> dict[str, object]:
         mode: asdict(schema.estimate_workspace(max_errors=3, mode=mode))
         for mode in modes
     }
+
     estimates.update({
         "arrow_summarize": asdict(schema.estimate_workspace(
             max_errors=3, mode="arrow", summarize=True,
@@ -364,6 +366,168 @@ def pickle_round_trip(value: object) -> object:
     return pickle.loads(pickle.dumps(value))
 
 
+def _dispatch_timings(
+    *, warmups: int = 2, repetitions: int = 5, calls_per_sample: int = 50,
+) -> dict[str, object]:
+    """Measure schema compilation, cached lookup, and small installed calls."""
+    import pyarrow as pa
+    import licanius
+    from typing import Annotated
+
+    def make_model(index: int) -> type:
+        return type(
+            f"DispatchRecord{index}",
+            (licanius.ValidationModel,),
+            {
+                "__module__": __name__,
+                "__annotations__": {
+                    "ident": licanius.UInt64,
+                    "quantity": Annotated[licanius.UInt16, licanius.Ge(1)],
+                    "label": str,
+                },
+            },
+        )
+
+    cold_models = [
+        make_model(index)
+        for index in range((warmups + repetitions) * calls_per_sample + 1)
+    ]
+    cold_model_iterator = iter(cold_models)
+
+    def cold_compile():
+        return next(cold_model_iterator).compile()
+
+    model = make_model(-1)
+    schema = model.compile()
+    cached_schema = schema
+    row = {"ident": 9007199254740993, "quantity": 3, "label": "ready"}
+    text_row = {"ident": 9007199254740993, "quantity": "3", "label": "ready"}
+    rows = [text_row]
+    payload = b'[{"ident":9007199254740993,"quantity":3,"label":"ready"}]'
+    output_payload = b'[{"ident":9007199254740993,"quantity":"3","label":"ready"}]'
+    table = pa.table({
+        "ident": pa.array([9007199254740993], type=pa.uint64()),
+        "quantity": pa.array([3], type=pa.uint16()),
+        "label": pa.array(["ready"], type=pa.string()),
+    })
+    expected = [{"ident": 9007199254740993, "quantity": 3, "label": "ready"}]
+
+    def require_report(report, name: str) -> None:
+        _require(report.valid and report.rows_examined == 1, f"{name}: invalid small-call result")
+
+    cases = {
+        "cold_compile": (cold_compile, lambda result: _require(
+            result.fields == ("ident", "quantity", "label"), "cold compile changed fields",
+        )),
+        "cached_compile": (model.compile, lambda result: _require(
+            result is cached_schema, "cached compile returned a different schema",
+        )),
+        "estimate_arrow": (lambda: schema.estimate_workspace(mode="arrow"), lambda result: _require(
+            result.required_bytes > 0, "Arrow estimate was empty",
+        )),
+        "estimate_rows": (lambda: schema.estimate_workspace(mode="rows"), lambda result: _require(
+            result.required_bytes > 0, "row estimate was empty",
+        )),
+        "estimate_json": (lambda: schema.estimate_workspace(mode="json"), lambda result: _require(
+            result.required_bytes > 0, "JSON estimate was empty",
+        )),
+        "check_schema": (lambda: schema.check_schema(table.schema), lambda result: _require(
+            result.valid, "schema check rejected the matching schema",
+        )),
+        "validate_many": (lambda: schema.validate_many(table), lambda result: require_report(
+            result, "Arrow validation",
+        )),
+        "validate_row": (lambda: schema.validate_row(row), lambda result: require_report(
+            result, "single-row validation",
+        )),
+        "validate_rows": (lambda: schema.validate_rows([row]), lambda result: require_report(
+            result, "row validation",
+        )),
+        "coerce_rows": (lambda: schema.coerce_rows(rows), lambda result: (
+            require_report(result[0], "row normalization"),
+            _check_normalized_output(result[1], expected, list(expected[0]), "row normalization"),
+        )),
+        "validate_json": (lambda: schema.validate_json(payload), lambda result: require_report(
+            result, "JSON validation",
+        )),
+        "coerce_json": (lambda: schema.coerce_json(output_payload), lambda result: (
+            require_report(result[0], "JSON normalization"),
+            _check_normalized_output(result[1], expected, list(expected[0]), "JSON normalization"),
+        )),
+    }
+
+    samples: dict[str, list[float]] = {}
+    for name, (call, verify) in cases.items():
+        verify(call())
+        for _ in range(warmups):
+            for _ in range(calls_per_sample):
+                call()
+        case_samples = []
+        for _ in range(repetitions):
+            started = perf_counter_ns()
+            for _ in range(calls_per_sample):
+                call()
+            elapsed = perf_counter_ns() - started
+            case_samples.append(elapsed / calls_per_sample)
+        samples[name] = case_samples
+    return {
+        "processes": 1,
+        "warmup_batches": warmups,
+        "timed_batches": repetitions,
+        "calls_per_batch": calls_per_sample,
+        "units": "nanoseconds_per_public_call",
+        "samples": samples,
+    }
+
+
+def _measurement_worker(site: Path, wheel: Path) -> None:
+    _verify_installed_wheel(site, wheel)
+    print(json.dumps(_dispatch_timings(), sort_keys=True, separators=(",", ":")))
+
+
+def _run_measurements(site: Path, wheel: Path) -> dict[str, object]:
+    process_samples = []
+    for _ in range(3):
+        with tempfile.TemporaryDirectory(prefix="licanius-refactor-measure-") as working_dir:
+            environment = os.environ.copy()
+            environment.pop("PYTHONPATH", None)
+            environment["PYTHONPATH"] = str(site.resolve())
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(Path(__file__).resolve()),
+                    "--measure",
+                    "--site",
+                    str(site.resolve()),
+                    "--wheel",
+                    str(wheel.resolve()),
+                ],
+                cwd=working_dir,
+                env=environment,
+                text=True,
+                capture_output=True,
+            )
+            if result.returncode != 0:
+                raise RuntimeError(f"installed-wheel measurement failed:\n{result.stderr}")
+            process_samples.append(json.loads(result.stdout))
+    first = process_samples[0]
+    for process in process_samples[1:]:
+        _require(
+            process["samples"].keys() == first["samples"].keys(),
+            "measurement cases differed between fresh processes",
+        )
+    return {
+        "processes": len(process_samples),
+        "warmup_batches_per_process": first["warmup_batches"],
+        "timed_batches_per_process": first["timed_batches"],
+        "calls_per_batch": first["calls_per_batch"],
+        "units": first["units"],
+        "samples": {
+            name: [process["samples"][name] for process in process_samples]
+            for name in first["samples"]
+        },
+    }
+
 def _capture_worker(site: Path, wheel: Path) -> None:
     installed_files_checked = _verify_installed_wheel(site, wheel)
     behavior = _capture(site)
@@ -487,6 +651,7 @@ def _record(
         "installed_files_checked": capture["installed_files_checked"],
         "package_version": capture["package_version"],
         "behavior": capture["behavior"],
+        "dispatch_timings": _run_measurements(site, wheel),
     }
 
 
@@ -519,7 +684,7 @@ def _write_record(args: argparse.Namespace) -> bool:
         candidate["behavior"], sort_keys=True,
     )
     record = {
-        "schema_version": 2,
+        "schema_version": 3,
         "comparison": {"behavior_equal": behavior_equal},
         "environment": {
             "python": sys.version,
@@ -553,6 +718,14 @@ def main() -> int:
         parser.add_argument("--wheel", type=Path, required=True)
         options = parser.parse_args(sys.argv[1:])
         _capture_worker(options.site, options.wheel)
+        return 0
+    if len(sys.argv) > 1 and sys.argv[1] == "--measure":
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--measure", action="store_true")
+        parser.add_argument("--site", type=Path, required=True)
+        parser.add_argument("--wheel", type=Path, required=True)
+        options = parser.parse_args(sys.argv[1:])
+        _measurement_worker(options.site, options.wheel)
         return 0
     args = _compare_args().parse_args()
     if not args.baseline_wheel.is_file() or not args.candidate_wheel.is_file():

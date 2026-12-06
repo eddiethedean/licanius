@@ -33,7 +33,10 @@ name and digest against its manifest, then checks the installed package files an
 import paths in each site. The independent fixtures cover Arrow, Python records and all
 JSON routes, including exact normalized types and key order. Fixture checks run with or
 without Python optimization. The runner exits nonzero if a fixture fails or if the
-captured behavior differs.
+captured behavior differs. It also records cold schema compilation, cached lookup,
+workspace estimates and small calls across Arrow, Python rows and JSON. Each timing uses
+three fresh processes, two warmup batches, five timed batches and 50 calls per batch.
+These timings are comparative diagnostics and do not certify a release gate.
 
 For a refactor comparison, run the build command again with the candidate commit and
 a separate output directory. Pass the candidate wheel, install site, and manifest to
