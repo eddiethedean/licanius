@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import gc
 import hashlib
 import json
 import os
@@ -14,6 +13,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+from threading import Event, Thread
 import time
 from typing import Annotated
 import zipfile
@@ -89,7 +89,7 @@ def compile_schema(text_heavy: bool):
     return model.compile()
 
 
-def expected_result(args, report):
+def expected_result(args):
     field_index = ORDER_FIELDS.index("quantity")
     if args.text_heavy:
         field_index = 1
@@ -111,19 +111,23 @@ def expected_result(args, report):
         if len(expected_prefix) < args.max_errors:
             expected_prefix.append((row, field_index, "quantity", code))
 
+    return error_count, expected_prefix
+
+
+def check_report(args, report, expected, *, check_prefix=False):
+    error_count, expected_prefix = expected
+    if report.rows_examined != args.rows or report.error_count != error_count:
+        raise RuntimeError("row or finding count differs from the oracle")
+    if len(report.errors) != len(expected_prefix) or report.truncated != (error_count > len(expected_prefix)):
+        raise RuntimeError("report retention differs from the oracle")
+    if not check_prefix:
+        return
     actual_prefix = [
         (issue.row, issue.field_index, issue.field, issue.code)
         for issue in report.errors
     ]
-    if report.rows_examined != args.rows:
-        raise RuntimeError(f"expected {args.rows} rows, got {report.rows_examined}")
-    if report.error_count != error_count:
-        raise RuntimeError(f"expected {error_count} findings, got {report.error_count}")
     if actual_prefix != expected_prefix:
         raise RuntimeError("the ordered diagnostic prefix differs from the oracle")
-    if report.truncated != (error_count > len(expected_prefix)):
-        raise RuntimeError("the report truncation flag differs from the oracle")
-    return error_count, expected_prefix
 
 
 def python_object_graph_bytes(root) -> int:
@@ -147,7 +151,7 @@ def python_object_graph_bytes(root) -> int:
     return total
 
 
-def verify_output(output, args, error_count: int) -> int | None:
+def verify_output(output, args, error_count: int) -> None:
     if error_count:
         if output is not None:
             raise RuntimeError("invalid input returned normalized rows")
@@ -165,7 +169,6 @@ def verify_output(output, args, error_count: int) -> int | None:
             expected_note = "leave at reception" if index % 2 == 0 else "café 📦"
             if row["note"] != expected_note:
                 raise RuntimeError("normalized text differs from the oracle")
-    return python_object_graph_bytes(output)
 
 
 def installed_worker(args) -> int:
@@ -173,12 +176,6 @@ def installed_worker(args) -> int:
 
     payload = Path(args.input).read_bytes()
     schema = compile_schema(args.text_heavy)
-    decoded_python_object_bytes = 0
-    if args.engine == "python_json_rows":
-        decoded = json.loads(payload)
-        decoded_python_object_bytes = python_object_graph_bytes(decoded)
-        del decoded
-        gc.collect()
     package_file = str(Path(licanius.__file__).resolve())
     extension_file = str(Path(licanius._native.__file__).resolve())
     print(
@@ -211,27 +208,57 @@ def installed_worker(args) -> int:
             coerce=args.mode == "coerce",
         )
 
+    def unpack(result):
+        return result if args.mode == "output" else (result, None)
+
+    if args.measure_rss:
+        if sys.stdin.readline().strip() != "start":
+            raise RuntimeError("RSS worker did not receive a start signal")
+        report, output = unpack(call())
+        print("sample_complete", flush=True)
+        # Keep the returned output alive until the parent records the final sample.
+        if sys.stdin.readline().strip() != "verify":
+            raise RuntimeError("RSS worker did not receive a verification signal")
+        expected = expected_result(args)
+        check_report(args, report, expected, check_prefix=True)
+        if args.mode == "output":
+            verify_output(output, args, expected[0])
+        output_bytes = python_object_graph_bytes(output) if output is not None else None
+        del output
+        decoded_bytes = (
+            python_object_graph_bytes(json.loads(payload))
+            if args.engine == "python_json_rows"
+            else 0
+        )
+        print(json.dumps({
+            "decoded_python_object_bytes": decoded_bytes,
+            "normalized_python_object_bytes": output_bytes,
+            "extension_file": extension_file,
+        }), flush=True)
+        return 0
+
+    expected = expected_result(args)
+    report, output = unpack(call())
+    check_report(args, report, expected, check_prefix=True)
+    if args.mode == "output":
+        verify_output(output, args, expected[0])
+    del report, output
     for _ in range(args.warmups):
         call()
 
     timings = []
-    result = None
-    for _ in range(args.repetitions):
+    for _ in range(args.calls):
         started = time.perf_counter_ns()
         result = call()
         timings.append(time.perf_counter_ns() - started)
-
-    if args.mode == "output":
-        report, output = result
-        output_bytes = verify_output(
-            output,
-            args,
-            expected_result(args, report)[0],
-        )
-    else:
-        report = result
-        output_bytes = None
-        expected_result(args, report)
+        report, output = unpack(result)
+        check_report(args, report, expected)
+        if args.mode == "output":
+            if (output is None) != (expected[0] != 0) or (
+                output is not None and len(output) != args.rows
+            ):
+                raise RuntimeError("output shape differs from the oracle")
+        del result, output
 
     result_data = {
         "timings_ns": timings,
@@ -241,8 +268,6 @@ def installed_worker(args) -> int:
         "error_count": report.error_count,
         "retained_errors": len(report.errors),
         "managed_bytes": report.managed_bytes,
-        "decoded_python_object_bytes": decoded_python_object_bytes,
-        "normalized_python_object_bytes": output_bytes,
         "package_file": package_file,
         "extension_file": extension_file,
         "rows_per_second": (
@@ -260,7 +285,7 @@ def installed_worker(args) -> int:
     return 0
 
 
-def run_worker(args, site: Path, input_path: Path, engine: str, psutil):
+def run_worker(args, site: Path, input_path: Path, engine: str, psutil, *, measure_rss=False):
     command = [
         sys.executable,
         str(Path(__file__).resolve()),
@@ -287,66 +312,87 @@ def run_worker(args, site: Path, input_path: Path, engine: str, psutil):
         args.mode,
         "--warmups",
         str(args.warmups),
-        "--repetitions",
-        str(args.repetitions),
+        "--calls",
+        str(args.calls),
     ]
     if args.text_heavy:
         command.append("--text-heavy")
+    if measure_rss:
+        command.append("--measure-rss")
     environment = os.environ.copy()
     existing_path = environment.get("PYTHONPATH")
     environment["PYTHONPATH"] = str(site) + (
         os.pathsep + existing_path if existing_path else ""
     )
-    process = subprocess.Popen(
+    with subprocess.Popen(
         command,
+        stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
         env=environment,
-    )
-    ready_line = process.stdout.readline()
-    if not ready_line:
-        stderr = process.stderr.read()
-        raise RuntimeError(f"benchmark worker failed before setup: {stderr}")
-    ready = json.loads(ready_line)
-    if not ready.get("ready"):
-        raise RuntimeError("benchmark worker did not report readiness")
-    package_file = Path(ready["package_file"]).resolve()
-    extension_file = Path(ready["extension_file"]).resolve()
-    if not package_file.is_relative_to(site.resolve()):
-        raise RuntimeError(f"worker imported Licanius outside installed site: {package_file}")
-    if not extension_file.is_relative_to(site.resolve()):
-        raise RuntimeError(f"worker imported the extension outside installed site: {extension_file}")
-
-    rss_process = psutil.Process(process.pid)
-    try:
-        baseline_rss = rss_process.memory_info().rss
-    except psutil.Error:
-        baseline_rss = 0
-    peak_rss = baseline_rss
-    samples = 0
-    while process.poll() is None:
+    ) as process:
         try:
-            peak_rss = max(peak_rss, rss_process.memory_info().rss)
+            ready_line = process.stdout.readline()
+            if not ready_line:
+                raise RuntimeError(f"benchmark worker failed before setup: {process.stderr.read()}")
+            ready = json.loads(ready_line)
+            if not ready.get("ready"):
+                raise RuntimeError("benchmark worker did not report readiness")
+            for key in ("package_file", "extension_file"):
+                if not Path(ready[key]).resolve().is_relative_to(site):
+                    raise RuntimeError(f"worker imported {key} outside installed site: {ready[key]}")
+
+            rss = sample_call_rss(process, psutil, args.rss_interval_ms) if measure_rss else {}
+            stdout, stderr = process.communicate()
+            if process.returncode:
+                raise RuntimeError(f"benchmark worker failed: {stderr}\n{stdout}")
+            return {"engine": engine, **json.loads(stdout), **rss}
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
+def sample_call_rss(process, psutil, interval_ms):
+    worker = psutil.Process(process.pid)
+    baseline = worker.memory_info().rss
+    peak = baseline
+    samples = 0
+    stop = Event()
+
+    def sample():
+        nonlocal peak, samples
+        while not stop.is_set():
+            try:
+                peak = max(peak, worker.memory_info().rss)
+            except psutil.NoSuchProcess:
+                return
             samples += 1
-        except psutil.Error:
-            break
-        time.sleep(args.rss_interval_ms / 1000)
-    stdout, stderr = process.communicate()
-    if process.returncode:
-        raise RuntimeError(f"benchmark worker failed: {stderr}\n{stdout}")
-    result = json.loads(stdout.splitlines()[-1])
-    result.update(
-        {
-            "engine": engine,
-            "external_rss_baseline_bytes": baseline_rss,
-            "external_rss_peak_bytes": peak_rss,
-            "external_rss_delta_bytes": max(0, peak_rss - baseline_rss),
-            "external_rss_samples": samples,
-            "external_rss_interval_ms": args.rss_interval_ms,
-        }
-    )
-    return result
+            stop.wait(interval_ms / 1000)
+
+    sampler = Thread(target=sample)
+    sampler.start()
+    try:
+        process.stdin.write("start\n")
+        process.stdin.flush()
+        milestone = process.stdout.readline()
+        if not milestone:
+            raise RuntimeError(f"RSS worker failed during the measured call: {process.stderr.read()}")
+        if milestone.strip() != "sample_complete":
+            raise RuntimeError(f"unexpected RSS worker milestone: {milestone!r}")
+    finally:
+        stop.set()
+        sampler.join()
+    peak = max(peak, worker.memory_info().rss)
+    process.stdin.write("verify\n")
+    process.stdin.flush()
+    return {
+        "external_rss_baseline_bytes": baseline,
+        "external_rss_peak_bytes": peak,
+        "external_rss_delta_bytes": peak - baseline,
+        "external_rss_samples": samples + 1,
+        "external_rss_interval_ms": interval_ms,
+    }
 
 
 def run_parent(args) -> int:
@@ -390,13 +436,15 @@ def run_parent(args) -> int:
             )
             for engine in engines:
                 result = run_worker(args, site, input_path, engine, psutil)
-                if hashlib.sha256(Path(result["extension_file"]).read_bytes()).hexdigest() != expected_extension_hash:
-                    raise RuntimeError("installed extension bytes differ from the supplied wheel")
-                runs.append({"repetition": repetition, **result})
+                rss = run_worker(args, site, input_path, engine, psutil, measure_rss=True)
+                for worker in (result, rss):
+                    if hashlib.sha256(Path(worker["extension_file"]).read_bytes()).hexdigest() != expected_extension_hash:
+                        raise RuntimeError("installed extension bytes differ from the supplied wheel")
+                runs.append({"repetition": repetition, **result, **rss})
                 print(
                     f"{engine} repeat {repetition + 1}: "
                     f"{result['median_ns'] / 1e9:.3f}s; "
-                    f"{result['external_rss_delta_bytes'] / 2**20:.1f} MiB sampled RSS increase",
+                    f"{rss['external_rss_delta_bytes'] / 2**20:.1f} MiB sampled RSS increase",
                     flush=True,
                 )
 
@@ -437,6 +485,7 @@ def run_parent(args) -> int:
         "processor": platform.processor(),
         "warmups_per_process": args.warmups,
         "repetitions_per_engine": args.repetitions,
+        "timed_calls_per_process": args.calls,
         "external_rss_interval_ms": args.rss_interval_ms,
         "medians": grouped,
         "baseline_to_native_ratio": baseline / native if native else None,
@@ -444,8 +493,8 @@ def run_parent(args) -> int:
         "memory_note": (
             "managed_bytes is native managed workspace. decoded_python_object_bytes and "
             "normalized_python_object_bytes estimate Python object graphs separately; "
-            "external RSS delta is sampled process RSS over the worker, including runtime, "
-            "input, temporary allocations and any retained output."
+            "RSS uses a separate fresh worker and samples a single call from an input-ready "
+            "baseline through output retention. Verification and object sizing follow sampling."
         ),
     }
     output_path = Path(args.output)
@@ -468,19 +517,21 @@ def parse_args():
     parser.add_argument("--quantity-text-every", type=int, default=0)
     parser.add_argument("--max-errors", type=int, default=100)
     parser.add_argument("--mode", choices=("strict", "coerce", "output"), default="strict")
-    parser.add_argument("--warmups", type=int, default=1)
+    parser.add_argument("--warmups", type=int, default=2)
+    parser.add_argument("--calls", type=int, default=5)
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--rss-interval-ms", type=float, default=0.5)
     parser.add_argument("--text-heavy", action="store_true")
     parser.add_argument("--output", required=True)
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--measure-rss", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--input", help=argparse.SUPPRESS)
     parser.add_argument("--engine", choices=("native", "python_json_rows"), help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.rows < 0 or args.bad_every < 0 or args.quantity_text_every < 0:
         parser.error("row counts and frequencies must be nonnegative")
-    if args.max_errors < 0 or args.warmups < 0 or args.repetitions <= 0:
-        parser.error("caps and warmups must be nonnegative; repetitions must be positive")
+    if args.max_errors < 0 or args.warmups < 0 or min(args.repetitions, args.calls) <= 0:
+        parser.error("caps and warmups must be nonnegative; repetitions and calls must be positive")
     if args.rss_interval_ms <= 0:
         parser.error("--rss-interval-ms must be positive")
     if args.worker and (not args.input or not args.engine):

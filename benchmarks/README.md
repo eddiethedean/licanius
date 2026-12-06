@@ -464,7 +464,7 @@ Run `cargo run --release --locked -p licanius-core --example phase_05_allocation
 
 ## Phase 0.6 native flat JSON
 
-The Phase 0.6 runner builds a deterministic flat order fixture, compares the installed native JSON path with Python JSON decoding plus installed row validation, checks an independent ordered-diagnostic oracle, and samples worker RSS externally. It records wheel and fixture hashes, throughput, managed bytes, decoded Python object estimates and output object estimates. See the [Phase 0.6 protocol](../docs/phases/0.6.md#4-primary-benchmark-and-controls).
+The Phase 0.6 runner builds a deterministic flat order fixture, compares the installed native JSON path with Python JSON decoding plus installed row validation, checks an independent ordered-diagnostic oracle, and checks results after every timed call. A separate fresh worker samples RSS externally around one call, before verification and object sizing. It records wheel and fixture hashes, throughput, managed bytes, decoded Python object estimates and output object estimates. See the [Phase 0.6 protocol](../docs/phases/0.6.md#4-primary-benchmark-and-controls).
 
 ~~~bash
 maturin build --release --locked --interpreter python --out "$benchmark_run/dist"

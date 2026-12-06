@@ -263,7 +263,7 @@ Inputs: One exact built-in `bytes` containing a UTF-8 JSON document whose root i
 
 Returns: A `ValidationReport` with zero-based array row indices, exact counts and the deterministic capped prefix. Non-object array elements produce one `invalid_row` finding. Missing keys, nullability, declared value rules and unexpected keys follow the compiled schema. Strict mode is the default.
 
-Raises: `JsonDocumentError` for malformed framing or JSON, invalid UTF-8, duplicate keys or trailing input. It carries `code` and a zero-based `byte_offset`. `LimitExceededError` reports parser ceilings or a caller-supplied `max_rows`; `SchemaError` rejects unsupported binary descriptors.
+Raises: `JsonDocumentError` for malformed framing or JSON, invalid UTF-8, duplicate keys or trailing input. It carries `code` and a zero-based `byte_offset`. `LimitExceededError` reports parser ceilings or a caller-supplied `max_rows`; `SchemaError` rejects binary and Arrow encoded descriptors.
 
 ### coerce_json
 

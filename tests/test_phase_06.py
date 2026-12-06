@@ -1,9 +1,13 @@
 """Phase 0.6 native JSON contract and boundary tests."""
 
-import math
 import json
+import math
 import pickle
 import random
+import re
+import struct
+import sys
+import tracemalloc
 from typing import Annotated
 
 import pytest
@@ -12,16 +16,27 @@ from licanius import (
     Bool,
     Column,
     Contains,
+    Dictionary,
+    Float32,
+    Float64,
     Ge,
+    Int8,
+    Int16,
+    Int32,
+    Int64,
     InvalidOptionError,
+    LargeUtf8,
     JsonDocumentError,
     LimitExceededError,
     MemoryBudgetError,
     MinLength,
+    Pattern,
+    RunEndEncoded,
     SchemaError,
     UnsupportedInputError,
     UInt8,
     UInt16,
+    UInt32,
     UInt64,
     ValidationModel,
 )
@@ -472,14 +487,21 @@ def test_workspace_estimates_match_reserved_report_and_output_capacity():
     assert output_estimate.required_bytes > report_estimate.required_bytes
 
 
-def test_unsupported_binary_descriptors_fail_even_for_an_empty_document():
-    class Binary(ValidationModel):
-        value: bytes
-
-    with pytest.raises(SchemaError):
-        Binary.compile().validate_json(b"[]")
-    with pytest.raises(SchemaError):
-        Binary.compile().estimate_workspace(mode="json")
+@pytest.mark.parametrize(
+    "descriptor", [bytes, Annotated[UInt64, Dictionary(UInt8)], Annotated[UInt64, RunEndEncoded(Int32)]],
+)
+def test_unsupported_descriptors_fail_before_parsing(descriptor):
+    schema = type("Unsupported", (ValidationModel,), {"__annotations__": {"value": descriptor}}).compile()
+    for payload in (b"[]", b'[{"value":1}]', b"not JSON"):
+        with pytest.raises(SchemaError):
+            schema.validate_json(payload)
+        with pytest.raises(SchemaError):
+            schema.validate_json(payload, coerce=True)
+        with pytest.raises(SchemaError):
+            schema.coerce_json(payload)
+    for mode in ("json", "json_coerce", "json_output"):
+        with pytest.raises(SchemaError):
+            schema.estimate_workspace(mode=mode)
 
 
 def test_json_numeric_boundaries_and_float_bits():
@@ -553,6 +575,9 @@ def test_deterministic_randomized_json_matches_independent_lexeme_oracle():
     other_values = ["3", True, False, None, {"ignored": [JsonInteger("2")]}]
     serialized_rows = []
     for row_index in range(200):
+        if rng.randrange(8) == 0:
+            serialized_rows.append(encode(rng.choice([None, False, ["café", 3]])))
+            continue
         pairs = []
         if rng.randrange(5):
             pairs.append(("whole", rng.choice(integer_values + float_values + other_values)))
@@ -562,12 +587,17 @@ def test_deterministic_randomized_json_matches_independent_lexeme_oracle():
             pairs.append(
                 (
                     f"extra_{row_index}_{extra_index}",
-                    rng.choice(other_values + integer_values[:2]),
+                    rng.choice(other_values + integer_values[:2] + ["café 📦"]),
                 )
             )
         rng.shuffle(pairs)
+        def encode_key(key):
+            if rng.randrange(2):
+                return f'"\\u{ord(key[0]):04x}{key[1:]}"'
+            return json.dumps(key)
+
         serialized_rows.append(
-            "{" + ",".join(json.dumps(key) + ":" + encode(value) for key, value in pairs) + "}"
+            "{" + ",".join(encode_key(key) + ":" + encode(value) for key, value in pairs) + "}"
         )
 
     payload = ("[" + ",".join(serialized_rows) + "]").encode("utf-8")
@@ -579,6 +609,9 @@ def test_deterministic_randomized_json_matches_independent_lexeme_oracle():
     )
     expected = []
     for row_index, row in enumerate(oracle_rows):
+        if not isinstance(row, JsonObject):
+            expected.append((row_index, None, None, "invalid_row"))
+            continue
         values = dict(row.pairs)
         row_issues = []
         for field_index, field, target in (
@@ -620,3 +653,242 @@ def test_deterministic_randomized_json_matches_independent_lexeme_oracle():
     assert report.error_count == len(expected)
     assert actual == expected[:17]
     assert report.truncated == (len(expected) > 17)
+
+
+@pytest.mark.parametrize("escape", [b"\\", b"\\u00", b"\\ud800\\u00"])
+@pytest.mark.parametrize("bad", [b"\xff", b"\xc3 ", b"\xed\xa0\x80"])
+def test_invalid_utf8_in_escapes_reports_the_first_byte(escape, bad):
+    class Text(ValidationModel):
+        v: str
+
+    start = b'[{"v":"' + escape
+    with pytest.raises(JsonDocumentError) as error:
+        Text.compile().validate_json(start + bad + b'"}]')
+    assert (error.value.code, error.value.byte_offset) == ("invalid_utf8", len(start))
+
+
+@pytest.mark.parametrize("suffix", [b"\xc3\xa9", b"\xc3 ", b"\xff", b"\x00"])
+def test_multibyte_lookahead_does_not_override_token_or_record_limit(suffix):
+    class Text(ValidationModel):
+        v: str
+
+    schema = Text.compile()
+    token_limit = 262_144
+    record_limit = 1_048_576
+    field_start = b'{"v":'
+    token = b'"' + b"a" * (token_limit - 1)
+    for prefix, limit in (
+        (field_start, "max_string_token_bytes"),
+        (field_start.ljust(record_limit - token_limit, b" "), "max_record_bytes"),
+    ):
+        with pytest.raises(LimitExceededError) as error:
+            schema.validate_json(b"[" + prefix + token + suffix + b'"}]')
+        assert error.value.limit_name == limit
+
+    # This sequence starts inside the token and fails before the later limit byte.
+    prefix = b"[" + field_start + token[:-3]
+    with pytest.raises(JsonDocumentError) as error:
+        schema.validate_json(prefix + b'\xf0 bad"}]')
+    assert (error.value.code, error.value.byte_offset) == ("invalid_utf8", len(prefix))
+
+
+def test_record_limit_wins_at_the_object_member_limit():
+    schema = Order.compile()
+    prefix = b"{" + b",".join(f'"k{i}":0'.encode() for i in range(4096)) + b","
+    at_record_limit = prefix.ljust(1_048_576, b" ")
+    with pytest.raises(LimitExceededError) as error:
+        schema.validate_json(b"[" + at_record_limit + b'"overflow":0}]', max_errors=0)
+    assert error.value.limit_name == "max_record_bytes"
+
+
+def test_payload_ownership_on_success_and_late_exits():
+    schema = Order.compile()
+    good = b'{"order_id":9007199254740993,"quantity":3,"expedited":false}'
+    bad = good.replace(b'"quantity":3', b'"quantity":0')
+    source = b"[" + good + b"]"
+    references = sys.getrefcount(source)
+    report, normalized = schema.coerce_json(source)
+    assert report.valid and normalized[0]["order_id"] == 9007199254740993
+    assert sys.getrefcount(source) == references
+    source = b"[" + good + b"," + bad + b"," + good + b"]"
+    references = sys.getrefcount(source)
+    report, normalized = schema.coerce_json(source, max_errors=0)
+    assert (report.rows_examined, report.error_count, normalized) == (3, 1, None)
+    assert sys.getrefcount(source) == references
+
+    malformed = b"[" + good + b"," + bad + b"," + good + b",]"
+    for payload, error_type, options in (
+        (malformed, JsonDocumentError, {}),
+        (source, LimitExceededError, {"max_rows": 2}),
+    ):
+        references = sys.getrefcount(payload)
+        try:
+            schema.coerce_json(payload, **options)
+        except error_type as error:
+            # Tracebacks legitimately retain the argument while they are live.
+            for exception in (error, error.__cause__):
+                if exception is not None:
+                    exception.__traceback__ = None
+                    assert all(value is not payload for value in vars(exception).values())
+            saved_error = error
+        else:
+            pytest.fail("expected the late failure to discard staged output")
+        assert isinstance(saved_error, error_type)
+        assert sys.getrefcount(payload) == references
+
+
+_INTEGER_TEXT = re.compile(r"[+-]?[0-9]+")
+_FLOAT_TEXT = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+_FLOAT32_MAX = float.fromhex("0x1.fffffep+127")
+
+
+def _numeric_oracle(token, target, domain, *, coerce):
+    # Python's decoder keeps integer magnitudes arbitrary precision and produces
+    # binary64 for fraction and exponent tokens. No Licanius conversion is used.
+    value = json.loads(token)
+    kind = type(value)
+    if value is None:
+        return None, None
+    if kind is str:
+        if not coerce:
+            return "type_mismatch", None
+        if len(value) > 128 or not value.isascii():
+            return "invalid_token", None
+        stripped = value.strip(" \t\n\r\v\f")
+        if target is Bool:
+            return {
+                "true": (None, True), "false": (None, False),
+                "1": (None, True), "0": (None, False),
+            }.get(stripped.lower(), ("invalid_token", None))
+        grammar = _INTEGER_TEXT if domain is not None else _FLOAT_TEXT
+        if not grammar.fullmatch(stripped):
+            return "invalid_token", None
+        value = int(stripped) if domain is not None else float(stripped)
+    elif target is Bool:
+        if kind is bool:
+            return None, value
+        if coerce and kind is int:
+            return (None, bool(value)) if value in (0, 1) else ("out_of_range", None)
+        return "type_mismatch", None
+    elif kind not in (int, float) or (
+        not coerce and kind is not (int if domain is not None else float)
+    ):
+        return "type_mismatch", None
+
+    if type(value) is float and not math.isfinite(value):
+        return "non_finite", None
+    if domain is not None:
+        if not domain[0] <= value <= domain[1]:
+            return "out_of_range", None
+        if value != int(value):
+            return "precision_loss", None
+        return None, int(value)
+
+    if type(value) is int:
+        if not -(1 << 63) <= value < (1 << 64):
+            return "out_of_range", None
+        if float(value) != value:
+            return "precision_loss", None
+    if target is Float32:
+        if abs(value) > _FLOAT32_MAX:
+            return "out_of_range", None
+        narrowed = struct.unpack(">f", struct.pack(">f", value))[0]
+        if narrowed != value:
+            return "precision_loss", None
+        return None, narrowed
+    return None, float(value)
+
+
+@pytest.mark.parametrize(
+    "target,bits,signed",
+    [
+        (UInt8, 8, False), (UInt16, 16, False), (UInt32, 32, False), (UInt64, 64, False),
+        (Int8, 8, True), (Int16, 16, True), (Int32, 32, True), (Int64, 64, True),
+        (Bool, None, False), (Float32, None, False), (Float64, None, False),
+    ],
+)
+def test_numeric_conformance_against_independent_oracle(target, bits, signed):
+    domain = None
+    tokens = [
+        "null", "false", "true", "-0", "0", "1", "-1", "2", "1e0", "-0.0",
+        "0.1", "-0.5", "1e9999", "-1e-9999", "1e-46",
+        "9007199254740993", "9007199254740993.0", "16777217",
+        "18446744073709551615", "18446744073709551616", "-9223372036854775809",
+        "3.4028234663852886e38", "3.402823466385289e38",
+        "1.1754943508222875e-38", "1.401298464324817e-45", "4.9406564584124654e-324",
+        "2.2250738585072014e-308", "1.7976931348623157e308",
+        "1.7976931348623159e308", "1.00000000000000011102230246251565404236316680908203125",
+        r'"\u0031"', r'"\ud800"', "[]", "{}",
+    ]
+    tokens.extend(json.dumps(text) for text in (
+        "1", "-0", "+1", "FALSE", " trUE\t", "0", "+0", "003", "  -1  ",
+        ".5", "1.", "1e3", "1e9999", "-1e-9999", "1e-46", "nan", "inf",
+        "1_0", "0x1", "", " ", "1 2", "١", "1\u00a0", " " * 127 + "1", " " * 128 + "1",
+    ))
+    if bits is not None:
+        low = -(1 << (bits - 1)) if signed else 0
+        high = (1 << (bits - signed)) - 1
+        domain = low, high
+        for value in (low - 1, low, low + 1, high - 1, high, high + 1):
+            tokens.extend((str(value), f"{value}.0", json.dumps(str(value))))
+        tokens.extend((f"{low}.5", f"{high}.5"))
+
+    schema = type("Scalar", (ValidationModel,), {"__annotations__": {"v": target | None}}).compile()
+    for token in tokens:
+        payload = ('[{"v":' + token + '}]').encode()
+        for coerce in (False, True):
+            code, value = _numeric_oracle(token, target, domain, coerce=coerce)
+            report = schema.validate_json(payload, coerce=coerce)
+            expected_codes = [code] if code else []
+            assert report.rows_examined == 1
+            assert report.error_count == len(expected_codes)
+            assert [issue.code for issue in report.errors] == expected_codes, (target, token, coerce)
+        normalized_report, rows = schema.coerce_json(payload)
+        assert (
+            normalized_report.rows_examined, normalized_report.error_count, normalized_report.errors
+        ) == (report.rows_examined, report.error_count, report.errors)
+        if code:
+            assert rows is None
+        else:
+            actual = rows[0]["v"]
+            assert type(actual) is type(value)
+            if type(value) is float:
+                assert struct.pack(">d", actual) == struct.pack(">d", value), (target, token)
+            else:
+                assert actual == value
+
+
+def test_failed_output_scan_does_not_materialize_later_string_values():
+    class Text(ValidationModel):
+        value: str
+
+    schema = Text.compile()
+    payload = b'[null,{"value":"' + b"a" * 200_000 + b'"}]'
+    # Trace Python allocations around this call. A boxed 200K string raises
+    # the peak even if the scanner immediately drops it. Rust scratch is outside
+    # tracemalloc and already checked by the workspace budget tests.
+    tracemalloc.start()
+    try:
+        report, output = schema.coerce_json(payload, max_errors=0)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert (report.rows_examined, report.error_count, output) == (2, 1, None)
+    assert peak < 100_000
+
+
+def test_large_utf8_decoded_text_runs_compiled_pattern_rules():
+    class Text(ValidationModel):
+        value: Annotated[LargeUtf8, Pattern("é[0-9]+📦", mode="full")]
+
+    schema = Text.compile()
+    pattern = re.compile("é[0-9]+📦")
+    for value in ("é1📦", "é123📦", "é📦", "e1📦", "é١📦"):
+        for escaped in (False, True):
+            payload = json.dumps([{"value": value}], ensure_ascii=escaped).encode()
+            report, rows = schema.coerce_json(payload)
+            if pattern.fullmatch(value):
+                assert report.valid and rows == [{"value": value}]
+            else:
+                assert [issue.code for issue in report.errors] == ["pattern_mismatch"]
+                assert rows is None

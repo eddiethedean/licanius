@@ -9,7 +9,8 @@ use std::hash::BuildHasher;
 use std::mem::size_of;
 
 use licanius_core::{
-    BoundedText, CompiledSchema, ErrorCode, PatternScratch, PrimitiveType, ScalarValue,
+    ArrowStorage, BoundedText, CompiledSchema, ErrorCode, PatternScratch, PrimitiveType,
+    ScalarValue,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyString};
@@ -502,7 +503,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
 
             if self.workspace.error_count != 0 {
                 self.output_rows = None;
-            } else if self.workspace.output {
+            } else if self.output_rows.is_some() {
                 self.append_output_row()?;
             }
             self.record_start = None;
@@ -586,7 +587,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
             Some(b'n') => {
                 self.parse_literal(b"null")?;
                 if field.spec().nullable {
-                    if self.workspace.output {
+                    if self.output_rows.is_some() {
                         self.workspace.output_values[index] = Some(self.py.None());
                     }
                     Ok(None)
@@ -635,9 +636,13 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                             return Ok(Some(code));
                         }
                     }
-                    if self.workspace.output {
-                        self.workspace.output_values[index] =
-                            Some(PyString::new(self.py, text).into_any().unbind());
+                    if self.output_rows.is_some() {
+                        self.workspace.output_values[index] = Some(
+                            PyString::from_bytes(self.py, text.as_bytes())
+                                .map_err(JsonError::Python)?
+                                .into_any()
+                                .unbind(),
+                        );
                     }
                     return Ok(None);
                 }
@@ -692,7 +697,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
         if let Some(code) = field.check_scalar(scalar) {
             return Ok(Some(code));
         }
-        if self.workspace.output {
+        if self.output_rows.is_some() {
             self.workspace.output_values[index] =
                 Some(box_scalar(self.py, scalar).map_err(JsonError::Python)?);
         }
@@ -906,12 +911,13 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 break;
             }
             if byte < 0x20 {
-                return Err(self.syntax_error());
+                self.consume_string_byte(token_start)?;
+                return Err(self.syntax_error_at(self.cursor - 1));
             }
             if byte == b'\\' {
                 self.consume_string_byte(token_start)?;
                 let escape_offset = self.cursor - 1;
-                let escaped = self.consume_string_byte(token_start)?;
+                let escaped = self.consume_escape_byte(token_start)?;
                 match escaped {
                     b'"' => self.workspace.string_scratch.push(b'"'),
                     b'\\' => self.workspace.string_scratch.push(b'\\'),
@@ -968,41 +974,15 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 }
                 continue;
             }
-            if byte < 0x80 {
-                if byte < 0x20 {
-                    return Err(JsonError::Document {
-                        code: "invalid_json",
-                        offset: self.cursor,
-                    });
-                }
+            if byte.is_ascii() {
                 self.consume_string_byte(token_start)?;
                 self.workspace.string_scratch.push(byte);
-                continue;
-            }
-            let width = utf8_width(byte).ok_or(JsonError::Document {
-                code: "invalid_utf8",
-                offset: self.cursor,
-            })?;
-            let Some(end) = self.cursor.checked_add(width) else {
-                return Err(JsonError::Document {
-                    code: "invalid_utf8",
-                    offset: self.cursor,
-                });
-            };
-            let bytes = self
-                .source
-                .get(self.cursor..end)
-                .ok_or(JsonError::Document {
-                    code: "invalid_utf8",
-                    offset: self.cursor,
-                })?;
-            std::str::from_utf8(bytes).map_err(|_| JsonError::Document {
-                code: "invalid_utf8",
-                offset: self.cursor,
-            })?;
-            for _ in 0..width {
-                let consumed = self.consume_string_byte(token_start)?;
-                self.workspace.string_scratch.push(consumed);
+            } else {
+                let start = self.cursor;
+                self.consume_string_utf8(token_start)?;
+                self.workspace
+                    .string_scratch
+                    .extend_from_slice(&self.source[start..self.cursor]);
             }
         }
         if key && let Some(offset) = invalid_unicode {
@@ -1017,10 +997,46 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
         })
     }
 
+    fn consume_escape_byte(&mut self, token_start: usize) -> Result<u8, JsonError> {
+        if self.peek().is_some_and(|byte| !byte.is_ascii()) {
+            let offset = self.cursor;
+            self.consume_string_utf8(token_start)?;
+            return Err(JsonError::Document {
+                code: "invalid_json",
+                offset,
+            });
+        }
+        self.consume_string_byte(token_start)
+    }
+
+    fn consume_string_utf8(&mut self, token_start: usize) -> Result<(), JsonError> {
+        let offset = self.cursor;
+        let invalid = || JsonError::Document {
+            code: "invalid_utf8",
+            offset,
+        };
+        let first = self.consume_string_byte(token_start)?;
+        let width = utf8_width(first).ok_or_else(invalid)?;
+        for _ in 1..width {
+            if self.peek().is_none() {
+                return Err(invalid());
+            }
+            self.consume_string_byte(token_start)?;
+            // An incomplete prefix can still become valid. Reject a bad
+            // continuation before later bytes can affect limit precedence.
+            if std::str::from_utf8(&self.source[offset..self.cursor])
+                .is_err_and(|error| error.error_len().is_some())
+            {
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
+
     fn parse_hex_quad(&mut self, token_start: usize) -> Result<u16, JsonError> {
         let mut value = 0u16;
         for _ in 0..4 {
-            let byte = self.consume_string_byte(token_start)?;
+            let byte = self.consume_escape_byte(token_start)?;
             let Some(digit) = (byte as char).to_digit(16) else {
                 return Err(JsonError::Document {
                     code: "invalid_json",
@@ -1143,10 +1159,10 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
     }
 
     fn consume(&mut self) -> Result<u8, JsonError> {
-        self.check_record_byte_available()?;
         let Some(byte) = self.source.get(self.cursor).copied() else {
             return Err(self.syntax_error());
         };
+        self.check_record_byte_available()?;
         self.cursor += 1;
         Ok(byte)
     }
@@ -1163,20 +1179,24 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
     }
 
     fn syntax_error(&self) -> JsonError {
-        let invalid_utf8_here = self
-            .source
-            .get(self.cursor..)
-            .and_then(|remaining| std::str::from_utf8(remaining).err())
-            .is_some_and(|error| error.valid_up_to() == 0);
+        self.syntax_error_at(self.cursor)
+    }
+
+    fn syntax_error_at(&self, offset: usize) -> JsonError {
+        let invalid_utf8_here = self.source.get(offset).is_some_and(|&byte| {
+            !byte.is_ascii()
+                && utf8_width(byte).is_none_or(|width| {
+                    self.source
+                        .get(offset..offset + width)
+                        .is_none_or(|encoded| std::str::from_utf8(encoded).is_err())
+                })
+        });
         let code = if invalid_utf8_here {
             "invalid_utf8"
         } else {
             "invalid_json"
         };
-        JsonError::Document {
-            code,
-            offset: self.cursor,
-        }
+        JsonError::Document { code, offset }
     }
 }
 
@@ -1238,14 +1258,15 @@ fn box_scalar(py: Python<'_>, value: ScalarValue) -> PyResult<Py<PyAny>> {
 }
 
 pub(super) fn check_supported_schema(schema: &CompiledSchema) -> PyResult<()> {
-    if schema.fields().iter().any(|field| {
-        matches!(
-            field.primitive,
-            PrimitiveType::Binary | PrimitiveType::LargeBinary
-        )
+    if schema.fields().iter().enumerate().any(|(index, field)| {
+        schema.arrow_storage(index) != ArrowStorage::Flat
+            || matches!(
+                field.primitive,
+                PrimitiveType::Binary | PrimitiveType::LargeBinary
+            )
     }) {
         return Err(NativeSchemaError::new_err(
-            "native JSON supports text, Boolean, and numeric scalar fields",
+            "native JSON supports unencoded text, Boolean, and numeric scalar fields",
         ));
     }
     Ok(())
