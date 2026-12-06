@@ -53,7 +53,7 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | python/licanius/_schema_cache.py | Weak identity-based schema caching |
 | python/licanius/_bridge.py | Option checks and conversion of native results and exceptions |
 | python/licanius/_results.py | Restoration of saved reports |
-| Proposed native text code | Bounded flat JSON parsing in 0.6 and Arrow text coercibility in 0.9 share scalar coercion rules. |
+| Proposed native text code | Bounded flat and nested JSON parsing and Arrow text conversion share scalar coercion rules. |
 | tests | Installed-wheel integration and Rust unit tests; independent row/coercion and Arrow oracles |
 | benchmarks | Synthetic Arrow and Python peer/optimization benchmarks; measured evidence and limitations in the release record |
 
@@ -87,6 +87,6 @@ The 0.1 row-wise scan is the straightforward reference. 0.2 implements a portabl
 
 Row model validates existing exact dicts in one traversal, with schema-width reusable presence/code scratch, verified positional lookup and compiled small/wide fallback. Specialize strict and report-only paths to avoid conversion or boxing work. Bound retained compiled schemas and key metadata; Python object path retains GIL and does not promise parallelism. No dynamic Python callbacks on hot native buffers.
 
-Since 0.2, exact Python strings use target-specific scalar parsers in explicit coercion mode. The row path already checks schema keys, parses native scalar values and builds changed rows by copy-on-write. Phase 0.6 uses the same scalar semantics with bounded flat JSON token buffers. Phase 0.9 checks text coercibility directly from borrowed Arrow UTF-8 buffers. Parallel execution requires stable backing data for the full native scan. See the [coercion contract](CONTRACT.md#optional-coercion).
+Since 0.2, exact Python strings use target-specific scalar parsers in explicit coercion mode. The row path already checks schema keys, parses native scalar values and builds changed rows by copy-on-write. Phase 0.6 uses the same scalar semantics with bounded flat JSON token buffers, and 0.7 adds nested traversal to that reader. Phase 0.9 checks coercibility directly from borrowed Arrow UTF-8 buffers and constructs typed output on explicit request. Parallel execution requires stable backing data for the full native scan. See the [coercion contract](CONTRACT.md#optional-coercion).
 
 Upstream: [Arrow Columnar Format](https://arrow.apache.org/docs/format/Columnar.html), [PyO3](https://pyo3.rs/v0.29.0/), [maturin](https://www.maturin.rs/distribution.html).

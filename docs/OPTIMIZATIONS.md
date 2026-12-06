@@ -94,9 +94,9 @@ See the [0.4 plan](phases/0.4.md) and [benchmark protocol](phases/0.4.md#6-bench
 
 Gates 6A–6B build on shipped scalar conversion. Evaluate bounded, schema-aware token parsing and borrowing unescaped strings where practical. Preserve exact raw numeric lexemes and bounded temporary unescaping. Verify full-token error precedence and exact float bits with the independent oracle. Keep report-only calls free of Python row materialization. Separate token parsing, field dispatch, report construction and returned output costs in measurements. Evaluate alternative parsers, SIMD or PGO when a measured bottleneck warrants it.
 
-## 0.9 — Arrow text coercibility
+## 0.9 — explicit Arrow text conversion
 
-Gates 9A–9B apply the same scalar grammar to borrowed Arrow offsets, values and validity buffers. Verify worker and budget parity. Measure conversion checks on prepared inputs and record when a peer allocates a typed array to give an equivalent answer.
+Gates 9A–9B apply the same scalar grammar to borrowed Arrow offsets, values and validity buffers. Verify worker and budget parity. Measure report-only checks and explicit typed output separately on prepared inputs. Record input or output copies and attribute normalization buffers separately from managed scratch.
 
 ## Research beyond the prototype
 

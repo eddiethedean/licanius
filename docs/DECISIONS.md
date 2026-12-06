@@ -42,9 +42,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-029 | superseded in schedule and initial scope by ADR-032 | Target broad shared feature coverage in the first npm release, close parity gaps in 0.17, and add TypeScript and JavaScript-specific APIs in 0.18. |
 | ADR-030 | coverage requirement retained, schedule revised by ADR-032 | Require full Arrow type coverage and a final pre-1.0 qualification milestone. |
 | ADR-031 | scope and schedule revised by ADR-032 | Plan ordered and grouped rules, portable contracts and validation follow-ups. |
-| ADR-032 | accepted (planning) | Narrow numbered releases and track optional features in GitHub enhancement issues. |
+| ADR-032 | planning scope refined by ADR-033 | Narrow numbered releases and track optional features in GitHub enhancement issues. |
+| ADR-033 | accepted (planning) | Ship each feature set with its supported routes, APIs and acceptance evidence in one release. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-033 — 2026-12-06 — Ship complete feature sets
+
+- **Context.** The maintainer wants each remaining version to deliver a distinct feature set with the supporting functionality required to use it. Related work can be implemented in packages under one release plan.
+- **Decision.** Keep 0.6 as the native JSON foundation for released flat schemas. Ship native nested JSON with the 0.7 nested-model API and explicit typed output with 0.9 Arrow text conversion. Keep the issues open as implementation tracking. [Nested JSON](https://github.com/eddiethedean/licanius/issues/88) · [Typed Arrow output](https://github.com/eddiethedean/licanius/issues/91)
+- **Release grouping.** Complete the temporal and decimal Arrow families in 0.8. Ship Arrow IPC and Arrow JS tables with the initial Node binding in 0.13. Keep the Python-exported portable artifact in 0.12 so Node verifies compatibility with an artifact from a prior installed release. Group Parquet Variant with the canonical Arrow extensions in 0.17 and keep its specialized conformance gates. Renumber the remaining unpublished Arrow coverage phases to 0.14–0.17.
+- **Evidence.** Verify pre-Node layouts on the installed Python wheels and carry their fixtures into installed Node conformance in 13E. Verify layouts introduced after the Node launch in both bindings at each phase. Preserve U1–U9 and the unversioned 1.0 qualification milestone. Independent integration, CLI, cache, and runtime convenience proposals retain open release assignments. No phase evidence has been certified by this decision.
 
 ### ADR-032 — 2026-12-06 — Narrow the feature release roadmap
 
