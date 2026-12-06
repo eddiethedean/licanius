@@ -52,7 +52,7 @@ The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI
 ### ADR-035 — 2026-12-06 — Phase workflows and evidence handoffs
 
 - **Decision.** Define one installed workflow, an explicit support table, independent fixture expectations, and a primary performance case for each remaining phase. Carry conformance fixtures and original versioned artifacts to later phases. Track route probes and installed conformance in the Arrow coverage inventory. [Planning and evidence](../ROADMAP.md#planning-and-evidence-for-remaining-phases)
-- **Initial plan.** Phase 0.6 uses one top-level array of flat JSON records. The 0.6 order workflow separates strict validation, opt-in conversion and late failure. Its primary benchmark compares 1M caller-owned orders from raw bytes to report. [Phase 0.6 plan](phases/0.6.md)
+- **Initial plan.** Phase 0.6 validates one top-level JSON array against a flat record schema. Strict numeric checks distinguish integer tokens from fraction and exponent tokens. Valid non-object elements count as row findings. Both APIs accept a caller-set row ceiling, including when returning normalized rows. Its primary benchmark compares 1M caller-owned orders from raw bytes to report. [Phase 0.6 plan](phases/0.6.md)
 - **Release review.** Review temporal and decimal families, Node routes and packaging, and extension families in work packages within their existing phases. Keep all phase and universal gates and retain installed evidence per artifact. The workflow examples and benchmark plans specify evidence to collect.
 
 ### ADR-034 — 2026-12-06 — Assign matching enhancements to existing phases

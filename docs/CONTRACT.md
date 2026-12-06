@@ -220,8 +220,9 @@ Float-target decimal strings use correctly rounded float-text parsing per the de
 
 ### 0.6 native flat JSON
 
-- Accept caller-owned UTF-8 bytes containing one top-level array of flat records, including an empty array. Preserve JSON token kinds and exact integer lexemes. Validate the entire input, including syntax, string escapes and trailing input. Reject duplicate and undeclared keys and distinguish a missing required key from explicit null. See the [framing and limits](phases/0.6.md#1-input-and-output).
-- Keep validation strict by default. Use `coerce=True` for explicit coercibility checks and a separate explicit call for normalized rows. Report-only validation avoids intermediate Python row trees. Construct normalized rows once and return no partial output on invalid input. Account for parser scratch, source bytes and normalized output separately.
+- Accept caller-owned UTF-8 bytes containing one top-level array for a flat record schema, including an empty array. A valid non-object element contributes one `invalid_row` and scanning continues. A complete report requires validating the entire input, including syntax, string escapes and trailing input. Reject duplicate and undeclared keys and distinguish a missing required key from explicit null. See the [framing and limits](phases/0.6.md#1-input-and-output).
+- Strict numeric validation admits integer tokens for integer targets and fraction or exponent tokens for floating-point targets. Preserve the full integer magnitude. Cross-kind numeric inputs give `type_mismatch` in strict mode. Use `coerce=True` for explicit coercibility checks and a separate explicit call for normalized rows.
+- Report-only validation avoids intermediate Python row trees. Construct normalized rows once and return no partial output on failure. In both modes an explicit `max_rows` ceiling counts all array elements. Once an extra element begins, raise `LimitExceededError` before validating it or allocating an output row for it. At exact capacity, validate the closing delimiter and trailing input. Account for parser scratch, source bytes and normalized output separately.
 
 ### 0.8 strict Arrow temporal and decimal validation
 
