@@ -220,7 +220,7 @@ Float-target decimal strings use correctly rounded float-text parsing per the de
 
 ### 0.6 native flat JSON
 
-- Accept caller-owned bytes with explicit record, token and depth limits. Preserve JSON token kinds and exact integer lexemes. Validate the entire input, including syntax and string escapes. Reject duplicate and undeclared keys and distinguish a missing required key from explicit null.
+- Accept caller-owned UTF-8 bytes containing one top-level array of flat records, including an empty array. Preserve JSON token kinds and exact integer lexemes. Validate the entire input, including syntax, string escapes and trailing input. Reject duplicate and undeclared keys and distinguish a missing required key from explicit null. See the [framing and limits](phases/0.6.md#1-input-and-output).
 - Keep validation strict by default. Use `coerce=True` for explicit coercibility checks and a separate explicit call for normalized rows. Report-only validation avoids intermediate Python row trees. Construct normalized rows once and return no partial output on invalid input. Account for parser scratch, source bytes and normalized output separately.
 
 ### 0.8 strict Arrow temporal and decimal validation
@@ -234,6 +234,15 @@ Float-target decimal strings use correctly rounded float-text parsing per the de
 
 - For the supported date, timestamp and fixed-scale decimal text targets, use documented locale-independent grammars with exact units, timezone handling, precision and scale. Apply the same rules to text in explicit Python record, raw JSON and Arrow conversion modes. Keep strict token and physical-type matching.
 - Compare acceptance and normalized values across routes for values in their shared exact input and output domain. Each report-only check uses the exact range and precision of its corresponding normalized output. A sub-microsecond timestamp supported by a nanosecond Arrow target retains its full precision. A Python record or raw JSON route returning `datetime` rejects that value explicitly and returns no partial output.
+
+The 0.8 and 0.9 phase plans expand these boundary cases into a complete support table for their declared routes. Record the expected finding or error in the phase plan for each rejected case.
+
+| Source representation | Target and mode | Boundary behavior |
+|---|---|---|
+| Native Arrow `Timestamp(ns)` or Decimal256 | Strict validation against the exact schema | Check declared unit or precision and scale, then apply the supported rules over the native domain. |
+| Supported Arrow UTF-8 timestamp text | Coercibility or explicit normalization to `Timestamp(ns)` | A representable sub-microsecond value passes both modes. Normalized Arrow output preserves the exact nanoseconds. |
+| Supported Python or JSON timestamp string | Coercibility or explicit normalization to Python `datetime` | A whole-microsecond value in range passes. A nonzero sub-microsecond remainder fails explicitly in both modes. |
+| Text decimal `12.345` | Exact conversion to a fixed-scale decimal with scale 2 | Reject precision loss. |
 
 ### 0.14 Arrow text and binary views
 

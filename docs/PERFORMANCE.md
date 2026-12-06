@@ -32,6 +32,14 @@ Primary objective: validate large inputs with bounded native workspace. Preserve
 
 Declare all shapes, range rules, data generation/seeds, input physical/logical bytes, caps and requested/effective threads. Workload IDs are stable. Correctness oracle checks results before timing and each timed call checks comparable acceptance/count, not only successful execution.
 
+## Primary workloads for remaining phases
+
+Use the [phase workflow table](../ROADMAP.md#planning-and-evidence-for-remaining-phases) to select the primary workload and a small regression set for each approved phase. Before tuning, record the fixture, start and end points, matching baseline, expected counts and capped findings, metric and the criterion used for the release decision. Record any baseline gaps or approved tradeoffs. The selected workload answers the phase's main performance question. Run the remaining phase and universal gates as well.
+
+- In 0.6, compare the same JSON bytes through the native report-only API and through Python decoding plus installed row validation. Use the [flat order workload](phases/0.6.md#4-primary-benchmark-and-controls) and report normalized output separately.
+- In 0.13, measure from the caller's existing Arrow JS table to a verified report. Include encoding, copying or decoding inside that boundary where the public path performs them. Measure existing IPC bytes as a separate route with equivalent findings.
+- For all routes, keep managed validation scratch, source and producer memory, retained output and sampled RSS distinct. Use existing regression policy and an independent oracle before interpreting speed or memory differences.
+
 ## Baselines and comparability
 
 - PyArrow compute: native expressions, exact masks and count; no ordered detail. Polars expressions: native predicates/count and schema guard; not a standalone framework.

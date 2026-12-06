@@ -7,7 +7,7 @@ search:
 
 # Licanius release roadmap
 
-[Licanius 0.5.1](docs/releases/0.5.1.md) is the current release. See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. An approved implementation plan can divide that work into reviewable packages.
+[Licanius 0.5.1](docs/releases/0.5.1.md) is the current release. See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. The [remaining phase plans](#planning-and-evidence-for-remaining-phases) specify workflows, evidence to hand off, and primary benchmark cases.
 
 Track unscheduled proposals in [GitHub enhancement issues](https://github.com/eddiethedean/licanius/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement). [ADR-032](docs/DECISIONS.md#adr-032--2026-12-06--narrow-the-feature-release-roadmap) records which proposals moved out of the release plan. [ADR-033](docs/DECISIONS.md#adr-033--2026-12-06--ship-complete-feature-sets) records how related work is grouped. [ADR-034](docs/DECISIONS.md#adr-034--2026-12-06--assign-matching-enhancements-to-existing-phases) records additions from the enhancement backlog. The [full Arrow qualification milestone](#full-arrow-type-coverage-before-10) governs eligibility for 1.0.
 
@@ -145,14 +145,37 @@ Published on December 5, 2026. The tag workflow and public installation and docu
 
 Ship the measured short-string Unicode reader and bounded full-string regex matcher as a compatibility-preserving patch to Phase 0.5. On Apple M4 Pro, the candidate must beat both Pydantic and published 0.5.0 on eight Python record cases covering usernames, multibyte text and wider mixed records. The shared Arrow matcher has its own full-match speed target. The plan also gates regressions in record and Arrow validation, matcher fallback, schema compilation and workspace, with selected repeats on Linux x86-64. [0.5.1 performance gates](docs/phases/0.5.md#4-pass-the-expanded-performance-gates)
 
+## Planning and evidence for remaining phases
+
+- Start the approved phase plan with one runnable public workflow and its independent expected results. Include a successful and a failing case. For phases with explicit output, verify the output and a late failure. Use the workflow in the documentation and installed-artifact smoke tests.
+- Publish a support table for the interfaces introduced or changed by the phase. Record each source representation, target type and parameters, mode, exact output or report behavior, and unsupported boundaries. For 0.8–0.9, include the native temporal and decimal domains and the narrower exact host domains, including timestamp precision in typed outputs.
+- Extend a shared conformance corpus with small independently authored fixtures. Record the schema or artifact version, input and route, expected normalized values or failure, exact count and capped order, and any reproducible seed. Reuse unchanged cases through later entry points. Keep original exported artifacts with their exporter versions and hashes. Record managed workspace for the tested path and configuration. Keep generated benchmark datasets in reproducible release evidence.
+- Start the producer and transport inventory during the Python phases. For each risky layout, record the fixture, producer/version, transport, public route, observed layout and metadata, copies and evidence status. Identify candidate routes early for Decimal256, overlapping ListView ranges and Parquet Variant. Route probes document representability. Release conformance requires the independent oracle on an installed artifact through each declared route. See the [Arrow qualification milestone](#full-arrow-type-coverage-before-10).
+- Confirm the primary end-to-end case and a small regression set before tuning, with a matched baseline where available and the acceptance criterion recorded in the phase plan. Retain the wider workload and correctness gates. Record input, copied bytes, managed scratch, retained output and sampled RSS separately where applicable. [Benchmark selection](docs/PERFORMANCE.md#primary-workloads-for-remaining-phases)
+
+| Phase | Installed workflow | Fixture handoff | Primary benchmark case |
+|---|---|---|---|
+| 0.6 | Validate flat JSON orders in strict mode and normalize explicitly. | Exact integer, string coercion and late failure cases for 0.7. | 1M flat orders from raw bytes to report. |
+| 0.7 | Validate an order with nested products through Python, Arrow and JSON. | Equivalent sources with aliases, nulls and a capped late child failure for predicates and portable contracts. | Nested JSON orders from bytes to report. |
+| 0.8 | Validate a typed Arrow batch containing timestamps and fixed-scale decimals. | Exact temporal and decimal domains and boundary fixtures for conversion and Node. | Full validation of a timestamp and Decimal256 workload. |
+| 0.9 | Check a borrowed text column and explicitly build typed output. | Shared exact outputs and host precision limits for view conversion. | Offset-based Arrow text from caller input to report on sparse invalid data. |
+| 0.10 | Apply a predicate to sibling fields of each product in an order. | Mixed item and leaf findings with exact paths and prefix for portable rules. | Nested item predicates over Arrow with sparse violations. |
+| 0.11 | Detect a missing sequence step and check an exact group total across batches. | Ordered batches with group boundaries, wraparound and exact totals for rule regressions. | Cross-batch ordered grouped totals with a fixed workspace. |
+| 0.12 | Export and reload a portable order contract and validate a batch. | Original installed exporter artifact, hash and independent expectations for every supported later reader. | Artifact bytes to first report, with load cost recorded separately. |
+| 0.13 | Run the same contract and Arrow fixtures in Python and Node, then validate a supported Arrow JS table. | Verified native route inventory and matched reports for later Arrow layouts. | Caller-owned Arrow JS table to report, including preparation and copies. |
+| 0.14 | Validate view-backed text and bytes and explicitly convert supported text views. | Paired view and offset-based cases with inline boundaries and a malformed view. | View-backed text from original input to report. |
+| 0.15 | Validate overlapping list ranges and report failures at each logical occurrence. | Shared-child and active-variant fixtures for encoded nesting. | Overlapping ListView ranges to report, with logical visits and physical bytes measured separately. |
+| 0.16 | Validate compressed nested data in its declared dictionary and run-end layouts. | Encoded and equivalent expanded fixtures for extension storage. | A high expansion-ratio encoded workload to report. |
+| 0.17 | Validate canonical extension arrays, including Parquet Variant in mixed form. | Valid and malformed extension storage and metadata fixtures for final qualification. | Mixed Parquet Variant storage to report on a verified route. |
+
 ## 0.6.0 — native flat JSON validation
 
-Build on 0.5.1 and the existing scalar coercion path. Validate caller-owned JSON bytes and optionally return normalized rows, without building an intermediate decoded Python tree.
+Build on 0.5.1 and the existing scalar coercion path. Validate caller-owned JSON bytes containing one array of flat records. An explicit normalization call can return canonical rows. The [0.6 phase plan](docs/phases/0.6.md) records framing, installed workflow cases, work packages and the 6B benchmark protocol.
 
 - Use released scalar descriptors for flat JSON objects. JSON strings use `Utf8` or `LargeUtf8`, booleans use `Bool`, and numbers use the declared signed or unsigned integer width or `Float32`/`Float64`. Preserve raw integer lexemes and follow the [numeric conversion contract](docs/CONTRACT.md#numeric-conversion-conformance-matrix). Declared keys are required. A present JSON null requires declared nullability.
 - Keep validation strict by default. Coercibility checks and normalized output require explicit requests. Validate the entire input, reject duplicate and undeclared keys, document supported JSON framing, and bound parser depth, tokens and records. Account for source bytes, managed parser scratch and normalized output separately. A failed call returns no partial output.
 - **6A — correctness.** Compare strict and coercing results with the independent scalar oracle. Cover missing keys and explicit nulls, unsupported descriptors, exact counts and capped order, all scalar conversion boundaries, malformed/trailing input, duplicate keys, escapes and UTF-8, and budget and limit boundaries. Verify immutable input and normalized output ownership, including a late failure.
-- **6B — performance and memory.** Compare 100K/500K/1M text-heavy inputs with Python JSON decoding plus installed Licanius and applicable typed JSON peers under matched semantics. Measure report-only and normalized output separately, including throughput, input bytes, parser scratch, returned output and sampled RSS. Use the published 0.5.1 wheel for inherited row and coercion regressions. Apply U1–U9.
+- **6B — performance and memory.** Use the [1M-order strict report-only primary case](docs/phases/0.6.md#4-primary-benchmark-and-controls). Compare 100K/500K/1M text-heavy inputs with Python JSON decoding plus installed Licanius and applicable typed JSON peers under matched semantics. Measure normalization separately. Record throughput, input bytes, parser scratch, returned output and sampled RSS. Use the published 0.5.1 wheel for inherited row and coercion regressions and run U4's workspace cases. Apply U1–U9.
 
 ## 0.7.0 — nested validation across Python, Arrow and JSON
 
@@ -171,6 +194,8 @@ Build on released scalar schemas and the 0.6 JSON reader. Validate and explicitl
 ## 0.8.0 — strict Arrow temporal and decimal validation
 
 Validate time, date and financial data across the Arrow temporal and decimal families. Build on exact scalar type declarations and ship the applicable metadata checks, value rules and supported Python representations together.
+
+Review date, time, timestamp and duration metadata and value domains first, then calendar intervals and their component rules, then decimal widths and exact rules. Assemble the published support table and rerun the full type family on the installed wheels in 8B.
 
 - Cover Date32, Date64, Time32, Time64, timestamps, durations, all three calendar interval forms, and Decimal32, Decimal64, Decimal128 and Decimal256. Specify exact units, timezone metadata, precision and scale, and the acceptable parameter domains for each layout. Define calendar interval component rules independently of elapsed-time ordering.
 - Apply comparison, membership and divisibility where their semantics are defined. Document exact Python representations and their supported ranges, including the Date32 mapping for `datetime.date`. Preserve the full native Arrow domains even when a Python scalar mapping covers fewer values. Reject implicit unit, timezone, precision and scale changes.
@@ -219,6 +244,8 @@ Save and reuse a compiled validation schema across deployments. Build on compile
 
 Validate an Arrow pipeline on Node with the same portable schema and Rust rules as Python. Build on 0.12 portable contracts and ship the typed npm API, native Node-API addon, CPU Arrow IPC route and supported Apache Arrow JS table route together.
 
+Review the installed IPC path and the unchanged 0.12 artifact first. Add Arrow JS table interoperability and measure the complete table path. Rehearse a clean npm candidate install early and run the full declared artifact and platform matrix for 13C before release.
+
 - Define the synchronous API, supported runtimes and platforms, borrowing/copying, owned input lifetime and event-loop behavior in the approved phase plan. Preserve exact physical type checks, full-width numeric parameters, exact failure counts and ordered capped findings, and checked managed-workspace reservations.
 - Extend the [Arrow coverage matrix](#full-arrow-type-coverage-before-10) from Python to Node. Record concrete routes for previously shipped layouts, including those introduced in 0.7 and 0.8. Where Arrow JS cannot supply a layout, verify independently generated fixtures through IPC or another supported public native route. Distinguish producer, transport and validator gaps. Include reusable native-owned input if verified lifetime and measured preparation costs justify it.
 - **13A — correctness and ownership.** Verify the installed Node path against an independent oracle and matched Python fixtures. Cover full-width extrema, logical nulls, malformed/unsupported input, cap zero, and exact-fit and one-byte-short budgets. Verify source immutability and lifetime/cleanup.
@@ -260,6 +287,8 @@ Build on verified strict validation for the underlying value layouts. Extend dic
 ## 0.17.0 — canonical Arrow extensions
 
 Build on verified Arrow storage, nested and encoding validation for the layouts each extension uses. Add JSON, UUID, Bool8, Opaque, fixed- and variable-shape tensors, Timestamp With Offset, and Parquet Variant in one release.
+
+Review extension dispatch, metadata and scalar storage checks first. Then verify tensor shapes and checked element counts. Review Parquet Variant through independently verified unshredded and shredded fixtures, followed by mixed storage. Verify the full extension set and its public routes together for release.
 
 - Validate extension identity, metadata and storage, and the value semantics defined by each extension. Validate JSON syntax, tensor shape and element counts, and the UTC timestamp and minute offset fields. Verify Bool8's nonzero truth semantics. Preserve Opaque's external type identity and validate its declared Arrow storage.
 - **17A — extension correctness.** Verify all permitted storage alternatives, encoding combinations, metadata and null policies, and independent positive and negative fixtures. Exercise numeric bounds and checked shape arithmetic for tensors, and define the supported JSON parser budgets.
