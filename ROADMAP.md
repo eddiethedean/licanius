@@ -9,7 +9,7 @@ search:
 
 [Licanius 0.5.1](docs/releases/0.5.1.md) is the current release. See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. An approved implementation plan can divide that work into reviewable packages.
 
-Track unscheduled proposals in [GitHub enhancement issues](https://github.com/eddiethedean/licanius/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement). [ADR-032](docs/DECISIONS.md#adr-032--2026-12-06--narrow-the-feature-release-roadmap) records which proposals moved out of the release plan. [ADR-033](docs/DECISIONS.md#adr-033--2026-12-06--ship-complete-feature-sets) records how related work is grouped. The [full Arrow qualification milestone](#full-arrow-type-coverage-before-10) governs eligibility for 1.0.
+Track unscheduled proposals in [GitHub enhancement issues](https://github.com/eddiethedean/licanius/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement). [ADR-032](docs/DECISIONS.md#adr-032--2026-12-06--narrow-the-feature-release-roadmap) records which proposals moved out of the release plan. [ADR-033](docs/DECISIONS.md#adr-033--2026-12-06--ship-complete-feature-sets) records how related work is grouped. [ADR-034](docs/DECISIONS.md#adr-034--2026-12-06--assign-matching-enhancements-to-existing-phases) records additions from the enhancement backlog. The [full Arrow qualification milestone](#full-arrow-type-coverage-before-10) governs eligibility for 1.0.
 
 ## Universal gates U1–U9 (every phase)
 
@@ -182,22 +182,26 @@ Validate time, date and financial data across the Arrow temporal and decimal fam
 Check which Arrow text values can convert to supported scalar targets, or request typed Arrow output using the same exact conversion rules. Build on released scalar parsers and borrowed Arrow string buffers.
 
 - Provide a report-only path over supported UTF-8 and Large UTF-8 buffers. Keep strict `validate_many` on exact physical types. Separately request typed arrays or batches under documented output limits. Treat invalid tokens as validation failures and return no partial normalized result. Verify sources stay immutable and converted output owns its allocated buffers. [Typed output scope](https://github.com/eddiethedean/licanius/issues/91)
+- Add locale-independent text conversion for a documented subset of dates, timestamps and fixed-scale decimals. Use the same grammars for these targets in the explicit Python, JSON string and Arrow text paths. Declare the accepted date and timestamp forms, exact unit and timezone requirements, and exact decimal precision and scale. [Temporal and decimal text conversion](https://github.com/eddiethedean/licanius/issues/92)
 - **9A — correctness and ownership.** Use the scalar oracle and [numeric conversion matrix](docs/CONTRACT.md#numeric-conversion-conformance-matrix) for exact values, float bits and error precedence. Cover nulls, malformed layouts and tokens, offsets, slices, chunks and workers, with deterministic capped diagnostics. Check workspace and output limits at exact-fit and insufficient capacity, and retained output after releasing the source. Reject invalid tokens without null substitution or partial output.
 - **9B — performance and memory.** Measure 100K/1M/5M rows with repeated and unique tokens and valid, sparse-invalid and all-invalid inputs. Compare report-only and retained output separately with applicable PyArrow or Polars baselines. Record output buffers, managed scratch, producer memory and sampled RSS, and disclose differences in failure policy and output representation. Apply U1–U9.
+- **9C — exact temporal and decimal parsing.** Use an independent oracle for leap dates, negative epochs, offsets, ambiguous or malformed timestamps, target-unit precision, and decimal coefficients, scale and overflow. Reject values requiring implicit timezone, unit or precision changes. Verify report parity and exact normalized value parity across the supported text sources. Measure parser and output costs separately.
 
-## 0.10.0 — top-level row predicates
+## 0.10.0 — typed row predicates
 
-Build on compiled scalar rules. Express typed comparisons and compound predicates between supported top-level fields of the same row.
+Build on compiled scalar and nested schemas. Express typed comparisons and compound predicates between fields of the same row, including nested struct fields and sibling fields of the same list item.
 
 - Define compatible field types, null propagation, and cell and row failure attribution and ordering. Validate typed references at compilation. Use the same semantics for each included input route and document the supported route matrix.
+- Allow explicitly declared list-item scope. Reject paths that try to compare values across independent lists. Match the existing nested path and alias rules, and evaluate each logical item using bounded traversal. [Nested field and list-item predicates](https://github.com/eddiethedean/licanius/issues/93)
 - **10A — correctness.** Verify compiled references, invalid and incompatible operands, null logic, counters and overflow, and mixed-scope caps and order across batches and workers against an independent oracle.
 - **10B — resources and release.** Document rule complexity and checked reservations. Compare applicable native baselines, verify fused-rule parity, and apply U1–U9.
+- **10C — nested scope.** Verify scoped path compilation and rejection of ambiguous references. Cover aliases, parent nulls, empty and unequal-length lists, sibling field binding, and exact ordered diagnostics on supported sources. Account for compiled path metadata and bounded per-item scratch without flattening input.
 
 ## 0.11.0 — ordered dataset validation
 
 Build on scoped diagnostic ordering and the relevant scalar descriptors. Carry bounded state across batches for monotonicity, integer sequence gaps, and exact grouped count and sum bounds over explicitly ordered keys.
 
-- Verify key ordering during the scan and define null policies and failure attribution across cell, row and dataset scopes. Support exact grouped sums over supported signed and unsigned integers and fixed-scale decimal coefficients. Reserve accumulator capacity for the supported row and value domains so partition totals and cancellation preserve the result.
+- For one globally ordered stream, support nondecreasing and strictly increasing checks and exact integer sequence steps across batches. Define null handling, adjacent duplicate semantics and deterministic attribution to the later row. Verify key ordering for grouped checks and define failure attribution across cell, row and dataset scopes. Support exact grouped sums over supported signed and unsigned integers and fixed-scale decimal coefficients. Reserve accumulator capacity for the supported row and value domains so partition totals and cancellation preserve the result. [Sortedness and sequence continuity](https://github.com/eddiethedean/licanius/issues/85)
 - **11A — correctness.** Use independent oracles across slices, batches, empty batches and worker settings. Cover ties, gaps, group boundaries, out-of-order input, nulls, exact integer and decimal sums, order of capped findings, cancellation, and totals beyond input width.
 - **11B — resources and release.** Verify exact-fit and insufficient budgets, and demonstrate bounded managed state as row and group counts grow at fixed configuration. Benchmark against equivalent SQL or Polars checks where applicable. Apply U1–U9.
 
@@ -206,8 +210,10 @@ Build on scoped diagnostic ordering and the relevant scalar descriptors. Carry b
 Save and reuse a compiled validation schema across deployments. Build on compiled scalar and nested schemas and define a versioned, round-trippable [contract artifact](docs/CONTRACT.md#portable-contracts-012) with equivalent validation semantics and no user-code execution when loading.
 
 - Specify exactly which released rules the artifact represents. Preserve field order, source names, nullability, nested paths, physical layouts and lossless literal parameters, including UInt64 and supported decimal parameters. Reject unsupported artifact versions, declarations and rules explicitly.
+- Add an explicit runtime schema compiler for ordered scalar descriptors with source names, physical types, nullability and supported constraints. Use the same immutable validation plans as class declarations and artifact loading for equivalent schemas. [Runtime descriptors](https://github.com/eddiethedean/licanius/issues/74)
 - **12A — artifact parity and loading limits.** Use installed artifacts to verify round trips of compiled declarations, exact type parameters, accepted inputs, exact counts and capped findings. Exercise the library loader directly with encoded and nested schemas in scope, malformed or unsupported artifacts, byte and depth limits, and exact-fit and one-byte-short workspace budgets. Verify checked allocation during parsing and compilation and failure without a partial schema. Report loading and validation costs separately.
 - **12B — shared fixture.** Export the [shared-order-model artifact](docs/CONTRACT.md#portable-contracts-012) using the installed 0.12 release. Retain the exact bytes and hash, exporter version, Arrow fixtures and independent expected results for 13D. Apply U1–U9.
+- **12C — runtime compiler parity.** Verify equivalent class, runtime and loaded scalar declarations agree on acceptance, exact counts, capped order and managed reservations. Check repeated plan reuse and rejection of duplicate names, invalid or unsupported descriptors and oversized metadata before source access.
 
 ## 0.13.0 — Node.js Arrow validation
 
@@ -228,14 +234,17 @@ Phases 0.14–0.17 extend strict native Arrow coverage. Each newly added layout 
 Build on the flat Arrow validator. Add `Null`, `Float16`, `FixedSizeBinary`, `BinaryView`, and `Utf8View`.
 
 - Validate all-null arrays against the declared null policy, reuse applicable finite-value and numeric rules for Float16, and support applicable byte and text rules over fixed-stride and view buffers. Keep byte width and layout exact in strict schemas.
+- Validate `Utf8View` and `BinaryView` directly from inline and referenced buffers with the same logical rules as flat inputs. Extend the released Arrow text conversion API to explicitly declared `Utf8View` sources through the same checked view access, without repacking into an offset-based column. [Strict Arrow views](https://github.com/eddiethedean/licanius/issues/78) · [Utf8View conversion](https://github.com/eddiethedean/licanius/issues/81)
 - **14A — correctness.** Verify Float16 extrema, signed zero, subnormals, NaN and infinities, exact binary widths, and UTF-8 rules against independent fixtures. Exercise empty and sliced inputs, inline and referenced views, multiple backing buffers, and malformed view lengths, offsets, and buffer references. Test the C Data and IPC metadata for the supported routes separately.
 - **14B — release evidence.** Verify public ingestion on installed artifacts and run the matched layout benchmarks. Record producer and transport differences, bytes copied and managed scratch under the common gate.
+- **14C — view parity and conversion.** Check the inline boundary, shared references, nulls and malformed view buffers. Compare strict view findings and explicit `Utf8View` conversion against paired offset-based fixtures, including invalid text, overflow, slices and late failure. Verify exactly-once input release, output atomicity and separate accounting for producer copies, scratch and retained normalized output. Benchmark from the caller's original input.
 
 ## 0.15.0 — Arrow collections and unions
 
 Build on strict nested Arrow validation. Add `LargeList`, `FixedSizeList`, `ListView`, `LargeListView`, `Map`, `SparseUnion`, and `DenseUnion`.
 
 - Extend collection-length and per-item rules, add map key and value rules, and dispatch union rules by the declared type ID. Define map key uniqueness as an explicit constraint where supported. Specify its workspace cost separately. Reuse the [nested occurrence and path contract](docs/CONTRACT.md#planned-arrow-collections-and-encodings-015016).
+- Traverse `ListView` and `LargeListView` child ranges directly. Visit shared children once per logical occurrence. Check offsets and sizes and the applicable null-slot invariants before traversal. Keep child buffers borrowed. [Direct ListView validation](https://github.com/eddiethedean/licanius/issues/82)
 - **15A — correctness.** Verify sliced offsets, empty and null parents, overlapping and out-of-order views, map non-null keys and sortedness metadata, and sparse and dense union tags, active children and offsets. Match the independent oracle on exact logical counts and paths when multiple occurrences share physical storage.
 - **15B — release evidence.** Test each layout on installed artifacts. Stress large child arrays, repeated views, depth limits, and cap and budget boundaries. Measure logical occurrences and physical input size separately.
 
@@ -246,6 +255,7 @@ Build on verified strict validation for the underlying value layouts. Extend dic
 - Apply underlying rules at each logical occurrence. Preserve global counts and paths through null indices, referenced nulls, null runs, clipped slices, and shared nested values. Use checked counters, bounded scratch, and borrowed buffers without expanding the input.
 - **16A — correctness.** Compare small fixtures with an independently expanded oracle. Cover front and tail slices, nested encodings, unused dictionary entries, repeated keys, dictionary changes across batches, and runs spanning many logical rows. Verify bounded failures for invalid metadata, count overflow, and late structural errors.
 - **16B — release evidence.** Exercise each permitted composition class through a public installed route on each binding. Record C Data and IPC restrictions separately. Stress large logical-to-physical ratios and measure managed scratch, physical input size, and logical throughput independently.
+- **16C — dictionary text.** Verify strict validation of declared UTF-8 dictionaries against a flat-text oracle. Cover unreachable entries, invalid indexes, null keys and values, and dictionary replacement across batches. Benchmark low and high cardinalities with exact ordered findings, borrowed buffers and checked cache capacity where a cache is used. [Dictionary-encoded text](https://github.com/eddiethedean/licanius/issues/77)
 
 ## 0.17.0 — canonical Arrow extensions
 

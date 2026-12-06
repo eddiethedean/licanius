@@ -27,7 +27,7 @@ Primary objective: validate large inputs with bounded native workspace. Preserve
 | [Encoded (0.4)](phases/0.4.md#6-benchmark-protocol) | 20M run-end logical rows / 1000 runs; dictionary 5M vs flat | valid/mixed invalid and null; physical bytes |
 | Nested order records (0.7) | Equivalent nested Python, Arrow and raw JSON orders with required and nullable children and typed multidimensional lists | 100/10K/100K/500K orders; fixed and variable child counts, depths, valid/sparse/all-invalid; see nested protocol below |
 | Text and binary | UTF-8 and binary columns, exact Python values, literal checks, regex, membership | representative lengths/cardinalities, nulls, rules and worker count |
-| Later types and rules | strict temporal/decimal (0.8), top-level cross-field (0.10), ordered dataset checks (0.11) | representative lengths/cardinalities, nulls, scope-specific errors |
+| Later types and rules | strict temporal/decimal (0.8), typed row predicates (0.10), ordered dataset checks (0.11) | representative lengths/cardinalities, nulls, scope-specific errors |
 | Constraint composition | Single and multiple numeric bounds/equality/divisibility; string lengths, content, bounded regex, membership and common formats | 10K/100K/500K/1M as applicable, valid/boundary/invalid and repeated/unique values; compare equivalent scalar/combined predicates and record compile-time and scan costs |
 
 Declare all shapes, range rules, data generation/seeds, input physical/logical bytes, caps and requested/effective threads. Workload IDs are stable. Correctness oracle checks results before timing and each timed call checks comparable acceptance/count, not only successful execution.
@@ -319,6 +319,11 @@ The [0.4.0 benchmark results](BENCHMARKS.md#encoded-arrow-and-large-reports) com
 - Include valid, sparse-invalid (especially the last child), all-invalid, malformed nested container, null and length violations, and sparse/all-string leaf coercion. Independent oracle verifies paths/counts and cap behavior; peers with different invalid-report semantics are labeled separately. Track full call latency, orders/s, logical child records/s and bytes/s, compilation, retained outputs and source identity. At fixed schema/depth/cap/workers vary row count and list cardinality to verify managed workspace bound; sample input-ready and peak RSS/HWM, using a suitable dedicated runner for the 500K target. No performance multiplier assumed.
 
 - For 7F, use independently encoded raw JSON versions of the same orders. Compare direct JSON with JSON decoding plus validation under equivalent input, output and duplicate-key semantics. Include valid and late-invalid records, escaped strings, sparse conversions and parser limit boundaries. Measure report-only and retained normalized output separately, with payload bytes, parser scratch and sampled RSS.
+
+## Arrow conversion fixtures
+
+- For 9C, encode equivalent date, timestamp and fixed-scale decimal test values as Python strings, JSON strings and Arrow UTF-8. Use exact coefficients and independently authored expected representations. Include date boundaries, timezone and unit edge cases, overflow and malformed tokens. Separate report-only costs from retained normalized output.
+- For 14C, pair offset-based text and binary with view input over the same logical values. Include inline and referenced spans, shared references, unique and repeated tokens, and sparse and dense failures. Compare exact reports and typed conversion outputs where supported. Measure from caller input and account for producer copies, retained output, managed scratch and sampled RSS separately.
 
 ## Proposed FastAPI HTTP benchmark protocol
 

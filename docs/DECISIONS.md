@@ -44,8 +44,15 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-031 | scope and schedule revised by ADR-032 | Plan ordered and grouped rules, portable contracts and validation follow-ups. |
 | ADR-032 | planning scope refined by ADR-033 | Narrow numbered releases and track optional features in GitHub enhancement issues. |
 | ADR-033 | accepted (planning) | Ship each feature set with its supported routes, APIs and acceptance evidence in one release. |
+| ADR-034 | accepted (planning) | Assign matching GitHub enhancements and their acceptance criteria to existing phases. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-034 — 2026-12-06 — Assign matching enhancements to existing phases
+
+- **Decision.** Track already planned sortedness and sequence continuity in 0.11, strict Arrow views in 0.14, direct ListView validation in 0.15, and dictionary-encoded text in 0.16 through their existing issues. Carry the acceptance details into the phase gates.
+- **Supporting scope.** Add exact temporal and decimal text grammars to 0.9, nested field and explicit list-item predicates to 0.10, the runtime descriptor compiler to 0.12, and explicit `Utf8View` conversion to 0.14. These use the conversion, predicate, schema compiler and borrowed view work already required in those phases.
+- **Evidence.** The [phase gates](../ROADMAP.md#090--explicit-arrow-text-conversion) define the supported scope and required release evidence. Independent features and optional optimizations keep their open release assignments. Implementation and gate results remain pending.
 
 ### ADR-033 — 2026-12-06 — Ship complete feature sets
 

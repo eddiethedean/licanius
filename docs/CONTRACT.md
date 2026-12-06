@@ -78,7 +78,7 @@ Version 0.5.0 adds the string, binary and membership rules below. Later names ar
 | 0.5 | `NonEmptyStr`, `NotBlank()` | UTF-8 with at least one code point; an explicit whitespace-only rejection rule, respectively. |
 | 0.5 | `OneOf(...)`, `OneOf.from_enum(EnumType)` | Exact membership in a finite set of canonical values using immutable prepared rules. Enum declarations use the stored scalar values. |
 | 0.5 | `Email()`, `Url()`, `Uuid()` | Documented, bounded offline string format checks. |
-| 0.10 | Top-level field comparisons and compound predicates | Explicit row constraints with scoped counts and ordering. |
+| 0.10 | Typed field comparisons and compound predicates | Top-level fields, nested struct paths and explicit list-item scopes with deterministic counts and ordering. |
 | 0.11 | Ordered dataset checks | Monotonicity, sequence gaps, and exact grouped count and sum bounds over verified ordered keys. |
 
 - Numeric comparison parameters must be representable in the canonical type and valid for the rule. Exclusive endpoints are handled exactly (including signed zero, integer extrema and adjacent floats) without overflowing/narrowing bounds or introducing a hidden tolerance. `MultipleOf` requires a finite, strictly positive divisor; integer modulus semantics are exact. In 0.2, floating-point divisibility is exact on represented binary values: the exact quotient must be integral, so Float64 `0.3` is not a multiple of `0.1`. No tolerance or rounded division. See the [0.2 scalar rules](phases/0.2.md#3-scalar-representation-and-constraints) for supported repeated constraints, Bool rules and compile-time rejection. Decimal divisibility uses the declared fixed-point representation.
@@ -232,6 +232,12 @@ Float-target decimal strings use correctly rounded float-text parsing per the de
 - Report-only coercibility checks use explicitly declared UTF-8 or Large UTF-8 source representations, supported scalar target rules, borrowed offsets, values and validity data, and checked worker reservations. Strict `validate_many` retains exact physical matching.
 - A separate explicit normalization request produces typed Arrow arrays or batches within documented output limits. Apply the same scalar grammar and failure precedence as report-only checks. Reject invalid tokens without null substitution or partial output. Account for output buffers separately from managed scratch and verify ownership after input release.
 
+- For the supported date, timestamp and fixed-scale decimal text targets, use documented locale-independent grammars with exact units, timezone handling, precision and scale. Apply the same rules to text in explicit Python record, raw JSON and Arrow conversion modes. Keep strict token and physical-type matching.
+
+### 0.14 Arrow text and binary views
+
+- Strict schemas declare `Utf8View` or `BinaryView` as exact physical layouts. Check inline and referenced spans before applying the existing text or binary rules. Validate directly from the original buffers. Explicit `Utf8View` conversion uses the same checked spans and typed output limits as 0.9.
+
 ## User-facing validation helpers
 
 API names for 0.1 and 0.2 are implemented; later names are proposals.
@@ -256,6 +262,7 @@ API names for 0.1 and 0.2 are implemented; later names are proposals.
 
 - A versioned artifact round-trips the supported declarative schema into equivalent compiled validation. Encode rule literals losslessly, including integers beyond the JavaScript safe integer range and decimal precision and scale. Preserve field order, source names, nullability, nested paths, exact Arrow layout and supported rule options. Reject unsupported versions, types and rules during loading. Loading executes no user code.
 - The library loader enforces documented artifact byte and nesting-depth limits. Check managed workspace reservations for parsing and compilation before allocating scratch, and account for input bytes and the retained compiled schema separately. Reject limit and budget failures explicitly without returning a partial compiled schema.
+- The runtime compiler accepts ordered scalar field descriptors with explicit physical types, source names, nullability and supported constraints. It builds the same immutable plan as equivalent class declarations and artifact loads. Reject invalid, unsupported, ambiguous or oversized descriptors before reading validation input.
 - A reader must preserve validation semantics for every artifact version it declares supported. An incompatible format or rule-semantics change requires a new artifact version. When a reader drops support for an older version, report the unsupported version and document the explicit migration path. Phase 0.13 loads the original 0.12 shared-model artifact directly in both bindings.
 - **Shared model acceptance example (0.13).** Author one Python order model with a `UInt64` order ID constrained by `Eq(9007199254740993)` (`2**53 + 1`), a nullable field, and a list of structs with a positive quantity constraint. Export the contract using the installed 0.12 release. In 0.13, the Python example loads that artifact and validates Arrow batches from a PyArrow IPC reader. The plain JavaScript example loads the identical artifact bytes and validates the same Arrow IPC fixtures through the Node binding. Include an all-valid dataset and a failing dataset with multiple batches and a nested quantity failure. Verify that `9007199254740993` passes and the adjacent IDs `9007199254740992` and `9007199254740994` both fail. Require the same schema acceptance, exact counts, and ordered diagnostic coordinates and codes at the same cap. The JavaScript example uses the exported artifact, input data and installed npm package.
 
@@ -266,7 +273,7 @@ API names for 0.1 and 0.2 are implemented; later names are proposals.
 
 ## Row validation and later explicit extensions
 
-Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. The [0.2 row-shape contract](phases/0.2.md#4-row-shape-diagnostics-and-limits) fixes primary error codes, missing/extra/malformed counts and ordering. Nested validation (0.7), top-level cross-field rules (0.10), and ordered dataset rules (0.11) use defined failure scopes, exact counts and stable ordering.
+Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. The [0.2 row-shape contract](phases/0.2.md#4-row-shape-diagnostics-and-limits) fixes primary error codes, missing/extra/malformed counts and ordering. Nested validation (0.7), typed cross-field rules (0.10), and ordered dataset rules (0.11) use defined failure scopes, exact counts and stable ordering. Compile cross-field paths against the declared schema and apply list-item predicates only within their explicit scope. Bind sibling references to the same logical item and apply the declared null policy when a parent is null. Reject ambiguous cross-list comparisons at compilation.
 
 ## 0.4 encoded Arrow and large reports
 
