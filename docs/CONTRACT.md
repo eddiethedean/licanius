@@ -9,6 +9,8 @@ search:
 
 This is the engineering contract and forward design for Licanius. The [API reference](API.md) covers the 0.5.0 interface. Subsequent phases remain proposals. Changes after release require migration notes. [0.5.0 release notes](releases/0.5.0.md)
 
+Stable 1.0 consideration requires shipped, verified strict native validation for the Arrow types and layouts listed in the [full Arrow type coverage gate](../ROADMAP.md#full-arrow-type-coverage-before-10).
+
 ## API shape
 
 ```python
@@ -165,7 +167,13 @@ In 0.8 the FastAPI adapter consumes supported decoded nested dictionaries/lists 
 
 ### Future nested-model extensions
 
-The following require dedicated later phase decisions and gates; the current 15 releases do not guarantee their availability. Prioritize tagged/discriminated unions with a required explicit discriminator and literal-to-compiled-variant mapping. Reject missing/unknown/ambiguous tags, exercise variant-specific nested paths, deterministic counts and OpenAPI discriminator mapping where applicable. Typed mappings require explicit key/value descriptors, duplicate/null-key and ordering policy, bounded traversal and Arrow Map representation if supported. Recursive model declarations require explicit schema reference resolution, checked maximum data depth and active-path cycle detection; generic models require fully resolved type parameters at compilation, stable canonical descriptor identity and no dynamic per-row dispatch. Each supported source must have a defined representation and independent correctness, ownership, managed-budget and benchmark evidence. Arbitrary Python callbacks, implicit defaults/mutation and transparent model reconstruction remain outside the validation-only contract.
+Host-language mappings and discriminated unions require dedicated decisions and gates. Use an explicit discriminator and literal-to-compiled-variant mapping for host unions. Reject missing, unknown and ambiguous tags and verify variant-specific paths and any OpenAPI mapping. Typed mappings require explicit key and value descriptors, duplicate and null-key policies, defined ordering and bounded traversal. Recursive model declarations require explicit schema reference resolution, checked maximum data depth and active-path cycle detection. Generic models require fully resolved type parameters at compilation, stable canonical descriptor identity and static rule dispatch. Each supported source requires a defined representation and independent correctness, ownership, managed-budget and benchmark evidence.
+
+### Planned Arrow collections and encodings (0.21–0.22)
+
+- Extend the planned 0.7 traversal to each reachable logical occurrence. A shared physical slot can contribute one primary failure at each reachable logical path. Keep global row and declared field order, then traverse list positions and map entries in their stored logical order. Within a map entry, visit the key before the value. A union visits its active variant. Dictionary indices, physical child offsets and run indices are storage coordinates. Render diagnostics using the logical position and typed path segments.
+- Check structural metadata required for safe traversal under the producer trust contract before using it. An invalid live reference, inconsistent child layout or overflowing coordinate is a structural failure at any cap. User rules visit values reachable through present parents and active variants. A null parent follows its own nullability rule and suppresses descendant rule failures. Define layout-specific checks on unused storage in the phase plan so structural conformance is independent of which user rules are present.
+- Count every reachable failure with checked arithmetic and retain the same capped prefix across batches, slices and supported workers. Reserve bounded traversal state and diagnostics. Treat any separately budgeted rule state and producer or normalized output allocations according to their own contracts. Measure reuse and amplification from overlapping views, repeated dictionary references and clipped runs without materializing their logical expansion.
 
 ## 0.1 semantics
 

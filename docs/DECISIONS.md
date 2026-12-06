@@ -40,8 +40,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-027 | implemented, acceptance open | Explicit Arrow workers, call-owned lifecycle, measured SIMD/fallback, opt-in exact summaries, and published-artifact regression plan. |
 | ADR-028 | refined by ADR-029 | Assign the first TypeScript npm releases to phases 0.16 and 0.17. |
 | ADR-029 | accepted (planning) | Target broad shared feature coverage in the first npm release, close parity gaps in 0.17, and add TypeScript and JavaScript-specific APIs in 0.18. |
+| ADR-030 | accepted (planning) | Assign full Arrow type coverage to feature phases 0.19–0.24 and a final pre-1.0 qualification milestone. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-030 — 2026-12-06 — Full Arrow coverage before stability
+
+- Context: The owner requires full Arrow type support before considering a stable release. The Python and Node bindings can encounter different producer and transport capabilities.
+- Options: A single comprehensive type release, or sequential feature releases with installed-artifact acceptance for each family.
+- Decision (owner-approved planning scope): Use [0.19–0.24](../ROADMAP.md#0190--remaining-scalars-and-byte-layouts) for scalar layouts, temporal and decimal coverage, collections and variants, encoding composition, canonical extensions and Parquet Variant. Start the coverage matrix in 0.16, verify fallback ingestion routes in 0.17, and make final qualification a separate milestone after 0.24.
+- Consequences: Strict native schema, layout and value validation must cover the stable Arrow baseline and canonical extensions through public routes in both bindings. Track producer, transport and validator coverage separately from host-value mappings, coercion and normalization. Each later implementation phase requires its own approval and evidence.
+- Evidence: Pending the applicable phase gates, U1–U9, and [final qualification](../ROADMAP.md#full-arrow-type-coverage-before-10).
 
 ### ADR-029 — 2026-12-02 — Shared coverage and language-specific APIs
 

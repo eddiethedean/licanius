@@ -7,9 +7,11 @@ search:
 
 # Licanius release roadmap
 
-[Licanius 0.5.0](docs/releases/0.5.0.md) is the feature baseline for this roadmap. The 0.5.1 patch is published. Feature releases 0.6.0 through 0.18.0 are planned. Each release has a defined scope and release gates. Dependencies flow in order. See the [API reference](docs/API.md) for supported features.
+[Licanius 0.5.0](docs/releases/0.5.0.md) is the feature baseline for this roadmap. The 0.5.1 patch is published. Feature releases 0.6.0 through 0.24.0 are planned. Each release has a defined scope and release gates. Dependencies flow in order. See the [API reference](docs/API.md) for supported features.
 
 Phase 0.16.0 brings the broadest verified set of shared Licanius features to the first Node.js npm release. Phase 0.17.0 extends shared feature coverage and Arrow JS interoperability. Phase 0.18.0 adds capabilities specific to TypeScript and JavaScript.
+
+Phases 0.19.0 through 0.24.0 complete the planned Arrow type coverage. The [qualification milestone](#full-arrow-type-coverage-before-10) follows those feature releases.
 
 ## Universal gates U1–U9 (every phase)
 
@@ -205,6 +207,7 @@ Depends on 0.9.0. Outcome: check or normalize text columns directly using borrow
 Depends on 0.10.0. Outcome: exact declared units, timezones, precision and scale across supported sources.
 
 - Exact Arrow dates/timestamps/durations and Decimal128 first; units, timezones, precision/scale explicit; no implicit timezone or unit changes; overflow and unsupported conversions error.
+- Record the exact date layouts, timestamp and duration units, timezone policy, and Decimal128 parameter domains shipped on each supported source. [0.20.0](#0200--complete-temporal-and-decimal-coverage) closes the remaining Arrow temporal and decimal entries.
 - Enable Python `datetime.date` → Date32 when supported; parameterized temporal/decimal annotations must declare the unit, timezone or precision/scale as applicable.
 - Extend explicit text coercion to supported temporal and decimal types with bounded locale-independent grammars (documented ISO 8601 subsets and direct fixed-point decimal parsing). No implicit time zone, unit, locale or precision changes; document any explicitly selectable rounding policy. Reuse parsers across Python, raw text and Arrow paths where supported. Apply comparison, membership and divisibility constraints with exact units/precision as applicable.
 - Gate **11A:** oracle on timezone/offset metadata, negative epochs, leap/date edges, decimal precision/scale/extrema, null, exact membership and comparison/divisibility semantics; coordinate failures with deterministic attribution.
@@ -248,7 +251,7 @@ Depends on 0.13.0. Outcome: interoperable, maintainable deployment interfaces.
 
 ## 0.15.0 — release-candidate hardening
 
-Depends on 0.14.0. Freeze candidate 1.0 contract, not a promise to stabilize all scope.
+Depends on 0.14.0. Review the candidate stability contract for the APIs covered by this phase. The [full Arrow type coverage gate](#full-arrow-type-coverage-before-10) governs when 1.0 can be considered.
 
 - API review and migration paths, portability and reproducible builds, dependency audit, fuzz/property/sanitizer coverage for parser/FFI safe invariants, long-run stress and leak tests. Document security trust boundaries and supported interpreter/platform matrix.
 - Gate **15A:** all inherited tests on declared support matrix; native scalar parity and advertised SIMD hardware; ≥10K fixed-seed generated valid batches across layouts, ≥1K repeated import/release cycles with exactly-once lifetime assertions and no measured monotonic managed growth; 100M stress and large reports if applicable.
@@ -261,6 +264,7 @@ Depends on 0.14.0. Freeze candidate 1.0 contract, not a promise to stabilize all
 Depends on 0.15.0. Ship the first npm release with a TypeScript API and a native Node-API addon backed by `licanius-core`. Include as many shared capabilities from the completed 0.15 release as the binding can support with verified semantics. The [Node.js prototype and benchmark protocol](benchmarks/README.md#native-nodejs-prototype) cover the initial Arrow paths.
 
 - Inventory the features released through 0.15 by input, physical layout, validation rule, and output mode. Target compiled schemas, strict Arrow and object-record validation, native JSON/CSV ingestion, explicit coercion and normalization, the released scalar and nested types, field and dataset rules, failure summaries, and schema inspection and evolution. Reuse the shared Rust implementation where available and map host-specific behavior to explicit Node.js representations. Record any coverage gap, the concrete reason, and its follow-up in the phase plan.
+- Start the [Arrow coverage matrix](#full-arrow-type-coverage-before-10) for Python and Node. Record public ingestion routes and distinguish producer, transport, and validator gaps.
 - Include supported CPU Arrow IPC, Apache Arrow JS tables, and reusable native-owned input. Preserve full-width integers, temporal units, and decimal precision at the JavaScript boundary. Keep strict mode as the default and preserve the core's physical schema checks, exact failure counts, deterministic capped findings, and checked managed-workspace reservations.
 - Specify object and value semantics, buffer borrowing and copying, prepared input lifetime, and allocation for explicit output. Document the execution model and event-loop behavior. Before implementation, record the package name, public API, supported toolchains and platforms, benchmark targets, and release procedure in the phase plan.
 
@@ -275,6 +279,7 @@ For phases 0.16 through 0.18, apply U1–U9 to the npm package and native artifa
 Depends on 0.16.0. Extend coverage of the completed 0.15 feature set using the 0.16 gap inventory. Expand the supported Arrow JS layouts and producer versions and improve the measured table-to-native path.
 
 - Prioritize gaps in otherwise portable features and layouts. Extend the same schema and report contract to each addition. Check known managed-workspace reservations before encoding or copying data. Establish buffer lifetimes and source stability before claiming a copy-free path.
+- Verify the designated native route for layouts that Arrow JS cannot construct or export. Use independent fixtures and prove that logical types, physical layouts, and required metadata reach the validator intact. Record remaining gaps in the coverage matrix.
 - **17A — feature and producer conformance.** Rerun parity checks on the expanded coverage inventory and compare reports to the independent oracle and equivalent IPC input. Test schema mismatches, slices, multiple batches, nulls, full-width UInt64 values, source immutability, and unsupported layouts.
 - **17B — end-to-end performance.** Time validation from a caller-owned Arrow JS table to the returned report, including any encoding, copying, and decoding. Use matched valid, sparse-failure, and dense-failure cases against the 0.16 paths and appropriate Node peers. Measure copied bytes, managed workspace, and sampled RSS, and assess the full path against targets set in the phase plan.
 - **17C — compatibility and release.** Rerun the 0.16 package regressions, verify the table API and examples on the declared Node.js, TypeScript, and Arrow JS support matrix, and complete the npm release gates for the exact artifacts.
@@ -289,13 +294,78 @@ Depends on 0.17.0. Add APIs that fit the language and runtime while reusing the 
 - **18B — asynchronous correctness and resources.** Check report parity with synchronous calls, cancellation and producer failures at documented boundaries, cleanup, and bounded buffering under slow consumers. Measure event-loop responsiveness, throughput, and memory with realistic batch sizes.
 - **18C — compatibility and release.** Verify the typed and asynchronous APIs and examples from the installed npm artifacts across the declared support matrix and complete the inherited release gates.
 
+## 0.19.0 — remaining scalars and byte layouts
+
+Depends on 0.18.0. Add `Null`, `Float16`, `FixedSizeBinary`, `BinaryView`, and `Utf8View`.
+
+- Validate all-null arrays against the declared null policy, reuse applicable finite-value and numeric rules for Float16, and support applicable byte and text rules over fixed-stride and view buffers. Keep byte width and layout exact in strict schemas.
+- **19A — correctness.** Verify Float16 extrema, signed zero, subnormals, NaN and infinities, exact binary widths, and UTF-8 rules against independent fixtures. Exercise empty and sliced inputs, inline and referenced views, multiple backing buffers, and malformed view lengths, offsets, and buffer references. Test the C Data and IPC metadata for the supported routes separately.
+- **19B — release evidence.** Verify public ingestion on installed artifacts and run the matched layout benchmarks. Record producer and transport differences, bytes copied and managed scratch under the common gate.
+
+## 0.20.0 — complete temporal and decimal coverage
+
+Depends on 0.19.0. Complete the date, timestamp, duration and Decimal128 domains started in 0.11. Add `Time32`, `Time64`, all three interval forms, and `Decimal32`, `Decimal64`, and `Decimal256`.
+
+- Specify applicable comparisons and membership per type. Define calendar interval component rules independently of elapsed-time ordering. Document any opt-in unit conversion or rounding in the source-specific rule matrix.
+- **20A — correctness.** Test every temporal unit and permitted width, timezone metadata, whole-day Date64 values, time-of-day bounds, negative epochs, all interval forms, and decimal precision, scale, sign and extrema. Use a lossless independent oracle for Decimal256 and document host representations that cannot carry the full domain.
+- **20B — release evidence.** Record strict native ingestion and rule coverage on installed artifacts. Measure applicable full-call and rule costs by width and unit. Verify checked overflow and memory accounting for every conversion mode included in this release.
+
+## 0.21.0 — collections and tagged variants
+
+Depends on 0.20.0. Add `LargeList`, `FixedSizeList`, `ListView`, `LargeListView`, `Map`, `SparseUnion`, and `DenseUnion`.
+
+- Extend collection-length and per-item rules, add map key and value rules, and dispatch union rules by the declared type ID. Define map key uniqueness as an explicit constraint where supported. Specify its workspace cost separately. Reuse the [nested occurrence and path contract](docs/CONTRACT.md#planned-arrow-collections-and-encodings-021022).
+- **21A — correctness.** Verify sliced offsets, empty and null parents, overlapping and out-of-order views, map non-null keys and sortedness metadata, and sparse and dense union tags, active children and offsets. Match the independent oracle on exact logical counts and paths when multiple occurrences share physical storage.
+- **21B — release evidence.** Test each layout on installed artifacts. Stress large child arrays, repeated views, depth limits, and cap and budget boundaries. Measure logical occurrences and physical input size separately.
+
+## 0.22.0 — composable dictionary and run-end encoding
+
+Depends on 0.21.0. Extend dictionary and run-end validation from the released scalar subset to the available built-in value types and nesting combinations permitted by each covered Arrow transport. Phases 0.23 and 0.24 cover permitted combinations involving their extensions.
+
+- Apply underlying rules at each logical occurrence. Preserve global counts and paths through null indices, referenced nulls, null runs, clipped slices, and shared nested values. Use checked counters, bounded scratch, and borrowed buffers without expanding the input.
+- **22A — correctness.** Compare small fixtures with an independently expanded oracle. Cover front and tail slices, nested encodings, unused dictionary entries, repeated keys, dictionary changes across batches, and runs spanning many logical rows. Verify bounded failures for invalid metadata, count overflow, and late structural errors.
+- **22B — release evidence.** Exercise each permitted composition class through a public installed route on each binding. Record C Data and IPC restrictions separately. Stress large logical-to-physical ratios and measure managed scratch, physical input size, and logical throughput independently.
+
+## 0.23.0 — canonical extensions
+
+Depends on 0.22.0. Add JSON, UUID, Bool8, Opaque, fixed- and variable-shape tensors, and Timestamp With Offset. Parquet Variant follows in 0.24.
+
+- Validate extension identity, metadata and storage, and the value semantics defined by each extension. Validate JSON syntax, tensor shape and element counts, and the UTC timestamp and minute offset fields. Verify Bool8's nonzero truth semantics. Preserve Opaque's external type identity and validate its declared Arrow storage.
+- **23A — correctness.** Verify all permitted storage alternatives, encoding combinations, metadata and null policies, and independent positive and negative fixtures. Exercise numeric bounds and checked shape arithmetic for tensors, and define the supported JSON parser budgets.
+- **23B — release evidence.** Verify extension metadata survives each designated ingestion route on installed artifacts. Measure parser or tensor validation scratch separately from producer buffers and any explicit output allocation.
+
+## 0.24.0 — Parquet Variant
+
+Depends on 0.23.0. Validate Arrow's canonical `arrow.parquet.variant` extension, including unshredded, shredded, and mixed values.
+
+- Validate the extension metadata and recursive storage schema, the encoded metadata and value bytes, and the relationship between binary and typed values. Resolve fields by name as specified. Distinguish Arrow null, a present Variant null, and an absent shredded field. Include the permitted encodings for Variant metadata. See the [canonical Variant definition](https://arrow.apache.org/docs/format/CanonicalExtensions.html#parquet-variant).
+- **24A — correctness.** Use independent fixtures for binary and shredded forms, primitive mappings, mixed and nested arrays and objects, malformed offsets and payloads, and conflicting representations. Exercise deterministic paths and counts, depth and budget boundaries, and the distinction between extension conformance errors and user-defined rule failures.
+- **24B — release evidence.** Verify public ingestion on installed artifacts and match benchmarks by Variant form and payload size. Account separately for decoding scratch, producer and transport memory, and any explicit output allocation.
+
+## Full Arrow type coverage before 1.0
+
+Licanius will consider a stable 1.0 release only after it ships and verifies strict native validation for every built-in type in [Arrow Columnar Format 1.5](https://arrow.apache.org/docs/format/Columnar.html#data-types) and every [canonical extension documented in Apache Arrow 26.0.1](https://arrow.apache.org/docs/format/CanonicalExtensions.html). The 1.0 review must reconcile this baseline with the then-current stable Arrow specification. Community and custom extensions remain separately scoped.
+
+- Maintain a coverage matrix for null, Boolean, every integer and float width, all four decimal widths, dates, times, timestamps, durations, all three calendar intervals, binary and UTF-8 layouts including views and fixed-size binary, all five list layouts, struct, map, both union layouts, dictionary, run-end encoding, and the canonical extensions. Record parameter domains, recursive child and encoding combinations allowed by the format, and applicable null semantics.
+- At each type phase, verify public native Arrow ingestion for every added matrix entry on installed artifacts for Python and Node. Record the producer and version, fixture, public route, transport, and exact layout and metadata observed in the validator. Where a producer cannot construct a layout, use a conforming independent fixture on a supported route. Document strict schema, layout and value checks, applicable rules and compile-time rejection of unsupported rules. Track host-value mappings, coercion and normalization separately.
+- Require an independent oracle for exact schema matching, structural and value validation, nulls, slices, batches, and deterministic capped diagnostics. Verify checked managed workspace, source immutability, and Arrow ownership and release behavior. Canonical extension coverage includes extension identity, metadata, and applicable storage and value semantics.
+- Apply U1–U9 to each feature phase, including the installed Python wheel and npm artifact gates in 0.19–0.24. Record evidence as each phase ships and assign newly discovered gaps to approved pre-1.0 work.
+- **Final qualification milestone.** After 0.24, rerun cross-type and cross-binding regressions on the exact released artifacts against the final coverage matrix. Audit release evidence, API compatibility, producer and transport restrictions, and the then-current stable Arrow format and canonical extensions. Close missing coverage or evidence before the stability review. The milestone uses the feature releases' evidence and has no separate version. A passing milestone makes 1.0 eligible for a maintainer decision.
+
 ## Future nested-model phases
 
-Prioritize discriminated/tagged unions as a candidate for a separate future release; also plan typed mappings (`dict[str, T]` and explicit Arrow Map), recursive model declarations with checked cycle/depth limits, and statically parameterized generic models. These extend the 0.7 foundation and are pending separately scoped releases, not mandatory for 0.7 or 1.0. Version assignment and 1.0 compatibility impact require a roadmap decision. Prefer explicit discriminator keys/literal values and a single compiled variant dispatch; no speculative untagged branch retries or implicit representation conversion. Before accepting each feature, define source/physical representations, error paths/counts, memory bounds, strict/coercing semantics, optional OpenAPI/raw JSON coverage and independent-oracle and matched benchmark gates. See [future nested contract](docs/CONTRACT.md#future-nested-model-extensions).
+These candidates extend the 0.7 type foundation. Each requires a separately scoped phase, version assignment, and a decision on 1.0 compatibility. The initial nested JSON reader in 0.9 depends on the 0.7 types.
+
+- Evaluate host mappings for dynamic-key records, such as an exact Python `dict[str, T]` and a JSON object. Define key traversal, duplicate-key behavior, and parity with the explicit Arrow `Map` representation planned in 0.21.
+- Consider fixed-arity heterogeneous tuples when a concrete positional schema needs them. Map `tuple[int, str, bool]` to an exact Python tuple, a fixed-arity JSON array, and an Arrow `Struct` with stable position-based child names such as `_0`, `_1`, and `_2`. Verify arity and index-based diagnostics across input modes. The planned 0.7 list length rule covers homogeneous fixed-length collections. The Arrow coverage gate separately requires the explicit `FixedSizeList` layout.
+- Evaluate host discriminated unions with a required literal discriminator and one compiled variant dispatch. Verify missing and unknown discriminators, variant-specific diagnostics, and OpenAPI mappings where supported. Phase 0.21 covers both explicit Arrow union layouts.
+- Retain recursive model declarations with checked cycle/depth limits and statically parameterized generic models as candidates.
+
+Define source and physical representations, error paths and counts, managed workspace bounds, strict and opt-in coercion semantics, and applicable OpenAPI and raw JSON coverage before accepting each feature. Require independent-oracle checks and matched benchmarks. See the [future nested contract](docs/CONTRACT.md#future-nested-model-extensions).
 
 ## Explicitly deferred / research queue
 
-GPU, persistent validation attestations or trusted statistics skipping, distributed execution, implicit coercion/repair, schema inference, monitoring/dashboards, custom Python callbacks in hot native paths, comprehensive free-threaded CPython support, and every Arrow type/encoding are not implicit commitments. New scope needs an ADR, revised phase gate and reproducible evidence.
+Deferred topics include GPU, persistent validation attestations or trusted statistics skipping, distributed execution, implicit coercion/repair, schema inference, monitoring/dashboards, custom Python callbacks in hot native paths, and comprehensive free-threaded CPython support. New scope needs an ADR, revised phase gate and reproducible evidence.
 
 ## Next work
 
