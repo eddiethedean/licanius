@@ -41,6 +41,7 @@ struct JsonIssue {
 const PREDICTED_POSITIONS: usize = 8;
 
 struct JsonWorkspace {
+    output_text_cache: output::OutputTextCache,
     key_predictions: [[Option<u32>; 2]; PREDICTED_POSITIONS],
     samples: Vec<JsonIssue>,
     pending_extras: Vec<PendingExtra>,
@@ -106,6 +107,7 @@ impl JsonWorkspace {
         }
 
         let mut workspace = Self {
+            output_text_cache: Default::default(),
             key_predictions: [[None; 2]; PREDICTED_POSITIONS],
             samples: Vec::new(),
             pending_extras: Vec::new(),

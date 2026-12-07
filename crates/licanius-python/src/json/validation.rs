@@ -104,6 +104,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
     fn discard_output(&mut self) {
         if self.output.take().is_some() {
             self.workspace.output_values.fill_with(|| None);
+            self.workspace.output_text_cache = Default::default();
         }
     }
 
@@ -198,7 +199,11 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 if field.spec().nullable {
                     if let Some(output) = &self.output {
                         output
-                            .stage(&mut self.workspace.output_values[index], OutputValue::Null)
+                            .stage(
+                                &mut self.workspace.output_values[index],
+                                &mut self.workspace.output_text_cache,
+                                OutputValue::Null,
+                            )
                             .map_err(JsonError::Python)?;
                     }
                     Ok(None)
@@ -258,6 +263,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                         output
                             .stage(
                                 &mut self.workspace.output_values[index],
+                                &mut self.workspace.output_text_cache,
                                 OutputValue::Text(text),
                             )
                             .map_err(JsonError::Python)?;
@@ -328,6 +334,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
             output
                 .stage(
                     &mut self.workspace.output_values[index],
+                    &mut self.workspace.output_text_cache,
                     OutputValue::Scalar(scalar),
                 )
                 .map_err(JsonError::Python)?;
