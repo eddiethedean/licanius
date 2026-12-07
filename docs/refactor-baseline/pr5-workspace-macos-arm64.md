@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.4
+---
+
 # PR 5 workspace alignment evidence
 
 PR 5 was built from candidate commit

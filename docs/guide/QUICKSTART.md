@@ -1,6 +1,44 @@
 # Start with Licanius 0.6.0
 
-Compile one schema and reuse it to check existing data. Licanius supports fixed-width integers, floating-point values, Booleans, text, and binary. Choose [Arrow tables](#arrow-tables) for columnar inputs or [Python records](#python-records) for dictionaries, or [Flat JSON](JSON.md) for UTF-8 bytes. [Install and compatibility](INSTALL.md) · [Supported types](SCHEMAS.md#supported-types)
+Compile one schema and reuse it to check batches. Choose the route that matches your existing data. Save your chosen example as `validate_readings.py` and run `python validate_readings.py` in the environment where you installed Licanius.
+
+| Existing input | Start here | Install |
+|---|---|---|
+| Python dictionaries | [Python records](#python-records) | Licanius |
+| Arrow table, batch, or stream | [Arrow tables](#arrow-tables) | Licanius and PyArrow for this example |
+| UTF-8 bytes containing one array of flat objects | [Flat JSON](#flat-json) | Licanius |
+
+[Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md)
+
+## Python records
+
+Follow the [Python-record install steps](INSTALL.md#python-records). This path checks existing dictionaries and works on native Windows ARM64. The first value passes and the second falls below the declared bound.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+
+
+class Reading(lc.ValidationModel):
+    value: Annotated[lc.UInt64, lc.Ge(1)]
+
+
+schema = Reading.compile()
+rows = [{"value": 2}, {"value": 0}]
+report = schema.validate_rows(rows, max_errors=1)
+print(report.rows_examined, report.error_count, report.valid)
+print(report.errors[0].row, report.errors[0].code)
+```
+
+Expected output:
+
+```text
+2 1 False
+1 lower_bound
+```
+
+Use `validate_row` for one dictionary and `validate_rows` for a finite iterable. Supply every declared key, including nullable keys. [Validate CSV records](CSV_RECORDS.md) · [Opt into conversion](COERCION.md)
 
 ## Arrow tables
 
@@ -38,9 +76,9 @@ Expected output:
 
 `error_count` is the exact issue total. `errors` contains the first `max_errors` details, and `truncated` tells you when that sample omits issues. Use `summarize=True` for exact field and code counts in `failure_summary`, including at a detail cap of zero. [Validate a Parquet file](PARQUET.md) · [Identify every invalid row](RESOURCES.md#identify-every-invalid-row)
 
-## Python records
+## Flat JSON
 
-Follow the [Python-record install steps](INSTALL.md#python-records). This path checks existing dictionaries and works on native Windows ARM64. The example checks text length in UTF-8 bytes and a binary payload in octets.
+Follow the [Licanius-only install steps](INSTALL.md#python-records). Pass bytes containing one JSON array of flat records. This example applies the same lower bound as the dictionary and Arrow examples.
 
 ```python
 from typing import Annotated
@@ -48,19 +86,13 @@ from typing import Annotated
 import licanius as lc
 
 
-class Event(lc.ValidationModel):
-    label: Annotated[str, lc.MaxByteLength(4)]
-    payload: Annotated[bytes, lc.ExactLength(2)]
+class Reading(lc.ValidationModel):
+    value: Annotated[lc.UInt64, lc.Ge(1)]
 
 
-schema = Event.compile()
-assert schema.validate_row({"label": "é", "payload": b"ok"}).valid
-
-rows = iter([
-    {"label": "éé", "payload": b"ok"},
-    {"label": "ééé", "payload": b"ok"},
-])
-report = schema.validate_rows(rows, max_errors=1)
+schema = Reading.compile()
+payload = b'[{"value": 2}, {"value": 0}]'
+report = schema.validate_json(payload, max_errors=1)
 print(report.rows_examined, report.error_count, report.valid)
 print(report.errors[0].row, report.errors[0].code)
 ```
@@ -69,7 +101,7 @@ Expected output:
 
 ```text
 2 1 False
-1 max_byte_length
+1 lower_bound
 ```
 
-The second label contains three code points and six UTF-8 bytes. Use `MaxLength` when the limit is in code points. Use `validate_row` for one dictionary and `validate_rows` for a finite iterable. Supply every declared key, including nullable keys. [Text and binary rules](SCHEMAS.md#text-binary-and-membership) · [Validate CSV records](CSV_RECORDS.md) · [Troubleshooting](TROUBLESHOOTING.md)
+A completed scan can report bad values. A malformed document raises `JsonDocumentError`. Use `Path("readings.json").read_bytes()` after applying your application's file-size policy. [Validate a file or normalize JSON](JSON.md) · [Handle document errors](JSON_DIAGNOSTICS.md)

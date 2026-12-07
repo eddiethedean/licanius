@@ -9,7 +9,7 @@ from io import StringIO
 
 import pytest
 
-from scripts.prepare_docs import MARKER, ROOT, homepage_metadata, prepare
+from scripts.prepare_docs import MARKER, ROOT, homepage_benchmark, homepage_metadata, prepare
 
 
 def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
@@ -19,49 +19,29 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert (destination / MARKER).is_file()
     assert (ROOT / "README.md").read_bytes() == original_readme
     home = (destination / "README.md").read_text(encoding="utf-8")
-    assert "[API reference](docs/API.md)" in home
-    assert "[Benchmarks](docs/BENCHMARKS.md)" in home
-    assert "[Reproduction commands](benchmarks/README.md#phase-06-native-flat-json)" in home
-    assert "[Method, memory measurements, and raw samples](docs/releases/0.6.0.md#linux-x86-64-performance)" in home
-    assert "[Roadmap](ROADMAP.md)" in home
-    assert "[Platform matrix](docs/guide/INSTALL.md#tested-compatibility)" in home
-    assert "[Coercion guide](docs/guide/COERCION.md)" in home
-    assert "[Schema guide](docs/guide/SCHEMAS.md)" in home
-    assert "[Contributing](CONTRIBUTING.md)" in home
-    assert "[Python records](docs/guide/ROWS.md)" in home
-    assert "[Arrow validation](docs/guide/ARROW.md)" in home
-    assert "[Memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
-    assert "[Documentation](README.md)" in home
+    for link in (
+        "[API reference](docs/API.md)",
+        "[Documentation](README.md)",
+        "[Start with Arrow](docs/guide/QUICKSTART.md#arrow-tables)",
+        "[Start with Python records](docs/guide/QUICKSTART.md#python-records)",
+        "[Start with flat JSON](docs/guide/JSON.md)",
+        "[supported inputs and types](docs/guide/SCHEMAS.md#supported-types)",
+        "[Support](SUPPORT.md)",
+        "[Contributing](CONTRIBUTING.md)",
+        "[Memory, limits, and diagnostics](docs/guide/RESOURCES.md)",
+    ):
+        assert link in home
     assert "https://licanius.readthedocs.io/en/v0.6.0/" not in home
-    assert "[What's new in 0.5.0](docs/releases/0.5.0.md)" in home
-    assert "[What's new in 0.6.0](docs/releases/0.6.0.md)" in home
-    assert "[Flat JSON guide and limits](docs/guide/JSON.md)" in home
-    assert "[Text and binary rules](docs/guide/SCHEMAS.md#text-binary-and-membership)" in home
+    assert home.count('<div class="lc-readme-duplicate" markdown data-search-exclude>') == 1
+    for anchor in ("quick-start", "arrow-tables", "why-licanius",
+                   "performance-and-memory-at-a-glance", "documentation-and-contributing"):
+        assert f'<a name="{anchor}"></a>' in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
     assert frontmatter["licanius_release"] == "0.6.0"
+    assert frontmatter["licanius_benchmark"] == homepage_benchmark(ROOT, "0.6.0")
     assert (destination / f"docs/releases/{frontmatter['licanius_release']}.md").is_file()
-    assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
-    for heading, previous_slug in (
-        ("Python records", "quick-start"),
-        ("Arrow tables, batches, and streams", "arrow-tables"),
-        ("Reports and memory", "why-licanius"),
-        ("Benchmarks", "performance-and-memory-at-a-glance"),
-    ):
-        assert f'## <a name="{previous_slug}"></a>{heading}' in home
-    assert '<a name="documentation-and-contributing"></a>[Contributing](CONTRIBUTING.md)' in home
-    assert home.count('<div class="lc-readme-duplicate" markdown data-search-exclude>') == 1
-    assert "[Start with Arrow](docs/guide/QUICKSTART.md#arrow-tables)" in home
-    assert "[Start with Python records](docs/guide/QUICKSTART.md#python-records)" in home
-    assert home.index('<a name="arrow-tables"></a>') < home.index('<a name="quick-start"></a>')
-    install = home.split("## Install", 1)[1].split("## ", 1)[0]
-    assert "native Windows ARM64" in install
-    assert "[Python records quickstart](docs/guide/QUICKSTART.md#python-records)" in install
-    assert [card["label"] for card in frontmatter["licanius_cards"]] == [
-        "Native JSON validation",
-        "Python decode and row validation",
-        "Native JSON managed workspace",
-    ]
+    assert (destination / "CODE_OF_CONDUCT.md").is_file()
     assert (destination / "docs/assets/licanius.css").is_file()
     assert (destination / "docs/assets/licanius-mark.svg").is_file()
     assert "![Licanius sword logo](docs/assets/licanius-mark.png)" in home
@@ -143,9 +123,19 @@ def test_documentation_staging_refuses_to_replace_unowned_directory(tmp_path):
     assert keep.read_text(encoding="utf-8") == "keep"
 
 
-def test_homepage_without_metrics_leaves_markdown_unchanged():
-    source = "# Documentation\n\nNo benchmark data.\n"
-    assert homepage_metadata(source, "0.5.1") == source
+def test_homepage_benchmark_is_versioned_and_matches_the_release_record():
+    benchmark = homepage_benchmark(ROOT, "0.6.0")
+    assert benchmark["title"] == "0.6.0 flat JSON benchmark"
+    assert benchmark["evidence"] == "docs/releases/0.6.0/#linux-x86-64-performance"
+    assert "Ubuntu 24.04" in benchmark["context"] and "x86_64" in benchmark["context"]
+    assert "1,000,000 prepared orders" in benchmark["context"]
+    assert "counted 1,000 issues, and retained 100 details at cap 100" in benchmark["context"]
+    assert [card["value"] for card in benchmark["cards"]] == [
+        "86.992 ms", "552.791 ms", "1,497,292 bytes",
+    ]
+    assert homepage_benchmark(ROOT, "0.6.99") is None
+    staged = homepage_metadata("# Documentation\n\nIntro.\n", "0.6.99", None)
+    assert json.loads(staged.split("---", 2)[1])["licanius_benchmark"] is None
 
 
 def test_homepage_code_example_is_executable(capsys):
@@ -191,6 +181,34 @@ def test_flat_json_guide():
     namespace = {"__name__": "__main__"}
     for index, example in enumerate(examples, start=1):
         exec(compile(example, f"{path} example {index}", "exec"), namespace)
+
+
+def test_dependency_free_docs(capsys):
+    def run(path, content):
+        main = {"__name__": "__main__"}
+        examples = re.findall(r"^([`~]{3})python\n(.*?)^\1$", content, re.M | re.S)
+        assert examples
+        for _, example in examples:
+            exec(compile(example, str(path), "exec"), main)
+
+    quickstart = ROOT / "docs/guide/QUICKSTART.md"
+    sections = re.split(r"^## ", quickstart.read_text(encoding="utf-8"), flags=re.M)
+    for route in ("Python records", "Flat JSON"):
+        section, = [section for section in sections if section.startswith(f"{route}\n")]
+        run(quickstart, section)
+        assert capsys.readouterr().out == "2 1 False\n1 lower_bound\n"
+
+    for name in ("JSON", "MIGRATIONS", "PRODUCTION"):
+        guide = ROOT / f"docs/guide/{name}.md"
+        run(guide, guide.read_text(encoding="utf-8"))
+
+
+def test_polars_producer_example():
+    pytest.importorskip("polars")
+    guide = ROOT / "docs/guide/ARROW.md"
+    section = guide.read_text(encoding="utf-8").split("## Validate a Polars DataFrame", 1)[1]
+    example, = re.findall(r"~~~python\n(.*?)\n~~~", section, re.S)
+    exec(compile(example, str(guide), "exec"), {"__name__": "__main__"})
 
 
 def test_api_reference_examples():
@@ -272,18 +290,12 @@ def test_reference_documents_all_public_names_and_report_fields():
         for field in fields(cls):
             assert f"`{field.name}:" in reference, f"Missing field: {cls.__name__}.{field.name}"
     for name in ("validate_many", "validate_row", "validate_rows", "coerce_rows",
-                 "check_schema", "estimate_workspace"):
+                 "validate_json", "coerce_json", "check_schema", "estimate_workspace"):
         method = getattr(licanius.CompiledSchema, name)
         assert f"### {name}\n" in reference
         section = reference.split(f"### {name}\n", 1)[1].split("\n##", 1)[0]
         blocks = re.findall(r"```text\n(.*?)```", section, re.S)
-        if name == "check_schema":
-            assert len(blocks) == 1
-        else:
-            assert re.findall(r'^=== "(.*?)"$', section, re.M) == ["0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
-            assert len(blocks) == 2
-            assert "workers=" not in blocks[1]
-            assert "summarize=" not in blocks[1]
+        assert len(blocks) == 1
         block = blocks[0].strip()
         declared = vars(licanius).copy()
         exec(compile(f"def {block}:\n    pass", f"API signature for {name}", "exec"), declared)

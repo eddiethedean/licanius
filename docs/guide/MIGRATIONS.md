@@ -1,0 +1,72 @@
+# Upgrade Licanius
+
+Pin the installed version and compare reports on representative input before changing a production pipeline. [Changelog](../../CHANGELOG.md) · [Compatibility policy](COMPATIBILITY.md)
+
+| Upgrade | What to review |
+|---|---|
+| 0.5.1 to 0.6.0 | [Move a decoded-record pipeline to flat JSON](#move-from-decoded-python-records-to-flat-json). Existing Arrow and Python-record method signatures are unchanged. |
+| 0.5.0 to 0.5.1 | [Text-validation patch notes](../releases/0.5.1.md). |
+| 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
+| 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
+| Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+## Move from decoded Python records to flat JSON
+
+Use `validate_json` when you already have immutable UTF-8 bytes containing one array of flat objects. Keep `validate_rows` when an upstream decoder supplies dictionaries, when you need grouped failure counts, or when the application intentionally applies its own JSON decoding or framing policy.
+
+For well-formed input with unique keys, compare exact counts and ordered findings on representative fixtures. The following example also exercises explicit normalization, token types, duplicate keys, framing, and caller limits.
+
+~~~python
+import json
+from typing import Annotated
+
+import licanius as lc
+
+
+class Order(lc.ValidationModel):
+    order_id: lc.UInt64
+    quantity: Annotated[lc.UInt16, lc.Ge(1)]
+
+
+schema = Order.compile()
+payload = b'[{"order_id":9007199254740993,"quantity":3},{"order_id":2,"quantity":0}]'
+before = schema.validate_rows(json.loads(payload), max_errors=1)
+after = schema.validate_json(payload, max_errors=1)
+assert (before.rows_examined, before.error_count, before.errors) == (
+    after.rows_examined, after.error_count, after.errors
+)
+assert schema.validate_json(payload, max_errors=0).error_count == 1
+
+convertible = b'[{"order_id":9007199254740993,"quantity":"3"}]'
+assert schema.validate_json(convertible).errors[0].code == "type_mismatch"
+assert schema.validate_json(convertible, coerce=True).valid
+report, normalized = schema.coerce_json(convertible)
+assert report.valid and normalized == [{"order_id": 9007199254740993, "quantity": 3}]
+assert schema.coerce_json(payload)[1] is None
+
+fraction_token = b'[{"order_id":1,"quantity":3.0}]'
+assert schema.validate_json(fraction_token).errors[0].code == "type_mismatch"
+
+duplicate = b'[{"order_id":1,"quantity":0},{"order_id":2,"quantity":3,"quantity":4}]'
+assert json.loads(duplicate)[1]["quantity"] == 4
+for bad_document, expected_code in (
+    (duplicate, "duplicate_key"),
+    (b'[]\n[]', "trailing_input"),
+    (b'{"order_id":1,"quantity":3}', "invalid_framing"),
+):
+    try:
+        schema.validate_json(bad_document)
+    except lc.JsonDocumentError as exc:
+        assert exc.code == expected_code
+    else:
+        raise AssertionError("Expected a document error")
+
+try:
+    schema.validate_json(payload, max_rows=1)
+except lc.LimitExceededError as exc:
+    assert (exc.limit_name, exc.limit) == ("max_rows", 1)
+else:
+    raise AssertionError("Expected a row-limit error")
+~~~
+
+The native API also applies fixed parser ceilings to keys, values, and per-record syntax. JSON normalization produces new dictionaries. Before replacing a decoder, verify its treatment of duplicate keys, malformed input, leading byte-order marks, numeric token kinds, and any pre-validation hooks. [JSON diagnostic reference](JSON_DIAGNOSTICS.md) · [Operator guidance](PRODUCTION.md)

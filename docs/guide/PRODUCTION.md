@@ -26,3 +26,83 @@ Use CPU Arrow exporters you trust. Keep values, validity buffers, and all writab
 Record row and issue counts, `truncated`, duration, managed bytes, and known diagnostic codes. For grouped diagnostics, prefer declaration indices and counts when source names can contain sensitive information. Validation reports omit cell payload values. For a failed call, log the exception class in routine logs. The outer `ProducerError` message and any chained exception can contain upstream text. Reserve exception messages, tracebacks, and sensitive field names for restricted diagnostics.
 
 For an incomplete detail sample, keep aggregate counts and treat the retained indices as examples. For quarantine by row, use [complete row classification](RESOURCES.md#identify-every-invalid-row).
+
+## Validate a bounded JSON file
+
+For a valid byte limit, this example reads at most `max_input_bytes + 1` bytes, then validates one document. It accepts clean files, quarantines complete invalid documents or malformed documents, and handles application and parser limits without retrying the same bytes. Replace the returned decisions with your pipeline's file handling. Reports may contain source-derived field names, so emit counts and stable codes to routine logs.
+
+~~~python
+from pathlib import Path
+from sys import maxsize
+from tempfile import TemporaryDirectory
+from typing import Annotated
+
+import licanius as lc
+
+
+class Order(lc.ValidationModel):
+    quantity: Annotated[lc.UInt16, lc.Ge(1)]
+
+
+schema = Order.compile()
+max_errors = 2
+workspace = schema.estimate_workspace(mode="json", max_errors=max_errors)
+
+
+def validate_file(path, *, max_input_bytes=1024, max_rows=100,
+                  memory_budget=workspace.required_bytes):
+    if type(max_input_bytes) is not int or not 0 <= max_input_bytes < maxsize:
+        return "configuration_error", {"reason": "max_input_bytes"}
+    try:
+        with path.open("rb") as source:
+            payload = source.read(max_input_bytes + 1)
+    except OSError:
+        return "retry_source", {"reason": "read_failure"}
+    if len(payload) > max_input_bytes:
+        return "reject", {"reason": "input_bytes"}
+    try:
+        report = schema.validate_json(
+            payload, max_errors=max_errors, max_rows=max_rows, memory_budget=memory_budget,
+        )
+    except lc.JsonDocumentError as exc:
+        return "quarantine", {"reason": exc.code, "offset": exc.byte_offset}
+    except lc.LimitExceededError as exc:
+        return "reject", {"reason": exc.limit_name, "limit": exc.limit}
+    except lc.MemoryBudgetError as exc:
+        return "configuration_error", {"required_bytes": exc.required_bytes}
+
+    metrics = {
+        "rows": report.rows_examined,
+        "issues": report.error_count,
+        "truncated": report.truncated,
+        "managed_bytes": report.managed_bytes,
+    }
+    return ("accept" if report.valid else "quarantine"), metrics
+
+
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "orders.json"
+    path.write_bytes(b'[{"quantity":2}]')
+    assert validate_file(path)[0] == "accept"
+    path.write_bytes(b'[{"quantity":0},{"quantity":0},{"quantity":0}]')
+    decision, metrics = validate_file(path)
+    assert decision == "quarantine" and metrics["issues"] == 3 and metrics["truncated"]
+    assert validate_file(path, max_rows=1) == ("reject", {"reason": "max_rows", "limit": 1})
+    assert validate_file(path, max_input_bytes=10) == ("reject", {"reason": "input_bytes"})
+    assert validate_file(path.with_name("missing.json"), max_input_bytes=-2) == (
+        "configuration_error", {"reason": "max_input_bytes"},
+    )
+    assert validate_file(path, memory_budget=1)[0] == "configuration_error"
+    path.write_bytes(b'[{"quantity":2,"quantity":3}]')
+    decision, metrics = validate_file(path)
+    assert decision == "quarantine" and metrics["reason"] == "duplicate_key"
+~~~
+
+| Outcome | Pipeline action |
+|---|---|
+| Complete valid report | Accept the batch. Request normalization only when downstream needs it. |
+| Complete invalid report | Reject or quarantine. A truncated report is suitable for sampling. Use the [complete classification recipe](RESOURCES.md#identify-every-invalid-row) before making row-level decisions. |
+| Document or schema mismatch | Correct the source framing, input layout, or declaration before retrying. Preserve bounded diagnostic metadata. |
+| Producer or file read failure | Apply your I/O retry policy. Reopen or recreate the reader for a complete retry. |
+| Row, batch, token, or input-size limit | Split or correct the source and verify the new batches. Change a caller limit only within the application's policy. |
+| Budget or option failure | Fix the configuration. Input size, concurrent work, and output allocations require their own limits. |

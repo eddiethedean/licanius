@@ -41,3 +41,19 @@ A producer callback failed during export or iteration. Inspect the message and a
 ## The error list is empty or shorter than error_count
 
 `error_count` counts issues. `errors` contains at most `max_errors` ordered details. At a cap of zero, use `summarize=True` for exact grouped counts. A truncated sample can omit invalid rows. [Identify every invalid row](RESOURCES.md#identify-every-invalid-row)
+
+## Can I validate my current data?
+
+Use the [released input matrix](INPUTS.md) to check Arrow layouts, strict Python types, and JSON token types. Arrow field types can be narrower than the Python objects that produced them. Check the actual metadata with `check_schema` before scanning values.
+
+## JsonDocumentError
+
+Read `exc.code` and `exc.byte_offset` against the original bytes. `invalid_framing` often means the root is an object or NDJSON. For `duplicate_key`, check decoded key names, including escaped spellings. A late error still raises even if earlier rows produced findings. [Document errors and fixes](JSON_DIAGNOSTICS.md#document-errors)
+
+## JSON limits or an unexpected summarize argument
+
+The JSON route takes one document as bytes and uses `max_rows` plus parser ceilings. Limit failures expose `limit_name` and `limit`. JSON report details can be capped, but grouped summaries are unavailable. Use `validate_rows(..., summarize=True)` when grouped counts on decoded dictionaries are required. [Resource limits](JSON_DIAGNOSTICS.md#resource-limits) · [Migration decisions](MIGRATIONS.md#move-from-decoded-python-records-to-flat-json)
+
+## Where should I ask a question?
+
+See [Get help with Licanius](../../SUPPORT.md) for usage, bugs, benchmark reports, and private reporting routes.

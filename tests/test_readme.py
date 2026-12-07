@@ -5,14 +5,11 @@ from pathlib import Path
 def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
-    assert len(examples) == 5
-
-    # Each quickstart works independently. Only the Arrow examples import PyArrow.
-    for number, expected in enumerate(("3 1", "2 True\n1 reading lower_bound", "", "", "2 2")):
-        namespace = {"__name__": "__main__"}
-        exec(compile(examples[number], f"README.md example {number + 1}", "exec"), namespace)
-        assert capsys.readouterr().out.strip() == expected
-        assert ("pa" in namespace) == (number in (0, 4))
+    example, = examples
+    namespace = {"__name__": "__main__"}
+    exec(compile(example, "README.md Python record example", "exec"), namespace)
+    assert capsys.readouterr().out.strip() == "2 True\n1 reading lower_bound"
+    assert "pa" not in namespace
 
 
 def test_readme_json_benchmark_matches_release_evidence():

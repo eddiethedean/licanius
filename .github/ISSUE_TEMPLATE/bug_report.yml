@@ -13,7 +13,7 @@ body:
     id: reproduction
     attributes:
       label: Reproduction
-      description: Share the smallest runnable example, install command, or documentation URL. Use synthetic data.
+      description: Share the smallest runnable example, install command, or documentation URL. Use synthetic data. Include the schema, input route, and options. For Arrow include physical types. For JSON include a short bytes fixture.
     validations:
       required: true
   - type: textarea
@@ -26,6 +26,6 @@ body:
     id: actual
     attributes:
       label: Observed behavior
-      description: Include the report fields or exception type. Remove secrets and private data from any traceback.
+      description: Include the report fields or exception type, plus the code and byte offset or limit name if available. Remove secrets and private data from any traceback.
     validations:
       required: true
