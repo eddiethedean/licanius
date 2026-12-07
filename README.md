@@ -13,17 +13,17 @@ Validate existing Arrow data, Python records, and flat JSON arrays. Compile a sc
 
 [Start with Arrow](https://licanius.readthedocs.io/en/v0.6.0/docs/guide/QUICKSTART/#arrow-tables) · [Start with Python records](https://licanius.readthedocs.io/en/v0.6.0/docs/guide/QUICKSTART/#python-records) · [Flat JSON](#flat-json) · [Documentation](https://licanius.readthedocs.io/en/v0.6.0/) · [API reference](https://licanius.readthedocs.io/en/v0.6.0/docs/API/)
 
-Licanius 0.6.0 adds native validation and explicit normalization for flat JSON arrays. [What's new in 0.6.0](https://licanius.readthedocs.io/en/v0.6.0/docs/releases/0.6.0/) · [What's new in 0.5.0](https://licanius.readthedocs.io/en/v0.6.0/docs/releases/0.5.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.6.0/docs/BENCHMARKS/)
+Licanius 0.6.0 validates flat JSON directly from UTF-8 bytes and can normalize records into Python dictionaries when requested. [What's new in 0.6.0](https://licanius.readthedocs.io/en/v0.6.0/docs/releases/0.6.0/) · [What's new in 0.5.0](https://licanius.readthedocs.io/en/v0.6.0/docs/releases/0.5.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.6.0/docs/BENCHMARKS/)
 
 ## Install
 
-Install the wheel for Arrow, Python record, and flat JSON validation.
+Install Licanius 0.6.0 from PyPI.
 
 ```bash
 python -m pip install --only-binary=:all: "licanius==0.6.0"
 ```
 
-Use regular CPython 3.11 or later. The Licanius wheel includes the Rust extension and is all you need for Python records and flat JSON, including on native Windows ARM64. To run the Arrow examples on CPython 3.11–3.14, install PyArrow separately. [Install and compatibility](https://licanius.readthedocs.io/en/v0.6.0/docs/guide/INSTALL/#tested-compatibility)
+Use regular CPython 3.11 or later. The wheel includes the Rust extension and handles Python records and flat JSON without extra dependencies, including on native Windows ARM64. For the Arrow examples, install PyArrow on a supported platform with CPython 3.11–3.14. [Install and compatibility](https://licanius.readthedocs.io/en/v0.6.0/docs/guide/INSTALL/#tested-compatibility)
 
 ```bash
 python -m pip install --only-binary=:all: "pyarrow==23.0.1"
@@ -90,7 +90,7 @@ Validation is strict by default. Use `validate_rows(..., coerce=True)` to check 
 
 ## Flat JSON
 
-The JSON API takes a UTF-8 `bytes` object containing one array of flat records. `validate_json` scans the bytes directly and returns a report. `coerce_json` explicitly converts values and returns new dictionaries when the whole document passes.
+The JSON API takes built-in `bytes` containing one UTF-8 JSON array of flat records. `validate_json` scans the bytes directly and returns a report. `coerce_json` explicitly converts values and returns new dictionaries when the whole document passes.
 
 ```python
 from typing import Annotated
@@ -176,13 +176,13 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-| Workload | Measured 0.6.0 candidate | Comparison |
+| Workload | Measured with 0.6.0 | Comparison |
 | --- | ---: | --- |
 | Native JSON validation | **86.992 ms** | 1M flat orders from UTF-8 bytes |
 | Python decode and row validation | **552.791 ms** | Same 1M-order payload |
 | Native JSON managed workspace | **1,497,292 bytes** | Same reservation at 100K, 1M, and 5M rows |
 
-The installed optimized 0.6.0 candidate ran on the Ubuntu x86-64 release VM. Both paths counted all 1,000 findings and retained the first 100. [Method, memory measurements, and raw samples](https://licanius.readthedocs.io/en/v0.6.0/docs/releases/0.6.0/#linux-x86-64-performance) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.6.0/benchmarks/#phase-06-native-flat-json)
+The benchmark used an installed Licanius 0.6.0 wheel on Ubuntu 24.04 x86-64. Both validation paths counted all 1,000 findings and kept the first 100. [Method, memory measurements, and raw samples](https://licanius.readthedocs.io/en/v0.6.0/docs/releases/0.6.0/#linux-x86-64-performance) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.6.0/benchmarks/#phase-06-native-flat-json)
 
 ## <a name="why-licanius"></a>Reports and memory
 
