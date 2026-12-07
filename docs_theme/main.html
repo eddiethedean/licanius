@@ -9,8 +9,8 @@
             <img src="{{ 'docs/assets/licanius-mark.svg' | url }}" width="34" height="34" alt="">
             <span>Licanius</span>
           </div>
-          <h1 id="lc-hero-title">Fast bulk validation</h1>
-          <p>Check numeric, Boolean, text, and binary fields in Arrow and Python records. Get exact failure counts with a capped diagnostic sample and a native workspace budget.</p>
+          <h1 id="lc-hero-title">Bulk data validation</h1>
+          <p>Validate flat and nested records in Arrow, Python, and UTF-8 JSON. Reuse a schema across inputs that support its declared types and storage. Get exact failure counts, a capped diagnostic sample, and a native workspace budget.</p>
           <div class="lc-hero__actions">
             <a class="lc-button lc-button--primary" href="{{ 'docs/guide/QUICKSTART/' | url }}#arrow-tables">Start with Arrow <span aria-hidden="true">→</span></a>
             <a class="lc-button lc-button--secondary" href="{{ 'docs/guide/QUICKSTART/' | url }}#python-records">Start with Python records</a>
@@ -59,19 +59,19 @@ report = schema.<span class="lc-c-call">validate_many</span>(
           <a href="{{ ('docs/releases/' ~ page.meta.licanius_release ~ '/') | url }}">{{ page.meta.licanius_release }} release notes</a>
           <span>Python 3.11+</span>
         </div>
-        <a class="lc-status__candidate" href="{{ 'docs/releases/0.4.0/' | url }}">
-          0.4.0 release archive <span aria-hidden="true">→</span>
+        <a class="lc-status__candidate" href="{{ 'docs/releases/0.6.0/' | url }}">
+          0.6.0 release archive <span aria-hidden="true">→</span>
         </a>
       </div>
 
       <nav class="lc-paths" aria-label="Documentation guides">
         <a href="{{ 'docs/guide/ARROW/' | url }}">
           <strong>Arrow validation <span aria-hidden="true">↗</span></strong>
-          <span>Check flat or encoded CPU Arrow tables, batches, and streams.</span>
+          <span>Check flat, encoded, or nested CPU Arrow layouts.</span>
         </a>
         <a href="{{ 'docs/guide/ROWS/' | url }}">
           <strong>Python records <span aria-hidden="true">↗</span></strong>
-          <span>Validate dictionaries or opt into scalar coercion.</span>
+          <span>Check dictionaries and nested lists or opt into scalar coercion.</span>
         </a>
         <a href="{{ 'docs/API/' | url }}">
           <strong>API reference <span aria-hidden="true">↗</span></strong>
@@ -82,7 +82,7 @@ report = schema.<span class="lc-c-call">validate_many</span>(
       {% if page.meta.licanius_cards %}
         <section class="lc-snapshot" aria-labelledby="lc-snapshot-title">
           <div class="lc-snapshot__header">
-            <p id="lc-snapshot-title">0.5 benchmark snapshot</p>
+            <p id="lc-snapshot-title">0.6.0 flat JSON benchmarks</p>
             <a href="{{ 'docs/BENCHMARKS/' | url }}">Workloads and methodology <span aria-hidden="true">→</span></a>
           </div>
           <dl class="lc-snapshot__grid">
@@ -93,7 +93,7 @@ report = schema.<span class="lc-c-call">validate_many</span>(
               </div>
             {% endfor %}
           </dl>
-          <p class="lc-snapshot__context">Release candidate measurements from Apple M4 Pro. The workspace case uses one requested worker, cap 100, and exact summaries.</p>
+          <p class="lc-snapshot__context">Measured on Ubuntu 24.04 x86-64 with an installed 0.6.0 wheel. Both timing paths use the same 1 million flat orders.</p>
         </section>
       {% endif %}
 

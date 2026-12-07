@@ -31,12 +31,45 @@ assert not schema.validate_row({"Employee ID": 1, "age": 30, "active": True}).va
 | `bytes`, `Binary` | Binary, 32-bit offsets | Exact `bytes` |
 | `LargeBinary` | Binary, 64-bit offsets | Exact `bytes` |
 | `int`, `float`, `bool` | int64, float64, boolean | Aliases for `Int64`, `Float64`, `Bool` |
+| Nested `ValidationModel` or required-key `TypedDict` | Struct | Exact `dict` |
+| `list[T]` | Standard List with signed 32-bit offsets | Exact `list` |
 
 Unsigned values range from 0 to `2**width - 1`; signed values from `-2**(width-1)` to `2**(width-1)-1`. Strict validation never substitutes `bool` for an integer or `int` for a float; subclasses are not accepted. Python `0.5` is representable in Float32; `0.1` is not. NaN and infinity are invalid. Arrow Float32 values already have the declared physical representation.
 
+## Nested models and lists
+
+Use a `ValidationModel` or a required-key `TypedDict` as a field or list-item annotation. Nested declarations can share definitions and use acyclic forward references. A `TypedDict` can inherit required keys or mark keys explicitly with `Required[T]`. Every effective key must be required.
+
+```python
+from typing import Annotated, TypedDict
+
+from licanius import Column, MaxLength, PositiveInt, ValidationModel
+
+
+class Item(TypedDict):
+    quantity: PositiveInt
+
+
+class Order(ValidationModel):
+    line_items: Annotated[list[Item | None], Column("lineItems"), MaxLength(2)]
+
+
+report = Order.compile().validate_row({"lineItems": [None, {"quantity": 0}]})
+issue, = report.errors
+assert issue.path == ("lineItems", 1, "quantity")
+assert issue.code == "lower_bound"
+```
+
+- Use `list[T | None]` for nullable items and `list[T] | None` for a nullable list. Every declared object key must be present.
+- Apply `MinLength`, `MaxLength`, and `ExactLength` to the list dimension they annotate. A list's length includes null items. Licanius checks list length before checking its accessible items.
+- Use `Column` for an external key on any `ValidationModel` field. A `TypedDict` uses its declared key as the external key.
+- A declaration supports up to 16 logical container levels, with the root at level one, and 4,096 schema entries across definitions and declaration edges. Recursive declarations, optional `TypedDict` keys, and container subclasses are unsupported.
+
+[Python records](ROWS.md#nested-records) · [Nested Arrow layouts](ARROW.md#nested-structs-and-lists) · [JSON framing and limits](JSON.md#framing-and-resource-limits)
+
 ## Arrow storage
 
-Scalar fields use flat Arrow storage by default. Text and binary support flat offset-based layouts. Add `Dictionary(index_type)` or `RunEndEncoded(run_end_type)` inside `Annotated` to require an encoded column. These markers apply to fixed-width scalar fields. The declaration fixes the encoding, integer key or run-end width, and scalar value type. Python record methods validate the declared scalar values. [Encoded Arrow examples](ARROW.md#encoded-columns)
+Scalar fields use flat Arrow storage by default. Text and binary support flat offset-based layouts. Add `Dictionary(index_type)` or `RunEndEncoded(run_end_type)` inside `Annotated` to require an encoded column. These markers apply to fixed-width scalar fields in flat schemas. The declaration fixes the encoding, integer key or run-end width, and scalar value type. Python record methods validate the declared scalar values. [Encoded Arrow examples](ARROW.md#encoded-columns)
 
 ## Constraints
 
@@ -80,6 +113,6 @@ Regex uses Rust syntax, rejects backreferences and look-around, and checks at mo
 
 Every declared field is required, including nullable fields. `Column("Employee ID")` changes the expected source name, not the original data. Source names must be nonempty, valid UTF-8, and unique. Use `Column` directly in annotations. Its subclasses raise `SchemaError` during compilation. Arrow columns follow declaration order; Python dictionary order does not affect acceptance.
 
-Compiled schemas are immutable and cached per model class. If you change declarations or their referenced types, call `Model.clear_schema_cache()` before compiling again; previously compiled objects remain snapshots. Validation models cannot be instantiated as data objects, and field defaults, model inheritance beyond the base, arbitrary unions and nested structures are outside the supported schema shapes.
+Compiled schemas are immutable and cached per model class. If you change declarations or their referenced types, call `Model.clear_schema_cache()` before compiling again; previously compiled objects remain snapshots. Validation models cannot be instantiated as data objects, and field defaults, model inheritance beyond the base, and arbitrary unions are unsupported.
 
 Next: [Arrow validation](ARROW.md), [Python records](ROWS.md), or the [API reference](../API.md).

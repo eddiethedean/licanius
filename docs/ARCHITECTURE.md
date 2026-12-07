@@ -61,7 +61,7 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 | `crates/licanius-python/src/lib.rs`, `dispatch.rs`, `native_schema.rs`, `scalar_declarations.rs` | PyO3 module, route dispatch, native schema translation and checked Python rule declarations |
 | `crates/licanius-python/src/arrow/` | Arrow metadata preflight, C Data/C Stream ownership and one-batch-at-a-time execution |
 | `crates/licanius-python/src/rows/` | Exact dictionary traversal, strict validation, explicit conversion, bounded findings and copy-on-write output |
-| `crates/licanius-python/src/json/` | Flat JSON reading, schema validation, bounded reporting and optional normalized output |
+| `crates/licanius-python/src/json/` | Flat and nested JSON reading, schema validation, bounded reporting, and optional normalized output |
 | `crates/licanius-python/src/scalar_conversion.rs` | Shared native scalar conversion semantics for row and JSON adapters |
 | `crates/licanius-python/src/protocol.rs`, `errors.rs`, `reports.rs` | Producer discovery and translation of typed failures and native reports |
 | `python/licanius/` | Public API and stable class/exception identities, strict declaration compiler, weak schema cache, bridge and pickle restoration |

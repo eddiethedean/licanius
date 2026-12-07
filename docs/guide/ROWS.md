@@ -19,11 +19,21 @@ assert report.error_count == 1
 assert report.errors[0].code == "lower_bound"
 ```
 
+## Nested records
+
+Nested object fields accept exact built-in dictionaries. Declared lists accept exact built-in lists. Licanius visits declared object fields in schema order and list items in index order. A missing, null, or wrong-shaped container stops traversal below that container. A list length failure is reported before any item failures.
+
+If traversal encounters a dictionary or list already on the current path, the call raises `UnsupportedInputError`, even at `max_errors=0`. The exception aborts the call before it can return a report or normalized rows. Shared containers without a cycle are checked at each occurrence.
+
+A nested issue's `path` contains external keys and zero-based list indices. For example, `("lineItems", 1, "quantity")` renders as `lineItems[1].quantity`. When summaries are enabled, declared descendant issues are grouped by their top-level field. Extra keys and invalid keys are grouped under `None` by code at every depth.
+
+Use [nested model or TypedDict declarations](SCHEMAS.md#nested-models-and-lists) for reusable object shapes. Report-only calls preserve the original dictionaries and lists. [Normalize nested records](COERCION.md#output-and-memory) when you need converted values.
+
 ## Shape and ordering
 
 Only exact built-in dictionaries with exact built-in `str` keys are accepted as records. Every declared key is required, including nullable keys. Extra keys are errors; key ordering for declared fields is immaterial. Non-dictionaries in an iterable are reported as malformed rows. Top-level dictionaries, strings, bytes (including their subclasses) and non-iterables are rejected as row collections. Use an iterable of records rather than a mapping or text object.
 
-Invalid declared fields are reported in schema order; unexpected keys follow in dictionary insertion order. A malformed row gets one `invalid_row` issue and no field checks. A missing key, an invalid/non-string key or an extra key has its own issue. A failing present field gets at most one primary code. [See the complete diagnostic reference](../API.md#diagnostic-codes).
+Within each object, declared fields are checked in schema order and unexpected keys follow in dictionary insertion order. A malformed row gets one `invalid_row` issue. A missing key, an invalid key, or an extra key has its own issue. A failing scalar gets at most one primary code. [See the complete diagnostic reference](../API.md#diagnostic-codes).
 
 A finite iterator is consumed one item at a time; Licanius does not close the caller's iterator, retain rows, or reconstruct records. Keep the input unchanged during the call. If `max_rows` is set, at most that many records are validated; a generic iterable can yield one extra item to distinguish exhaustion from excess. That extra item is not validated, and excess raises `LimitExceededError` without a partial report. Exact lists can be checked by length first. No limit bounds time spent inside a producer pull.
 

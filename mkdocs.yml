@@ -84,7 +84,7 @@ nav:
       - Arrow validation: docs/guide/ARROW.md
       - Validate a Parquet file: docs/guide/PARQUET.md
       - Python records: docs/guide/ROWS.md
-      - Flat JSON: docs/guide/JSON.md
+      - JSON records: docs/guide/JSON.md
       - Validate CSV records: docs/guide/CSV_RECORDS.md
       - Optional coercion: docs/guide/COERCION.md
       - Memory, limits, and diagnostics: docs/guide/RESOURCES.md
@@ -100,6 +100,7 @@ nav:
       - Benchmark your pipeline: docs/guide/BENCHMARK_PIPELINE.md
       - Benchmark reproduction: benchmarks/README.md
   - Project:
+      - 0.7.0 release notes: docs/releases/0.7.0.md
       - 0.6.0 release notes: docs/releases/0.6.0.md
       - 0.5.1 release notes: docs/releases/0.5.1.md
       - Changelog: CHANGELOG.md

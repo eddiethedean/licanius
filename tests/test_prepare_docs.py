@@ -35,11 +35,14 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "https://licanius.readthedocs.io/en/v0.6.0/" not in home
     assert "[What's new in 0.5.0](docs/releases/0.5.0.md)" in home
     assert "[What's new in 0.6.0](docs/releases/0.6.0.md)" in home
-    assert "[Flat JSON guide and limits](docs/guide/JSON.md)" in home
+    assert "[What's new in 0.7.0](docs/releases/0.7.0.md)" in home
+    assert "[Nested validation](#nested-validation)" in home
+    assert "[Nested models and lists](docs/API.md#nested-models-and-lists-phase-07)" in home
+    assert "[JSON guide and limits](docs/guide/JSON.md)" in home
     assert "[Text and binary rules](docs/guide/SCHEMAS.md#text-binary-and-membership)" in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
-    assert frontmatter["licanius_release"] == "0.6.0"
+    assert frontmatter["licanius_release"] == "0.7.0"
     assert (destination / f"docs/releases/{frontmatter['licanius_release']}.md").is_file()
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
     for heading, previous_slug in (
@@ -187,7 +190,7 @@ def test_user_guide_examples_work_in_isolation(path, capsys):
 def test_flat_json_guide():
     path = ROOT / "docs/guide/JSON.md"
     examples = re.findall(r"~~~python\n(.*?)\n~~~", path.read_text(encoding="utf-8"), re.S)
-    assert len(examples) == 2
+    assert len(examples) == 4
     namespace = {"__name__": "__main__"}
     for index, example in enumerate(examples, start=1):
         exec(compile(example, f"{path} example {index}", "exec"), namespace)
@@ -272,15 +275,19 @@ def test_reference_documents_all_public_names_and_report_fields():
         for field in fields(cls):
             assert f"`{field.name}:" in reference, f"Missing field: {cls.__name__}.{field.name}"
     for name in ("validate_many", "validate_row", "validate_rows", "coerce_rows",
-                 "check_schema", "estimate_workspace"):
+                 "check_schema", "estimate_workspace", "validate_json", "coerce_json"):
         method = getattr(licanius.CompiledSchema, name)
         assert f"### {name}\n" in reference
         section = reference.split(f"### {name}\n", 1)[1].split("\n##", 1)[0]
-        blocks = re.findall(r"```text\n(.*?)```", section, re.S)
+        blocks = re.findall(r"(?:```|~~~)text\n(.*?)(?:```|~~~)", section, re.S)
+        tabs = re.findall(r'^=== "(.*?)"$', section, re.M)
         if name == "check_schema":
             assert len(blocks) == 1
+        elif name.endswith("_json"):
+            assert tabs == ["0.7.0 / 0.6.0"]
+            assert len(blocks) == 1
         else:
-            assert re.findall(r'^=== "(.*?)"$', section, re.M) == ["0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
+            assert tabs == ["0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
             assert len(blocks) == 2
             assert "workers=" not in blocks[1]
             assert "summarize=" not in blocks[1]

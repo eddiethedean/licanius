@@ -1,6 +1,6 @@
-# Validate flat JSON
+# Validate JSON
 
-Licanius 0.6.0 adds a native JSON path for a single UTF-8 document containing a top-level array of flat records. It accepts exact built-in bytes, scans directly in Rust, and does not require PyArrow.
+Pass exact built-in `bytes` containing one UTF-8 JSON array to `validate_json`. Licanius scans directly in Rust and supports both flat and nested records. JSON uses the Licanius wheel by itself.
 
 ## Validate and normalize an order array
 
@@ -48,15 +48,43 @@ assert (issue.row, issue.field, issue.code) == (1, "quantity", "lower_bound")
 
 JSON integer tokens retain their decimal magnitude until the declared target is checked. Strict mode distinguishes integer tokens from fraction or exponent tokens, even when a token such as 1e0 has an integral value. Explicit coercion enables the released scalar conversion rules.
 
-Each JSON object is checked against the declared flat schema. Declared keys are required; nullable fields must still be present. Non-object array elements count as invalid_row. Unexpected keys appear after declared-field findings, in source order. The report contains exact counts and a capped, deterministic prefix. It does not retain the input bytes or include values in diagnostics.
+Each object is checked against its declared schema. Keys remain required when their values are nullable. A non-object element of the top-level array produces one `invalid_row` finding. Within each object, declared-field findings come first, followed by unexpected keys in source order. Reports contain exact counts and a deterministic detail prefix without retaining input bytes or values.
+
+## Validate nested order items
+
+Use a nested object or homogeneous list in the same top-level array. JSON supports numeric, Boolean, and text leaves. Use the [schema guide](SCHEMAS.md#nested-models-and-lists) for list rules and nullability.
+
+~~~python
+from licanius import PositiveInt, ValidationModel
+
+
+class Product(ValidationModel):
+    quantity: PositiveInt
+
+
+class Cart(ValidationModel):
+    products: list[Product]
+
+
+cart_schema = Cart.compile()
+cart_bytes = b'[{"products":[{"quantity":1},{"quantity":"2"}]}]'
+issue, = cart_schema.validate_json(cart_bytes).errors
+assert issue.path == ("products", 1, "quantity")
+assert issue.render_path() == "products[1].quantity"
+assert issue.code == "type_mismatch"
+
+cart_report, carts = cart_schema.coerce_json(cart_bytes)
+assert cart_report.valid
+assert carts == [{"products": [{"quantity": 1}, {"quantity": 2}]}]
+~~~
 
 ## Framing and resource limits
 
-The source must be an exact bytes object containing one JSON array. Strings, byte subclasses, bytearrays, memory views, paths and file-like objects raise UnsupportedInputError. The document is scanned through its closing bracket and trailing whitespace. Malformed JSON, invalid UTF-8, duplicate decoded keys in any object, and non-whitespace trailing input raise JsonDocumentError, with a stable code and a zero-based byte_offset.
+The source must be exact `bytes`. Strings, byte subclasses, bytearrays, memory views, paths, and file-like objects raise `UnsupportedInputError`. Malformed JSON, invalid UTF-8, duplicate decoded keys, unpaired Unicode surrogates in keys, and trailing non-whitespace raise `JsonDocumentError` with a stable `code` and zero-based `byte_offset`. Object keys are checked even in ignored subtrees. Duplicate decoded keys use the code `duplicate_key`. An unpaired surrogate in a key uses `invalid_key_unicode`. A late document error takes precedence over any earlier value findings.
 
-The parser bounds each record at 1 MiB, each string token at 256 KiB, each number token at 1,024 bytes, nesting at 32 containers, and object members at 4,096 per record. Exceeding a parser ceiling raises LimitExceededError. max_rows limits inspected array elements; if another value begins after the limit, the call raises rather than returning a partial report.
+The parser bounds each record at 1 MiB, each string token at 256 KiB, each number token at 1,024 bytes, nesting at 32 containers, and object members at 4,096 per record, including ignored values. Exceeding a parser ceiling raises `LimitExceededError`. `max_rows` limits inspected array elements. Another value starter beyond the limit raises `LimitExceededError` before the extra value is scanned.
 
-Use estimate_workspace for the same native reservation that the call will use:
+Use `estimate_workspace` for the same native reservation that the call will use:
 
 ~~~python
 estimate = schema.estimate_workspace(max_errors=100, mode="json")
@@ -75,17 +103,17 @@ report, rows = schema.coerce_json(
 )
 ~~~
 
-The managed reservation covers parser scratch, duplicate-key state, field state, text matcher scratch and bounded diagnostics. Returned Python dictionaries and values are output allocations and are accounted separately. A report-only call does not create Python row dictionaries or field values. No normalized rows are returned when validation finds any issue, and a late document or limit failure discards all staged rows.
+The managed reservation covers parser scratch, duplicate-key state, field state, text matcher scratch, and bounded diagnostics. Nested calls itemize retained path space and object member spans. Report-only scans run in Rust without building Python rows or scalar values. Explicit normalization allocates Python output separately and returns it after the entire document passes.
 
 ## Validate before materializing rows
 
 For batches that frequently fail near the end, call `validate_json(payload, coerce=True)` first. This checks conversions and returns the complete report without constructing Python row dictionaries. Call `coerce_json(payload)` only when that report is valid and you need the normalized rows.
 
-```python
+~~~python
 report = schema.validate_json(payload, coerce=True)
 rows = None
 if report.valid:
     report, rows = schema.coerce_json(payload)
-```
+~~~
 
 Use the same schema, immutable payload, and validation options on both calls. The two calls have separate workspace estimates. Successful batches pay for two scans, so benchmark this recipe against a single `coerce_json` call with your expected mix of valid and invalid batches.

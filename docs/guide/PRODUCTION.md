@@ -4,18 +4,18 @@ Use a compiled schema for repeated calls over matching data. Decide what your pi
 
 ## Choose a workspace budget
 
-1. Pick the input path, diagnostic cap, summary setting, and Arrow worker ceiling. `max_errors=0` keeps exact counts without detailed samples. Use `summarize=True` when counts by field and code are needed.
+1. Pick the input path, diagnostic cap, summary setting, and Arrow worker ceiling. `max_errors=0` keeps exact counts without detailed samples. Use `summarize=True` on Python record and Arrow calls when you need counts by field and code.
 2. Estimate the matching workspace with those options. Pass a per-call `memory_budget` in bytes. Check `report.managed_bytes` and `report.capacities` on representative inputs. Arrow compatibility diagnostics can require additional managed capacity after export.
 3. Allow separately for compiled schemas, producer buffers and realignment, Python objects, and retained normalized output. Measure process RSS with representative source and result lifetimes.
-4. Cap concurrent calls in the application. Four simultaneous calls each given a 16 MiB native budget can account for up to 64 MiB of managed workspace, plus the separate memory above. Arrow `workers` is a ceiling per call, so include the sum of concurrent requests in CPU tuning.
+4. Cap concurrent calls in the application. Four simultaneous calls each given a 16 MiB native budget can account for up to 64 MiB of managed workspace, plus the separate memory above. Account for concurrent worker requests on flat Arrow calls. Nested Arrow and JSON scans are serial.
 
 For large reports, the requested cap drives the native reservation even when the input is small. Pick a detail cap based on the diagnostic sample your application will use. [Workspace options and estimate example](RESOURCES.md#workspace-options)
 
 ## Bound and recover from producer failures
 
-Use `max_rows` for Python iterables and `max_batches` for Arrow streams. A generic source may yield one extra item to distinguish exhaustion from excess. Reopen or recreate the source for a complete retry, especially after a limit, interruption, or producer failure.
+Use `max_rows` for Python iterables and JSON arrays, and `max_batches` for Arrow streams. A Python iterator or Arrow stream may yield one extra item to distinguish exhaustion from excess. For a complete retry, reopen or recreate a one-pass source. An immutable JSON payload can be reused.
 
-Set wall-clock deadlines on any reader or callback that can block. The validation limits count input items. Arrow joins batch workers and checks Python signals at batch boundaries. Python rows check signals on the main interpreter thread between groups of records. A blocked producer pull can delay those checks. [Arrow execution and signals](ARROW.md#native-partitions) · [Python record behavior](ROWS.md#shape-and-ordering)
+Set wall-clock deadlines on any reader or callback that can block. The validation limits count input items. Arrow checks signals between batches. Nested Arrow and nested JSON scans also check periodically during native traversal. With a flat JSON schema, pending signals are handled on return to Python. Python record validation checks signals on the main interpreter thread between groups of records. A blocked producer pull can delay those checks. [Arrow execution and signals](ARROW.md#native-partitions) · [Python record behavior](ROWS.md#shape-and-ordering)
 
 ## Own input buffers for the whole call
 

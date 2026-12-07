@@ -5,14 +5,19 @@ from pathlib import Path
 def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
-    assert len(examples) == 5
-
-    # Each quickstart works independently. Only the Arrow examples import PyArrow.
-    for number, expected in enumerate(("3 1", "2 True\n1 reading lower_bound", "", "", "2 2")):
+    expected = (
+        ("", True),  # Nested Python, Arrow, and JSON
+        ("3 1", True),
+        ("2 True\n1 reading lower_bound", False),
+        ("", False),
+        ("", False),
+        ("2 2", True),
+    )
+    for number, (example, (output, uses_arrow)) in enumerate(zip(examples, expected, strict=True), start=1):
         namespace = {"__name__": "__main__"}
-        exec(compile(examples[number], f"README.md example {number + 1}", "exec"), namespace)
-        assert capsys.readouterr().out.strip() == expected
-        assert ("pa" in namespace) == (number in (0, 4))
+        exec(compile(example, f"README.md example {number}", "exec"), namespace)
+        assert capsys.readouterr().out.strip() == output
+        assert ("pa" in namespace) == uses_arrow
 
 
 def test_readme_json_benchmark_matches_release_evidence():
@@ -37,18 +42,22 @@ def test_readme_json_benchmark_matches_release_evidence():
 
 
 def test_readme_badges_and_hosted_guide_links():
-    import tomllib
-
     root = Path(__file__).resolve().parents[1]
-    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     readme = (root / "README.md").read_text(encoding="utf-8")
+    # Release copy can be staged before the package metadata is stamped.
+    version, = set(re.findall(r'"licanius==([0-9]+(?:\.[0-9]+)+)"', readme))
+    docs_url = f"https://licanius.readthedocs.io/en/v{version}/"
     intro = readme.partition("\n## ")[0]
     badges = re.findall(r"\[!\[([^\]]+)\]\((https://[^)]+)\)\]\((https://[^)]+)\)", intro)
     assert {name for name, _, _ in badges} == {
         "PyPI version", "Documentation status", "CI status", "MIT license",
     }
+    assert f"[Documentation]({docs_url})" in intro
+    assert next(url for name, _, url in badges if name == "Documentation status") == docs_url
     for path in ("docs/BENCHMARKS/", "docs/API/", "docs/guide/RESOURCES/"):
-        assert project["urls"]["Documentation"] + path in readme
+        assert docs_url + path in readme
+    for link in re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", readme):
+        assert link.startswith(docs_url)
 
 
 def test_readme_benchmark_claims_match_versioned_evidence():

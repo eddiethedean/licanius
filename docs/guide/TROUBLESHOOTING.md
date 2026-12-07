@@ -14,17 +14,21 @@ Install PyArrow using the same Python executable that runs the example. Confirm 
 
 Compare the source names, order, and physical types with the declaration. Inspect `schema.check_schema(table.schema).issues` when metadata is available, or `exc.report.issues` after catching `SchemaMismatchError`. Look at `report.truncated` before treating the issue sample as complete.
 
-A common case is an inferred Arrow `Int64` column against a Licanius `UInt64` declaration. If the signed representation is correct, use `Int64`. If the pipeline requires unsigned values, convert the producer data explicitly with range checks before validating it. For text and binary columns, compare the 32- or 64-bit offset width. For encoded columns, match dictionary index or run-end width. [Worked Parquet example](PARQUET.md) · [Encoded declarations](ARROW.md#encoded-columns)
+A common case is an inferred Arrow `Int64` column against a Licanius `UInt64` declaration. If the signed representation is correct, use `Int64`. If the pipeline requires unsigned values, convert the producer data explicitly with range checks before validating it. For text and binary columns, compare the 32- or 64-bit offset width. For encoded columns, match dictionary index or run-end width. For nested columns, check struct child order and types and use standard 32-bit-offset lists. [Worked Parquet example](PARQUET.md) · [Nested Arrow layouts](ARROW.md#nested-structs-and-lists) · [Encoded declarations](ARROW.md#encoded-columns)
 
 ## UnsupportedInputError or invalid_row
 
-Use an Arrow table, batch, or stream with a compatible CPU Arrow export and a supported physical layout. Text and binary fields require supported flat layouts. Malformed offsets and invalid UTF-8 in present Arrow strings are structural errors. Nested columns or unsupported extensions can require an explicit projection to supported columns. See the [Arrow input contract](ARROW.md#input-and-ownership) and [supported types](SCHEMAS.md#supported-types).
+Use an Arrow table, batch, or stream with a compatible CPU Arrow export and a supported physical layout. Text and binary leaves require supported offset-based layouts. Malformed offsets and invalid UTF-8 in reachable Arrow strings are structural errors. Unsupported Arrow layouts can require explicit projection or conversion before validation. See the [Arrow input contract](ARROW.md#input-and-ownership) and [supported types](SCHEMAS.md#supported-types).
 
-For Python records, pass exact built-in dictionaries with exact string keys. A malformed item inside an iterable produces an `invalid_row` report issue. A top-level string, bytes object, or dictionary passed to `validate_rows` raises `UnsupportedInputError`. Use `validate_row` for one record. [Python record shape](ROWS.md#shape-and-ordering)
+For Python records, pass exact built-in dictionaries with exact string keys, and exact lists for declared list fields. A malformed item inside an iterable produces an `invalid_row` report issue. A top-level string, bytes object, or dictionary passed to `validate_rows` raises `UnsupportedInputError`. Use `validate_row` for one record. [Python record shape](ROWS.md#shape-and-ordering)
+
+## JsonDocumentError
+
+Use `error.code` and the zero-based `error.byte_offset` to locate a malformed document. The parser compares decoded keys, so `"a"` and `"\u0061"` are duplicates within the same object. Invalid UTF-8 and unpaired surrogate escapes in keys also reject the document, including in ignored subtrees. [JSON framing and resource limits](JSON.md#framing-and-resource-limits)
 
 ## MemoryBudgetError
 
-Read `exc.required_bytes` and `exc.budget_bytes`. A known required capacity points to the reservation that failed. A metadata-dependent requirement may only become known after export. Estimate the matching-input workspace with the actual mode, cap, worker ceiling, and summary setting. Reduce `max_errors` or `workers` when you can, or raise the per-call budget within the application's memory policy.
+Read `exc.required_bytes` and `exc.budget_bytes`. A known required capacity points to the reservation that failed. A metadata-dependent requirement may only become known after export. Estimate the matching-input workspace with the actual mode, cap, worker ceiling, and summary setting. Reduce `max_errors`, reduce the worker ceiling for flat Arrow, or raise the per-call budget within the application's memory policy.
 
 A schema mismatch may need additional diagnostic space. Use a smaller detail cap when inspecting metadata with `check_schema`. Producer buffers, returned Python objects, and normalized output contribute separately to process memory. [Memory and limits](RESOURCES.md#workspace-options) · [Production use](PRODUCTION.md#choose-a-workspace-budget)
 
@@ -40,4 +44,4 @@ A producer callback failed during export or iteration. Inspect the message and a
 
 ## The error list is empty or shorter than error_count
 
-`error_count` counts issues. `errors` contains at most `max_errors` ordered details. At a cap of zero, use `summarize=True` for exact grouped counts. A truncated sample can omit invalid rows. [Identify every invalid row](RESOURCES.md#identify-every-invalid-row)
+`error_count` counts issues. `errors` contains at most `max_errors` ordered details. At a cap of zero, use `summarize=True` on Python record and Arrow calls for exact grouped counts. A truncated sample can omit invalid rows. [Identify every invalid row](RESOURCES.md#identify-every-invalid-row)

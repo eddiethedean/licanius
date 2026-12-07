@@ -1,6 +1,6 @@
-# Start with Licanius 0.6.0
+# Start with Licanius 0.7.0
 
-Compile one schema and reuse it to check existing data. Licanius supports fixed-width integers, floating-point values, Booleans, text, and binary. Choose [Arrow tables](#arrow-tables) for columnar inputs or [Python records](#python-records) for dictionaries, or [Flat JSON](JSON.md) for UTF-8 bytes. [Install and compatibility](INSTALL.md) · [Supported types](SCHEMAS.md#supported-types)
+Compile one schema and reuse it to check existing data. Choose [Arrow tables](#arrow-tables) for columnar input, [Python records](#python-records) for dictionaries, or the [JSON guide](JSON.md) for UTF-8 bytes. The [nested order example](#nested-records) shows how the same declaration checks lists of records. [Install and compatibility](INSTALL.md) · [Supported types](SCHEMAS.md#supported-types)
 
 ## Arrow tables
 
@@ -73,3 +73,35 @@ Expected output:
 ```
 
 The second label contains three code points and six UTF-8 bytes. Use `MaxLength` when the limit is in code points. Use `validate_row` for one dictionary and `validate_rows` for a finite iterable. Supply every declared key, including nullable keys. [Text and binary rules](SCHEMAS.md#text-binary-and-membership) · [Validate CSV records](CSV_RECORDS.md) · [Troubleshooting](TROUBLESHOOTING.md)
+
+
+## Nested records
+
+Declare each product once, then reuse it as the item type of the order's list. This example checks matching Python and JSON records and locates a failure in the second product.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+
+
+class Product(lc.ValidationModel):
+    quantity: lc.PositiveInt
+
+
+class Order(lc.ValidationModel):
+    id: lc.UInt64
+    products: Annotated[list[Product], lc.MinLength(1)]
+
+
+schema = Order.compile()
+row = {"id": 9007199254740993, "products": [{"quantity": 1}, {"quantity": 0}]}
+payload = b'[{"id":9007199254740993,"products":[{"quantity":1},{"quantity":0}]}]'
+for report in (schema.validate_row(row), schema.validate_json(payload)):
+    issue, = report.errors
+    assert issue.row == 0 and issue.code == "lower_bound"
+    assert issue.path == ("products", 1, "quantity")
+    assert issue.render_path() == "products[1].quantity"
+```
+
+The row and list indices start at zero. Use `Column` to match an external key, and `T | None` to allow a present null. The same nested declaration accepts matching CPU Arrow batches. [Define nested schemas](SCHEMAS.md#nested-models-and-lists) · [Build a nested Arrow batch](ARROW.md#nested-structs-and-lists)
