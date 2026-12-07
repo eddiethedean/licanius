@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Paired installed-wheel check for the PR 6 Arrow execution refactor."""
 
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json
@@ -191,6 +189,7 @@ def main() -> None:
     if args.worker:
         if args.site is None or args.wheel is None or args.cap is None:
             raise ValueError("worker mode requires --site, --wheel, and --cap")
+        sys.path.insert(0, str(args.site.resolve()))
         print(json.dumps(worker(args)))
         return
 

@@ -2,10 +2,10 @@
 
 This baseline pins the Phase 0.6 implementation candidate before production refactoring.
 Phase 0.6 remains an open candidate until its release gates pass; the recorded wheel is
-not a released artifact. PR 4 was an explicitly authorized provisional step against the
-merged PR 3 tree. PR 5 is also explicitly authorized to proceed provisionally against the
-merged PR 4 tree. Re-pin the baseline to the merged release commit and its verified wheel
-before PR 6 unless the maintainer authorizes another provisional step.
+not a released artifact. PRs 4 through 6 are explicitly authorized provisional steps
+against their merged parent trees while the Phase 0.6 release gates remain open. PR 6
+compares with merged PR 5. Re-pin the baseline to the merged release commit and its
+verified wheel before PR 7 after those gates pass.
 
 ## Reproduce the installed-wheel comparison
 
@@ -210,6 +210,14 @@ To reproduce the comparison, build and install a release wheel from each commit 
 and run the [Phase 0.6 primary benchmark](../phases/0.6.md#4-primary-benchmark-and-controls)
 for each wheel in sequence. Use the default workload settings and a separate output file
 for each wheel.
+
+### PR 6 Arrow execution policy
+
+[`pr6-arrow-execution-macos-arm64.md`](pr6-arrow-execution-macos-arm64.md) records
+installed-wheel Arrow conformance, exactly-once C Data/C Stream release and buffer identity
+checks, and a local paired timing comparison against merged PR 5. The raw timing samples
+are in [`pr6-arrow-policy-macos-arm64.json`](pr6-arrow-policy-macos-arm64.json). These
+checks are provisional architecture evidence and do not close the Phase 0.6 release gates.
 
 ## Candidate evidence
 

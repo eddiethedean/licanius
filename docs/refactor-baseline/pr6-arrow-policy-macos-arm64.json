@@ -1,0 +1,552 @@
+{
+  "parent_revision": "deb048695a9cc07bbbfa94590c3aa13b8d90dbd4",
+  "parent_wheel_sha256": "854e5839816ad831c2a69adf71eef600372814724f0ab2dee1647234e831902a",
+  "candidate_revision": "99d00f52",
+  "candidate_wheel_sha256": "1f9ceb575e93549408f60e69ae6ca3bee283f7f117ba5a4607d1a9a6a0e6f55f",
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "python": "3.11.14",
+  "pyarrow": "23.0.1",
+  "rows": 1000000,
+  "requested_workers": 4,
+  "processes": 3,
+  "warmups": 2,
+  "repetitions": 5,
+  "cases": [
+    {
+      "layout": "flat",
+      "cap": 100,
+      "process_pair": 0,
+      "parent": {
+        "wheel_sha256": "854e5839816ad831c2a69adf71eef600372814724f0ab2dee1647234e831902a",
+        "site": "/private/tmp/licanius-pr6-parent-site",
+        "package_path": "/private/tmp/licanius-pr6-parent-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-parent-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "flat",
+        "cap": 100,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          4
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          324708,
+          205875,
+          207250,
+          211750,
+          187834
+        ],
+        "median_ns": 207250
+      },
+      "candidate": {
+        "wheel_sha256": "1f9ceb575e93549408f60e69ae6ca3bee283f7f117ba5a4607d1a9a6a0e6f55f",
+        "site": "/private/tmp/licanius-pr6-final-site",
+        "package_path": "/private/tmp/licanius-pr6-final-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-final-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "flat",
+        "cap": 100,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          4
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          225292,
+          210958,
+          204958,
+          218334,
+          225334
+        ],
+        "median_ns": 218334
+      },
+      "candidate_change_percent": 5.3481302774426975
+    },
+    {
+      "layout": "flat",
+      "cap": 100,
+      "process_pair": 1,
+      "candidate": {
+        "wheel_sha256": "1f9ceb575e93549408f60e69ae6ca3bee283f7f117ba5a4607d1a9a6a0e6f55f",
+        "site": "/private/tmp/licanius-pr6-final-site",
+        "package_path": "/private/tmp/licanius-pr6-final-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-final-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "flat",
+        "cap": 100,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          4
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          243791,
+          299250,
+          217625,
+          209708,
+          223583
+        ],
+        "median_ns": 223583
+      },
+      "parent": {
+        "wheel_sha256": "854e5839816ad831c2a69adf71eef600372814724f0ab2dee1647234e831902a",
+        "site": "/private/tmp/licanius-pr6-parent-site",
+        "package_path": "/private/tmp/licanius-pr6-parent-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-parent-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "flat",
+        "cap": 100,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          4
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          247917,
+          230125,
+          250000,
+          320167,
+          223125
+        ],
+        "median_ns": 247917
+      },
+      "candidate_change_percent": -9.815381760831244
+    },
+    {
+      "layout": "flat",
+      "cap": 100,
+      "process_pair": 2,
+      "candidate": {
+        "wheel_sha256": "1f9ceb575e93549408f60e69ae6ca3bee283f7f117ba5a4607d1a9a6a0e6f55f",
+        "site": "/private/tmp/licanius-pr6-final-site",
+        "package_path": "/private/tmp/licanius-pr6-final-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-final-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "flat",
+        "cap": 100,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          4
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          317084,
+          210583,
+          225709,
+          218292,
+          196625
+        ],
+        "median_ns": 218292
+      },
+      "parent": {
+        "wheel_sha256": "854e5839816ad831c2a69adf71eef600372814724f0ab2dee1647234e831902a",
+        "site": "/private/tmp/licanius-pr6-parent-site",
+        "package_path": "/private/tmp/licanius-pr6-parent-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-parent-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "flat",
+        "cap": 100,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          4
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          352916,
+          302500,
+          304916,
+          228417,
+          242916
+        ],
+        "median_ns": 302500
+      },
+      "candidate_change_percent": -27.83735537190083
+    },
+    {
+      "layout": "mixed",
+      "cap": 100,
+      "process_pair": 0,
+      "parent": {
+        "wheel_sha256": "854e5839816ad831c2a69adf71eef600372814724f0ab2dee1647234e831902a",
+        "site": "/private/tmp/licanius-pr6-parent-site",
+        "package_path": "/private/tmp/licanius-pr6-parent-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-parent-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "mixed",
+        "cap": 100,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          2
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          496125,
+          473333,
+          481625,
+          469584,
+          466541
+        ],
+        "median_ns": 473333
+      },
+      "candidate": {
+        "wheel_sha256": "1f9ceb575e93549408f60e69ae6ca3bee283f7f117ba5a4607d1a9a6a0e6f55f",
+        "site": "/private/tmp/licanius-pr6-final-site",
+        "package_path": "/private/tmp/licanius-pr6-final-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-final-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "mixed",
+        "cap": 100,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          2
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          533208,
+          463208,
+          457667,
+          519584,
+          449542
+        ],
+        "median_ns": 463208
+      },
+      "candidate_change_percent": -2.1390860134408496
+    },
+    {
+      "layout": "mixed",
+      "cap": 100,
+      "process_pair": 1,
+      "candidate": {
+        "wheel_sha256": "1f9ceb575e93549408f60e69ae6ca3bee283f7f117ba5a4607d1a9a6a0e6f55f",
+        "site": "/private/tmp/licanius-pr6-final-site",
+        "package_path": "/private/tmp/licanius-pr6-final-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-final-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "mixed",
+        "cap": 100,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          2
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          485375,
+          434542,
+          423500,
+          432417,
+          448958
+        ],
+        "median_ns": 434542
+      },
+      "parent": {
+        "wheel_sha256": "854e5839816ad831c2a69adf71eef600372814724f0ab2dee1647234e831902a",
+        "site": "/private/tmp/licanius-pr6-parent-site",
+        "package_path": "/private/tmp/licanius-pr6-parent-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-parent-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "mixed",
+        "cap": 100,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          2
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          578042,
+          601000,
+          491833,
+          511167,
+          498792
+        ],
+        "median_ns": 511167
+      },
+      "candidate_change_percent": -14.990208679355277
+    },
+    {
+      "layout": "mixed",
+      "cap": 100,
+      "process_pair": 2,
+      "parent": {
+        "wheel_sha256": "854e5839816ad831c2a69adf71eef600372814724f0ab2dee1647234e831902a",
+        "site": "/private/tmp/licanius-pr6-parent-site",
+        "package_path": "/private/tmp/licanius-pr6-parent-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-parent-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "mixed",
+        "cap": 100,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          2
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          467666,
+          589625,
+          509750,
+          483750,
+          453750
+        ],
+        "median_ns": 483750
+      },
+      "candidate": {
+        "wheel_sha256": "1f9ceb575e93549408f60e69ae6ca3bee283f7f117ba5a4607d1a9a6a0e6f55f",
+        "site": "/private/tmp/licanius-pr6-final-site",
+        "package_path": "/private/tmp/licanius-pr6-final-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-final-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "mixed",
+        "cap": 100,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          2
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          487792,
+          537209,
+          488000,
+          462042,
+          495666
+        ],
+        "median_ns": 488000
+      },
+      "candidate_change_percent": 0.8785529715762186
+    },
+    {
+      "layout": "mixed",
+      "cap": 100000,
+      "process_pair": 0,
+      "parent": {
+        "wheel_sha256": "854e5839816ad831c2a69adf71eef600372814724f0ab2dee1647234e831902a",
+        "site": "/private/tmp/licanius-pr6-parent-site",
+        "package_path": "/private/tmp/licanius-pr6-parent-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-parent-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "mixed",
+        "cap": 100000,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          2
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          31434584,
+          30932916,
+          31996666,
+          30771500,
+          31138208
+        ],
+        "median_ns": 31138208
+      },
+      "candidate": {
+        "wheel_sha256": "1f9ceb575e93549408f60e69ae6ca3bee283f7f117ba5a4607d1a9a6a0e6f55f",
+        "site": "/private/tmp/licanius-pr6-final-site",
+        "package_path": "/private/tmp/licanius-pr6-final-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-final-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "mixed",
+        "cap": 100000,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          2
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          32277417,
+          30647667,
+          31073750,
+          31314458,
+          30871125
+        ],
+        "median_ns": 31073750
+      },
+      "candidate_change_percent": -0.20700613214479358
+    },
+    {
+      "layout": "mixed",
+      "cap": 100000,
+      "process_pair": 1,
+      "parent": {
+        "wheel_sha256": "854e5839816ad831c2a69adf71eef600372814724f0ab2dee1647234e831902a",
+        "site": "/private/tmp/licanius-pr6-parent-site",
+        "package_path": "/private/tmp/licanius-pr6-parent-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-parent-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "mixed",
+        "cap": 100000,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          2
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          31723166,
+          30859459,
+          31385250,
+          30285250,
+          31699791
+        ],
+        "median_ns": 31385250
+      },
+      "candidate": {
+        "wheel_sha256": "1f9ceb575e93549408f60e69ae6ca3bee283f7f117ba5a4607d1a9a6a0e6f55f",
+        "site": "/private/tmp/licanius-pr6-final-site",
+        "package_path": "/private/tmp/licanius-pr6-final-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-final-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "mixed",
+        "cap": 100000,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          2
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          31587083,
+          30634875,
+          32037083,
+          31428875,
+          32154167
+        ],
+        "median_ns": 31587083
+      },
+      "candidate_change_percent": 0.6430823396340601
+    },
+    {
+      "layout": "mixed",
+      "cap": 100000,
+      "process_pair": 2,
+      "candidate": {
+        "wheel_sha256": "1f9ceb575e93549408f60e69ae6ca3bee283f7f117ba5a4607d1a9a6a0e6f55f",
+        "site": "/private/tmp/licanius-pr6-final-site",
+        "package_path": "/private/tmp/licanius-pr6-final-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-final-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "mixed",
+        "cap": 100000,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          2
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          31436167,
+          30885792,
+          30493458,
+          29754667,
+          30918583
+        ],
+        "median_ns": 30885792
+      },
+      "parent": {
+        "wheel_sha256": "854e5839816ad831c2a69adf71eef600372814724f0ab2dee1647234e831902a",
+        "site": "/private/tmp/licanius-pr6-parent-site",
+        "package_path": "/private/tmp/licanius-pr6-parent-site/licanius/__init__.py",
+        "native_path": "/private/tmp/licanius-pr6-parent-site/licanius/_native.abi3.so",
+        "python": "3.11.14",
+        "pyarrow": "23.0.1",
+        "layout": "mixed",
+        "cap": 100000,
+        "rows": 1000000,
+        "error_count": 3000000,
+        "requested_workers": 4,
+        "effective_workers": [
+          2
+        ],
+        "warmups": 2,
+        "samples_ns": [
+          31966958,
+          31622709,
+          31565792,
+          30195208,
+          31241541
+        ],
+        "median_ns": 31565792
+      },
+      "candidate_change_percent": -2.1542307571436825
+    }
+  ],
+  "aggregates": [
+    {
+      "layout": "flat",
+      "cap": 100,
+      "median_paired_change_percent": -9.815381760831244,
+      "parent_process_median_ns": 247917,
+      "candidate_process_median_ns": 218334,
+      "effective_workers": [
+        4
+      ]
+    },
+    {
+      "layout": "mixed",
+      "cap": 100,
+      "median_paired_change_percent": -2.1390860134408496,
+      "parent_process_median_ns": 483750,
+      "candidate_process_median_ns": 463208,
+      "effective_workers": [
+        2
+      ]
+    },
+    {
+      "layout": "mixed",
+      "cap": 100000,
+      "median_paired_change_percent": -0.20700613214479358,
+      "parent_process_median_ns": 31385250,
+      "candidate_process_median_ns": 31073750,
+      "effective_workers": [
+        2
+      ]
+    }
+  ]
+}
