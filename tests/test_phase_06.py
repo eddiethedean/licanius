@@ -300,7 +300,9 @@ def test_json_requires_exact_immutable_bytes_and_exact_options():
     schema = Text.compile()
     for source in ("[]", bytearray(b"[]"), memoryview(b"[]")):
         with pytest.raises(UnsupportedInputError):
-            schema.validate_json(source)
+            schema.validate_json(source, memory_budget=0)
+        with pytest.raises(UnsupportedInputError):
+            schema.coerce_json(source, memory_budget=0)
 
     class BytesSubclass(bytes):
         pass
@@ -492,13 +494,13 @@ def test_workspace_estimates_match_reserved_report_and_output_capacity():
 )
 def test_unsupported_descriptors_fail_before_parsing(descriptor):
     schema = type("Unsupported", (ValidationModel,), {"__annotations__": {"value": descriptor}}).compile()
-    for payload in (b"[]", b'[{"value":1}]', b"not JSON"):
+    for payload in (b"[]", b'[{"value":1}]', b"not JSON", "[]"):
         with pytest.raises(SchemaError):
-            schema.validate_json(payload)
+            schema.validate_json(payload, memory_budget=0)
         with pytest.raises(SchemaError):
-            schema.validate_json(payload, coerce=True)
+            schema.validate_json(payload, coerce=True, memory_budget=0)
         with pytest.raises(SchemaError):
-            schema.coerce_json(payload)
+            schema.coerce_json(payload, memory_budget=0)
     for mode in ("json", "json_coerce", "json_output"):
         with pytest.raises(SchemaError):
             schema.estimate_workspace(mode=mode)

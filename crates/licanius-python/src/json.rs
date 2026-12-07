@@ -16,6 +16,7 @@ use std::mem::size_of;
 
 use licanius_core::{
     ArrowStorage, BoundedText, CompiledSchema, ErrorCode, PatternScratch, PrimitiveType,
+    checked_count_add, prefix_has_room,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyString};
@@ -62,6 +63,12 @@ impl JsonWorkspace {
         let fields = schema.fields().len();
         let (json_string, json_keys, json_state) = ReaderWorkspace::planned_bytes()?;
         Some(JsonComponents {
+            max_errors,
+            field_capacity: fields,
+            output_capacity: if output { fields } else { 0 },
+            output,
+            sample_capacity: max_errors,
+            extra_capacity: max_errors,
             report: size_of::<Self>(),
             sample: max_errors.checked_mul(size_of::<JsonIssue>())?,
             extra_samples: max_errors
@@ -82,18 +89,13 @@ impl JsonWorkspace {
         })
     }
 
-    fn required_bytes(schema: &CompiledSchema, max_errors: usize, output: bool) -> Option<usize> {
-        Self::components(schema, max_errors, output)?.total()
-    }
-
     fn try_new(
         schema: &CompiledSchema,
-        max_errors: usize,
-        output: bool,
+        plan: JsonComponents,
         memory_budget: usize,
         py: Python<'_>,
     ) -> PyResult<Self> {
-        let required = Self::required_bytes(schema, max_errors, output).ok_or_else(|| {
+        let required = plan.total().ok_or_else(|| {
             NativeMemoryBudgetError::new_err("managed JSON workspace size overflow")
         })?;
         if required > memory_budget {
@@ -114,41 +116,43 @@ impl JsonWorkspace {
             pending_extra_count: 0,
             rows_examined: 0,
             error_count: 0,
-            max_errors,
-            output,
+            max_errors: plan.max_errors,
+            output: plan.output,
         };
         workspace
             .samples
-            .try_reserve_exact(max_errors)
+            .try_reserve_exact(plan.sample_capacity)
             .map_err(|_| memory_budget_error(py, required, memory_budget))?;
         workspace
             .pending_extras
-            .try_reserve_exact(max_errors)
+            .try_reserve_exact(plan.extra_capacity)
             .map_err(|_| memory_budget_error(py, required, memory_budget))?;
         workspace
             .extra_names
-            .try_reserve_exact(max_errors)
+            .try_reserve_exact(plan.extra_capacity)
             .map_err(|_| memory_budget_error(py, required, memory_budget))?;
         workspace
             .field_codes
-            .try_reserve_exact(schema.fields().len())
+            .try_reserve_exact(plan.field_capacity)
             .map_err(|_| memory_budget_error(py, required, memory_budget))?;
-        workspace.field_codes.resize(schema.fields().len(), None);
+        workspace.field_codes.resize(plan.field_capacity, None);
         workspace
             .seen_fields
-            .try_reserve_exact(schema.fields().len())
+            .try_reserve_exact(plan.field_capacity)
             .map_err(|_| memory_budget_error(py, required, memory_budget))?;
-        workspace.seen_fields.resize(schema.fields().len(), false);
-        if output {
+        workspace.seen_fields.resize(plan.field_capacity, false);
+        if plan.output {
             workspace
                 .output_values
-                .try_reserve_exact(schema.fields().len())
+                .try_reserve_exact(plan.output_capacity)
                 .map_err(|_| memory_budget_error(py, required, memory_budget))?;
             workspace
                 .output_values
-                .resize_with(schema.fields().len(), || None);
+                .resize_with(plan.output_capacity, || None);
         }
-        let actual = workspace.managed_bytes();
+        let actual = workspace.checked_managed_bytes().ok_or_else(|| {
+            NativeMemoryBudgetError::new_err("managed JSON workspace size overflow")
+        })?;
         if actual > memory_budget {
             return Err(memory_budget_error(py, actual, memory_budget));
         }
@@ -156,15 +160,34 @@ impl JsonWorkspace {
     }
 
     fn managed_bytes(&self) -> usize {
-        size_of::<Self>()
-            + self.samples.capacity() * size_of::<JsonIssue>()
-            + self.pending_extras.capacity() * size_of::<PendingExtra>()
-            + self.extra_names.capacity() * size_of::<BoundedText<256>>()
-            + self.field_codes.capacity() * size_of::<Option<ErrorCode>>()
-            + self.seen_fields.capacity() * size_of::<bool>()
-            + self.output_values.capacity() * size_of::<Option<Py<PyAny>>>()
-            + self.reader.managed_bytes()
-            + self.pattern.bytes()
+        self.checked_managed_bytes()
+            .expect("JSON workspace accounting was checked during reservation")
+    }
+
+    fn checked_managed_bytes(&self) -> Option<usize> {
+        [
+            size_of::<Self>(),
+            self.samples
+                .capacity()
+                .checked_mul(size_of::<JsonIssue>())?,
+            self.pending_extras
+                .capacity()
+                .checked_mul(size_of::<PendingExtra>())?,
+            self.extra_names
+                .capacity()
+                .checked_mul(size_of::<BoundedText<256>>())?,
+            self.field_codes
+                .capacity()
+                .checked_mul(size_of::<Option<ErrorCode>>())?,
+            self.seen_fields.capacity().checked_mul(size_of::<bool>())?,
+            self.output_values
+                .capacity()
+                .checked_mul(size_of::<Option<Py<PyAny>>>())?,
+            self.reader.managed_bytes(),
+            self.pattern.bytes(),
+        ]
+        .into_iter()
+        .try_fold(0usize, usize::checked_add)
     }
 
     fn begin_row(&mut self) {
@@ -175,8 +198,8 @@ impl JsonWorkspace {
     }
 
     fn record(&mut self, row: u64, field_index: Option<u32>, code: ErrorCode) -> Result<(), ()> {
-        self.error_count = self.error_count.checked_add(1).ok_or(())?;
-        if self.samples.len() < self.max_errors {
+        self.error_count = checked_count_add(self.error_count, 1).ok_or(())?;
+        if prefix_has_room(self.samples.len(), self.max_errors) {
             self.samples.push(JsonIssue {
                 row,
                 field_index,
@@ -198,12 +221,10 @@ impl JsonWorkspace {
                 self.record(row, Some(index as u32), code)?;
             }
         }
-        self.error_count = self
-            .error_count
-            .checked_add(self.pending_extra_count)
-            .ok_or(())?;
+        self.error_count =
+            checked_count_add(self.error_count, self.pending_extra_count).ok_or(())?;
         for pending in self.pending_extras.drain(..) {
-            if self.samples.len() >= self.max_errors {
+            if !prefix_has_room(self.samples.len(), self.max_errors) {
                 break;
             }
             let name_index = self.extra_names.len() as u32;
@@ -223,11 +244,9 @@ impl JsonWorkspace {
     }
 
     fn push_extra(&mut self, name: BoundedText<256>) -> Result<(), JsonError> {
-        self.pending_extra_count = self
-            .pending_extra_count
-            .checked_add(1)
-            .ok_or(JsonError::CountOverflow)?;
-        if self.pending_extras.len() < self.max_errors {
+        self.pending_extra_count =
+            checked_count_add(self.pending_extra_count, 1).ok_or(JsonError::CountOverflow)?;
+        if prefix_has_room(self.pending_extras.len(), self.max_errors) {
             self.pending_extras.push(PendingExtra { name });
         }
         Ok(())
@@ -235,6 +254,12 @@ impl JsonWorkspace {
 }
 
 pub(super) struct JsonComponents {
+    max_errors: usize,
+    field_capacity: usize,
+    output_capacity: usize,
+    output: bool,
+    sample_capacity: usize,
+    extra_capacity: usize,
     pub(super) report: usize,
     pub(super) sample: usize,
     pub(super) extra_samples: usize,
@@ -306,6 +331,14 @@ pub(super) fn estimate_workspace(
     output: bool,
 ) -> PyResult<JsonComponents> {
     check_supported_schema(schema)?;
+    plan_workspace(schema, max_errors, output)
+}
+
+fn plan_workspace(
+    schema: &CompiledSchema,
+    max_errors: usize,
+    output: bool,
+) -> PyResult<JsonComponents> {
     JsonWorkspace::components(schema, max_errors, output)
         .ok_or_else(|| NativeMemoryBudgetError::new_err("managed JSON workspace size overflow"))
 }
@@ -321,13 +354,8 @@ pub(super) fn validate(
     let bytes = source.cast_exact::<PyBytes>().map_err(|_| {
         NativeUnsupportedInputError::new_err("JSON validation requires exact immutable UTF-8 bytes")
     })?;
-    let mut workspace = JsonWorkspace::try_new(
-        schema,
-        options.max_errors,
-        options.output,
-        options.memory_budget,
-        py,
-    )?;
+    let plan = plan_workspace(schema, options.max_errors, options.output)?;
+    let mut workspace = JsonWorkspace::try_new(schema, plan, options.memory_budget, py)?;
     let mut scanner = JsonScanner::new(
         bytes.as_bytes(),
         schema,

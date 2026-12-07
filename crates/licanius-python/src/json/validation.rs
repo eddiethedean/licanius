@@ -1,6 +1,8 @@
 //! Flat-record schema validation over scalar tokens from the byte reader.
 
-use licanius_core::{BoundedText, CompiledSchema, ErrorCode, PrimitiveType, ScalarValue};
+use licanius_core::{
+    BoundedText, CompiledSchema, ErrorCode, PrimitiveType, ScalarValue, checked_count_add,
+};
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyString};
 
@@ -68,10 +70,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                     .record_invalid_row(row_number)
                     .map_err(|_| JsonError::CountOverflow)?;
             }
-            self.workspace.rows_examined = self
-                .workspace
-                .rows_examined
-                .checked_add(1)
+            self.workspace.rows_examined = checked_count_add(self.workspace.rows_examined, 1)
                 .ok_or(JsonError::CountOverflow)?;
             row = row.checked_add(1).ok_or(JsonError::CountOverflow)?;
 

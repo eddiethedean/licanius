@@ -1,13 +1,14 @@
 //! Checked reservation and bounded diagnostics for a Python row call.
 use licanius_core::{
     BoundedText, CompiledSchema, CoreError, ErrorCode, FailureCounts, ScalarValue,
+    checked_count_add, prefix_has_room,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySlice, PyString};
 use std::mem::size_of;
 
 use super::text::TextScratch;
-use crate::reports::render_failure_summary;
+use crate::reports::{render_failure_summary, set_validation_report_summary};
 
 #[derive(Clone, Copy)]
 pub(crate) enum RowWorkspaceMode {
@@ -45,19 +46,17 @@ pub(super) struct RowWorkspace {
 impl RowWorkspace {
     pub(super) fn try_new(
         schema: &CompiledSchema,
-        max_errors: usize,
-        mode: RowWorkspaceMode,
-        summarize: bool,
+        layout: RowWorkspaceLayout,
     ) -> Result<Self, CoreError> {
-        let field_count = schema.fields().len();
+        let field_count = layout.field_count;
         let text = TextScratch::try_new(schema)?;
         let mut samples = Vec::new();
         samples
-            .try_reserve_exact(max_errors)
+            .try_reserve_exact(layout.max_errors)
             .map_err(|_| CoreError::Reservation("could not reserve row error samples"))?;
         let mut extras = Vec::new();
         extras
-            .try_reserve_exact(max_errors)
+            .try_reserve_exact(layout.max_errors)
             .map_err(|_| CoreError::Reservation("could not reserve row extra-key samples"))?;
         let mut codes = Vec::new();
         codes
@@ -66,16 +65,16 @@ impl RowWorkspace {
         codes.resize(field_count, Some(ErrorCode::MissingField));
         let mut extra_names = Vec::new();
         extra_names
-            .try_reserve_exact(max_errors)
+            .try_reserve_exact(layout.max_errors)
             .map_err(|_| CoreError::Reservation("could not reserve extra-key names"))?;
         let mut conversions = Vec::new();
-        if matches!(mode, RowWorkspaceMode::Normalize) {
+        if matches!(layout.mode, RowWorkspaceMode::Normalize) {
             conversions
-                .try_reserve_exact(field_count)
+                .try_reserve_exact(layout.conversion_capacity)
                 .map_err(|_| CoreError::Reservation("could not reserve row conversion slots"))?;
             conversions.resize_with(field_count, || None);
         }
-        let summary = if summarize {
+        let summary = if layout.summarize {
             Some(FailureCounts::try_new(field_count, true)?)
         } else {
             None
@@ -128,18 +127,15 @@ impl RowWorkspace {
             extra_names,
             conversions,
             managed_bytes,
-            max_errors,
+            max_errors: layout.max_errors,
             wide_key_reuse: false,
         })
     }
 
     pub(super) fn record(&mut self, issue: RowIssue) -> Result<(), CoreError> {
-        self.counters.error_count = self
-            .counters
-            .error_count
-            .checked_add(1)
+        self.counters.error_count = checked_count_add(self.counters.error_count, 1)
             .ok_or(CoreError::CountOverflow("validation error count overflow"))?;
-        if self.samples.len() < self.max_errors {
+        if prefix_has_room(self.samples.len(), self.max_errors) {
             self.samples.push(issue);
         }
         Ok(())
@@ -159,7 +155,9 @@ impl RowWorkspace {
         key: Option<&Bound<'_, PyAny>>,
         py: Python<'_>,
     ) -> PyResult<()> {
-        if self.extras.len() >= self.max_errors - self.samples.len() {
+        if !prefix_has_room(self.samples.len(), self.max_errors)
+            || !prefix_has_room(self.extras.len(), self.max_errors - self.samples.len())
+        {
             return Ok(());
         }
         let extra_name = key.and_then(|key| bounded_extra_name(py, key)).map(|name| {
@@ -184,6 +182,11 @@ impl RowWorkspace {
 
 #[derive(Clone, Copy)]
 pub(crate) struct RowWorkspaceLayout {
+    max_errors: usize,
+    field_count: usize,
+    conversion_capacity: usize,
+    mode: RowWorkspaceMode,
+    summarize: bool,
     pub(crate) report_bytes: usize,
     pub(crate) field_slot_bytes: usize,
     pub(crate) sample_bytes: usize,
@@ -235,6 +238,15 @@ impl RowWorkspaceLayout {
             .and_then(|value| value.checked_add(text_scratch_bytes))
             .ok_or(CoreError::WorkspaceOverflow)?;
         Ok(Self {
+            max_errors,
+            field_count,
+            conversion_capacity: if matches!(mode, RowWorkspaceMode::Normalize) {
+                field_count
+            } else {
+                0
+            },
+            mode,
+            summarize,
             report_bytes,
             field_slot_bytes,
             sample_bytes,
@@ -278,14 +290,13 @@ pub(super) fn row_report_to_dict(
             errors.append((issue.row, issue.field_index, field, issue.code.as_str()))?;
         }
     }
-    output.set_item("rows_examined", workspace.counters.rows_examined)?;
-    output.set_item("error_count", workspace.counters.error_count)?;
-    output.set_item("errors", errors)?;
-    output.set_item("valid", workspace.counters.error_count == 0)?;
-    output.set_item(
-        "truncated",
-        workspace.counters.error_count > workspace.samples.len() as u64,
+    set_validation_report_summary(
+        &output,
+        workspace.counters.rows_examined,
+        workspace.counters.error_count,
+        workspace.samples.len(),
     )?;
+    output.set_item("errors", errors)?;
     output.set_item("managed_bytes", managed_bytes)?;
     output.set_item("report_bytes", size_of::<RowWorkspace>())?;
     output.set_item(

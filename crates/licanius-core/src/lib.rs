@@ -5,6 +5,7 @@
 #![deny(unsafe_code)]
 
 mod arrow_kernels;
+mod diagnostics;
 mod encoded;
 mod error;
 mod execution;
@@ -19,6 +20,8 @@ mod simd;
 mod summary;
 mod workspace;
 
+#[doc(hidden)]
+pub use diagnostics::{checked_count_add, prefix_has_room};
 pub use error::CoreError;
 pub use execution::ArrowExecution;
 pub use formats::StringFormat;
