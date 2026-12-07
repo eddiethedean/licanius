@@ -1,11 +1,12 @@
 # SOLID refactor baseline
 
 This baseline pins the Phase 0.6 implementation candidate before production refactoring.
-Phase 0.6 remains an open candidate until its release gates pass; the recorded wheel is
-not a released artifact. PRs 4 through 6 are explicitly authorized provisional steps
-against their merged parent trees while the Phase 0.6 release gates remain open. PR 6
-compares with merged PR 5. Re-pin the baseline to the merged release commit and its
-verified wheel before PR 7 after those gates pass.
+Phase 0.6 remains an open candidate until its release gates pass. PRs 4 through 7 are
+explicitly authorized provisional steps
+while the Phase 0.6 release gates remain open. PRs 4 through 6 compare with their merged
+parent trees. PR 7 compares the original baseline with merged PR 6. Keep the pre-refactor
+baseline pinned and rerun the comparison with the verified Phase 0.6 release wheel as the
+candidate once it is available.
 
 ## Reproduce the installed-wheel comparison
 
@@ -218,6 +219,12 @@ installed-wheel Arrow conformance, exactly-once C Data/C Stream release and buff
 checks, and a local paired timing comparison against merged PR 5. The raw timing samples
 are in [`pr6-arrow-policy-macos-arm64.json`](pr6-arrow-policy-macos-arm64.json). These
 checks are provisional architecture evidence and do not close the Phase 0.6 release gates.
+
+### PR 7 refactor closeout
+
+The [PR 7 closeout record](pr7-closeout-macos-arm64.md) compares the original pinned
+candidate with merged PR 6. It includes paired bulk Arrow and JSON measurements,
+scalar conversion benchmarks, and installed-wheel compatibility evidence.
 
 ## Candidate evidence
 

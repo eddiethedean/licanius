@@ -1,0 +1,469 @@
+{
+  "phase": "0.6",
+  "rows": 5000000,
+  "mode": "strict",
+  "max_errors": 100,
+  "bad_every": 1000,
+  "quantity_text_every": 0,
+  "text_heavy": false,
+  "input_bytes": 302500001,
+  "input_sha256": "707364f7d31ef235adbf2d513477eb5bc0a75599de7c828e85ac6329da7e7160",
+  "python": "3.11.14 (main, Oct  9 2025, 16:16:55) [Clang 17.0.0 (clang-1700.6.3.2)]",
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "machine": "arm64",
+  "processor": "arm",
+  "warmups_per_process": 2,
+  "repetitions_per_engine": 3,
+  "timed_calls_per_process": 5,
+  "external_rss_interval_ms": 0.5,
+  "memory_note": "managed_bytes is native managed workspace. decoded_python_object_bytes and normalized_python_object_bytes estimate Python object graphs separately; RSS uses a separate fresh worker and samples a single call from an input-ready baseline through output retention. Verification and object sizing follow sampling.",
+  "artifacts": {
+    "baseline": {
+      "wheel": "/private/tmp/licanius-pr7-baseline/licanius-0.5.1-cp311-abi3-macosx_11_0_arm64.whl",
+      "wheel_sha256": "7a2093b71ae469a973bd582f741d5dba6a5d03b42c2e39603024692f8cc90560",
+      "medians": {
+        "native": {
+          "median_ns": 720108042,
+          "latency_ns": [
+            720108042,
+            718345833,
+            728294084
+          ],
+          "rows_per_second": 6943402.529033275,
+          "input_bytes_per_second": 420075854.39519364
+        },
+        "python_json_rows": {
+          "median_ns": 1382502333,
+          "latency_ns": [
+            1433472542,
+            1379851542,
+            1382502333
+          ],
+          "rows_per_second": 3616630.424883341,
+          "input_bytes_per_second": 218806141.42876822
+        }
+      },
+      "baseline_to_native_ratio": 1.9198540390693206,
+      "runs": [
+        {
+          "repetition": 0,
+          "engine": "native",
+          "timings_ns": [
+            714917917,
+            720108042,
+            721826042,
+            724627541,
+            718432792
+          ],
+          "median_ns": 720108042,
+          "input_bytes": 302500001,
+          "rows_examined": 5000000,
+          "error_count": 5000,
+          "retained_errors": 100,
+          "managed_bytes": 1496935,
+          "package_file": "/private/tmp/licanius-pr7-baseline-site/licanius/__init__.py",
+          "extension_file": "/private/tmp/licanius-pr7-baseline-site/licanius/_native.abi3.so",
+          "rows_per_second": 6943402.529033275,
+          "input_bytes_per_second": 420075854.39519364,
+          "decoded_python_object_bytes": 0,
+          "normalized_python_object_bytes": null,
+          "external_rss_baseline_bytes": 330104832,
+          "external_rss_peak_bytes": 330285056,
+          "external_rss_delta_bytes": 180224,
+          "external_rss_samples": 1149,
+          "external_rss_interval_ms": 0.5
+        },
+        {
+          "repetition": 0,
+          "engine": "python_json_rows",
+          "timings_ns": [
+            1630282959,
+            1433472542,
+            1460333125,
+            1412159875,
+            1405080458
+          ],
+          "median_ns": 1433472542,
+          "input_bytes": 302500001,
+          "rows_examined": 5000000,
+          "error_count": 5000,
+          "retained_errors": 100,
+          "managed_bytes": 32443,
+          "package_file": "/private/tmp/licanius-pr7-baseline-site/licanius/__init__.py",
+          "extension_file": "/private/tmp/licanius-pr7-baseline-site/licanius/_native.abi3.so",
+          "rows_per_second": 3488033.327114821,
+          "input_bytes_per_second": 211026016.98805332,
+          "decoded_python_object_bytes": 1123948148,
+          "normalized_python_object_bytes": null,
+          "external_rss_baseline_bytes": 330104832,
+          "external_rss_peak_bytes": 1801666560,
+          "external_rss_delta_bytes": 1471561728,
+          "external_rss_samples": 2275,
+          "external_rss_interval_ms": 0.5
+        },
+        {
+          "repetition": 1,
+          "engine": "python_json_rows",
+          "timings_ns": [
+            1375782167,
+            1356926875,
+            1399565375,
+            1379851542,
+            1394226708
+          ],
+          "median_ns": 1379851542,
+          "input_bytes": 302500001,
+          "rows_examined": 5000000,
+          "error_count": 5000,
+          "retained_errors": 100,
+          "managed_bytes": 32443,
+          "package_file": "/private/tmp/licanius-pr7-baseline-site/licanius/__init__.py",
+          "extension_file": "/private/tmp/licanius-pr7-baseline-site/licanius/_native.abi3.so",
+          "rows_per_second": 3623578.224040569,
+          "input_bytes_per_second": 219226483.27917007,
+          "decoded_python_object_bytes": 1123948148,
+          "normalized_python_object_bytes": null,
+          "external_rss_baseline_bytes": 329678848,
+          "external_rss_peak_bytes": 1801175040,
+          "external_rss_delta_bytes": 1471496192,
+          "external_rss_samples": 2237,
+          "external_rss_interval_ms": 0.5
+        },
+        {
+          "repetition": 1,
+          "engine": "native",
+          "timings_ns": [
+            718345833,
+            724655834,
+            714900833,
+            717137583,
+            723979667
+          ],
+          "median_ns": 718345833,
+          "input_bytes": 302500001,
+          "rows_examined": 5000000,
+          "error_count": 5000,
+          "retained_errors": 100,
+          "managed_bytes": 1496935,
+          "package_file": "/private/tmp/licanius-pr7-baseline-site/licanius/__init__.py",
+          "extension_file": "/private/tmp/licanius-pr7-baseline-site/licanius/_native.abi3.so",
+          "rows_per_second": 6960435.726506121,
+          "input_bytes_per_second": 421106362.8457075,
+          "decoded_python_object_bytes": 0,
+          "normalized_python_object_bytes": null,
+          "external_rss_baseline_bytes": 330186752,
+          "external_rss_peak_bytes": 330317824,
+          "external_rss_delta_bytes": 131072,
+          "external_rss_samples": 1172,
+          "external_rss_interval_ms": 0.5
+        },
+        {
+          "repetition": 2,
+          "engine": "native",
+          "timings_ns": [
+            724376083,
+            753314041,
+            732520959,
+            724028042,
+            728294084
+          ],
+          "median_ns": 728294084,
+          "input_bytes": 302500001,
+          "rows_examined": 5000000,
+          "error_count": 5000,
+          "retained_errors": 100,
+          "managed_bytes": 1496935,
+          "package_file": "/private/tmp/licanius-pr7-baseline-site/licanius/__init__.py",
+          "extension_file": "/private/tmp/licanius-pr7-baseline-site/licanius/_native.abi3.so",
+          "rows_per_second": 6865358.527339075,
+          "input_bytes_per_second": 415354192.2770857,
+          "decoded_python_object_bytes": 0,
+          "normalized_python_object_bytes": null,
+          "external_rss_baseline_bytes": 329777152,
+          "external_rss_peak_bytes": 329940992,
+          "external_rss_delta_bytes": 163840,
+          "external_rss_samples": 1190,
+          "external_rss_interval_ms": 0.5
+        },
+        {
+          "repetition": 2,
+          "engine": "python_json_rows",
+          "timings_ns": [
+            1387279500,
+            1379554417,
+            1386277542,
+            1382502333,
+            1365773000
+          ],
+          "median_ns": 1382502333,
+          "input_bytes": 302500001,
+          "rows_examined": 5000000,
+          "error_count": 5000,
+          "retained_errors": 100,
+          "managed_bytes": 32443,
+          "package_file": "/private/tmp/licanius-pr7-baseline-site/licanius/__init__.py",
+          "extension_file": "/private/tmp/licanius-pr7-baseline-site/licanius/_native.abi3.so",
+          "rows_per_second": 3616630.424883341,
+          "input_bytes_per_second": 218806141.42876822,
+          "decoded_python_object_bytes": 1123948148,
+          "normalized_python_object_bytes": null,
+          "external_rss_baseline_bytes": 330137600,
+          "external_rss_peak_bytes": 1801732096,
+          "external_rss_delta_bytes": 1471594496,
+          "external_rss_samples": 2214,
+          "external_rss_interval_ms": 0.5
+        }
+      ]
+    },
+    "candidate": {
+      "wheel": "/private/tmp/licanius-pr7-candidate/licanius-0.5.1-cp311-abi3-macosx_11_0_arm64.whl",
+      "wheel_sha256": "61460327743899f521c4012ac5fe9d9d359a86e8ffd04092c022d08b8f9d72d4",
+      "medians": {
+        "native": {
+          "median_ns": 765037000,
+          "latency_ns": [
+            765037000,
+            766551458,
+            764169291
+          ],
+          "rows_per_second": 6535631.60997442,
+          "input_bytes_per_second": 395405713.71057874
+        },
+        "python_json_rows": {
+          "median_ns": 1407924334,
+          "latency_ns": [
+            1407924334,
+            1417269292,
+            1379466084
+          ],
+          "rows_per_second": 3551327.212162525,
+          "input_bytes_per_second": 214855297.0460982
+        }
+      },
+      "baseline_to_native_ratio": 1.8403349563485165,
+      "runs": [
+        {
+          "repetition": 0,
+          "engine": "native",
+          "timings_ns": [
+            755296709,
+            760528250,
+            765037000,
+            766713375,
+            767460666
+          ],
+          "median_ns": 765037000,
+          "input_bytes": 302500001,
+          "rows_examined": 5000000,
+          "error_count": 5000,
+          "retained_errors": 100,
+          "managed_bytes": 1496935,
+          "package_file": "/private/tmp/licanius-pr7-candidate-site/licanius/__init__.py",
+          "extension_file": "/private/tmp/licanius-pr7-candidate-site/licanius/_native.abi3.so",
+          "rows_per_second": 6535631.60997442,
+          "input_bytes_per_second": 395405713.71057874,
+          "decoded_python_object_bytes": 0,
+          "normalized_python_object_bytes": null,
+          "external_rss_baseline_bytes": 329777152,
+          "external_rss_peak_bytes": 329957376,
+          "external_rss_delta_bytes": 180224,
+          "external_rss_samples": 1280,
+          "external_rss_interval_ms": 0.5
+        },
+        {
+          "repetition": 0,
+          "engine": "python_json_rows",
+          "timings_ns": [
+            1381034292,
+            1407924334,
+            1443820250,
+            1419747167,
+            1386673125
+          ],
+          "median_ns": 1407924334,
+          "input_bytes": 302500001,
+          "rows_examined": 5000000,
+          "error_count": 5000,
+          "retained_errors": 100,
+          "managed_bytes": 32443,
+          "package_file": "/private/tmp/licanius-pr7-candidate-site/licanius/__init__.py",
+          "extension_file": "/private/tmp/licanius-pr7-candidate-site/licanius/_native.abi3.so",
+          "rows_per_second": 3551327.212162525,
+          "input_bytes_per_second": 214855297.0460982,
+          "decoded_python_object_bytes": 1123948148,
+          "normalized_python_object_bytes": null,
+          "external_rss_baseline_bytes": 329809920,
+          "external_rss_peak_bytes": 1801338880,
+          "external_rss_delta_bytes": 1471528960,
+          "external_rss_samples": 2245,
+          "external_rss_interval_ms": 0.5
+        },
+        {
+          "repetition": 1,
+          "engine": "python_json_rows",
+          "timings_ns": [
+            1417269292,
+            1397375958,
+            1418351792,
+            1400767000,
+            1419198625
+          ],
+          "median_ns": 1417269292,
+          "input_bytes": 302500001,
+          "rows_examined": 5000000,
+          "error_count": 5000,
+          "retained_errors": 100,
+          "managed_bytes": 32443,
+          "package_file": "/private/tmp/licanius-pr7-candidate-site/licanius/__init__.py",
+          "extension_file": "/private/tmp/licanius-pr7-candidate-site/licanius/_native.abi3.so",
+          "rows_per_second": 3527911.0527711906,
+          "input_bytes_per_second": 213438619.39823923,
+          "decoded_python_object_bytes": 1123948148,
+          "normalized_python_object_bytes": null,
+          "external_rss_baseline_bytes": 330088448,
+          "external_rss_peak_bytes": 1801617408,
+          "external_rss_delta_bytes": 1471528960,
+          "external_rss_samples": 2239,
+          "external_rss_interval_ms": 0.5
+        },
+        {
+          "repetition": 1,
+          "engine": "native",
+          "timings_ns": [
+            764777416,
+            774811000,
+            759385500,
+            766551458,
+            796538375
+          ],
+          "median_ns": 766551458,
+          "input_bytes": 302500001,
+          "rows_examined": 5000000,
+          "error_count": 5000,
+          "retained_errors": 100,
+          "managed_bytes": 1496935,
+          "package_file": "/private/tmp/licanius-pr7-candidate-site/licanius/__init__.py",
+          "extension_file": "/private/tmp/licanius-pr7-candidate-site/licanius/_native.abi3.so",
+          "rows_per_second": 6522719.313645869,
+          "input_bytes_per_second": 394624519.78011894,
+          "decoded_python_object_bytes": 0,
+          "normalized_python_object_bytes": null,
+          "external_rss_baseline_bytes": 330072064,
+          "external_rss_peak_bytes": 330219520,
+          "external_rss_delta_bytes": 147456,
+          "external_rss_samples": 1245,
+          "external_rss_interval_ms": 0.5
+        },
+        {
+          "repetition": 2,
+          "engine": "native",
+          "timings_ns": [
+            757678167,
+            760373250,
+            798911709,
+            773169833,
+            764169291
+          ],
+          "median_ns": 764169291,
+          "input_bytes": 302500001,
+          "rows_examined": 5000000,
+          "error_count": 5000,
+          "retained_errors": 100,
+          "managed_bytes": 1496935,
+          "package_file": "/private/tmp/licanius-pr7-candidate-site/licanius/__init__.py",
+          "extension_file": "/private/tmp/licanius-pr7-candidate-site/licanius/_native.abi3.so",
+          "rows_per_second": 6543052.77493806,
+          "input_bytes_per_second": 395854694.1923632,
+          "decoded_python_object_bytes": 0,
+          "normalized_python_object_bytes": null,
+          "external_rss_baseline_bytes": 329777152,
+          "external_rss_peak_bytes": 329957376,
+          "external_rss_delta_bytes": 180224,
+          "external_rss_samples": 1235,
+          "external_rss_interval_ms": 0.5
+        },
+        {
+          "repetition": 2,
+          "engine": "python_json_rows",
+          "timings_ns": [
+            1360947416,
+            1372367500,
+            1381704250,
+            1387115875,
+            1379466084
+          ],
+          "median_ns": 1379466084,
+          "input_bytes": 302500001,
+          "rows_examined": 5000000,
+          "error_count": 5000,
+          "retained_errors": 100,
+          "managed_bytes": 32443,
+          "package_file": "/private/tmp/licanius-pr7-candidate-site/licanius/__init__.py",
+          "extension_file": "/private/tmp/licanius-pr7-candidate-site/licanius/_native.abi3.so",
+          "rows_per_second": 3624590.744196941,
+          "input_bytes_per_second": 219287740.7488331,
+          "decoded_python_object_bytes": 1123948148,
+          "normalized_python_object_bytes": null,
+          "external_rss_baseline_bytes": 329826304,
+          "external_rss_peak_bytes": 1801420800,
+          "external_rss_delta_bytes": 1471594496,
+          "external_rss_samples": 2242,
+          "external_rss_interval_ms": 0.5
+        }
+      ]
+    }
+  },
+  "rounds": [
+    {
+      "repetition": 0,
+      "wheel_order": [
+        "baseline",
+        "candidate"
+      ],
+      "engine_order": [
+        "native",
+        "python_json_rows"
+      ]
+    },
+    {
+      "repetition": 1,
+      "wheel_order": [
+        "candidate",
+        "baseline"
+      ],
+      "engine_order": [
+        "python_json_rows",
+        "native"
+      ]
+    },
+    {
+      "repetition": 2,
+      "wheel_order": [
+        "baseline",
+        "candidate"
+      ],
+      "engine_order": [
+        "native",
+        "python_json_rows"
+      ]
+    }
+  ],
+  "paired_latency": {
+    "native": {
+      "change_percent_by_round": [
+        6.239196812080605,
+        6.710643089371127,
+        4.925923165950086
+      ],
+      "median_change_percent": 6.239196812080605
+    },
+    "python_json_rows": {
+      "change_percent_by_round": [
+        -1.7822600190412263,
+        2.7117228818518857,
+        -0.2196198102184299
+      ],
+      "median_change_percent": -0.2196198102184299
+    }
+  }
+}
