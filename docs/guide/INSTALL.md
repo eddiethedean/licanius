@@ -1,6 +1,6 @@
-# Install Licanius 0.5.1
+# Install Licanius 0.6.0
 
-Use CPython 3.11 or newer. Licanius wheels include the Rust extension. The Python-record path needs only Licanius. The Arrow quickstart also uses PyArrow as its CPU Arrow producer.
+Use CPython 3.11 or newer. Licanius wheels include the Rust extension. Python records and flat JSON need only Licanius. The Arrow quickstart also uses PyArrow as its CPU Arrow producer.
 
 ## Install in a virtual environment
 
@@ -16,26 +16,26 @@ In Windows PowerShell, activate it with `.\.venv\Scripts\Activate.ps1`. You can 
 ### Python records
 
 ```bash
-python -m pip install --only-binary=:all: "licanius==0.5.1"
+python -m pip install --only-binary=:all: "licanius==0.6.0"
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ```
 
-The check prints `0.5.1`. This is the path for native Windows ARM64. [Validate your first Python records](QUICKSTART.md#python-records)
+The check prints `0.6.0`. This is the path for native Windows ARM64. [Validate your first Python records](QUICKSTART.md#python-records) · [Validate flat JSON](JSON.md)
 
 ### Arrow tables, batches, and streams
 
 To run the Arrow examples, install both wheels on regular CPython 3.11–3.14. The pinned PyArrow wheel requires glibc 2.28+ on glibc-based Linux and macOS 12+ on both Mac architectures. See the table below for Linux musl and Windows.
 
 ```bash
-python -m pip install --only-binary=:all: "licanius==0.5.1" "pyarrow==23.0.1"
+python -m pip install --only-binary=:all: "licanius==0.6.0" "pyarrow==23.0.1"
 python -c "from importlib.metadata import version; import licanius, pyarrow; print(version('licanius'), pyarrow.__version__)"
 ```
 
-The check prints `0.5.1 23.0.1`. Other producers can provide compatible Arrow C Data or C Stream exports. [Validate your first Arrow table](QUICKSTART.md#arrow-tables)
+The check prints `0.6.0 23.0.1`. Other producers can provide compatible Arrow C Data or C Stream exports. [Validate your first Arrow table](QUICKSTART.md#arrow-tables)
 
 ## Tested compatibility
 
-The Licanius `cp311-abi3` wheels target regular CPython 3.11+. The 0.5 CI wheel matrix exercises CPython 3.11 and 3.14 on Arrow-capable wheel targets and native CPython 3.14 for Windows ARM64 rows. The PyArrow column gives the platform requirements for the pinned producer on CPython 3.11–3.14. [PyArrow 23.0.1 wheel files](https://pypi.org/project/pyarrow/23.0.1/#files)
+The Licanius `cp311-abi3` wheels target regular CPython 3.11+. The 0.6 CI wheel matrix exercises CPython 3.11 and 3.14 on Arrow-capable wheel targets and native CPython 3.14 for Windows ARM64 rows and flat JSON. The PyArrow column gives the platform requirements for the pinned producer on CPython 3.11–3.14. [PyArrow 23.0.1 wheel files](https://pypi.org/project/pyarrow/23.0.1/#files)
 
 | Platform | Architecture | Licanius wheel | Python records | PyArrow 23.0.1 wheel requirement |
 |---|---|---|---|---|

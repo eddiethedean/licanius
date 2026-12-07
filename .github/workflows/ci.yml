@@ -188,7 +188,7 @@ jobs:
           python -m pip install 'pytest==9.1.1'
           python -m pip install --no-deps dist/*.whl
           python -c "import importlib.util as u; assert u.find_spec('pyarrow') is None"
-          python -m pytest -q tests/test_phase_06.py
+          python -m pytest -q tests/test_phase_06.py tests/test_prepare_docs.py::test_flat_json_guide
       - name: Install and test on the build interpreter
         if: ${{ !startsWith(matrix.name, 'musllinux-') && matrix.name != 'windows-arm64' }}
         shell: bash
@@ -265,7 +265,7 @@ jobs:
           python -m pip install pytest==9.1.1
           python -m pip install --no-deps dist/*.whl
           python -c "import importlib.util as u; assert u.find_spec(\"pyarrow\") is None"
-          python -m pytest -q -p no:cacheprovider tests/test_phase_06.py
+          python -m pytest -q -p no:cacheprovider tests/test_phase_06.py tests/test_prepare_docs.py::test_flat_json_guide
           python -m pip install -r requirements-test.txt
           pytest_status=0
           python -m pytest -q -p no:cacheprovider || pytest_status=$?
@@ -507,4 +507,67 @@ jobs:
           name: phase-0.3-native-x86-64-evidence
           path: ${{ runner.temp }}/phase-0.3-evidence/
           if-no-files-found: error
+          retention-days: 30
+
+  phase-06-evidence:
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'phase-0.6-evidence')
+    needs: release-wheel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-manylinux-x86_64
+          path: candidate
+      - name: Install the CI and published baseline wheels
+        run: |
+          python -m pip install psutil==7.2.2 pydantic==2.13.4 msgspec==0.20.0
+          python -m pip download --only-binary=:all: --no-deps licanius==0.5.1 -d published
+          python -m pip install --no-deps --target candidate-site candidate/*.whl
+          python -m pip install --no-deps --target published-site published/*.whl
+          python - published/*.whl <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          import sys
+
+          wheel = Path(sys.argv[1])
+          manifest = json.loads(Path("docs/releases/0.5.1-pypi-manifest.json").read_text())
+          if hashlib.sha256(wheel.read_bytes()).hexdigest() != manifest["files"][wheel.name]:
+              raise SystemExit("published baseline wheel differs from the 0.5.1 manifest")
+          PY
+      - name: Run Phase 0.6 release benchmarks
+        run: |
+          mkdir -p evidence
+          cp Cargo.lock evidence/
+          git rev-parse HEAD > evidence/commit.txt
+          git rev-parse HEAD^{tree} > evidence/tree.txt
+          python -m pip freeze > evidence/requirements.txt
+          {
+            date -u
+            uname -a
+            lscpu
+            free -b
+            uptime
+            python --version
+            printf 'Runner image %s %s\n' "$ImageOS" "$ImageVersion"
+            printf 'Wheel build toolchain: Rust %s and locked release build\n' "$RUSTUP_TOOLCHAIN"
+            cat requirements-build.txt
+            sha256sum published/*.whl candidate/*.whl
+          } > evidence/environment.txt
+          set -x
+          python benchmarks/run_phase_06_controls.py \
+            --site candidate-site --wheel candidate/*.whl \
+            --baseline-site published-site --baseline-wheel published/*.whl \
+            --output evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase-0.6-evidence-linux-x86_64
+          path: evidence/
+          if-no-files-found: warn
           retention-days: 30

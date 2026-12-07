@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers Licanius 0.5.1 and the Phase 0.6 candidate API. The validation method signatures are shared by 0.5.x, 0.4.0, and 0.3.0. Where 0.2.0 differs, use the synchronized version tabs to see its signature. PyArrow is optional and is only needed when you use it as an Arrow producer.
+This reference covers Licanius 0.6.0. The Arrow and Python row signatures are shared by 0.5.x, 0.4.0, and 0.3.0. Where 0.2.0 differs, use the synchronized version tabs to see its signature. PyArrow is optional and is only needed when you use it as an Arrow producer.
 
 | Task | Method |
 |---|---|

@@ -98,6 +98,7 @@ nav:
       - Benchmark your pipeline: docs/guide/BENCHMARK_PIPELINE.md
       - Benchmark reproduction: benchmarks/README.md
   - Project:
+      - 0.6.0 release notes: docs/releases/0.6.0.md
       - 0.5.1 release notes: docs/releases/0.5.1.md
       - Changelog: CHANGELOG.md
       - Upgrade from 0.3 to 0.4: docs/guide/UPGRADE_04.md

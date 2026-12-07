@@ -1,6 +1,6 @@
 # Validate flat JSON
 
-The 0.6.0 candidate adds a native JSON path for a single UTF-8 document containing a top-level array of flat records. It accepts exact built-in bytes, scans directly in Rust, and does not require PyArrow.
+Licanius 0.6.0 adds a native JSON path for a single UTF-8 document containing a top-level array of flat records. It accepts exact built-in bytes, scans directly in Rust, and does not require PyArrow.
 
 ## Validate and normalize an order array
 
