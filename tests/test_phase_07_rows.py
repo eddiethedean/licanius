@@ -11,6 +11,7 @@ from licanius import (
     Ge,
     LimitExceededError,
     OneOf,
+    MaxLength,
     MinLength,
     PositiveFloat,
     PositiveInt,
@@ -56,6 +57,45 @@ VALID = {
     "tags": [],
     "quantities": [[], [0, 2]],
 }
+
+
+def test_nested_text_bulk_unicode_boundaries_and_precedence():
+    class Text(ValidationModel):
+        text: str
+
+    class Record(ValidationModel):
+        value: Text
+
+    schema = Record.compile()
+    for text in (
+        "a",
+        "é" * 9,
+        "😀" * 64,
+        "x" * 65,
+        "界" * 128,
+    ):
+        assert schema.validate_row({"value": {"text": text}}).valid
+
+    report = schema.validate_row({"value": {"text": "\ud800"}})
+    assert [(issue.code, issue.path) for issue in report.errors] == [
+        ("invalid_unicode", ("value", "text")),
+    ]
+
+    class LimitedText(ValidationModel):
+        text: Annotated[str, MaxLength(1)]
+
+    class LimitedRecord(ValidationModel):
+        value: LimitedText
+
+    limited = LimitedRecord.compile()
+    report = limited.validate_row({"value": {"text": "😀😀"}})
+    assert [(issue.code, issue.path) for issue in report.errors] == [
+        ("max_length", ("value", "text")),
+    ]
+    report = limited.validate_row({"value": {"text": "\ud800"}})
+    assert [(issue.code, issue.path) for issue in report.errors] == [
+        ("invalid_unicode", ("value", "text")),
+    ]
 
 
 def test_nested_rows_keep_declared_order_and_typed_paths():

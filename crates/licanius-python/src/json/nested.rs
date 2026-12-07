@@ -148,7 +148,7 @@ pub(super) fn validate(
             schema,
             nested,
             workspace: &mut workspace,
-            builder: PythonOutput(py),
+            builder: PythonOutput(py, nested),
             coerce: options.coerce,
             max_rows: options.max_rows,
             output: Some(PyList::empty(py)),
@@ -281,14 +281,18 @@ trait Output {
     fn object_value(&self, object: Self::Object) -> Self::Value;
     fn list_value(&self, list: Self::List) -> Self::Value;
     fn append(&self, list: &Self::List, value: Self::Value) -> Result<(), Self::Error>;
-    fn set(&self, object: &Self::Object, name: &str, value: Self::Value)
-    -> Result<(), Self::Error>;
+    fn set(
+        &self,
+        object: &Self::Object,
+        name_id: u32,
+        value: Self::Value,
+    ) -> Result<(), Self::Error>;
     fn leaf(&self, leaf: Leaf<'_>) -> Result<Self::Value, Self::Error>;
 }
 
-struct PythonOutput<'py>(Python<'py>);
+struct PythonOutput<'py, 'schema>(Python<'py>, &'schema NestedSchema);
 
-impl<'py> Output for PythonOutput<'py> {
+impl<'py> Output for PythonOutput<'py, '_> {
     type Value = Bound<'py, PyAny>;
     type Object = Bound<'py, PyDict>;
     type List = Bound<'py, PyList>;
@@ -314,8 +318,8 @@ impl<'py> Output for PythonOutput<'py> {
         list.append(value)
     }
 
-    fn set(&self, object: &Self::Object, name: &str, value: Self::Value) -> PyResult<()> {
-        object.set_item(name, value)
+    fn set(&self, object: &Self::Object, name_id: u32, value: Self::Value) -> PyResult<()> {
+        object.set_item(self.1.python_name(name_id).bind(self.0), value)
     }
 
     fn leaf(&self, leaf: Leaf<'_>) -> PyResult<Self::Value> {
@@ -342,7 +346,7 @@ impl Output for ReportOnly {
     fn append(&self, (): &(), (): ()) -> Result<(), Infallible> {
         Ok(())
     }
-    fn set(&self, (): &(), _: &str, (): ()) -> Result<(), Infallible> {
+    fn set(&self, (): &(), _: u32, (): ()) -> Result<(), Infallible> {
         Ok(())
     }
     fn leaf(&self, _: Leaf<'_>) -> Result<(), Infallible> {
@@ -520,7 +524,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     }
                     if let (Some(object), Some(value)) = (&output_object, value) {
                         self.builder
-                            .set(object, self.nested.name(field.name_id), value)
+                            .set(object, field.name_id, value)
                             .map_err(ScanError::Output)?;
                     } else if self.workspace.error_count != valid_before {
                         output_object = None;

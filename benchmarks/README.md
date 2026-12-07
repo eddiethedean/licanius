@@ -514,3 +514,47 @@ Run `python benchmarks/check_phase_06_json_parity.py` with each wheel in a separ
 Use `run_phase_06_controls.py --inherited-only` with the same two wheels and sites to reproduce the nine Python row controls.
 
 [Phase 0.6 optimization benchmarks and criteria](../docs/benchmark-results/phase-0.6-json-optimization.md)
+
+## Phase 0.7 nested competitor benchmarks
+
+Run from the Phase 0.7 candidate checkout with CPython 3.11. Install the candidate and its Phase 0.7 predecessor in separate environments. Install the published 0.6.0 wheel in a third environment for inherited flat controls. The runner verifies each installed native module against its wheel and checks the published wheel against the repository manifest. It records wheel and native-module hashes, source revisions, build flags, and fixture hashes.
+
+```bash
+python3.11 -m venv "$benchmark_run/candidate"
+python3.11 -m venv "$benchmark_run/previous"
+python3.11 -m venv "$benchmark_run/published"
+candidate_python="$benchmark_run/candidate/bin/python"
+previous_python="$benchmark_run/previous/bin/python"
+published_python="$benchmark_run/published/bin/python"
+previous_revision="<full commit for the prior Phase 0.7 build>"
+"$candidate_python" -m pip install maturin==1.14.1 psutil==7.2.2 \
+  pydantic==2.13.4 pydantic-core==2.46.4 typing-extensions==4.15.0 \
+  msgspec==0.20.0 pyarrow==23.0.1 polars==1.39.3 numpy==2.4.3
+"$previous_python" -m pip install maturin==1.14.1 psutil==7.2.2 \
+  pydantic==2.13.4 pydantic-core==2.46.4 typing-extensions==4.15.0 \
+  msgspec==0.20.0 pyarrow==23.0.1 polars==1.39.3 numpy==2.4.3
+"$published_python" -m pip install psutil==7.2.2 pyarrow==23.0.1 numpy==2.4.3
+"$candidate_python" -m maturin build --release --locked --interpreter "$candidate_python" \
+  --out "$benchmark_run/candidate-wheel"
+git worktree add "$benchmark_run/previous-source" "$previous_revision"
+(
+  cd "$benchmark_run/previous-source"
+  "$previous_python" -m maturin build --release --locked --interpreter "$previous_python" \
+    --out "$benchmark_run/previous-wheel"
+)
+"$candidate_python" -m pip download --only-binary=:all: --no-deps licanius==0.6.0 \
+  --dest "$benchmark_run/published-wheel"
+"$candidate_python" -m pip install --no-deps "$benchmark_run"/candidate-wheel/licanius-*.whl
+"$previous_python" -m pip install --no-deps "$benchmark_run"/previous-wheel/licanius-*.whl
+"$published_python" -m pip install --no-deps "$benchmark_run"/published-wheel/licanius-*.whl
+"$candidate_python" benchmarks/run_phase_07.py --suite all \
+  --wheel "$benchmark_run"/candidate-wheel/licanius-*.whl \
+  --previous-python "$previous_python" \
+  --previous-wheel "$benchmark_run"/previous-wheel/licanius-*.whl \
+  --previous-revision "$previous_revision" \
+  --baseline-python "$published_python" \
+  --baseline-wheel "$benchmark_run"/published-wheel/licanius-*.whl \
+  --output "$benchmark_run/phase-0.7-local.json"
+```
+
+Use `--suite primary` for strict JSON, `--suite peers` for nested peers and retained outputs, `--suite controls` for compact workspace and flat regression cases, or `--suite flat` for the flat comparison alone. Repeat `--case WORKLOAD:ROWS:VARIANT[:WIDTH[:DEPTH]]` and `--engine ENGINE` for focused paired runs, such as `--case arrow_predicate:500000:sparse --engine native_arrow`. The `json_siblings` cases hold total child objects at 100,000 while changing each list width among 10, 100 and 1,000. For a smoke run, add `--max-rows 10000 --rounds 1 --reps 1`. The full run stages a temporary 500K-order JSON document and can use several GiB of process memory when Python peers decode or materialize it. Run the full matrix on an idle machine with enough memory for the largest case. The [local study](../docs/benchmark-results/phase-0.7-competitors.md) describes exactly what each peer returned.

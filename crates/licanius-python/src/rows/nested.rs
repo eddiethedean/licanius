@@ -50,6 +50,7 @@ pub(crate) struct Field {
 pub(crate) struct NestedSchema {
     root: Arc<Node>,
     names: Vec<String>,
+    python_names: Vec<Py<PyString>>,
     max_active_slots: usize,
     root_fields: usize,
     arrow_schema: Arc<ArrowSchema>,
@@ -62,6 +63,10 @@ impl NestedSchema {
 
     pub(crate) fn name(&self, id: u32) -> &str {
         &self.names[id as usize]
+    }
+
+    pub(crate) fn python_name(&self, id: u32) -> &Py<PyString> {
+        &self.python_names[id as usize]
     }
 
     pub(crate) fn root_field_count(&self) -> usize {
@@ -176,9 +181,24 @@ impl NestedSchema {
         let ArrowDataType::Struct(fields) = arrow.data_type(&root) else {
             return Err(schema_error("nested Arrow schema root must be a struct"));
         };
+        let mut python_names = Vec::new();
+        python_names
+            .try_reserve_exact(parser.names.len())
+            .map_err(|_| {
+                pyo3::exceptions::PyMemoryError::new_err(
+                    "could not reserve nested Python field names",
+                )
+            })?;
+        python_names.extend(
+            parser
+                .names
+                .iter()
+                .map(|name| PyString::new(tree.py(), name).unbind()),
+        );
         Ok(Self {
             root,
             names: parser.names,
+            python_names,
             max_active_slots,
             root_fields,
             arrow_schema: Arc::new(ArrowSchema::new(fields)),
@@ -513,10 +533,19 @@ impl NestedSchema {
         let pending_start = workspace.pending.len();
         let mut pending_count = 0usize;
         let mut extra_count = 0usize;
-        for (key, item) in value.iter() {
+        for (ordinal, (key, item)) in value.iter().enumerate() {
             let exact_string = key.cast_exact::<PyString>().ok();
             let found = if let Some(key) = exact_string {
-                lookup_key(key, *max_key_chars, |name| lookup.get(name).copied())?
+                lookup_key(key, *max_key_chars, |name| {
+                    if fields
+                        .get(ordinal)
+                        .is_some_and(|field| self.name(field.name_id) == name)
+                    {
+                        Some(ordinal)
+                    } else {
+                        lookup.get(name).copied()
+                    }
+                })?
             } else {
                 None
             };

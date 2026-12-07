@@ -106,6 +106,34 @@ def test_nested_json_checks_keys_in_skipped_wrong_shape_and_unknown_subtrees():
     assert len(issue.path[-1].encode("utf-8")) <= 256
 
 
+def test_nested_json_duplicate_key_state_is_scoped_to_open_objects():
+    class Item(ValidationModel):
+        label: str
+
+    class Record(ValidationModel):
+        items: list[Item]
+
+    schema = Record.compile()
+    siblings = b'[{"items":[' + b",".join(
+        b'{"label":"same"}' for _ in range(1000)
+    ) + b"]}]"
+    report = schema.validate_json(siblings)
+    assert report.valid
+    assert report.rows_examined == 1
+
+    duplicate_in_child = b'[{"items":[{"label":"first","label":"second"}]}]'
+    with pytest.raises(JsonDocumentError) as error:
+        schema.validate_json(duplicate_in_child)
+    assert error.value.code == "duplicate_key"
+
+    duplicate_in_parent = (
+        b'[{"items":[{"label":"child"}],"items":[{"label":"second"}]}]'
+    )
+    with pytest.raises(JsonDocumentError) as error:
+        schema.validate_json(duplicate_in_parent)
+    assert error.value.code == "duplicate_key"
+
+
 class JsonItems(ValidationModel):
     items: list[UInt64]
 

@@ -5,45 +5,24 @@ use pyo3::types::{PyBytes, PyString};
 
 use crate::errors::invalid_option;
 
-// Bulk reading pays off for short ruled strings. Both the UCS-4 input and
-// its UTF-8 encoding fit in the schema's existing regex/format reservation.
-const SHORT_TEXT_POINTS: usize = 64;
+// Inline UCS-4 storage avoids one stable-ABI read call per character on short
+// strings without adding a separate allocation to the checked workspace.
+const SHORT_TEXT_POINTS: usize = 128;
 
-fn short_utf8<'a>(
-    value: &Bound<'_, PyString>,
-    count: usize,
-    scratch: &'a mut [u8],
-) -> PyResult<Option<&'a str>> {
-    let (utf8, rest) = scratch.split_at_mut(4 * count);
-    // SAFETY: all bit patterns are valid u32s and the scratch is exclusively
-    // borrowed. The caller allows up to align_of::<u32>() - 1 bytes of padding.
-    let (_, aligned, _) = unsafe { rest.align_to_mut::<u32>() };
-    let points = &mut aligned[..count];
-    // SAFETY: the exact str stays live while attached to Python. The caller
-    // supplied its code-point length and the aligned output needs no terminator.
-    if unsafe {
-        pyo3::ffi::PyUnicode_AsUCS4(value.as_ptr(), points.as_mut_ptr(), count as isize, 0)
-    }
-    .is_null()
-    {
-        return Err(PyErr::fetch(value.py()));
-    }
-    let mut written = 0;
-    for &point in points.iter() {
-        let Some(ch) = char::from_u32(point) else {
-            return Ok(None);
-        };
-        written += ch.encode_utf8(&mut utf8[written..]).len();
-    }
-    Ok(Some(
-        std::str::from_utf8(&utf8[..written]).expect("encoded Unicode scalars"),
-    ))
-}
-
-#[derive(Default)]
 pub(super) struct TextScratch {
     regex: PatternScratch,
     staging: Vec<u8>,
+    unicode: [u32; SHORT_TEXT_POINTS],
+}
+
+impl Default for TextScratch {
+    fn default() -> Self {
+        Self {
+            regex: PatternScratch::default(),
+            staging: Vec::new(),
+            unicode: [0; SHORT_TEXT_POINTS],
+        }
+    }
 }
 
 impl TextScratch {
@@ -60,6 +39,7 @@ impl TextScratch {
         Ok(Self {
             regex: PatternScratch::try_new(schema.max_pattern_states())?,
             staging,
+            unicode: [0; SHORT_TEXT_POINTS],
         })
     }
 
@@ -83,26 +63,49 @@ impl TextScratch {
             return Ok(Some(ErrorCode::TypeMismatch));
         };
         let count = value.as_any().len()?;
-        if let Some(rules) = rules
-            && (1..=SHORT_TEXT_POINTS).contains(&count)
-            && rules.staging_bytes() != 0
-        {
-            let needed = 2 * size_of::<u32>() * count + align_of::<u32>() - 1;
-            if needed <= self.staging.capacity() {
-                if self.staging.len() < needed {
-                    self.staging.resize(needed, 0);
-                }
-                let Some(text) = short_utf8(value, count, &mut self.staging[..needed])? else {
+        if (1..=SHORT_TEXT_POINTS).contains(&count) {
+            let points = &mut self.unicode[..count];
+            // SAFETY: the exact str stays live while attached to Python. The
+            // code-point length matches this aligned, sufficiently large buffer.
+            if unsafe {
+                pyo3::ffi::PyUnicode_AsUCS4(value.as_ptr(), points.as_mut_ptr(), count as isize, 0)
+            }
+            .is_null()
+            {
+                return Err(PyErr::fetch(value.py()));
+            }
+            let mut bytes = 0u64;
+            for &point in points.iter() {
+                let Some(ch) = char::from_u32(point) else {
                     return Ok(Some(ErrorCode::InvalidUnicode));
                 };
-                if let Some(code) = rules.check_text_prefix(text.chars(), count, text.len() as u64)
-                {
-                    return Ok(Some(code));
-                }
-                return rules
-                    .check_text_tail(text, &mut self.regex)
-                    .map_err(invalid_option);
+                bytes = bytes.checked_add(ch.len_utf8() as u64).ok_or_else(|| {
+                    pyo3::exceptions::PyOverflowError::new_err("UTF-8 length overflow")
+                })?;
             }
+            let chars = || points.iter().copied().filter_map(char::from_u32);
+            let Some(rules) = rules else {
+                return Ok(None);
+            };
+            if let Some(code) = rules
+                .check_text_prefix(chars(), count, bytes)
+                .or_else(|| rules.check_text_size(bytes))
+            {
+                return Ok(Some(code));
+            }
+            if rules.staging_bytes() == 0 {
+                return Ok(None);
+            }
+            self.staging.clear();
+            for ch in chars() {
+                self.staging
+                    .extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
+            }
+            let text = std::str::from_utf8(&self.staging)
+                .map_err(|error| pyo3::exceptions::PyUnicodeError::new_err(error.to_string()))?;
+            return rules
+                .check_text_tail(text, &mut self.regex)
+                .map_err(invalid_option);
         }
         let read = |index| {
             // SAFETY: the exact immutable str stays live and the interpreter is

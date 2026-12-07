@@ -735,6 +735,8 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         workspace: &mut ReaderWorkspace,
         depth: usize,
     ) -> Result<(), ReadError> {
+        let key_base = workspace.keys.len();
+        let key_storage_base = workspace.key_storage.len();
         let (object, empty) = self.begin_object(workspace, depth)?;
         if empty {
             return Ok(());
@@ -744,6 +746,8 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
             self.require_colon()?;
             self.skip_value(workspace, depth + 1)?;
             if self.finish_object_member(workspace)? {
+                workspace.keys.truncate(key_base);
+                workspace.key_storage.truncate(key_storage_base);
                 return Ok(());
             }
         }

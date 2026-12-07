@@ -1,8 +1,14 @@
 # Benchmark results
 
-Compare complete validation calls on Arrow data, Python records, and flat JSON. Each table identifies the measured workload and reporting contract.
+Compare validation calls on Arrow data, Python records, and JSON. Each table identifies the measured workload and reporting contract.
 
 <div class="lc-doc-cards" markdown="block">
+
+-   **Phase 0.7 candidate**
+
+    Nested Python and Arrow validation, native nested JSON, and explicit normalization on a shared macOS ARM64 host.
+
+    [Compare nested validation paths](benchmark-results/phase-0.7-competitors.md) · [Optimization results](benchmark-results/phase-0.7-optimization.md)
 
 -   **Licanius 0.6.0**
 
