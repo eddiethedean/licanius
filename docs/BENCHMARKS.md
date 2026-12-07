@@ -42,6 +42,8 @@ For one million orders with 1,000 findings, the native JSON path took **240.456 
 
 ![Primary strict JSON latency and managed workspace across three input sizes](benchmark-graphics/phase-0.6.0-flat-json.png)
 
+The [flat JSON competitor study](benchmark-results/phase-0.6-competitors.md) adds Pydantic and msgspec, faster decoder baselines, and end-to-end columnar pipelines. It measures coercibility checks and retained normalized dictionaries separately.
+
 ## 0.5.1 Python record benchmarks
 
 On Apple M4 Pro, the installed 0.5.1 candidate used 19%–56% less wall time than Pydantic 2.13.4 by paired median across eight cases. Each case used 100,000 prepared dictionaries. Licanius returned an exact summarized report with cap 100. Pydantic returned dictionaries on valid input and built an exception containing all 1,000 errors on sparse input. [Workloads, controls and raw samples](releases/0.5.1.md#apple-m4-pro-performance)

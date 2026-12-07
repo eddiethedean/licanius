@@ -95,6 +95,7 @@ nav:
   - Performance & production:
       - Production use: docs/guide/PRODUCTION.md
       - Benchmark results: docs/BENCHMARKS.md
+      - Flat JSON competitor benchmarks: docs/benchmark-results/phase-0.6-competitors.md
       - Benchmark your pipeline: docs/guide/BENCHMARK_PIPELINE.md
       - Benchmark reproduction: benchmarks/README.md
   - Project:

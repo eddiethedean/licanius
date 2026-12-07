@@ -487,3 +487,20 @@ python benchmarks/run_phase_06_controls.py \
 ~~~
 
 The JSON paths start with the same bytes. The inherited Python paths start with prepared dictionaries. Typed peers have different output and diagnostic behavior and are recorded separately. The runner checks the paired 1.25 primary ratio, constant managed bytes at 100K, 1M and 5M rows, and the 15% threshold for inherited row calls. It keeps the raw evidence if any check requires review.
+
+### 0.6 competitor benchmarks
+
+Use the verified macOS ARM64 0.6.0 candidate wheel and the project benchmark environment. Pin the extra peers and install the candidate separately from the benchmark dependencies.
+
+~~~bash
+python -m pip install pydantic==2.13.4 msgspec==0.20.0 orjson==3.11.8 \
+  polars==1.39.3 pyarrow==23.0.1 'pandera[polars]==0.36.0' proofframe==0.7.2 \
+  psutil==7.2.2 numpy==2.4.3 matplotlib==3.11.2
+python -m pip install --no-deps --target candidate-site dist/licanius-0.6.0-*.whl
+python benchmarks/run_phase_06_peers.py --site candidate-site --wheel dist/licanius-0.6.0-*.whl \
+  --revision 144b23e11ac231a714640a51e2dfdd11315b4364 --cpu 'Apple M4 Pro' \
+  --output phase-0.6-competitors.json
+python benchmarks/plot_phase_06_peers.py phase-0.6-competitors.json phase-0.6-competitors.png
+~~~
+
+Use repeatable `--case` or `--engine` flags for focused runs. The raw records preserve the output contract and compatibility probes separately from timings, including msgspec fail-fast cases and the columnar routes. [Competitor results and raw evidence](../docs/benchmark-results/phase-0.6-competitors.md)
