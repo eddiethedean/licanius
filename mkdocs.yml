@@ -1,5 +1,5 @@
 site_name: Licanius
-site_description: Fast data validation with predictable memory for Python.
+site_description: Batch validation for Arrow, Python dictionaries, and flat JSON.
 site_url: !ENV READTHEDOCS_CANONICAL_URL
 repo_url: https://github.com/eddiethedean/licanius
 repo_name: eddiethedean/licanius
@@ -75,73 +75,83 @@ not_in_nav: |
   /docs/releases/TEMPLATE.md
 
 nav:
-  - Overview: README.md
+  - Home: README.md
   - Get started:
       - Start here: docs/guide/QUICKSTART.md
       - Install and compatibility: docs/guide/INSTALL.md
+      - Choose a validation route: docs/guide/INPUTS.md
+      - Python records: docs/guide/ROWS.md
+      - Arrow validation: docs/guide/ARROW.md
+      - Flat JSON: docs/guide/JSON.md
   - Guides:
       - Define schemas and constraints: docs/guide/SCHEMAS.md
-      - Arrow validation: docs/guide/ARROW.md
-      - Validate a Parquet file: docs/guide/PARQUET.md
-      - Python records: docs/guide/ROWS.md
-      - Flat JSON: docs/guide/JSON.md
       - Validate CSV records: docs/guide/CSV_RECORDS.md
+      - Validate a Parquet file: docs/guide/PARQUET.md
       - Optional coercion: docs/guide/COERCION.md
       - Memory, limits, and diagnostics: docs/guide/RESOURCES.md
-  - Troubleshooting: docs/guide/TROUBLESHOOTING.md
+      - Production use: docs/guide/PRODUCTION.md
+      - Troubleshooting and FAQ: docs/guide/TROUBLESHOOTING.md
   - Reference:
       - Python API: docs/API.md
+      - JSON diagnostics and limits: docs/guide/JSON_DIAGNOSTICS.md
       - Rust core: docs/guide/RUST.md
-  - Performance & production:
-      - Production use: docs/guide/PRODUCTION.md
+  - Evaluate:
+      - Compatibility and support: docs/guide/COMPATIBILITY.md
       - Benchmark results: docs/BENCHMARKS.md
-      - Flat JSON competitor benchmarks: docs/benchmark-results/phase-0.6-competitors.md
-      - Flat JSON optimization benchmarks: docs/benchmark-results/phase-0.6-json-optimization.md
       - Benchmark your pipeline: docs/guide/BENCHMARK_PIPELINE.md
       - Benchmark reproduction: benchmarks/README.md
-  - Project:
-      - 0.6.0 release notes: docs/releases/0.6.0.md
-      - 0.5.1 release notes: docs/releases/0.5.1.md
-      - Changelog: CHANGELOG.md
-      - Upgrade from 0.3 to 0.4: docs/guide/UPGRADE_04.md
-      - Security: SECURITY.md
       - Dependencies: docs/DEPENDENCIES.md
       - Third-party notices: LICENSES/THIRD-PARTY-NOTICES.md
-      - Roadmap: ROADMAP.md
-      - Phase 0.6 plan: docs/phases/0.6.md
-  - Contribute:
-      - Contributing: CONTRIBUTING.md
-      - Architecture: docs/ARCHITECTURE.md
-      - SOLID refactor plan: docs/SOLID_REFACTOR_PLAN.md
-      - Refactor baseline: docs/refactor-baseline/README.md
-      - PR 5 workspace evidence: docs/refactor-baseline/pr5-workspace-macos-arm64.md
-      - PR 6 Arrow execution evidence: docs/refactor-baseline/pr6-arrow-execution-macos-arm64.md
-      - PR 7 closeout evidence: docs/refactor-baseline/pr7-closeout-macos-arm64.md
-      - Public Rust API baseline: docs/refactor-baseline/public-rust-api.md
-      - Engineering contract and proposals: docs/CONTRACT.md
-      - Testing: docs/TESTING.md
-      - Releasing: docs/RELEASING.md
-      - Documentation: docs/DOCUMENTATION.md
-  - Archive:
-      - Release records:
-          - 0.5.1 published-wheel peer benchmarks: docs/releases/0.5.1-text-peers.md
-          - 0.5.0: docs/releases/0.5.0.md
-          - 0.5.0 text and binary peer benchmarks: docs/releases/0.5.0-text-peers.md
-          - 0.5 candidate verification: docs/releases/phase-0.5-candidate.md
-          - 0.4.0: docs/releases/0.4.0.md
-          - 0.3.0: docs/releases/0.3.0.md
-          - 0.3 candidate: docs/releases/phase-0.3-candidate.md
-          - 0.2.0: docs/releases/0.2.0.md
-      - Phase plans:
-          - Phase 0.5: docs/phases/0.5.md
-          - Phase 0.4: docs/phases/0.4.md
-          - Phase 0.3: docs/phases/0.3.md
-          - Phase 0.2: docs/phases/0.2.md
-          - Phase 0.1: docs/phases/0.1.md
-      - Measurement protocols and history: docs/PERFORMANCE.md
-      - Optimization research: docs/releases/optimization-research/README.md
-      - Python record candidate: docs/releases/optimization-research/python-record-candidate.md
-      - Optimization inventory: docs/OPTIMIZATIONS.md
-      - Research ledger: docs/RESEARCH.md
-      - Refactor evidence: docs/REFACTORING.md
-      - Design decisions: docs/DECISIONS.md
+  - Project:
+      - Releases and publication: docs/releases/index.md
+      - 0.6.0 release notes: docs/releases/0.6.0.md
+      - Changelog: CHANGELOG.md
+      - Upgrading: docs/guide/MIGRATIONS.md
+      - Upgrade from 0.3 to 0.4: docs/guide/UPGRADE_04.md
+      - Get help: SUPPORT.md
+      - Code of Conduct: CODE_OF_CONDUCT.md
+      - Security: SECURITY.md
+      - Contribute:
+          - Contributing: CONTRIBUTING.md
+          - Architecture: docs/ARCHITECTURE.md
+          - Testing: docs/TESTING.md
+          - Releasing: docs/RELEASING.md
+          - Documentation: docs/DOCUMENTATION.md
+      - Roadmap and engineering proposals:
+          - Roadmap: ROADMAP.md
+          - Engineering contract and proposals: docs/CONTRACT.md
+      - Archive:
+          - Release records:
+              - 0.5.1: docs/releases/0.5.1.md
+              - 0.5.0: docs/releases/0.5.0.md
+              - 0.4.0: docs/releases/0.4.0.md
+              - 0.3.0: docs/releases/0.3.0.md
+              - 0.2.0: docs/releases/0.2.0.md
+          - Benchmark evidence:
+              - Flat JSON competitor benchmarks: docs/benchmark-results/phase-0.6-competitors.md
+              - Flat JSON optimization benchmarks: docs/benchmark-results/phase-0.6-json-optimization.md
+              - 0.5.1 published-wheel peer benchmarks: docs/releases/0.5.1-text-peers.md
+              - 0.5.0 text and binary peer benchmarks: docs/releases/0.5.0-text-peers.md
+              - 0.5 candidate verification: docs/releases/phase-0.5-candidate.md
+              - 0.3 candidate: docs/releases/phase-0.3-candidate.md
+              - Measurement protocols and history: docs/PERFORMANCE.md
+          - Phase plans:
+              - Phase 0.6: docs/phases/0.6.md
+              - Phase 0.5: docs/phases/0.5.md
+              - Phase 0.4: docs/phases/0.4.md
+              - Phase 0.3: docs/phases/0.3.md
+              - Phase 0.2: docs/phases/0.2.md
+              - Phase 0.1: docs/phases/0.1.md
+          - Refactor evidence:
+              - SOLID refactor plan: docs/SOLID_REFACTOR_PLAN.md
+              - Refactor baseline: docs/refactor-baseline/README.md
+              - PR 5 workspace evidence: docs/refactor-baseline/pr5-workspace-macos-arm64.md
+              - PR 6 Arrow execution evidence: docs/refactor-baseline/pr6-arrow-execution-macos-arm64.md
+              - PR 7 closeout evidence: docs/refactor-baseline/pr7-closeout-macos-arm64.md
+              - Public Rust API baseline: docs/refactor-baseline/public-rust-api.md
+              - Refactor record: docs/REFACTORING.md
+          - Optimization research: docs/releases/optimization-research/README.md
+          - Python record candidate: docs/releases/optimization-research/python-record-candidate.md
+          - Optimization inventory: docs/OPTIMIZATIONS.md
+          - Research ledger: docs/RESEARCH.md
+          - Design decisions: docs/DECISIONS.md

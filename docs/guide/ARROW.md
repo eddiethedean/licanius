@@ -33,7 +33,7 @@ Call `check_schema(table.schema)` when metadata is already available. It checks 
 
 The default is to consume to observed exhaustion. `max_batches` counts batches, including empty ones; a C Array counts as one batch, even when empty. For a generic stream, reaching the limit can trigger one additional pull to determine exhaustion. An extra batch is released, not validated, and `LimitExceededError` is raised. No partial success report is returned. See [limits and memory](RESOURCES.md).
 
-Arrow validation remains strict when using multiple workers. Use the [Python coercion path](COERCION.md) for already-decoded text or numeric conversion. Polars frames can use the Arrow path when they export a compatible CPU layout. The [release measurements](../releases/0.3.0.md) describe the tested Polars workload.
+Arrow validation remains strict when using multiple workers. Use the [Python coercion path](COERCION.md) for already-decoded text or numeric conversion. Polars frames can use the Arrow path when they export a compatible CPU layout. Try the [Polars producer example](#validate-a-polars-dataframe) for a fixed-width layout.
 
 ## Native partitions
 
@@ -115,3 +115,26 @@ assert [(issue.row, issue.code) for issue in report.errors] == [(2, "upper_bound
 ```
 
 The same declaration accepts logical scalar values on the Python-record path. In Arrow, a null key, a referenced null value, or a null run follows the declared field's nullability. Malformed encoded layouts raise `UnsupportedInputError`. Storage mismatches raise `SchemaMismatchError`. Dictionary keys use an explicit signed or unsigned 8-, 16-, 32-, or 64-bit integer descriptor. Run ends use `Int16`, `Int32`, or `Int64`. Both layouts support sliced views. The encoded children use fixed-width scalar types. [Encoded Arrow semantics](../phases/0.4.md#2-encoded-semantics-and-failure-boundary)
+
+## Validate a Polars DataFrame
+
+This example uses Polars 1.39.3. Install it alongside Licanius using `python -m pip install --only-binary=:all: "polars==1.39.3"`. It checks the CPU Arrow stream exported by Polars. The example uses explicit unsigned-width storage and needs no Python PyArrow installation.
+
+~~~python
+from typing import Annotated
+
+import licanius as lc
+import polars as pl
+
+
+class Reading(lc.ValidationModel):
+    value: Annotated[lc.UInt64, lc.Ge(1)]
+
+
+frame = pl.DataFrame({"value": [2, 0]}, schema={"value": pl.UInt64})
+report = Reading.compile().validate_many(frame, max_errors=1)
+assert report.rows_examined == 2 and report.error_count == 1
+assert (report.errors[0].row, report.errors[0].code) == (1, "lower_bound")
+~~~
+
+Use the actual frame's types and keep backing buffers stable for the call. Producer work and allocations can differ by layout. Consult the [input matrix](INPUTS.md) before changing the schema. [Measured Polars workloads](../releases/0.3.0.md)

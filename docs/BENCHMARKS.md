@@ -2,6 +2,18 @@
 
 Compare complete validation calls on Arrow data, Python records, and flat JSON. Each table identifies the measured workload and reporting contract.
 
+## Choose a comparison
+
+| Your pipeline | Evidence to consult | Work to match |
+|---|---|---|
+| Validate one prepared JSON document | [Flat JSON](#06-flat-json-benchmarks) | Start from the same bytes. Compare full issue counting and the same retained prefix. Include decoding in any decode-and-validate baseline. |
+| Return typed or normalized Python objects | [JSON competitors](benchmark-results/phase-0.6-competitors.md) or [row coercion](#optional-coercion) | Match materialized output and failure behavior. Time report-only work separately. |
+| Validate already-decoded dictionaries | [Python records](#051-python-record-benchmarks) | Start with the same records. Keep input preparation, exact summaries, and error retention visible. |
+| Validate a prepared Arrow table or stream | [Arrow workloads](#arrow-peer-benchmarks) and [encoded Arrow](#encoded-arrow-and-large-reports) | Match physical layout, producer conversion, workers, and report options. |
+| Set memory and concurrency limits | [Benchmark your pipeline](guide/BENCHMARK_PIPELINE.md) | Record producer bytes, managed reservation, retained output, and sampled RSS separately. |
+
+Start with the newest evidence that matches your input and output contract. The archive includes older releases, candidate runs, and comparisons with different work, such as fail-fast validation. Use those cases to understand the tradeoffs of each contract. Keep the versions, host, validation options, and measurement boundary with every number you cite.
+
 <div class="lc-doc-cards" markdown="block">
 
 -   **Licanius 0.6.0**

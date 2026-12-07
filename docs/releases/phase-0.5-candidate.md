@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.4
+---
+
 # Phase 0.5 candidate verification
 
 This record preserves pre-publication measurements for flat UTF-8 and binary storage, strict text and bytes on Python record paths, and compiled scalar constraints. Licanius 0.5.0 was published on December 4, 2026 (December 5 UTC). [Published artifacts and verification](0.5.0.md#distribution-and-compatibility) · [Scope and acceptance gates](../phases/0.5.md)

@@ -7,7 +7,7 @@ search:
 
 # Licanius release roadmap
 
-[Licanius 0.5.1](docs/releases/0.5.1.md) is the current release. See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. The [remaining phase plans](#planning-and-evidence-for-remaining-phases) specify workflows, evidence to hand off, and primary benchmark cases.
+[Licanius 0.6.0](docs/releases/0.6.0.md#publication) adds native flat JSON. See the [publication index](docs/releases/index.md) for released versions. See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. The [remaining phase plans](#planning-and-evidence-for-remaining-phases) specify workflows, evidence to hand off, and primary benchmark cases.
 
 Track unscheduled proposals in [GitHub enhancement issues](https://github.com/eddiethedean/licanius/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement). [ADR-032](docs/DECISIONS.md#adr-032--2026-12-06--narrow-the-feature-release-roadmap) records which proposals moved out of the release plan. [ADR-033](docs/DECISIONS.md#adr-033--2026-12-06--ship-complete-feature-sets) records how related work is grouped. [ADR-034](docs/DECISIONS.md#adr-034--2026-12-06--assign-matching-enhancements-to-existing-phases) records additions from the enhancement backlog. The [full Arrow qualification milestone](#full-arrow-type-coverage-before-10) governs eligibility for 1.0.
 
@@ -20,7 +20,7 @@ Track unscheduled proposals in [GitHub enhancement issues](https://github.com/ed
 - **U5 — diagnostics:** exact failure count and deterministic capped order independent of supported batching/threading. Test cap 0, 1, typical 100 and a cap greater than errors; structural failures are distinct from cell/row failures. No input values in default diagnostics. Bound rendered diagnostic text as well as detail count, including hostile-length names and nested paths; require stable truncation and exact counts.
 - **U6 — performance:** execute the phase benchmark suite using a release build and independent semantic oracle. Record distributions, pinned environments, raw outputs, and all regressions/unsupported comparisons. See [performance policy](docs/PERFORMANCE.md); target failures require correction or an explicitly documented, approved tradeoff, not silently lowering the gate.
 - **U7 — packaging:** source build, actual installed wheels on the declared OS/arch/Python matrix, imports and public examples pass. Record hashes, dependency lock and toolchain. No host-specific flags in portable wheels. Unpublished functionality is not advertised.
-- **U8 — documentation:** complete the release evidence record, root/PyPI README, refreshed benchmark graphics from measured evidence, changelog, API examples, migration notes when applicable, and known limitations. Owner approval is recorded for any accepted tradeoff.
+- **U8 — documentation:** complete the release evidence record, root/PyPI README, refreshed benchmark graphics from measured evidence, changelog, API examples, migration notes when applicable, and known limitations. Build the rendered site, verify the homepage evidence and all supported onboarding paths, and check the versioned API, compatibility, and publication links. Owner approval is recorded for any accepted tradeoff.
 - **U9 — publication:** authorized maintainer approves the exact release commit and artifacts; the release procedure in [RELEASING.md](docs/RELEASING.md) must be satisfied. No publication from an unreviewed development branch.
 
 All universal gates are mandatory. A failed, missing or unknown mandatory test is not a pass. A phase may be rescheduled by explicitly revising this plan, not by marking gates passed without evidence. ADR-017 records the pre-release redistribution of earlier gate IDs; no prior gate evidence is grandfathered.
@@ -171,6 +171,8 @@ Ship the measured short-string Unicode reader and bounded full-string regex matc
 | 0.17 | Validate canonical extension arrays, including Parquet Variant in mixed form. | Valid and malformed extension storage and metadata fixtures for final qualification. | Mixed Parquet Variant storage to report on a verified route. |
 
 ## 0.6.0 — native flat JSON validation
+
+Published on December 7, 2026. [Release verification and artifact evidence](docs/releases/0.6.0.md#publication)
 
 > **User story** As a pipeline engineer ingesting JSON orders, I want to validate an array of records directly and request normalized rows when I need them so I can catch bad records before loading data and preserve exact order IDs.
 
@@ -361,4 +363,4 @@ Deferred topics include GPU, persistent validation attestations or trusted stati
 
 ## Next work
 
-The next planned phase is [0.6.0](#060--native-flat-json-validation), covering strict validation and explicit normalization of native flat JSON.
+[Phase 0.7](#070--nested-validation-across-python-arrow-and-json) describes proposed nested validation. Consult the phase acceptance gates before implementation.

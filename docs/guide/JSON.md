@@ -52,7 +52,7 @@ Each JSON object is checked against the declared flat schema. Declared keys are 
 
 ## Framing and resource limits
 
-The source must be an exact bytes object containing one JSON array. Strings, byte subclasses, bytearrays, memory views, paths and file-like objects raise UnsupportedInputError. The document is scanned through its closing bracket and trailing whitespace. Malformed JSON, invalid UTF-8, duplicate decoded keys in any object, and non-whitespace trailing input raise JsonDocumentError, with a stable code and a zero-based byte_offset.
+Read a file as bytes after enforcing your input-size policy. [Run the bounded file recipe](PRODUCTION.md#validate-a-bounded-json-file). The source must be an exact bytes object containing one JSON array. Strings, byte subclasses, bytearrays, memory views, paths and file-like objects raise UnsupportedInputError. The document is scanned through its closing bracket and trailing whitespace. Malformed JSON, invalid UTF-8, duplicate decoded keys in any object, and non-whitespace trailing input raise JsonDocumentError, with a stable code and a zero-based byte offset. [Document codes and resource limits](JSON_DIAGNOSTICS.md)
 
 The parser bounds each record at 1 MiB, each string token at 256 KiB, each number token at 1,024 bytes, nesting at 32 containers, and object members at 4,096 per record. Exceeding a parser ceiling raises LimitExceededError. max_rows limits inspected array elements; if another value begins after the limit, the call raises rather than returning a partial report.
 

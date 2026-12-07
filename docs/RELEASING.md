@@ -4,7 +4,7 @@ The current Python and Rust release path starts by merging a finished version to
 
 ## Release steps
 
-1. Finish the phase or patch plan and its required checks. Update the changelog and set the same final numeric version in `pyproject.toml`, `Cargo.toml`, and `Cargo.lock`. Use `0.x.0` for a completed feature phase and increment the patch component for an approved follow-up within that phase. Update the exact `licanius-core` dependency version in `crates/licanius-python/Cargo.toml` to match. Point the README's hosted documentation links and the package's `Documentation` and `Changelog` URLs at the same Read the Docs version. In PR CI, verify all tested wheel targets, the source-archive rebuild, the assembled nine-file distribution bundle, and the Cargo package dry run. For Phase 0.2 candidate evidence, the optional `release-benchmarks` PR label runs the benchmark suite on its own ephemeral Ubuntu runner, independently of the build/test jobs. PR checks use no publishing credentials. Merge to `main` only after gates and CI pass.
+1. Finish the phase or patch plan and its required checks. Update the changelog and set the same final numeric version in `pyproject.toml`, `Cargo.toml`, and `Cargo.lock`. Use `0.x.0` for a completed feature phase and increment the patch component for an approved follow-up within that phase. Update the exact `licanius-core` dependency version in `crates/licanius-python/Cargo.toml` to match. Point the README's hosted documentation links and the package's `Documentation` and `Changelog` URLs at the same Read the Docs version. Before tagging, add the new version's `#publication` link to the release index and the compatibility guide. Use the [release record template](releases/TEMPLATE.md) for the version's evidence page. In PR CI, verify all tested wheel targets, the source-archive rebuild, the assembled nine-file distribution bundle, and the Cargo package dry run. For Phase 0.2 candidate evidence, the optional `release-benchmarks` PR label runs the benchmark suite on its own ephemeral Ubuntu runner, independently of the build/test jobs. PR checks use no publishing credentials. Merge to `main` only after gates and CI pass.
 2. Once per repository, create the PyPI project and add a project-scoped token as the repository Actions secret `PYPI_API_TOKEN`. Add a crates.io API token as repository Actions secret `CARGO_REGISTRY_TOKEN` with permission to publish `licanius-core` and `licanius-python`, including first publication when applicable. Set the Actions variable `RELEASE_MAINTAINERS` to a comma-separated list of GitHub usernames allowed to publish by tagging; if unset, only the repository owner is allowed. Protect `v*` tags so only release maintainers can create them. The active [Maintainer release tags ruleset](https://github.com/eddiethedean/licanius/rules/28511381) limits creation to the owner, matching the default workflow allowlist; if maintainers are added, update both this ruleset and the variable.
 3. From the release commit, create and push the matching tag. Substitute the approved version for `X.Y.Z`.
 
@@ -15,7 +15,7 @@ The current Python and Rust release path starts by merging a finished version to
 
    Activate the matching version in Read the Docs and wait for its public build. [Versioned docs setup](DOCUMENTATION.md#read-the-docs-setup-one-time)
 
-4. The tag workflow checks the version, verifies the tagger is on the release-maintainer allowlist, and confirms the tagged commit is on `main`. It then runs the full CI matrix, tests the source archive, and verifies and retains the eight wheels, sdist, and hash manifest for 30 days. The shared publishing preflight checks registry credentials, version availability, and anonymous access to the tagged documentation pages and anchors linked from the README and package metadata. If the docs check fails, run `python scripts/check_published_docs.py` from the tagged checkout once the site is live, then select **Re-run failed jobs**. After the preflight passes, the PyPI job uploads the verified bundle. The crates.io jobs publish `licanius-core` and then `licanius-python` once the matching core is indexed.
+4. The tag workflow checks the version, verifies the tagger is on the release-maintainer allowlist, and confirms the tagged commit is on `main`. It then runs the full CI matrix, tests the source archive, and verifies and retains the eight wheels, sdist, and hash manifest for 30 days. The shared publishing preflight checks registry credentials, version availability, and anonymous access to the tagged documentation pages and anchors linked from the README and package metadata. If the docs check fails, run `python scripts/check_published_docs.py --verify-navigation` from the tagged checkout once the site is live, then select **Re-run failed jobs**. After the preflight passes, the PyPI job uploads the verified bundle. The crates.io jobs publish `licanius-core` and then `licanius-python` once the matching core is indexed.
 5. After PyPI and both crates.io uploads succeed, the workflow checks that the remote tag still points to the tested commit and publishes a GitHub Release. It includes generated change notes and links to the packages, versioned documentation, release evidence, and workflow run. The job uses the built-in Actions token with repository contents write access.
 6. Confirm the GitHub Release is public, verify the version and files on PyPI, install the Python package in a clean environment, and confirm both crate versions on crates.io.
 
@@ -47,11 +47,11 @@ CI verifies that each wheel and the sdist contain the declared license and notic
 
 Use the pull request's successful **CI** run. Open its `release-distributions` artifact and choose the wheel that matches your operating system, architecture, and Linux libc where applicable. The `manifest.json` records the tested commit, version, and SHA-256 for each file. A pull-request run usually records GitHub's test-merge commit. Compare it with the commit in the CI checkout log.
 
-This example uses the macOS ARM64 wheel. Set `run_id` to the CI run ID and use the matching wheel filename from the manifest on other platforms. GitHub CLI requires access to the run artifacts.
+This example uses the macOS ARM64 wheel. Set `run_id` to the CI run ID and set `wheel_name` to the exact filename from the manifest. GitHub CLI requires access to the run artifacts.
 
 ```bash
 run_id=123456789
-wheel_name=licanius-0.4.0-cp311-abi3-macosx_11_0_arm64.whl
+wheel_name=licanius-X.Y.Z-cp311-abi3-macosx_11_0_arm64.whl
 review_dir="$(mktemp -d)"
 gh run download "$run_id" --repo eddiethedean/licanius --name release-distributions --dir "$review_dir"
 python3 -m venv "$review_dir/.venv"
@@ -80,13 +80,13 @@ For PowerShell, use the environment's `Scripts\python.exe` and the wheel selecte
 
 ## Verify the public install and docs
 
-After the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching source ref. The check installs the exact public PyPI wheel in a fresh environment, runs the README and documentation examples, and follows the package and README documentation links to the matching tagged site. A failed link or missing anchor identifies the destination to repair.
+After the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching source ref. The check installs the exact public PyPI wheel in a fresh environment, runs the README and documentation examples, and checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
 
 ```bash
-gh workflow run public-release-smoke.yml --ref v0.5.0 -f version=0.5.0
+gh workflow run public-release-smoke.yml --ref vX.Y.Z -f version=X.Y.Z
 ```
 
-Use the same tag and package version for later releases. If the docs are still building, rerun this verification after deployment.
+Use the same tag and package version for later releases. Run this after the stable alias serves the matching release. If the versioned or stable docs are still building, rerun this verification after deployment.
 
 ## Python wheel targets
 
@@ -111,10 +111,4 @@ Windows ARM64 runs the dependency-free Python row and flat JSON suites on native
 
 ## Current status
 
-The `v0.5.1` tag points to `d1f3ebebae705e952d6ddda54f3606642dd36069`. All 25 required tag workflow jobs passed on the first attempt. The release is public on PyPI, crates.io, and GitHub. The public smoke test passed, and independent downloads of all nine PyPI distributions and both crate archives matched their recorded SHA-256 digests. [Tag workflow](https://github.com/eddiethedean/licanius/actions/runs/47554814176) · [Public smoke test](https://github.com/eddiethedean/licanius/actions/runs/47555370126) · [0.5.1 release record](releases/0.5.1.md#distribution-and-compatibility)
-
-The `v0.5.0` tag points to `8196c04bb270910e142579253208a68e6b7a5cae`. The tag workflow passed all 25 required jobs on its second attempt and published to PyPI, crates.io, and GitHub Releases. The public smoke test passed, and downloads of all nine PyPI distributions and both crate archives matched their recorded hashes. [Tag workflow](https://github.com/eddiethedean/licanius/actions/runs/47479575543) · [Public smoke test](https://github.com/eddiethedean/licanius/actions/runs/47481070041) · [0.5.0 release record](releases/0.5.0.md#distribution-and-compatibility)
-
-The [`v0.4.0` tag workflow](https://github.com/eddiethedean/licanius/actions/runs/47245945359) passed all 24 required jobs and published to PyPI and crates.io. The [0.4.0 release record](releases/0.4.0.md) links the tagged docs build and records checksums from the public registries, the independent installed-wheel test, and the measured builds. The optional `phase-0.3-evidence` PR label runs the historical native x86-64 benchmark with default and forced-portable release builds.
-
-The `v0.1.0` tag points to [`4944385`](https://github.com/eddiethedean/licanius/commit/4944385c137b25579567bb6c5a46fab919194107). The [tag release workflow](https://github.com/eddiethedean/licanius/actions/runs/46683468393) passed all 19 jobs (maintainer validation, 16 CI checks, source distribution and PyPI publishing), including all eight wheel targets. The workflow reported successful PyPI publication; the published macOS ARM64 wheel was later independently retrieved and installed for the 0.2 benchmark comparison. Dedicated-host performance and memory evidence remains an open 0.1 gate. The [0.2.0 release](https://github.com/eddiethedean/licanius/releases/tag/v0.2.0) was published to [PyPI](https://pypi.org/project/licanius/0.2.0/) on 2026-12-01. Tag `v0.2.0` points to `c9460bf100dbd2331497bcbb0d73571eb849f3d7`; the [tag workflow](https://github.com/eddiethedean/licanius/actions/runs/46770004628) passed all 21 required jobs. The verified eight wheels and sdist match PyPI by SHA-256, and the independently downloaded macOS ARM64 wheel passed all 295 Python tests. See [the 0.2.0 release record](releases/0.2.0.md) for the exact manifest and post-publication verification.
+See [Releases and publication](releases/index.md) for published versions and post-tag evidence, including independent manifest verification. Tagged documentation stays tied to the release commit. Add the registry links and verified evidence to the maintained publication record after the post-publication smoke test passes.

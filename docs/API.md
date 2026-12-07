@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers Licanius 0.6.0. The Arrow and Python row signatures are shared by 0.5.x, 0.4.0, and 0.3.0. Where 0.2.0 differs, use the synchronized version tabs to see its signature. PyArrow is optional and is only needed when you use it as an Arrow producer.
+This reference covers Licanius 0.6.0. Use the documentation version for your installed release. [0.5.1 reference](https://licanius.readthedocs.io/en/v0.5.1/docs/API/) · [0.2.0 reference](https://licanius.readthedocs.io/en/v0.2.0/docs/API/)
 
 | Task | Method |
 |---|---|
@@ -11,7 +11,7 @@ This reference covers Licanius 0.6.0. The Arrow and Python row signatures are sh
 | Check Arrow metadata without scanning values | [check_schema](#check_schema) |
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.5.0 release notes](releases/0.5.0.md) for upgrade guidance and verification.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [migration guide](guide/MIGRATIONS.md) for upgrade guidance.
 
 ## Models and descriptors
 
@@ -66,35 +66,19 @@ assert schema.validate_row({"value": 2}).valid
 
 Construct using `Model.compile()`. `fields` is the tuple of declared Python field names in declaration order, and `model_name` is the declared class name. The object is immutable.
 
-<div class="lc-api-signatures" markdown="1">
-
 ### validate_many
 
-=== "0.5.0 / 0.4.0 / 0.3.0"
-
-    ```text
-    validate_many(
-        source,
-        *,
-        max_errors=100,
-        memory_budget=64 * 1024**2,
-        max_batches=None,
-        workers=1,
-        summarize=False,
-    ) -> ValidationReport
-    ```
-
-=== "0.2.0"
-
-    ```text
-    validate_many(
-        source,
-        *,
-        max_errors=100,
-        memory_budget=64 * 1024**2,
-        max_batches=None,
-    ) -> ValidationReport
-    ```
+```text
+validate_many(
+    source,
+    *,
+    max_errors=100,
+    memory_budget=64 * 1024**2,
+    max_batches=None,
+    workers=1,
+    summarize=False,
+) -> ValidationReport
+```
 
 **Inputs** A compatible CPU Arrow table, record batch, or stream. Column names, order, and physical types must match. A one-pass stream is consumed to exhaustion within `max_batches`, which includes empty batches. See [Arrow validation](guide/ARROW.md).
 
@@ -114,30 +98,16 @@ assert report.error_count == 1 and report.errors == ()
 
 ### validate_row
 
-=== "0.5.0 / 0.4.0 / 0.3.0"
-
-    ```text
-    validate_row(
-        row,
-        *,
-        max_errors=100,
-        memory_budget=64 * 1024**2,
-        coerce=False,
-        summarize=False,
-    ) -> ValidationReport
-    ```
-
-=== "0.2.0"
-
-    ```text
-    validate_row(
-        row,
-        *,
-        max_errors=100,
-        memory_budget=64 * 1024**2,
-        coerce=False,
-    ) -> ValidationReport
-    ```
+```text
+validate_row(
+    row,
+    *,
+    max_errors=100,
+    memory_budget=64 * 1024**2,
+    coerce=False,
+    summarize=False,
+) -> ValidationReport
+```
 
 **Inputs** One Python record. The supported shape is an exact built-in dictionary with exact string keys. `coerce=True` checks explicit scalar conversions.
 
@@ -154,32 +124,17 @@ assert (report.errors[0].row, report.errors[0].code) == (0, "lower_bound")
 
 ### validate_rows
 
-=== "0.5.0 / 0.4.0 / 0.3.0"
-
-    ```text
-    validate_rows(
-        rows,
-        *,
-        max_errors=100,
-        memory_budget=64 * 1024**2,
-        max_rows=None,
-        coerce=False,
-        summarize=False,
-    ) -> ValidationReport
-    ```
-
-=== "0.2.0"
-
-    ```text
-    validate_rows(
-        rows,
-        *,
-        max_errors=100,
-        memory_budget=64 * 1024**2,
-        max_rows=None,
-        coerce=False,
-    ) -> ValidationReport
-    ```
+```text
+validate_rows(
+    rows,
+    *,
+    max_errors=100,
+    memory_budget=64 * 1024**2,
+    max_rows=None,
+    coerce=False,
+    summarize=False,
+) -> ValidationReport
+```
 
 **Inputs** A finite iterable of Python records. `max_rows` limits validated items and can require an extra read to distinguish exhaustion. `coerce=True` checks converted native values. See [Python record shape](guide/ROWS.md#shape-and-ordering).
 
@@ -196,40 +151,21 @@ assert report.rows_examined == 2 and report.errors[0].row == 1
 
 ### coerce_rows
 
-=== "0.5.0 / 0.4.0 / 0.3.0"
-
-    ```text
-    coerce_rows(
-        rows,
-        *,
-        max_errors=100,
-        memory_budget=64 * 1024**2,
-        max_rows=None,
-        summarize=False,
-    ) -> tuple[
-        ValidationReport,
-        list[
-            dict[str, object]
-        ] | None,
-    ]
-    ```
-
-=== "0.2.0"
-
-    ```text
-    coerce_rows(
-        rows,
-        *,
-        max_errors=100,
-        memory_budget=64 * 1024**2,
-        max_rows=None,
-    ) -> tuple[
-        ValidationReport,
-        list[
-            dict[str, object]
-        ] | None,
-    ]
-    ```
+```text
+coerce_rows(
+    rows,
+    *,
+    max_errors=100,
+    memory_budget=64 * 1024**2,
+    max_rows=None,
+    summarize=False,
+) -> tuple[
+    ValidationReport,
+    list[
+        dict[str, object]
+    ] | None,
+]
+```
 
 **Inputs** An exact built-in list of records. Scalar conversions follow the [coercion rules](guide/COERCION.md#conversion-rules).
 
@@ -246,44 +182,42 @@ assert report.valid and normalized == [{"value": 2}]
 
 ### validate_json
 
-=== "0.6.0"
+```text
+validate_json(
+    source,
+    *,
+    max_errors=100,
+    memory_budget=64 * 1024**2,
+    max_rows=None,
+    coerce=False,
+) -> ValidationReport
+```
 
-    ~~~text
-    validate_json(
-        source,
-        *,
-        max_errors=100,
-        memory_budget=64 * 1024**2,
-        max_rows=None,
-        coerce=False,
-    ) -> ValidationReport
-    ~~~
+**Inputs** One exact built-in `bytes` containing a UTF-8 JSON document whose root is an array of flat objects. The source is borrowed for the call. `coerce=True` checks the existing scalar conversions without returning rows. JSON strings, byte subclasses, mutable buffers, memory views, paths and file-like objects are unsupported.
 
-Inputs: One exact built-in `bytes` containing a UTF-8 JSON document whose root is an array of flat objects. The source is borrowed for the call. `coerce=True` checks the existing scalar conversions without returning rows. JSON strings, byte subclasses, mutable buffers, memory views, paths and file-like objects are unsupported.
+**Returns** A `ValidationReport` with zero-based array row indices, exact counts and the deterministic capped prefix. Non-object array elements produce one `invalid_row` finding. Missing keys, nullability, declared value rules and unexpected keys follow the compiled schema. Strict mode is the default. `failure_summary` is `None`. The JSON methods have no `summarize` parameter.
 
-Returns: A `ValidationReport` with zero-based array row indices, exact counts and the deterministic capped prefix. Non-object array elements produce one `invalid_row` finding. Missing keys, nullability, declared value rules and unexpected keys follow the compiled schema. Strict mode is the default.
-
-Raises: `JsonDocumentError` for malformed framing or JSON, invalid UTF-8, duplicate keys or trailing input. It carries `code` and a zero-based `byte_offset`. `LimitExceededError` reports parser ceilings or a caller-supplied `max_rows`; `SchemaError` rejects binary and Arrow encoded descriptors.
+**Raises** `JsonDocumentError` for malformed framing or JSON, invalid UTF-8, duplicate keys or trailing input. It carries `code` and a zero-based `byte_offset`. `LimitExceededError` reports parser ceilings or a caller-supplied `max_rows`; `SchemaError` rejects binary and Arrow encoded descriptors. Invalid inputs, options, and workspace budgets can raise the exceptions listed below. [Document codes and limits](guide/JSON_DIAGNOSTICS.md)
 
 ### coerce_json
 
-=== "0.6.0"
+```text
+coerce_json(
+    source,
+    *,
+    max_errors=100,
+    memory_budget=64 * 1024**2,
+    max_rows=None,
+) -> tuple[ValidationReport, list[dict[str, object]] | None]
+```
 
-    ~~~text
-    coerce_json(
-        source,
-        *,
-        max_errors=100,
-        memory_budget=64 * 1024**2,
-        max_rows=None,
-    ) -> tuple[ValidationReport, list[dict[str, object]] | None]
-    ~~~
+**Inputs** The same exact `bytes` and flat-schema contract as validate_json. Scalar conversions are enabled.
 
-Inputs: The same exact `bytes` and flat-schema contract as validate_json. Scalar conversions are enabled.
+**Returns** (report, normalized). A fully valid document returns new dictionaries in schema order. Any validation finding returns (report, None). The source bytes are never modified, and no staged rows are returned if later framing, syntax, row or limit checks fail. `failure_summary` is `None`.
 
-Returns: (report, normalized). A fully valid document returns new dictionaries in schema order. Any validation finding returns (report, None). The source bytes are never modified, and no staged rows are returned if later framing, syntax, row or limit checks fail.
+**Raises** The same exceptions as [validate_json](#validate_json).
 
-Example:
+**Example**
 
 ~~~python
 report, normalized = schema.coerce_json(b'[{"value":"2"}]')
@@ -317,27 +251,15 @@ assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
 
 ### estimate_workspace
 
-=== "0.5.0 / 0.4.0 / 0.3.0"
-
-    ```text
-    estimate_workspace(
-        *,
-        max_errors=100,
-        mode="arrow",
-        workers=1,
-        summarize=False,
-    ) -> WorkspaceEstimate
-    ```
-
-=== "0.2.0"
-
-    ```text
-    estimate_workspace(
-        *,
-        max_errors=100,
-        mode="arrow",
-    ) -> WorkspaceEstimate
-    ```
+```text
+estimate_workspace(
+    *,
+    max_errors=100,
+    mode="arrow",
+    workers=1,
+    summarize=False,
+) -> WorkspaceEstimate
+```
 
 **Inputs** Modes `arrow`, `rows`, `rows_coerce`, `rows_output`, `json`, `json_coerce`, `json_output`. Pass the same cap as the intended call. Non-Arrow modes use `workers=1`. JSON report modes reserve parser scratch; `json_output` also reserves native scalar slots for `coerce_json`.
 
@@ -356,11 +278,21 @@ assert report.managed_bytes == estimate.required_bytes
 
 See [the Arrow budget example](guide/RESOURCES.md#try-an-arrow-workspace-budget) for a matching budget and a one-byte-short failure.
 
-</div>
 
 ### Options and limits
 
-All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. `max_rows` and `max_batches` also accept `None`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. Estimates for Python row modes require `workers=1`. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
+| Method | Input limit | Conversion | Workers | Grouped counts | Result |
+|---|---|---|---|---|---|
+| `validate_many` | `max_batches` | Strict | `workers` | `summarize` | `ValidationReport` |
+| `validate_row` | One dictionary | `coerce` | Serial | `summarize` | `ValidationReport` |
+| `validate_rows` | `max_rows` | `coerce` | Serial | `summarize` | `ValidationReport` |
+| `coerce_rows` | `max_rows` | Always | Serial | `summarize` | Report and normalized list or `None` |
+| `validate_json` | `max_rows` and parser ceilings | `coerce` | Serial | Unavailable | `ValidationReport` |
+| `coerce_json` | `max_rows` and parser ceilings | Always | Serial | Unavailable | Report and normalized list or `None` |
+| `check_schema` | Metadata only | Strict | Serial | Unavailable | `SchemaReport` |
+| `estimate_workspace` | No input consumed | Same `mode` as the intended call | Arrow mode only | Arrow and row modes | `WorkspaceEstimate` |
+
+All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. `max_rows` and `max_batches` also accept `None`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. Estimates for Python row and JSON modes require `workers=1`. JSON estimate modes require `summarize=False`. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
 
 Since 0.4.0, Arrow detail caps above 1,024 use a single call-wide sample buffer and can still use multiple partitions up to the requested worker ceiling. In 0.3.0, Arrow validation runs serially at these caps.
 
@@ -552,4 +484,4 @@ assert Event.compile().validate_row({
 
 ## Release scope
 
-Licanius 0.5.0 supports flat UTF-8 and binary columns with 32- or 64-bit offsets, plus fixed-width numeric and Boolean columns in flat, dictionary-encoded, and run-end-encoded layouts. Python records use the same logical scalar rules and support explicit numeric and Boolean coercion. Both paths support exact optional failure summaries. See the [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) for later phases.
+Use the [released input matrix](guide/INPUTS.md) for 0.6.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.

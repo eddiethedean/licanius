@@ -20,6 +20,8 @@ assert not schema.validate_row({"Employee ID": 1, "age": 30, "active": True}).va
 
 ## Supported types
 
+See the [released input matrix](INPUTS.md#supported-inputs-and-types) for JSON tokens, source framing, and unsupported layouts.
+
 | Annotation | Arrow physical representation | Strict Python value |
 |---|---|---|
 | `UInt8`, `UInt16`, `UInt32`, `UInt64` | uint8/16/32/64 | Exact `int`, unsigned width |
@@ -76,10 +78,30 @@ The string `"é"` has one code point and two UTF-8 bytes. The visually similar `
 
 Regex uses Rust syntax, rejects backreferences and look-around, and checks at most 64 KiB of UTF-8 input per value. A longer value reaching the regex rule yields `pattern_input_too_long`. Enum membership expects the underlying scalar, such as `"active"` for a `StrEnum`. Declare nullability independently of membership. The offline formats check syntax and leave values unchanged. [Regex semantics](../phases/0.5.md#3-length-text-and-regex-rules) · [Membership and format syntax](../phases/0.5.md#4-membership-and-offline-formats)
 
+This example checks an account handle, stored status, and binary digest together.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+
+class Account(lc.ValidationModel):
+    handle: Annotated[str, lc.MaxByteLength(32), lc.Pattern(r"[a-z][a-z0-9_]*", mode="full")]
+    status: Annotated[str, lc.OneOf("active", "paused")]
+    digest: Annotated[bytes, lc.ExactLength(32)]
+
+report = Account.compile().validate_rows([
+    {"handle": "ops_1", "status": "active", "digest": b"x" * 32},
+    {"handle": "ops_2", "status": "unknown", "digest": b"x" * 32},
+], max_errors=1, summarize=True)
+assert report.error_count == 1
+assert report.errors[0].code == "not_in_set"
+```
+
 ## Names, nullability, and cache
 
 Every declared field is required, including nullable fields. `Column("Employee ID")` changes the expected source name, not the original data. Source names must be nonempty, valid UTF-8, and unique. Use `Column` directly in annotations. Its subclasses raise `SchemaError` during compilation. Arrow columns follow declaration order; Python dictionary order does not affect acceptance.
 
 Compiled schemas are immutable and cached per model class. If you change declarations or their referenced types, call `Model.clear_schema_cache()` before compiling again; previously compiled objects remain snapshots. Validation models cannot be instantiated as data objects, and field defaults, model inheritance beyond the base, arbitrary unions and nested structures are outside the supported schema shapes.
 
-Next: [Arrow validation](ARROW.md), [Python records](ROWS.md), or the [API reference](../API.md).
+Next steps include [Arrow validation](ARROW.md), [Python records](ROWS.md), [flat JSON](JSON.md), and the [API reference](../API.md).

@@ -1,0 +1,13 @@
+# Releases and publication
+
+| Release | Release record | Published artifacts |
+|---|---|---|
+| 0.6.0 | [Flat JSON and release verification](0.6.0.md) | [GitHub release](https://github.com/eddiethedean/licanius/releases/tag/v0.6.0) · [PyPI files](https://pypi.org/project/licanius/0.6.0/#files) · [Publication and manifests](0.6.0.md#publication) |
+| 0.5.1 | [Faster text validation for Python records](0.5.1.md) | [GitHub release](https://github.com/eddiethedean/licanius/releases/tag/v0.5.1) · [PyPI files](https://pypi.org/project/licanius/0.5.1/#files) |
+| 0.5.0 | [Strings, binary and scalar constraints](0.5.0.md) | [PyPI files](https://pypi.org/project/licanius/0.5.0/#files) |
+| 0.4.0 | [Encoded Arrow and large reports](0.4.0.md) | [PyPI files](https://pypi.org/project/licanius/0.4.0/#files) |
+| 0.3.0 | [Parallel Arrow and failure summaries](0.3.0.md) | [PyPI files](https://pypi.org/project/licanius/0.3.0/#files) |
+| 0.2.0 | [Python records and explicit coercion](0.2.0.md) | [PyPI files](https://pypi.org/project/licanius/0.2.0/#files) |
+| 0.1.0 | [Tagged README](https://github.com/eddiethedean/licanius/tree/v0.1.0) | [PyPI files](https://pypi.org/project/licanius/0.1.0/#files) |
+
+Tagged documentation records the source at release time. Check the GitHub release and registry for publication. The [maintained publication index](https://licanius.readthedocs.io/en/latest/docs/releases/) links evidence added after tags were built. [Changelog](../../CHANGELOG.md) · [Migration guide](../guide/MIGRATIONS.md)

@@ -27,7 +27,7 @@ else:
 
 - `max_errors=100`: the maximum retained diagnostic details (a count, not bytes). Set it to zero for exact counts only. Reports still scan the full permitted input after the cap is filled.
 - `memory_budget=64 * 1024**2`: native capacity in bytes, default 64 MiB. Known insufficient reservations fail before export or iteration; metadata-dependent Arrow mismatch processing may need additional capacity or fail within the supplied budget.
-- `estimate_workspace(max_errors=..., mode=...)`: choose `arrow` for `validate_many`, `rows` for strict row validation, `rows_coerce` for report-only conversion, or `rows_output` for normalized output. Matching-input estimates use the checked reservation planner; inspect `required_bytes`, `categories`, and `estimate`. Metadata-only `check_schema` uses its own report capacity.
+- `estimate_workspace(max_errors=..., mode=...)`: choose `arrow` for `validate_many`, `rows` for strict row validation, `rows_coerce` for report-only conversion, `rows_output` for normalized dictionaries, `json` for strict JSON, `json_coerce` for JSON coercibility, or `json_output` for normalized JSON rows. Matching-input estimates use the checked reservation planner; inspect `required_bytes`, `categories`, and `estimate`. Metadata-only `check_schema` uses its own report capacity. JSON estimates require `workers=1` and `summarize=False`. JSON parser ceilings and the caller row limit are separate from native scratch. [JSON limits](JSON_DIAGNOSTICS.md#resource-limits)
 
 Licanius compares Arrow field names directly from the live export and copies only the bounded names retained in diagnostics. When field names or order differ, it reserves a name index sized by the supplied and declared field counts. Mismatch reports include this capacity as `schema_name_lookup`. Matching ordered names, including a type-only mismatch, require no name index.
 
@@ -123,6 +123,8 @@ for batch in batches:
     offset += batch.num_rows
 assert invalid == [1, 2]
 ```
+
+For JSON, validate an independently framed document with a cap sized for the complete diagnostics you intend to use. Check `truncated` before collecting unique `issue.row` values. Extra keys can produce more than one issue per field count, so a cap based only on the number of declared fields can be insufficient. If needed, use smaller complete arrays from the producer or retry the same bounded bytes with a larger cap and budget. A document or resource exception leaves no row classification. [JSON error handling](JSON_DIAGNOSTICS.md)
 
 A structural or producer exception ends the current call. If your application requires an all-or-nothing decision across multiple calls, stage the results and apply the decision after every batch succeeds.
 

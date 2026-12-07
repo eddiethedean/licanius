@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.4
+---
+
 # PR 6 Arrow execution evidence
 
 This is a provisional comparison for PR 6, authorized while the Phase 0.6 release gates

@@ -1,6 +1,6 @@
 # Architecture and implementation
 
-This document describes the shipped 0.5.1 API and the provisional Phase 0.6 native JSON candidate after the SOLID refactor. Phase 0.6 release gates remain open. See the [API reference](API.md) for public behavior, the [refactor plan](SOLID_REFACTOR_PLAN.md) and its [comparison evidence](refactor-baseline/README.md) for the behavior-preserving changes, and the [release record](releases/0.5.1.md) for the latest published artifact.
+This document describes the released Python records, Arrow, and flat JSON paths in 0.6.0. See the [API reference](API.md) for the public interface and the [publication record](releases/index.md) for released artifacts. The [refactor plan](SOLID_REFACTOR_PLAN.md) and [comparison evidence](refactor-baseline/README.md) describe how the current modules evolved.
 
 ## Layer boundaries
 
@@ -43,7 +43,9 @@ The planned 0.7 compiler will build immutable fixed-schema struct/list descripto
 
 The Python schema compiler normalizes supported familiar Python annotations to canonical Licanius descriptors before passing them to Rust. Alias normalization happens once at compilation, preserves constraints and nullability, and is independent of the input producer. Native planning and execution use the same descriptors and kernels as explicit types, with no alias-specific hot loops or inferred casts. The phased mapping is defined in [the validation contract](CONTRACT.md#python-annotation-mappings).
 
-## Current and planned modules
+## Current modules
+
+<a id="current-and-planned-modules"></a>
 
 | Location | Responsibility |
 |---|---|

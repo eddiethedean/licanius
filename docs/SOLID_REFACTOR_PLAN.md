@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.4
+---
+
 # Proposed SOLID refactor
 
 Refactor Licanius in small pull requests so that schema compilation, source decoding, scalar conversion, validation, and report construction can change independently. Preserve the behavior and measured performance of the installed package. PR 1 pins the Phase 0.6 candidate commit `01a66827` from [PR #104](https://github.com/eddiethedean/licanius/pull/104) as the pre-refactor baseline. Use that baseline for the refactor's cumulative comparisons, including the comparison with the verified Phase 0.6 release wheel once it is available.

@@ -1,60 +1,99 @@
 # Install Licanius 0.6.0
 
-Use CPython 3.11 or newer. Licanius wheels include the Rust extension. Python records and flat JSON need only Licanius. The Arrow quickstart also uses PyArrow as its CPU Arrow producer.
+Use standard GIL-enabled CPython. Python records and flat JSON require only the Licanius wheel. The Arrow examples also install PyArrow. A wheel includes the Rust extension.
 
 ## Install in a virtual environment
 
-From your project directory, create a fresh environment.
+=== "macOS and Linux"
 
-```bash
-python -m venv .venv
-source .venv/bin/activate
-```
+    ~~~bash
+    python3 -m venv .venv
+    source .venv/bin/activate
+    ~~~
 
-In Windows PowerShell, activate it with `.\.venv\Scripts\Activate.ps1`. You can also run the environment's Python directly, such as `.\.venv\Scripts\python.exe`, when activation is unavailable.
+=== "Windows PowerShell"
+
+    ~~~powershell
+    py -3 -m venv .venv
+    .\.venv\Scripts\Activate.ps1
+    ~~~
+
+Check `python --version` inside the environment. When activation is unavailable, substitute the environment executable for `python` below. On PowerShell use `.\.venv\Scripts\python.exe`. On macOS and Linux use `.venv/bin/python`.
 
 ### Python records
 
-```bash
+The same installation works for flat JSON, including on native Windows ARM64.
+
+~~~bash
 python -m pip install --only-binary=:all: "licanius==0.6.0"
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
-```
+~~~
 
-The check prints `0.6.0`. This is the path for native Windows ARM64. [Validate your first Python records](QUICKSTART.md#python-records) · [Validate flat JSON](JSON.md)
+Expected output is `0.6.0`. [Validate Python dictionaries](QUICKSTART.md#python-records) · [Validate flat JSON](QUICKSTART.md#flat-json)
 
 ### Arrow tables, batches, and streams
 
-To run the Arrow examples, install both wheels on regular CPython 3.11–3.14. The pinned PyArrow wheel requires glibc 2.28+ on glibc-based Linux and macOS 12+ on both Mac architectures. See the table below for Linux musl and Windows.
+The Arrow examples use the pinned PyArrow wheel. Check your platform in the table below before installing.
 
-```bash
+~~~bash
 python -m pip install --only-binary=:all: "licanius==0.6.0" "pyarrow==23.0.1"
 python -c "from importlib.metadata import version; import licanius, pyarrow; print(version('licanius'), pyarrow.__version__)"
-```
+~~~
 
-The check prints `0.6.0 23.0.1`. Other producers can provide compatible Arrow C Data or C Stream exports. [Validate your first Arrow table](QUICKSTART.md#arrow-tables)
+Expected output is `0.6.0 23.0.1`. [Validate an Arrow table](QUICKSTART.md#arrow-tables)
 
 ## Tested compatibility
 
-The Licanius `cp311-abi3` wheels target regular CPython 3.11+. The 0.6 CI wheel matrix exercises CPython 3.11 and 3.14 on Arrow-capable wheel targets and native CPython 3.14 for Windows ARM64 rows and flat JSON. The PyArrow column gives the platform requirements for the pinned producer on CPython 3.11–3.14. [PyArrow 23.0.1 wheel files](https://pypi.org/project/pyarrow/23.0.1/#files)
+Licanius publishes `cp311-abi3` wheels for standard CPython 3.11 and later. Release CI exercises 3.11 and 3.14 on Arrow-capable wheel targets and uses native 3.14 on Windows ARM64. The broader project test matrix covers standard CPython 3.11–3.14. The stable ABI describes wheel compatibility. Free-threaded CPython, PyPy, other interpreters, and later CPython minors are outside this release's tested scope.
 
-| Platform | Architecture | Licanius wheel | Python records | PyArrow 23.0.1 wheel requirement |
+| Platform | Architecture | Licanius wheel tag | Records and flat JSON | Arrow with PyArrow 23.0.1 |
 |---|---|---|---|---|
 | Linux glibc | x86-64 | manylinux 2.17 | Yes | glibc 2.28+ |
 | Linux glibc | ARM64 | manylinux 2.28 | Yes | glibc 2.28+ |
 | Linux musl | x86-64, ARM64 | musllinux 1.2 | Yes | musl 1.2+ |
-| macOS | Intel | macOS 10.12+ wheel tag | Yes | macOS 12+ |
-| macOS | Apple Silicon | macOS 11.0+ wheel tag | Yes | macOS 12+ |
+| macOS | Intel | macOS 10.12+ tag | Yes | macOS 12+ |
+| macOS | Apple Silicon | macOS 11.0+ tag | Yes | macOS 12+ |
 | Windows | x86-64 | win_amd64 | Yes | win_amd64 |
-| Windows | ARM64 | win_arm64 | Yes | Wheel unavailable |
+| Windows | ARM64 | win_arm64 | Yes | Pinned producer wheel unavailable. Arrow integration outside tested scope. |
 
-If the pinned PyArrow wheel is unavailable on your system, start with [Python records](QUICKSTART.md#python-records) or use [a compatible CPU Arrow producer](ARROW.md#input-and-ownership). See the [release wheel matrix](../RELEASING.md#python-wheel-targets) for runner details.
+Wheel tags specify platform compatibility. CI uses the runners and container images in the [wheel matrix](../RELEASING.md#python-wheel-targets). PyArrow 23.0.1 wheel availability above applies to standard CPython 3.11–3.14. [Pinned producer files](https://pypi.org/project/pyarrow/23.0.1/#files) · [Support policy](COMPATIBILITY.md)
+
+Compatible CPU C Data or C Stream producers can also work. Test the actual producer and layout before relying on it. The Arrow guide includes the release's primary producer path and links to the measured Polars workload. [Producer contracts](ARROW.md#input-and-ownership)
 
 ## If pip cannot select a wheel
 
-Run `python --version` and `python -m pip --version` to confirm which interpreter and environment pip is using. This command displays the interpreter, architecture, and compatible wheel tags.
+1. Run `python --version` and `python -m pip --version` inside the environment used by the application.
+2. Upgrade pip in that environment if it is old. Run `python -m pip debug --verbose` and compare the compatible wheel tags to the table.
+3. Install Licanius alone first. If only the pinned PyArrow wheel fails, use the Python records or JSON path, or run the Arrow example on a supported producer platform.
+4. When the Licanius wheel itself is unavailable, check the platform toolchain requirements for an [intentional source build](#build-from-source). The example commands use `--only-binary=:all:` so missing wheels fail early.
 
-```bash
-python -m pip debug --verbose
-```
+## Build from source
 
-If pip reports no matching distribution, upgrade pip inside the environment and compare the wheel tags with the table. Try the Python-record install by itself to distinguish a missing Licanius wheel from a missing PyArrow wheel. For an intentional source build, follow the [Rust and Python build instructions](../../CONTRIBUTING.md#local-setup-and-checks). An import check for the wheel should use the same Python executable as the install command.
+Use a fresh virtual environment. Install [rustup](https://rustup.rs/) with Rust 1.96 and a host linker. On macOS use Xcode Command Line Tools. On Linux use your distribution's C toolchain and linker. On Windows use the matching MSVC Build Tools and a Windows SDK. Check `rustc --version` and `cargo --version` before building.
+
+Download `licanius-0.6.0.tar.gz` from the [PyPI release files](https://pypi.org/project/licanius/0.6.0/#files). From the directory containing the archive, build a wheel and install it with the same interpreter.
+
+~~~bash
+python -m pip wheel --no-deps --wheel-dir wheelhouse licanius-0.6.0.tar.gz
+python -m pip install --no-index --find-links wheelhouse "licanius==0.6.0"
+python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
+~~~
+
+The build may fetch the pinned maturin backend and Rust crates. The first command builds only Licanius. For Arrow examples install the producer separately. A successful source build validates your local toolchain combination. Supported release platforms and evidence are listed in the [compatibility policy](COMPATIBILITY.md).
+
+## Install from a verified wheelhouse
+
+Obtain the wheel for the destination's interpreter, operating system, and architecture from the [PyPI files](https://pypi.org/project/licanius/0.6.0/#files). Compare its SHA-256 with the [release manifest](../releases/0.6.0.md#publication) before moving it into your wheelhouse. List the verified digest on the requirement for hash-checked installation. Replace the placeholder with the digest for your file.
+
+~~~text
+licanius==0.6.0 --hash=sha256:<digest-from-release-manifest>
+~~~
+
+Save that line in `requirements-verified.txt` and run:
+
+~~~bash
+python -m pip install --no-index --find-links wheelhouse --require-hashes -r requirements-verified.txt
+python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
+~~~
+
+For an Arrow environment, include the producer wheel and its hash, plus any dependencies required by your chosen producer. [Artifact evidence](COMPATIBILITY.md#verify-release-artifacts)

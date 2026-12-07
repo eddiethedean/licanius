@@ -1,0 +1,5 @@
+["0.6.0"]
+kind = "flat_json"
+record = "docs/releases/0.6.0-optimized-linux-x86_64.json.gz"
+release_section = "docs/releases/0.6.0/#linux-x86-64-performance"
+host = "Ubuntu 24.04 on a GitHub-hosted runner"
