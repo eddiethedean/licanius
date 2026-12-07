@@ -2,9 +2,10 @@
 
 This baseline pins the Phase 0.6 implementation candidate before production refactoring.
 Phase 0.6 remains an open candidate until its release gates pass; the recorded wheel is
-not a released artifact. PR 4 is an explicitly authorized provisional step against the
-merged PR 3 tree. Re-pin the baseline to the merged release commit and its verified wheel
-before PR 5 unless the maintainer authorizes another provisional step.
+not a released artifact. PR 4 was an explicitly authorized provisional step against the
+merged PR 3 tree. PR 5 is also explicitly authorized to proceed provisionally against the
+merged PR 4 tree. Re-pin the baseline to the merged release commit and its verified wheel
+before PR 6 unless the maintainer authorizes another provisional step.
 
 ## Reproduce the installed-wheel comparison
 
@@ -196,6 +197,14 @@ timing processes used two warmups and five timed calls.
 Parent wheel SHA-256 `f50091924585f7a2a2182ca31ab62c9b8481b726b285805d285aeadbd604ed8e`.
 Candidate wheel SHA-256 `76e1781cd52f06acbb85e92817033237b8944c11ad72121f92cfacb84e7e157d`.
 Phase 0.6 release gates remain open.
+
+### PR 5 workspace alignment
+
+[`pr5-workspace-macos-arm64.md`](pr5-workspace-macos-arm64.md) records installed-wheel
+workspace estimates and realized report capacities across Python rows, native JSON, and
+Arrow at caps 0, 1, 100, and 1,025. The plan matched actual managed capacities in every
+case. This local check covers workspace correctness only; it does not close Phase 0.6
+release gates.
 
 To reproduce the comparison, build and install a release wheel from each commit above
 and run the [Phase 0.6 primary benchmark](../phases/0.6.md#4-primary-benchmark-and-controls)

@@ -46,7 +46,8 @@ rendering helpers while route-specific categories and capability fields remain e
 These are internal changes and preserve category names and totals.
 The new capacity metadata lives only in temporary plans; no managed workspace struct gained
 fields, so its fixed `size_of` contribution is unchanged. Installed-wheel tests compare the
-plan and realized categories on the host architecture across zero, ordinary, and large caps.
+plan and realized categories on the host architecture across zero, ordinary, and large caps;
+see the [PR 5 workspace record](refactor-baseline/pr5-workspace-macos-arm64.md).
 
 ## Compatibility and performance gates
 
