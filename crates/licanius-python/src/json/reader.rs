@@ -4,21 +4,33 @@
 //! driver consumes scalar tokens and asks this reader to validate ignored
 //! subtrees using the same grammar and limits.
 
-use std::collections::hash_map::RandomState;
+use std::collections::{TryReserveError, hash_map::RandomState};
 use std::hash::BuildHasher;
 use std::mem::size_of;
 
-use pyo3::prelude::*;
+use crate::scalar_conversion::JsonNumberKind;
 
-use crate::errors::memory_budget_error;
+const MAX_RECORD_BYTES: usize = 1_048_576;
+const MAX_STRING_TOKEN_BYTES: usize = 262_144;
+const MAX_NUMBER_TOKEN_BYTES: usize = 1_024;
+const MAX_DEPTH: usize = 32;
+const MAX_RECORD_MEMBERS: usize = 4_096;
+const FRAME_CAPACITY: usize = MAX_DEPTH + 1;
 
-use super::{
-    JsonError, MAX_DEPTH, MAX_NUMBER_TOKEN_BYTES, MAX_RECORD_BYTES, MAX_RECORD_MEMBERS,
-    MAX_STRING_TOKEN_BYTES,
-};
+#[derive(Debug)]
+pub(super) enum ReadError {
+    Document { code: &'static str, offset: usize },
+    Limit { name: &'static str, value: usize },
+    CountOverflow,
+}
+
+pub(super) enum RecordKind {
+    Object,
+    Other,
+}
 
 #[derive(Clone, Copy)]
-pub(super) struct KeyEntry {
+struct KeyEntry {
     object: u32,
     hash: u64,
     start: usize,
@@ -26,7 +38,7 @@ pub(super) struct KeyEntry {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct ContainerFrame {
+struct ContainerFrame {
     kind: u8,
 }
 
@@ -43,7 +55,7 @@ pub(super) struct ReaderWorkspace {
 }
 
 impl ReaderWorkspace {
-    pub(super) fn try_new(py: Python<'_>, required: usize, memory_budget: usize) -> PyResult<Self> {
+    pub(super) fn try_new() -> Result<Self, TryReserveError> {
         let mut workspace = Self {
             string_scratch: Vec::new(),
             key_storage: Vec::new(),
@@ -52,24 +64,22 @@ impl ReaderWorkspace {
         };
         workspace
             .string_scratch
-            .try_reserve_exact(MAX_STRING_TOKEN_BYTES)
-            .map_err(|_| memory_budget_error(py, required, memory_budget))?;
-        workspace
-            .key_storage
-            .try_reserve_exact(MAX_RECORD_BYTES)
-            .map_err(|_| memory_budget_error(py, required, memory_budget))?;
-        workspace
-            .keys
-            .try_reserve_exact(MAX_RECORD_MEMBERS)
-            .map_err(|_| memory_budget_error(py, required, memory_budget))?;
-        workspace
-            .frames
-            .try_reserve_exact(MAX_DEPTH + 1)
-            .map_err(|_| memory_budget_error(py, required, memory_budget))?;
+            .try_reserve_exact(MAX_STRING_TOKEN_BYTES)?;
+        workspace.key_storage.try_reserve_exact(MAX_RECORD_BYTES)?;
+        workspace.keys.try_reserve_exact(MAX_RECORD_MEMBERS)?;
+        workspace.frames.try_reserve_exact(FRAME_CAPACITY)?;
         Ok(workspace)
     }
 
-    pub(super) fn begin_row(&mut self) {
+    pub(super) fn planned_bytes() -> Option<(usize, usize, usize)> {
+        Some((
+            MAX_STRING_TOKEN_BYTES,
+            MAX_RECORD_BYTES.checked_add(MAX_RECORD_MEMBERS.checked_mul(size_of::<KeyEntry>())?)?,
+            FRAME_CAPACITY.checked_mul(size_of::<ContainerFrame>())?,
+        ))
+    }
+
+    fn begin_row(&mut self) {
         self.keys.clear();
         self.key_storage.clear();
         self.frames.clear();
@@ -93,8 +103,8 @@ impl ReaderWorkspace {
 }
 
 pub(super) struct JsonReader<'a> {
-    pub(super) source: &'a [u8],
-    pub(super) cursor: usize,
+    source: &'a [u8],
+    cursor: usize,
     record_start: Option<usize>,
     hash_state: RandomState,
     next_object: u32,
@@ -111,27 +121,96 @@ impl<'a> JsonReader<'a> {
         }
     }
 
-    pub(super) fn begin_row(&mut self) {
-        self.record_start = Some(self.cursor);
-        self.next_object = 0;
+    /// Open the root array. Returns false for a complete empty document.
+    pub(super) fn begin_document(&mut self) -> Result<bool, ReadError> {
+        self.skip_whitespace()?;
+        if self.peek() != Some(b'[') {
+            return Err(ReadError::Document {
+                code: "invalid_framing",
+                offset: self.cursor,
+            });
+        }
+        self.consume()?;
+        self.skip_whitespace()?;
+        if self.peek() == Some(b']') {
+            self.close_document()
+        } else {
+            Ok(true)
+        }
     }
 
-    pub(super) fn end_row(&mut self) {
+    pub(super) fn begin_record(
+        &mut self,
+        workspace: &mut ReaderWorkspace,
+        row: usize,
+        max_rows: Option<usize>,
+    ) -> Result<RecordKind, ReadError> {
+        let Some(byte) = self.peek() else {
+            return Err(self.syntax_error());
+        };
+        if let Some(limit) = max_rows
+            && row >= limit
+        {
+            if is_value_starter(byte) {
+                return Err(ReadError::Limit {
+                    name: "max_rows",
+                    value: limit,
+                });
+            }
+            return Err(self.syntax_error());
+        }
+        self.record_start = Some(self.cursor);
+        self.next_object = 0;
+        workspace.begin_row();
+        if byte == b'{' {
+            Ok(RecordKind::Object)
+        } else {
+            Ok(RecordKind::Other)
+        }
+    }
+
+    /// Finish one record. Returns false after the root array closes.
+    pub(super) fn finish_record(&mut self) -> Result<bool, ReadError> {
         self.record_start = None;
+        self.skip_whitespace()?;
+        match self.peek() {
+            Some(b',') => {
+                self.consume()?;
+                self.skip_whitespace()?;
+                if self.peek() == Some(b']') {
+                    return Err(self.syntax_error());
+                }
+                Ok(true)
+            }
+            Some(b']') => self.close_document(),
+            _ => Err(self.syntax_error()),
+        }
+    }
+
+    fn close_document(&mut self) -> Result<bool, ReadError> {
+        self.consume()?;
+        self.skip_whitespace()?;
+        if self.cursor != self.source.len() {
+            return Err(ReadError::Document {
+                code: "trailing_input",
+                offset: self.cursor,
+            });
+        }
+        Ok(false)
     }
 
     pub(super) fn peek(&self) -> Option<u8> {
         self.source.get(self.cursor).copied()
     }
 
-    pub(super) fn skip_whitespace(&mut self) -> Result<(), JsonError> {
+    fn skip_whitespace(&mut self) -> Result<(), ReadError> {
         while matches!(self.peek(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
             self.consume()?;
         }
         Ok(())
     }
 
-    pub(super) fn consume(&mut self) -> Result<u8, JsonError> {
+    fn consume(&mut self) -> Result<u8, ReadError> {
         let Some(byte) = self.source.get(self.cursor).copied() else {
             return Err(self.syntax_error());
         };
@@ -144,7 +223,7 @@ impl<'a> JsonReader<'a> {
         &mut self,
         workspace: &mut ReaderWorkspace,
         key: bool,
-    ) -> Result<ParsedString, JsonError> {
+    ) -> Result<ParsedString, ReadError> {
         let quote_offset = self.cursor;
         self.consume()?;
         let token_start = quote_offset;
@@ -155,17 +234,17 @@ impl<'a> JsonReader<'a> {
                 return Err(self.syntax_error());
             };
             if byte == b'"' {
-                self.consume_string_byte(workspace, token_start)?;
+                self.consume_string_byte(token_start)?;
                 break;
             }
             if byte < 0x20 {
-                self.consume_string_byte(workspace, token_start)?;
+                self.consume_string_byte(token_start)?;
                 return Err(self.syntax_error_at(self.cursor - 1));
             }
             if byte == b'\\' {
-                self.consume_string_byte(workspace, token_start)?;
+                self.consume_string_byte(token_start)?;
                 let escape_offset = self.cursor - 1;
-                let escaped = self.consume_escape_byte(workspace, token_start)?;
+                let escaped = self.consume_escape_byte(token_start)?;
                 match escaped {
                     b'"' => workspace.string_scratch.push(b'"'),
                     b'\\' => workspace.string_scratch.push(b'\\'),
@@ -176,14 +255,14 @@ impl<'a> JsonReader<'a> {
                     b'r' => workspace.string_scratch.push(b'\r'),
                     b't' => workspace.string_scratch.push(b'\t'),
                     b'u' => {
-                        let first = self.parse_hex_quad(workspace, token_start)?;
+                        let first = self.parse_hex_quad(token_start)?;
                         let scalar = if (0xd800..=0xdbff).contains(&first) {
                             if self.peek() == Some(b'\\')
                                 && self.source.get(self.cursor + 1) == Some(&b'u')
                             {
-                                self.consume_string_byte(workspace, token_start)?;
-                                self.consume_string_byte(workspace, token_start)?;
-                                let second = self.parse_hex_quad(workspace, token_start)?;
+                                self.consume_string_byte(token_start)?;
+                                self.consume_string_byte(token_start)?;
+                                let second = self.parse_hex_quad(token_start)?;
                                 if (0xdc00..=0xdfff).contains(&second) {
                                     Some(
                                         0x10000
@@ -217,7 +296,7 @@ impl<'a> JsonReader<'a> {
                         }
                     }
                     _ => {
-                        return Err(JsonError::Document {
+                        return Err(ReadError::Document {
                             code: "invalid_json",
                             offset: self.cursor - 1,
                         });
@@ -226,18 +305,18 @@ impl<'a> JsonReader<'a> {
                 continue;
             }
             if byte.is_ascii() {
-                self.consume_string_byte(workspace, token_start)?;
+                self.consume_string_byte(token_start)?;
                 workspace.string_scratch.push(byte);
             } else {
                 let start = self.cursor;
-                self.consume_string_utf8(workspace, token_start)?;
+                self.consume_string_utf8(token_start)?;
                 workspace
                     .string_scratch
                     .extend_from_slice(&self.source[start..self.cursor]);
             }
         }
         if key && let Some(offset) = invalid_unicode {
-            return Err(JsonError::Document {
+            return Err(ReadError::Document {
                 code: "invalid_key_unicode",
                 offset,
             });
@@ -248,11 +327,15 @@ impl<'a> JsonReader<'a> {
         })
     }
 
-    pub(super) fn parse_number(
-        &mut self,
-    ) -> Result<(usize, usize, crate::scalar_conversion::JsonNumberKind), JsonError> {
-        use crate::scalar_conversion::JsonNumberKind;
+    pub(super) fn read_number(&mut self) -> Result<(&'a str, JsonNumberKind), ReadError> {
+        let start = self.cursor;
+        let kind = self.parse_number()?;
+        let lexeme = std::str::from_utf8(&self.source[start..self.cursor])
+            .expect("JSON numbers contain only ASCII");
+        Ok((lexeme, kind))
+    }
 
+    pub(super) fn parse_number(&mut self) -> Result<JsonNumberKind, ReadError> {
         let start = self.cursor;
         if self.peek() == Some(b'-') {
             self.consume_number_byte(start)?;
@@ -296,10 +379,10 @@ impl<'a> JsonReader<'a> {
                 self.consume_number_byte(start)?;
             }
         }
-        Ok((start, self.cursor, kind))
+        Ok(kind)
     }
 
-    pub(super) fn parse_literal(&mut self, literal: &[u8]) -> Result<(), JsonError> {
+    pub(super) fn parse_literal(&mut self, literal: &[u8]) -> Result<(), ReadError> {
         for &expected in literal {
             if self.peek() != Some(expected) {
                 return Err(self.syntax_error());
@@ -313,7 +396,7 @@ impl<'a> JsonReader<'a> {
         &mut self,
         workspace: &mut ReaderWorkspace,
         depth: usize,
-    ) -> Result<(), JsonError> {
+    ) -> Result<(), ReadError> {
         match self.peek() {
             Some(b'"') => {
                 self.parse_string(workspace, false)?;
@@ -336,14 +419,14 @@ impl<'a> JsonReader<'a> {
         &mut self,
         workspace: &mut ReaderWorkspace,
         depth: usize,
-    ) -> Result<(u32, bool), JsonError> {
+    ) -> Result<(u32, bool), ReadError> {
         self.check_depth_before_consume(depth)?;
         self.consume()?;
         let object = self.next_object;
         self.next_object = self
             .next_object
             .checked_add(1)
-            .ok_or(JsonError::CountOverflow)?;
+            .ok_or(ReadError::CountOverflow)?;
         workspace.frames.push(ContainerFrame { kind: b'{' });
         self.skip_whitespace()?;
         if self.peek() == Some(b'}') {
@@ -359,7 +442,7 @@ impl<'a> JsonReader<'a> {
         &mut self,
         workspace: &mut ReaderWorkspace,
         object: u32,
-    ) -> Result<ParsedString, JsonError> {
+    ) -> Result<ParsedString, ReadError> {
         if self.peek() != Some(b'"') {
             return Err(self.syntax_error());
         }
@@ -378,7 +461,7 @@ impl<'a> JsonReader<'a> {
         Ok(parsed)
     }
 
-    pub(super) fn require_colon(&mut self) -> Result<(), JsonError> {
+    pub(super) fn require_colon(&mut self) -> Result<(), ReadError> {
         self.skip_whitespace()?;
         if self.peek() != Some(b':') {
             return Err(self.syntax_error());
@@ -391,7 +474,7 @@ impl<'a> JsonReader<'a> {
     pub(super) fn finish_object_member(
         &mut self,
         workspace: &mut ReaderWorkspace,
-    ) -> Result<bool, JsonError> {
+    ) -> Result<bool, ReadError> {
         self.skip_whitespace()?;
         match self.peek() {
             Some(b',') => {
@@ -415,7 +498,7 @@ impl<'a> JsonReader<'a> {
         &mut self,
         workspace: &mut ReaderWorkspace,
         depth: usize,
-    ) -> Result<(), JsonError> {
+    ) -> Result<(), ReadError> {
         let (object, empty) = self.begin_object(workspace, depth)?;
         if empty {
             return Ok(());
@@ -434,7 +517,7 @@ impl<'a> JsonReader<'a> {
         &mut self,
         workspace: &mut ReaderWorkspace,
         depth: usize,
-    ) -> Result<(), JsonError> {
+    ) -> Result<(), ReadError> {
         self.check_depth_before_consume(depth)?;
         self.consume()?;
         workspace.frames.push(ContainerFrame { kind: b'[' });
@@ -465,10 +548,10 @@ impl<'a> JsonReader<'a> {
         }
     }
 
-    fn increment_member(&self, workspace: &ReaderWorkspace) -> Result<(), JsonError> {
+    fn increment_member(&self, workspace: &ReaderWorkspace) -> Result<(), ReadError> {
         self.check_record_byte_available()?;
         if workspace.keys.len() >= MAX_RECORD_MEMBERS {
-            return Err(JsonError::Limit {
+            return Err(ReadError::Limit {
                 name: "max_record_members",
                 value: MAX_RECORD_MEMBERS,
             });
@@ -476,8 +559,8 @@ impl<'a> JsonReader<'a> {
         Ok(())
     }
 
-    fn pop_frame(&self, workspace: &mut ReaderWorkspace, expected: u8) -> Result<(), JsonError> {
-        let frame = workspace.frames.pop().ok_or(JsonError::CountOverflow)?;
+    fn pop_frame(&self, workspace: &mut ReaderWorkspace, expected: u8) -> Result<(), ReadError> {
+        let frame = workspace.frames.pop().ok_or(ReadError::CountOverflow)?;
         if frame.kind != expected {
             return Err(self.syntax_error());
         }
@@ -495,14 +578,14 @@ impl<'a> JsonReader<'a> {
         hash: u64,
         key: &[u8],
         quote_offset: usize,
-    ) -> Result<(), JsonError> {
+    ) -> Result<(), ReadError> {
         for entry in workspace.keys.iter().rev() {
             if entry.object == object
                 && entry.hash == hash
                 && entry.len == key.len()
                 && &workspace.key_storage[entry.start..entry.start + entry.len] == key
             {
-                return Err(JsonError::Document {
+                return Err(ReadError::Document {
                     code: "duplicate_key",
                     offset: quote_offset,
                 });
@@ -517,13 +600,13 @@ impl<'a> JsonReader<'a> {
         object: u32,
         hash: u64,
         key: &[u8],
-    ) -> Result<(), JsonError> {
+    ) -> Result<(), ReadError> {
         let start = key_storage.len();
         let end = start
             .checked_add(key.len())
-            .ok_or(JsonError::CountOverflow)?;
+            .ok_or(ReadError::CountOverflow)?;
         if end > MAX_RECORD_BYTES {
-            return Err(JsonError::Limit {
+            return Err(ReadError::Limit {
                 name: "max_record_bytes",
                 value: MAX_RECORD_BYTES,
             });
@@ -538,39 +621,31 @@ impl<'a> JsonReader<'a> {
         Ok(())
     }
 
-    fn consume_escape_byte(
-        &mut self,
-        workspace: &mut ReaderWorkspace,
-        token_start: usize,
-    ) -> Result<u8, JsonError> {
+    fn consume_escape_byte(&mut self, token_start: usize) -> Result<u8, ReadError> {
         if self.peek().is_some_and(|byte| !byte.is_ascii()) {
             let offset = self.cursor;
-            self.consume_string_utf8(workspace, token_start)?;
-            return Err(JsonError::Document {
+            self.consume_string_utf8(token_start)?;
+            return Err(ReadError::Document {
                 code: "invalid_json",
                 offset,
             });
         }
-        self.consume_string_byte(workspace, token_start)
+        self.consume_string_byte(token_start)
     }
 
-    fn consume_string_utf8(
-        &mut self,
-        workspace: &mut ReaderWorkspace,
-        token_start: usize,
-    ) -> Result<(), JsonError> {
+    fn consume_string_utf8(&mut self, token_start: usize) -> Result<(), ReadError> {
         let offset = self.cursor;
-        let invalid = || JsonError::Document {
+        let invalid = || ReadError::Document {
             code: "invalid_utf8",
             offset,
         };
-        let first = self.consume_string_byte(workspace, token_start)?;
+        let first = self.consume_string_byte(token_start)?;
         let width = utf8_width(first).ok_or_else(invalid)?;
         for _ in 1..width {
             if self.peek().is_none() {
                 return Err(invalid());
             }
-            self.consume_string_byte(workspace, token_start)?;
+            self.consume_string_byte(token_start)?;
             if std::str::from_utf8(&self.source[offset..self.cursor])
                 .is_err_and(|error| error.error_len().is_some())
             {
@@ -580,16 +655,12 @@ impl<'a> JsonReader<'a> {
         Ok(())
     }
 
-    fn parse_hex_quad(
-        &mut self,
-        workspace: &mut ReaderWorkspace,
-        token_start: usize,
-    ) -> Result<u16, JsonError> {
+    fn parse_hex_quad(&mut self, token_start: usize) -> Result<u16, ReadError> {
         let mut value = 0u16;
         for _ in 0..4 {
-            let byte = self.consume_escape_byte(workspace, token_start)?;
+            let byte = self.consume_escape_byte(token_start)?;
             let Some(digit) = (byte as char).to_digit(16) else {
-                return Err(JsonError::Document {
+                return Err(ReadError::Document {
                     code: "invalid_json",
                     offset: self.cursor - 1,
                 });
@@ -606,26 +677,21 @@ impl<'a> JsonReader<'a> {
             .extend_from_slice(scalar.encode_utf8(&mut bytes).as_bytes());
     }
 
-    fn consume_string_byte(
-        &mut self,
-        workspace: &ReaderWorkspace,
-        token_start: usize,
-    ) -> Result<u8, JsonError> {
+    fn consume_string_byte(&mut self, token_start: usize) -> Result<u8, ReadError> {
         let byte = self.consume()?;
         if self.cursor - token_start > MAX_STRING_TOKEN_BYTES {
-            return Err(JsonError::Limit {
+            return Err(ReadError::Limit {
                 name: "max_string_token_bytes",
                 value: MAX_STRING_TOKEN_BYTES,
             });
         }
-        let _ = workspace;
         Ok(byte)
     }
 
-    fn consume_number_byte(&mut self, start: usize) -> Result<u8, JsonError> {
+    fn consume_number_byte(&mut self, start: usize) -> Result<u8, ReadError> {
         let byte = self.consume()?;
         if self.cursor - start > MAX_NUMBER_TOKEN_BYTES {
-            return Err(JsonError::Limit {
+            return Err(ReadError::Limit {
                 name: "max_number_token_bytes",
                 value: MAX_NUMBER_TOKEN_BYTES,
             });
@@ -633,10 +699,10 @@ impl<'a> JsonReader<'a> {
         Ok(byte)
     }
 
-    fn check_depth_before_consume(&self, depth: usize) -> Result<(), JsonError> {
+    fn check_depth_before_consume(&self, depth: usize) -> Result<(), ReadError> {
         self.check_record_byte_available()?;
         if depth > MAX_DEPTH {
-            return Err(JsonError::Limit {
+            return Err(ReadError::Limit {
                 name: "max_depth",
                 value: MAX_DEPTH,
             });
@@ -644,12 +710,12 @@ impl<'a> JsonReader<'a> {
         Ok(())
     }
 
-    fn check_record_byte_available(&self) -> Result<(), JsonError> {
+    fn check_record_byte_available(&self) -> Result<(), ReadError> {
         if self
             .record_start
             .is_some_and(|start| self.cursor - start >= MAX_RECORD_BYTES)
         {
-            return Err(JsonError::Limit {
+            return Err(ReadError::Limit {
                 name: "max_record_bytes",
                 value: MAX_RECORD_BYTES,
             });
@@ -657,11 +723,11 @@ impl<'a> JsonReader<'a> {
         Ok(())
     }
 
-    pub(super) fn syntax_error(&self) -> JsonError {
+    pub(super) fn syntax_error(&self) -> ReadError {
         self.syntax_error_at(self.cursor)
     }
 
-    fn syntax_error_at(&self, offset: usize) -> JsonError {
+    fn syntax_error_at(&self, offset: usize) -> ReadError {
         let invalid_utf8_here = self.source.get(offset).is_some_and(|&byte| {
             !byte.is_ascii()
                 && utf8_width(byte).is_none_or(|width| {
@@ -675,7 +741,7 @@ impl<'a> JsonReader<'a> {
         } else {
             "invalid_json"
         };
-        JsonError::Document { code, offset }
+        ReadError::Document { code, offset }
     }
 }
 
@@ -688,7 +754,7 @@ fn utf8_width(first: u8) -> Option<usize> {
     }
 }
 
-pub(super) fn is_value_starter(byte: u8) -> bool {
+fn is_value_starter(byte: u8) -> bool {
     matches!(
         byte,
         b'{' | b'[' | b'"' | b'-' | b'0'..=b'9' | b't' | b'f' | b'n'
@@ -713,14 +779,12 @@ mod tests {
     fn decoded_duplicate_keys_are_rejected_by_the_reader() {
         let bytes = br#"[{"a":0,"\u0061":1}]"#;
         let mut reader = JsonReader::new(bytes);
-        let mut workspace = ReaderWorkspace {
-            string_scratch: Vec::new(),
-            key_storage: Vec::new(),
-            keys: Vec::new(),
-            frames: Vec::new(),
-        };
-        reader.cursor = 1;
-        reader.begin_row();
+        let mut workspace = ReaderWorkspace::try_new().unwrap();
+        assert!(reader.begin_document().unwrap());
+        assert!(matches!(
+            reader.begin_record(&mut workspace, 0, None).unwrap(),
+            RecordKind::Object
+        ));
         let (object, empty) = reader.begin_object(&mut workspace, 1).unwrap();
         assert!(!empty);
         reader.read_object_key(&mut workspace, object).unwrap();
@@ -729,7 +793,7 @@ mod tests {
         assert!(!reader.finish_object_member(&mut workspace).unwrap());
         assert!(matches!(
             reader.read_object_key(&mut workspace, object),
-            Err(JsonError::Document {
+            Err(ReadError::Document {
                 code: "duplicate_key",
                 offset: 8
             })

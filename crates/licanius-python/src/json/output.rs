@@ -4,50 +4,59 @@ use licanius_core::ScalarValue;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyString};
 
+pub(super) enum OutputValue<'a> {
+    Null,
+    Text(&'a str),
+    Scalar(ScalarValue),
+}
+
 pub(super) struct JsonOutputBuilder<'py> {
-    rows: Option<Bound<'py, PyList>>,
+    rows: Bound<'py, PyList>,
 }
 
 impl<'py> JsonOutputBuilder<'py> {
     pub(super) fn new(py: Python<'py>) -> Self {
         Self {
-            rows: Some(PyList::empty(py)),
+            rows: PyList::empty(py),
         }
+    }
+
+    pub(super) fn stage(
+        &self,
+        slot: &mut Option<Py<PyAny>>,
+        value: OutputValue<'_>,
+    ) -> PyResult<()> {
+        let py = self.rows.py();
+        *slot = Some(match value {
+            OutputValue::Null => py.None(),
+            OutputValue::Text(text) => PyString::from_bytes(py, text.as_bytes())?
+                .into_any()
+                .unbind(),
+            OutputValue::Scalar(value) => box_scalar(py, value)?,
+        });
+        Ok(())
     }
 
     pub(super) fn append_row(
         &self,
-        py: Python<'py>,
         field_keys: &[Py<PyString>],
-        values: &[Option<Py<PyAny>>],
+        values: &mut [Option<Py<PyAny>>],
     ) -> PyResult<()> {
+        let py = self.rows.py();
         let dictionary = PyDict::new(py);
         for (key, value) in field_keys.iter().zip(values) {
-            let value = value
-                .as_ref()
-                .expect("valid JSON row has every schema field");
+            let value = value.take().expect("valid JSON row has every schema field");
             dictionary.set_item(key.bind(py), value.bind(py))?;
         }
-        self.rows
-            .as_ref()
-            .expect("output rows were discarded after a finding")
-            .append(dictionary)
+        self.rows.append(dictionary)
     }
 
-    pub(super) fn discard(&mut self) {
-        self.rows = None;
-    }
-
-    pub(super) fn is_active(&self) -> bool {
-        self.rows.is_some()
-    }
-
-    pub(super) fn into_rows(self) -> Option<Py<PyList>> {
-        self.rows.map(Bound::unbind)
+    pub(super) fn into_rows(self) -> Py<PyList> {
+        self.rows.unbind()
     }
 }
 
-pub(super) fn box_scalar(py: Python<'_>, value: ScalarValue) -> PyResult<Py<PyAny>> {
+fn box_scalar(py: Python<'_>, value: ScalarValue) -> PyResult<Py<PyAny>> {
     match value {
         ScalarValue::Unsigned(value) => value
             .into_pyobject(py)

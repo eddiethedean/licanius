@@ -7,8 +7,8 @@ use pyo3::types::{PyList, PyString};
 use crate::errors::map_core_error;
 use crate::scalar_conversion::{parse_json_number, parse_text_value};
 
-use super::output::{JsonOutputBuilder, box_scalar};
-use super::reader::{JsonReader, is_value_starter};
+use super::output::{JsonOutputBuilder, OutputValue};
+use super::reader::{JsonReader, RecordKind};
 use super::{JsonError, JsonOptions, JsonWorkspace};
 
 pub(super) struct JsonScanner<'a, 'py> {
@@ -46,46 +46,18 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
     }
 
     pub(super) fn scan(&mut self) -> Result<(), JsonError> {
-        self.reader.skip_whitespace()?;
-        if self.reader.peek() != Some(b'[') {
-            return Err(JsonError::Document {
-                code: "invalid_framing",
-                offset: self.reader.cursor,
-            });
-        }
-        self.reader.consume()?;
-        self.reader.skip_whitespace()?;
-        if self.reader.peek() == Some(b']') {
-            self.reader.consume()?;
-            self.finish_document()?;
+        if !self.reader.begin_document()? {
             return Ok(());
         }
 
         let mut row = 0usize;
         loop {
-            self.reader.skip_whitespace()?;
-            if let Some(limit) = self.max_rows
-                && row >= limit
-            {
-                match self.reader.peek() {
-                    Some(b']') => return Err(self.reader.syntax_error()),
-                    Some(byte) if is_value_starter(byte) => {
-                        return Err(JsonError::Limit {
-                            name: "max_rows",
-                            value: limit,
-                        });
-                    }
-                    _ => return Err(self.reader.syntax_error()),
-                }
-            }
-            if self.reader.peek().is_none() {
-                return Err(self.reader.syntax_error());
-            }
-
+            let kind = self
+                .reader
+                .begin_record(&mut self.workspace.reader, row, self.max_rows)?;
             let row_number = u64::try_from(row).map_err(|_| JsonError::CountOverflow)?;
-            self.reader.begin_row();
             self.workspace.begin_row();
-            if self.reader.peek() == Some(b'{') {
+            if matches!(kind, RecordKind::Object) {
                 self.parse_record_object()?;
                 self.workspace
                     .finish_object_row(row_number)
@@ -104,57 +76,26 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
             row = row.checked_add(1).ok_or(JsonError::CountOverflow)?;
 
             if self.workspace.error_count != 0 {
-                if let Some(output) = &mut self.output {
-                    output.discard();
-                }
-            } else if self
-                .output
-                .as_ref()
-                .is_some_and(JsonOutputBuilder::is_active)
-            {
-                self.append_output_row()?;
+                self.discard_output();
+            } else if let Some(output) = &self.output {
+                output
+                    .append_row(self.field_keys, &mut self.workspace.output_values)
+                    .map_err(JsonError::Python)?;
             }
-            self.reader.end_row();
-            self.reader.skip_whitespace()?;
-            match self.reader.peek() {
-                Some(b',') => {
-                    self.reader.consume()?;
-                    self.reader.skip_whitespace()?;
-                    if self.reader.peek() == Some(b']') {
-                        return Err(self.reader.syntax_error());
-                    }
-                }
-                Some(b']') => {
-                    self.reader.consume()?;
-                    self.finish_document()?;
-                    return Ok(());
-                }
-                _ => return Err(self.reader.syntax_error()),
+            if !self.reader.finish_record()? {
+                return Ok(());
             }
         }
     }
 
     pub(super) fn take_output_rows(&mut self) -> Option<Py<PyList>> {
-        self.output.take().and_then(JsonOutputBuilder::into_rows)
+        self.output.take().map(JsonOutputBuilder::into_rows)
     }
 
-    fn append_output_row(&self) -> Result<(), JsonError> {
-        self.output
-            .as_ref()
-            .expect("output builder was requested")
-            .append_row(self.py, self.field_keys, &self.workspace.output_values)
-            .map_err(JsonError::Python)
-    }
-
-    fn finish_document(&mut self) -> Result<(), JsonError> {
-        self.reader.skip_whitespace()?;
-        if self.reader.cursor != self.reader.source.len() {
-            return Err(JsonError::Document {
-                code: "trailing_input",
-                offset: self.reader.cursor,
-            });
+    fn discard_output(&mut self) {
+        if self.output.take().is_some() {
+            self.workspace.output_values.fill_with(|| None);
         }
-        Ok(())
     }
 
     fn parse_record_object(&mut self) -> Result<(), JsonError> {
@@ -172,10 +113,15 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
             self.reader.require_colon()?;
             if let Some(index) = field_index {
                 self.workspace.seen_fields[index] = true;
-                self.workspace.field_codes[index] = self.parse_declared_value(index, 2)?;
+                let code = self.parse_declared_value(index, 2)?;
+                self.workspace.field_codes[index] = code;
+                if code.is_some() {
+                    self.discard_output();
+                }
             } else {
                 self.workspace
                     .push_extra(extra_name.expect("extra key has a name"))?;
+                self.discard_output();
                 self.reader.skip_value(&mut self.workspace.reader, 2)?;
             }
             if self
@@ -201,12 +147,10 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
             Some(b'n') => {
                 self.reader.parse_literal(b"null")?;
                 if field.spec().nullable {
-                    if self
-                        .output
-                        .as_ref()
-                        .is_some_and(JsonOutputBuilder::is_active)
-                    {
-                        self.workspace.output_values[index] = Some(self.py.None());
+                    if let Some(output) = &self.output {
+                        output
+                            .stage(&mut self.workspace.output_values[index], OutputValue::Null)
+                            .map_err(JsonError::Python)?;
                     }
                     Ok(None)
                 } else {
@@ -255,17 +199,13 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                             return Ok(Some(code));
                         }
                     }
-                    if self
-                        .output
-                        .as_ref()
-                        .is_some_and(JsonOutputBuilder::is_active)
-                    {
-                        self.workspace.output_values[index] = Some(
-                            PyString::from_bytes(self.py, text.as_bytes())
-                                .map_err(JsonError::Python)?
-                                .into_any()
-                                .unbind(),
-                        );
+                    if let Some(output) = &self.output {
+                        output
+                            .stage(
+                                &mut self.workspace.output_values[index],
+                                OutputValue::Text(text),
+                            )
+                            .map_err(JsonError::Python)?;
                     }
                     return Ok(None);
                 }
@@ -292,9 +232,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                     self.reader.parse_number()?;
                     return Ok(Some(ErrorCode::TypeMismatch));
                 }
-                let (start, end, kind) = self.reader.parse_number()?;
-                let token = std::str::from_utf8(&self.reader.source[start..end])
-                    .expect("JSON numbers contain only ASCII");
+                let (token, kind) = self.reader.read_number()?;
                 let scalar = match parse_json_number(token, kind, primitive, self.coerce) {
                     Ok(scalar) => scalar,
                     Err(code) => return Ok(Some(code)),
@@ -305,7 +243,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 self.reader.skip_value(&mut self.workspace.reader, depth)?;
                 Ok(Some(ErrorCode::TypeMismatch))
             }
-            _ => Err(self.reader.syntax_error()),
+            _ => Err(self.reader.syntax_error().into()),
         }
     }
 
@@ -321,13 +259,13 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
         if let Some(code) = field.check_scalar(scalar) {
             return Ok(Some(code));
         }
-        if self
-            .output
-            .as_ref()
-            .is_some_and(JsonOutputBuilder::is_active)
-        {
-            self.workspace.output_values[index] =
-                Some(box_scalar(self.py, scalar).map_err(JsonError::Python)?);
+        if let Some(output) = &self.output {
+            output
+                .stage(
+                    &mut self.workspace.output_values[index],
+                    OutputValue::Scalar(scalar),
+                )
+                .map_err(JsonError::Python)?;
         }
         Ok(None)
     }

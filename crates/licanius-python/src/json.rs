@@ -9,7 +9,7 @@ mod reader;
 mod report;
 mod validation;
 
-use reader::{ContainerFrame, KeyEntry};
+use reader::{ReadError, ReaderWorkspace};
 use validation::JsonScanner;
 
 use std::mem::size_of;
@@ -25,12 +25,6 @@ use crate::errors::{
     NativeMemoryBudgetError, NativeSchemaError, NativeUnsupportedInputError, map_core_error,
     memory_budget_error,
 };
-
-const MAX_RECORD_BYTES: usize = 1_048_576;
-const MAX_STRING_TOKEN_BYTES: usize = 262_144;
-const MAX_NUMBER_TOKEN_BYTES: usize = 1_024;
-const MAX_DEPTH: usize = 32;
-const MAX_RECORD_MEMBERS: usize = 4_096;
 
 struct PendingExtra {
     name: BoundedText<256>,
@@ -50,7 +44,7 @@ struct JsonWorkspace {
     field_codes: Vec<Option<ErrorCode>>,
     seen_fields: Vec<bool>,
     output_values: Vec<Option<Py<PyAny>>>,
-    reader: reader::ReaderWorkspace,
+    reader: ReaderWorkspace,
     pattern: PatternScratch,
     pending_extra_count: u64,
     rows_examined: u64,
@@ -66,6 +60,7 @@ impl JsonWorkspace {
         output: bool,
     ) -> Option<JsonComponents> {
         let fields = schema.fields().len();
+        let (json_string, json_keys, json_state) = ReaderWorkspace::planned_bytes()?;
         Some(JsonComponents {
             report: size_of::<Self>(),
             sample: max_errors.checked_mul(size_of::<JsonIssue>())?,
@@ -80,10 +75,9 @@ impl JsonWorkspace {
             } else {
                 0
             },
-            json_string: MAX_STRING_TOKEN_BYTES,
-            json_keys: MAX_RECORD_BYTES
-                .checked_add(MAX_RECORD_MEMBERS.checked_mul(size_of::<KeyEntry>())?)?,
-            json_state: (MAX_DEPTH + 1).checked_mul(size_of::<ContainerFrame>())?,
+            json_string,
+            json_keys,
+            json_state,
             text_scratch: PatternScratch::required_bytes(schema.max_pattern_states())?,
         })
     }
@@ -113,7 +107,8 @@ impl JsonWorkspace {
             field_codes: Vec::new(),
             seen_fields: Vec::new(),
             output_values: Vec::new(),
-            reader: reader::ReaderWorkspace::try_new(py, required, memory_budget)?,
+            reader: ReaderWorkspace::try_new()
+                .map_err(|_| memory_budget_error(py, required, memory_budget))?,
             pattern: PatternScratch::try_new(schema.max_pattern_states())
                 .map_err(|error| map_core_error(py, error, memory_budget))?,
             pending_extra_count: 0,
@@ -175,12 +170,8 @@ impl JsonWorkspace {
     fn begin_row(&mut self) {
         self.pending_extras.clear();
         self.pending_extra_count = 0;
-        self.reader.begin_row();
         self.field_codes.fill(None);
         self.seen_fields.fill(false);
-        self.output_values
-            .iter_mut()
-            .for_each(|value| *value = None);
     }
 
     fn record(&mut self, row: u64, field_index: Option<u32>, code: ErrorCode) -> Result<(), ()> {
@@ -197,7 +188,6 @@ impl JsonWorkspace {
     }
 
     fn finish_object_row(&mut self, row: u64) -> Result<(), ()> {
-        let mut row_valid = true;
         for index in 0..self.field_codes.len() {
             let code = if self.seen_fields[index] {
                 self.field_codes[index]
@@ -205,7 +195,6 @@ impl JsonWorkspace {
                 Some(ErrorCode::MissingField)
             };
             if let Some(code) = code {
-                row_valid = false;
                 self.record(row, Some(index as u32), code)?;
             }
         }
@@ -213,9 +202,6 @@ impl JsonWorkspace {
             .error_count
             .checked_add(self.pending_extra_count)
             .ok_or(())?;
-        if self.pending_extra_count != 0 {
-            row_valid = false;
-        }
         for pending in self.pending_extras.drain(..) {
             if self.samples.len() >= self.max_errors {
                 break;
@@ -228,11 +214,6 @@ impl JsonWorkspace {
                 extra_name: Some(name_index),
                 code: ErrorCode::ExtraField,
             });
-        }
-        if !row_valid {
-            self.output_values
-                .iter_mut()
-                .for_each(|value| *value = None);
         }
         Ok(())
     }
@@ -285,10 +266,15 @@ impl JsonComponents {
 
 #[derive(Debug)]
 enum JsonError {
-    Document { code: &'static str, offset: usize },
-    Limit { name: &'static str, value: usize },
+    Reader(ReadError),
     CountOverflow,
     Python(PyErr),
+}
+
+impl From<ReadError> for JsonError {
+    fn from(error: ReadError) -> Self {
+        Self::Reader(error)
+    }
 }
 
 pub(super) struct JsonOptions {
@@ -351,21 +337,21 @@ pub(super) fn validate(
         options,
     );
     scanner.scan().map_err(|error| match error {
-        JsonError::Document { code, offset } => {
+        JsonError::Reader(ReadError::Document { code, offset }) => {
             let exception = NativeJsonDocumentError::new_err(format!("{code} at byte {offset}"));
             let value = exception.value(py);
             let _ = value.setattr("code", code);
             let _ = value.setattr("byte_offset", offset);
             exception
         }
-        JsonError::Limit { name, value } => {
+        JsonError::Reader(ReadError::Limit { name, value }) => {
             let exception = NativeLimitExceededError::new_err(format!("{name} exceeded ({value})"));
             let object = exception.value(py);
             let _ = object.setattr("limit_name", name);
             let _ = object.setattr("limit", value);
             exception
         }
-        JsonError::CountOverflow => {
+        JsonError::CountOverflow | JsonError::Reader(ReadError::CountOverflow) => {
             NativeCountOverflowError::new_err("JSON row or error count overflow")
         }
         JsonError::Python(error) => error,
