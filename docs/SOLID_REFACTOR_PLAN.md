@@ -1,6 +1,6 @@
 # Proposed SOLID refactor
 
-Refactor Licanius in small pull requests so that schema compilation, source decoding, scalar conversion, validation, and report construction can change independently. Preserve the behavior and measured performance of the installed package. Use the accepted Phase 0.6 tree as the implementation baseline and start from the landed phase after its release gates are satisfied. The planning reference is candidate commit `01a66827` in [PR #104](https://github.com/eddiethedean/licanius/pull/104). Pin the final baseline commit and artifacts before changing code.
+Refactor Licanius in small pull requests so that schema compilation, source decoding, scalar conversion, validation, and report construction can change independently. Preserve the behavior and measured performance of the installed package. Use the accepted Phase 0.6 tree as the implementation baseline. The planning reference is candidate commit `01a66827` in [PR #104](https://github.com/eddiethedean/licanius/pull/104). PR 1 pins that provisional candidate; re-pin to the landed Phase 0.6 release commit and artifacts only after its release gates pass.
 
 This proposal applies to the Python API, PyO3 binding, and Rust core. It builds on the [earlier refactor](REFACTORING.md) and keeps the public Rust and Python APIs intact. Nested schemas, new Arrow layouts, and new bindings belong to their own roadmap phases.
 
@@ -26,16 +26,19 @@ Keep the two existing crates. Rust modules can use ordinary functions, enums, an
 | 4. Split the flat JSON path | Separate the byte reader and duplicate-key tracking, schema-aware field validation, and Python output/report assembly. Keep source spans borrowed only within a call. The reader handles framing, bytes, escapes, and limits. The driver owns row and field outcomes. The output builder is active only while normalization can succeed. Use the same checked layout for planning and reservation. | Phase 0.6 conformance passes on installed wheels. Check first document failure, same-byte limits, exact counts and capped prefix, no Python field objects after output is discarded, and source lifetime on success and failure. Repeat the Phase 0.6 primary workload against the baseline native JSON path. |
 | 5. Align diagnostics and workspace accounting | Share checked count and bounded-prefix operations only where semantics match. Keep row, JSON, and Arrow sample strategies and buffer types. Move repeated Python report and estimate rendering into boundary helpers. Let each route's plan list the exact reservations its executor uses. Keep public category names and capability differences. | Compare estimates and actual reserved capacities at fixed schema and caps. Pass exact-fit and one-byte-short checks before export or iteration, verify dense findings at caps 0, 1, 100, and above the Arrow large-cap threshold. Record and review any architecture-dependent changes to fixed struct sizes. |
 | 6. Separate Arrow execution policy from scanning | Move partition sizing, scheduling, and ordered reduction behind existing `ArrowExecution` entry points. Separate encoded layout access from dictionary caching and large-report prefix fill where they have distinct responsibilities. Keep C Data/C Stream import checks and ownership in the existing binding modules. Split into two PRs if scheduling and encoded scans require independent performance verification. | Compare flat and encoded results, sliced offsets, nullable data, large caps, and one versus multiple workers. Verify exactly-once releases, buffer identity, no hidden fallback or copies, and worker joins before owner release. |
-| 7. Close out the refactor | Update the architecture map and record the accepted dependency directions, compatibility results, and benchmark distributions. Remove temporary compatibility helpers only after checking that supported saved objects and public import paths still load. | Installed wheel CI across all eight targets, source-distribution rebuild, Rust tests and Clippy, strict docs build, and final paired runtime and memory comparisons. |
+| 7. Close out the refactor | Update the architecture map and record the accepted dependency directions, compatibility results, and benchmark distributions. Remove transition-only compatibility helpers only after checking that supported saved objects and public import paths still load. | Installed wheel CI across all eight targets, source-distribution rebuild, Rust tests and Clippy, strict docs build, and final paired runtime and memory comparisons. |
 
 PR 1 records a provisional baseline for the open Phase 0.6 candidate. The maintainer
-approved PR 2 and explicitly authorized PR 3 through PR 6 while the Phase 0.6 release
-gates remain open. PR 2 through PR 6 compare against their merged parent trees; none
-re-pins the release baseline or marks any Phase 0.6 gate passed. PR 4 used the merged PR 3
-candidate, PR 5 used the merged PR 4 candidate, and PR 6 uses merged PR 5 commit
+approved PR 2 and explicitly authorized PR 3 through PR 7 while the Phase 0.6 release
+gates remain open. PR 2 through PR 7 compare against their merged parent trees or the
+pinned candidate as documented in their evidence; none re-pins the release baseline or
+marks any Phase 0.6 gate passed. PR 4 used the merged PR 3 candidate, PR 5 used the merged
+PR 4 candidate, and PR 6 uses merged PR 5 commit
 `deb048695a9cc07bbbfa94590c3aa13b8d90dbd4` as their provisional comparison points under
-that authorization. Re-pin to the merged release commit and verified wheel before PR 7,
-after the Phase 0.6 release gates pass. See the [baseline record](refactor-baseline/README.md).
+that authorization. PR 7 is a provisional closeout against the original pinned candidate
+because the Phase 0.6 release gates are still open. Re-pin and repeat the final comparison
+against the merged release commit and verified wheel after those gates pass. See the
+[baseline record](refactor-baseline/README.md).
 
 PR 5 keeps diagnostic count and ordered-prefix operations shared only for the common
 checked-add and append-if-room cases. Row, JSON, and Arrow retain their own sample buffers,
@@ -59,6 +62,12 @@ private. The scan, cache and prefix algorithms retain their workspace formulas. 
 conformance and paired timings for dense, valid and sparse findings against merged PR 5.
 Phase 0.6 release gates remain open.
 
+PR 7 records the architecture boundaries and a provisional installed-wheel comparison
+against the pinned Phase 0.6 candidate. Compatibility checks retain historical pickle
+and import shims; no public shim was removed. The local comparison and its limitations are
+in the [PR 7 record](refactor-baseline/pr7-closeout-macos-arm64.md). Eight-target CI and
+the remaining Phase 0.6 release gates still determine release readiness.
+
 ## Compatibility and performance gates
 
 - Preserve strict defaults, exact input rules, explicit conversion, error classes and structured attributes, byte-offset precedence, stable diagnostics and truncation, and report immutability. Keep existing Rust exports, Python import paths and signatures, stable ABI, and saved pickles.
@@ -66,4 +75,7 @@ Phase 0.6 release gates remain open.
 - Use the existing [measurement protocol](PERFORMANCE.md#measurement-protocol) with installed, portable release-profile wheels. Pair the final candidate with the original baseline and pair riskier intermediate PRs with their parent. Cover Arrow valid and sparse findings, sliced or encoded data, high caps, strict and coercing Python records, and strict and normalized JSON. Include small-call latency and fixed-schema workspace at 100K, 1M and 5M rows. Investigate repeatable median regressions over 15% per policy. Retain raw samples and explain the cause before advancing a regression.
 - Keep each PR independently buildable and reversible. If a proposed shared helper changes error precedence, output identity, reservations, or performance, keep the route-specific implementation and revisit the interface in a separate PR.
 
-The first implementation PR should make the baseline reproducible. Once that comparison is green, start with native schema dispatch and scalar conversion. Those seams expose the dependencies that make the JSON split risky and give reviewers smaller changes to validate before touching the Arrow execution path.
+PR 1 made the baseline reproducible. PRs 2 through 6 then separated schema dispatch,
+conversion, JSON, workspace reporting and Arrow execution. This PR 7 record closes the
+provisional refactor sequence. Re-pin the comparison baseline and repeat the final evidence
+after Phase 0.6 release gates pass.

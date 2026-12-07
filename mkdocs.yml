@@ -113,6 +113,7 @@ nav:
       - Refactor baseline: docs/refactor-baseline/README.md
       - PR 5 workspace evidence: docs/refactor-baseline/pr5-workspace-macos-arm64.md
       - PR 6 Arrow execution evidence: docs/refactor-baseline/pr6-arrow-execution-macos-arm64.md
+      - PR 7 closeout evidence: docs/refactor-baseline/pr7-closeout-macos-arm64.md
       - Public Rust API baseline: docs/refactor-baseline/public-rust-api.md
       - Engineering contract and proposals: docs/CONTRACT.md
       - Testing: docs/TESTING.md

@@ -2,10 +2,12 @@
 
 This baseline pins the Phase 0.6 implementation candidate before production refactoring.
 Phase 0.6 remains an open candidate until its release gates pass; the recorded wheel is
-not a released artifact. PRs 4 through 6 are explicitly authorized provisional steps
-against their merged parent trees while the Phase 0.6 release gates remain open. PR 6
-compares with merged PR 5. Re-pin the baseline to the merged release commit and its
-verified wheel before PR 7 after those gates pass.
+not a released artifact. PRs 4 through 7 are explicitly authorized provisional steps
+while the Phase 0.6 release gates remain open. PRs 4 through 6 compare with their merged
+parent trees. PR 7 compares the pinned Phase 0.6 candidate with merged PR 6. It does not
+re-pin the release baseline or claim those gates have passed. Re-pin and repeat the final
+comparison against the merged release commit and its verified wheel after those gates
+pass.
 
 ## Reproduce the installed-wheel comparison
 

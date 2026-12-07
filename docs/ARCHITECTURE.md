@@ -1,31 +1,43 @@
 # Architecture and implementation
 
-This document describes Licanius 0.5.0. See the [API reference](API.md) for public behavior, the [refactor record](REFACTORING.md) for source changes, and the [0.2.0 release record](releases/0.2.0.md) for earlier evidence.
+This document describes the shipped 0.5.1 API and the provisional Phase 0.6 native JSON candidate after the SOLID refactor. Phase 0.6 release gates remain open. See the [API reference](API.md) for public behavior, the [refactor plan](SOLID_REFACTOR_PLAN.md) and its [comparison evidence](refactor-baseline/README.md) for the behavior-preserving changes, and the [release record](releases/0.5.1.md) for the latest published artifact.
 
 ## Layer boundaries
 
 ```text
-Python API: declarations, compile/cache, public errors, immutable reports
-       |
-       v
-PyO3 adapter: schema translation, workspace preflight, exception boundary
-       |                                    |
-       v                                    v
-Arrow C Data/Stream ownership       Exact Python dictionary traversal
-       |                                    | strict or explicit conversion
-       v                                    v
-Rust core: typed Arrow scans        Native scalar checks and optional output
-       |                                    |
-       +---------- checked counts ----------+
-                         |
-                         v
-              Deterministic bounded prefix
-                         |
-                         v
-              Python report / requested output
+Python API
+  declarations, compiled-schema cache, public reports and exceptions
+       |                                  |
+       v                                  v
+Python annotation compiler          PyO3 dispatch and report boundary
+       |                                  |
+       +--------------------> native schema translation
+                                          |
+                    +---------------------+--------------------+
+                    |                     |                    |
+                    v                     v                    v
+              Arrow adapter          Python rows          Native JSON
+          C Data/Stream import      exact dict walk      byte reader
+          metadata preflight        strict/coerce        flat validation
+          call-owned scans          copy-on-write output optional output
+                    |                     |                    |
+                    +----------+----------+--------------------+
+                               v
+                  typed scalar rules and reports
+                    Rust core      Python adapter
+                               |
+                               v
+                  checked counts and bounded prefixes
+                               |
+                               v
+                  Python report / requested output
 ```
 
-The core crate is Python-independent and owns scalar descriptors, compiled numeric and variable-width rules, typed flat and encoded Arrow scans, checked counters, bounded report samples and workspace planning. The PyO3 crate owns Arrow C Data/Stream capsule transfer, exact Python dictionary validation, scalar coercion, copy-on-write normalized output and error mapping. The Python package compiles ordered declarations, aliases, nullability, constraints and external names, caches immutable schemas by model class, and adapts native reports. It has no PyArrow or Polars runtime dependency. Arrow Rust array/buffer/schema crates are pinned in `Cargo.lock`. A pinned, call-owned Rayon executor handles adaptive Arrow partitioning. The [0.2 phase plan](phases/0.2.md) records implementation details.
+The core crate is Python-independent. It compiles scalar rules, performs typed flat and encoded Arrow scans, owns checked report counts and bounded prefixes, and plans managed workspace. Arrow execution delegates partition sizing and worker lifecycle to `execution/policy.rs`, ordered merging to `execution/reduction.rs`, borrowed physical views to `arrow_layout.rs`, dictionary lookup state to `dictionary_cache.rs`, and large-cap prefix fill to `report_prefix.rs`. `arrow_kernels.rs` and `encoded.rs` keep typed, dictionary and run-end scan kernels. A call-owned Rayon pool joins before its borrowed batch can be released.
+
+The PyO3 crate owns source-specific boundaries. `arrow/` imports and checks C Data or C Stream metadata, retains the imported owners while the core scans borrowed buffers, and releases each owner. `rows/` traverses exact Python dictionaries, applies strict or explicit scalar conversion, and constructs changed outputs with copy-on-write. `json/reader.rs` handles JSON framing, strings and token spans. `json/validation.rs` matches decoded tokens against the flat schema and records findings. `json/output.rs` constructs requested normalized rows only while the call can succeed. `json/report.rs` renders the native report. `scalar_conversion.rs` provides conversion semantics used by rows and JSON. `dispatch.rs`, `native_schema.rs`, `reports.rs` and `errors.rs` own route selection, schema translation and public result/error mapping.
+
+The Python package compiles ordered declarations and caches immutable schemas. `_compiler.py` and `_schema_cache.py` own those operations. The public facade and bridge preserve class, exception and pickle identities while adapting native results. Runtime use does not require PyArrow or Polars. Arrow Rust array, buffer and schema dependencies are pinned in `Cargo.lock`.
 
 The planned 0.7 compiler will build immutable fixed-schema struct/list descriptors from reusable ValidationModel and supported TypedDict declarations. Share compiled acyclic child schemas, resolve forward annotations once, and retain local alias/nullability/constraint metadata at each reference. Reject unresolved or recursive schema graphs. Use the same descriptors for Arrow and exact Python nested values; maintain bounded depth-first traversal state, typed path segments and checked counters per worker. Null/invalid parents suppress inaccessible descendants; a valid container with a failed length rule still validates accessible children. Track active ancestors only for Python object cycles and allow shared acyclic subobjects. Strict/report-only leaves and containers remain untouched; explicit Python normalization reuses unchanged subtrees and copies modified ancestor paths. Account output separately.
 
@@ -35,27 +47,26 @@ The Python schema compiler normalizes supported familiar Python annotations to c
 
 | Location | Responsibility |
 |---|---|
-| crates/licanius-core/src/lib.rs | Core crate exports |
-| crates/licanius-core/src/schema.rs and numeric.rs | Immutable primitive schema, shared preparation of representable ranges, and canonical numeric checks |
-| crates/licanius-core/src/scalar_rules.rs, pattern.rs and formats.rs | Compiled membership, text and binary predicates, bounded regex search, and offline format checks |
-| crates/licanius-core/src/arrow_kernels.rs and execution.rs | Typed Arrow batch scans, scheduling, joined batch-local scans, and ordered partition reduction |
-| crates/licanius-core/src/encoded.rs | Dictionary outcomes, weighted run traversal, and ordered large-report fill |
-| crates/licanius-core/src/report.rs and summary.rs | Checked counts, ordered bounded samples and summaries, and diagnostic text |
-| crates/licanius-core/src/workspace.rs | Checked workspace formulas and accounting for reserved capacities |
-| crates/licanius-core/src/schema_match.rs | Arrow metadata compatibility and bounded explanations |
-| crates/licanius-core/src/simd.rs | Runtime feature detection and contiguous UInt64 reducers |
-| crates/licanius-python/src/lib.rs | PyO3 entry points and translation of compiled schema declarations |
-| crates/licanius-python/src/arrow/ | Arrow metadata preflight, capsule ownership, and one-batch-at-a-time execution |
-| crates/licanius-python/src/rows/ | Serial row traversal, strict scalar checks and coercion, bounded row diagnostics, and copy-on-write output |
-| crates/licanius-python/src/protocol.rs, errors.rs, and reports.rs | Protocol discovery and translation of typed native failures and reports |
-| python/licanius/__init__.py | Public schema methods, declarations, reports, and exceptions with stable source and pickle identities |
-| python/licanius/_compiler.py | Ordered, strict annotation compilation |
-| python/licanius/_schema_cache.py | Weak identity-based schema caching |
-| python/licanius/_bridge.py | Option checks and conversion of native results and exceptions |
-| python/licanius/_results.py | Restoration of saved reports |
-| Proposed native text code | Bounded flat and nested JSON parsing and Arrow text conversion share scalar coercion rules. |
-| tests | Installed-wheel integration and Rust unit tests; independent row/coercion and Arrow oracles |
-| benchmarks | Synthetic Arrow and Python peer/optimization benchmarks; measured evidence and limitations in the release record |
+| `crates/licanius-core/src/schema.rs`, `numeric.rs`, `scalar_rules.rs`, `pattern.rs`, `formats.rs` | Immutable schema and prepared numeric, membership, text, binary and format predicates |
+| `crates/licanius-core/src/arrow_kernels.rs`, `encoded.rs` | Typed flat, dictionary and run-end Arrow scans |
+| `crates/licanius-core/src/arrow_layout.rs` | Borrowed typed, dictionary and run-end physical views and encoded work estimates |
+| `crates/licanius-core/src/execution.rs` | Public core execution entry points, workspace reservation and report assembly |
+| `crates/licanius-core/src/execution/policy.rs` | Worker sizing, balanced row partitions, pool lifecycle and dispatch |
+| `crates/licanius-core/src/execution/reduction.rs` | Serial/parallel report merge and large-cap detail quotas |
+| `crates/licanius-core/src/dictionary_cache.rs` | Reserved dense and keyed dictionary outcomes behind lookup methods |
+| `crates/licanius-core/src/report_prefix.rs` | Bounded ordered prefix reconstruction and per-partition failure tracking |
+| `crates/licanius-core/src/report.rs`, `summary.rs`, `diagnostics.rs` | Checked counts, bounded issue buffers, optional summaries and diagnostic text |
+| `crates/licanius-core/src/error.rs`, `workspace.rs`, `schema_match.rs` | Typed core failures, checked workspace estimates and bounded Arrow metadata comparison |
+| `crates/licanius-core/src/simd.rs` | Runtime feature detection and contiguous UInt64 reducers |
+| `crates/licanius-python/src/lib.rs`, `dispatch.rs`, `native_schema.rs`, `scalar_declarations.rs` | PyO3 module, route dispatch, native schema translation and checked Python rule declarations |
+| `crates/licanius-python/src/arrow/` | Arrow metadata preflight, C Data/C Stream ownership and one-batch-at-a-time execution |
+| `crates/licanius-python/src/rows/` | Exact dictionary traversal, strict validation, explicit conversion, bounded findings and copy-on-write output |
+| `crates/licanius-python/src/json/` | Flat JSON reading, schema validation, bounded reporting and optional normalized output |
+| `crates/licanius-python/src/scalar_conversion.rs` | Shared native scalar conversion semantics for row and JSON adapters |
+| `crates/licanius-python/src/protocol.rs`, `errors.rs`, `reports.rs` | Producer discovery and translation of typed failures and native reports |
+| `python/licanius/` | Public API and stable class/exception identities, strict declaration compiler, weak schema cache, bridge and pickle restoration |
+| `tests/` | Installed-wheel integration, Rust unit tests, independent scalar, JSON and Arrow oracles, ownership and compatibility checks |
+| `benchmarks/`, `docs/refactor-baseline/` | Reproducible workloads, installed artifact checks and retained raw refactor evidence |
 
 0.2.0 supports all eleven fixed-width numeric/Boolean descriptors, strict CPU Arrow and exact Python dictionary validation, explicit Python scalar coercion, capped deterministic diagnostics and mode-specific matching-input workspace estimates. Only the explicit normalized output operation can reconstruct changed dictionaries. Phase 0.3 adds parallel Arrow partitions and optional failure summaries on both validation paths.
 
