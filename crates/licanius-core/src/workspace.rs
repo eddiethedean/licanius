@@ -3,8 +3,9 @@ use std::mem::size_of;
 use std::thread::JoinHandle;
 
 use crate::CompiledSchema;
-use crate::encoded::{DictionaryCache, PrefixFill};
+use crate::dictionary_cache::DictionaryCache;
 use crate::report::Accumulator;
+use crate::report_prefix::PrefixFill;
 use crate::{
     ArrowExecution, CoreError, FailureCounts, SAMPLE_BYTES, SchemaComparisonError, SchemaIssue,
     SchemaReport,

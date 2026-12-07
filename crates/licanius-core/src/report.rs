@@ -2,8 +2,8 @@
 use std::mem::size_of;
 
 use crate::CoreError;
-use crate::encoded::DictionaryCache;
-use crate::{FailureCounts, PatternScratch, WorkspacePlan};
+use crate::dictionary_cache::DictionaryCache;
+use crate::{FailureCounts, PatternScratch, WorkspacePlan, checked_count_add, prefix_has_room};
 
 pub const SAMPLE_BYTES: usize = size_of::<ErrorSample>();
 
@@ -154,9 +154,7 @@ impl Accumulator {
 
     #[inline]
     pub(crate) fn add_errors(&mut self, count: u64) -> Result<(), CoreError> {
-        self.error_count = self
-            .error_count
-            .checked_add(count)
+        self.error_count = checked_count_add(self.error_count, count)
             .ok_or(CoreError::CountOverflow("error count overflow"))?;
         Ok(())
     }
@@ -178,7 +176,7 @@ impl Accumulator {
     #[inline]
     pub(crate) fn can_sample(&self, row: u64, field_index: usize) -> bool {
         self.sample_limit != 0
-            && (self.samples.len() < self.sample_limit
+            && (prefix_has_room(self.samples.len(), self.sample_limit)
                 || self
                     .samples
                     .last()
@@ -195,7 +193,7 @@ impl Accumulator {
             code,
             reserved: [0; 3],
         };
-        if self.samples.len() == self.sample_limit {
+        if !prefix_has_room(self.samples.len(), self.sample_limit) {
             self.samples.pop();
         }
         let at = self.samples.partition_point(|current| {

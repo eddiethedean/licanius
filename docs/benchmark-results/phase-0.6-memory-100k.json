@@ -1,0 +1,91 @@
+{
+  "phase": "0.6",
+  "rows": 100000,
+  "mode": "strict",
+  "max_errors": 100,
+  "bad_every": 1000,
+  "quantity_text_every": 0,
+  "text_heavy": false,
+  "input_bytes": 6050001,
+  "input_sha256": "fe6d3e2d3b7247cc04ef99bc9fac498735b855cdd857779ac4dd6978266febb5",
+  "wheel": "/private/tmp/licanius-phase06-review-wheel/licanius-0.5.1-cp311-abi3-macosx_11_0_arm64.whl",
+  "wheel_sha256": "c98fa8c2903a567f56086ee7dd46ef5016756bae01932f1de7cf343587f623cd",
+  "python": "3.11.14 (main, Oct  9 2025, 16:16:55) [Clang 17.0.0 (clang-1700.6.3.2)]",
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "machine": "arm64",
+  "processor": "arm",
+  "warmups_per_process": 0,
+  "repetitions_per_engine": 1,
+  "timed_calls_per_process": 1,
+  "external_rss_interval_ms": 0.5,
+  "medians": {
+    "native": {
+      "median_ns": 14336750,
+      "latency_ns": [
+        14336750
+      ],
+      "rows_per_second": 6975081.5212652795,
+      "input_bytes_per_second": 421992501.7873646
+    },
+    "python_json_rows": {
+      "median_ns": 25680959,
+      "latency_ns": [
+        25680959
+      ],
+      "rows_per_second": 3893935.580832476,
+      "input_bytes_per_second": 235583141.57972062
+    }
+  },
+  "baseline_to_native_ratio": 1.7912678256927128,
+  "runs": [
+    {
+      "repetition": 0,
+      "engine": "native",
+      "timings_ns": [
+        14336750
+      ],
+      "median_ns": 14336750,
+      "input_bytes": 6050001,
+      "rows_examined": 100000,
+      "error_count": 100,
+      "retained_errors": 100,
+      "managed_bytes": 1496935,
+      "package_file": "/private/tmp/licanius-phase06-review-site/licanius/__init__.py",
+      "extension_file": "/private/tmp/licanius-phase06-review-site/licanius/_native.abi3.so",
+      "rows_per_second": 6975081.5212652795,
+      "input_bytes_per_second": 421992501.7873646,
+      "decoded_python_object_bytes": 0,
+      "normalized_python_object_bytes": null,
+      "external_rss_baseline_bytes": 33439744,
+      "external_rss_peak_bytes": 33619968,
+      "external_rss_delta_bytes": 180224,
+      "external_rss_samples": 20,
+      "external_rss_interval_ms": 0.5
+    },
+    {
+      "repetition": 0,
+      "engine": "python_json_rows",
+      "timings_ns": [
+        25680959
+      ],
+      "median_ns": 25680959,
+      "input_bytes": 6050001,
+      "rows_examined": 100000,
+      "error_count": 100,
+      "retained_errors": 100,
+      "managed_bytes": 32443,
+      "package_file": "/private/tmp/licanius-phase06-review-site/licanius/__init__.py",
+      "extension_file": "/private/tmp/licanius-phase06-review-site/licanius/_native.abi3.so",
+      "rows_per_second": 3893935.580832476,
+      "input_bytes_per_second": 235583141.57972062,
+      "decoded_python_object_bytes": 22401268,
+      "normalized_python_object_bytes": null,
+      "external_rss_baseline_bytes": 33488896,
+      "external_rss_peak_bytes": 62783488,
+      "external_rss_delta_bytes": 29294592,
+      "external_rss_samples": 40,
+      "external_rss_interval_ms": 0.5
+    }
+  ],
+  "memory_note": "managed_bytes is native managed workspace. decoded_python_object_bytes and normalized_python_object_bytes estimate Python object graphs separately; RSS uses a separate fresh worker and samples a single call from an input-ready baseline through output retention. Verification and object sizing follow sampling."
+}

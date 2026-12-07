@@ -1,0 +1,682 @@
+{
+  "artifacts": {
+    "baseline": {
+      "build_environment": {
+        "cargo": "cargo 1.96.0 (30a34c682 2026-05-25)",
+        "maturin": "maturin 1.14.1",
+        "platform": "macOS-26.7.3-arm64-arm-64bit",
+        "python": "3.11.14 (main, Oct  9 2025, 16:16:55) [Clang 17.0.0 (clang-1700.6.3.2)]",
+        "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)"
+      },
+      "cargo_lock_sha256": "914ad54e42622a233905872db2caf117ac1ba3495af2ab05fa1f62ec89d5b019",
+      "commit": "01a66827134426472887161af983fbf9e0297a12",
+      "schema_version": 1,
+      "wheel": "licanius-0.5.1-cp311-abi3-macosx_11_0_arm64.whl",
+      "wheel_sha256": "7a2093b71ae469a973bd582f741d5dba6a5d03b42c2e39603024692f8cc90560"
+    },
+    "candidate": {
+      "build_environment": {
+        "cargo": "cargo 1.96.0 (30a34c682 2026-05-25)",
+        "maturin": "maturin 1.14.1",
+        "platform": "macOS-26.7.3-arm64-arm-64bit",
+        "python": "3.11.14 (main, Oct  9 2025, 16:16:55) [Clang 17.0.0 (clang-1700.6.3.2)]",
+        "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)"
+      },
+      "cargo_lock_sha256": "914ad54e42622a233905872db2caf117ac1ba3495af2ab05fa1f62ec89d5b019",
+      "commit": "0634c3f810189be4cfa2197875923d21d75b7a4d",
+      "schema_version": 1,
+      "wheel": "licanius-0.5.1-cp311-abi3-macosx_11_0_arm64.whl",
+      "wheel_sha256": "61460327743899f521c4012ac5fe9d9d359a86e8ffd04092c022d08b8f9d72d4"
+    }
+  },
+  "environment": {
+    "cpu": "arm",
+    "hardware_model": "arm64",
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "python": "3.11.14 (main, Oct  9 2025, 16:16:55) [Clang 17.0.0 (clang-1700.6.3.2)]",
+    "ram_bytes": null
+  },
+  "fixture": {
+    "json_inputs": {
+      "numeric": {
+        "bytes": 5558001,
+        "sha256": "3aec69d779d7b4dec424c3901474e5cd680dfb8f5004ade25eb5d780049ee85c"
+      },
+      "text": {
+        "bytes": 6508001,
+        "sha256": "89b7be2c33cb56a7bdb367d21046790c4abd5ca69a28985b2732eecd0469c5ea"
+      }
+    },
+    "max_errors": 100,
+    "reports": {
+      "numeric_json_output": {
+        "capacities": [
+          [
+            "report",
+            304
+          ],
+          [
+            "json_field_state",
+            8
+          ],
+          [
+            "sample_records",
+            3200
+          ],
+          [
+            "extra_key_samples",
+            51600
+          ],
+          [
+            "conversion_values",
+            32
+          ],
+          [
+            "schema_compatibility",
+            0
+          ],
+          [
+            "json_string_scratch",
+            262144
+          ],
+          [
+            "json_duplicate_keys",
+            1179648
+          ],
+          [
+            "json_parser_state",
+            33
+          ]
+        ],
+        "effective_workers": 1,
+        "error_count": 0,
+        "errors": [],
+        "failure_summary": null,
+        "managed_bytes": 1496969,
+        "requested_workers": 1,
+        "rows_examined": 100000,
+        "simd_backends": [],
+        "truncated": false,
+        "valid": true
+      },
+      "numeric_json_report": {
+        "capacities": [
+          [
+            "report",
+            304
+          ],
+          [
+            "json_field_state",
+            8
+          ],
+          [
+            "sample_records",
+            3200
+          ],
+          [
+            "extra_key_samples",
+            51600
+          ],
+          [
+            "schema_compatibility",
+            0
+          ],
+          [
+            "json_string_scratch",
+            262144
+          ],
+          [
+            "json_duplicate_keys",
+            1179648
+          ],
+          [
+            "json_parser_state",
+            33
+          ]
+        ],
+        "effective_workers": 1,
+        "error_count": 0,
+        "errors": [],
+        "failure_summary": null,
+        "managed_bytes": 1496937,
+        "requested_workers": 1,
+        "rows_examined": 100000,
+        "simd_backends": [],
+        "truncated": false,
+        "valid": true
+      },
+      "numeric_rows_output": {
+        "capacities": [
+          [
+            "report",
+            240
+          ],
+          [
+            "row_field_slots",
+            4
+          ],
+          [
+            "sample_records",
+            3200
+          ],
+          [
+            "extra_key_samples",
+            29000
+          ],
+          [
+            "conversion_values",
+            64
+          ],
+          [
+            "schema_compatibility",
+            0
+          ]
+        ],
+        "effective_workers": 1,
+        "error_count": 0,
+        "errors": [],
+        "failure_summary": null,
+        "managed_bytes": 32508,
+        "requested_workers": 1,
+        "rows_examined": 100000,
+        "simd_backends": [],
+        "truncated": false,
+        "valid": true
+      },
+      "numeric_rows_report": {
+        "capacities": [
+          [
+            "report",
+            240
+          ],
+          [
+            "row_field_slots",
+            4
+          ],
+          [
+            "sample_records",
+            3200
+          ],
+          [
+            "extra_key_samples",
+            29000
+          ],
+          [
+            "schema_compatibility",
+            0
+          ]
+        ],
+        "effective_workers": 1,
+        "error_count": 0,
+        "errors": [],
+        "failure_summary": null,
+        "managed_bytes": 32444,
+        "requested_workers": 1,
+        "rows_examined": 100000,
+        "simd_backends": [],
+        "truncated": false,
+        "valid": true
+      },
+      "prepared_rows": {
+        "capacities": [
+          [
+            "report",
+            240
+          ],
+          [
+            "row_field_slots",
+            4
+          ],
+          [
+            "sample_records",
+            3200
+          ],
+          [
+            "extra_key_samples",
+            29000
+          ],
+          [
+            "schema_compatibility",
+            0
+          ]
+        ],
+        "effective_workers": 1,
+        "error_count": 0,
+        "errors": [],
+        "failure_summary": null,
+        "managed_bytes": 32444,
+        "requested_workers": 1,
+        "rows_examined": 100000,
+        "simd_backends": [],
+        "truncated": false,
+        "valid": true
+      },
+      "text_json_report": {
+        "capacities": [
+          [
+            "report",
+            304
+          ],
+          [
+            "json_field_state",
+            8
+          ],
+          [
+            "sample_records",
+            3200
+          ],
+          [
+            "extra_key_samples",
+            51600
+          ],
+          [
+            "schema_compatibility",
+            0
+          ],
+          [
+            "json_string_scratch",
+            262144
+          ],
+          [
+            "json_duplicate_keys",
+            1179648
+          ],
+          [
+            "json_parser_state",
+            33
+          ]
+        ],
+        "effective_workers": 1,
+        "error_count": 0,
+        "errors": [],
+        "failure_summary": null,
+        "managed_bytes": 1496937,
+        "requested_workers": 1,
+        "rows_examined": 100000,
+        "simd_backends": [],
+        "truncated": false,
+        "valid": true
+      },
+      "text_rows_report": {
+        "capacities": [
+          [
+            "report",
+            240
+          ],
+          [
+            "row_field_slots",
+            4
+          ],
+          [
+            "sample_records",
+            3200
+          ],
+          [
+            "extra_key_samples",
+            29000
+          ],
+          [
+            "schema_compatibility",
+            0
+          ]
+        ],
+        "effective_workers": 1,
+        "error_count": 0,
+        "errors": [],
+        "failure_summary": null,
+        "managed_bytes": 32444,
+        "requested_workers": 1,
+        "rows_examined": 100000,
+        "simd_backends": [],
+        "truncated": false,
+        "valid": true
+      }
+    },
+    "rows_per_call": 100000,
+    "timed_calls": 5,
+    "warmups": 2
+  },
+  "median_paired_change_percent": {
+    "numeric_json_output": 5.021543699132924,
+    "numeric_json_report": 5.571745053427479,
+    "numeric_rows_output": 1.5129946831532015,
+    "numeric_rows_report": -5.650797023467302,
+    "prepared_rows": -6.867771541060364,
+    "text_json_report": 7.63655746904508,
+    "text_rows_report": 0.7823100153657503
+  },
+  "rounds": [
+    {
+      "order": [
+        "baseline",
+        "candidate"
+      ],
+      "samples_ns": {
+        "baseline": {
+          "numeric_json_output": [
+            25931959,
+            26416625,
+            26129167,
+            26085750,
+            27247125
+          ],
+          "numeric_json_report": [
+            19502625,
+            19126792,
+            19569667,
+            19343250,
+            19334792
+          ],
+          "numeric_rows_output": [
+            21394125,
+            20724583,
+            20923875,
+            20738417,
+            20750833
+          ],
+          "numeric_rows_report": [
+            14608541,
+            14195875,
+            14124417,
+            14760958,
+            15577625
+          ],
+          "prepared_rows": [
+            8756583,
+            9572375,
+            9854042,
+            9354000,
+            9397750
+          ],
+          "text_json_report": [
+            20821167,
+            21126542,
+            20440792,
+            19944541,
+            20728834
+          ],
+          "text_rows_report": [
+            10703792,
+            11490750,
+            10650125,
+            11065000,
+            10594625
+          ]
+        },
+        "candidate": {
+          "numeric_json_output": [
+            27114166,
+            27930333,
+            27102459,
+            27008875,
+            27603708
+          ],
+          "numeric_json_report": [
+            20959292,
+            19689584,
+            19776375,
+            19684917,
+            19978000
+          ],
+          "numeric_rows_output": [
+            21135709,
+            21064792,
+            21260709,
+            20878250,
+            20326291
+          ],
+          "numeric_rows_report": [
+            13783042,
+            13665167,
+            14532500,
+            14805042,
+            13665500
+          ],
+          "prepared_rows": [
+            7500875,
+            9402459,
+            9827875,
+            8431875,
+            8752334
+          ],
+          "text_json_report": [
+            21075500,
+            21598334,
+            21581375,
+            21706458,
+            21582708
+          ],
+          "text_rows_report": [
+            11570416,
+            11225833,
+            11515125,
+            11141416,
+            11384542
+          ]
+        }
+      }
+    },
+    {
+      "order": [
+        "candidate",
+        "baseline"
+      ],
+      "samples_ns": {
+        "baseline": {
+          "numeric_json_output": [
+            25619750,
+            24983750,
+            25355292,
+            25839833,
+            24913750
+          ],
+          "numeric_json_report": [
+            18717875,
+            18688041,
+            18164417,
+            18914209,
+            18666291
+          ],
+          "numeric_rows_output": [
+            20710209,
+            20774709,
+            20039709,
+            20779958,
+            20678834
+          ],
+          "numeric_rows_report": [
+            13114667,
+            13281042,
+            13359583,
+            12752167,
+            14196792
+          ],
+          "prepared_rows": [
+            8732667,
+            8812500,
+            8641500,
+            9246375,
+            9026584
+          ],
+          "text_json_report": [
+            19467917,
+            21002875,
+            20155208,
+            19848500,
+            19794416
+          ],
+          "text_rows_report": [
+            10718292,
+            10832167,
+            10296917,
+            10625583,
+            10328500
+          ]
+        },
+        "candidate": {
+          "numeric_json_output": [
+            27461833,
+            26719542,
+            26808709,
+            26387375,
+            28470458
+          ],
+          "numeric_json_report": [
+            19946708,
+            19610250,
+            19729291,
+            19647666,
+            19770333
+          ],
+          "numeric_rows_output": [
+            22489834,
+            21191167,
+            20972291,
+            21082916,
+            20642208
+          ],
+          "numeric_rows_report": [
+            13475833,
+            13243583,
+            12665709,
+            13991000,
+            13028291
+          ],
+          "prepared_rows": [
+            7913625,
+            9134792,
+            8869125,
+            8428041,
+            9212916
+          ],
+          "text_json_report": [
+            21682125,
+            21666083,
+            21285250,
+            21972458,
+            21184625
+          ],
+          "text_rows_report": [
+            11036208,
+            10704125,
+            10736417,
+            10708708,
+            10638041
+          ]
+        }
+      }
+    },
+    {
+      "order": [
+        "baseline",
+        "candidate"
+      ],
+      "samples_ns": {
+        "baseline": {
+          "numeric_json_output": [
+            25921666,
+            25812000,
+            25825292,
+            26335542,
+            25848625
+          ],
+          "numeric_json_report": [
+            18699000,
+            18682667,
+            18734667,
+            18765875,
+            18208709
+          ],
+          "numeric_rows_output": [
+            21015458,
+            20716209,
+            20158792,
+            20915500,
+            20306375
+          ],
+          "numeric_rows_report": [
+            14017292,
+            14233084,
+            14077333,
+            14042917,
+            14421375
+          ],
+          "prepared_rows": [
+            9347292,
+            9619833,
+            9264125,
+            9696125,
+            9588791
+          ],
+          "text_json_report": [
+            20294917,
+            20615916,
+            19999666,
+            19948708,
+            20589250
+          ],
+          "text_rows_report": [
+            10822209,
+            10858042,
+            10990875,
+            10687209,
+            11162500
+          ]
+        },
+        "candidate": {
+          "numeric_json_output": [
+            27165000,
+            27077708,
+            27146625,
+            27492791,
+            26966916
+          ],
+          "numeric_json_report": [
+            19747625,
+            19823792,
+            19823666,
+            20161875,
+            20216833
+          ],
+          "numeric_rows_output": [
+            21490666,
+            20812875,
+            22489209,
+            20520459,
+            20331833
+          ],
+          "numeric_rows_report": [
+            13571125,
+            13071167,
+            12933333,
+            13857166,
+            13011334
+          ],
+          "prepared_rows": [
+            8502417,
+            8903958,
+            8694750,
+            7911500,
+            8568125
+          ],
+          "text_json_report": [
+            21694458,
+            21844750,
+            22505417,
+            21662791,
+            22097792
+          ],
+          "text_rows_report": [
+            10891083,
+            10829000,
+            10933458,
+            10579708,
+            10568333
+          ]
+        }
+      }
+    }
+  ],
+  "runner_git_commit": "0634c3f810189be4cfa2197875923d21d75b7a4d",
+  "schema_version": 1
+}

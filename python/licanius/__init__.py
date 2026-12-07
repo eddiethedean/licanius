@@ -34,6 +34,19 @@ class LimitExceededError(LicaniusError):
         return type(self), (self.limit_name, self.limit), state
 
 
+class JsonDocumentError(LicaniusError, ValueError):
+    """A JSON document is malformed or violates its framing contract."""
+
+    def __init__(self, code: str, byte_offset: int):
+        self.code = code
+        self.byte_offset = byte_offset
+        super().__init__(f"{code} at byte {byte_offset}")
+
+    def __reduce__(self):
+        state = {**self.__dict__, "args": self.args}
+        return type(self), (self.code, self.byte_offset), state
+
+
 class UnsupportedInputError(LicaniusError):
     """An input does not expose a supported Arrow or Python-row representation."""
 
@@ -457,8 +470,13 @@ class CompiledSchema:
         cap = _option_int("max_errors", max_errors)
         workers = _workers_option(workers)
         _summary_option(summarize)
-        if type(mode) is not str or mode not in {"arrow", "rows", "rows_coerce", "rows_output"}:
-            raise InvalidOptionError("mode must be arrow, rows, rows_coerce, or rows_output")
+        if type(mode) is not str or mode not in {
+            "arrow", "rows", "rows_coerce", "rows_output",
+            "json", "json_coerce", "json_output",
+        }:
+            raise InvalidOptionError("mode must be arrow, rows, rows_coerce, rows_output, json, json_coerce, or json_output")
+        if mode.startswith("json") and summarize:
+            raise InvalidOptionError("summarize is unavailable for JSON workspace modes")
         if mode != "arrow" and workers != 1:
             raise InvalidOptionError("row modes require workers=1")
         try:
@@ -574,6 +592,60 @@ class CompiledSchema:
             raise _translate_native_error(error) from error
         return _report_from_native(data), output
 
+    def validate_json(
+        self,
+        source: object,
+        *,
+        max_errors: int = 100,
+        memory_budget: int = 64 * 1024**2,
+        max_rows: int | None = None,
+        coerce: bool = False,
+    ) -> ValidationReport:
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        if max_rows is not None:
+            max_rows = _option_int("max_rows", max_rows)
+        if type(coerce) is not bool:
+            raise InvalidOptionError("coerce must be an exact bool")
+        try:
+            data = self._native_schema.validate_json(
+                source,
+                max_errors=cap,
+                memory_budget=budget,
+                max_rows=max_rows,
+                coerce=coerce,
+            )
+        except MemoryError:
+            raise
+        except Exception as error:
+            raise _translate_native_error(error) from error
+        return _report_from_native(data)
+
+    def coerce_json(
+        self,
+        source: object,
+        *,
+        max_errors: int = 100,
+        memory_budget: int = 64 * 1024**2,
+        max_rows: int | None = None,
+    ) -> tuple[ValidationReport, list[dict[str, object]] | None]:
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        if max_rows is not None:
+            max_rows = _option_int("max_rows", max_rows)
+        try:
+            data, output = self._native_schema.coerce_json(
+                source,
+                max_errors=cap,
+                memory_budget=budget,
+                max_rows=max_rows,
+            )
+        except MemoryError:
+            raise
+        except Exception as error:
+            raise _translate_native_error(error) from error
+        return _report_from_native(data), output
+
 
 class ValidationModel:
     """Base for ordered declarative schemas. Instances are not data models."""
@@ -616,7 +688,7 @@ __all__ = [
     "Dictionary", "RunEndEncoded", "Utf8", "LargeUtf8", "Binary", "LargeBinary",
     "MinLength", "MaxLength", "ExactLength", "MinByteLength", "MaxByteLength", "ExactByteLength",
     "StartsWith", "EndsWith", "Contains", "NonEmptyStr", "NotBlank", "Pattern", "OneOf",
-    "Email", "Url", "Uuid",
+    "Email", "Url", "Uuid", "JsonDocumentError",
     "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat", "PositiveInt", "NonNegativeInt",
     "NegativeInt", "NonPositiveInt", "ValidationReport",
     "ValidationIssue", "FailureCount", "SchemaReport", "SchemaIssue", "WorkspaceEstimate", "LicaniusError",

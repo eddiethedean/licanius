@@ -28,6 +28,19 @@ use capsule::{take_array_capsule, take_schema_capsule, take_stream_capsule, unpa
 use metadata::RecordSchema;
 use stream::RecordStream;
 
+/// Arrow import layout cached independently from Python field-key ownership.
+#[derive(Default)]
+pub(super) struct ArrowSchemaState {
+    import_schema: OnceLock<ImportSchema>,
+}
+
+impl ArrowSchemaState {
+    fn import_schema(&self, schema: &CompiledSchema) -> &ImportSchema {
+        self.import_schema
+            .get_or_init(|| ImportSchema::new(schema.arrow_schema()))
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct SchemaRequest {
     pub(super) max_errors: usize,
@@ -136,7 +149,7 @@ impl SchemaReservation {
 
 struct ArrowCall<'a> {
     schema: &'a CompiledSchema,
-    import_schema: &'a OnceLock<ImportSchema>,
+    arrow_schema: &'a ArrowSchemaState,
     report_names: &'a [Py<PyString>],
     reservation: SchemaReservation,
     max_batches: Option<usize>,
@@ -145,7 +158,7 @@ struct ArrowCall<'a> {
 
 pub(super) fn validate_many(
     schema: &CompiledSchema,
-    import_schema: &OnceLock<ImportSchema>,
+    arrow_schema: &ArrowSchemaState,
     report_names: &[Py<PyString>],
     source: &Bound<'_, PyAny>,
     request: ArrowRequest,
@@ -169,7 +182,7 @@ pub(super) fn validate_many(
     })?;
     let call = ArrowCall {
         schema,
-        import_schema,
+        arrow_schema,
         report_names,
         reservation: SchemaReservation { max_errors, issues },
         max_batches: request.max_batches,
@@ -246,7 +259,7 @@ fn validate_array(
 ) -> PyResult<Py<PyDict>> {
     let ArrowCall {
         schema,
-        import_schema,
+        arrow_schema,
         report_names,
         reservation,
         max_batches,
@@ -262,8 +275,8 @@ fn validate_array(
         return Err(InputLimit::Batches.exceeded(py, 0));
     }
     let ffi_array = take_array_capsule(py, &array_capsule)?;
-    let arrow_schema = import_schema.get_or_init(|| ImportSchema::new(schema.arrow_schema()));
-    let batch = array::import_batch(ffi_array, arrow_schema)?;
+    let import_schema = arrow_schema.import_schema(schema);
+    let batch = array::import_batch(ffi_array, import_schema)?;
     scan_arrow_batch(py, &batch, &mut execution, memory_budget)?;
     let report = execution
         .finish()
@@ -279,7 +292,7 @@ fn validate_stream(
 ) -> PyResult<Py<PyDict>> {
     let ArrowCall {
         schema,
-        import_schema,
+        arrow_schema,
         report_names,
         reservation,
         max_batches,
@@ -292,7 +305,7 @@ fn validate_stream(
         RecordSchema::new(&ffi_schema).map_err(|error| map_core_error(py, error, memory_budget))?;
     reservation.require_match(py, schema, &actual, execution.plan(), memory_budget)?;
     drop(ffi_schema);
-    let arrow_schema = import_schema.get_or_init(|| ImportSchema::new(schema.arrow_schema()));
+    let import_schema = arrow_schema.import_schema(schema);
 
     let mut batches = 0usize;
     loop {
@@ -303,7 +316,7 @@ fn validate_stream(
             }
             break;
         }
-        let Some(batch) = reader.next_batch(arrow_schema)? else {
+        let Some(batch) = reader.next_batch(import_schema)? else {
             break;
         };
         scan_arrow_batch(py, &batch, &mut execution, memory_budget)?;

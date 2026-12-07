@@ -41,6 +41,8 @@ For 0.13, retain the contract exported by the installed Python 0.12 wheel and ve
 
 ## Review a candidate wheel
 
+For Phase 0.6, apply the `phase-0.6-evidence` label to the release candidate PR. The CI job runs the complete JSON benchmark protocol from the installed manylinux x86-64 wheel and verifies the published 0.5.1 baseline against its manifest. Review the `phase-0.6-evidence-linux-x86_64` artifact before approving the candidate. [Phase 0.6 performance protocol](phases/0.6.md#4-primary-benchmark-and-controls)
+
 CI verifies that each wheel and the sdist contain the declared license and notice files and that their contents match the source checkout. The sdist must contain exactly one regular file at each declared license or notice path. LF and CRLF line endings are equivalent for this comparison.
 
 Use the pull request's successful **CI** run. Open its `release-distributions` artifact and choose the wheel that matches your operating system, architecture, and Linux libc where applicable. The `manifest.json` records the tested commit, version, and SHA-256 for each file. A pull-request run usually records GitHub's test-merge commit. Compare it with the commit in the CI checkout log.
@@ -105,7 +107,7 @@ The macOS Apple Silicon job uses the standard ARM64 hosted `macos-latest` runner
 
 Linux wheels use Zig for portable libc compatibility. Musl wheels are installed and tested in matching-architecture Alpine containers pinned by image index digest. Other wheels are tested on native runners. The matrix tests CPython 3.11 and 3.14 on each supported runner where available. Windows ARM64 builds the stable-ABI wheel and smoke-tests it with native CPython 3.14. The release workflow pins the PyPI publishing action by commit SHA.
 
-Windows ARM64 runs the dependency-free Python row suite on native CPython 3.14. Arrow ingestion is covered on the wheel targets with a compatible PyArrow producer. See [ADR-023](DECISIONS.md) and the [0.1 phase plan](phases/0.1.md).
+Windows ARM64 runs the dependency-free Python row and flat JSON suites on native CPython 3.14. Arrow ingestion is covered on the wheel targets with a compatible PyArrow producer. See [ADR-023](DECISIONS.md) and the [0.1 phase plan](phases/0.1.md).
 
 ## Current status
 

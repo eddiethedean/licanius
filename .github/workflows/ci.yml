@@ -181,19 +181,24 @@ jobs:
           maturin build --release --locked --target "$TARGET" --out dist "${args[@]}"
       - name: Verify wheel platform and stable ABI
         run: python scripts/release_artifacts.py check-wheel dist ${{ matrix.name }}
+      - name: Verify Phase 0.6 on the installed wheel without an Arrow producer
+        if: ${{ !startsWith(matrix.name, 'musllinux-') }}
+        shell: bash
+        run: |
+          python -m pip install 'pytest==9.1.1'
+          python -m pip install --no-deps dist/*.whl
+          python -c "import importlib.util as u; assert u.find_spec('pyarrow') is None"
+          python -m pytest -q tests/test_phase_06.py tests/test_prepare_docs.py::test_flat_json_guide
       - name: Install and test on the build interpreter
         if: ${{ !startsWith(matrix.name, 'musllinux-') && matrix.name != 'windows-arm64' }}
         shell: bash
         run: |
           python -m pip install -r requirements-test.txt
-          python -m pip install --no-deps dist/*.whl
           python -m pytest -q
       - name: Smoke test Windows ARM64 wheel
         if: ${{ matrix.name == 'windows-arm64' }}
         shell: bash
         run: |
-          python -m pip install 'pytest==9.1.1'
-          python -m pip install --no-deps dist/*.whl
           python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py \
             tests/test_exception_serialization.py tests/test_refactor_compatibility.py tests/test_column_metadata.py \
             tests/test_phase_04_rows.py tests/test_phase_05_rows.py
@@ -257,8 +262,11 @@ jobs:
           reports="$RUNNER_TEMP/stress-reports"
           mkdir -p "$reports"
           musl_checks='apk add --no-cache git
-          python -m pip install -r requirements-test.txt
+          python -m pip install pytest==9.1.1
           python -m pip install --no-deps dist/*.whl
+          python -c "import importlib.util as u; assert u.find_spec(\"pyarrow\") is None"
+          python -m pytest -q -p no:cacheprovider tests/test_phase_06.py tests/test_prepare_docs.py::test_flat_json_guide
+          python -m pip install -r requirements-test.txt
           pytest_status=0
           python -m pytest -q -p no:cacheprovider || pytest_status=$?
           python -m pytest -q -p no:cacheprovider --junitxml="$STRESS_REPORT" \
@@ -499,4 +507,141 @@ jobs:
           name: phase-0.3-native-x86-64-evidence
           path: ${{ runner.temp }}/phase-0.3-evidence/
           if-no-files-found: error
+          retention-days: 30
+
+  phase-06-evidence:
+    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'phase-0.6-evidence')
+    needs: release-wheel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-manylinux-x86_64
+          path: candidate
+      - name: Install the CI and published baseline wheels
+        run: |
+          python -m pip install psutil==7.2.2 pydantic==2.13.4 msgspec==0.20.0
+          python -m pip download --only-binary=:all: --no-deps licanius==0.5.1 -d published
+          python -m pip install --no-deps --target candidate-site candidate/*.whl
+          python -m pip install --no-deps --target published-site published/*.whl
+          python - published/*.whl <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          import sys
+
+          wheel = Path(sys.argv[1])
+          manifest = json.loads(Path("docs/releases/0.5.1-pypi-manifest.json").read_text())
+          if hashlib.sha256(wheel.read_bytes()).hexdigest() != manifest["files"][wheel.name]:
+              raise SystemExit("published baseline wheel differs from the 0.5.1 manifest")
+          PY
+      - name: Run Phase 0.6 release benchmarks
+        run: |
+          mkdir -p evidence
+          cp Cargo.lock evidence/
+          git rev-parse HEAD > evidence/commit.txt
+          git rev-parse HEAD^{tree} > evidence/tree.txt
+          python -m pip freeze > evidence/requirements.txt
+          {
+            date -u
+            uname -a
+            lscpu
+            free -b
+            uptime
+            python --version
+            printf 'Runner image %s %s\n' "$ImageOS" "$ImageVersion"
+            printf 'Wheel build toolchain: Rust %s and locked release build\n' "$RUSTUP_TOOLCHAIN"
+            cat requirements-build.txt
+            sha256sum published/*.whl candidate/*.whl
+          } > evidence/environment.txt
+          set -x
+          python benchmarks/run_phase_06_controls.py \
+            --site candidate-site --wheel candidate/*.whl \
+            --baseline-site published-site --baseline-wheel published/*.whl \
+            --output evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase-0.6-evidence-linux-x86_64
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
+  json-patch-evidence:
+    name: Native JSON patch benchmark evidence
+    if: >-
+      github.event_name == 'pull_request' &&
+      (github.head_ref == 'codex/optimize-native-json' || github.head_ref == 'codex/adaptive-json-keys')
+    needs: release-wheel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      JSON_BASELINE: ${{ github.head_ref == 'codex/adaptive-json-keys' && 'e63c924d80dda658bda951b9b2be68eb80c1797c' || 'ed6581a86e17ca131fdb37074d922fe4de61199d' }}
+      JSON_FOLLOWUP: ${{ github.head_ref == 'codex/adaptive-json-keys' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.JSON_BASELINE }}
+          path: json-baseline-source
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-manylinux-x86_64
+          path: ${{ runner.temp }}/json-candidate
+      - name: Build the baseline and install the paired Linux wheels
+        run: |
+          test "$(uname -m)" = x86_64
+          rustup toolchain install 1.96.0 --profile minimal
+          python -m pip install -r requirements-build.txt pydantic==2.13.4 msgspec==0.20.0 \
+            orjson==3.11.8 polars==1.39.3 pyarrow==23.0.1 'pandera[polars]==0.36.0' \
+            proofframe==0.7.2 psutil==7.2.2 numpy==2.4.3
+          (cd json-baseline-source && CARGO_TARGET_DIR="$RUNNER_TEMP/json-baseline-target" \
+            maturin build --release --locked --interpreter python --out "$RUNNER_TEMP/json-baseline")
+          for variant in baseline candidate; do
+            python -m pip install --no-deps --target "$RUNNER_TEMP/$variant-site" "$RUNNER_TEMP/json-$variant/"*.whl
+          done
+      - name: Run native wheel parity and performance controls
+        run: |
+          mkdir -p json-patch-evidence
+          cpu="$(lscpu | awk -F ': *' '/^Model name:/ {print $2}')"
+          lscpu > json-patch-evidence/cpu.txt
+          python -m pip freeze > json-patch-evidence/python-packages.txt
+          for variant in baseline candidate; do
+            PYTHONPATH="$RUNNER_TEMP/$variant-site" python benchmarks/check_phase_06_json_parity.py \
+              > "json-patch-evidence/$variant-parity.json"
+          done
+          diff -u json-patch-evidence/baseline-parity.json json-patch-evidence/candidate-parity.json
+          extra_args=()
+          if [[ "$JSON_FOLLOWUP" == true ]]; then
+            extra_args=(--rounds 5 --engine native --engine msgspec --engine msgspec-dicts
+              --case patch-switch --case patch-mixed --case patch-ordered-prefix --case patch-output-unique-unicode
+              --case patch-report-unique --case patch-report-unique-unicode)
+          fi
+          python benchmarks/run_phase_06_peers.py \
+            --site "$RUNNER_TEMP/candidate-site" --wheel "$RUNNER_TEMP/json-candidate/"*.whl \
+            --baseline-site "$RUNNER_TEMP/baseline-site" --baseline-wheel "$RUNNER_TEMP/json-baseline/"*.whl \
+            --revision "$(git rev-parse HEAD)" --baseline-revision "$JSON_BASELINE" --cpu "$cpu" \
+            --require-distinct-native --output json-patch-evidence/paired.json \
+            --case patch-primary --case patch-empty --case strict-plain --case strict-text --case strict-sparse \
+            --case coercible-sparse-text --case output-sparse-text --case patch-output-unique \
+            --case patch-reversed --case patch-alternating --case patch-random --case patch-escaped --case patch-wide \
+            "${extra_args[@]}"
+          for rows in 100000 1000000 5000000; do
+            python benchmarks/run_phase_06.py --site "$RUNNER_TEMP/candidate-site" \
+              --wheel "$RUNNER_TEMP/json-candidate/"*.whl --rows "$rows" --repetitions 1 \
+              --output "json-patch-evidence/workspace-$rows.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: json-patch-evidence-linux-x86-64
+          path: json-patch-evidence/
+          if-no-files-found: warn
           retention-days: 30

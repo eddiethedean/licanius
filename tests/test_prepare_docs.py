@@ -21,8 +21,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     home = (destination / "README.md").read_text(encoding="utf-8")
     assert "[API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
-    assert "[Reproduction commands](benchmarks/README.md#phase-05-variable-width-scalars)" in home
-    assert "[0.5.0 benchmark evidence and raw measurements](docs/releases/phase-0.5-candidate.md#release-candidate-with-payload-aware-scheduling)" in home
+    assert "[Reproduction commands](benchmarks/README.md#phase-06-native-flat-json)" in home
+    assert "[Method, memory measurements, and raw samples](docs/releases/0.6.0.md#linux-x86-64-performance)" in home
     assert "[Roadmap](ROADMAP.md)" in home
     assert "[Platform matrix](docs/guide/INSTALL.md#tested-compatibility)" in home
     assert "[Coercion guide](docs/guide/COERCION.md)" in home
@@ -32,13 +32,14 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Arrow validation](docs/guide/ARROW.md)" in home
     assert "[Memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
     assert "[Documentation](README.md)" in home
-    assert "https://licanius.readthedocs.io/en/v0.5.1/" not in home
+    assert "https://licanius.readthedocs.io/en/v0.6.0/" not in home
     assert "[What's new in 0.5.0](docs/releases/0.5.0.md)" in home
-    assert "[What's new in 0.5.1](docs/releases/0.5.1.md)" in home
+    assert "[What's new in 0.6.0](docs/releases/0.6.0.md)" in home
+    assert "[Flat JSON guide and limits](docs/guide/JSON.md)" in home
     assert "[Text and binary rules](docs/guide/SCHEMAS.md#text-binary-and-membership)" in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
-    assert frontmatter["licanius_release"] == "0.5.1"
+    assert frontmatter["licanius_release"] == "0.6.0"
     assert (destination / f"docs/releases/{frontmatter['licanius_release']}.md").is_file()
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
     for heading, previous_slug in (
@@ -53,14 +54,13 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Start with Arrow](docs/guide/QUICKSTART.md#arrow-tables)" in home
     assert "[Start with Python records](docs/guide/QUICKSTART.md#python-records)" in home
     assert home.index('<a name="arrow-tables"></a>') < home.index('<a name="quick-start"></a>')
-    assert "| 136.076 ms with one worker on the same prepared batch |" in home
     install = home.split("## Install", 1)[1].split("## ", 1)[0]
     assert "native Windows ARM64" in install
     assert "[Python records quickstart](docs/guide/QUICKSTART.md#python-records)" in install
-    assert frontmatter["licanius_cards"] == [
-        {"label": "5M valid fixed-width Arrow rows", "value": "1.918 ms"},
-        {"label": "1M mixed-Unicode and binary Arrow rows, four workers", "value": "37.901 ms"},
-        {"label": "Managed workspace for mixed-Unicode and binary Arrow", "value": "56,504 B"},
+    assert [card["label"] for card in frontmatter["licanius_cards"]] == [
+        "Native JSON validation",
+        "Python decode and row validation",
+        "Native JSON managed workspace",
     ]
     assert (destination / "docs/assets/licanius.css").is_file()
     assert (destination / "docs/assets/licanius-mark.svg").is_file()
@@ -70,7 +70,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
         assert (destination / "docs/assets" / asset).is_file()
     bench = (destination / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
     assert "](benchmark-graphics/phase-0.5.0-variable-width.png)" in bench
-    for chart in ("phase-0.5.0-variable-width.png", "phase-0.4.0-layout-latency.png",
+    assert "](benchmark-graphics/phase-0.6.0-optimized-flat-json.png)" in bench
+    for chart in ("phase-0.6.0-optimized-flat-json.png", "phase-0.5.0-variable-width.png", "phase-0.4.0-layout-latency.png",
                   "phase-0.4.0-managed-workspace.png", "phase-0.3.0-peer-comparison.png"):
         assert (destination / "docs/benchmark-graphics" / chart).is_file()
     for path in ("ROADMAP.md", "CHANGELOG.md", "docs/CONTRACT.md",
@@ -181,6 +182,15 @@ def test_user_guide_examples_work_in_isolation(path, capsys):
         actual = capsys.readouterr().out.strip()
         if expected:
             assert actual == expected.strip()
+
+
+def test_flat_json_guide():
+    path = ROOT / "docs/guide/JSON.md"
+    examples = re.findall(r"~~~python\n(.*?)\n~~~", path.read_text(encoding="utf-8"), re.S)
+    assert len(examples) == 2
+    namespace = {"__name__": "__main__"}
+    for index, example in enumerate(examples, start=1):
+        exec(compile(example, f"{path} example {index}", "exec"), namespace)
 
 
 def test_api_reference_examples():

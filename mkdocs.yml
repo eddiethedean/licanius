@@ -84,6 +84,7 @@ nav:
       - Arrow validation: docs/guide/ARROW.md
       - Validate a Parquet file: docs/guide/PARQUET.md
       - Python records: docs/guide/ROWS.md
+      - Flat JSON: docs/guide/JSON.md
       - Validate CSV records: docs/guide/CSV_RECORDS.md
       - Optional coercion: docs/guide/COERCION.md
       - Memory, limits, and diagnostics: docs/guide/RESOURCES.md
@@ -94,9 +95,12 @@ nav:
   - Performance & production:
       - Production use: docs/guide/PRODUCTION.md
       - Benchmark results: docs/BENCHMARKS.md
+      - Flat JSON competitor benchmarks: docs/benchmark-results/phase-0.6-competitors.md
+      - Flat JSON optimization benchmarks: docs/benchmark-results/phase-0.6-json-optimization.md
       - Benchmark your pipeline: docs/guide/BENCHMARK_PIPELINE.md
       - Benchmark reproduction: benchmarks/README.md
   - Project:
+      - 0.6.0 release notes: docs/releases/0.6.0.md
       - 0.5.1 release notes: docs/releases/0.5.1.md
       - Changelog: CHANGELOG.md
       - Upgrade from 0.3 to 0.4: docs/guide/UPGRADE_04.md
@@ -108,6 +112,12 @@ nav:
   - Contribute:
       - Contributing: CONTRIBUTING.md
       - Architecture: docs/ARCHITECTURE.md
+      - SOLID refactor plan: docs/SOLID_REFACTOR_PLAN.md
+      - Refactor baseline: docs/refactor-baseline/README.md
+      - PR 5 workspace evidence: docs/refactor-baseline/pr5-workspace-macos-arm64.md
+      - PR 6 Arrow execution evidence: docs/refactor-baseline/pr6-arrow-execution-macos-arm64.md
+      - PR 7 closeout evidence: docs/refactor-baseline/pr7-closeout-macos-arm64.md
+      - Public Rust API baseline: docs/refactor-baseline/public-rust-api.md
       - Engineering contract and proposals: docs/CONTRACT.md
       - Testing: docs/TESTING.md
       - Releasing: docs/RELEASING.md

@@ -461,3 +461,56 @@ Set `candidate_build_commit` to the exact source commit used to build the candid
 Use `run_phase_05.py --baseline-version 0.5.0 --groups regression` to rerun the inherited Phase 0.5 checks with the published 0.5.0 wheel. The command without `--baseline-version` still verifies the original 0.4.0 baseline.
 
 Run `cargo run --release --locked -p licanius-core --example phase_05_allocations -- --patch` for native compile and scan allocations. Run it separately from the installed-wheel timings. Use Matplotlib and `python benchmarks/plot_python_record_gates.py 0.5.1-macos-arm64.json.gz record-gates.png` to regenerate the peer chart.
+
+## Phase 0.6 native flat JSON
+
+The Phase 0.6 runner builds a deterministic flat order fixture, compares the installed native JSON path with Python JSON decoding plus installed row validation, checks an independent ordered-diagnostic oracle, and checks results after every timed call. A separate fresh worker samples RSS externally around one call, before verification and object sizing. It records wheel and fixture hashes, throughput, managed bytes, decoded Python object estimates and output object estimates. See the [Phase 0.6 protocol](../docs/phases/0.6.md#4-primary-benchmark-and-controls).
+
+~~~bash
+maturin build --release --locked --interpreter python --out "$benchmark_run/dist"
+python -m pip install --no-deps --target "$benchmark_run/site" "$benchmark_run"/dist/licanius-*.whl
+python benchmarks/run_phase_06.py \
+  --site "$benchmark_run/site" \
+  --wheel "$benchmark_run"/dist/licanius-*.whl \
+  --output "$benchmark_run/phase-0.6-primary.json"
+~~~
+
+The default case is the 1M-row strict report-only primary fixture. Use --rows 100000 or --rows 500000 for size controls, --text-heavy for escaped UTF-8 values, --quantity-text-every for explicit coercion inputs, and --mode output for normalized rows. Gate 6B uses the designated Linux release-evidence job.
+
+For the full 0.6 release suite, use the CI manylinux x86-64 wheel and a separately installed published 0.5.1 wheel. Verify the published wheel's hash against the [0.5.1 manifest](../docs/releases/0.5.1-pypi-manifest.json). Use CPython 3.11 with psutil 7.2.2, Pydantic 2.13.4 and msgspec 0.20.0.
+
+~~~bash
+python benchmarks/run_phase_06_controls.py \
+  --site candidate-site --wheel candidate/*.whl \
+  --baseline-site published-site --baseline-wheel published/*.whl \
+  --output evidence
+~~~
+
+The JSON paths start with the same bytes. The inherited Python paths start with prepared dictionaries. Typed peers have different output and diagnostic behavior and are recorded separately. The runner checks the paired 1.25 primary ratio, constant managed bytes at 100K, 1M and 5M rows, and the 15% threshold for inherited row calls. It keeps the raw evidence if any check requires review.
+
+### 0.6 competitor benchmarks
+
+Use the verified macOS ARM64 0.6.0 candidate wheel and the project benchmark environment. Pin the extra peers and install the candidate separately from the benchmark dependencies.
+
+~~~bash
+python -m pip install pydantic==2.13.4 msgspec==0.20.0 orjson==3.11.8 \
+  polars==1.39.3 pyarrow==23.0.1 'pandera[polars]==0.36.0' proofframe==0.7.2 \
+  psutil==7.2.2 numpy==2.4.3 matplotlib==3.11.2
+python -m pip install --no-deps --target candidate-site dist/licanius-0.6.0-*.whl
+python benchmarks/run_phase_06_peers.py --site candidate-site --wheel dist/licanius-0.6.0-*.whl \
+  --revision 144b23e11ac231a714640a51e2dfdd11315b4364 --cpu 'Apple M4 Pro' \
+  --output phase-0.6-competitors.json
+python benchmarks/plot_phase_06_peers.py phase-0.6-competitors.json phase-0.6-competitors.png
+~~~
+
+Use repeatable `--case` or `--engine` flags for focused runs. The raw records preserve the output contract and compatibility probes separately from timings, including msgspec fail-fast cases and the columnar routes. [Competitor results and raw evidence](../docs/benchmark-results/phase-0.6-competitors.md)
+
+### Paired flat JSON optimization measurements
+
+Pass `--baseline-site`, `--baseline-wheel` and `--baseline-revision` to interleave runs of the original native validator with the candidate and peer routes. Use `--case patch-primary` for 1M rows with 1,000 quantity failures and `--case output-sparse-text` for retained normalization. The optional patch cases cover reversed, alternating, randomized and escaped keys, a wide schema, and unique output strings. Use `--case patch-empty` and `--case patch-one` to measure small-call costs.
+
+Run `python benchmarks/check_phase_06_json_parity.py` with each wheel in a separate installation directory on `PYTHONPATH`. Compare the output digests for the same document count and seed. The generated parity cases complement the independent assertions in the installed test suite.
+
+Use `run_phase_06_controls.py --inherited-only` with the same two wheels and sites to reproduce the nine Python row controls.
+
+[Phase 0.6 optimization benchmarks and criteria](../docs/benchmark-results/phase-0.6-json-optimization.md)
