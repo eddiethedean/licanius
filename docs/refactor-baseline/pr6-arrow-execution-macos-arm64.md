@@ -17,6 +17,7 @@ macOS 26.7.3, CPython 3.11.14, PyArrow 23.0.1, and rustc 1.96.0.
   bindings, and doctests.
 - `cargo test -p licanius-core --features dictionary-uncached --lib --locked`: 32 passed.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`: passed.
+- Strict MkDocs build after adding the evidence page to navigation: passed.
 - Installed-wheel Arrow checks in `test_phase_03.py`, `test_phase_04.py`, and
   `test_phase_04_ffi.py`: 183 passed with actual parallel workers required. These cover
   flat and encoded reports, sliced offsets, nulls, ordered large caps, exactly-once C Data
