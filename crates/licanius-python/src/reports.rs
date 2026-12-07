@@ -4,6 +4,21 @@ use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 
 use crate::NativeSchemaMismatchError;
 
+/// Render the common exact counters and truncation state for validation routes.
+/// Sampling buffers and ordering remain owned by each route's report adapter.
+pub(crate) fn set_validation_report_summary(
+    output: &Bound<'_, PyDict>,
+    rows_examined: u64,
+    error_count: u64,
+    retained_errors: usize,
+) -> PyResult<()> {
+    output.set_item("rows_examined", rows_examined)?;
+    output.set_item("error_count", error_count)?;
+    output.set_item("valid", error_count == 0)?;
+    output.set_item("truncated", error_count > retained_errors as u64)?;
+    Ok(())
+}
+
 pub(super) fn validation_report_to_dict(
     py: Python<'_>,
     report: licanius_core::ValidationReport,
@@ -11,12 +26,11 @@ pub(super) fn validation_report_to_dict(
     report_names: &[Py<PyString>],
 ) -> PyResult<Py<PyDict>> {
     let output = PyDict::new(py);
-    output.set_item("rows_examined", report.rows_examined)?;
-    output.set_item("error_count", report.error_count)?;
-    output.set_item("valid", report.error_count == 0)?;
-    output.set_item(
-        "truncated",
-        report.error_count > report.samples.len() as u64,
+    set_validation_report_summary(
+        &output,
+        report.rows_examined,
+        report.error_count,
+        report.samples.len(),
     )?;
     let plan = report.plan;
     output.set_item("managed_bytes", plan.required_bytes)?;

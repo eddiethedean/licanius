@@ -10,6 +10,50 @@ use crate::native_schema::{NativeFieldDeclaration, NativeSchema, NativeStorageDe
 use crate::rows::{self, RowInput, RowValidationConfig, RowWorkspaceLayout, RowWorkspaceMode};
 use crate::{arrow, json, validate_count};
 
+struct EstimateFields<'a> {
+    required_bytes: usize,
+    report_bytes: usize,
+    field_view_bytes: usize,
+    sample_bytes: usize,
+    extra_sample_bytes: usize,
+    conversion_bytes: usize,
+    schema_bytes: usize,
+    summary_bytes: usize,
+    text_scratch_bytes: usize,
+    effective_workers_upper_bound: usize,
+    estimate: &'static str,
+    route_fields: &'a [(&'static str, usize)],
+}
+
+/// Assemble the stable flat native estimate dictionary at the Python boundary.
+/// Each route supplies its own categories and capability-specific fields.
+fn workspace_estimate_to_dict(
+    py: Python<'_>,
+    mode: &str,
+    fields: EstimateFields<'_>,
+) -> PyResult<Py<PyDict>> {
+    let output = PyDict::new(py);
+    output.set_item("required_bytes", fields.required_bytes)?;
+    output.set_item("report_bytes", fields.report_bytes)?;
+    output.set_item("field_view_bytes", fields.field_view_bytes)?;
+    output.set_item("sample_bytes", fields.sample_bytes)?;
+    output.set_item("extra_sample_bytes", fields.extra_sample_bytes)?;
+    output.set_item("conversion_bytes", fields.conversion_bytes)?;
+    output.set_item("schema_bytes", fields.schema_bytes)?;
+    output.set_item("summary_bytes", fields.summary_bytes)?;
+    output.set_item("text_scratch_bytes", fields.text_scratch_bytes)?;
+    output.set_item(
+        "effective_workers_upper_bound",
+        fields.effective_workers_upper_bound,
+    )?;
+    output.set_item("estimate", fields.estimate)?;
+    for &(name, value) in fields.route_fields {
+        output.set_item(name, value)?;
+    }
+    output.set_item("mode", mode)?;
+    Ok(output.into())
+}
+
 #[derive(Clone, Copy)]
 struct RowRequest {
     max_errors: usize,
@@ -86,23 +130,28 @@ impl NativeSchema {
                     NativeMemoryBudgetError::new_err("managed JSON workspace size overflow")
                 })?;
                 Python::attach(|py| {
-                    let output_data = PyDict::new(py);
-                    output_data.set_item("required_bytes", required)?;
-                    output_data.set_item("report_bytes", estimate.report)?;
-                    output_data.set_item("field_view_bytes", estimate.field_view)?;
-                    output_data.set_item("sample_bytes", estimate.sample)?;
-                    output_data.set_item("extra_sample_bytes", estimate.extra_samples)?;
-                    output_data.set_item("conversion_bytes", estimate.conversion)?;
-                    output_data.set_item("schema_bytes", 0)?;
-                    output_data.set_item("summary_bytes", 0)?;
-                    output_data.set_item("text_scratch_bytes", estimate.text_scratch)?;
-                    output_data.set_item("json_string_scratch_bytes", estimate.json_string)?;
-                    output_data.set_item("json_duplicate_key_bytes", estimate.json_keys)?;
-                    output_data.set_item("json_parser_state_bytes", estimate.json_state)?;
-                    output_data.set_item("effective_workers_upper_bound", 1)?;
-                    output_data.set_item("estimate", "exact_for_reserved_json_vectors")?;
-                    output_data.set_item("mode", mode)?;
-                    Ok(output_data.into())
+                    workspace_estimate_to_dict(
+                        py,
+                        mode,
+                        EstimateFields {
+                            required_bytes: required,
+                            report_bytes: estimate.report,
+                            field_view_bytes: estimate.field_view,
+                            sample_bytes: estimate.sample,
+                            extra_sample_bytes: estimate.extra_samples,
+                            conversion_bytes: estimate.conversion,
+                            schema_bytes: 0,
+                            summary_bytes: 0,
+                            text_scratch_bytes: estimate.text_scratch,
+                            effective_workers_upper_bound: 1,
+                            estimate: "exact_for_reserved_json_vectors",
+                            route_fields: &[
+                                ("json_string_scratch_bytes", estimate.json_string),
+                                ("json_duplicate_key_bytes", estimate.json_keys),
+                                ("json_parser_state_bytes", estimate.json_state),
+                            ],
+                        },
+                    )
                 })
             }
             request => {
@@ -133,53 +182,52 @@ impl NativeSchema {
                     }
                     WorkspaceRequest::Json { .. } => unreachable!("handled above"),
                 };
-                Python::attach(|py| {
-                    let output = PyDict::new(py);
-                    match estimate {
-                        Estimate::Arrow(plan) => {
-                            output.set_item("required_bytes", plan.required_bytes)?;
-                            output.set_item("report_bytes", plan.report_bytes)?;
-                            output.set_item("field_view_bytes", plan.field_view_bytes)?;
-                            output.set_item("report_fill_bytes", plan.report_fill_bytes)?;
-                            output.set_item("sample_bytes", plan.sample_bytes)?;
-                            output.set_item("extra_sample_bytes", 0)?;
-                            output.set_item("conversion_bytes", 0)?;
-                            output.set_item("schema_bytes", plan.schema_bytes)?;
-                            output
-                                .set_item("dictionary_cache_bytes", plan.dictionary_cache_bytes)?;
-                            output.set_item("text_scratch_bytes", plan.pattern_bytes)?;
-                            output.set_item("summary_bytes", plan.summary_bytes)?;
-                            output.set_item("partition_bytes", plan.partition_bytes)?;
-                            output.set_item("scheduler_bytes", plan.scheduler_bytes)?;
-                            output.set_item(
-                                "effective_workers_upper_bound",
-                                plan.effective_workers_upper_bound,
-                            )?;
-                            output.set_item(
-                                "estimate",
-                                if plan.effective_workers_upper_bound > 1 {
-                                    "conservative_for_requested_workers"
-                                } else {
-                                    "exact_for_matching_declared_schemas"
-                                },
-                            )?;
-                        }
-                        Estimate::Rows(layout) => {
-                            output.set_item("required_bytes", layout.required_bytes)?;
-                            output.set_item("report_bytes", layout.report_bytes)?;
-                            output.set_item("field_view_bytes", layout.field_slot_bytes)?;
-                            output.set_item("sample_bytes", layout.sample_bytes)?;
-                            output.set_item("extra_sample_bytes", layout.extra_sample_bytes)?;
-                            output.set_item("conversion_bytes", layout.conversion_bytes)?;
-                            output.set_item("schema_bytes", 0)?;
-                            output.set_item("summary_bytes", layout.summary_bytes)?;
-                            output.set_item("text_scratch_bytes", layout.text_scratch_bytes)?;
-                            output.set_item("effective_workers_upper_bound", 1)?;
-                            output.set_item("estimate", "exact_for_reserved_rust_vectors")?;
-                        }
-                    }
-                    output.set_item("mode", mode)?;
-                    Ok(output.into())
+                Python::attach(|py| match estimate {
+                    Estimate::Arrow(plan) => workspace_estimate_to_dict(
+                        py,
+                        mode,
+                        EstimateFields {
+                            required_bytes: plan.required_bytes,
+                            report_bytes: plan.report_bytes,
+                            field_view_bytes: plan.field_view_bytes,
+                            sample_bytes: plan.sample_bytes,
+                            extra_sample_bytes: 0,
+                            conversion_bytes: 0,
+                            schema_bytes: plan.schema_bytes,
+                            summary_bytes: plan.summary_bytes,
+                            text_scratch_bytes: plan.pattern_bytes,
+                            effective_workers_upper_bound: plan.effective_workers_upper_bound,
+                            estimate: if plan.effective_workers_upper_bound > 1 {
+                                "conservative_for_requested_workers"
+                            } else {
+                                "exact_for_matching_declared_schemas"
+                            },
+                            route_fields: &[
+                                ("report_fill_bytes", plan.report_fill_bytes),
+                                ("dictionary_cache_bytes", plan.dictionary_cache_bytes),
+                                ("partition_bytes", plan.partition_bytes),
+                                ("scheduler_bytes", plan.scheduler_bytes),
+                            ],
+                        },
+                    ),
+                    Estimate::Rows(layout) => workspace_estimate_to_dict(
+                        py,
+                        mode,
+                        EstimateFields {
+                            required_bytes: layout.required_bytes,
+                            report_bytes: layout.report_bytes,
+                            field_view_bytes: layout.field_slot_bytes,
+                            sample_bytes: layout.sample_bytes,
+                            extra_sample_bytes: layout.extra_sample_bytes,
+                            conversion_bytes: layout.conversion_bytes,
+                            schema_bytes: 0,
+                            summary_bytes: layout.summary_bytes,
+                            text_scratch_bytes: layout.text_scratch_bytes,
+                            effective_workers_upper_bound: 1,
+                            estimate: "exact_for_reserved_rust_vectors",
+                            route_fields: &[],
+                        },
+                    ),
                 })
             }
         }

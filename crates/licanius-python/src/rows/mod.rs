@@ -1,5 +1,5 @@
 //! Serial traversal of exact Python dictionaries and one-pass producers.
-use licanius_core::{CompiledSchema, ErrorCode};
+use licanius_core::{CompiledSchema, ErrorCode, checked_count_add, prefix_has_room};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyString};
 use std::collections::HashMap;
@@ -272,8 +272,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                     .map_err(|error| map_core_error(py, error, config.memory_budget))?;
             }
             workspace.extra_sample(row_number, string_key.then_some(&key), py)?;
-            extra_count = extra_count
-                .checked_add(1)
+            extra_count = checked_count_add(extra_count, 1)
                 .ok_or_else(|| NativeCountOverflowError::new_err("row issue count overflow"))?;
         }
     }
@@ -288,12 +287,10 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     let mut row_valid = extra_count == 0;
     let field_errors = (missing + invalid) as u64;
     row_valid &= field_errors == 0;
-    workspace.counters.error_count = workspace
-        .counters
-        .error_count
-        .checked_add(field_errors)
-        .and_then(|n| n.checked_add(extra_count))
-        .ok_or_else(|| NativeCountOverflowError::new_err("validation error count overflow"))?;
+    workspace.counters.error_count =
+        checked_count_add(workspace.counters.error_count, field_errors)
+            .and_then(|count| checked_count_add(count, extra_count))
+            .ok_or_else(|| NativeCountOverflowError::new_err("validation error count overflow"))?;
     if SUMMARY && field_errors != 0 {
         let summary = workspace.summary.as_mut().expect("enabled summary");
         for (index, code) in workspace.codes.iter().enumerate() {
@@ -304,9 +301,9 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             }
         }
     }
-    if field_errors != 0 && workspace.samples.len() < workspace.max_errors {
+    if field_errors != 0 && prefix_has_room(workspace.samples.len(), workspace.max_errors) {
         for (index, code) in workspace.codes.iter().enumerate() {
-            if workspace.samples.len() == workspace.max_errors {
+            if !prefix_has_room(workspace.samples.len(), workspace.max_errors) {
                 break;
             }
             if let Some(code) = code {
@@ -320,7 +317,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         }
     }
     for issue in workspace.extras.drain(..) {
-        if workspace.samples.len() == workspace.max_errors {
+        if !prefix_has_room(workspace.samples.len(), workspace.max_errors) {
             break;
         }
         workspace.samples.push(issue);
@@ -434,7 +431,7 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             memory_budget,
         ));
     }
-    let mut workspace = RowWorkspace::try_new(schema, max_errors, mode, SUMMARY)
+    let mut workspace = RowWorkspace::try_new(schema, requested)
         .map_err(|_| memory_budget_error(py, requested.required_bytes, memory_budget))?;
     if workspace.managed_bytes > memory_budget {
         return Err(memory_budget_error(
@@ -499,11 +496,9 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                 output = None;
             }
         }
-        workspace.counters.rows_examined = workspace
-            .counters
-            .rows_examined
-            .checked_add(1)
-            .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
+        workspace.counters.rows_examined =
+            checked_count_add(workspace.counters.rows_examined, 1)
+                .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
         row_number = row_number
             .checked_add(1)
             .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;

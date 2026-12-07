@@ -160,6 +160,88 @@ def test_row_report_fields_and_reservation_categories():
     assert str(error.value) == f"managed workspace requires {estimate.required_bytes} bytes; budget is {budget} bytes"
 
 
+class PositiveValue(licanius.ValidationModel):
+    x: Annotated[licanius.UInt8, licanius.Ge(1)]
+
+
+@pytest.mark.parametrize("cap", [0, 1, 100, 1025])
+def test_row_and_json_plans_match_reserved_capacities(cap):
+    schema = PositiveValue.compile()
+    rows = [{"x": 0} for _ in range(1_100)]
+    payload = b"[" + b",".join(b'{"x":0}' for _ in rows) + b"]"
+
+    row_estimate = schema.estimate_workspace(mode="rows", max_errors=cap)
+    row_report = schema.validate_rows(rows, max_errors=cap, memory_budget=row_estimate.required_bytes)
+    assert row_report.managed_bytes == row_estimate.required_bytes
+    assert row_report.capacities == row_estimate.categories
+    assert (row_report.error_count, len(row_report.errors), row_report.truncated) == (
+        len(rows), min(cap, len(rows)), cap < len(rows),
+    )
+    assert [issue.row for issue in row_report.errors] == list(range(min(cap, len(rows))))
+    assert all(issue.code == "lower_bound" for issue in row_report.errors)
+
+    json_estimate = schema.estimate_workspace(mode="json", max_errors=cap)
+    json_report = schema.validate_json(payload, max_errors=cap, memory_budget=json_estimate.required_bytes)
+    assert json_report.managed_bytes == json_estimate.required_bytes
+    assert json_report.capacities == json_estimate.categories
+    assert (json_report.error_count, len(json_report.errors), json_report.truncated) == (
+        len(rows), min(cap, len(rows)), cap < len(rows),
+    )
+    assert [issue.row for issue in json_report.errors] == list(range(min(cap, len(rows))))
+    assert all(issue.code == "lower_bound" for issue in json_report.errors)
+
+
+def test_short_workspace_fails_before_row_iteration_or_arrow_export():
+    schema = PositiveValue.compile()
+    estimate = schema.estimate_workspace(mode="rows", max_errors=1)
+
+    class Rows:
+        iterated = False
+
+        def __iter__(self):
+            self.iterated = True
+            return iter([{"x": 1}])
+
+    rows = Rows()
+    with pytest.raises(licanius.MemoryBudgetError) as error:
+        schema.validate_rows(rows, max_errors=1, memory_budget=estimate.required_bytes - 1)
+    assert error.value.required_bytes == estimate.required_bytes
+    assert not rows.iterated
+
+    pa = pytest.importorskip("pyarrow")
+    arrow_estimate = schema.estimate_workspace(max_errors=1)
+
+    class ArrowSource:
+        exported = False
+
+        def __arrow_c_stream__(self, requested_schema=None):
+            self.exported = True
+            return pa.table({"x": pa.array([1], type=pa.uint8())}).__arrow_c_stream__(requested_schema)
+
+    source = ArrowSource()
+    with pytest.raises(licanius.MemoryBudgetError) as error:
+        schema.validate_many(source, max_errors=1, memory_budget=arrow_estimate.required_bytes - 1)
+    assert error.value.required_bytes == arrow_estimate.required_bytes
+    assert not source.exported
+
+
+@pytest.mark.parametrize("cap", [0, 1, 100, 1025])
+def test_arrow_workspace_plan_matches_reserved_prefix_at_cap_boundaries(cap):
+    pa = pytest.importorskip("pyarrow")
+    schema = PositiveValue.compile()
+    rows = 1_300
+    source = pa.table({"x": pa.array([0] * rows, type=pa.uint8())})
+    estimate = schema.estimate_workspace(max_errors=cap)
+    report = schema.validate_many(source, max_errors=cap, memory_budget=estimate.required_bytes)
+    assert report.managed_bytes == estimate.required_bytes
+    assert report.capacities == estimate.categories
+    assert report.error_count == rows
+    assert len(report.errors) == cap
+    assert report.truncated is (cap < rows)
+    assert [issue.row for issue in report.errors] == list(range(cap))
+    assert all(issue.code == "lower_bound" for issue in report.errors)
+
+
 def test_row_limit_preserves_payload_and_chains_native_error():
     with pytest.raises(licanius.LimitExceededError) as error:
         Model.compile().validate_rows(iter([{"x": 0}]), max_rows=0)
@@ -282,6 +364,8 @@ def test_json_workspace_modes_and_normalized_output_are_pinned():
     assert list(json_output[0]) == ["ident", "quantity", "label"]
     assert row_report.managed_bytes == estimates["rows_output"].required_bytes
     assert json_report.managed_bytes == estimates["json_output"].required_bytes
+    assert row_report.capacities == estimates["rows_output"].categories
+    assert json_report.capacities == estimates["json_output"].categories
 
 
 def test_arrow_report_and_estimate_stay_on_the_public_baseline():
@@ -297,4 +381,5 @@ def test_arrow_report_and_estimate_stay_on_the_public_baseline():
     assert _issue_rows(report) == [(0, 1, "quantity", "lower_bound")]
     assert report.rows_examined == 2 and report.error_count == 1
     assert report.managed_bytes == estimate.required_bytes
+    assert report.capacities == estimate.categories
     assert sum(size for _, size in estimate.categories) == estimate.required_bytes

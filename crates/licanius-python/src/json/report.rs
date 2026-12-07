@@ -7,6 +7,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use super::{JsonIssue, JsonWorkspace, PendingExtra};
+use crate::reports::set_validation_report_summary;
 
 pub(super) fn render(
     workspace: &JsonWorkspace,
@@ -48,14 +49,13 @@ pub(super) fn render(
     let parser_state_bytes = workspace.reader.frame_bytes();
     let text_scratch_bytes = workspace.pattern.bytes();
     let managed_bytes = workspace.managed_bytes();
-    report.set_item("rows_examined", workspace.rows_examined)?;
-    report.set_item("error_count", workspace.error_count)?;
-    report.set_item("errors", errors)?;
-    report.set_item("valid", workspace.error_count == 0)?;
-    report.set_item(
-        "truncated",
-        workspace.error_count > workspace.samples.len() as u64,
+    set_validation_report_summary(
+        &report,
+        workspace.rows_examined,
+        workspace.error_count,
+        workspace.samples.len(),
     )?;
+    report.set_item("errors", errors)?;
     report.set_item("managed_bytes", managed_bytes)?;
     report.set_item("report_bytes", report_bytes)?;
     report.set_item("field_view_bytes", field_view_bytes)?;
