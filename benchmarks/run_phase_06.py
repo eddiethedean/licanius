@@ -186,6 +186,10 @@ def installed_worker(args) -> int:
     schema = compile_schema(args.text_heavy)
     package_file = str(Path(licanius.__file__).resolve())
     extension_file = str(Path(licanius._native.__file__).resolve())
+    resource = None
+    if args.measure_rss and sys.platform in {"linux", "darwin"}:
+        import resource
+
     print(
         json.dumps(
             {
@@ -219,17 +223,14 @@ def installed_worker(args) -> int:
     def unpack(result):
         return result if args.mode == "output" else (result, None)
 
-    if args.measure_rss:
-        # getrusage reports KiB on Linux and bytes on macOS.
-        resource = None
-        if sys.platform in {"linux", "darwin"}:
-            import resource
+    if sys.stdin.readline().strip() != "start":
+        raise RuntimeError("benchmark worker did not receive a start signal")
 
-        if sys.stdin.readline().strip() != "start":
-            raise RuntimeError("RSS worker did not receive a start signal")
+    if args.measure_rss:
         report, output = unpack(call())
         high_water_bytes = None
         if resource is not None:
+            # getrusage reports KiB on Linux and bytes on macOS.
             scale = 1024 if sys.platform == "linux" else 1
             high_water_bytes = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * scale
         print("sample_complete", flush=True)
@@ -364,7 +365,8 @@ def run_worker(args, artifact: InstalledWheel, input_path: Path, engine: str, ps
                     raise RuntimeError(f"worker imported {key} outside verified wheel files: {ready[key]}")
 
             rss = sample_call_rss(process, psutil, args.rss_interval_ms) if measure_rss else {}
-            stdout, stderr = process.communicate()
+            # Keep the result out of the buffer used to read the readiness line.
+            stdout, stderr = process.communicate(None if measure_rss else "start\n")
             if process.returncode:
                 raise RuntimeError(f"benchmark worker failed: {stderr}\n{stdout}")
             return {"engine": engine, **json.loads(stdout), **rss}
