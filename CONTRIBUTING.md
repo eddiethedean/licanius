@@ -1,5 +1,7 @@
 # Contributing to Licanius
 
+Everyone participating in Licanius is expected to follow the [Code of Conduct](https://github.com/eddiethedean/licanius/blob/main/CODE_OF_CONDUCT.md).
+
 ## Your first pull request
 
 1. Choose an open [issue](https://github.com/eddiethedean/licanius/issues), or file a bug report or benchmark report with a small reproduction. Include the Licanius, Python, and producer versions and your platform.
