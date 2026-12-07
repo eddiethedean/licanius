@@ -76,3 +76,16 @@ report, rows = schema.coerce_json(
 ~~~
 
 The managed reservation covers parser scratch, duplicate-key state, field state, text matcher scratch and bounded diagnostics. Returned Python dictionaries and values are output allocations and are accounted separately. A report-only call does not create Python row dictionaries or field values. No normalized rows are returned when validation finds any issue, and a late document or limit failure discards all staged rows.
+
+## Validate before materializing rows
+
+For batches that frequently fail near the end, call `validate_json(payload, coerce=True)` first. This checks conversions and returns the complete report without constructing Python row dictionaries. Call `coerce_json(payload)` only when that report is valid and you need the normalized rows.
+
+```python
+report = schema.validate_json(payload, coerce=True)
+rows = None
+if report.valid:
+    report, rows = schema.coerce_json(payload)
+```
+
+Use the same schema, immutable payload, and validation options on both calls. The two calls have separate workspace estimates. Successful batches pay for two scans, so benchmark this recipe against a single `coerce_json` call with your expected mix of valid and invalid batches.

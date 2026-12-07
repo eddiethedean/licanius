@@ -1,5 +1,7 @@
 import json
 import sys
+from argparse import Namespace
+from io import StringIO
 from types import ModuleType
 from zipfile import ZipFile
 
@@ -89,3 +91,20 @@ def test_json_benchmark_preserves_wheel_order_and_sample_pairs(monkeypatch, tmp_
         latency = record["paired_latency"][engine]
         assert latency["change_percent_by_round"] == pytest.approx([10, 10, -87.5])
         assert latency["median_change_percent"] == pytest.approx(10)
+
+
+def test_json_timing_worker_waits_for_start_before_validating(monkeypatch, capsys, tmp_path):
+    payload = tmp_path / "empty.json"
+    payload.write_bytes(b"[]")
+
+    def unexpected_verification(_args):
+        pytest.fail("timing worker began verification before the parent sent the start signal")
+
+    monkeypatch.setattr(runner, "expected_result", unexpected_verification)
+    monkeypatch.setattr(sys, "stdin", StringIO(""))
+    args = Namespace(input=payload, text_heavy=False, measure_rss=False)
+
+    with pytest.raises(RuntimeError, match="did not receive a start signal"):
+        runner.installed_worker(args)
+
+    assert json.loads(capsys.readouterr().out)["ready"] is True

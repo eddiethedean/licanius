@@ -108,6 +108,7 @@ pub(super) struct JsonReader<'a> {
     record_start: Option<usize>,
     hash_state: RandomState,
     next_object: u32,
+    members: usize,
 }
 
 impl<'a> JsonReader<'a> {
@@ -118,6 +119,7 @@ impl<'a> JsonReader<'a> {
             record_start: None,
             hash_state: RandomState::new(),
             next_object: 0,
+            members: 0,
         }
     }
 
@@ -161,6 +163,7 @@ impl<'a> JsonReader<'a> {
         }
         self.record_start = Some(self.cursor);
         self.next_object = 0;
+        self.members = 0;
         workspace.begin_row();
         if byte == b'{' {
             Ok(RecordKind::Object)
@@ -217,6 +220,25 @@ impl<'a> JsonReader<'a> {
         self.check_record_byte_available()?;
         self.cursor += 1;
         Ok(byte)
+    }
+
+    /// Borrow short unescaped strings without touching decoded-string scratch.
+    /// The general parser handles longer strings, escapes and boundary errors.
+    pub(super) fn try_borrow_string(&mut self) -> Option<&'a str> {
+        const LOOKAHEAD: usize = 64;
+        let tail = self.source.get(self.cursor + 1..)?;
+        for (length, &byte) in tail.iter().take(LOOKAHEAD).enumerate() {
+            match byte {
+                b'"' if self.fits_record(length + 2) => {
+                    let text = std::str::from_utf8(&tail[..length]).ok()?;
+                    self.cursor += length + 2;
+                    return Some(text);
+                }
+                0..=0x1f | b'\\' | b'"' => return None,
+                _ => {}
+            }
+        }
+        None
     }
 
     pub(super) fn parse_string(
@@ -325,6 +347,34 @@ impl<'a> JsonReader<'a> {
             quote_offset,
             invalid_unicode,
         })
+    }
+
+    /// Parse common positive integer tokens in one pass. Longer integers,
+    /// other token kinds and uncertain boundaries use the general parser.
+    pub(super) fn try_unsigned_integer(&mut self) -> Option<u64> {
+        let tail = &self.source[self.cursor..];
+        if !matches!(tail.first(), Some(b'1'..=b'9')) {
+            return None;
+        }
+        let mut value = 0u64;
+        // Any 19 decimal digits fit in u64. Leave 20 digits to checked parsing.
+        for (width, &byte) in tail.iter().take(20).enumerate() {
+            let digit = byte.wrapping_sub(b'0');
+            if digit > 9 {
+                if matches!(byte, b',' | b'}' | b' ' | b'\t' | b'\r' | b'\n')
+                    && self.fits_record(width)
+                {
+                    self.cursor += width;
+                    return Some(value);
+                }
+                return None;
+            }
+            if width == 19 {
+                return None;
+            }
+            value = value * 10 + u64::from(digit);
+        }
+        None
     }
 
     pub(super) fn read_number(&mut self) -> Result<(&'a str, JsonNumberKind), ReadError> {
@@ -438,30 +488,80 @@ impl<'a> JsonReader<'a> {
         }
     }
 
-    pub(super) fn read_object_key(
+    /// Peek at a byte inside a potential key. Only a full match consumes it.
+    pub(super) fn key_hint(&self, position: usize) -> Option<u8> {
+        self.source.get(self.cursor + 1 + position).copied()
+    }
+
+    /// Try a complete quoted key whose spelling requires no JSON escapes.
+    /// On a miss the cursor and member count are unchanged.
+    pub(super) fn match_key(&mut self, name: &str) -> Result<Option<usize>, ReadError> {
+        let start = self.cursor;
+        let width = name.len() + 2;
+        if width > MAX_STRING_TOKEN_BYTES || !self.fits_record(width) {
+            return Ok(None);
+        }
+        let Some(token) = self.source.get(start..start + width) else {
+            return Ok(None);
+        };
+        if token[0] != b'"' || token[width - 1] != b'"' || &token[1..width - 1] != name.as_bytes() {
+            return Ok(None);
+        }
+        self.increment_member()?;
+        self.cursor += width;
+        Ok(Some(start))
+    }
+
+    fn fits_record(&self, width: usize) -> bool {
+        self.record_start.is_some_and(|start| {
+            width <= MAX_RECORD_BYTES && self.cursor - start <= MAX_RECORD_BYTES - width
+        })
+    }
+
+    pub(super) fn decode_object_key(
         &mut self,
         workspace: &mut ReaderWorkspace,
-        object: u32,
-    ) -> Result<ParsedString, ReadError> {
+    ) -> Result<usize, ReadError> {
         if self.peek() != Some(b'"') {
             return Err(self.syntax_error());
         }
-        self.increment_member(workspace)?;
-        let parsed = self.parse_string(workspace, true)?;
+        self.increment_member()?;
+        self.parse_string(workspace, true)
+            .map(|key| key.quote_offset)
+    }
+
+    fn read_object_key(
+        &mut self,
+        workspace: &mut ReaderWorkspace,
+        object: u32,
+    ) -> Result<(), ReadError> {
+        let offset = self.decode_object_key(workspace)?;
+        self.track_decoded_key(workspace, object, offset)
+    }
+
+    pub(super) fn track_decoded_key(
+        &self,
+        workspace: &mut ReaderWorkspace,
+        object: u32,
+        offset: usize,
+    ) -> Result<(), ReadError> {
         let key = workspace.string_scratch.as_slice();
         let hash = self.hash_key(key);
-        self.check_duplicate(workspace, object, hash, key, parsed.quote_offset)?;
+        self.check_duplicate(workspace, object, hash, key, offset)?;
         Self::append_key(
             &mut workspace.key_storage,
             &mut workspace.keys,
             object,
             hash,
             key,
-        )?;
-        Ok(parsed)
+        )
     }
 
     pub(super) fn require_colon(&mut self) -> Result<(), ReadError> {
+        if self.peek() == Some(b':') && self.fits_record(1) {
+            self.cursor += 1;
+            return self.skip_whitespace();
+        }
         self.skip_whitespace()?;
         if self.peek() != Some(b':') {
             return Err(self.syntax_error());
@@ -548,14 +648,15 @@ impl<'a> JsonReader<'a> {
         }
     }
 
-    fn increment_member(&self, workspace: &ReaderWorkspace) -> Result<(), ReadError> {
+    fn increment_member(&mut self) -> Result<(), ReadError> {
         self.check_record_byte_available()?;
-        if workspace.keys.len() >= MAX_RECORD_MEMBERS {
+        if self.members >= MAX_RECORD_MEMBERS {
             return Err(ReadError::Limit {
                 name: "max_record_members",
                 value: MAX_RECORD_MEMBERS,
             });
         }
+        self.members += 1;
         Ok(())
     }
 

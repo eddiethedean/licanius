@@ -487,3 +487,30 @@ python benchmarks/run_phase_06_controls.py \
 ~~~
 
 The JSON paths start with the same bytes. The inherited Python paths start with prepared dictionaries. Typed peers have different output and diagnostic behavior and are recorded separately. The runner checks the paired 1.25 primary ratio, constant managed bytes at 100K, 1M and 5M rows, and the 15% threshold for inherited row calls. It keeps the raw evidence if any check requires review.
+
+### 0.6 competitor benchmarks
+
+Use the verified macOS ARM64 0.6.0 candidate wheel and the project benchmark environment. Pin the extra peers and install the candidate separately from the benchmark dependencies.
+
+~~~bash
+python -m pip install pydantic==2.13.4 msgspec==0.20.0 orjson==3.11.8 \
+  polars==1.39.3 pyarrow==23.0.1 'pandera[polars]==0.36.0' proofframe==0.7.2 \
+  psutil==7.2.2 numpy==2.4.3 matplotlib==3.11.2
+python -m pip install --no-deps --target candidate-site dist/licanius-0.6.0-*.whl
+python benchmarks/run_phase_06_peers.py --site candidate-site --wheel dist/licanius-0.6.0-*.whl \
+  --revision 144b23e11ac231a714640a51e2dfdd11315b4364 --cpu 'Apple M4 Pro' \
+  --output phase-0.6-competitors.json
+python benchmarks/plot_phase_06_peers.py phase-0.6-competitors.json phase-0.6-competitors.png
+~~~
+
+Use repeatable `--case` or `--engine` flags for focused runs. The raw records preserve the output contract and compatibility probes separately from timings, including msgspec fail-fast cases and the columnar routes. [Competitor results and raw evidence](../docs/benchmark-results/phase-0.6-competitors.md)
+
+### Paired flat JSON optimization measurements
+
+Pass `--baseline-site`, `--baseline-wheel` and `--baseline-revision` to interleave runs of the original native validator with the candidate and peer routes. Use `--case patch-primary` for 1M rows with 1,000 quantity failures and `--case output-sparse-text` for retained normalization. The optional patch cases cover reversed, alternating, randomized and escaped keys, a wide schema, and unique output strings. Use `--case patch-empty` and `--case patch-one` to measure small-call costs.
+
+Run `python benchmarks/check_phase_06_json_parity.py` with each wheel in a separate installation directory on `PYTHONPATH`. Compare the output digests for the same document count and seed. The generated parity cases complement the independent assertions in the installed test suite.
+
+Use `run_phase_06_controls.py --inherited-only` with the same two wheels and sites to reproduce the nine Python row controls.
+
+[Phase 0.6 optimization benchmarks and criteria](../docs/benchmark-results/phase-0.6-json-optimization.md)
