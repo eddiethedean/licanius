@@ -60,7 +60,8 @@ def test_preserved_peer_results_identify_distinct_failure_contracts():
 
 
 @pytest.mark.parametrize("layout", ["patch-reversed", "patch-escaped", "patch-random",
-                                    "patch-alternating", "patch-wide", "patch-output-unique"])
+                                    "patch-alternating", "patch-wide", "patch-output-unique",
+                                    "patch-output-unique-unicode", "patch-switch", "patch-mixed"])
 def test_patch_controls_preserve_fixture_semantics(layout, tmp_path):
     from hashlib import sha256
 
