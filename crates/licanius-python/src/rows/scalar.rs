@@ -4,8 +4,8 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBoolMethods, PyFloat, PyFloatMethods, PyInt, PyString};
 
 use crate::scalar_conversion::{
-    float_for_target, float_to_integer, parse_text_value, signed_integer_to_float,
-    supports_integer, supports_unsigned, unsigned_integer_to_float,
+    MAX_TEXT_TOKEN_CHARS, float_for_target, float_to_integer, parse_text_value,
+    signed_integer_to_float, supports_integer, supports_unsigned, unsigned_integer_to_float,
 };
 
 /// Prepared range-only rules for canonical Python values. Combined rules and
@@ -267,6 +267,10 @@ fn parse_text_string(
     string: &Bound<'_, PyString>,
     primitive: PrimitiveType,
 ) -> Result<ScalarValue, ErrorCode> {
+    // CPython can cache an encoded copy when exporting a Unicode string.
+    if string.as_any().len().map_err(|_| ErrorCode::InvalidToken)? > MAX_TEXT_TOKEN_CHARS {
+        return Err(ErrorCode::InvalidToken);
+    }
     let text = string.to_str().map_err(|_| ErrorCode::InvalidToken)?;
     parse_text_value(text, primitive)
 }

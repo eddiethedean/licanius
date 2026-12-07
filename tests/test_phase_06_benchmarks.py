@@ -1,10 +1,36 @@
 import json
 import sys
 from types import ModuleType
+from zipfile import ZipFile
 
 import pytest
 
 from benchmarks import run_phase_06 as runner
+
+
+@pytest.mark.parametrize("changed_file", ["__init__.py", "_bridge.py"])
+def test_json_benchmark_rejects_mismatched_installed_python_file(tmp_path, changed_file):
+    wheel = tmp_path / "artifact.whl"
+    site = tmp_path / "site"
+    (site / "licanius").mkdir(parents=True)
+    members = {
+        "licanius/__init__.py": b"from . import _bridge\n",
+        "licanius/_bridge.py": b"# original bridge\n",
+        "licanius/_native.abi3.so": b"native extension placeholder",
+    }
+    with ZipFile(wheel, "w") as archive:
+        for name, content in members.items():
+            archive.writestr(name, content)
+            (site / name).write_bytes(content)
+
+    artifact = runner.installed_wheel(str(site), str(wheel))
+    assert artifact.verified_files == {site / name for name in members}
+
+    changed = "licanius/" + changed_file
+    (site / changed).write_bytes(b"# modified Python file\n")
+    with pytest.raises(RuntimeError, match="installed file does not match wheel") as error:
+        runner.installed_wheel(str(site), str(wheel))
+    assert changed in str(error.value)
 
 
 @pytest.mark.parametrize("paired", [False, True], ids=["single-wheel", "paired-wheels"])
@@ -18,7 +44,7 @@ def test_json_benchmark_preserves_wheel_order_and_sample_pairs(monkeypatch, tmp_
     monkeypatch.setitem(sys.modules, "psutil", ModuleType("psutil"))
 
     def installed_wheel(site, wheel):
-        return runner.InstalledWheel(tmp_path / site, tmp_path / wheel, site, site)
+        return runner.InstalledWheel(tmp_path / site, tmp_path / wheel, site, frozenset())
 
     measured = []
     samples = {"baseline": (100, 200, 400), "candidate": (110, 220, 50)}

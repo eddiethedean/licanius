@@ -258,6 +258,27 @@ def test_coercion_token_boundaries_and_float_underflow_bits():
     assert [issue.code for issue in unicode_digit.errors] == ["invalid_token"]
 
 
+@pytest.mark.parametrize("normalize", [False, True])
+def test_oversized_numeric_text_is_rejected_before_utf8_encoding(normalize):
+    import sys
+
+    class Row(ValidationModel):
+        value: UInt64
+
+    schema = Row.compile()
+    token = chr(0xE9) * 4096
+    original_size = sys.getsizeof(token)
+    rows = [{"value": token}]
+    if normalize:
+        report, output = schema.coerce_rows(rows)
+        assert output is None
+    else:
+        report = schema.validate_rows(rows, coerce=True)
+
+    assert [issue.code for issue in report.errors] == ["invalid_token"]
+    assert sys.getsizeof(token) == original_size
+
+
 def test_wide_ordered_row_fast_path_and_reordered_lookup_match():
     class Wide(ValidationModel):
         a: int

@@ -5,6 +5,8 @@
 //! use the separate text grammar below.
 use licanius_core::{ErrorCode, PrimitiveType, ScalarValue};
 
+pub(crate) const MAX_TEXT_TOKEN_CHARS: usize = 128;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum JsonNumberKind {
     Integer,
@@ -111,7 +113,7 @@ pub(crate) fn parse_text_value(
     text: &str,
     primitive: PrimitiveType,
 ) -> Result<ScalarValue, ErrorCode> {
-    if text.chars().count() > 128 {
+    if text.chars().count() > MAX_TEXT_TOKEN_CHARS {
         return Err(ErrorCode::InvalidToken);
     }
     // All successful grammar/parser paths consume ASCII only, including bool matching.

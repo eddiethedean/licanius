@@ -17,8 +17,6 @@ import tempfile
 from threading import Event, Thread
 import time
 from typing import Annotated
-import zipfile
-
 
 ID_BASE = 9_007_199_254_740_993
 ORDER_FIELDS = ("order_id", "quantity", "expedited")
@@ -30,7 +28,7 @@ class InstalledWheel:
     site: Path
     wheel: Path
     wheel_hash: str
-    extension_hash: str
+    verified_files: frozenset[Path]
 
 
 def build_payload(
@@ -351,8 +349,8 @@ def run_worker(args, artifact: InstalledWheel, input_path: Path, engine: str, ps
             if not ready.get("ready"):
                 raise RuntimeError("benchmark worker did not report readiness")
             for key in ("package_file", "extension_file"):
-                if not Path(ready[key]).resolve().is_relative_to(site):
-                    raise RuntimeError(f"worker imported {key} outside installed site: {ready[key]}")
+                if Path(ready[key]).resolve() not in artifact.verified_files:
+                    raise RuntimeError(f"worker imported {key} outside verified wheel files: {ready[key]}")
 
             rss = sample_call_rss(process, psutil, args.rss_interval_ms) if measure_rss else {}
             stdout, stderr = process.communicate()
@@ -407,36 +405,24 @@ def sample_call_rss(process, psutil, interval_ms):
 
 
 def installed_wheel(site: str, wheel: str) -> InstalledWheel:
+    if __package__:
+        from .run_refactor_compatibility import _verify_wheel_files
+    else:
+        from run_refactor_compatibility import _verify_wheel_files
+
     site = Path(site).resolve()
     wheel = Path(wheel).resolve()
     if not site.is_dir() or not wheel.is_file():
         raise SystemExit("--site must be an installed wheel directory and --wheel must exist")
     wheel_hash = hashlib.sha256(wheel.read_bytes()).hexdigest()
-    with zipfile.ZipFile(wheel) as archive:
-        extension_member = next(
-            (
-                name
-                for name in archive.namelist()
-                if name.startswith("licanius/_native")
-                and name.endswith((".so", ".pyd", ".dylib"))
-            ),
-            None,
-        )
-        if extension_member is None:
-            raise SystemExit("the supplied wheel does not contain licanius._native")
-        expected_extension_hash = hashlib.sha256(
-            archive.read(extension_member)
-        ).hexdigest()
-    return InstalledWheel(site, wheel, wheel_hash, expected_extension_hash)
+    # Verify in the parent so reading the wheel cannot affect the RSS worker.
+    verified_files = frozenset(_verify_wheel_files(site, wheel))
+    return InstalledWheel(site, wheel, wheel_hash, verified_files)
 
 
 def measure_call(args, artifact, input_path, engine, psutil):
     result = run_worker(args, artifact, input_path, engine, psutil)
     rss = run_worker(args, artifact, input_path, engine, psutil, measure_rss=True)
-    for worker in (result, rss):
-        actual_hash = hashlib.sha256(Path(worker["extension_file"]).read_bytes()).hexdigest()
-        if actual_hash != artifact.extension_hash:
-            raise RuntimeError("installed extension bytes differ from the supplied wheel")
     return {**result, **rss}
 
 

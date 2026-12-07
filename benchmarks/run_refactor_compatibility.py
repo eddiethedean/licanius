@@ -106,7 +106,7 @@ def _check_normalized_output(output, expected, keys, route: str) -> None:
             )
 
 
-def _import_verified_wheel(site: Path, wheel: Path) -> tuple[ModuleType, int]:
+def _verify_wheel_files(site: Path, wheel: Path) -> set[Path]:
     site = site.resolve()
     verified_files = set()
     with ZipFile(wheel) as archive:
@@ -119,7 +119,11 @@ def _import_verified_wheel(site: Path, wheel: Path) -> tuple[ModuleType, int]:
             verified_files.add(installed)
     if not verified_files:
         raise RuntimeError("wheel contained no files to verify")
+    return verified_files
 
+
+def _import_verified_wheel(site: Path, wheel: Path) -> tuple[ModuleType, int]:
+    verified_files = _verify_wheel_files(site, wheel)
     package = import_module("licanius")
     for module in (package, import_module("licanius._native")):
         source = getattr(module, "__file__", None)
