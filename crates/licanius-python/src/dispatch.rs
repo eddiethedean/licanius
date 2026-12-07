@@ -98,14 +98,15 @@ impl WorkspaceRequest {
 #[pymethods]
 impl NativeSchema {
     #[new]
-    #[pyo3(signature = (fields, storage=None, scalar_rules=None))]
+    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None))]
     fn new(
         py: Python<'_>,
         fields: Vec<NativeFieldDeclaration>,
         storage: Option<Vec<NativeStorageDeclaration>>,
         scalar_rules: Option<&Bound<'_, PyList>>,
+        nested_tree: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
-        Self::from_declarations(py, fields, storage, scalar_rules)
+        Self::from_declarations(py, fields, storage, scalar_rules, nested_tree)
     }
 
     #[getter]
@@ -125,7 +126,12 @@ impl NativeSchema {
         let request = WorkspaceRequest::parse(mode, workers, summarize)?;
         match request {
             WorkspaceRequest::Json { output } => {
-                let estimate = json::estimate_workspace(&self.schema, max_errors, output)?;
+                let estimate = json::estimate_workspace(
+                    &self.schema,
+                    self.nested.as_ref(),
+                    max_errors,
+                    output,
+                )?;
                 let required = estimate.total().ok_or_else(|| {
                     NativeMemoryBudgetError::new_err("managed JSON workspace size overflow")
                 })?;
@@ -149,6 +155,8 @@ impl NativeSchema {
                                 ("json_string_scratch_bytes", estimate.json_string),
                                 ("json_duplicate_key_bytes", estimate.json_keys),
                                 ("json_parser_state_bytes", estimate.json_state),
+                                ("nested_path_bytes", estimate.nested_path_bytes),
+                                ("json_member_span_bytes", estimate.member_span_bytes),
                             ],
                         },
                     )
@@ -158,27 +166,53 @@ impl NativeSchema {
                 enum Estimate {
                     Arrow(WorkspacePlan),
                     Rows(RowWorkspaceLayout),
+                    Nested((usize, usize, usize, usize, usize, usize, usize)),
+                    NestedArrow(arrow::NestedWorkspaceEstimate),
                 }
                 let estimate = match request {
-                    WorkspaceRequest::Arrow { workers, summarize } => Estimate::Arrow(
-                        WorkspacePlan::with_deferred_schema_issues(
-                            &self.schema,
-                            max_errors,
-                            workers,
-                            summarize,
-                        )
-                        .map_err(invalid_option)?,
-                    ),
-                    WorkspaceRequest::Rows { output, summarize } => {
-                        let row_mode = if output {
-                            RowWorkspaceMode::Normalize
+                    WorkspaceRequest::Arrow { workers, summarize } => {
+                        if let Some(nested) = &self.nested {
+                            Estimate::NestedArrow(arrow::estimate_nested_workspace(
+                                &self.schema,
+                                nested,
+                                max_errors,
+                                summarize,
+                            )?)
                         } else {
-                            RowWorkspaceMode::Report
-                        };
-                        Estimate::Rows(
-                            RowWorkspaceLayout::new(&self.schema, max_errors, row_mode, summarize)
+                            Estimate::Arrow(
+                                WorkspacePlan::with_deferred_schema_issues(
+                                    &self.schema,
+                                    max_errors,
+                                    workers,
+                                    summarize,
+                                )
                                 .map_err(invalid_option)?,
-                        )
+                            )
+                        }
+                    }
+                    WorkspaceRequest::Rows { output, summarize } => {
+                        if let Some(nested) = &self.nested {
+                            Estimate::Nested(nested.estimate_workspace(
+                                &self.schema,
+                                max_errors,
+                                summarize,
+                            )?)
+                        } else {
+                            let row_mode = if output {
+                                RowWorkspaceMode::Normalize
+                            } else {
+                                RowWorkspaceMode::Report
+                            };
+                            Estimate::Rows(
+                                RowWorkspaceLayout::new(
+                                    &self.schema,
+                                    max_errors,
+                                    row_mode,
+                                    summarize,
+                                )
+                                .map_err(invalid_option)?,
+                            )
+                        }
                     }
                     WorkspaceRequest::Json { .. } => unreachable!("handled above"),
                 };
@@ -228,6 +262,50 @@ impl NativeSchema {
                             route_fields: &[],
                         },
                     ),
+                    Estimate::NestedArrow(estimate) => workspace_estimate_to_dict(
+                        py,
+                        mode,
+                        EstimateFields {
+                            required_bytes: estimate.required_bytes,
+                            report_bytes: estimate.report_bytes,
+                            field_view_bytes: 0,
+                            sample_bytes: estimate.sample_bytes,
+                            extra_sample_bytes: 0,
+                            conversion_bytes: 0,
+                            schema_bytes: 0,
+                            summary_bytes: estimate.summary_bytes,
+                            text_scratch_bytes: estimate.text_bytes,
+                            effective_workers_upper_bound: 1,
+                            estimate: "exact_for_nested_serial_traversal",
+                            route_fields: &[("nested_path_bytes", estimate.path_bytes)],
+                        },
+                    ),
+                    Estimate::Nested((
+                        required,
+                        report,
+                        field_view,
+                        samples,
+                        extras,
+                        summary,
+                        text,
+                    )) => workspace_estimate_to_dict(
+                        py,
+                        mode,
+                        EstimateFields {
+                            required_bytes: required,
+                            report_bytes: report,
+                            field_view_bytes: field_view,
+                            sample_bytes: samples,
+                            extra_sample_bytes: extras,
+                            conversion_bytes: 0,
+                            schema_bytes: 0,
+                            summary_bytes: summary,
+                            text_scratch_bytes: text,
+                            effective_workers_upper_bound: 1,
+                            estimate: "exact_for_reserved_nested_vectors",
+                            route_fields: &[],
+                        },
+                    ),
                 })
             }
         }
@@ -245,6 +323,7 @@ impl NativeSchema {
     ) -> PyResult<Py<PyDict>> {
         arrow::validate_many(
             &self.schema,
+            self.nested.as_ref(),
             &self.arrow,
             self.python_keys.report_names(),
             source,
@@ -278,6 +357,18 @@ impl NativeSchema {
             summarize,
         };
         validate_count(request.max_errors)?;
+        if let Some(nested) = &self.nested {
+            return nested
+                .validate_rows(
+                    rows,
+                    &self.schema,
+                    self.row_config(request),
+                    request.max_rows,
+                    request.coerce,
+                    false,
+                )
+                .map(|(report, _)| report);
+        }
         rows::validate(
             RowInput::Many {
                 rows,
@@ -305,6 +396,17 @@ impl NativeSchema {
             summarize,
         };
         validate_count(request.max_errors)?;
+        if let Some(nested) = &self.nested {
+            return nested
+                .validate_single(
+                    row,
+                    &self.schema,
+                    self.row_config(request),
+                    request.coerce,
+                    false,
+                )
+                .map(|(report, _)| report);
+        }
         rows::validate(
             RowInput::Single(row),
             self.row_config(request),
@@ -334,6 +436,16 @@ impl NativeSchema {
                 "coerce_rows requires an exact list of dictionaries",
             )
         })?;
+        if let Some(nested) = &self.nested {
+            return nested.validate_rows(
+                rows.as_any(),
+                &self.schema,
+                self.row_config(request),
+                request.max_rows,
+                true,
+                true,
+            );
+        }
         rows::normalize(rows, request.max_rows, self.row_config(request))
     }
 
@@ -349,6 +461,7 @@ impl NativeSchema {
         validate_count(max_errors)?;
         json::validate(
             &self.schema,
+            self.nested.as_ref(),
             self.python_keys.field_keys(),
             source,
             json::JsonOptions {
@@ -373,6 +486,7 @@ impl NativeSchema {
         validate_count(max_errors)?;
         json::validate(
             &self.schema,
+            self.nested.as_ref(),
             self.python_keys.field_keys(),
             source,
             json::JsonOptions {
@@ -394,6 +508,7 @@ impl NativeSchema {
     ) -> PyResult<Py<PyDict>> {
         arrow::check_schema(
             &self.schema,
+            self.nested.as_ref(),
             metadata,
             arrow::SchemaRequest {
                 max_errors,

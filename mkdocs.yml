@@ -109,6 +109,7 @@ nav:
       - Third-party notices: LICENSES/THIRD-PARTY-NOTICES.md
       - Roadmap: ROADMAP.md
       - Phase 0.6 plan: docs/phases/0.6.md
+      - Phase 0.7 plan: docs/phases/0.7.md
   - Contribute:
       - Contributing: CONTRIBUTING.md
       - Architecture: docs/ARCHITECTURE.md

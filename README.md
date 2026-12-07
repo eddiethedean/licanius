@@ -90,7 +90,7 @@ Validation is strict by default. Use `validate_rows(..., coerce=True)` to check 
 
 ## Flat JSON
 
-The JSON API takes built-in `bytes` containing one UTF-8 JSON array of flat records. `validate_json` scans the bytes directly and returns a report. `coerce_json` explicitly converts values and returns new dictionaries when the whole document passes.
+The JSON API takes built-in `bytes` containing one UTF-8 JSON array of records. Published 0.6.0 supports flat records; the Phase 0.7 additions in this branch extend the same APIs to fixed-schema nested objects and homogeneous lists. `validate_json` scans the bytes directly and returns a report. `coerce_json` explicitly converts values and returns new dictionaries when the whole document passes.
 
 ```python
 from typing import Annotated

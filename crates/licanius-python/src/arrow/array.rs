@@ -20,33 +20,45 @@ pub(crate) struct ImportSchema {
 
 impl ImportSchema {
     pub(super) fn new(logical: Arc<Schema>) -> Self {
-        let storage = if logical
+        // Arrow's string arrays assume UTF-8, including bytes hidden behind
+        // nulls. Import text as borrowed binary at every nesting level and
+        // inspect UTF-8 only for reachable, present values.
+        let storage_fields = logical
             .fields()
             .iter()
-            .any(|field| matches!(field.data_type(), DataType::Utf8 | DataType::LargeUtf8))
+            .map(storage_field)
+            .collect::<Vec<_>>();
+        let storage = if storage_fields
+            .iter()
+            .zip(logical.fields())
+            .all(|(left, right)| left.as_ref() == right.as_ref())
         {
-            // Arrow Rust's string arrays require UTF-8 even behind nulls.
-            // The binary layouts borrow the same buffers and allow arbitrary
-            // bytes. The core checks UTF-8 only when it visits present cells.
-            Arc::new(Schema::new(
-                logical
-                    .fields()
-                    .iter()
-                    .map(|field| match field.data_type() {
-                        DataType::Utf8 => {
-                            Arc::new(field.as_ref().clone().with_data_type(DataType::Binary))
-                        }
-                        DataType::LargeUtf8 => {
-                            Arc::new(field.as_ref().clone().with_data_type(DataType::LargeBinary))
-                        }
-                        _ => Arc::clone(field),
-                    })
-                    .collect::<Vec<_>>(),
-            ))
-        } else {
             Arc::clone(&logical)
+        } else {
+            Arc::new(Schema::new(storage_fields))
         };
         Self { logical, storage }
+    }
+}
+
+fn storage_field(field: &arrow_schema::FieldRef) -> arrow_schema::FieldRef {
+    let data_type = storage_type(field.data_type());
+    if &data_type == field.data_type() {
+        Arc::clone(field)
+    } else {
+        Arc::new(field.as_ref().clone().with_data_type(data_type))
+    }
+}
+
+fn storage_type(data_type: &DataType) -> DataType {
+    match data_type {
+        DataType::Utf8 => DataType::Binary,
+        DataType::LargeUtf8 => DataType::LargeBinary,
+        DataType::Struct(fields) => {
+            DataType::Struct(fields.iter().map(storage_field).collect::<Vec<_>>().into())
+        }
+        DataType::List(field) => DataType::List(storage_field(field)),
+        _ => data_type.clone(),
     }
 }
 
@@ -89,6 +101,7 @@ struct ArrayHeader {
 
 type Check<T> = Result<T, &'static str>;
 
+#[derive(Clone, Copy)]
 struct ArrayView<'a> {
     raw: &'a ArrayHeader,
     len: usize,
@@ -286,24 +299,86 @@ fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<bool> {
         if column.len < root.end {
             return Err("Arrow child does not cover the record span");
         }
-        match field.data_type() {
-            DataType::Dictionary(key, value) => check_dictionary(column, key, value)?,
-            DataType::RunEndEncoded(ends, values) => {
-                check_runs(column, ends.data_type(), values.data_type())?
-            }
-            DataType::Utf8 | DataType::Binary => {
-                canonicalize_empty |= check_variable::<i32>(&column)?;
-            }
-            DataType::LargeUtf8 | DataType::LargeBinary => {
-                canonicalize_empty |= check_variable::<i64>(&column)?;
-            }
-            ty => {
-                let validity = column.primitive(ty)?;
-                column.check_known_nulls(validity.map_or(0, |bits| bits.null_count(column.len)))?;
-            }
-        }
+        canonicalize_empty |= check_array(&column, field.data_type())?;
+    }
+    if canonicalize_empty && root.len != 0 {
+        return Err("empty nested Arrow array omitted required offsets");
     }
     Ok(canonicalize_empty)
+}
+
+fn check_array(array: &ArrayView<'_>, ty: &DataType) -> Check<bool> {
+    match ty {
+        DataType::Struct(fields) => {
+            array.shape(1, fields.len(), false)?;
+            let validity = array.validity()?;
+            array.check_known_nulls(validity.map_or(0, |bits| bits.null_count(array.len)))?;
+            let mut canonicalize_empty = false;
+            for (index, field) in fields.iter().enumerate() {
+                let child = array.child(index)?;
+                if child.len < array.end {
+                    return Err("Arrow struct child does not cover its parent span");
+                }
+                canonicalize_empty |= check_array(&child, field.data_type())?;
+            }
+            Ok(canonicalize_empty)
+        }
+        DataType::List(field) => {
+            array.shape(2, 1, false)?;
+            let validity = array.validity()?;
+            array.check_known_nulls(validity.map_or(0, |bits| bits.null_count(array.len)))?;
+            let offset_ptr = array.buffer(1)?.cast::<i32>();
+            if array.end == 0 && offset_ptr.is_null() {
+                return Ok(true);
+            }
+            let offset_count = array
+                .end
+                .checked_add(1)
+                .ok_or("Arrow list offset count overflow")?;
+            let offset_bytes = offset_count
+                .checked_mul(size_of::<i32>())
+                .filter(|&bytes| bytes <= isize::MAX as usize)
+                .ok_or("Arrow list offset span overflow")?;
+            if offset_ptr.is_null()
+                || !offset_ptr.is_aligned()
+                || (offset_ptr as usize).checked_add(offset_bytes).is_none()
+            {
+                return Err("missing, misaligned or overflowing Arrow list offsets");
+            }
+            // SAFETY: the live C Data owner supplies initialized offsets over
+            // the checked absolute span. The C ABI omits allocation lengths.
+            let offsets = unsafe { slice::from_raw_parts(offset_ptr, offset_count) };
+            let mut previous =
+                usize::try_from(offsets[array.offset]).map_err(|_| "negative Arrow list offset")?;
+            for &raw in &offsets[array.offset + 1..array.end + 1] {
+                let next = usize::try_from(raw).map_err(|_| "negative Arrow list offset")?;
+                if next < previous {
+                    return Err("Arrow list offsets are decreasing");
+                }
+                previous = next;
+            }
+            let values = array.child(0)?;
+            if previous > values.len {
+                return Err("Arrow list offset exceeds the child array length");
+            }
+            check_array(&values, field.data_type())
+        }
+        DataType::Dictionary(key, value) => {
+            check_dictionary(*array, key, value)?;
+            Ok(false)
+        }
+        DataType::RunEndEncoded(ends, values) => {
+            check_runs(*array, ends.data_type(), values.data_type())?;
+            Ok(false)
+        }
+        DataType::Utf8 | DataType::Binary => check_variable::<i32>(array),
+        DataType::LargeUtf8 | DataType::LargeBinary => check_variable::<i64>(array),
+        ty => {
+            let validity = array.primitive(ty)?;
+            array.check_known_nulls(validity.map_or(0, |bits| bits.null_count(array.len)))?;
+            Ok(false)
+        }
+    }
 }
 
 fn check_variable<T>(column: &ArrayView<'_>) -> Check<bool>

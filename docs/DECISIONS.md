@@ -47,6 +47,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-034 | accepted (planning) | Assign matching GitHub enhancements and their acceptance criteria to existing phases. |
 | ADR-035 | accepted (planning) | Specify runnable phase workflows, fixture handoffs, transport evidence and primary benchmarks. |
 | ADR-036 | accepted; implementation in PR, release evidence pending | Flat JSON APIs, exact input boundary, parser limits, duplicate-key handling and benchmark target. |
+| ADR-037 | accepted; implementation in PR, release evidence pending | Nested Python, Arrow and JSON routes, typed paths, schema bounds and installed evidence. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
 
@@ -58,6 +59,14 @@ The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI
 - **Acceptance target.** Retain the 1.25 primary benchmark ratio on the designated release-evidence host. Record the installed-artifact evidence for gates 6A, 6B and U1–U9.
 - **Release host.** On December 6, 2026, the maintainer approved a fresh GitHub-hosted Ubuntu 24.04 x86-64 VM for the 0.6.0 performance gate. The job runs the installed CI wheel alone on that VM. The underlying CPU may be shared. The 1.25 threshold and the remaining performance checks still apply. This exception applies to 0.6.0.
 - **Evidence.** [Phase 0.6 plan](phases/0.6.md), the installed conformance suite, and the pinned benchmark generator and results.
+
+### ADR-037 — 2026-12-07 — Nested Python, Arrow and JSON routes
+
+- **Context.** The three input routes need one order model and predictable findings. Arrow schema metadata, JSON syntax and Python object identity impose different checks at their input boundaries.
+- **Decision.** Extend the existing compiled-schema entry points with nested required-key TypedDict annotations, reusable models and acyclic forward references. Use fixed-schema struct nodes and homogeneous standard 32-bit-offset Arrow lists; list item wrapper names are producer metadata. Keep nested Arrow layouts unencoded in this phase. Use typed tuple paths of external string names and integer list indices. Count all findings while retaining a bounded ordered prefix. Reject an unpaired surrogate in a JSON object key before lookup or duplicate comparison, including ignored subtrees.
+- **Limits.** Cap compiled schema nodes at 4,096 and logical container depth at 16 (the top-level record is depth one). Preserve the 0.6 JSON document parser's depth limit of 32 for all values, including ignored subtrees. A schema usable through every route must satisfy both the compiled schema limits and the JSON framing limit.
+- **Consequences.** Reuse the released scalar rules and keep strict/report-only identity, explicit copy-on-write normalization, checked managed workspace, Arrow ownership, and atomic error behavior. The [Phase 0.7 plan](phases/0.7.md) records the public boundaries and installed evidence. No release gate is passed by this decision.
+- **Evidence.** The targeted installed macOS ARM64 wheel checks are recorded with this PR. Release acceptance gates 7A–7F and inherited U1–U9 remain pending.
 
 ### ADR-035 — 2026-12-06 — Phase workflows and evidence handoffs
 

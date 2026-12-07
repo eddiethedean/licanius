@@ -18,6 +18,7 @@ from . import (
     SchemaMismatchError,
     SchemaReport,
     UnsupportedInputError,
+    _NestedValidationIssue,
     ValidationIssue,
     ValidationReport,
     WorkspaceEstimate,
@@ -108,12 +109,23 @@ _set_issue_row = _issue_slots["row"].__set__
 _set_issue_field_index = _issue_slots["field_index"].__set__
 _set_issue_field = _issue_slots["field"].__set__
 _set_issue_code = _issue_slots["code"].__set__
+_nested_issue_slots = vars(_NestedValidationIssue)
+_set_nested_issue_path = _nested_issue_slots["path"].__set__
+_set_nested_issue_path_truncated = _nested_issue_slots["path_truncated"].__set__
 
 
 def _issue_from_native(
-    row: int, field_index: int | None, field: str | None, code: str
+    row: int, field_index: int | None, field: str | None, code: str,
+    *nested_path: tuple[str | int, ...] | bool,
 ) -> ValidationIssue:
-    issue = _new_issue(ValidationIssue)
+    if nested_path:
+        if len(nested_path) != 2:
+            raise ValueError("nested issue data requires a path and truncation flag")
+        issue = _new_issue(_NestedValidationIssue)
+        _set_nested_issue_path(issue, nested_path[0])
+        _set_nested_issue_path_truncated(issue, nested_path[1])
+    else:
+        issue = _new_issue(ValidationIssue)
     _set_issue_row(issue, row)
     _set_issue_field_index(issue, field_index)
     _set_issue_field(issue, field)

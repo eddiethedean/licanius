@@ -582,7 +582,6 @@ def test_rendered_field_names_are_utf8_bounded():
     [
         bytearray,
         memoryview,
-        list[int],
         UInt8 | UInt64,
         Annotated[UInt64, object()],
     ],

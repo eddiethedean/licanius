@@ -79,10 +79,16 @@ impl ReaderWorkspace {
         ))
     }
 
-    fn begin_row(&mut self) {
+    pub(super) fn begin_row(&mut self) {
         self.keys.clear();
         self.key_storage.clear();
         self.frames.clear();
+        self.string_scratch.clear();
+    }
+
+    fn reset_key_state_for_replay(&mut self) {
+        self.keys.clear();
+        self.key_storage.clear();
         self.string_scratch.clear();
     }
 
@@ -204,6 +210,22 @@ impl<'a> JsonReader<'a> {
 
     pub(super) fn peek(&self) -> Option<u8> {
         self.source.get(self.cursor).copied()
+    }
+
+    pub(super) fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    pub(super) fn seek(&mut self, cursor: usize) {
+        self.cursor = cursor;
+    }
+
+    /// Rewind a validated value for schema-order semantic traversal. Parent
+    /// array frames stay live while object key state is reset for the replay.
+    pub(super) fn reset_for_replay(&mut self, workspace: &mut ReaderWorkspace) {
+        self.next_object = 0;
+        self.members = 0;
+        workspace.reset_key_state_for_replay();
     }
 
     fn skip_whitespace(&mut self) -> Result<(), ReadError> {
@@ -460,6 +482,94 @@ impl<'a> JsonReader<'a> {
             Some(b'-' | b'0'..=b'9') => {
                 self.parse_number()?;
                 Ok(())
+            }
+            _ => Err(self.syntax_error()),
+        }
+    }
+
+    /// Validate one array value completely and return its length and end
+    /// cursor. A second pass can then report a list length error before any
+    /// item findings while retaining the JSON reader's structural checks.
+    pub(super) fn count_array_values(
+        &mut self,
+        workspace: &mut ReaderWorkspace,
+        depth: usize,
+    ) -> Result<(usize, usize), ReadError> {
+        self.check_depth_before_consume(depth)?;
+        if self.peek() != Some(b'[') {
+            return Err(self.syntax_error());
+        }
+        self.consume()?;
+        workspace.frames.push(ContainerFrame { kind: b'[' });
+        self.skip_whitespace()?;
+        let mut count = 0usize;
+        if self.peek() == Some(b']') {
+            self.consume()?;
+            self.pop_frame(workspace, b'[')?;
+            return Ok((0, self.cursor));
+        }
+        loop {
+            self.skip_value(workspace, depth + 1)?;
+            count = count.checked_add(1).ok_or(ReadError::CountOverflow)?;
+            self.skip_whitespace()?;
+            match self.peek() {
+                Some(b',') => {
+                    self.consume()?;
+                    self.skip_whitespace()?;
+                    if self.peek() == Some(b']') {
+                        return Err(self.syntax_error());
+                    }
+                }
+                Some(b']') => {
+                    self.consume()?;
+                    self.pop_frame(workspace, b'[')?;
+                    return Ok((count, self.cursor));
+                }
+                _ => return Err(self.syntax_error()),
+            }
+        }
+    }
+
+    pub(super) fn begin_array(
+        &mut self,
+        workspace: &mut ReaderWorkspace,
+        depth: usize,
+    ) -> Result<bool, ReadError> {
+        self.check_depth_before_consume(depth)?;
+        if self.peek() != Some(b'[') {
+            return Err(self.syntax_error());
+        }
+        self.consume()?;
+        workspace.frames.push(ContainerFrame { kind: b'[' });
+        self.skip_whitespace()?;
+        if self.peek() == Some(b']') {
+            self.consume()?;
+            self.pop_frame(workspace, b'[')?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    /// Finish one array item. Returns true after consuming the closing bracket.
+    pub(super) fn finish_array_item(
+        &mut self,
+        workspace: &mut ReaderWorkspace,
+    ) -> Result<bool, ReadError> {
+        self.skip_whitespace()?;
+        match self.peek() {
+            Some(b',') => {
+                self.consume()?;
+                self.skip_whitespace()?;
+                if self.peek() == Some(b']') {
+                    return Err(self.syntax_error());
+                }
+                Ok(false)
+            }
+            Some(b']') => {
+                self.consume()?;
+                self.pop_frame(workspace, b'[')?;
+                Ok(true)
             }
             _ => Err(self.syntax_error()),
         }

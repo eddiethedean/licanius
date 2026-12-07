@@ -102,7 +102,7 @@ impl<'py> JsonOutputBuilder<'py> {
     }
 }
 
-fn box_scalar(py: Python<'_>, value: ScalarValue) -> PyResult<Py<PyAny>> {
+pub(super) fn box_scalar(py: Python<'_>, value: ScalarValue) -> PyResult<Py<PyAny>> {
     match value {
         ScalarValue::Unsigned(value) => value
             .into_pyobject(py)

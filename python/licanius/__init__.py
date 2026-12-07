@@ -128,6 +128,25 @@ class ValidationIssue:
     field: str | None
     code: str
 
+    def __setstate__(self, state: list[object]) -> None:
+        _restore_report_state(self, state)
+
+    @property
+    def path(self) -> tuple[str | int, ...]:
+        """Typed nested path; flat-schema issues have an empty path."""
+        return ()
+
+    @property
+    def path_truncated(self) -> bool:
+        """Whether the retained nested path was shortened for diagnostics."""
+        return False
+
+
+@dataclass(frozen=True, slots=True)
+class _NestedValidationIssue(ValidationIssue):
+    path: tuple[str | int, ...] = ()
+    path_truncated: bool = False
+
 
 @dataclass(frozen=True, slots=True)
 class FailureCount:

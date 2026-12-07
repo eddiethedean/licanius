@@ -1,6 +1,6 @@
 use arrow_array::ffi::FFI_ArrowSchema;
-use arrow_schema::DataType;
 use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
+use arrow_schema::{DataType, Field, Schema};
 use licanius_core::{CoreError, SourceField, SourceLayout, SourceType, check_record_root};
 use std::ffi::{CStr, c_char};
 use std::mem::size_of;
@@ -26,6 +26,49 @@ impl<'a> RecordSchema<'a> {
     pub(super) fn field(&self, index: usize) -> Result<SourceField<'a>, CoreError> {
         decode_field(self.0.child(index)?, true)
     }
+
+    /// Convert a recursively preflighted C schema to Arrow's logical schema.
+    /// Extension markers are preserved on their field so the nested matcher
+    /// can reject them without interpreting unrelated metadata.
+    pub(super) fn to_arrow_schema(&self) -> Result<Schema, CoreError> {
+        let mut fields = Vec::new();
+        fields
+            .try_reserve_exact(self.len())
+            .map_err(|_| CoreError::Reservation("could not reserve nested Arrow schema fields"))?;
+        for index in 0..self.len() {
+            fields.push(decode_arrow_field(self.0.child(index)?)?);
+        }
+        Ok(Schema::new(fields))
+    }
+}
+
+fn decode_arrow_field(schema: &FFI_ArrowSchema) -> Result<arrow_schema::FieldRef, CoreError> {
+    let view = SchemaView::new(schema)?;
+    let data_type = decode_arrow_type(schema, &view)?;
+    let name = schema_text(view.raw, view.raw.name)?.unwrap_or("");
+    let mut field = Field::new(name, data_type, true);
+    if has_extension_marker(schema)? {
+        let mut metadata = field.metadata().clone();
+        metadata.insert(EXTENSION_TYPE_NAME_KEY.to_owned(), "present".to_owned());
+        field = field.with_metadata(metadata);
+    }
+    Ok(std::sync::Arc::new(field))
+}
+
+fn decode_arrow_type(
+    schema: &FFI_ArrowSchema,
+    view: &SchemaView<'_>,
+) -> Result<DataType, CoreError> {
+    view.validate_children()?;
+    // Validate every nested pointer and metadata string before Arrow's
+    // convenience conversion traverses it.
+    for index in 0..view.children.len() {
+        let _ = decode_arrow_field(view.child(index)?)?;
+    }
+    if let Some(dictionary) = view.dictionary()? {
+        let _ = decode_arrow_field(dictionary)?;
+    }
+    DataType::try_from(schema).map_err(|_| malformed("unsupported or malformed nested Arrow type"))
 }
 
 // repr(C) prefix from the pinned Arrow ABI. The public child accessor

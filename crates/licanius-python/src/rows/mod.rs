@@ -10,6 +10,7 @@ use crate::errors::{
 };
 use crate::protocol::row_iterator;
 
+pub(crate) mod nested;
 mod output;
 pub(crate) mod scalar;
 mod text;

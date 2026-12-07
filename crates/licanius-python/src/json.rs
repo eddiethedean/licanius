@@ -4,6 +4,7 @@
 //! Python rows or scalar objects. The source byte slice is borrowed for the
 //! complete call and is never retained by the report.
 
+mod nested;
 mod output;
 mod reader;
 mod report;
@@ -99,6 +100,8 @@ impl JsonWorkspace {
             json_string,
             json_keys,
             json_state,
+            nested_path_bytes: 0,
+            member_span_bytes: 0,
             text_scratch: PatternScratch::required_bytes(schema.max_pattern_states())?,
         })
     }
@@ -290,6 +293,8 @@ pub(super) struct JsonComponents {
     pub(super) json_string: usize,
     pub(super) json_keys: usize,
     pub(super) json_state: usize,
+    pub(super) nested_path_bytes: usize,
+    pub(super) member_span_bytes: usize,
     pub(super) text_scratch: usize,
 }
 
@@ -304,6 +309,8 @@ impl JsonComponents {
             self.json_string,
             self.json_keys,
             self.json_state,
+            self.nested_path_bytes,
+            self.member_span_bytes,
             self.text_scratch,
         ]
         .into_iter()
@@ -349,9 +356,13 @@ pub(super) fn check_supported_schema(schema: &CompiledSchema) -> PyResult<()> {
 
 pub(super) fn estimate_workspace(
     schema: &CompiledSchema,
+    nested_schema: Option<&crate::rows::nested::NestedSchema>,
     max_errors: usize,
     output: bool,
 ) -> PyResult<JsonComponents> {
+    if let Some(nested_schema) = nested_schema {
+        return nested::estimate_workspace(schema, nested_schema, max_errors, output);
+    }
     check_supported_schema(schema)?;
     plan_workspace(schema, max_errors, output)
 }
@@ -367,10 +378,14 @@ fn plan_workspace(
 
 pub(super) fn validate(
     schema: &CompiledSchema,
+    nested_schema: Option<&crate::rows::nested::NestedSchema>,
     field_keys: &[Py<PyString>],
     source: &Bound<'_, PyAny>,
     options: JsonOptions,
 ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+    if let Some(nested_schema) = nested_schema {
+        return nested::validate(schema, nested_schema, source, options);
+    }
     let py = source.py();
     check_supported_schema(schema)?;
     let bytes = source.cast_exact::<PyBytes>().map_err(|_| {

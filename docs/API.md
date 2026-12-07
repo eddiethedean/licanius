@@ -1,13 +1,13 @@
 # API reference
 
-This reference covers Licanius 0.6.0. The Arrow and Python row signatures are shared by 0.5.x, 0.4.0, and 0.3.0. Where 0.2.0 differs, use the synchronized version tabs to see its signature. PyArrow is optional and is only needed when you use it as an Arrow producer.
+This reference covers published Licanius 0.6.0 plus the Phase 0.7 nested additions in this branch; the 0.7 additions are not released yet. The Arrow and Python row signatures are shared by 0.5.x, 0.4.0, and 0.3.0. Where 0.2.0 differs, use the synchronized version tabs to see its signature. PyArrow is optional and is only needed when you use it as an Arrow producer.
 
 | Task | Method |
 |---|---|
 | Validate a CPU Arrow table, batch, or stream | [validate_many](#validate_many) |
 | Validate one Python record or an iterable | [validate_row](#validate_row) or [validate_rows](#validate_rows) |
 | Return normalized Python records | [coerce_rows](#coerce_rows) |
-| Validate or normalize a flat JSON array | [validate_json](#validate_json), [coerce_json](#coerce_json) |
+| Validate or normalize a JSON array of records | [validate_json](#validate_json), [coerce_json](#coerce_json) |
 | Check Arrow metadata without scanning values | [check_schema](#check_schema) |
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 
@@ -53,6 +53,53 @@ schema = Reading.compile()
 records = [{"value": 2}, {"value": 0}]
 ```
 
+### Nested models and lists (Phase 0.7)
+
+Annotate a field with another `ValidationModel` or a required-key `TypedDict` to declare a fixed struct. Use `list[T]` for a homogeneous list, including nested lists, nullable items and lists of structs. The same compiled declaration applies to Python records, Arrow batches and nested JSON arrays.
+
+```python
+from typing import Annotated
+
+from licanius import Column, Ge, MinLength, PositiveFloat, PositiveInt, UInt64, ValidationModel
+
+
+class Address(ValidationModel):
+    street: str
+    city: str
+    postal_code: Annotated[str, Column("postalCode")]
+
+
+class Product(ValidationModel):
+    name: Annotated[str, MinLength(1)]
+    price: PositiveFloat
+    quantity: PositiveInt
+
+
+class Order(ValidationModel):
+    id: UInt64
+    shipping_address: Address
+    billing_address: Address | None
+    products: Annotated[list[Product], MinLength(1)]
+    tags: list[str]
+    quantities: list[list[Annotated[int, Ge(0)]]]
+
+
+orders = Order.compile()
+report = orders.validate_rows([{
+    "id": 9007199254740993,
+    "shipping_address": {"street": "1 Main", "city": "Albany", "postalCode": "12207"},
+    "billing_address": None,
+    "products": [{"name": "bolt", "price": 1.5, "quantity": 1}],
+    "tags": [],
+    "quantities": [[], [0, 2]],
+}])
+assert report.valid
+```
+
+Python nested structs require exact built-in dictionaries and lists. Report-only validation preserves their identities; `coerce_rows` copies only changed ancestors and returns no normalized rows if any finding occurs. Nested Arrow structs and standard 32-bit-offset lists are checked recursively, including raw child layouts before import. Nested JSON uses the existing one-array-of-records framing and parser limits. Fixed schemas are limited to 4,096 nodes and 16 logical container levels; JSON framing also retains its depth limit of 32. Recursive declarations, optional TypedDict keys, container subclasses, large lists, alternate list layouts and nested Arrow encodings are unsupported in this phase.
+
+Finding order is row order, then declared field order and list index order. Each `ValidationIssue.path` is a tuple of external string names and zero-based integer indices. A present nullable parent suppresses descendant findings; a list length finding does not suppress item findings. See the [nested model contract](CONTRACT.md#nested-models-07) for the full source and failure rules.
+
 `Model.compile()` takes the class's declarations and returns its cached compiled schema. It raises `SchemaError` when the declarations cannot be compiled. `Model.clear_schema_cache()` takes no arguments and returns `None`. The next call compiles a new snapshot.
 
 ```python
@@ -96,7 +143,7 @@ Construct using `Model.compile()`. `fields` is the tuple of declared Python fiel
     ) -> ValidationReport
     ```
 
-**Inputs** A compatible CPU Arrow table, record batch, or stream. Column names, order, and physical types must match. A one-pass stream is consumed to exhaustion within `max_batches`, which includes empty batches. See [Arrow validation](guide/ARROW.md).
+**Inputs** A compatible CPU Arrow table, record batch, or stream. For nested schemas, struct child names, order and physical types must match recursively; lists use standard 32-bit offsets and may be nested. A one-pass stream is consumed to exhaustion within `max_batches`, which includes empty batches. See [Arrow validation](guide/ARROW.md).
 
 **Returns** A frozen `ValidationReport` with exact issue counts and an ordered detail sample. A completed scan with invalid values has `valid=False`. Use `summarize=True` for grouped counts.
 
@@ -259,7 +306,7 @@ assert report.valid and normalized == [{"value": 2}]
     ) -> ValidationReport
     ~~~
 
-Inputs: One exact built-in `bytes` containing a UTF-8 JSON document whose root is an array of flat objects. The source is borrowed for the call. `coerce=True` checks the existing scalar conversions without returning rows. JSON strings, byte subclasses, mutable buffers, memory views, paths and file-like objects are unsupported.
+Inputs: One exact built-in `bytes` containing a UTF-8 JSON document whose root is an array of objects. Fields may use flat or supported nested declarations. The source is borrowed for the call. `coerce=True` checks the existing scalar conversions without returning rows. JSON strings, byte subclasses, mutable buffers, memory views, paths and file-like objects are unsupported.
 
 Returns: A `ValidationReport` with zero-based array row indices, exact counts and the deterministic capped prefix. Non-object array elements produce one `invalid_row` finding. Missing keys, nullability, declared value rules and unexpected keys follow the compiled schema. Strict mode is the default.
 
@@ -279,7 +326,7 @@ Raises: `JsonDocumentError` for malformed framing or JSON, invalid UTF-8, duplic
     ) -> tuple[ValidationReport, list[dict[str, object]] | None]
     ~~~
 
-Inputs: The same exact `bytes` and flat-schema contract as validate_json. Scalar conversions are enabled.
+Inputs: The same exact `bytes` and schema contract as validate_json. Scalar conversions are enabled.
 
 Returns: (report, normalized). A fully valid document returns new dictionaries in schema order. Any validation finding returns (report, None). The source bytes are never modified, and no staged rows are returned if later framing, syntax, row or limit checks fail.
 
@@ -405,6 +452,8 @@ else:
 | `field_index: int \| None` | Zero-based declaration index; absent for shape-only issues without a declaration |
 | `field: str \| None` | Bounded external source name, if available |
 | `code: str` | Stable primary diagnostic code |
+| `path: tuple[str \| int, ...]` | Typed external field names and zero-based list indices; empty for root-shape findings |
+| `path_truncated: bool` | True when a retained path exceeded the bounded path size |
 
 For a declared field with a `Column` mapping, use `schema.fields[issue.field_index]` to obtain its Python declaration name. Field display names may be truncated; use indices for unambiguous declared-field identity.
 
