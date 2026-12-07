@@ -178,11 +178,11 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 
 | Workload | Measured 0.6.0 candidate | Comparison |
 | --- | ---: | --- |
-| Native JSON validation | **240.456 ms** | 1M flat orders from UTF-8 bytes |
-| Python decode and row validation | **552.819 ms** | Same 1M-order payload |
-| Native JSON managed workspace | **1,496,935 bytes** | Same reservation at 100K, 1M, and 5M rows |
+| Native JSON validation | **86.992 ms** | 1M flat orders from UTF-8 bytes |
+| Python decode and row validation | **552.791 ms** | Same 1M-order payload |
+| Native JSON managed workspace | **1,497,292 bytes** | Same reservation at 100K, 1M, and 5M rows |
 
-The original installed 0.6.0 candidate ran on the Ubuntu x86-64 release VM. Both paths counted all 1,000 findings and retained the first 100. [Method, memory measurements, and raw samples](https://licanius.readthedocs.io/en/v0.6.0/docs/releases/0.6.0/#linux-x86-64-performance) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.6.0/benchmarks/#phase-06-native-flat-json)
+The installed optimized 0.6.0 candidate ran on the Ubuntu x86-64 release VM. Both paths counted all 1,000 findings and retained the first 100. [Method, memory measurements, and raw samples](https://licanius.readthedocs.io/en/v0.6.0/docs/releases/0.6.0/#linux-x86-64-performance) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.6.0/benchmarks/#phase-06-native-flat-json)
 
 ## <a name="why-licanius"></a>Reports and memory
 

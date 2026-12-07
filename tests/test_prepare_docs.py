@@ -70,7 +70,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
         assert (destination / "docs/assets" / asset).is_file()
     bench = (destination / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
     assert "](benchmark-graphics/phase-0.5.0-variable-width.png)" in bench
-    for chart in ("phase-0.6.0-flat-json.png", "phase-0.5.0-variable-width.png", "phase-0.4.0-layout-latency.png",
+    assert "](benchmark-graphics/phase-0.6.0-optimized-flat-json.png)" in bench
+    for chart in ("phase-0.6.0-optimized-flat-json.png", "phase-0.5.0-variable-width.png", "phase-0.4.0-layout-latency.png",
                   "phase-0.4.0-managed-workspace.png", "phase-0.3.0-peer-comparison.png"):
         assert (destination / "docs/benchmark-graphics" / chart).is_file()
     for path in ("ROADMAP.md", "CHANGELOG.md", "docs/CONTRACT.md",

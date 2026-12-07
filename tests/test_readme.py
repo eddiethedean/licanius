@@ -22,15 +22,17 @@ def test_readme_json_benchmark_matches_release_evidence():
     root = Path(__file__).resolve().parents[1]
     readme = (root / "README.md").read_text(encoding="utf-8")
     section = readme.split("</a>Benchmarks\n", 1)[1].split("\n## ", 1)[0]
-    with gzip.open(root / "docs/releases/0.6.0-linux-x86_64.json.gz", "rt") as handle:
-        runs = json.load(handle)["runs"]
+    with gzip.open(root / "docs/releases/0.6.0-optimized-linux-x86_64.json.gz", "rt") as handle:
+        evidence = json.load(handle)
+    assert evidence["distribution_manifest"]["version"] == "0.6.0"
+    runs = evidence["runs"]
     primary = runs["primary"]
     assert primary["rows"] == 1_000_000 and primary["mode"] == "strict"
     for engine in ("native", "python_json_rows"):
         median_ms = primary["medians"][engine]["median_ns"] / 1_000_000
         assert f"**{median_ms:.3f} ms**" in section
     assert {(run["error_count"], run["retained_errors"]) for run in primary["runs"]} == {(1000, 100)}
-    capacity, = set(runs["summary"]["managed_bytes_at_100k_1m_5m"])
+    capacity, = set(evidence["summary"]["managed_bytes_at_100k_1m_5m"])
     assert f"**{capacity:,} bytes**" in section
 
 
