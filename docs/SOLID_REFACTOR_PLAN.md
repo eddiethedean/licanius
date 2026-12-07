@@ -65,8 +65,9 @@ Phase 0.6 release gates remain open.
 PR 7 records the architecture boundaries and a provisional installed-wheel comparison
 against the pinned Phase 0.6 candidate. Compatibility checks retain historical pickle
 and import shims; no public shim was removed. The local comparison and its limitations are
-in the [PR 7 record](refactor-baseline/pr7-closeout-macos-arm64.md). Eight-target CI and
-the remaining Phase 0.6 release gates still determine release readiness.
+in the [PR 7 record](refactor-baseline/pr7-closeout-macos-arm64.md). PR CI passed across
+all eight wheel targets. Phase 0.6 6B, U1–U9 and designated-host release evidence remain
+open.
 
 ## Compatibility and performance gates
 

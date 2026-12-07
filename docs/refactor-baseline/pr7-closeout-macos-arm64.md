@@ -88,8 +88,10 @@ establish a speedup or close the Phase 0.6 performance gate.
   rebuilt from this tree was installed into a separate target and passed the same 153 tests.
 - Historical pickle and import shims remain because the compatibility suite checks those
   supported paths. No compatibility shim was removed.
-- Pull-request CI across all eight wheel targets remains pending. Phase 0.6 6B, U1–U9,
-  and designated-host release evidence remain open.
+- The [PR CI run](https://github.com/eddiethedean/licanius/actions/runs/47733000427)
+  passed all eight wheel targets, all eight Python CI jobs, the source-distribution job,
+  documentation, and the release bundle. Phase 0.6 6B, U1–U9, and designated-host release
+  evidence remain open.
 
 To reproduce the three primary workload sizes, install each built wheel into its own
 target directory, then run `benchmarks/run_phase_06.py` once per wheel at `--rows 100000`,
