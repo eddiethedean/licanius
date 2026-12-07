@@ -251,6 +251,16 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                     self.reader.parse_number()?;
                     return Ok(Some(ErrorCode::TypeMismatch));
                 }
+                if matches!(
+                    primitive,
+                    PrimitiveType::UInt8
+                        | PrimitiveType::UInt16
+                        | PrimitiveType::UInt32
+                        | PrimitiveType::UInt64
+                ) && let Some(value) = self.reader.try_unsigned_integer()
+                {
+                    return self.store_scalar(index, ScalarValue::Unsigned(value));
+                }
                 let (token, kind) = self.reader.read_number()?;
                 let scalar = match parse_json_number(token, kind, primitive, self.coerce) {
                     Ok(scalar) => scalar,

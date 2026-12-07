@@ -330,6 +330,34 @@ impl<'a> JsonReader<'a> {
         })
     }
 
+    /// Parse common positive integer tokens in one pass. Longer integers,
+    /// other token kinds and uncertain boundaries use the general parser.
+    pub(super) fn try_unsigned_integer(&mut self) -> Option<u64> {
+        let tail = &self.source[self.cursor..];
+        if !matches!(tail.first(), Some(b'1'..=b'9')) {
+            return None;
+        }
+        let mut value = 0u64;
+        // Any 19 decimal digits fit in u64. Leave 20 digits to checked parsing.
+        for (width, &byte) in tail.iter().take(20).enumerate() {
+            let digit = byte.wrapping_sub(b'0');
+            if digit > 9 {
+                if matches!(byte, b',' | b'}' | b' ' | b'\t' | b'\r' | b'\n')
+                    && self.fits_record(width)
+                {
+                    self.cursor += width;
+                    return Some(value);
+                }
+                return None;
+            }
+            if width == 19 {
+                return None;
+            }
+            value = value * 10 + u64::from(digit);
+        }
+        None
+    }
+
     pub(super) fn read_number(&mut self) -> Result<(&'a str, JsonNumberKind), ReadError> {
         let start = self.cursor;
         let kind = self.parse_number()?;
