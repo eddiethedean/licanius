@@ -2,6 +2,8 @@
 
 ## 0.6.0
 
+Published on December 7, 2026 to PyPI, crates.io, and GitHub. All 25 required tag workflow jobs and the public installation and documentation smoke test passed. [Publication and verified artifacts](docs/releases/0.6.0.md#publication)
+
 - Validate flat JSON arrays directly from UTF-8 bytes with strict token checking, bounded parser workspace, and ordered diagnostics.
 - Use `validate_json(..., coerce=True)` to check conversions and `coerce_json(...)` to return new canonical rows after the entire document passes.
 - Report malformed documents and duplicate decoded keys with a stable error code and byte offset. Apply explicit parser and row limits in every mode.
