@@ -34,6 +34,16 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
         py: Python<'py>,
         options: JsonOptions,
     ) -> Self {
+        for (index, (predictions, field)) in workspace
+            .key_predictions
+            .iter_mut()
+            .zip(schema.fields())
+            .enumerate()
+        {
+            if unescaped_name(&field.name) {
+                predictions[0] = Some(index as u32);
+            }
+        }
         Self {
             reader: JsonReader::new(source),
             schema,
@@ -102,14 +112,11 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
         if empty {
             return Ok(());
         }
-        let mut next = 0;
+        let mut position = 0;
         loop {
-            let matched = match self.schema.fields().get(next) {
-                Some(field) if unescaped_name(&field.name) => self.reader.match_key(&field.name)?,
-                _ => None,
-            };
-            let (field_index, offset) = if let Some(offset) = matched {
-                (Some(next), offset)
+            let matched = self.match_predicted_key(position)?;
+            let (field_index, offset) = if let Some((index, offset)) = matched {
+                (Some(index), offset)
             } else {
                 let offset = self.reader.decode_object_key(&mut self.workspace.reader)?;
                 let key = std::str::from_utf8(&self.workspace.reader.string_scratch)
@@ -124,7 +131,13 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                     }
                     .into());
                 }
-                next = index + 1;
+                if matched.is_none()
+                    && let Some(predictions) = self.workspace.key_predictions.get_mut(position)
+                    && !predictions.contains(&Some(index as u32))
+                    && unescaped_name(&self.schema.fields()[index].name)
+                {
+                    *predictions = [Some(index as u32), predictions[0]];
+                }
                 self.reader.require_colon()?;
                 self.workspace.seen_fields[index] = true;
                 let code = self.parse_declared_value(index, 2)?;
@@ -143,6 +156,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 self.discard_output();
                 self.reader.skip_value(&mut self.workspace.reader, 2)?;
             }
+            position += 1;
             if self
                 .reader
                 .finish_object_member(&mut self.workspace.reader)?
@@ -150,6 +164,22 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 return Ok(());
             }
         }
+    }
+
+    /// The first few positions remember up to two field indices across rows.
+    /// Every hit still compares the complete quoted name.
+    fn match_predicted_key(
+        &mut self,
+        position: usize,
+    ) -> Result<Option<(usize, usize)>, ReadError> {
+        if let Some(predictions) = self.workspace.key_predictions.get(position) {
+            for index in predictions.iter().flatten().map(|&index| index as usize) {
+                if let Some(offset) = self.reader.match_key(&self.schema.fields()[index].name)? {
+                    return Ok(Some((index, offset)));
+                }
+            }
+        }
+        Ok(None)
     }
 
     fn parse_declared_value(

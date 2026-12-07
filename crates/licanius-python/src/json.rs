@@ -38,7 +38,10 @@ struct JsonIssue {
     code: ErrorCode,
 }
 
+const PREDICTED_POSITIONS: usize = 8;
+
 struct JsonWorkspace {
+    key_predictions: [[Option<u32>; 2]; PREDICTED_POSITIONS],
     samples: Vec<JsonIssue>,
     pending_extras: Vec<PendingExtra>,
     extra_names: Vec<BoundedText<256>>,
@@ -103,6 +106,7 @@ impl JsonWorkspace {
         }
 
         let mut workspace = Self {
+            key_predictions: [[None; 2]; PREDICTED_POSITIONS],
             samples: Vec::new(),
             pending_extras: Vec::new(),
             extra_names: Vec::new(),
