@@ -1,7 +1,8 @@
 //! Flat-record schema validation over scalar tokens from the byte reader.
 
 use licanius_core::{
-    BoundedText, CompiledSchema, ErrorCode, PrimitiveType, ScalarValue, checked_count_add,
+    BoundedText, CompiledField, CompiledSchema, ErrorCode, PrimitiveType, ScalarValue,
+    checked_count_add,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyString};
@@ -284,11 +285,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                     return Ok(Some(code));
                 }
                 if primitive.is_text() {
-                    let rules = self
-                        .schema
-                        .field(index)
-                        .expect("schema field index is valid")
-                        .scalar_rules();
+                    let rules = field.scalar_rules();
                     let pattern = &mut self.workspace.pattern;
                     if let Some(rules) = rules {
                         let count = text.chars().count();
@@ -327,7 +324,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                     Ok(scalar) => scalar,
                     Err(code) => return Ok(Some(code)),
                 };
-                self.store_scalar(index, scalar)
+                self.store_scalar(index, field, scalar)
             }
             Some(b't' | b'f') => {
                 let value = self.reader.peek() == Some(b't');
@@ -336,7 +333,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 if primitive != PrimitiveType::Bool {
                     return Ok(Some(ErrorCode::TypeMismatch));
                 }
-                self.store_scalar(index, ScalarValue::Boolean(value))
+                self.store_scalar(index, field, ScalarValue::Boolean(value))
             }
             Some(b'-' | b'0'..=b'9') => {
                 if !is_numeric_or_bool(primitive) {
@@ -351,14 +348,14 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                         | PrimitiveType::UInt64
                 ) && let Some(value) = self.reader.try_unsigned_integer()
                 {
-                    return self.store_scalar(index, ScalarValue::Unsigned(value));
+                    return self.store_scalar(index, field, ScalarValue::Unsigned(value));
                 }
                 let (token, kind) = self.reader.read_number()?;
                 let scalar = match parse_json_number(token, kind, primitive, self.coerce) {
                     Ok(scalar) => scalar,
                     Err(code) => return Ok(Some(code)),
                 };
-                self.store_scalar(index, scalar)
+                self.store_scalar(index, field, scalar)
             }
             Some(b'{' | b'[') => {
                 self.reader.skip_value(&mut self.workspace.reader, depth)?;
@@ -371,12 +368,9 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
     fn store_scalar(
         &mut self,
         index: usize,
+        field: CompiledField<'_>,
         scalar: ScalarValue,
     ) -> Result<Option<ErrorCode>, JsonError> {
-        let field = self
-            .schema
-            .field(index)
-            .expect("schema field index is valid");
         if let Some(code) = field.check_scalar(scalar) {
             return Ok(Some(code));
         }

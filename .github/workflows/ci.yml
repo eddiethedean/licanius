@@ -597,9 +597,10 @@ jobs:
           python -m pip install -r requirements-build.txt pydantic==2.13.4 msgspec==0.20.0 \
             orjson==3.11.8 polars==1.39.3 pyarrow==23.0.1 'pandera[polars]==0.36.0' \
             proofframe==0.7.2 psutil==7.2.2 numpy==2.4.3
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/json-target"
-          maturin build --release --locked --interpreter python --out "$RUNNER_TEMP/json-candidate"
-          (cd json-baseline-source && maturin build --release --locked --interpreter python --out "$RUNNER_TEMP/json-baseline")
+          CARGO_TARGET_DIR="$RUNNER_TEMP/json-candidate-target" \
+            maturin build --release --locked --interpreter python --out "$RUNNER_TEMP/json-candidate"
+          (cd json-baseline-source && CARGO_TARGET_DIR="$RUNNER_TEMP/json-baseline-target" \
+            maturin build --release --locked --interpreter python --out "$RUNNER_TEMP/json-baseline")
           for variant in baseline candidate; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$variant-site" "$RUNNER_TEMP/json-$variant/"*.whl
           done
@@ -616,8 +617,8 @@ jobs:
           diff -u json-patch-evidence/baseline-parity.json json-patch-evidence/candidate-parity.json
           extra_args=()
           if [[ "$JSON_FOLLOWUP" == true ]]; then
-            extra_args=(--rounds 5 --engine native --engine msgspec --engine msgspec-dicts
-              --case patch-switch --case patch-mixed --case patch-output-unique-unicode
+            extra_args=(--require-distinct-native --rounds 5 --engine native --engine msgspec --engine msgspec-dicts
+              --case patch-switch --case patch-mixed --case patch-ordered-prefix --case patch-output-unique-unicode
               --case patch-report-unique --case patch-report-unique-unicode)
           fi
           python benchmarks/run_phase_06_peers.py \

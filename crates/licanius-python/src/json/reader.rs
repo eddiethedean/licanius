@@ -558,6 +558,10 @@ impl<'a> JsonReader<'a> {
     }
 
     pub(super) fn require_colon(&mut self) -> Result<(), ReadError> {
+        if self.peek() == Some(b':') && self.fits_record(1) {
+            self.cursor += 1;
+            return self.skip_whitespace();
+        }
         self.skip_whitespace()?;
         if self.peek() != Some(b':') {
             return Err(self.syntax_error());

@@ -51,6 +51,7 @@ class LayoutCase(Case):
             elif (
                 self.layout == "random"
                 or (self.layout == "switch" and index >= self.rows // 2)
+                or (self.layout == "ordered-prefix" and index >= 100)
                 or (self.layout == "mixed" and self.rows // 3 <= index < 2 * self.rows // 3)
             ):
                 rng.shuffle(fields)
@@ -91,6 +92,7 @@ PATCH_CASES = {
         LayoutCase("patch-reversed", 100_000, text_heavy=True, layout="reversed"),
         LayoutCase("patch-alternating", 100_000, text_heavy=True, layout="alternating"),
         LayoutCase("patch-random", 100_000, text_heavy=True, layout="random"),
+        LayoutCase("patch-ordered-prefix", 100_000, text_heavy=True, layout="ordered-prefix"),
         LayoutCase("patch-switch", 100_000, text_heavy=True, layout="switch"),
         LayoutCase("patch-mixed", 100_000, text_heavy=True, layout="mixed"),
         LayoutCase("patch-escaped", 100_000, text_heavy=True, layout="escaped"),
@@ -541,6 +543,13 @@ def run_process(args, artifact, case, engine, path, psutil, rss=False):
                 process.kill()
 
 
+def native_fingerprint(artifact):
+    paths = [path for path in artifact.verified_files if path.name.startswith("_native.")]
+    if len(paths) != 1:
+        raise SystemExit(f"expected one verified native extension in {artifact.site}")
+    return sha256(paths[0].read_bytes()).hexdigest()
+
+
 def parent(args):
     import psutil
 
@@ -559,11 +568,16 @@ def parent(args):
     sites = [build.site for _, build in variants.values()] + [artifact.site]
     if len(sites) != len(set(sites)):
         raise SystemExit("paired runs require separate installation directories")
+    fingerprints = {"native": native_fingerprint(artifact)}
+    fingerprints.update({label: native_fingerprint(build) for label, (_, build) in variants.items()})
+    if args.require_distinct_native and len(set(fingerprints.values())) != len(fingerprints):
+        raise SystemExit("paired builds contain identical native extensions")
     versions = {name: version(name) for name in VERSIONS}
     os.environ["POLARS_MAX_THREADS"] = "1"
     sys.path.insert(0, str(artifact.site))
     record = {
         "contract_probes": probe_routes(args.engine),
+        "native_sha256": fingerprints,
         "wheel": artifact.wheel.name, "wheel_sha256": artifact.wheel_hash,
         "wheel_revision": args.revision, "clock_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "cpu": args.cpu, "platform": platform.platform(), "python": sys.version,
@@ -630,6 +644,8 @@ def main():
     parser.add_argument("--baseline-revision", default="unspecified")
     parser.add_argument("--variant", action="append", nargs=4, metavar=("LABEL", "REVISION", "SITE", "WHEEL"),
                         help="interleave another installed native wheel")
+    parser.add_argument("--require-distinct-native", action="store_true",
+                        help="reject duplicate native extension fingerprints in a comparison")
     parser.add_argument("--revision", default="unspecified")
     parser.add_argument("--cpu", default=platform.processor())
     parser.add_argument("--output", type=Path)
