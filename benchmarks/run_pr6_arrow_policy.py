@@ -12,6 +12,11 @@ import sys
 from pathlib import Path
 from time import perf_counter_ns
 
+if __package__:
+    from .run_refactor_compatibility import _check_report, _import_verified_wheel
+else:
+    from run_refactor_compatibility import _check_report, _import_verified_wheel
+
 
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -23,10 +28,11 @@ def sha256(path: Path) -> str:
 
 def worker(args: argparse.Namespace) -> dict[str, object]:
     import pyarrow as pa
+    import pyarrow.compute as pc
     from typing import Annotated
 
-    import licanius
-    import licanius._native
+    site = args.site.resolve()
+    licanius, installed_files_checked = _import_verified_wheel(site, args.wheel)
     from licanius import (
         Dictionary,
         Float64,
@@ -40,11 +46,8 @@ def worker(args: argparse.Namespace) -> dict[str, object]:
         ValidationModel,
     )
 
-    site = args.site.resolve()
     package_path = Path(licanius.__file__).resolve()
     native_path = Path(licanius._native.__file__).resolve()
-    if not package_path.is_relative_to(site) or not native_path.is_relative_to(site):
-        raise RuntimeError("the installed package was not imported from the supplied site")
 
     class Flat(ValidationModel):
         number: Annotated[UInt64, Range(1, 4)]
@@ -57,27 +60,39 @@ def worker(args: argparse.Namespace) -> dict[str, object]:
         score: Annotated[Float64, Range(-2.0, 4.0), RunEndEncoded(Int32), Nullable()]
 
     schema = (Flat if args.layout == "flat" else Mixed).compile()
-    number = pa.repeat(pa.scalar(0, type=pa.uint64()), args.rows)
-    if args.layout == "flat":
-        columns = [
-            number,
-            pa.repeat(pa.scalar(0, type=pa.uint8()), args.rows),
-            pa.repeat(pa.scalar(-4.0, type=pa.float64()), args.rows),
-        ]
+    names = ["number", "age", "score"]
+    if args.findings == "dense":
+        failure_rows = range(args.rows)
+    elif args.findings == "sparse":
+        failure_rows = sorted({*range(4092, args.rows, 4093), args.rows - 1})
     else:
-        keys = pa.repeat(pa.scalar(0, type=pa.int16()), args.rows)
-        age = pa.DictionaryArray.from_arrays(keys, pa.array([0], type=pa.uint8()))
-        score = pa.RunEndEncodedArray.from_arrays(
-            pa.array([args.rows], type=pa.int32()),
-            pa.array([-4.0], type=pa.float64()),
-        )
-        columns = [number, age, score]
-    batch = pa.record_batch(columns, names=["number", "age", "score"])
+        failure_rows = []
 
+    def column(good, bad, dtype):
+        if args.findings != "sparse":
+            value = bad if args.findings == "dense" else good
+            return pa.repeat(pa.scalar(value, type=dtype), args.rows)
+        values = [good] * args.rows
+        for row in failure_rows:
+            values[row] = bad
+        return pa.array(values, type=dtype)
+
+    number = column(2, 0, pa.uint64())
+    score = column(1.0, -4.0, pa.float64())
+    if args.layout == "flat":
+        age = column(4, 0, pa.uint8())
+    else:
+        keys = column(0, int(args.findings == "sparse"), pa.int16())
+        dictionary = {"dense": [0], "valid": [4], "sparse": [4, 0]}[args.findings]
+        age = pa.DictionaryArray.from_arrays(keys, pa.array(dictionary, type=pa.uint8()))
+        score = pc.run_end_encode(score, run_end_type=pa.int32())
+    batch = pa.record_batch([number, age, score], names=names)
+
+    expected_count = 3 * len(failure_rows)
     expected_prefix = [
-        (row, field, "lower_bound")
-        for row in range((args.cap + 2) // 3)
-        for field in range(3)
+        (row, field, name, "lower_bound")
+        for row in failure_rows[: (args.cap + 2) // 3]
+        for field, name in enumerate(names)
     ][: args.cap]
     observed_workers: set[int] = set()
 
@@ -85,13 +100,9 @@ def worker(args: argparse.Namespace) -> dict[str, object]:
         return schema.validate_many(batch, workers=args.workers, max_errors=args.cap)
 
     def verify(report) -> None:
-        assert report.rows_examined == args.rows
-        assert report.error_count == 3 * args.rows
-        assert not report.valid and report.truncated
-        assert len(report.errors) == args.cap
-        assert [
-            (issue.row, issue.field_index, issue.code) for issue in report.errors
-        ] == expected_prefix
+        _check_report(report, expected_prefix, expected_count, args.rows)
+        if args.workers > 1 and report.effective_workers <= 1:
+            raise RuntimeError("the workload did not exercise a parallel partition")
         observed_workers.add(report.effective_workers)
 
     for _ in range(args.warmups):
@@ -105,20 +116,19 @@ def worker(args: argparse.Namespace) -> dict[str, object]:
         verify(report)
         del report
 
-    if args.workers > 1 and max(observed_workers, default=1) <= 1:
-        raise RuntimeError("the workload did not exercise a parallel partition")
-
     return {
         "wheel_sha256": sha256(args.wheel),
+        "installed_files_checked": installed_files_checked,
         "site": str(site),
         "package_path": str(package_path),
         "native_path": str(native_path),
         "python": platform.python_version(),
         "pyarrow": pa.__version__,
         "layout": args.layout,
+        "findings": args.findings,
         "cap": args.cap,
         "rows": args.rows,
-        "error_count": 3 * args.rows,
+        "error_count": expected_count,
         "requested_workers": args.workers,
         "effective_workers": sorted(observed_workers),
         "warmups": args.warmups,
@@ -131,6 +141,7 @@ def run_worker(
     site: Path,
     wheel: Path,
     layout: str,
+    findings: str,
     cap: int,
     rows: int,
     workers: int,
@@ -147,6 +158,8 @@ def run_worker(
         str(wheel.resolve()),
         "--layout",
         layout,
+        "--findings",
+        findings,
         "--cap",
         str(cap),
         "--rows",
@@ -180,15 +193,19 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--site", type=Path, help=argparse.SUPPRESS)
     result.add_argument("--wheel", type=Path, help=argparse.SUPPRESS)
     result.add_argument("--layout", choices=("flat", "mixed"), help=argparse.SUPPRESS)
+    result.add_argument("--findings", choices=("dense", "sparse", "valid"), help=argparse.SUPPRESS)
     result.add_argument("--cap", type=int, help=argparse.SUPPRESS)
     return result
 
 
 def main() -> None:
-    args = parser().parse_args()
+    cli = parser()
+    args = cli.parse_args()
+    if min(args.rows, args.workers, args.processes, args.repetitions) < 1 or args.warmups < 0:
+        cli.error("rows, workers, processes, and repetitions must be positive and warmups nonnegative")
     if args.worker:
-        if args.site is None or args.wheel is None or args.cap is None:
-            raise ValueError("worker mode requires --site, --wheel, and --cap")
+        if None in (args.site, args.wheel, args.layout, args.findings, args.cap) or args.cap < 0:
+            cli.error("worker mode requires --site, --wheel, --layout, --findings and a nonnegative --cap")
         sys.path.insert(0, str(args.site.resolve()))
         print(json.dumps(worker(args)))
         return
@@ -203,21 +220,30 @@ def main() -> None:
         args.output,
     )
     if any(value is None for value in required):
-        parser().error("parent and candidate sites, wheels, revisions, and output are required")
+        cli.error("parent and candidate sites, wheels, revisions, and output are required")
 
     parent_wheel = args.parent_wheel.resolve()
     candidate_wheel = args.candidate_wheel.resolve()
-    cases = (("flat", 100), ("mixed", 100), ("mixed", 100_000))
+    cases = (
+        ("flat", "dense", 100),
+        ("mixed", "dense", 100),
+        ("mixed", "dense", 100_000),
+        ("mixed", "valid", 100),
+        ("flat", "sparse", 1025),
+        ("mixed", "sparse", 1025),
+    )
     order = ["parent", "candidate"]
     rng = random.Random(0x0606)
     results = []
-    for layout, cap in cases:
+    for layout, findings, cap in cases:
         for process_pair in range(args.processes):
             rng.shuffle(order)
             pair: dict[str, object] = {
                 "layout": layout,
+                "findings": findings,
                 "cap": cap,
                 "process_pair": process_pair,
+                "order": list(order),
             }
             for name in order:
                 if name == "parent":
@@ -228,6 +254,7 @@ def main() -> None:
                     site,
                     wheel,
                     layout,
+                    findings,
                     cap,
                     args.rows,
                     args.workers,
@@ -242,13 +269,15 @@ def main() -> None:
             results.append(pair)
 
     aggregates = []
-    for layout, cap in cases:
+    for layout, findings, cap in cases:
         matching = [
-            item for item in results if item["layout"] == layout and item["cap"] == cap
+            item for item in results
+            if (item["layout"], item["findings"], item["cap"]) == (layout, findings, cap)
         ]
         aggregates.append(
             {
                 "layout": layout,
+                "findings": findings,
                 "cap": cap,
                 "median_paired_change_percent": statistics.median(
                     item["candidate_change_percent"] for item in matching
@@ -290,7 +319,7 @@ def main() -> None:
     args.output.write_text(json.dumps(record, indent=2) + "\n")
     for aggregate in aggregates:
         print(
-            f"{aggregate['layout']} cap={aggregate['cap']}: "
+            f"{aggregate['layout']} {aggregate['findings']} cap={aggregate['cap']}: "
             f"paired median {aggregate['median_paired_change_percent']:+.2f}% "
             f"(workers {aggregate['effective_workers']})"
         )

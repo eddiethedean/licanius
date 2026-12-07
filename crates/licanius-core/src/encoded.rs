@@ -4,7 +4,7 @@ use arrow_buffer::{NullBuffer, bit_iterator::BitSliceIterator};
 use std::ops::Range;
 
 use crate::arrow_layout::{DictionaryView, INVALID_KEY, Runs, ScalarView, Values};
-use crate::dictionary_cache::{DENSE_CACHE_SLOTS, Outcome};
+use crate::dictionary_cache::{DENSE_CACHE_SLOTS, DictionaryCache, DictionaryLookup, Outcome};
 use crate::report::Accumulator;
 use crate::simd::PORTABLE;
 use crate::{ArrowStorage, CompiledField, CoreError, ErrorCode, PreparedRule};
@@ -167,7 +167,7 @@ impl Accumulator {
             rows,
         };
         if field.scalar_rules().is_none()
-            && view.values_len > DENSE_CACHE_SLOTS
+            && !DictionaryCache::fits_dense(view.values_len)
             && view.values.nulls.is_none_or(|bits| bits.null_count() == 0)
             && let (Values::Float64(values), PreparedRule::Float64(Some(bounds))) =
                 (&view.values.values, rule)
@@ -183,10 +183,8 @@ impl Accumulator {
                 .filter(|&key| key < view.values_len)
                 .ok_or(INVALID_KEY)
         };
-        let result = match cache.0.first_mut() {
-            Some(storage) if view.values_len <= DENSE_CACHE_SLOTS => {
-                let dense = &mut storage.outcomes[..view.values_len];
-                dense.fill(None);
+        let result = match cache.prepare(view.values_len) {
+            DictionaryLookup::Dense(dense) => {
                 let clean = if scan.nulls.is_none() && scan.rows.len() >= 4096 {
                     scan_clean_dictionary(&keys[scan.rows.clone()], dense, evaluate)
                 } else {
@@ -208,14 +206,13 @@ impl Accumulator {
                     })
                 })
             }
-            Some(storage) => {
-                storage.keys.fill(usize::MAX);
-                self.scan_dictionary(scan, |raw| {
-                    let key = checked_key(raw)?;
-                    Ok(storage.keyed_outcome(key, || evaluate(key)))
-                })
+            DictionaryLookup::Keyed(mut lookup) => self.scan_dictionary(scan, |raw| {
+                let key = checked_key(raw)?;
+                Ok(lookup.keyed_outcome(key, || evaluate(key)))
+            }),
+            DictionaryLookup::Uncached => {
+                self.scan_dictionary(scan, |raw| checked_key(raw).map(evaluate))
             }
-            None => self.scan_dictionary(scan, |raw| checked_key(raw).map(evaluate)),
         };
         self.dictionary_cache = cache;
         result
@@ -252,11 +249,10 @@ impl Accumulator {
                 Some(ErrorCode::UpperBound)
             }
         };
-        let result = if let Some(storage) = cache.0.first_mut() {
-            storage.keys.fill(usize::MAX);
+        let result = if let Some(mut lookup) = cache.prepare_keyed() {
             self.scan_dictionary(scan, |raw| {
                 let key = checked_key(raw)?;
-                Ok(storage.keyed_outcome(key, || evaluate(key)))
+                Ok(lookup.keyed_outcome(key, || evaluate(key)))
             })
         } else {
             self.scan_dictionary(scan, |raw| checked_key(raw).map(evaluate))
