@@ -573,11 +573,14 @@ jobs:
           retention-days: 30
   json-patch-evidence:
     name: Native JSON patch benchmark evidence
-    if: github.event_name == 'pull_request' && github.head_ref == 'codex/optimize-native-json'
+    if: >-
+      github.event_name == 'pull_request' &&
+      (github.head_ref == 'codex/optimize-native-json' || github.head_ref == 'codex/adaptive-json-keys')
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      JSON_BASELINE: ed6581a86e17ca131fdb37074d922fe4de61199d
+      JSON_BASELINE: ${{ github.head_ref == 'codex/adaptive-json-keys' && 'e63c924d80dda658bda951b9b2be68eb80c1797c' || 'ed6581a86e17ca131fdb37074d922fe4de61199d' }}
+      JSON_FOLLOWUP: ${{ github.head_ref == 'codex/adaptive-json-keys' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -611,6 +614,12 @@ jobs:
               > "json-patch-evidence/$variant-parity.json"
           done
           diff -u json-patch-evidence/baseline-parity.json json-patch-evidence/candidate-parity.json
+          extra_args=()
+          if [[ "$JSON_FOLLOWUP" == true ]]; then
+            extra_args=(--rounds 5 --engine native --engine msgspec --engine msgspec-dicts
+              --case patch-switch --case patch-mixed --case patch-output-unique-unicode
+              --case patch-report-unique --case patch-report-unique-unicode)
+          fi
           python benchmarks/run_phase_06_peers.py \
             --site "$RUNNER_TEMP/candidate-site" --wheel "$RUNNER_TEMP/json-candidate/"*.whl \
             --baseline-site "$RUNNER_TEMP/baseline-site" --baseline-wheel "$RUNNER_TEMP/json-baseline/"*.whl \
@@ -618,7 +627,8 @@ jobs:
             --output json-patch-evidence/paired.json \
             --case patch-primary --case strict-plain --case strict-text --case strict-sparse \
             --case coercible-sparse-text --case output-sparse-text --case patch-output-unique \
-            --case patch-reversed --case patch-alternating --case patch-random --case patch-escaped --case patch-wide
+            --case patch-reversed --case patch-alternating --case patch-random --case patch-escaped --case patch-wide \
+            "${extra_args[@]}"
           for rows in 100000 1000000 5000000; do
             python benchmarks/run_phase_06.py --site "$RUNNER_TEMP/candidate-site" \
               --wheel "$RUNNER_TEMP/json-candidate/"*.whl --rows "$rows" --repetitions 1 \
