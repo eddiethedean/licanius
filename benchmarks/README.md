@@ -504,3 +504,11 @@ python benchmarks/plot_phase_06_peers.py phase-0.6-competitors.json phase-0.6-co
 ~~~
 
 Use repeatable `--case` or `--engine` flags for focused runs. The raw records preserve the output contract and compatibility probes separately from timings, including msgspec fail-fast cases and the columnar routes. [Competitor results and raw evidence](../docs/benchmark-results/phase-0.6-competitors.md)
+
+### Paired flat JSON optimization measurements
+
+Pass `--baseline-site`, `--baseline-wheel` and `--baseline-revision` to interleave runs of the original native validator with the candidate and peer routes. Use `--case patch-primary` for 1M rows with 1,000 quantity failures and `--case output-sparse-text` for retained normalization. The optional patch cases cover reversed, alternating, randomized and escaped keys, a wide schema, and unique output strings. Use `--case patch-empty` and `--case patch-one` to measure small-call costs.
+
+Run `python benchmarks/check_phase_06_json_parity.py` with each wheel in a separate installation directory on `PYTHONPATH`. Compare the output digests for the same document count and seed. The generated parity cases complement the independent assertions in the installed test suite.
+
+[0.6.1 candidate and acceptance criteria](../docs/releases/0.6.1.md)

@@ -571,3 +571,63 @@ jobs:
           path: evidence/
           if-no-files-found: warn
           retention-days: 30
+  json-patch-evidence:
+    name: Native JSON patch benchmark evidence
+    if: github.event_name == 'pull_request' && github.head_ref == 'codex/optimize-native-json'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      JSON_BASELINE: ed6581a86e17ca131fdb37074d922fe4de61199d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.JSON_BASELINE }}
+          path: json-baseline-source
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build and install paired Linux x86-64 wheels
+        run: |
+          test "$(uname -m)" = x86_64
+          rustup toolchain install 1.96.0 --profile minimal
+          python -m pip install -r requirements-build.txt pydantic==2.13.4 msgspec==0.20.0 \
+            orjson==3.11.8 polars==1.39.3 pyarrow==23.0.1 'pandera[polars]==0.36.0' \
+            proofframe==0.7.2 psutil==7.2.2 numpy==2.4.3
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/json-target"
+          maturin build --release --locked --interpreter python --out "$RUNNER_TEMP/json-candidate"
+          (cd json-baseline-source && maturin build --release --locked --interpreter python --out "$RUNNER_TEMP/json-baseline")
+          for variant in baseline candidate; do
+            python -m pip install --no-deps --target "$RUNNER_TEMP/$variant-site" "$RUNNER_TEMP/json-$variant/"*.whl
+          done
+      - name: Run native wheel parity and performance controls
+        run: |
+          mkdir -p json-patch-evidence
+          cpu="$(lscpu | awk -F ': *' '/^Model name:/ {print $2}')"
+          lscpu > json-patch-evidence/cpu.txt
+          python -m pip freeze > json-patch-evidence/python-packages.txt
+          for variant in baseline candidate; do
+            PYTHONPATH="$RUNNER_TEMP/$variant-site" python benchmarks/check_phase_06_json_parity.py \
+              > "json-patch-evidence/$variant-parity.json"
+          done
+          diff -u json-patch-evidence/baseline-parity.json json-patch-evidence/candidate-parity.json
+          python benchmarks/run_phase_06_peers.py \
+            --site "$RUNNER_TEMP/candidate-site" --wheel "$RUNNER_TEMP/json-candidate/"*.whl \
+            --baseline-site "$RUNNER_TEMP/baseline-site" --baseline-wheel "$RUNNER_TEMP/json-baseline/"*.whl \
+            --revision "$(git rev-parse HEAD)" --baseline-revision "$JSON_BASELINE" --cpu "$cpu" \
+            --output json-patch-evidence/paired.json \
+            --case patch-primary --case strict-plain --case strict-text --case strict-sparse \
+            --case coercible-sparse-text --case output-sparse-text --case patch-output-unique \
+            --case patch-reversed --case patch-alternating --case patch-random --case patch-escaped --case patch-wide
+          for rows in 100000 1000000 5000000; do
+            python benchmarks/run_phase_06.py --site "$RUNNER_TEMP/candidate-site" \
+              --wheel "$RUNNER_TEMP/json-candidate/"*.whl --rows "$rows" --repetitions 1 \
+              --output "json-patch-evidence/workspace-$rows.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: json-patch-evidence-linux-x86-64
+          path: json-patch-evidence/
+          if-no-files-found: warn
+          retention-days: 30
