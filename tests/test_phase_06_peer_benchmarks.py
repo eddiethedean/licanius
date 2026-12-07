@@ -101,3 +101,22 @@ def test_benchmark_rejects_reserved_and_duplicate_variant_labels(
     with pytest.raises(SystemExit, match="^2$"):
         peers.main()
     assert f"variant label {reserved_label!r} is reserved or already in use" in capsys.readouterr().err
+
+
+def test_pyarrow_adapter_returns_an_empty_report_without_running_compute(monkeypatch):
+    pa = pytest.importorskip("pyarrow")
+    pc = pytest.importorskip("pyarrow.compute")
+    empty = pa.table({
+        "order_id": pa.array([], type=pa.uint64()),
+        "quantity": pa.array([], type=pa.uint16()),
+        "expedited": pa.array([], type=pa.bool_()),
+    })
+    monkeypatch.setattr(peers, "arrow_loader", lambda _case: lambda _payload: empty)
+
+    def unexpected_compute(_failed):
+        pytest.fail("indices_nonzero must not run on an empty table")
+
+    monkeypatch.setattr(pc, "indices_nonzero", unexpected_compute)
+    case = peers.PATCH_CASES["patch-empty"]
+    route = build_route("pyarrow", case, b"[]")
+    assert route.verify(route.call(), True) == {"findings": 0, "samples": 0}

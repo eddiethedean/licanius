@@ -352,6 +352,8 @@ def columnar_route(engine, case, payload):
 
             def run():
                 table = load(payload)
+                if table.num_rows == 0:
+                    return 0, 0, []
                 failed = pc.fill_null(pc.less(table["quantity"], 1), False)
                 for name in names(case):
                     if table[name].null_count:

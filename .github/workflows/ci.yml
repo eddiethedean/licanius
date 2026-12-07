@@ -576,6 +576,7 @@ jobs:
     if: >-
       github.event_name == 'pull_request' &&
       (github.head_ref == 'codex/optimize-native-json' || github.head_ref == 'codex/adaptive-json-keys')
+    needs: release-wheel
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -590,15 +591,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Build and install paired Linux x86-64 wheels
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-manylinux-x86_64
+          path: ${{ runner.temp }}/json-candidate
+      - name: Build the baseline and install the paired Linux wheels
         run: |
           test "$(uname -m)" = x86_64
           rustup toolchain install 1.96.0 --profile minimal
           python -m pip install -r requirements-build.txt pydantic==2.13.4 msgspec==0.20.0 \
             orjson==3.11.8 polars==1.39.3 pyarrow==23.0.1 'pandera[polars]==0.36.0' \
             proofframe==0.7.2 psutil==7.2.2 numpy==2.4.3
-          CARGO_TARGET_DIR="$RUNNER_TEMP/json-candidate-target" \
-            maturin build --release --locked --interpreter python --out "$RUNNER_TEMP/json-candidate"
           (cd json-baseline-source && CARGO_TARGET_DIR="$RUNNER_TEMP/json-baseline-target" \
             maturin build --release --locked --interpreter python --out "$RUNNER_TEMP/json-baseline")
           for variant in baseline candidate; do
@@ -617,7 +620,7 @@ jobs:
           diff -u json-patch-evidence/baseline-parity.json json-patch-evidence/candidate-parity.json
           extra_args=()
           if [[ "$JSON_FOLLOWUP" == true ]]; then
-            extra_args=(--require-distinct-native --rounds 5 --engine native --engine msgspec --engine msgspec-dicts
+            extra_args=(--rounds 5 --engine native --engine msgspec --engine msgspec-dicts
               --case patch-switch --case patch-mixed --case patch-ordered-prefix --case patch-output-unique-unicode
               --case patch-report-unique --case patch-report-unique-unicode)
           fi
@@ -625,8 +628,8 @@ jobs:
             --site "$RUNNER_TEMP/candidate-site" --wheel "$RUNNER_TEMP/json-candidate/"*.whl \
             --baseline-site "$RUNNER_TEMP/baseline-site" --baseline-wheel "$RUNNER_TEMP/json-baseline/"*.whl \
             --revision "$(git rev-parse HEAD)" --baseline-revision "$JSON_BASELINE" --cpu "$cpu" \
-            --output json-patch-evidence/paired.json \
-            --case patch-primary --case strict-plain --case strict-text --case strict-sparse \
+            --require-distinct-native --output json-patch-evidence/paired.json \
+            --case patch-primary --case patch-empty --case strict-plain --case strict-text --case strict-sparse \
             --case coercible-sparse-text --case output-sparse-text --case patch-output-unique \
             --case patch-reversed --case patch-alternating --case patch-random --case patch-escaped --case patch-wide \
             "${extra_args[@]}"
