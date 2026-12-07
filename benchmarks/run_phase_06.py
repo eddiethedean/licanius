@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -21,6 +22,15 @@ import zipfile
 
 ID_BASE = 9_007_199_254_740_993
 ORDER_FIELDS = ("order_id", "quantity", "expedited")
+ENGINES = ("native", "python_json_rows")
+
+
+@dataclass(frozen=True)
+class InstalledWheel:
+    site: Path
+    wheel: Path
+    wheel_hash: str
+    extension_hash: str
 
 
 def build_payload(
@@ -285,7 +295,8 @@ def installed_worker(args) -> int:
     return 0
 
 
-def run_worker(args, site: Path, input_path: Path, engine: str, psutil, *, measure_rss=False):
+def run_worker(args, artifact: InstalledWheel, input_path: Path, engine: str, psutil, *, measure_rss=False):
+    site = artifact.site
     command = [
         sys.executable,
         str(Path(__file__).resolve()),
@@ -293,7 +304,7 @@ def run_worker(args, site: Path, input_path: Path, engine: str, psutil, *, measu
         "--site",
         str(site),
         "--wheel",
-        args.wheel,
+        str(artifact.wheel),
         "--output",
         args.output,
         "--input",
@@ -395,11 +406,9 @@ def sample_call_rss(process, psutil, interval_ms):
     }
 
 
-def run_parent(args) -> int:
-    import psutil
-
-    site = Path(args.site).resolve()
-    wheel = Path(args.wheel).resolve()
+def installed_wheel(site: str, wheel: str) -> InstalledWheel:
+    site = Path(site).resolve()
+    wheel = Path(wheel).resolve()
     if not site.is_dir() or not wheel.is_file():
         raise SystemExit("--site must be an installed wheel directory and --wheel must exist")
     wheel_hash = hashlib.sha256(wheel.read_bytes()).hexdigest()
@@ -418,6 +427,48 @@ def run_parent(args) -> int:
         expected_extension_hash = hashlib.sha256(
             archive.read(extension_member)
         ).hexdigest()
+    return InstalledWheel(site, wheel, wheel_hash, expected_extension_hash)
+
+
+def measure_call(args, artifact, input_path, engine, psutil):
+    result = run_worker(args, artifact, input_path, engine, psutil)
+    rss = run_worker(args, artifact, input_path, engine, psutil, measure_rss=True)
+    for worker in (result, rss):
+        actual_hash = hashlib.sha256(Path(worker["extension_file"]).read_bytes()).hexdigest()
+        if actual_hash != artifact.extension_hash:
+            raise RuntimeError("installed extension bytes differ from the supplied wheel")
+    return {**result, **rss}
+
+
+def summarize_runs(args, runs, input_bytes):
+    grouped = {}
+    for engine in ENGINES:
+        samples = [run["median_ns"] for run in runs if run["engine"] == engine]
+        median_ns = statistics.median(samples)
+        grouped[engine] = {
+            "median_ns": median_ns,
+            "latency_ns": samples,
+            "rows_per_second": args.rows / (median_ns / 1e9) if median_ns else None,
+            "input_bytes_per_second": input_bytes / (median_ns / 1e9) if median_ns else None,
+        }
+    return grouped
+
+
+def run_parent(args) -> int:
+    import psutil
+
+    candidate = installed_wheel(args.site, args.wheel)
+    artifacts = {"candidate": candidate}
+    if args.baseline_wheel is not None:
+        artifacts = {
+            "baseline": installed_wheel(args.baseline_site, args.baseline_wheel),
+            "candidate": candidate,
+        }
+        if artifacts["baseline"].site == candidate.site:
+            raise SystemExit("paired runs require separate baseline and candidate sites")
+
+    runs = {label: [] for label in artifacts}
+    rounds = []
     with tempfile.TemporaryDirectory(prefix="licanius-phase-06-") as temporary:
         input_path = Path(temporary) / "orders.json"
         input_bytes, input_hash = build_payload(
@@ -427,46 +478,41 @@ def run_parent(args) -> int:
             quantity_text_every=args.quantity_text_every,
             text_heavy=args.text_heavy,
         )
-        runs = []
         for repetition in range(args.repetitions):
-            engines = (
-                ("native", "python_json_rows")
-                if repetition % 2 == 0
-                else ("python_json_rows", "native")
-            )
+            wheel_order = list(artifacts)
+            engines = ENGINES
+            if repetition % 2:
+                wheel_order.reverse()
+                engines = ENGINES[::-1]
+            rounds.append({
+                "repetition": repetition,
+                "wheel_order": wheel_order,
+                "engine_order": engines,
+            })
+            # Measure the same engine on both wheels before switching engines.
             for engine in engines:
-                result = run_worker(args, site, input_path, engine, psutil)
-                rss = run_worker(args, site, input_path, engine, psutil, measure_rss=True)
-                for worker in (result, rss):
-                    if hashlib.sha256(Path(worker["extension_file"]).read_bytes()).hexdigest() != expected_extension_hash:
-                        raise RuntimeError("installed extension bytes differ from the supplied wheel")
-                runs.append({"repetition": repetition, **result, **rss})
-                print(
-                    f"{engine} repeat {repetition + 1}: "
-                    f"{result['median_ns'] / 1e9:.3f}s; "
-                    f"{rss['external_rss_delta_bytes'] / 2**20:.1f} MiB sampled RSS increase",
-                    flush=True,
-                )
+                for label in wheel_order:
+                    result = measure_call(args, artifacts[label], input_path, engine, psutil)
+                    runs[label].append({"repetition": repetition, **result})
+                    name = f"{label} {engine}" if len(artifacts) > 1 else engine
+                    print(
+                        f"{name} repeat {repetition + 1}: "
+                        f"{result['median_ns'] / 1e9:.3f}s; "
+                        f"{result['external_rss_delta_bytes'] / 2**20:.1f} MiB sampled RSS increase",
+                        flush=True,
+                    )
 
-    grouped = {}
-    for engine in ("native", "python_json_rows"):
-        samples = [run["median_ns"] for run in runs if run["engine"] == engine]
-        grouped[engine] = {
-            "median_ns": statistics.median(samples),
-            "latency_ns": samples,
-            "rows_per_second": (
-                args.rows / (statistics.median(samples) / 1e9)
-                if statistics.median(samples)
-                else None
-            ),
-            "input_bytes_per_second": (
-                input_bytes / (statistics.median(samples) / 1e9)
-                if statistics.median(samples)
-                else None
-            ),
+    def artifact_record(label, artifact):
+        grouped = summarize_runs(args, runs[label], input_bytes)
+        native = grouped["native"]["median_ns"]
+        return {
+            "wheel": str(artifact.wheel),
+            "wheel_sha256": artifact.wheel_hash,
+            "medians": grouped,
+            "baseline_to_native_ratio": grouped["python_json_rows"]["median_ns"] / native if native else None,
+            "runs": runs[label],
         }
-    baseline = grouped["python_json_rows"]["median_ns"]
-    native = grouped["native"]["median_ns"]
+
     result_document = {
         "phase": "0.6",
         "rows": args.rows,
@@ -477,8 +523,6 @@ def run_parent(args) -> int:
         "text_heavy": args.text_heavy,
         "input_bytes": input_bytes,
         "input_sha256": input_hash,
-        "wheel": str(wheel),
-        "wheel_sha256": wheel_hash,
         "python": sys.version,
         "platform": platform.platform(),
         "machine": platform.machine(),
@@ -487,9 +531,6 @@ def run_parent(args) -> int:
         "repetitions_per_engine": args.repetitions,
         "timed_calls_per_process": args.calls,
         "external_rss_interval_ms": args.rss_interval_ms,
-        "medians": grouped,
-        "baseline_to_native_ratio": baseline / native if native else None,
-        "runs": runs,
         "memory_note": (
             "managed_bytes is native managed workspace. decoded_python_object_bytes and "
             "normalized_python_object_bytes estimate Python object graphs separately; "
@@ -497,13 +538,30 @@ def run_parent(args) -> int:
             "baseline through output retention. Verification and object sizing follow sampling."
         ),
     }
+    if len(artifacts) == 1:
+        result_document.update(artifact_record("candidate", candidate))
+        print(f"baseline/native median ratio: {result_document['baseline_to_native_ratio']:.3f}")
+    else:
+        paired_latency = {}
+        for engine in ENGINES:
+            baseline_runs = [run for run in runs["baseline"] if run["engine"] == engine]
+            candidate_runs = [run for run in runs["candidate"] if run["engine"] == engine]
+            changes = [
+                100 * (new["median_ns"] / old["median_ns"] - 1)
+                for old, new in zip(baseline_runs, candidate_runs, strict=True)
+            ]
+            paired_latency[engine] = {
+                "change_percent_by_round": changes,
+                "median_change_percent": statistics.median(changes),
+            }
+        result_document.update({
+            "artifacts": {label: artifact_record(label, artifact) for label, artifact in artifacts.items()},
+            "rounds": rounds,
+            "paired_latency": paired_latency,
+        })
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(result_document, indent=2) + "\n")
-    print(
-        f"baseline/native median ratio: "
-        f"{result_document['baseline_to_native_ratio']:.3f}"
-    )
     print(f"evidence: {output_path}")
     return 0
 
@@ -512,6 +570,8 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site", required=True, help="target directory containing the installed candidate wheel")
     parser.add_argument("--wheel", required=True, help="exact candidate wheel used in the installed site")
+    parser.add_argument("--baseline-site", help="separate installed baseline for paired measurements")
+    parser.add_argument("--baseline-wheel", help="exact wheel used in the baseline site")
     parser.add_argument("--rows", type=int, default=1_000_000)
     parser.add_argument("--bad-every", type=int, default=1_000)
     parser.add_argument("--quantity-text-every", type=int, default=0)
@@ -534,6 +594,8 @@ def parse_args():
         parser.error("caps and warmups must be nonnegative; repetitions and calls must be positive")
     if args.rss_interval_ms <= 0:
         parser.error("--rss-interval-ms must be positive")
+    if (args.baseline_site is None) != (args.baseline_wheel is None):
+        parser.error("--baseline-site and --baseline-wheel must be supplied together")
     if args.worker and (not args.input or not args.engine):
         parser.error("worker mode requires --input and --engine")
     return args

@@ -2,9 +2,9 @@
 
 PR 7 updates the architecture map and records the final local comparison for the
 refactor sequence. The runtime candidate is merged PR 6 commit
-`0634c3f810189be4cfa2197875923d21d75b7a4d`; this PR changes documentation and evidence
-only. The comparison remains provisional because Phase 0.6 release gates are open. It
-does not re-pin the release baseline or certify other platforms.
+`0634c3f810189be4cfa2197875923d21d75b7a4d`. The comparison remains provisional while
+Phase 0.6 release gates are open. The pre-refactor baseline stays pinned for the later
+comparison with the verified release wheel.
 
 ## Artifacts and environment
 
@@ -27,33 +27,54 @@ row behavior, and Phase 0.6 JSON behavior also passed against the candidate whee
 raw records are [compatibility](pr7-installed-compatibility-macos-arm64.json) and
 [scalar batches](pr7-scalar-batches-macos-arm64.json).
 
+## Paired Arrow runtime comparison
+
+The Arrow runner used both pinned wheels with PyArrow 23.0.1. Each case used one million
+rows, four requested workers, and three pairs of fresh processes. Each process ran two
+warmups and five timed public calls. The flat fixture uses three primitive columns. The
+mixed fixture uses primitive, dictionary, and run-end encoded columns. The runner checks
+exact counts and ordered findings after each call. Sparse inputs yield 735 findings.
+
+| Layout | Findings | Report cap | Effective workers | Baseline ms | PR 6 ms | Paired change |
+|---|---|---:|---:|---:|---:|---:|
+| Flat | Dense | 100 | 4 | 0.228 | 0.254 | +3.19% |
+| Mixed | Dense | 100 | 2 | 0.456 | 0.433 | −6.86% |
+| Mixed | Dense | 100,000 | 2 | 32.759 | 31.907 | −1.07% |
+| Mixed | Valid | 100 | 2 | 0.297 | 0.304 | +1.43% |
+| Flat | Sparse | 1,025 | 4 | 12.518 | 12.443 | −0.60% |
+| Mixed | Sparse | 1,025 | 2 | 10.642 | 10.835 | +3.49% |
+
+The latency columns show medians of process medians. The paired change is the median
+of the within-pair changes. The largest paired increase was 3.49%. The full record
+contains the artifact hashes, pair order, and raw timings.
+[Arrow timing record](pr7-arrow-paired-macos-arm64.json)
+
 ## Paired JSON runtime and memory comparison
 
 Each strict report-only workload used the same deterministic 0.6 order generator on both
 installed wheels, with one `quantity` failure per 1,000 rows and `max_errors=100`. The
-runner checked exact counts and the ordered prefix. Each engine used three fresh
-processes, two warmups, five timed calls per process, and a separate external RSS process
-for one call. RSS samples ran every 0.5 ms. Managed workspace, Python object estimates,
-and sampled process RSS are separate measures.
+runner checked exact counts and the ordered prefix. Each round measured both wheels for
+each engine, reversing wheel and engine order in the middle of three rounds. Each wheel
+and engine used a fresh timing process with two warmups and five timed calls, plus a
+separate process for RSS sampling at 0.5 ms intervals. The latency columns are medians
+of process medians, and percentages are medians of within-round changes. RSS columns
+show median sampled increases.
 
-| Rows | Input bytes | Native ms, baseline → PR 6 (change) | Native managed bytes | Native RSS delta MiB, baseline / PR 6 | Python decode + rows ms, baseline → PR 6 (change) | Python managed bytes | Decoded Python objects | Python RSS delta MiB, baseline / PR 6 |
+| Rows | Input bytes | Native ms, baseline → PR 6 (paired change) | Native managed bytes | Native RSS delta MiB, baseline / PR 6 | Python decode + rows ms, baseline → PR 6 (paired change) | Python managed bytes | Decoded Python object estimate (bytes) | Python RSS delta MiB, baseline / PR 6 |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 100K | 6,050,001 | 14.58 → 15.30 (+5.0%) | 1,496,935 | 0.156 / 0.203 | 26.71 → 27.15 (+1.6%) | 32,443 | 22,401,268 | 27.97 / 27.95 |
-| 1M | 60,500,001 | 143.98 → 154.56 (+7.3%) | 1,496,935 | 0.156 / 0.188 | 274.99 → 277.36 (+0.9%) | 32,443 | 224,449,012 | 282.24 / 282.20 |
-| 5M | 302,500,001 | 732.41 → 777.12 (+6.1%) | 1,496,935 | 0.172 / 0.172 | 1,421.22 → 1,447.19 (+1.8%) | 32,443 | 1,123,948,148 | 1,403.13 / 1,403.18 |
+| 100K | 6,050,001 | 14.38 → 15.20 (+5.0%) | 1,496,935 | 0.156 / 0.172 | 27.15 → 26.74 (−1.5%) | 32,443 | 22,401,268 | 27.97 / 27.98 |
+| 1M | 60,500,001 | 142.33 → 150.13 (+5.5%) | 1,496,935 | 0.156 / 0.141 | 276.41 → 274.06 (+0.2%) | 32,443 | 224,449,012 | 282.20 / 282.23 |
+| 5M | 302,500,001 | 720.11 → 765.04 (+6.2%) | 1,496,935 | 0.156 / 0.172 | 1,382.50 → 1,407.92 (−0.2%) | 32,443 | 1,123,948,148 | 1,403.39 / 1,403.36 |
 
-The baseline-to-native median ratios within the PR 6 wheel were 1.774, 1.795, and 1.862
-for 100K, 1M, and 5M rows. The native runtime medians were 5.0% to 7.4% higher than
-the pinned candidate in these local runs, below the 15% investigation threshold. The
-small native RSS deltas are sampled process observations, not an allocation guarantee;
-managed workspace stayed exactly 1,496,935 bytes. Python decoding and validation used
-224,012, 224,449, and 1,123,948,148 bytes of decoded object storage at those sizes. The
-per-process RSS deltas and timing samples are in the raw [100K baseline](pr7-baseline-100k-macos-arm64.json),
-[100K candidate](pr7-candidate-100k-macos-arm64.json),
-[1M baseline](pr7-baseline-primary-macos-arm64.json),
-[1M candidate](pr7-candidate-primary-macos-arm64.json),
-[5M baseline](pr7-baseline-5m-macos-arm64.json), and
-[5M candidate](pr7-candidate-5m-macos-arm64.json) records.
+The Python decode plus validation to native JSON ratios within the PR 6 wheel were
+1.759, 1.826, and 1.840 for 100K, 1M, and 5M rows. The native median paired increases
+ranged from 5.0% to 6.2%, below the 15% investigation threshold. Native managed
+workspace stayed at 1,496,935 bytes on both wheels. The decoded Python
+object estimates in the table and the sampled RSS increases measure separate costs.
+The raw records retain per-process samples and wheel order.
+[100K rows](pr7-json-paired-100k-macos-arm64.json) ·
+[1M rows](pr7-json-paired-1m-macos-arm64.json) ·
+[5M rows](pr7-json-paired-5m-macos-arm64.json)
 
 The 1M input has SHA-256
 `12a36f0eec16397fe57958c9dc46def3006c4a247b7804c345133591d2f68a7b`. The 100K input
@@ -93,16 +114,25 @@ establish a speedup or close the Phase 0.6 performance gate.
   documentation, and the release bundle. Phase 0.6 6B, U1–U9, and designated-host release
   evidence remain open.
 
-To reproduce the three primary workload sizes, install each built wheel into its own
-target directory, then run `benchmarks/run_phase_06.py` once per wheel at `--rows 100000`,
-the default 1,000,000 rows, and `--rows 5000000`. The raw records above retain the exact
-wheel and input hashes, process samples, report checks, workspace totals, and RSS
-measurements. Rebuild each artifact with this command and keep the generated wheel
-manifest with its wheel:
+Build both commits with `benchmarks/run_refactor_compatibility.py --build-wheel` and
+install each wheel into a separate target directory. Keep each wheel manifest with its
+artifact. Set `baseline_wheel`, `baseline_site`, `candidate_wheel`, and `candidate_site`
+to the corresponding paths. Run the three JSON sizes and the Arrow comparison from the
+repository root. The JSON runner uses `psutil`, and the Arrow runner uses PyArrow.
 
 ```sh
-python benchmarks/run_refactor_compatibility.py \
-  --build-wheel "$revision" --out "$run/dist"
+for rows in 100000 1000000 5000000; do
+  python benchmarks/run_phase_06.py \
+    --baseline-site "$baseline_site" --baseline-wheel "$baseline_wheel" \
+    --site "$candidate_site" --wheel "$candidate_wheel" --rows "$rows" \
+    --output "json-paired-$rows.json"
+done
+python benchmarks/run_pr6_arrow_policy.py \
+  --parent-site "$baseline_site" --parent-wheel "$baseline_wheel" \
+  --parent-revision 01a66827134426472887161af983fbf9e0297a12 \
+  --candidate-site "$candidate_site" --candidate-wheel "$candidate_wheel" \
+  --candidate-revision 0634c3f810189be4cfa2197875923d21d75b7a4d \
+  --output arrow-paired.json
 ```
 
 Use `--scalar-batches` on the same compatibility runner to reproduce the scalar table.

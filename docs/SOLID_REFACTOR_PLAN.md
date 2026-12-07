@@ -1,6 +1,6 @@
 # Proposed SOLID refactor
 
-Refactor Licanius in small pull requests so that schema compilation, source decoding, scalar conversion, validation, and report construction can change independently. Preserve the behavior and measured performance of the installed package. Use the accepted Phase 0.6 tree as the implementation baseline. The planning reference is candidate commit `01a66827` in [PR #104](https://github.com/eddiethedean/licanius/pull/104). PR 1 pins that provisional candidate; re-pin to the landed Phase 0.6 release commit and artifacts only after its release gates pass.
+Refactor Licanius in small pull requests so that schema compilation, source decoding, scalar conversion, validation, and report construction can change independently. Preserve the behavior and measured performance of the installed package. PR 1 pins the Phase 0.6 candidate commit `01a66827` from [PR #104](https://github.com/eddiethedean/licanius/pull/104) as the pre-refactor baseline. Use that baseline for the refactor's cumulative comparisons, including the comparison with the verified Phase 0.6 release wheel once it is available.
 
 This proposal applies to the Python API, PyO3 binding, and Rust core. It builds on the [earlier refactor](REFACTORING.md) and keeps the public Rust and Python APIs intact. Nested schemas, new Arrow layouts, and new bindings belong to their own roadmap phases.
 
@@ -31,13 +31,13 @@ Keep the two existing crates. Rust modules can use ordinary functions, enums, an
 PR 1 records a provisional baseline for the open Phase 0.6 candidate. The maintainer
 approved PR 2 and explicitly authorized PR 3 through PR 7 while the Phase 0.6 release
 gates remain open. PR 2 through PR 7 compare against their merged parent trees or the
-pinned candidate as documented in their evidence; none re-pins the release baseline or
-marks any Phase 0.6 gate passed. PR 4 used the merged PR 3 candidate, PR 5 used the merged
+pinned candidate as documented in their evidence. The Phase 0.6 gates are tracked separately.
+PR 4 used the merged PR 3 candidate, PR 5 used the merged
 PR 4 candidate, and PR 6 uses merged PR 5 commit
 `deb048695a9cc07bbbfa94590c3aa13b8d90dbd4` as their provisional comparison points under
 that authorization. PR 7 is a provisional closeout against the original pinned candidate
-because the Phase 0.6 release gates are still open. Re-pin and repeat the final comparison
-against the merged release commit and verified wheel after those gates pass. See the
+because the Phase 0.6 release gates are still open. After release, rerun the comparison
+with the verified release wheel as the candidate. See the
 [baseline record](refactor-baseline/README.md).
 
 PR 5 keeps diagnostic count and ordered-prefix operations shared only for the common
@@ -78,5 +78,5 @@ open.
 
 PR 1 made the baseline reproducible. PRs 2 through 6 then separated schema dispatch,
 conversion, JSON, workspace reporting and Arrow execution. This PR 7 record closes the
-provisional refactor sequence. Re-pin the comparison baseline and repeat the final evidence
-after Phase 0.6 release gates pass.
+provisional refactor sequence. Keep the pre-refactor artifact pinned and pair it with the
+verified Phase 0.6 release wheel when repeating the final comparison.
