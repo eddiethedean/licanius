@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import partial
 from importlib.metadata import version
+from hashlib import sha256
 from io import BytesIO
 import json
 import os
@@ -33,6 +34,34 @@ FIELDS = (*common.ORDER_FIELDS, "note")
 BASE = ("native", "stdlib-rows", "orjson-rows")
 TYPED = ("pydantic", "msgspec")
 COLUMNAR = ("polars", "pyarrow", "pandera", "proofframe")
+@dataclass(frozen=True)
+class LayoutCase(Case):
+    layout: str = "forward"
+    wide: bool = False
+
+    def payload(self, path):
+        super().payload(path)
+        # The order fixture uses compact rows and has no commas in string values.
+        rows = path.read_bytes()[2:-2].split(b"},{")
+        rng = random.Random(6001)
+        for index, row in enumerate(rows):
+            fields = row.split(b",")
+            if self.layout == "reversed" or (self.layout == "alternating" and index % 2 == 0):
+                fields.reverse()
+            elif self.layout == "random":
+                rng.shuffle(fields)
+            elif self.layout == "escaped":
+                fields[0] = fields[0].replace(b'"order_id"', br'"\u006frder_id"')
+            elif self.layout == "unique":
+                fields[-1] = f'"note":"note {index}"'.encode("ascii")
+            if self.wide:
+                fields.extend(f'"flag_{number}":true'.encode("ascii") for number in range(24))
+            rows[index] = b",".join(fields)
+        data = b"[{" + b"},{".join(rows) + b"}]"
+        path.write_bytes(data)
+        return len(data), sha256(data).hexdigest()
+
+
 CASES = {
     case.name: case for case in (
         Case("strict-plain", 100_000),
@@ -49,6 +78,21 @@ CASES = {
         Case("output-scale", 500_000, text_heavy=True, mode="output", quantity_text_every=10),
     )
 }
+PATCH_CASES = {
+    case.name: case for case in (
+        Case("patch-primary", 1_000_000, bad_every=1000),
+        Case("patch-empty", 0),
+        Case("patch-one", 1),
+        LayoutCase("patch-reversed", 100_000, text_heavy=True, layout="reversed"),
+        LayoutCase("patch-alternating", 100_000, text_heavy=True, layout="alternating"),
+        LayoutCase("patch-random", 100_000, text_heavy=True, layout="random"),
+        LayoutCase("patch-escaped", 100_000, text_heavy=True, layout="escaped"),
+        LayoutCase("patch-wide", 100_000, text_heavy=True, layout="random", wide=True),
+        LayoutCase("patch-output-unique", 100_000, text_heavy=True, layout="unique",
+                   mode="output", quantity_text_every=10),
+    )
+}
+ALL_CASES = {**CASES, **PATCH_CASES}
 VERSIONS = (
     "pydantic", "pydantic-core", "msgspec", "orjson", "polars", "pyarrow",
     "pandera", "proofframe", "psutil", "typing-extensions", "numpy",
@@ -74,7 +118,18 @@ def expected_findings(case):
 
 
 def report_route(engine, case, payload):
-    schema = common.compile_schema(case.text_heavy)
+    if getattr(case, "wide", False):
+        import licanius as lc
+
+        fields = {
+            "order_id": lc.UInt64, "quantity": Annotated[lc.UInt16, lc.Ge(1)],
+            "expedited": lc.Bool, "note": str,
+            **{f"flag_{number}": lc.Bool for number in range(24)},
+        }
+        model = type("WideOrder", (lc.ValidationModel,), {"__annotations__": fields})
+        schema = model.compile()
+    else:
+        schema = common.compile_schema(case.text_heavy)
     coerce = case.mode != "strict"
     output = case.mode == "output"
     if engine == "native":
@@ -123,7 +178,13 @@ def verify_dict_output(rows, case, errors):
     if not errors:
         if any(type(row) is not dict or tuple(row) != names(case) for row in rows):
             raise AssertionError("normalized keys, ordering or row type differ")
-        common.verify_output(rows, case, errors)
+        if getattr(case, "layout", None) == "unique":
+            for index, row in enumerate(rows):
+                if row["note"] != f"note {index}":
+                    raise AssertionError("normalized unique note differs")
+            common.verify_output(rows, replace(case, text_heavy=False), errors)
+        else:
+            common.verify_output(rows, case, errors)
         if case.text_heavy and any(type(row["note"]) is not str for row in rows):
             raise AssertionError("normalized text type differs")
 
@@ -313,6 +374,8 @@ def build_route(engine, case, payload):
 
 
 def engines_for(case):
+    if getattr(case, "wide", False):
+        return BASE
     if case.mode == "strict":
         return BASE + TYPED + COLUMNAR
     if case.mode == "coerce":
@@ -392,7 +455,7 @@ def process_high_water_bytes():
 
 
 def worker(args):
-    case = CASES[args.case[0]]
+    case = ALL_CASES[args.case[0]]
     payload = args.input.read_bytes()
     route = build_route(args.engine[0], case, payload)
     paths = []
@@ -467,6 +530,12 @@ def parent(args):
     import psutil
 
     artifact = common.installed_wheel(str(args.site), str(args.wheel))
+    baseline = (
+        common.installed_wheel(str(args.baseline_site), str(args.baseline_wheel))
+        if args.baseline_site else None
+    )
+    if baseline and baseline.site == artifact.site:
+        raise SystemExit("paired runs require separate baseline and candidate sites")
     versions = {name: version(name) for name in VERSIONS}
     os.environ["POLARS_MAX_THREADS"] = "1"
     sys.path.insert(0, str(artifact.site))
@@ -480,13 +549,26 @@ def parent(args):
         "seed": args.seed, "process_rounds": args.rounds, "timed_calls": args.calls,
         "warmups": args.warmups, "rss_interval_ms": 0.5, "cases": {},
     }
+    if baseline:
+        record["baseline"] = {
+            "wheel": baseline.wheel.name, "wheel_sha256": baseline.wheel_hash,
+            "wheel_revision": args.baseline_revision,
+        }
+
+    def measure(case, engine, path, rss=False):
+        if engine == "baseline-native":
+            return run_process(args, baseline, case, "native", path, psutil, rss=rss)
+        return run_process(args, artifact, case, engine, path, psutil, rss=rss)
+
     rng = random.Random(args.seed)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="phase06-peers-") as directory:
         path = Path(directory) / "input.json"
         for name in args.case or CASES:
-            case = CASES[name]
+            case = ALL_CASES[name]
             engines = [engine for engine in engines_for(case) if not args.engine or engine in args.engine]
+            if baseline and "native" in engines:
+                engines.append("baseline-native")
             if not engines:
                 continue
             size, digest = case.payload(path)
@@ -496,12 +578,12 @@ def parent(args):
                 rng.shuffle(engines)
                 orders.append(engines.copy())
                 for engine in engines:
-                    trial = run_process(args, artifact, case, engine, path, psutil)
+                    trial = measure(case, engine, path)
                     samples[engine]["timing"].append(trial)
                     print(f"{name} {engine} round {round_number + 1}: {trial['median_ns'] / 1e6:.3f} ms",
                           flush=True)
             for engine in engines:
-                samples[engine]["rss"] = run_process(args, artifact, case, engine, path, psutil, rss=True)
+                samples[engine]["rss"] = measure(case, engine, path, rss=True)
             record["cases"][name] = {
                 "fixture": vars(case), "input_bytes": size, "input_sha256": digest,
                 "cap": CAP, "orders": orders, "engines": samples,
@@ -513,10 +595,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site", type=Path)
     parser.add_argument("--wheel", type=Path)
+    parser.add_argument("--baseline-site", type=Path)
+    parser.add_argument("--baseline-wheel", type=Path)
+    parser.add_argument("--baseline-revision", default="unspecified")
     parser.add_argument("--revision", default="unspecified")
     parser.add_argument("--cpu", default=platform.processor())
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--case", action="append", choices=CASES)
+    parser.add_argument("--case", action="append", choices=ALL_CASES)
     parser.add_argument("--engine", action="append", choices=(*BASE, *TYPED, *COLUMNAR, "msgspec-dicts"))
     parser.add_argument("--seed", type=int, default=6001)
     parser.add_argument("--rounds", type=int, default=3)
@@ -532,6 +617,8 @@ def main():
         return
     if not args.site or not args.wheel or not args.output:
         parser.error("--site, --wheel and --output are required")
+    if bool(args.baseline_site) != bool(args.baseline_wheel):
+        parser.error("--baseline-site and --baseline-wheel must be supplied together")
     parent(args)
 
 
