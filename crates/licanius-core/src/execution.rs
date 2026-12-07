@@ -1,65 +1,18 @@
+mod policy;
+mod reduction;
+
 use crate::CoreError;
-use crate::encoded::{self, DictionaryCache, PrefixFill, ReportPartition};
+use crate::dictionary_cache::DictionaryCache;
 use crate::report::Accumulator;
+use crate::report_prefix::PrefixFill;
 use crate::workspace::validation_schema_cap;
 use crate::{
-    ArrowStorage, CompiledSchema, FailureCounts, PARALLEL_SAMPLE_CAP, PrimitiveType, SchemaIssue,
-    SchemaPlan, ValidationReport, WorkspacePlan, reserve_schema_issues,
+    CompiledSchema, FailureCounts, PARALLEL_SAMPLE_CAP, SchemaIssue, SchemaPlan, ValidationReport,
+    WorkspacePlan, reserve_schema_issues,
 };
-use arrow_array::{Array, GenericBinaryArray, OffsetSizeTrait, RecordBatch};
-use arrow_schema::DataType;
-use rayon::prelude::*;
-use std::mem::size_of;
-use std::ops::Range;
-use std::thread::{self, JoinHandle};
-
-const MIN_PARTITION_BYTES: usize = 4 * 1024 * 1024;
-const UTF8_ROW_WORK: usize = 8;
-
-#[derive(Default)]
-struct Executor {
-    pool: Option<rayon::ThreadPool>,
-    threads: Vec<JoinHandle<()>>,
-}
-
-impl Drop for Executor {
-    fn drop(&mut self) {
-        // Pool drop first signals termination, including after a partial
-        // pool build. Its worker threads hold no batch references when idle.
-        self.stop();
-    }
-}
-
-impl Executor {
-    fn stop(&mut self) {
-        drop(self.pool.take());
-        for thread in self.threads.drain(..) {
-            let _ = thread.join();
-        }
-    }
-
-    fn start(&mut self, workers: usize) -> Result<&rayon::ThreadPool, CoreError> {
-        if self
-            .pool
-            .as_ref()
-            .is_none_or(|pool| pool.current_num_threads() < workers)
-        {
-            self.stop();
-            self.pool = Some(
-                rayon::ThreadPoolBuilder::new()
-                    .num_threads(workers)
-                    .spawn_handler(|worker| {
-                        let thread = thread::Builder::new().spawn(move || worker.run())?;
-                        self.threads.push(thread);
-                        Ok(())
-                    })
-                    .build()
-                    .map_err(|_| CoreError::Execution("could not start native Arrow workers"))?,
-            );
-        }
-        Ok(self.pool.as_ref().expect("worker pool started"))
-    }
-}
+use arrow_array::RecordBatch;
+use policy::{Executor, active_partitions, partition};
+use std::thread;
 
 /// A single Arrow validation run with a fixed schema and workspace reservation.
 pub struct ArrowExecution<'schema> {
@@ -246,92 +199,33 @@ impl<'schema> ArrowExecution<'schema> {
         if rows == 0 {
             return Ok(());
         }
-        let active = if self.max_workers == 1 {
-            1
-        } else {
-            (estimated_work(schema, batch)? / MIN_PARTITION_BYTES)
-                .clamp(1, usize::from(self.max_workers))
-                .min(rows)
-        };
+        let active = active_partitions(schema, batch, usize::from(self.max_workers))?;
         let cap = self.total.sample_limit;
         let quota_fill = cap > PARALLEL_SAMPLE_CAP;
         let remaining = cap - self.total.samples.len();
         let row_base = self.total.rows_examined;
         let tracking = quota_fill && remaining != 0;
+        let reduction =
+            reduction::ReportReduction::new(schema, batch, rows, quota_fill, tracking, remaining);
         if tracking {
             self.fill.clear_partitions();
         }
         if active == 1 {
-            if quota_fill {
-                let previous = self.total.error_count;
-                self.total.sample_limit = 0;
-                self.total.scan_batch(
-                    schema,
-                    batch,
-                    0..rows,
-                    tracking.then(|| self.fill.partition_failures(0)),
-                )?;
-                self.total.sample_limit = cap;
-                let failures = self.total.error_count - previous;
-                let quota = available_details(remaining, failures);
-                let backends = self.fill.append(
-                    schema,
-                    batch,
-                    ReportPartition {
-                        rows: 0..rows,
-                        index: 0,
-                        failures,
-                    },
-                    &mut self.total,
-                    quota,
-                )?;
-                self.total.backends |= backends;
-            } else {
-                self.total.scan_batch(schema, batch, 0..rows, None)?;
-            }
+            reduction.scan_serial(&mut self.fill, &mut self.total)?;
         } else {
-            let pool = self.executor.start(active)?;
             let partitions = &mut self.partitions[..active];
             let fill = &self.fill;
-            pool.install(|| {
-                partitions
-                    .par_iter_mut()
-                    .enumerate()
-                    .try_for_each(|(index, local)| {
-                        local.reset(row_base, if quota_fill { 0 } else { remaining });
-                        local.scan_batch(
-                            schema,
-                            batch,
-                            partition(rows, active, index),
-                            tracking.then(|| fill.partition_failures(index)),
-                        )
-                    })
-            })?;
-            for local in partitions.iter() {
-                self.total.merge(local)?;
-            }
-            if tracking {
-                let mut unfilled = remaining;
-                for (index, local) in partitions.iter().enumerate() {
-                    let quota = available_details(unfilled, local.error_count);
-                    let backends = self.fill.append(
+            self.executor
+                .for_each_partition(active, partitions, |index, local| {
+                    local.reset(row_base, if quota_fill { 0 } else { remaining });
+                    local.scan_batch(
                         schema,
                         batch,
-                        ReportPartition {
-                            rows: partition(rows, active, index),
-                            index,
-                            failures: local.error_count,
-                        },
-                        &mut self.total,
-                        quota,
-                    )?;
-                    self.total.backends |= backends;
-                    unfilled -= quota;
-                    if unfilled == 0 {
-                        break;
-                    }
-                }
-            }
+                        partition(rows, active, index),
+                        tracking.then(|| fill.partition_failures(index)),
+                    )
+                })?;
+            reduction.merge_partitions(active, partitions, &mut self.fill, &mut self.total)?;
         }
         self.total.rows_examined = final_rows;
         self.effective_workers = self.effective_workers.max(active);
@@ -354,122 +248,10 @@ impl<'schema> ArrowExecution<'schema> {
     }
 }
 
-fn partition(rows: usize, active: usize, index: usize) -> Range<usize> {
-    let width = rows / active;
-    let remainder = rows % active;
-    // Division and the distributed remainder bound both offsets by rows.
-    let start = index * width + index.min(remainder);
-    let len = width + usize::from(index < remainder);
-    start..start + len
-}
-
-fn available_details(remaining: usize, count: u64) -> usize {
-    remaining.min(usize::try_from(count).unwrap_or(usize::MAX))
-}
-
-// Estimate touched input, with a cost weight for combined scalar rules.
-// Skip vacuous fields, all-null payloads and all-valid bitmaps.
-fn estimated_work(schema: &CompiledSchema, batch: &RecordBatch) -> Result<usize, CoreError> {
-    let rows = batch.num_rows();
-    schema
-        .fields()
-        .iter()
-        .zip(schema.prepared_rules())
-        .zip(batch.columns())
-        .enumerate()
-        .try_fold(0usize, |total, (index, ((field, rule), array))| {
-            let storage = schema.arrow_storage(index);
-            if storage != ArrowStorage::Flat {
-                return Ok(total.saturating_add(encoded::estimated_work(
-                    array.as_ref(),
-                    field,
-                    storage,
-                )?));
-            }
-            let nulls = array.null_count();
-            let value_work = if field.primitive.is_variable() {
-                let bytes_per_offset = match field.primitive {
-                    PrimitiveType::LargeUtf8 | PrimitiveType::LargeBinary => 8,
-                    _ => 4,
-                };
-                if schema.scalar_rules(index).is_some() {
-                    (rows - nulls).saturating_mul(bytes_per_offset + UTF8_ROW_WORK)
-                } else {
-                    match (field.primitive, array.data_type()) {
-                        (PrimitiveType::Utf8, DataType::Binary) => utf8_validation_work::<i32>(
-                            array.as_ref(),
-                            rows - nulls,
-                            field.primitive,
-                        )?,
-                        (PrimitiveType::LargeUtf8, DataType::LargeBinary) => {
-                            utf8_validation_work::<i64>(
-                                array.as_ref(),
-                                rows - nulls,
-                                field.primitive,
-                            )?
-                        }
-                        _ => 0,
-                    }
-                }
-            } else if rule.validates_values() || schema.scalar_rules(index).is_some() {
-                let bytes = match field.primitive {
-                    PrimitiveType::Bool => (rows - nulls).div_ceil(8),
-                    _ => (rows - nulls).saturating_mul(
-                        field
-                            .primitive
-                            .arrow_type()
-                            .primitive_width()
-                            .expect("fixed-width type"),
-                    ),
-                };
-                let rules = field.rules;
-                let weight = 1
-                    + usize::from(rules.equal.is_some() || rules.not_equal.is_some())
-                    + 3 * usize::from(rules.multiple_of.is_some());
-                bytes.saturating_mul(weight)
-            } else {
-                0
-            };
-            let validity_work =
-                if nulls != 0 && nulls != rows && (!field.nullable || value_work != 0) {
-                    rows.saturating_add(array.nulls().map_or(0, |n| n.offset() % 8))
-                        .div_ceil(8)
-                } else {
-                    0
-                };
-            Ok(total
-                .saturating_add(value_work)
-                .saturating_add(validity_work))
-        })
-}
-
-fn utf8_validation_work<O: OffsetSizeTrait>(
-    array: &dyn Array,
-    present: usize,
-    primitive: PrimitiveType,
-) -> Result<usize, CoreError> {
-    if present == 0 {
-        return Ok(0);
-    }
-    let binary = array
-        .as_any()
-        .downcast_ref::<GenericBinaryArray<O>>()
-        .ok_or(CoreError::PhysicalType(primitive))?;
-    let offsets = binary.value_offsets();
-    // These are the endpoints of the sliced array. With mixed validity the
-    // span is an upper bound, so estimating work needs no additional pass.
-    let payload = offsets[binary.len()].as_usize() - offsets[0].as_usize();
-    // Many short or empty values still incur per-value scan work.
-    let value_work = payload.max(present.saturating_mul(UTF8_ROW_WORK));
-    Ok(present
-        .saturating_mul(size_of::<O>())
-        .saturating_add(value_work))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Bound, BoundValue, ErrorCode, ErrorSample, FieldRules, FieldSpec};
+    use crate::{Bound, BoundValue, ErrorCode, ErrorSample, FieldRules, FieldSpec, PrimitiveType};
     use arrow_array::{ArrayRef, UInt8Array, UInt64Array};
     use arrow_schema::{DataType, Field, Schema};
     use std::sync::{Arc, mpsc};

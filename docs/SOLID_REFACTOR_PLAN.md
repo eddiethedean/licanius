@@ -29,13 +29,13 @@ Keep the two existing crates. Rust modules can use ordinary functions, enums, an
 | 7. Close out the refactor | Update the architecture map and record the accepted dependency directions, compatibility results, and benchmark distributions. Remove temporary compatibility helpers only after checking that supported saved objects and public import paths still load. | Installed wheel CI across all eight targets, source-distribution rebuild, Rust tests and Clippy, strict docs build, and final paired runtime and memory comparisons. |
 
 PR 1 records a provisional baseline for the open Phase 0.6 candidate. The maintainer
-approved PR 2 and explicitly authorized PR 3, PR 4, and PR 5 while the Phase 0.6 release
-gates remain open. PR 2 through PR 5 compare against their merged parent trees; none
+approved PR 2 and explicitly authorized PR 3 through PR 6 while the Phase 0.6 release
+gates remain open. PR 2 through PR 6 compare against their merged parent trees; none
 re-pins the release baseline or marks any Phase 0.6 gate passed. PR 4 used the merged PR 3
-candidate and PR 5 uses the merged PR 4 candidate as their provisional comparison points
-under that authorization. Before PR 6, re-pin the baseline to the merged release commit
-and verified wheel after those gates pass, unless the maintainer explicitly authorizes
-another provisional step. See the [baseline record](refactor-baseline/README.md).
+candidate, PR 5 used the merged PR 4 candidate, and PR 6 uses merged PR 5 commit
+`deb048695a9cc07bbbfa94590c3aa13b8d90dbd4` as their provisional comparison points under
+that authorization. Re-pin to the merged release commit and verified wheel before PR 7,
+after the Phase 0.6 release gates pass. See the [baseline record](refactor-baseline/README.md).
 
 PR 5 keeps diagnostic count and ordered-prefix operations shared only for the common
 checked-add and append-if-room cases. Row, JSON, and Arrow retain their own sample buffers,
@@ -48,6 +48,16 @@ The new capacity metadata lives only in temporary plans; no managed workspace st
 fields, so its fixed `size_of` contribution is unchanged. Installed-wheel tests compare the
 plan and realized categories on the host architecture across zero, ordinary, and large caps;
 see the [PR 5 workspace record](refactor-baseline/pr5-workspace-macos-arm64.md).
+
+PR 6 leaves the public `ArrowExecution` entry points and C Data/C Stream binding ownership
+in place. Worker sizing, range assignment and pool dispatch live in the execution policy
+module; ordered partition merging and large-cap quotas live in report reduction. Borrowed
+Arrow layout views, dictionary caching and bounded prefix reconstruction now have
+separate modules. The cache prepares its dense and keyed lookups and keeps its storage
+private. The scan, cache and prefix algorithms retain their workspace formulas. The
+[PR 6 record](refactor-baseline/pr6-arrow-execution-macos-arm64.md) includes installed-wheel
+conformance and paired timings for dense, valid and sparse findings against merged PR 5.
+Phase 0.6 release gates remain open.
 
 ## Compatibility and performance gates
 
