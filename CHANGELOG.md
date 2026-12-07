@@ -1,18 +1,13 @@
 # Changelog
 
-## 0.6.1
-
-- Match common JSON field names directly and remember frequently encountered field orders within a fixed workspace.
-- Parse common unsigned integer tokens in one pass and borrow short unescaped strings from the input.
-- Reuse Python strings for repeated short text in normalized JSON rows.
-
-[Candidate evidence](docs/releases/0.6.1.md)
-
 ## 0.6.0
 
 - Validate flat JSON arrays directly from UTF-8 bytes with strict token checking, bounded parser workspace, and ordered diagnostics.
 - Use `validate_json(..., coerce=True)` to check conversions and `coerce_json(...)` to return new canonical rows after the entire document passes.
 - Report malformed documents and duplicate decoded keys with a stable error code and byte offset. Apply explicit parser and row limits in every mode.
+- Match common JSON field names directly and remember frequently encountered field orders within a fixed workspace.
+- Parse common unsigned integer tokens in one pass and borrow short unescaped strings from the input.
+- Reuse Python strings for repeated short text in normalized JSON rows.
 
 [Release record and migration notes](docs/releases/0.6.0.md)
 

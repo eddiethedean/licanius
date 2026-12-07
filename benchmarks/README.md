@@ -513,4 +513,4 @@ Run `python benchmarks/check_phase_06_json_parity.py` with each wheel in a separ
 
 Use `run_phase_06_controls.py --inherited-only` with the same two wheels and sites to reproduce the nine Python row controls.
 
-[0.6.1 candidate and acceptance criteria](../docs/releases/0.6.1.md)
+[Phase 0.6 optimization benchmarks and criteria](../docs/benchmark-results/phase-0.6-json-optimization.md)

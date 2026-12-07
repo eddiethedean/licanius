@@ -38,11 +38,11 @@ Compare complete validation calls on Arrow data, Python records, and flat JSON. 
 
 ## 0.6 flat JSON benchmarks
 
-For one million orders with 1,000 findings, the native JSON path took **240.456 ms** median. Python decoding plus strict row validation took **552.819 ms**. Both paths start with the same UTF-8 bytes and return exact counts and the same cap of 100. Sampled RSS, normalized output, and the typed peer controls appear in the [release record](releases/0.6.0.md#linux-x86-64-performance).
+In the original 0.6.0 candidate, the native JSON path for one million orders with 1,000 findings took **240.456 ms** median. Python decoding plus strict row validation took **552.819 ms**. Both paths start with the same UTF-8 bytes and return exact counts and the same cap of 100. Sampled RSS, normalized output, and the typed peer controls appear in the [release record](releases/0.6.0.md#linux-x86-64-performance).
 
 ![Primary strict JSON latency and managed workspace across three input sizes](benchmark-graphics/phase-0.6.0-flat-json.png)
 
-The [flat JSON competitor study](benchmark-results/phase-0.6-competitors.md) · [0.6.1 paired performance evidence](releases/0.6.1.md#macos-arm64-measurements) adds Pydantic and msgspec, faster decoder baselines, and end-to-end columnar pipelines. It measures coercibility checks and retained normalized dictionaries separately.
+The competitor study adds Pydantic and msgspec, faster decoder baselines, and end-to-end columnar pipelines. It measures coercibility checks and retained normalized dictionaries separately. [Flat JSON competitor study](benchmark-results/phase-0.6-competitors.md) · [Paired optimization benchmarks](benchmark-results/phase-0.6-json-optimization.md)
 
 ## 0.5.1 Python record benchmarks
 

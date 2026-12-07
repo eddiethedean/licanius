@@ -96,10 +96,10 @@ nav:
       - Production use: docs/guide/PRODUCTION.md
       - Benchmark results: docs/BENCHMARKS.md
       - Flat JSON competitor benchmarks: docs/benchmark-results/phase-0.6-competitors.md
+      - Flat JSON optimization benchmarks: docs/benchmark-results/phase-0.6-json-optimization.md
       - Benchmark your pipeline: docs/guide/BENCHMARK_PIPELINE.md
       - Benchmark reproduction: benchmarks/README.md
   - Project:
-      - 0.6.1 release notes: docs/releases/0.6.1.md
       - 0.6.0 release notes: docs/releases/0.6.0.md
       - 0.5.1 release notes: docs/releases/0.5.1.md
       - Changelog: CHANGELOG.md

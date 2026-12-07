@@ -19,5 +19,5 @@ dictionary-uncached = ["licanius-core/dictionary-uncached"]
 arrow-array = { version = "=60.1.0", default-features = false, features = ["ffi"] }
 arrow-buffer = { version = "=60.2.0", default-features = false }
 arrow-schema = { version = "=60.1.0", default-features = false }
-licanius-core = { path = "../licanius-core", version = "=0.6.1" }
+licanius-core = { path = "../licanius-core", version = "=0.6.0" }
 pyo3 = "=0.29.0"

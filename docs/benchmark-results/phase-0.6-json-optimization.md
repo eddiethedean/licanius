@@ -1,6 +1,6 @@
-# Licanius 0.6.1 candidate
+# Phase 0.6 native JSON optimization benchmarks
 
-This patch accelerates native flat JSON validation and explicit normalization. The [Phase 0.6 contract](../phases/0.6.md) defines the public behavior.
+These experiments led to the native flat JSON optimizations included in the [0.6.0 release candidate](../releases/0.6.0.md). The comparison used the original 0.6.0 candidate as a baseline and development wheels labeled 0.6.1 as optimization prototypes. The raw archives retain their original wheel labels, commit IDs and hashes. The [Phase 0.6 contract](../phases/0.6.md) defines the public behavior.
 
 ## Implementation
 
@@ -12,15 +12,15 @@ Normalization can reuse either of two recently boxed short Python strings with e
 
 ## Performance criteria
 
-Compare installed release-profile wheels on the same host and input bytes, with the 0.6.0 candidate as the baseline. Target a 1.8× median speedup on the 1M-row primary validation workload and a 1.5× speedup on 100K text-heavy retained normalization. Investigate repeatable regressions above 15%. Record portable Linux x86-64 and macOS ARM64 results. Keep managed bytes, retained Python output estimates and sampled RSS as distinct measurements. Use fixed schema and cap for the 100K, 1M and 5M workspace check.
+Compare installed release-profile wheels on the same host and input bytes, with the 0.6.0 candidate before these optimizations as the baseline. Target a 1.8× median speedup on the 1M-row primary validation workload and a 1.5× speedup on 100K text-heavy retained normalization. Investigate repeatable regressions above 15%. Record portable Linux x86-64 and macOS ARM64 results. Keep managed bytes, retained Python output estimates and sampled RSS as distinct measurements. Use fixed schema and cap for the 100K, 1M and 5M workspace check.
 
 The competitor workloads include different return values and error contracts. Use the paired Licanius results for acceptance and report comparisons with other libraries for the fixtures and adapters measured. See the [0.6 competitor methods](../benchmark-results/phase-0.6-competitors.md).
 
 ## macOS ARM64 measurements
 
-The Apple M4 Pro run used CPython 3.11.14 and installed the macOS ARM64 wheel from the [release distribution bundle](https://github.com/eddiethedean/licanius/actions/runs/47752779338) at merge preview `9545151c`. The benchmark workflow and adapter corrections retain the same native source. The 0.6.0 wheel came from release merge preview `144b23e1`, and the pre-adaptive 0.6.1 wheel was built in release mode at `e63c924d`. Each figure is the median of five fresh-process medians, each from five timed calls after two warmups. The oracle checked the exact findings and ordered prefix.
+The Apple M4 Pro run used CPython 3.11.14 and installed the macOS ARM64 wheel from the [release distribution bundle](https://github.com/eddiethedean/licanius/actions/runs/47752779338) at merge preview `9545151c`. The 0.6.0 wheel came from release merge preview `144b23e1`, and the pre-adaptive 0.6.1 wheel was built in release mode at `e63c924d`. Each figure is the median of five fresh-process medians, each from five timed calls after two warmups. The oracle checked the exact findings and ordered prefix.
 
-| Workload | 0.6.0 (ms) | Pre-adaptive (ms) | Current (ms) | Peer (ms) |
+| Workload | Original 0.6.0 (ms) | Pre-adaptive (ms) | Adaptive prototype (ms) | Peer (ms) |
 |---|---:|---:|---:|---:|
 | 1M sparse invalid, strict | 144.418 | 56.667 | 52.078 | |
 | 100K Unicode, ordered, strict | 19.875 | 9.318 | 8.771 | 10.799 |
@@ -34,7 +34,7 @@ The peer column uses the msgspec typed route for valid strict fixtures and the g
 
 The fixed schema and cap used 1,497,292 managed bytes at 100K, 1M and 5M rows. Sampled native RSS increases were 114,688, 245,760 and 229,376 bytes, respectively. The installed native wheel passed 965 Python tests with one skip using the corrected tests. The empty-array benchmark completed six timing rounds and an RSS call for all nine adapters and the paired 0.6.0 native path. PyArrow returned zero findings.
 
-[Raw macOS samples and distribution manifest](../benchmark-results/phase-0.6.1-adaptive-macos-arm64.json.gz)
+[Raw macOS samples and distribution manifest](phase-0.6.1-adaptive-macos-arm64.json.gz)
 
 Archive SHA-256 `1f6d9b085c772a03227f619285723781ba06439a701c8c819689d4a5d8846d3a`.
 
@@ -42,7 +42,7 @@ Archive SHA-256 `1f6d9b085c772a03227f619285723781ba06439a701c8c819689d4a5d8846d3
 
 A fresh Ubuntu 24.04 runner with an AMD EPYC 7763 and CPython 3.11.18 installed the tested `manylinux_2_17_x86_64.manylinux2014_x86_64` wheel from CI merge preview `2b02620d`. The wheel SHA-256 in the benchmark output matches the distribution manifest and the independently downloaded wheel. The runner built the 0.6.0 baseline from `ed6581a8` with the locked release profile and timed it on the same fixtures. Figures are medians of three fresh-process medians with five timed calls and two warmups each. [Benchmark run](https://github.com/eddiethedean/licanius/actions/runs/47833846375) · [Release wheel build and distribution bundle](https://github.com/eddiethedean/licanius/actions/runs/47829738179/attempts/2)
 
-| Workload | 0.6.0 (ms) | 0.6.1 candidate (ms) | Baseline / candidate | Peer (ms) |
+| Workload | Original 0.6.0 (ms) | 0.6.1 prototype (ms) | Baseline / candidate | Peer (ms) |
 |---|---:|---:|---:|---:|
 | 1M sparse invalid, strict | 360.920 | 111.066 | 3.25× | |
 | 100K Unicode, ordered, strict | 48.118 | 19.329 | 2.49× | 32.482 |
@@ -54,19 +54,19 @@ A fresh Ubuntu 24.04 runner with an AMD EPYC 7763 and CPython 3.11.18 installed 
 
 The peer column uses typed msgspec structs for the valid strict fixtures and guarded msgspec dictionaries for normalization. The raw record contains all 13 cases and labels the fail-fast controls. The two native wheels returned matching parity digests across 100,000 generated documents. PyArrow returned zero findings on the empty array. Managed workspace was 1,497,292 bytes at 100K, 1M and 5M rows with the same schema and cap. Sampled native RSS increased 110,592 bytes in each of the three runs. All nine distribution hashes were verified independently.
 
-[Raw Linux samples, parity records, and distribution manifest](../benchmark-results/phase-0.6.1-adaptive-linux-x86-64.json.gz)
+[Raw Linux samples, parity records, and distribution manifest](phase-0.6.1-adaptive-linux-x86-64.json.gz)
 
 Archive SHA-256 `8bf443e69c838cbb7f8726b0d60f705f022e1b6f0f382187c417e338a856d219`.
 
 ## Adaptive key lookup follow-up
 
-The adaptive lookup target compares against the pre-adaptive 0.6.1 candidate at `e63c924d`. It calls for a median randomized-key latency reduction of at least 25% on macOS ARM64 and Linux x86-64. The ordered and alternating controls allow a median slowdown of up to 5%. Recheck reproducible hot-path regressions over 15% under the repository performance policy.
+The adaptive lookup target compares against the pre-adaptive 0.6.1 prototype at `e63c924d`. It calls for a median randomized-key latency reduction of at least 25% on macOS ARM64 and Linux x86-64. The ordered and alternating controls allow a median slowdown of up to 5%. Recheck reproducible hot-path regressions over 15% under the repository performance policy.
 
 The scanner first predicts field names by position. When one tracked position encounters a third distinct eligible field, the scanner tries to build an order-independent lookup for the current call. It checks for a distinguishing byte within the first eight bytes of schema field names. The fixed lookup table provides a candidate index and each hit still checks the complete quoted name. Layouts with no suitable byte, names requiring escapes, and unknown keys use the existing positional or decoded lookup. Once activated, the table stays active for that call.
 
 A 64-bit mask tracks field presence through 64 fields. Larger schemas use the existing presence vector. Complete valid rows skip the diagnostic scan. The scanner keeps checking duplicate decoded names, parser limits and missing or invalid fields in their original order. The lookup table and wide-schema vector are included in workspace accounting.
 
-An earlier adaptive A/B run on an AMD EPYC 9V74 Linux host used release-profile `manylinux_2_34` builds at merge preview `32fc1d46` and baseline `e63c924d`. Randomized-key latency decreased from 30.126 ms to 16.841 ms (44.1%). Ordered Unicode latency decreased from 15.987 ms to 13.898 ms, and alternating-key latency decreased from 16.462 ms to 14.386 ms. This comparison isolates the adaptive follow-up using the earlier benchmark builds. The packaged-wheel comparison above uses the 0.6.0 baseline.
+An earlier adaptive A/B run on an AMD EPYC 9V74 Linux host used release-profile `manylinux_2_34` builds at merge preview `32fc1d46` and baseline `e63c924d`. Randomized-key latency decreased from 30.126 ms to 16.841 ms (44.1%). Ordered Unicode latency decreased from 15.987 ms to 13.898 ms, and alternating-key latency decreased from 16.462 ms to 14.386 ms. This comparison isolates the adaptive follow-up using the earlier benchmark builds. The packaged-wheel comparison above uses the original 0.6.0 candidate.
 
 The [validation-first recipe](../guide/JSON.md#validate-before-materializing-rows) covers batches that often fail near the end. Fail-fast behavior would need its own contract and benchmark.
 
@@ -76,7 +76,7 @@ These paired runs used release-profile wheels, CPython 3.11.14 and a shared Appl
 
 ![Paired strict validation and retained output latency on macOS](../benchmark-graphics/phase-0.6.1-macos-arm64.png)
 
-| Workload | 0.6.0 (ms) | 0.6.1 candidate (ms) | Baseline / candidate |
+| Workload | Original 0.6.0 (ms) | 0.6.1 prototype (ms) | Baseline / candidate |
 |---|---:|---:|---:|
 | 1M sparse invalid, strict | 148.096 | 59.225 | 2.50× |
 | 100K plain, strict | 15.526 | 5.890 | 2.64× |
@@ -115,7 +115,7 @@ The local candidate and 0.6.0 produced identical results across 100,000 generate
 
 The raw evidence includes process high-water measurements and the separately estimated Python output graphs. RSS is sampled in a fresh process and can miss transient allocations.
 
-[Raw macOS samples and wheel hashes](../benchmark-results/phase-0.6.1-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#paired-flat-json-optimization-measurements)
+[Raw macOS samples and wheel hashes](phase-0.6.1-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#paired-flat-json-optimization-measurements)
 
 Archive SHA-256 `a552bec5b62ec5b724f717b523ce17410fcda9e7b60fc821e5c9d85221ab5f0a`.
 
@@ -123,7 +123,7 @@ Archive SHA-256 `a552bec5b62ec5b724f717b523ce17410fcda9e7b60fc821e5c9d85221ab5f0
 
 The hosted Ubuntu 24.04 x86-64 runner reported an AMD EPYC 7763. The job built both wheels with Rust 1.96.0 and locked release profiles. The candidate came from CI merge preview `030a08ae`, and the baseline came from the 0.6.0 source at `ed6581a8`. This run used the same paired process protocol as macOS.
 
-| Workload | 0.6.0 (ms) | 0.6.1 candidate (ms) | Baseline / candidate |
+| Workload | Original 0.6.0 (ms) | 0.6.1 prototype (ms) | Baseline / candidate |
 |---|---:|---:|---:|
 | 1M sparse invalid, strict | 361.922 | 137.272 | 2.64× |
 | 100K Unicode, strict | 48.077 | 21.634 | 2.22× |
@@ -135,6 +135,6 @@ On the repeated-text normalization workload, the guarded msgspec dictionary path
 
 The parity digest matched across both Linux wheels for 100,000 documents. The candidate reserved 1,497,167 managed bytes for each of the 100K, 1M and 5M controls. The wheel matrix and source rebuild passed, and all nine files in the CI distribution bundle were checked against its manifest. [CI run](https://github.com/eddiethedean/licanius/actions/runs/47745532757)
 
-[Raw Linux samples, wheel hashes, and CI bundle manifest](../benchmark-results/phase-0.6.1-linux-x86-64.json.gz)
+[Raw Linux samples, wheel hashes, and CI bundle manifest](phase-0.6.1-linux-x86-64.json.gz)
 
 Archive SHA-256 `79fddd44ec03d8f56bdc110c3fa9a90399e0b17d07d22802e52139caf6820389`.
