@@ -11,7 +11,9 @@ use crate::scalar_conversion::{parse_json_number, parse_text_value};
 
 use super::output::{JsonOutputBuilder, OutputValue};
 use super::reader::{JsonReader, ReadError, RecordKind};
-use super::{JsonError, JsonOptions, JsonWorkspace, KEY_LOOKUP_SLOTS, NO_KEY};
+use super::{
+    JsonError, JsonOptions, JsonWorkspace, KEY_LOOKUP_SLOTS, NO_KEY, PRESENCE_MASK_FIELDS,
+};
 
 pub(super) struct JsonScanner<'a, 'py> {
     reader: JsonReader<'a>,
@@ -74,10 +76,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
             let row_number = u64::try_from(row).map_err(|_| JsonError::CountOverflow)?;
             self.workspace.begin_row();
             if matches!(kind, RecordKind::Object) {
-                self.parse_record_object()?;
-                self.workspace
-                    .finish_object_row(row_number)
-                    .map_err(|_| JsonError::CountOverflow)?;
+                self.parse_record_object(row_number)?;
             } else {
                 self.reader.skip_value(&mut self.workspace.reader, 1)?;
                 self.workspace
@@ -112,12 +111,18 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
         }
     }
 
-    fn parse_record_object(&mut self) -> Result<(), JsonError> {
+    fn parse_record_object(&mut self, row: u64) -> Result<(), JsonError> {
+        let narrow = self.schema.fields().len() <= PRESENCE_MASK_FIELDS;
+        let mut seen = 0u64;
         let (object, empty) = self.reader.begin_object(&mut self.workspace.reader, 1)?;
         if empty {
-            return Ok(());
+            return self
+                .workspace
+                .finish_object_row(row, narrow.then_some(0))
+                .map_err(|_| JsonError::CountOverflow);
         }
         let mut position = 0;
+        let mut valid = true;
         loop {
             let matched = self.match_predicted_key(position)?;
             let (field_index, offset) = if let Some((index, offset)) = matched {
@@ -129,7 +134,15 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 (self.schema.field_index(key), offset)
             };
             if let Some(index) = field_index {
-                if self.workspace.seen_fields[index] {
+                let duplicate = if narrow {
+                    let bit = 1u64 << index;
+                    let present = seen & bit != 0;
+                    seen |= bit;
+                    present
+                } else {
+                    std::mem::replace(&mut self.workspace.seen_fields[index], true)
+                };
+                if duplicate {
                     return Err(ReadError::Document {
                         code: "duplicate_key",
                         offset,
@@ -140,10 +153,10 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                     self.remember_key(position, index);
                 }
                 self.reader.require_colon()?;
-                self.workspace.seen_fields[index] = true;
                 let code = self.parse_declared_value(index, 2)?;
                 self.workspace.field_codes[index] = code;
                 if code.is_some() {
+                    valid = false;
                     self.discard_output();
                 }
             } else {
@@ -154,6 +167,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 let name = BoundedText::<256>::new(key);
                 self.reader.require_colon()?;
                 self.workspace.push_extra(name)?;
+                valid = false;
                 self.discard_output();
                 self.reader.skip_value(&mut self.workspace.reader, 2)?;
             }
@@ -162,7 +176,13 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 .reader
                 .finish_object_member(&mut self.workspace.reader)?
             {
-                return Ok(());
+                if valid && position == self.schema.fields().len() {
+                    return Ok(());
+                }
+                return self
+                    .workspace
+                    .finish_object_row(row, narrow.then_some(seen))
+                    .map_err(|_| JsonError::CountOverflow);
             }
         }
     }

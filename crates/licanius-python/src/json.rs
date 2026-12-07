@@ -39,6 +39,7 @@ struct JsonIssue {
 }
 
 const PREDICTED_POSITIONS: usize = 8;
+const PRESENCE_MASK_FIELDS: usize = u64::BITS as usize;
 const KEY_LOOKUP_SLOTS: usize = 128;
 const NO_KEY: u8 = u8::MAX;
 
@@ -68,10 +69,16 @@ impl JsonWorkspace {
         output: bool,
     ) -> Option<JsonComponents> {
         let fields = schema.fields().len();
+        let seen_capacity = if fields <= PRESENCE_MASK_FIELDS {
+            0
+        } else {
+            fields
+        };
         let (json_string, json_keys, json_state) = ReaderWorkspace::planned_bytes()?;
         Some(JsonComponents {
             max_errors,
             field_capacity: fields,
+            seen_capacity,
             output_capacity: if output { fields } else { 0 },
             output,
             sample_capacity: max_errors,
@@ -83,7 +90,7 @@ impl JsonWorkspace {
                 .checked_add(max_errors.checked_mul(size_of::<BoundedText<256>>())?)?,
             field_view: fields
                 .checked_mul(size_of::<Option<ErrorCode>>())?
-                .checked_add(fields.checked_mul(size_of::<bool>())?)?,
+                .checked_add(seen_capacity.checked_mul(size_of::<bool>())?)?,
             conversion: if output {
                 fields.checked_mul(size_of::<Option<Py<PyAny>>>())?
             } else {
@@ -148,9 +155,9 @@ impl JsonWorkspace {
         workspace.field_codes.resize(plan.field_capacity, None);
         workspace
             .seen_fields
-            .try_reserve_exact(plan.field_capacity)
+            .try_reserve_exact(plan.seen_capacity)
             .map_err(|_| memory_budget_error(py, required, memory_budget))?;
-        workspace.seen_fields.resize(plan.field_capacity, false);
+        workspace.seen_fields.resize(plan.seen_capacity, false);
         if plan.output {
             workspace
                 .output_values
@@ -203,7 +210,6 @@ impl JsonWorkspace {
     fn begin_row(&mut self) {
         self.pending_extras.clear();
         self.pending_extra_count = 0;
-        self.field_codes.fill(None);
         self.seen_fields.fill(false);
     }
 
@@ -220,9 +226,14 @@ impl JsonWorkspace {
         Ok(())
     }
 
-    fn finish_object_row(&mut self, row: u64) -> Result<(), ()> {
+    fn finish_object_row(&mut self, row: u64, presence: Option<u64>) -> Result<(), ()> {
         for index in 0..self.field_codes.len() {
-            let code = if self.seen_fields[index] {
+            let seen = match presence {
+                Some(mask) => mask & (1 << index) != 0,
+                None => self.seen_fields[index],
+            };
+            // Every seen field has written its code for this row.
+            let code = if seen {
                 self.field_codes[index]
             } else {
                 Some(ErrorCode::MissingField)
@@ -266,6 +277,7 @@ impl JsonWorkspace {
 pub(super) struct JsonComponents {
     max_errors: usize,
     field_capacity: usize,
+    seen_capacity: usize,
     output_capacity: usize,
     output: bool,
     sample_capacity: usize,
