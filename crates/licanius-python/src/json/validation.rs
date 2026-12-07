@@ -177,12 +177,18 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 }
             }
             Some(b'"') => {
-                let parsed = self
-                    .reader
-                    .parse_string(&mut self.workspace.reader, false)?;
-                let text = std::str::from_utf8(&self.workspace.reader.string_scratch)
-                    .expect("decoded JSON string contains UTF-8");
-                if parsed.invalid_unicode.is_some() {
+                let (text, invalid_unicode) = match self.reader.try_borrow_string() {
+                    Some(text) => (text, false),
+                    None => {
+                        let parsed = self
+                            .reader
+                            .parse_string(&mut self.workspace.reader, false)?;
+                        let text = std::str::from_utf8(&self.workspace.reader.string_scratch)
+                            .expect("decoded JSON string contains UTF-8");
+                        (text, parsed.invalid_unicode.is_some())
+                    }
+                };
+                if invalid_unicode {
                     let code = if primitive.is_text() {
                         ErrorCode::InvalidUnicode
                     } else if self.coerce && is_numeric_or_bool(primitive) {

@@ -222,6 +222,25 @@ impl<'a> JsonReader<'a> {
         Ok(byte)
     }
 
+    /// Borrow short unescaped strings without touching decoded-string scratch.
+    /// The general parser handles longer strings, escapes and boundary errors.
+    pub(super) fn try_borrow_string(&mut self) -> Option<&'a str> {
+        const LOOKAHEAD: usize = 64;
+        let tail = self.source.get(self.cursor + 1..)?;
+        for (length, &byte) in tail.iter().take(LOOKAHEAD).enumerate() {
+            match byte {
+                b'"' if self.fits_record(length + 2) => {
+                    let text = std::str::from_utf8(&tail[..length]).ok()?;
+                    self.cursor += length + 2;
+                    return Some(text);
+                }
+                0..=0x1f | b'\\' | b'"' => return None,
+                _ => {}
+            }
+        }
+        None
+    }
+
     pub(super) fn parse_string(
         &mut self,
         workspace: &mut ReaderWorkspace,
