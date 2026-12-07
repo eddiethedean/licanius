@@ -108,6 +108,7 @@ pub(super) struct JsonReader<'a> {
     record_start: Option<usize>,
     hash_state: RandomState,
     next_object: u32,
+    members: usize,
 }
 
 impl<'a> JsonReader<'a> {
@@ -118,6 +119,7 @@ impl<'a> JsonReader<'a> {
             record_start: None,
             hash_state: RandomState::new(),
             next_object: 0,
+            members: 0,
         }
     }
 
@@ -161,6 +163,7 @@ impl<'a> JsonReader<'a> {
         }
         self.record_start = Some(self.cursor);
         self.next_object = 0;
+        self.members = 0;
         workspace.begin_row();
         if byte == b'{' {
             Ok(RecordKind::Object)
@@ -438,27 +441,68 @@ impl<'a> JsonReader<'a> {
         }
     }
 
-    pub(super) fn read_object_key(
+    /// Try a complete quoted key whose spelling requires no JSON escapes.
+    /// On a miss the cursor and member count are unchanged.
+    pub(super) fn match_key(&mut self, name: &str) -> Result<Option<usize>, ReadError> {
+        let start = self.cursor;
+        let width = name.len() + 2;
+        if width > MAX_STRING_TOKEN_BYTES || !self.fits_record(width) {
+            return Ok(None);
+        }
+        let Some(token) = self.source.get(start..start + width) else {
+            return Ok(None);
+        };
+        if token[0] != b'"' || token[width - 1] != b'"' || &token[1..width - 1] != name.as_bytes() {
+            return Ok(None);
+        }
+        self.increment_member()?;
+        self.cursor += width;
+        Ok(Some(start))
+    }
+
+    fn fits_record(&self, width: usize) -> bool {
+        self.record_start.is_some_and(|start| {
+            width <= MAX_RECORD_BYTES && self.cursor - start <= MAX_RECORD_BYTES - width
+        })
+    }
+
+    pub(super) fn decode_object_key(
         &mut self,
         workspace: &mut ReaderWorkspace,
-        object: u32,
-    ) -> Result<ParsedString, ReadError> {
+    ) -> Result<usize, ReadError> {
         if self.peek() != Some(b'"') {
             return Err(self.syntax_error());
         }
-        self.increment_member(workspace)?;
-        let parsed = self.parse_string(workspace, true)?;
+        self.increment_member()?;
+        self.parse_string(workspace, true)
+            .map(|key| key.quote_offset)
+    }
+
+    fn read_object_key(
+        &mut self,
+        workspace: &mut ReaderWorkspace,
+        object: u32,
+    ) -> Result<(), ReadError> {
+        let offset = self.decode_object_key(workspace)?;
+        self.track_decoded_key(workspace, object, offset)
+    }
+
+    pub(super) fn track_decoded_key(
+        &self,
+        workspace: &mut ReaderWorkspace,
+        object: u32,
+        offset: usize,
+    ) -> Result<(), ReadError> {
         let key = workspace.string_scratch.as_slice();
         let hash = self.hash_key(key);
-        self.check_duplicate(workspace, object, hash, key, parsed.quote_offset)?;
+        self.check_duplicate(workspace, object, hash, key, offset)?;
         Self::append_key(
             &mut workspace.key_storage,
             &mut workspace.keys,
             object,
             hash,
             key,
-        )?;
-        Ok(parsed)
+        )
     }
 
     pub(super) fn require_colon(&mut self) -> Result<(), ReadError> {
@@ -548,14 +592,15 @@ impl<'a> JsonReader<'a> {
         }
     }
 
-    fn increment_member(&self, workspace: &ReaderWorkspace) -> Result<(), ReadError> {
+    fn increment_member(&mut self) -> Result<(), ReadError> {
         self.check_record_byte_available()?;
-        if workspace.keys.len() >= MAX_RECORD_MEMBERS {
+        if self.members >= MAX_RECORD_MEMBERS {
             return Err(ReadError::Limit {
                 name: "max_record_members",
                 value: MAX_RECORD_MEMBERS,
             });
         }
+        self.members += 1;
         Ok(())
     }
 

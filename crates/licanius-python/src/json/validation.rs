@@ -10,7 +10,7 @@ use crate::errors::map_core_error;
 use crate::scalar_conversion::{parse_json_number, parse_text_value};
 
 use super::output::{JsonOutputBuilder, OutputValue};
-use super::reader::{JsonReader, RecordKind};
+use super::reader::{JsonReader, ReadError, RecordKind};
 use super::{JsonError, JsonOptions, JsonWorkspace};
 
 pub(super) struct JsonScanner<'a, 'py> {
@@ -102,15 +102,30 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
         if empty {
             return Ok(());
         }
+        let mut next = 0;
         loop {
-            self.reader
-                .read_object_key(&mut self.workspace.reader, object)?;
-            let key_text = std::str::from_utf8(&self.workspace.reader.string_scratch)
-                .expect("decoded JSON keys contain UTF-8");
-            let field_index = self.schema.field_index(key_text);
-            let extra_name = (field_index.is_none()).then(|| BoundedText::<256>::new(key_text));
-            self.reader.require_colon()?;
+            let matched = match self.schema.fields().get(next) {
+                Some(field) if unescaped_name(&field.name) => self.reader.match_key(&field.name)?,
+                _ => None,
+            };
+            let (field_index, offset) = if let Some(offset) = matched {
+                (Some(next), offset)
+            } else {
+                let offset = self.reader.decode_object_key(&mut self.workspace.reader)?;
+                let key = std::str::from_utf8(&self.workspace.reader.string_scratch)
+                    .expect("decoded JSON keys contain UTF-8");
+                (self.schema.field_index(key), offset)
+            };
             if let Some(index) = field_index {
+                if self.workspace.seen_fields[index] {
+                    return Err(ReadError::Document {
+                        code: "duplicate_key",
+                        offset,
+                    }
+                    .into());
+                }
+                next = index + 1;
+                self.reader.require_colon()?;
                 self.workspace.seen_fields[index] = true;
                 let code = self.parse_declared_value(index, 2)?;
                 self.workspace.field_codes[index] = code;
@@ -118,8 +133,13 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                     self.discard_output();
                 }
             } else {
-                self.workspace
-                    .push_extra(extra_name.expect("extra key has a name"))?;
+                self.reader
+                    .track_decoded_key(&mut self.workspace.reader, object, offset)?;
+                let key = std::str::from_utf8(&self.workspace.reader.string_scratch)
+                    .expect("decoded JSON keys contain UTF-8");
+                let name = BoundedText::<256>::new(key);
+                self.reader.require_colon()?;
+                self.workspace.push_extra(name)?;
                 self.discard_output();
                 self.reader.skip_value(&mut self.workspace.reader, 2)?;
             }
@@ -285,4 +305,10 @@ fn is_numeric_or_bool(primitive: PrimitiveType) -> bool {
             | PrimitiveType::Float64
             | PrimitiveType::Bool
     )
+}
+
+fn unescaped_name(name: &str) -> bool {
+    !name
+        .bytes()
+        .any(|byte| byte < 0x20 || matches!(byte, b'"' | b'\\'))
 }
