@@ -1,7 +1,9 @@
 import gzip
 import json
 import sys
+from argparse import Namespace
 from dataclasses import replace
+from io import StringIO
 from pathlib import Path
 
 import pytest
@@ -120,3 +122,21 @@ def test_pyarrow_adapter_returns_an_empty_report_without_running_compute(monkeyp
     case = peers.PATCH_CASES["patch-empty"]
     route = build_route("pyarrow", case, b"[]")
     assert route.verify(route.call(), True) == {"findings": 0, "samples": 0}
+
+
+def test_timing_worker_waits_for_start_before_calling_adapter(monkeypatch, capsys, tmp_path):
+    payload = tmp_path / "empty.json"
+    payload.write_bytes(b"[]")
+
+    def unexpected_call():
+        pytest.fail("timing worker started before the parent signaled readiness")
+
+    route = peers.Route(unexpected_call, lambda *_args: {}, "empty fixture")
+    monkeypatch.setattr(peers, "build_route", lambda *_args: route)
+    monkeypatch.setattr(sys, "stdin", StringIO(""))
+    args = Namespace(case=["patch-empty"], engine=["pydantic"], input=payload, rss=False)
+
+    with pytest.raises(RuntimeError, match="missing benchmark start signal"):
+        peers.worker(args)
+
+    assert json.loads(capsys.readouterr().out) == {"ready": True, "paths": []}

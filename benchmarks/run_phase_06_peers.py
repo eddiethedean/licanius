@@ -486,9 +486,9 @@ def worker(args):
         # Load the high-water counter before the parent samples baseline RSS.
         process_high_water_bytes()
     print(json.dumps({"ready": True, "paths": paths}), flush=True)
+    if sys.stdin.readline().strip() != "start":
+        raise RuntimeError("missing benchmark start signal")
     if args.rss:
-        if sys.stdin.readline().strip() != "start":
-            raise RuntimeError("missing RSS start signal")
         result = route.call()
         high_water = process_high_water_bytes()
         print("sample_complete", flush=True)
@@ -537,7 +537,8 @@ def run_process(args, artifact, case, engine, path, psutil, rss=False):
             if any(Path(path).resolve() not in artifact.verified_files for path in ready["paths"]):
                 raise RuntimeError("worker imported outside the verified wheel")
             memory = common.sample_call_rss(process, psutil, 0.5) if rss else {}
-            stdout, stderr = process.communicate()
+            # Keep the result out of the buffer used to read the readiness line.
+            stdout, stderr = process.communicate(None if rss else "start\n")
             if process.returncode:
                 raise RuntimeError(f"{case.name} {engine}: {stderr}")
             return {**json.loads(stdout), **memory}
