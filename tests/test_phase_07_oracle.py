@@ -1,0 +1,234 @@
+"""Handwritten fixture expectations and a schema-independent recursive oracle."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+import json
+import random
+import sys
+import threading
+from time import monotonic
+from typing import Annotated
+
+import pytest
+
+from licanius import MaxLength, PositiveInt, ValidationModel
+from test_phase_07_rows import Order, OrderDict, VALID
+
+
+class Item(ValidationModel):
+    quantity: PositiveInt | None
+
+
+class Mixed(ValidationModel):
+    items: Annotated[list[Item | None], MaxLength(2)] | None
+    other: Item
+
+
+# The reference specification is deliberately handwritten. It uses neither the
+# Licanius declaration compiler nor its descriptors, rules, or diagnostic types.
+ITEM_SPEC = ("object", True, (("quantity", ("integer", True, None)),))
+RECORD_SPEC = ("object", False, (
+    ("items", ("list", True, ITEM_SPEC)),
+    ("other", ("object", False, ITEM_SPEC[2])),
+))
+
+
+def reference(value, spec, path=()):
+    kind, nullable, children = spec
+    if value is None and path:
+        if not nullable:
+            yield "null_not_allowed", path
+        return
+    if kind == "object":
+        if type(value) is not dict:
+            yield ("type_mismatch" if path else "invalid_row"), path
+            return
+        for name, child_spec in children:
+            if name in value:
+                yield from reference(value[name], child_spec, path + (name,))
+            else:
+                yield "missing_field", path + (name,)
+        known = {name for name, _ in children}
+        for name in value:
+            if type(name) is not str:
+                yield "invalid_key", path
+            elif name not in known:
+                yield "extra_field", path + (name,)
+    elif kind == "list":
+        if type(value) is not list:
+            yield "type_mismatch", path
+            return
+        if len(value) > 2:
+            yield "max_length", path
+        for index, child in enumerate(value):
+            yield from reference(child, children, path + (index,))
+    elif type(value) is not int:
+        yield "type_mismatch", path
+    elif value <= 0:
+        yield "lower_bound", path
+
+
+def _mixed_rows():
+    rng = random.Random(80427)
+    leaves = (None, "", True, 0, -1, 2, "2")
+
+    def item():
+        options = (None, 17, {}, {"quantity": rng.choice(leaves)}, {"quantity": 1, "extra": 2})
+        return rng.choice(options)
+
+    for _ in range(1200):
+        options = (None, {}, False, [item() for _ in range(rng.randrange(5))])
+        row = {}
+        if rng.randrange(5):
+            row["other"] = item()
+        if rng.randrange(5):
+            row["items"] = rng.choice(options)
+        if rng.randrange(4) == 0:
+            row["unknown"] = {"unused": True}
+        yield rng.choice([row, row, row, None, []])
+
+
+def test_seeded_nested_reference_parity():
+    rows = list(_mixed_rows())
+    payload = json.dumps(rows, ensure_ascii=False).encode()
+    expected = [
+        (index, code, path)
+        for index, row in enumerate(rows)
+        for code, path in reference(row, RECORD_SPEC)
+    ]
+    schema = Mixed.compile()
+    for cap in (0, 1, 100, len(expected) + 1):
+        for report in (schema.validate_rows(rows, max_errors=cap), schema.validate_json(payload, max_errors=cap)):
+            assert (report.rows_examined, report.error_count) == (len(rows), len(expected))
+            assert [(issue.row, issue.code, issue.path) for issue in report.errors] == expected[:cap]
+            assert report.truncated == (len(expected) > cap)
+
+
+class LengthOrder(ValidationModel):
+    items: Annotated[list[PositiveInt | None], MaxLength(1)] | None
+
+
+def test_nested_length_and_child_precedence():
+    schema = LengthOrder.compile()
+    row = {"items": [None, 0]}
+    payload = b'[{"items":[null,0]}]'
+    expected = [("max_length", ("items",)), ("lower_bound", ("items", 1))]
+    for cap in (0, 1, 8):
+        for report in (
+            schema.validate_row(row, max_errors=cap),
+            schema.validate_rows([row], max_errors=cap),
+            schema.validate_rows([row], coerce=True, max_errors=cap),
+            schema.validate_json(payload, max_errors=cap),
+            schema.validate_json(payload, coerce=True, max_errors=cap),
+        ):
+            assert report.error_count == 2
+            assert [(issue.code, issue.path) for issue in report.errors] == expected[:cap]
+
+        for report, output in (
+            schema.coerce_rows([row], max_errors=cap), schema.coerce_json(payload, max_errors=cap),
+        ):
+            assert output is None and report.error_count == 2
+            assert [(issue.code, issue.path) for issue in report.errors] == expected[:cap]
+    assert schema.validate_row({"items": None}).valid
+    assert schema.validate_json(b'[{"items":null}]').valid
+
+
+class ModelWrapper(ValidationModel):
+    order: Order
+
+
+class DictWrapper(ValidationModel):
+    order: OrderDict
+
+
+def order_fixtures(case):
+    first = deepcopy(VALID)
+    if case in ("late-child", "capped"):
+        second = deepcopy(first)
+        second["id"] += 1
+        second["products"][1]["quantity"] = 0
+        expected = [(1, "lower_bound", ("products", 1, "quantity"))]
+        if case == "capped":
+            second["quantities"][1][1] = -1
+            expected.append((1, "lower_bound", ("quantities", 1, 1)))
+        return [first, second], expected
+    if case == "coerce":
+        first["products"][1]["quantity"] = "2"
+        return [first], [(0, "type_mismatch", ("products", 1, "quantity"))]
+    if case == "alias":
+        address = first["shipping_address"]
+        address["postal_code"] = address.pop("postalCode")
+        return [first], [
+            (0, "missing_field", ("shipping_address", "postalCode")),
+            (0, "extra_field", ("shipping_address", "postal_code")),
+        ]
+    assert case == "valid"
+    return [first], []
+
+
+@pytest.mark.parametrize("case", ("valid", "late-child", "capped", "coerce", "alias"))
+def test_nested_wrapped_model_typed_dict_parity(case):
+    orders, inner_findings = order_fixtures(case)
+    rows = [{"order": order} for order in orders]
+    payload = json.dumps(rows, ensure_ascii=False).encode()
+    expected = [(index, code, ("order", *path)) for index, code, path in inner_findings]
+
+    for schema in (ModelWrapper.compile(), DictWrapper.compile()):
+        for cap in (0, 1, 100):
+            for report in (schema.validate_rows(rows, max_errors=cap), schema.validate_json(payload, max_errors=cap)):
+                assert (report.rows_examined, report.error_count) == (len(rows), len(expected))
+                assert [(issue.row, issue.code, issue.path) for issue in report.errors] == expected[:cap]
+        for index, row in enumerate(rows):
+            report = schema.validate_row(row)
+            assert [(issue.code, issue.path) for issue in report.errors] == [
+                (code, path) for i, code, path in expected if i == index
+            ]
+        row_report, py_output = schema.coerce_rows(rows)
+        json_report, json_output = schema.coerce_json(payload)
+        assert row_report.valid == json_report.valid == (case in ("valid", "coerce"))
+        if case == "valid":
+            assert py_output is rows and json_output == [{"order": VALID}]
+            assert py_output[0] is rows[0] and py_output[0]["order"] is orders[0]
+        elif case == "coerce":
+            original, converted = orders[0], py_output[0]["order"]
+            assert py_output == json_output == [{"order": VALID}]
+            assert py_output is not rows and py_output[0] is not rows[0] and converted is not original
+            assert converted["products"] is not original["products"]
+            assert converted["products"][0] is original["products"][0]
+            assert converted["products"][1] is not original["products"][1]
+            for key in ("shipping_address", "billing_address", "tags", "quantities"):
+                assert converted[key] is original[key]
+            assert original["products"][1]["quantity"] == "2"
+        else:
+            assert py_output is None and json_output is None
+
+
+def assert_thread_runs_during(validate):
+    ready, started = threading.Event(), threading.Event()
+    timestamps = []
+
+    def observe():
+        ready.set()
+        started.wait()
+        timestamps.append(monotonic())
+
+    thread = threading.Thread(target=observe)
+    thread.start()
+    assert ready.wait(10)
+    switch_interval = sys.getswitchinterval()
+    try:
+        # Keep the event notification and native call in the same interpreter
+        # time slice. Progress should occur during a detached part of the call.
+        sys.setswitchinterval(1.0)
+        before = monotonic()
+        started.set()
+        report = validate()
+        after = monotonic()
+    finally:
+        sys.setswitchinterval(switch_interval)
+        thread.join(timeout=10)
+    assert not thread.is_alive()
+    assert len(timestamps) == 1
+    assert before <= timestamps[0] <= after
+    return report

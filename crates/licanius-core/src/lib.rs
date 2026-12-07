@@ -41,9 +41,9 @@ pub use schema::{
     PrimitiveType,
 };
 pub use schema_match::{
-    SCHEMA_ISSUE_BYTES, SchemaComparisonError, SchemaIssue, SchemaIssueCode, SchemaReport,
-    SourceField, SourceLayout, SourceType, check_record_root, compare_schema,
-    compare_schema_fields,
+    SCHEMA_ISSUE_BYTES, SchemaComparisonError, SchemaFields, SchemaIssue, SchemaIssueCode,
+    SchemaReport, SourceField, SourceLayout, SourceType, check_record_root, compare_field_layouts,
+    compare_schema, compare_schema_fields,
 };
 pub use summary::FailureCounts;
 pub use workspace::{

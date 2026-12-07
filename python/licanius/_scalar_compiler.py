@@ -1,11 +1,12 @@
 """Check and lower phase 0.5 declarations without invoking value callbacks."""
 
+from collections.abc import Callable
 from enum import Enum, EnumType, Flag
 
 from . import (
     Binary, Contains, Email, EndsWith, ExactByteLength, ExactLength, LargeBinary,
     LargeUtf8, MaxByteLength, MaxLength, MinByteLength, MinLength, NotBlank,
-    OneOf, Pattern, SchemaError, StartsWith, Url, Utf8, Uuid,
+    OneOf, Pattern, SchemaError, StartsWith, Url, Utf8, Uuid, _Length, _Literal,
 )
 
 VARIABLE = (Utf8, LargeUtf8, Binary, LargeBinary)
@@ -15,10 +16,14 @@ _LENGTH_RULES = {
     MaxByteLength: ("max_byte_length",), ExactByteLength: ("min_byte_length", "max_byte_length"),
 }
 _LITERALS = {StartsWith: "prefix", EndsWith: "suffix", Contains: "substring"}
-_FORMATS = {Email: "email", Url: "url", Uuid: "uuid"}
+_FORMATS: dict[type, str] = {Email: "email", Url: "url", Uuid: "uuid"}
 _METADATA = (*_LENGTH_RULES, *_LITERALS, *_FORMATS, NotBlank, Pattern, OneOf)
 BUDGET = 8 * 1024 * 1024
 
+
+_Member = int | float | str | bytes
+_RuleValue = int | bool | str | tuple[str, bool] | tuple[_Member, ...]
+_ScalarRules = dict[str, _RuleValue]
 
 def is_scalar_rule(rule: object) -> bool:
     return any(type(rule) is kind for kind in _METADATA)
@@ -58,7 +63,9 @@ def _enum_members(rule: OneOf) -> tuple[object, ...]:
     return tuple(values)
 
 
-def _membership(rule: OneOf, primitive: str, admit) -> tuple:
+def _membership(
+    rule: OneOf, primitive: str, admit: Callable[[int], None],
+) -> tuple[_Member, ...]:
     values = _enum_members(rule) if rule._from_enum else rule._values
     if not 1 <= len(values) <= 4096:
         raise SchemaError("OneOf requires 1 through 4096 allowed values")
@@ -69,20 +76,20 @@ def _membership(rule: OneOf, primitive: str, admit) -> tuple:
         bool if primitive == "Bool" else int
     )
     payload = 0
-    seen = set()
+    seen: set[_Member] = set()
     for value in values:
-        if type(value) is not expected:
+        if type(value) is not expected or not isinstance(value, (int, float, str, bytes)):
             raise SchemaError("OneOf member must have the exact declared scalar type")
-        if expected is int:
+        if type(value) is int:
             # Keep oversized Python integers out of hashing and the native bridge.
             width = int(primitive.removeprefix("UInt").removeprefix("Int"))
             signed = primitive.startswith("Int")
             if not (-(1 << (width - 1)) if signed else 0) <= value < (1 << (width - signed)):
                 raise SchemaError("OneOf member is outside the declared integer domain")
-        if expected is float and not (-float("inf") < value < float("inf")):
+        if type(value) is float and not (-float("inf") < value < float("inf")):
             raise SchemaError("OneOf requires finite floats")
-        if expected in (str, bytes):
-            length = len(_encoded_text(value)) if expected is str else len(value)
+        if type(value) is str or type(value) is bytes:
+            length = len(_encoded_text(value)) if type(value) is str else len(value)
             if length > 4096:
                 raise SchemaError("OneOf member exceeds 4096 bytes")
             payload += length
@@ -93,11 +100,14 @@ def _membership(rule: OneOf, primitive: str, admit) -> tuple:
         if value in seen:
             raise SchemaError("OneOf contains duplicate canonical values")
         seen.add(value)
-    return tuple(sorted(values))
+    return tuple(sorted(seen))
 
 
-def lower_scalar_rules(primitive: str, metadata: list[object], remaining: int) -> tuple[dict | None, int]:
-    compiled = {}
+def lower_scalar_rules(
+    primitive: str, metadata: list[object], remaining: int,
+) -> tuple[_ScalarRules | None, int]:
+    compiled: _ScalarRules = {}
+    lengths: dict[str, int] = {}
 
     def admit(size: int) -> None:
         nonlocal remaining
@@ -109,29 +119,31 @@ def lower_scalar_rules(primitive: str, metadata: list[object], remaining: int) -
         if not is_scalar_rule(rule):
             continue
         admit(24)
-        kind = type(rule)
-        if kind in _LENGTH_RULES:
-            if type(rule.value) is not int or not 0 <= rule.value <= (1 << 63) - 1:
+        if isinstance(rule, _Length):
+            length = rule.value
+            if type(length) is not int or not 0 <= length <= (1 << 63) - 1:
                 raise SchemaError("length limits require an exact integer in 0..2**63-1")
-            for key in _LENGTH_RULES[kind]:
+            for key in _LENGTH_RULES[type(rule)]:
                 choose = max if key.startswith("min") else min
-                compiled[key] = choose(rule.value, compiled.get(key, rule.value))
+                lengths[key] = choose(length, lengths.get(key, length))
             continue
-        if kind in _LITERALS:
+        value: _RuleValue
+        if isinstance(rule, _Literal):
             admit(len(_encoded_text(rule.value)))
-            key, value = _LITERALS[kind], rule.value
-        elif kind is Pattern:
+            key, value = _LITERALS[type(rule)], rule.value
+        elif isinstance(rule, Pattern):
             admit(len(_encoded_text(rule.expr)))
             if type(rule.mode) is not str or rule.mode not in ("search", "full"):
                 raise SchemaError("Pattern mode must be search or full")
             key, value = "pattern", (rule.expr, rule.mode == "full")
-        elif kind is NotBlank:
+        elif isinstance(rule, NotBlank):
             key, value = "not_blank", True
-        elif kind is OneOf:
+        elif isinstance(rule, OneOf):
             key, value = "membership", _membership(rule, primitive, admit)
         else:
-            key, value = "format", _FORMATS[kind]
+            key, value = "format", _FORMATS[type(rule)]
         if key in compiled and compiled[key] != value:
             raise SchemaError(f"conflicting {key} constraints")
         compiled[key] = value
+    compiled.update(lengths)
     return compiled or None, remaining

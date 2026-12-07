@@ -1,15 +1,15 @@
 //! Nested fixed-schema JSON validation for Phase 0.7.
 
-use std::mem::size_of;
+use std::{convert::Infallible, mem::size_of};
 
 use licanius_core::{
-    BoundedText, CompiledSchema, ErrorCode, PatternScratch, PrimitiveType, ScalarValue,
-    bounded_text, checked_count_add,
+    BoundedText, CompiledField, CompiledSchema, CoreError, ErrorCode, PatternScratch,
+    PrimitiveType, ScalarValue, checked_count_add,
 };
-use pyo3::exceptions::PyMemoryError;
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyString, PyTuple};
+use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyString};
 
+use crate::diagnostic_path::{CapturedName, Segment as PathSegment, path_to_tuple};
 use crate::errors::{
     NativeCountOverflowError, NativeJsonDocumentError, NativeLimitExceededError,
     NativeMemoryBudgetError, NativeUnsupportedInputError, map_core_error, memory_budget_error,
@@ -24,15 +24,6 @@ use super::{JsonComponents, JsonOptions};
 const MAX_PATH: usize = 16;
 const MAX_RECORD_MEMBERS: usize = 4_096;
 
-#[derive(Clone, Copy, Default)]
-enum PathSegment {
-    #[default]
-    Empty,
-    Field(u32),
-    Index(usize),
-    Extra,
-}
-
 #[derive(Clone)]
 struct NestedIssue {
     row: u64,
@@ -40,13 +31,13 @@ struct NestedIssue {
     code: ErrorCode,
     path: [PathSegment; MAX_PATH],
     path_len: u8,
-    extra_name: Option<BoundedText<256>>,
+    extra_name: Option<CapturedName>,
 }
 
 #[derive(Clone)]
 struct MemberSpan {
     field_index: Option<usize>,
-    extra_name: Option<BoundedText<256>>,
+    extra_name: Option<CapturedName>,
     start: usize,
     end: usize,
 }
@@ -63,21 +54,16 @@ struct Workspace {
 }
 
 #[derive(Debug)]
-enum ScanError {
+enum ScanError<E> {
     Reader(ReadError),
     CountOverflow,
-    Python(PyErr),
+    Core(CoreError),
+    Output(E),
 }
 
-impl From<ReadError> for ScanError {
+impl<E> From<ReadError> for ScanError<E> {
     fn from(error: ReadError) -> Self {
         Self::Reader(error)
-    }
-}
-
-impl From<PyErr> for ScanError {
-    fn from(error: PyErr) -> Self {
-        Self::Python(error)
     }
 }
 
@@ -153,20 +139,50 @@ pub(super) fn validate(
     })?;
     let plan = estimate_workspace(schema, nested, options.max_errors, options.output)?;
     let mut workspace = Workspace::new(schema, plan, options.memory_budget, py)?;
-    let mut scanner = Scanner {
-        reader: JsonReader::new(bytes.as_bytes()),
-        schema,
-        nested,
-        workspace: &mut workspace,
-        py,
-        coerce: options.coerce,
-        max_rows: options.max_rows,
-        memory_budget: options.memory_budget,
-        output: options.output.then(|| PyList::empty(py)),
+    let payload = bytes.as_bytes();
+    py.check_signals()?;
+    let output = if options.output {
+        let mut signal = None;
+        let mut scanner = Scanner {
+            reader: JsonReader::with_checkpoint(payload, || crate::check_scan_signals(&mut signal)),
+            schema,
+            nested,
+            workspace: &mut workspace,
+            builder: PythonOutput(py),
+            coerce: options.coerce,
+            max_rows: options.max_rows,
+            output: Some(PyList::empty(py)),
+        };
+        let result = scanner.scan();
+        let output = scanner.output.map(Bound::unbind);
+        result
+            .map_err(|error| map_scan_error(py, error, signal, options.memory_budget, |err| err))?;
+        output
+    } else {
+        let mut signal = None;
+        // The attached owner of these exact immutable bytes outlives the
+        // detached borrow. ReportOnly carries no Python objects.
+        let result = py.detach(|| {
+            Scanner {
+                reader: JsonReader::with_checkpoint(payload, || {
+                    crate::check_scan_signals(&mut signal)
+                }),
+                schema,
+                nested,
+                workspace: &mut workspace,
+                builder: ReportOnly,
+                coerce: options.coerce,
+                max_rows: options.max_rows,
+                output: None,
+            }
+            .scan()
+        });
+        result.map_err(|error| {
+            map_scan_error(py, error, signal, options.memory_budget, |err| match err {})
+        })?;
+        None
     };
-    scanner.scan().map_err(|error| map_scan_error(py, error))?;
-    let output = scanner.output.take().map(Bound::unbind);
-    drop(scanner);
+    py.check_signals()?;
     let report = render_report(py, nested, &workspace)?;
     Ok((report, output))
 }
@@ -234,13 +250,12 @@ impl Workspace {
         .try_fold(0usize, usize::checked_add)
     }
 
-    fn record(&mut self, issue: NestedIssue) -> Result<(), ScanError> {
-        self.error_count =
-            checked_count_add(self.error_count, 1).ok_or(ScanError::CountOverflow)?;
+    fn record(&mut self, issue: NestedIssue) -> Option<()> {
+        self.error_count = checked_count_add(self.error_count, 1)?;
         if self.issues.len() < self.max_errors {
             self.issues.push(issue);
         }
-        Ok(())
+        Some(())
     }
 
     fn begin_row(&mut self) {
@@ -249,25 +264,111 @@ impl Workspace {
     }
 }
 
-struct Scanner<'a, 'py> {
-    reader: JsonReader<'a>,
+enum Leaf<'a> {
+    Null,
+    Text(&'a str),
+    Scalar(ScalarValue),
+}
+
+trait Output {
+    type Value;
+    type Object;
+    type List;
+    type Error;
+
+    fn object(&self) -> Self::Object;
+    fn list(&self) -> Self::List;
+    fn object_value(&self, object: Self::Object) -> Self::Value;
+    fn list_value(&self, list: Self::List) -> Self::Value;
+    fn append(&self, list: &Self::List, value: Self::Value) -> Result<(), Self::Error>;
+    fn set(&self, object: &Self::Object, name: &str, value: Self::Value)
+    -> Result<(), Self::Error>;
+    fn leaf(&self, leaf: Leaf<'_>) -> Result<Self::Value, Self::Error>;
+}
+
+struct PythonOutput<'py>(Python<'py>);
+
+impl<'py> Output for PythonOutput<'py> {
+    type Value = Bound<'py, PyAny>;
+    type Object = Bound<'py, PyDict>;
+    type List = Bound<'py, PyList>;
+    type Error = PyErr;
+
+    fn object(&self) -> Self::Object {
+        PyDict::new(self.0)
+    }
+
+    fn list(&self) -> Self::List {
+        PyList::empty(self.0)
+    }
+
+    fn object_value(&self, object: Self::Object) -> Self::Value {
+        object.into_any()
+    }
+
+    fn list_value(&self, list: Self::List) -> Self::Value {
+        list.into_any()
+    }
+
+    fn append(&self, list: &Self::List, value: Self::Value) -> PyResult<()> {
+        list.append(value)
+    }
+
+    fn set(&self, object: &Self::Object, name: &str, value: Self::Value) -> PyResult<()> {
+        object.set_item(name, value)
+    }
+
+    fn leaf(&self, leaf: Leaf<'_>) -> PyResult<Self::Value> {
+        match leaf {
+            Leaf::Null => Ok(self.0.None().into_bound(self.0)),
+            Leaf::Text(text) => PyString::from_bytes(self.0, text.as_bytes()).map(Bound::into_any),
+            Leaf::Scalar(value) => box_scalar(self.0, value).map(|value| value.into_bound(self.0)),
+        }
+    }
+}
+
+struct ReportOnly;
+
+impl Output for ReportOnly {
+    type Value = ();
+    type Object = ();
+    type List = ();
+    type Error = Infallible;
+
+    fn object(&self) {}
+    fn list(&self) {}
+    fn object_value(&self, (): ()) {}
+    fn list_value(&self, (): ()) {}
+    fn append(&self, (): &(), (): ()) -> Result<(), Infallible> {
+        Ok(())
+    }
+    fn set(&self, (): &(), _: &str, (): ()) -> Result<(), Infallible> {
+        Ok(())
+    }
+    fn leaf(&self, _: Leaf<'_>) -> Result<(), Infallible> {
+        Ok(())
+    }
+}
+
+struct Scanner<'a, O: Output, F> {
+    reader: JsonReader<'a, F>,
     schema: &'a CompiledSchema,
     nested: &'a NestedSchema,
     workspace: &'a mut Workspace,
-    py: Python<'py>,
+    builder: O,
     coerce: bool,
     max_rows: Option<usize>,
-    memory_budget: usize,
-    output: Option<Bound<'py, PyList>>,
+    output: Option<O::List>,
 }
 
-impl Scanner<'_, '_> {
-    fn scan(&mut self) -> Result<(), ScanError> {
+impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
+    fn scan(&mut self) -> Result<(), ScanError<O::Error>> {
         if !self.reader.begin_document()? {
             return Ok(());
         }
         let mut row = 0usize;
         loop {
+            self.reader.checkpoint()?;
             let kind = self
                 .reader
                 .begin_record(&mut self.workspace.reader, row, self.max_rows)?;
@@ -290,7 +391,9 @@ impl Scanner<'_, '_> {
             if self.workspace.error_count == before
                 && let (Some(output), Some(row_output)) = (&self.output, row_output)
             {
-                output.append(row_output.bind(self.py))?;
+                self.builder
+                    .append(output, row_output)
+                    .map_err(ScanError::Output)?;
             }
             if self.workspace.error_count != 0 {
                 self.output = None;
@@ -309,16 +412,18 @@ impl Scanner<'_, '_> {
         code: ErrorCode,
         path: [PathSegment; MAX_PATH],
         path_len: usize,
-        extra_name: Option<BoundedText<256>>,
-    ) -> Result<(), ScanError> {
-        self.workspace.record(NestedIssue {
-            row,
-            field_index,
-            code,
-            path,
-            path_len: u8::try_from(path_len).map_err(|_| ScanError::CountOverflow)?,
-            extra_name,
-        })?;
+        extra_name: Option<CapturedName>,
+    ) -> Result<(), ScanError<O::Error>> {
+        self.workspace
+            .record(NestedIssue {
+                row,
+                field_index,
+                code,
+                path,
+                path_len: u8::try_from(path_len).map_err(|_| ScanError::CountOverflow)?,
+                extra_name,
+            })
+            .ok_or(ScanError::CountOverflow)?;
         if self.workspace.error_count != 0 {
             self.output = None;
         }
@@ -333,12 +438,13 @@ impl Scanner<'_, '_> {
         path: [PathSegment; MAX_PATH],
         path_len: usize,
         json_depth: usize,
-    ) -> Result<Option<Py<PyAny>>, ScanError> {
+    ) -> Result<Option<O::Value>, ScanError<O::Error>> {
+        self.reader.checkpoint()?;
         if let Node::Nullable { nullable, inner } = node {
             if self.reader.peek() == Some(b'n') {
                 self.reader.parse_literal(b"null")?;
                 if *nullable {
-                    return Ok(self.output.as_ref().map(|_| self.py.None()));
+                    return self.box_leaf(Leaf::Null);
                 }
                 self.record(
                     row,
@@ -353,7 +459,7 @@ impl Scanner<'_, '_> {
             return self.scan_node(inner, row, root_field, path, path_len, json_depth);
         }
         match node {
-            Node::Struct { fields, lookup } => {
+            Node::Struct { fields, lookup, .. } => {
                 if self.reader.peek() != Some(b'{') {
                     self.reader
                         .skip_value(&mut self.workspace.reader, json_depth)?;
@@ -369,7 +475,7 @@ impl Scanner<'_, '_> {
                 }
                 let (base, end, object_end) = self.collect_object(lookup, json_depth)?;
                 let valid_before = self.workspace.error_count;
-                let mut output_object = self.output.as_ref().map(|_| PyDict::new(self.py));
+                let mut output_object = self.output.as_ref().map(|_| self.builder.object());
                 for (index, field) in fields.iter().enumerate() {
                     if path_len >= MAX_PATH {
                         return Err(ScanError::Reader(ReadError::Limit {
@@ -413,7 +519,9 @@ impl Scanner<'_, '_> {
                         return Err(ScanError::Reader(self.reader.syntax_error()));
                     }
                     if let (Some(object), Some(value)) = (&output_object, value) {
-                        object.set_item(self.nested.name(field.name_id), value.bind(self.py))?;
+                        self.builder
+                            .set(object, self.nested.name(field.name_id), value)
+                            .map_err(ScanError::Output)?;
                     } else if self.workspace.error_count != valid_before {
                         output_object = None;
                     }
@@ -446,7 +554,7 @@ impl Scanner<'_, '_> {
                 if self.workspace.error_count != valid_before {
                     output_object = None;
                 }
-                Ok(output_object.map(|value| value.into_any().unbind()))
+                Ok(output_object.map(|value| self.builder.object_value(value)))
             }
             Node::List {
                 minimum,
@@ -480,7 +588,7 @@ impl Scanner<'_, '_> {
                 let empty = self
                     .reader
                     .begin_array(&mut self.workspace.reader, json_depth)?;
-                let mut output_list = self.output.as_ref().map(|_| PyList::empty(self.py));
+                let mut output_list = self.output.as_ref().map(|_| self.builder.list());
                 if !empty {
                     for index in 0..length {
                         if path_len >= MAX_PATH {
@@ -500,7 +608,9 @@ impl Scanner<'_, '_> {
                             json_depth + 1,
                         )?;
                         if let (Some(list), Some(value)) = (&output_list, item_value) {
-                            list.append(value.bind(self.py))?;
+                            self.builder
+                                .append(list, value)
+                                .map_err(ScanError::Output)?;
                         } else if self.workspace.error_count != 0 {
                             output_list = None;
                         }
@@ -519,7 +629,7 @@ impl Scanner<'_, '_> {
                 if self.workspace.error_count != 0 {
                     output_list = None;
                 }
-                Ok(output_list.map(|value| value.into_any().unbind()))
+                Ok(output_list.map(|value| self.builder.list_value(value)))
             }
             Node::Scalar(index) => {
                 self.scan_scalar(*index, row, root_field, path, path_len, json_depth)
@@ -532,7 +642,7 @@ impl Scanner<'_, '_> {
         &mut self,
         lookup: &std::collections::HashMap<String, usize>,
         depth: usize,
-    ) -> Result<(usize, usize, usize), ScanError> {
+    ) -> Result<(usize, usize, usize), ScanError<O::Error>> {
         self.reader.reset_for_replay(&mut self.workspace.reader);
         let base = self.workspace.members.len();
         let (object, empty) = self
@@ -544,7 +654,7 @@ impl Scanner<'_, '_> {
                 let key = std::str::from_utf8(&self.workspace.reader.string_scratch)
                     .expect("decoded JSON keys are UTF-8");
                 let field_index = lookup.get(key).copied();
-                let extra_name = field_index.is_none().then(|| BoundedText::<256>::new(key));
+                let extra_name = field_index.is_none().then(|| CapturedName::new(key));
                 self.reader
                     .track_decoded_key(&mut self.workspace.reader, object, offset)?;
                 self.reader.require_colon()?;
@@ -552,11 +662,13 @@ impl Scanner<'_, '_> {
                 self.reader
                     .skip_value(&mut self.workspace.reader, depth + 1)?;
                 let end = self.reader.cursor();
-                self.workspace.members.try_reserve(1).map_err(|_| {
-                    ScanError::Python(PyMemoryError::new_err(
-                        "could not reserve nested JSON member spans",
-                    ))
-                })?;
+                if self.workspace.members.len() == MAX_RECORD_MEMBERS {
+                    return Err(ReadError::Limit {
+                        name: "max_record_members",
+                        value: MAX_RECORD_MEMBERS,
+                    }
+                    .into());
+                }
                 self.workspace.members.push(MemberSpan {
                     field_index,
                     extra_name,
@@ -582,56 +694,46 @@ impl Scanner<'_, '_> {
         path: [PathSegment; MAX_PATH],
         path_len: usize,
         depth: usize,
-    ) -> Result<Option<Py<PyAny>>, ScanError> {
+    ) -> Result<Option<O::Value>, ScanError<O::Error>> {
         let field = self
             .schema
             .field(index)
-            .expect("nested scalar refers to a compiled schema field");
+            .ok_or(ScanError::Core(CoreError::Execution(
+                "invalid nested JSON scalar reference",
+            )))?;
         let primitive = field.spec().primitive;
         match self.reader.peek() {
             Some(b'"') => {
-                if let Some(text) = self.reader.try_borrow_string() {
-                    let (code, value) = parse_string_leaf(
-                        self.py,
-                        field,
-                        primitive,
-                        text,
-                        false,
-                        self.coerce,
-                        self.output.is_some(),
-                        self.memory_budget,
-                        &mut self.workspace.pattern,
-                    )
-                    .map_err(ScanError::Python)?;
-                    if let Some(code) = code {
-                        self.record(row, root_field, code, path, path_len, None)?;
-                        return Ok(None);
-                    }
-                    return Ok(value);
-                }
-                let parsed = self
-                    .reader
-                    .parse_string(&mut self.workspace.reader, false)?;
-                let invalid_unicode = parsed.invalid_unicode.is_some();
-                let text = std::str::from_utf8(&self.workspace.reader.string_scratch)
-                    .expect("decoded JSON string contains UTF-8");
-                let (code, value) = parse_string_leaf(
-                    self.py,
+                let (text, invalid_unicode) = if let Some(text) = self.reader.try_borrow_string() {
+                    (text, false)
+                } else {
+                    let parsed = self
+                        .reader
+                        .parse_string(&mut self.workspace.reader, false)?;
+                    let text = std::str::from_utf8(&self.workspace.reader.string_scratch).map_err(
+                        |_| {
+                            ScanError::Core(CoreError::Execution(
+                                "invalid JSON reader text scratch",
+                            ))
+                        },
+                    )?;
+                    (text, parsed.invalid_unicode.is_some())
+                };
+                match parse_string_leaf(
                     field,
-                    primitive,
                     text,
                     invalid_unicode,
                     self.coerce,
-                    self.output.is_some(),
-                    self.memory_budget,
                     &mut self.workspace.pattern,
                 )
-                .map_err(ScanError::Python)?;
-                if let Some(code) = code {
-                    self.record(row, root_field, code, path, path_len, None)?;
-                    return Ok(None);
+                .map_err(ScanError::Core)?
+                {
+                    Ok(leaf) => self.box_leaf(leaf),
+                    Err(code) => {
+                        self.record(row, root_field, code, path, path_len, None)?;
+                        Ok(None)
+                    }
                 }
-                Ok(value)
             }
             Some(b't' | b'f') => {
                 let value = self.reader.peek() == Some(b't');
@@ -720,16 +822,20 @@ impl Scanner<'_, '_> {
         root_field: Option<u32>,
         path: [PathSegment; MAX_PATH],
         path_len: usize,
-    ) -> Result<Option<Py<PyAny>>, ScanError> {
+    ) -> Result<Option<O::Value>, ScanError<O::Error>> {
         if let Some(code) = field.check_scalar(value) {
             self.record(row, root_field, code, path, path_len, None)?;
             return Ok(None);
         }
-        if self.output.is_some() {
-            Ok(Some(box_scalar(self.py, value)?))
-        } else {
-            Ok(None)
-        }
+        self.box_leaf(Leaf::Scalar(value))
+    }
+
+    fn box_leaf(&self, leaf: Leaf<'_>) -> Result<Option<O::Value>, ScanError<O::Error>> {
+        self.output
+            .as_ref()
+            .map(|_| self.builder.leaf(leaf))
+            .transpose()
+            .map_err(ScanError::Output)
     }
 }
 
@@ -750,18 +856,14 @@ fn is_numeric_or_bool(primitive: PrimitiveType) -> bool {
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn parse_string_leaf(
-    py: Python<'_>,
-    field: licanius_core::CompiledField<'_>,
-    primitive: PrimitiveType,
-    text: &str,
+fn parse_string_leaf<'a>(
+    field: CompiledField<'_>,
+    text: &'a str,
     invalid_unicode: bool,
     coerce: bool,
-    output: bool,
-    memory_budget: usize,
     pattern: &mut PatternScratch,
-) -> PyResult<(Option<ErrorCode>, Option<Py<PyAny>>)> {
+) -> Result<Result<Leaf<'a>, ErrorCode>, CoreError> {
+    let primitive = field.spec().primitive;
     if invalid_unicode {
         let code = if primitive.is_text() {
             ErrorCode::InvalidUnicode
@@ -770,39 +872,29 @@ fn parse_string_leaf(
         } else {
             ErrorCode::TypeMismatch
         };
-        return Ok((Some(code), None));
+        return Ok(Err(code));
     }
     if primitive.is_text() {
         if let Some(rules) = field.scalar_rules() {
             let char_count = text.chars().count();
             if let Some(code) = rules.check_text_prefix(text.chars(), char_count, text.len() as u64)
             {
-                return Ok((Some(code), None));
+                return Ok(Err(code));
             }
-            if let Some(code) = rules
-                .check_text_tail(text, pattern)
-                .map_err(|error| map_core_error(py, error, memory_budget))?
-            {
-                return Ok((Some(code), None));
+            if let Some(code) = rules.check_text_tail(text, pattern)? {
+                return Ok(Err(code));
             }
         }
-        let value = output
-            .then(|| PyString::from_bytes(py, text.as_bytes()).map(|v| v.into_any().unbind()))
-            .transpose()?;
-        return Ok((None, value));
+        return Ok(Ok(Leaf::Text(text)));
     }
     if !coerce || !is_numeric_or_bool(primitive) {
-        return Ok((Some(ErrorCode::TypeMismatch), None));
+        return Ok(Err(ErrorCode::TypeMismatch));
     }
-    let scalar = match parse_text_value(text, primitive) {
-        Ok(value) => value,
-        Err(code) => return Ok((Some(code), None)),
-    };
-    if let Some(code) = field.check_scalar(scalar) {
-        return Ok((Some(code), None));
-    }
-    let value = output.then(|| box_scalar(py, scalar)).transpose()?;
-    Ok((None, value))
+    Ok(parse_text_value(text, primitive).and_then(|scalar| {
+        field
+            .check_scalar(scalar)
+            .map_or(Ok(Leaf::Scalar(scalar)), Err)
+    }))
 }
 
 fn render_report(
@@ -853,7 +945,12 @@ fn render_report(
             };
             BoundedText::<256>::new(nested.name(fields[index as usize].name_id))
         });
-        let (path, path_truncated) = render_path(py, nested, issue)?;
+        let (path, path_truncated) = path_to_tuple(
+            py,
+            &issue.path[..issue.path_len as usize],
+            |id| nested.name(id),
+            issue.extra_name.as_ref(),
+        )?;
         errors.append((
             issue.row,
             issue.field_index,
@@ -867,52 +964,13 @@ fn render_report(
     Ok(report.into())
 }
 
-fn render_path<'py>(
-    py: Python<'py>,
-    nested: &NestedSchema,
-    issue: &NestedIssue,
-) -> PyResult<(Bound<'py, PyTuple>, bool)> {
-    let mut parts = Vec::<Py<PyAny>>::new();
-    parts
-        .try_reserve_exact(issue.path_len as usize)
-        .map_err(|_| PyMemoryError::new_err("could not reserve nested JSON issue path"))?;
-    let mut bytes = 0usize;
-    let mut truncated = false;
-    for segment in issue.path.iter().take(issue.path_len as usize) {
-        match segment {
-            PathSegment::Field(id) => {
-                let name = nested.name(*id);
-                let shown = bounded_text(name, 256usize.saturating_sub(bytes));
-                truncated |= shown.len() < name.len();
-                bytes = bytes.saturating_add(shown.len());
-                parts.push(PyString::new(py, &shown).into_any().unbind());
-            }
-            PathSegment::Index(index) => {
-                bytes = bytes.saturating_add(index.to_string().len());
-                truncated |= bytes > 256;
-                parts.push(index.into_pyobject(py)?.into_any().unbind());
-            }
-            PathSegment::Extra => {
-                let name = issue
-                    .extra_name
-                    .as_ref()
-                    .map(BoundedText::as_str)
-                    .unwrap_or("");
-                let shown = bounded_text(name, 256usize.saturating_sub(bytes));
-                truncated |= shown.len() < name.len() || name.ends_with('…');
-                bytes = bytes.saturating_add(shown.len());
-                parts.push(PyString::new(py, &shown).into_any().unbind());
-            }
-            PathSegment::Empty => unreachable!(),
-        }
-    }
-    Ok((
-        PyTuple::new(py, parts.iter().map(|value| value.bind(py)))?,
-        truncated,
-    ))
-}
-
-fn map_scan_error(py: Python<'_>, error: ScanError) -> PyErr {
+fn map_scan_error<E>(
+    py: Python<'_>,
+    error: ScanError<E>,
+    signal: Option<PyErr>,
+    memory_budget: usize,
+    output_error: impl FnOnce(E) -> PyErr,
+) -> PyErr {
     match error {
         ScanError::Reader(ReadError::Document { code, offset }) => {
             let exception = NativeJsonDocumentError::new_err(format!("{code} at byte {offset}"));
@@ -931,6 +989,8 @@ fn map_scan_error(py: Python<'_>, error: ScanError) -> PyErr {
         ScanError::Reader(ReadError::CountOverflow) | ScanError::CountOverflow => {
             NativeCountOverflowError::new_err("JSON row or error count overflow")
         }
-        ScanError::Python(error) => error,
+        ScanError::Reader(ReadError::Interrupted) => crate::scan_signal_error(signal),
+        ScanError::Core(error) => map_core_error(py, error, memory_budget),
+        ScanError::Output(error) => output_error(error),
     }
 }

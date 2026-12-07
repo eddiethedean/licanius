@@ -1,21 +1,25 @@
 //! Recursive fixed-schema Python row validation for Phase 0.7.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
+use std::sync::Arc;
 
 use arrow_schema::{DataType as ArrowDataType, Field as ArrowField, Schema as ArrowSchema};
-use licanius_core::{BoundedText, CompiledSchema, ErrorCode, ScalarValue, bounded_text};
+use licanius_core::{BoundedText, CompiledSchema, ErrorCode, ScalarValue};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyString, PyTuple};
 
 use super::text::TextScratch;
-use super::{RowInput, RowRule, RowValidationConfig, row_iterator};
+use super::workspace::bounded_extra_name;
+use super::{RowInput, RowRule, RowValidationConfig, lookup_key, row_iterator};
+use crate::diagnostic_path::{CapturedName, Segment, path_to_tuple};
 use crate::errors::{
     InputLimit, NativeCountOverflowError, NativeUnsupportedInputError, memory_budget_error,
 };
 
 const MAX_SCHEMA_DEPTH: usize = 16;
 const MAX_SCHEMA_NODES: usize = 4096;
+const MAX_DESCRIPTOR_DEPTH: usize = MAX_SCHEMA_DEPTH * 2 + 1;
 const PATH_CAPACITY: usize = MAX_SCHEMA_DEPTH;
 
 #[derive(Clone)]
@@ -23,31 +27,32 @@ pub(crate) enum Node {
     Struct {
         fields: Vec<Field>,
         lookup: HashMap<String, usize>,
+        max_key_chars: usize,
     },
     List {
         minimum: Option<usize>,
         maximum: Option<usize>,
-        item: Box<Node>,
+        item: Arc<Node>,
     },
     Scalar(usize),
     Nullable {
         nullable: bool,
-        inner: Box<Node>,
+        inner: Arc<Node>,
     },
 }
 
 #[derive(Clone)]
 pub(crate) struct Field {
     pub(crate) name_id: u32,
-    pub(crate) node: Node,
+    pub(crate) node: Arc<Node>,
 }
 
 pub(crate) struct NestedSchema {
-    root: Node,
+    root: Arc<Node>,
     names: Vec<String>,
     max_active_slots: usize,
     root_fields: usize,
-    arrow_schema: Option<std::sync::Arc<ArrowSchema>>,
+    arrow_schema: Arc<ArrowSchema>,
 }
 
 impl NestedSchema {
@@ -63,67 +68,58 @@ impl NestedSchema {
         self.root_fields
     }
 
-    pub(crate) fn arrow_schema(&self) -> std::sync::Arc<ArrowSchema> {
-        std::sync::Arc::clone(
-            self.arrow_schema
-                .as_ref()
-                .expect("compiled nested schema has an Arrow schema"),
-        )
+    pub(crate) fn arrow_schema(&self) -> Arc<ArrowSchema> {
+        Arc::clone(&self.arrow_schema)
     }
 
-    fn build_arrow_schema(&self, compiled: &CompiledSchema) -> std::sync::Arc<ArrowSchema> {
-        let Node::Struct { fields, .. } = &self.root else {
-            unreachable!("nested schema root is a struct")
-        };
-        let arrow_fields = fields
-            .iter()
-            .map(|field| self.arrow_field(self.name(field.name_id), &field.node, compiled))
-            .collect::<Vec<_>>();
-        std::sync::Arc::new(ArrowSchema::new(arrow_fields))
-    }
-
-    fn arrow_field(
-        &self,
-        name: &str,
-        node: &Node,
-        compiled: &CompiledSchema,
-    ) -> std::sync::Arc<ArrowField> {
-        let (inner, nullable) = match node {
-            Node::Nullable { nullable, inner } => (inner.as_ref(), *nullable),
-            _ => (node, false),
-        };
-        std::sync::Arc::new(ArrowField::new(
-            name,
-            self.arrow_type(inner, compiled),
-            nullable,
-        ))
-    }
-
-    fn arrow_type(&self, node: &Node, compiled: &CompiledSchema) -> ArrowDataType {
-        match node {
-            Node::Nullable { inner, .. } => self.arrow_type(inner, compiled),
-            Node::Struct { fields, .. } => ArrowDataType::Struct(
-                fields
-                    .iter()
-                    .map(|field| self.arrow_field(self.name(field.name_id), &field.node, compiled))
-                    .collect::<Vec<_>>()
-                    .into(),
-            ),
-            Node::List { item, .. } => {
-                ArrowDataType::List(self.arrow_field("item", item, compiled))
-            }
-            Node::Scalar(index) => compiled.arrow_schema().field(*index).data_type().clone(),
+    pub(crate) fn root_field_index(&self, name: &str) -> Option<usize> {
+        match self.root.as_ref() {
+            Node::Struct { lookup, .. } => lookup.get(name).copied(),
+            _ => None,
         }
     }
 }
 
-#[derive(Clone, Copy, Default)]
-enum Segment {
-    #[default]
-    Empty,
-    Field(u32),
-    Index(usize),
-    Extra,
+struct ArrowDefinitions<'a> {
+    names: &'a [String],
+    compiled: &'a CompiledSchema,
+    types: HashMap<usize, ArrowDataType>,
+}
+
+impl ArrowDefinitions<'_> {
+    fn field(&mut self, name: &str, node: &Arc<Node>) -> Arc<ArrowField> {
+        let (inner, nullable) = match node.as_ref() {
+            Node::Nullable { nullable, inner } => (inner, *nullable),
+            _ => (node, false),
+        };
+        Arc::new(ArrowField::new(name, self.data_type(inner), nullable))
+    }
+
+    fn data_type(&mut self, node: &Arc<Node>) -> ArrowDataType {
+        let address = Arc::as_ptr(node).addr();
+        if let Some(data_type) = self.types.get(&address) {
+            return data_type.clone();
+        }
+        let data_type = match node.as_ref() {
+            Node::Nullable { inner, .. } => self.data_type(inner),
+            Node::Struct { fields, .. } => ArrowDataType::Struct(
+                fields
+                    .iter()
+                    .map(|field| self.field(&self.names[field.name_id as usize], &field.node))
+                    .collect::<Vec<_>>()
+                    .into(),
+            ),
+            Node::List { item, .. } => ArrowDataType::List(self.field("item", item)),
+            Node::Scalar(index) => self
+                .compiled
+                .arrow_schema()
+                .field(*index)
+                .data_type()
+                .clone(),
+        };
+        self.types.insert(address, data_type.clone());
+        data_type
+    }
 }
 
 #[derive(Clone)]
@@ -133,7 +129,7 @@ struct NestedIssue {
     code: ErrorCode,
     path: [Segment; PATH_CAPACITY],
     path_len: u8,
-    extra_name: Option<BoundedText<256>>,
+    extra_name: Option<CapturedName>,
 }
 
 struct PendingExtra(NestedIssue);
@@ -158,27 +154,35 @@ struct Workspace {
 
 impl NestedSchema {
     pub(crate) fn from_python(tree: &Bound<'_, PyAny>, schema: &CompiledSchema) -> PyResult<Self> {
-        let mut names = Vec::new();
-        let mut nodes = 0usize;
-        let root = parse_node(tree, schema, &mut names, &mut nodes, 0)?;
-        let (root_fields, max_active_slots) = match &root {
-            Node::Struct { fields, .. } => (fields.len(), active_slots(&root)),
-            _ => return Err(schema_error("nested schema root must be a struct")),
+        let mut parser = DescriptorParser {
+            schema,
+            names: Vec::new(),
+            nodes: 0,
+            active: HashSet::new(),
+            definitions: HashMap::new(),
         };
-        if nodes > MAX_SCHEMA_NODES {
-            return Err(schema_error(format!(
-                "nested schema exceeds the {MAX_SCHEMA_NODES}-node limit"
-            )));
-        }
-        let mut nested = Self {
+        let root = parser.parse(tree, 0, 1, false)?;
+        let Node::Struct { fields, .. } = root.as_ref() else {
+            return Err(schema_error("nested schema root must be a struct"));
+        };
+        let (depth, max_active_slots) = definition_bounds(&root, &mut HashMap::new(), 1)?;
+        check_depth(depth)?;
+        let root_fields = fields.len();
+        let mut arrow = ArrowDefinitions {
+            names: &parser.names,
+            compiled: schema,
+            types: HashMap::new(),
+        };
+        let ArrowDataType::Struct(fields) = arrow.data_type(&root) else {
+            return Err(schema_error("nested Arrow schema root must be a struct"));
+        };
+        Ok(Self {
             root,
-            names,
+            names: parser.names,
             max_active_slots,
             root_fields,
-            arrow_schema: None,
-        };
-        nested.arrow_schema = Some(nested.build_arrow_schema(schema));
-        Ok(nested)
+            arrow_schema: Arc::new(ArrowSchema::new(fields)),
+        })
     }
 
     pub(crate) fn validate_single(
@@ -489,7 +493,12 @@ impl NestedSchema {
         workspace: &mut Workspace,
         build_output: bool,
     ) -> PyResult<(bool, Option<Py<PyAny>>)> {
-        let Node::Struct { fields, lookup } = node else {
+        let Node::Struct {
+            fields,
+            lookup,
+            max_key_chars,
+        } = node
+        else {
             unreachable!()
         };
         enter_container(value.as_ptr() as usize, active, path_len)?;
@@ -506,10 +515,11 @@ impl NestedSchema {
         let mut extra_count = 0usize;
         for (key, item) in value.iter() {
             let exact_string = key.cast_exact::<PyString>().ok();
-            let text = exact_string
-                .as_ref()
-                .and_then(|s| s.to_str().ok().map(str::to_owned));
-            let found = text.as_deref().and_then(|s| lookup.get(s).copied());
+            let found = if let Some(key) = exact_string {
+                lookup_key(key, *max_key_chars, |name| lookup.get(name).copied())?
+            } else {
+                None
+            };
             if let Some(index) = found {
                 let Some(slot) = workspace.slots.get_mut(slot_start + index) else {
                     return Err(memory_budget_error(
@@ -528,21 +538,11 @@ impl NestedSchema {
                 } else {
                     ErrorCode::InvalidKey
                 };
-                workspace.count(root_field, code)?;
-                if pending_count < workspace.max_errors {
+                workspace.count(None, code)?;
+                if pending_count < workspace.max_errors.saturating_sub(workspace.issues.len()) {
                     let mut extra_path = path;
                     let mut extra_len = path_len;
-                    let name = if code == ErrorCode::ExtraField {
-                        exact_string.as_ref().map(|s| {
-                            let display = text
-                                .as_deref()
-                                .map(str::to_owned)
-                                .unwrap_or_else(|| s.to_string_lossy().into_owned());
-                            BoundedText::new(&display)
-                        })
-                    } else {
-                        None
-                    };
+                    let name = exact_string.map(bounded_extra_name).transpose()?;
                     if let Some(name) = name.as_ref() {
                         if extra_len < PATH_CAPACITY {
                             extra_path[extra_len] = Segment::Extra;
@@ -638,17 +638,17 @@ impl NestedSchema {
         }
         let rebuilt = PyDict::new(value.py());
         for (key, item) in value.iter() {
-            let replacement = key
-                .cast_exact::<PyString>()
-                .ok()
-                .and_then(|s| s.to_str().ok())
-                .and_then(|s| lookup.get(s).copied())
-                .and_then(|index| {
-                    workspace.slots[slot_start + index]
-                        .as_ref()?
-                        .replacement
-                        .as_ref()
-                });
+            let index = if let Ok(key) = key.cast_exact::<PyString>() {
+                lookup_key(key, *max_key_chars, |name| lookup.get(name).copied())?
+            } else {
+                None
+            };
+            let replacement = index.and_then(|index| {
+                workspace.slots[slot_start + index]
+                    .as_ref()?
+                    .replacement
+                    .as_ref()
+            });
             if let Some(replacement) = replacement {
                 rebuilt.set_item(&key, replacement.bind(value.py()))?;
             } else {
@@ -949,7 +949,7 @@ impl NestedSchema {
     }
 
     fn root_field_name(&self, index: usize) -> &str {
-        match &self.root {
+        match self.root.as_ref() {
             Node::Struct { fields, .. } => &self.names[fields[index].name_id as usize],
             _ => unreachable!(),
         }
@@ -960,48 +960,12 @@ impl NestedSchema {
         py: Python<'py>,
         issue: &NestedIssue,
     ) -> PyResult<(Bound<'py, PyTuple>, bool)> {
-        let mut values = Vec::<Py<PyAny>>::new();
-        values
-            .try_reserve_exact(issue.path_len as usize)
-            .map_err(|_| {
-                pyo3::exceptions::PyMemoryError::new_err("could not reserve error path")
-            })?;
-        let mut rendered_bytes = 0usize;
-        let mut was_truncated = false;
-        for segment in issue.path.iter().take(issue.path_len as usize) {
-            match segment {
-                Segment::Field(index) => {
-                    let remaining = 256usize.saturating_sub(rendered_bytes);
-                    let value = bounded_text(&self.names[*index as usize], remaining);
-                    was_truncated |= value.len() < self.names[*index as usize].len();
-                    rendered_bytes = rendered_bytes.saturating_add(value.len());
-                    values.push(PyString::new(py, &value).into_any().unbind());
-                }
-                Segment::Index(index) => {
-                    let value = index.to_string();
-                    rendered_bytes = rendered_bytes.saturating_add(value.len());
-                    was_truncated |= rendered_bytes > 256;
-                    values.push(index.into_pyobject(py)?.into_any().unbind());
-                }
-                Segment::Extra => {
-                    let value = issue
-                        .extra_name
-                        .as_ref()
-                        .map(BoundedText::as_str)
-                        .unwrap_or("");
-                    let remaining = 256usize.saturating_sub(rendered_bytes);
-                    let value = bounded_text(value, remaining);
-                    rendered_bytes = rendered_bytes.saturating_add(value.len());
-                    was_truncated |= value.ends_with('…');
-                    values.push(PyString::new(py, &value).into_any().unbind());
-                }
-                Segment::Empty => unreachable!(),
-            }
-        }
-        Ok((
-            PyTuple::new(py, values.iter().map(|item| item.bind(py)))?,
-            was_truncated,
-        ))
+        path_to_tuple(
+            py,
+            &issue.path[..issue.path_len as usize],
+            |id| self.name(id),
+            issue.extra_name.as_ref(),
+        )
     }
 }
 
@@ -1136,117 +1100,186 @@ impl Workspace {
     }
 }
 
-fn parse_node(
-    value: &Bound<'_, PyAny>,
-    schema: &CompiledSchema,
-    names: &mut Vec<String>,
-    nodes: &mut usize,
-    depth: usize,
-) -> PyResult<Node> {
-    let tuple = value
-        .cast_exact::<PyTuple>()
-        .map_err(|_| schema_error("malformed nested schema node"))?;
-    let tag = tuple.get_item(0)?.extract::<String>()?;
-    if tag != "nullable" {
-        *nodes = nodes
-            .checked_add(1)
-            .ok_or_else(|| schema_error("nested schema node count overflow"))?;
-        if *nodes > MAX_SCHEMA_NODES {
-            return Err(schema_error(format!(
-                "nested schema exceeds the {MAX_SCHEMA_NODES}-node limit"
-            )));
-        }
+struct DescriptorParser<'a> {
+    schema: &'a CompiledSchema,
+    names: Vec<String>,
+    nodes: usize,
+    active: HashSet<usize>,
+    definitions: HashMap<usize, Arc<Node>>,
+}
+
+impl DescriptorParser<'_> {
+    fn charge(&mut self, count: usize) -> PyResult<()> {
+        self.nodes = self
+            .nodes
+            .checked_add(count)
+            .filter(|&total| total <= MAX_SCHEMA_NODES)
+            .ok_or_else(|| {
+                schema_error(format!(
+                    "nested schema exceeds the {MAX_SCHEMA_NODES}-node limit"
+                ))
+            })?;
+        Ok(())
     }
-    match tag.as_str() {
-        "nullable" if tuple.len() == 3 => {
-            let nullable = tuple.get_item(1)?.extract::<bool>()?;
-            let inner = parse_node(&tuple.get_item(2)?, schema, names, nodes, depth)?;
-            Ok(Node::Nullable {
-                nullable,
-                inner: Box::new(inner),
-            })
+
+    fn parse(
+        &mut self,
+        value: &Bound<'_, PyAny>,
+        depth: usize,
+        descriptor_depth: usize,
+        allow_nullable: bool,
+    ) -> PyResult<Arc<Node>> {
+        if descriptor_depth > MAX_DESCRIPTOR_DEPTH {
+            return Err(schema_error(
+                "nested descriptor exceeds the physical depth limit",
+            ));
         }
-        "struct" if tuple.len() == 2 => {
-            let level = depth
-                .checked_add(1)
-                .ok_or_else(|| schema_error("nested schema depth overflow"))?;
-            check_depth(level)?;
-            let declarations = tuple.get_item(1)?.cast_into::<PyTuple>()?;
-            let mut fields = Vec::new();
-            let mut lookup = HashMap::new();
-            fields.try_reserve_exact(declarations.len()).map_err(|_| {
-                pyo3::exceptions::PyMemoryError::new_err("could not reserve nested fields")
-            })?;
-            lookup.try_reserve(declarations.len()).map_err(|_| {
-                pyo3::exceptions::PyMemoryError::new_err("could not reserve nested field lookup")
-            })?;
-            for declaration in declarations.iter() {
-                let pair = declaration
-                    .cast_exact::<PyTuple>()
-                    .map_err(|_| schema_error("malformed nested field declaration"))?;
-                if pair.len() != 2 {
-                    return Err(schema_error("malformed nested field declaration"));
-                }
-                let py_name_value = pair.get_item(0)?;
-                let py_name = py_name_value
-                    .cast_exact::<PyString>()
-                    .map_err(|_| schema_error("nested field names must be exact strings"))?;
-                let name = py_name
-                    .to_str()
-                    .map_err(|_| schema_error("nested field names must be valid UTF-8"))?
-                    .to_owned();
-                if name.is_empty() || lookup.contains_key(&name) {
+        let tuple = value
+            .cast_exact::<PyTuple>()
+            .map_err(|_| schema_error("malformed nested schema node"))?;
+        let tag_object = tuple
+            .get_item(0)
+            .map_err(|_| schema_error("missing nested schema tag"))?;
+        let tag = tag_object
+            .cast_exact::<PyString>()
+            .map_err(|_| schema_error("invalid nested schema tag"))?
+            .to_str()
+            .map_err(|_| schema_error("invalid nested schema tag"))?;
+        if tag == "nullable" {
+            if !allow_nullable || tuple.len() != 3 {
+                return Err(schema_error("invalid nested nullable wrapper"));
+            }
+            let nullable = tuple
+                .get_item(1)?
+                .extract::<bool>()
+                .map_err(|_| schema_error("invalid nested nullability flag"))?;
+            let inner = self.parse(&tuple.get_item(2)?, depth, descriptor_depth + 1, false)?;
+            return Ok(Arc::new(Node::Nullable { nullable, inner }));
+        }
+        let identity = value.as_ptr().addr();
+        if let Some(node) = self.definitions.get(&identity) {
+            return Ok(Arc::clone(node));
+        }
+        if !self.active.insert(identity) {
+            return Err(schema_error("recursive nested schema descriptor"));
+        }
+        self.charge(1)?;
+        let node = self.definition(tuple, tag, depth, descriptor_depth)?;
+        self.active.remove(&identity);
+        let node = Arc::new(node);
+        self.definitions.insert(identity, Arc::clone(&node));
+        Ok(node)
+    }
+
+    fn definition(
+        &mut self,
+        tuple: &Bound<'_, PyTuple>,
+        tag: &str,
+        depth: usize,
+        descriptor_depth: usize,
+    ) -> PyResult<Node> {
+        match tag {
+            "struct" if tuple.len() == 2 => {
+                let level = depth
+                    .checked_add(1)
+                    .ok_or_else(|| schema_error("nested schema depth overflow"))?;
+                check_depth(level)?;
+                let declarations = tuple
+                    .get_item(1)?
+                    .cast_into_exact::<PyTuple>()
+                    .map_err(|_| schema_error("malformed nested field declarations"))?;
+                if declarations.is_empty() {
                     return Err(schema_error(
-                        "nested field names must be nonempty and unique",
+                        "nested structs must declare at least one field",
                     ));
                 }
-                let name_id = u32::try_from(names.len())
-                    .map_err(|_| schema_error("nested field name table exceeds u32"))?;
-                names.try_reserve(1).map_err(|_| {
-                    pyo3::exceptions::PyMemoryError::new_err("could not reserve nested field names")
+                self.charge(declarations.len())?;
+                let mut fields = Vec::new();
+                let mut lookup = HashMap::new();
+                let mut max_key_chars = 0;
+                fields.try_reserve_exact(declarations.len()).map_err(|_| {
+                    pyo3::exceptions::PyMemoryError::new_err("could not reserve nested fields")
                 })?;
-                names.push(name.clone());
-                let child = parse_node(&pair.get_item(1)?, schema, names, nodes, level)?;
-                lookup.insert(name.clone(), fields.len());
-                fields.push(Field {
-                    name_id,
-                    node: child,
-                });
+                lookup.try_reserve(declarations.len()).map_err(|_| {
+                    pyo3::exceptions::PyMemoryError::new_err(
+                        "could not reserve nested field lookup",
+                    )
+                })?;
+                for declaration in declarations.iter() {
+                    let pair = declaration
+                        .cast_exact::<PyTuple>()
+                        .map_err(|_| schema_error("malformed nested field declaration"))?;
+                    if pair.len() != 2 {
+                        return Err(schema_error("malformed nested field declaration"));
+                    }
+                    let py_name_value = pair.get_item(0)?;
+                    let py_name = py_name_value
+                        .cast_exact::<PyString>()
+                        .map_err(|_| schema_error("nested field names must be exact strings"))?;
+                    let name = py_name
+                        .to_str()
+                        .map_err(|_| schema_error("nested field names must be valid UTF-8"))?
+                        .to_owned();
+                    if name.is_empty() || lookup.contains_key(&name) {
+                        return Err(schema_error(
+                            "nested field names must be nonempty and unique",
+                        ));
+                    }
+                    max_key_chars = max_key_chars.max(name.chars().count());
+                    let name_id = u32::try_from(self.names.len())
+                        .map_err(|_| schema_error("nested field name table exceeds u32"))?;
+                    self.names.try_reserve(1).map_err(|_| {
+                        pyo3::exceptions::PyMemoryError::new_err(
+                            "could not reserve nested field names",
+                        )
+                    })?;
+                    self.names.push(name.clone());
+                    let child =
+                        self.parse(&pair.get_item(1)?, level, descriptor_depth + 1, true)?;
+                    lookup.insert(name.clone(), fields.len());
+                    fields.push(Field {
+                        name_id,
+                        node: child,
+                    });
+                }
+                Ok(Node::Struct {
+                    fields,
+                    lookup,
+                    max_key_chars,
+                })
             }
-            if fields.is_empty() {
-                return Err(schema_error(
-                    "nested structs must declare at least one field",
-                ));
+            "list" if tuple.len() == 4 => {
+                let level = depth
+                    .checked_add(1)
+                    .ok_or_else(|| schema_error("nested schema depth overflow"))?;
+                check_depth(level)?;
+                let minimum = optional_usize(&tuple.get_item(1)?)?;
+                let maximum = optional_usize(&tuple.get_item(2)?)?;
+                if minimum.zip(maximum).is_some_and(|(min, max)| min > max) {
+                    return Err(schema_error("list length bounds are contradictory"));
+                }
+                self.charge(1)?;
+                let item = self.parse(&tuple.get_item(3)?, level, descriptor_depth + 1, true)?;
+                Ok(Node::List {
+                    minimum,
+                    maximum,
+                    item,
+                })
             }
-            Ok(Node::Struct { fields, lookup })
+            "scalar" if tuple.len() == 2 => {
+                let index = tuple
+                    .get_item(1)?
+                    .extract::<usize>()
+                    .map_err(|_| schema_error("invalid nested scalar index"))?;
+                if index >= self.schema.fields().len() {
+                    return Err(schema_error(
+                        "nested scalar references an unknown compiled field",
+                    ));
+                }
+                Ok(Node::Scalar(index))
+            }
+            _ => Err(schema_error("unknown or malformed nested schema node")),
         }
-        "list" if tuple.len() == 4 => {
-            let level = depth
-                .checked_add(1)
-                .ok_or_else(|| schema_error("nested schema depth overflow"))?;
-            check_depth(level)?;
-            let minimum = optional_usize(&tuple.get_item(1)?)?;
-            let maximum = optional_usize(&tuple.get_item(2)?)?;
-            if minimum.zip(maximum).is_some_and(|(min, max)| min > max) {
-                return Err(schema_error("list length bounds are contradictory"));
-            }
-            let item = parse_node(&tuple.get_item(3)?, schema, names, nodes, level)?;
-            Ok(Node::List {
-                minimum,
-                maximum,
-                item: Box::new(item),
-            })
-        }
-        "scalar" if tuple.len() == 2 => {
-            let index = tuple.get_item(1)?.extract::<usize>()?;
-            if index >= schema.fields().len() {
-                return Err(schema_error(
-                    "nested scalar references an unknown compiled field",
-                ));
-            }
-            Ok(Node::Scalar(index))
-        }
-        _ => Err(schema_error("unknown or malformed nested schema node")),
     }
 }
 
@@ -1264,22 +1297,54 @@ fn optional_usize(value: &Bound<'_, PyAny>) -> PyResult<Option<usize>> {
     if value.is_none() {
         Ok(None)
     } else {
-        value.extract::<usize>().map(Some)
+        value
+            .extract::<usize>()
+            .map(Some)
+            .map_err(|_| schema_error("invalid list length bound"))
     }
 }
 
-fn active_slots(node: &Node) -> usize {
-    match node {
-        Node::Struct { fields, .. } => fields.len().saturating_add(
-            fields
-                .iter()
-                .map(|field| active_slots(&field.node))
-                .max()
-                .unwrap_or(0),
-        ),
-        Node::List { item, .. } | Node::Nullable { inner: item, .. } => active_slots(item),
-        Node::Scalar(_) => 0,
+fn definition_bounds(
+    node: &Arc<Node>,
+    memo: &mut HashMap<usize, (usize, usize)>,
+    descriptor_depth: usize,
+) -> PyResult<(usize, usize)> {
+    if descriptor_depth > MAX_DESCRIPTOR_DEPTH {
+        return Err(schema_error(
+            "nested descriptor exceeds the physical depth limit",
+        ));
     }
+    let address = Arc::as_ptr(node).addr();
+    if let Some(&bounds) = memo.get(&address) {
+        return Ok(bounds);
+    }
+    let child_depth = descriptor_depth + 1;
+    let bounds = match node.as_ref() {
+        Node::Struct { fields, .. } => {
+            let (mut depth, mut slots) = (0, 0);
+            for field in fields {
+                let (child_level, child_slots) = definition_bounds(&field.node, memo, child_depth)?;
+                depth = depth.max(child_level);
+                slots = slots.max(child_slots);
+            }
+            (
+                depth + 1,
+                fields
+                    .len()
+                    .checked_add(slots)
+                    .ok_or_else(|| schema_error("nested active field slot count overflow"))?,
+            )
+        }
+        Node::List { item, .. } => {
+            let (depth, slots) = definition_bounds(item, memo, child_depth)?;
+            (depth + 1, slots)
+        }
+        Node::Nullable { inner, .. } => definition_bounds(inner, memo, child_depth)?,
+        Node::Scalar(_) => (0, 0),
+    };
+    check_depth(bounds.0)?;
+    memo.insert(address, bounds);
+    Ok(bounds)
 }
 
 fn enter_container(

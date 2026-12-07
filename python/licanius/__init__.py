@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
+from dataclasses import MISSING, dataclass, field, fields
 from typing import Annotated
 
-from . import _native, _schema_cache
-
+from . import _native as _native
+from . import _schema_cache
+from ._bridge import (
+    _option_int,
+    _report_from_native,
+    _schema_report_from_native,
+    _summary_option,
+    _translate_native_error,
+    _workers_option,
+    _workspace_estimate_from_native,
+)
 
 
 class LicaniusError(Exception):
@@ -141,6 +150,10 @@ class ValidationIssue:
         """Whether the retained nested path was shortened for diagnostics."""
         return False
 
+    def render_path(self) -> str:
+        """Render the typed path with escaping and a 256-byte UTF-8 limit."""
+        return _native.render_issue_path(self.path, self.path_truncated)
+
 
 @dataclass(frozen=True, slots=True)
 class _NestedValidationIssue(ValidationIssue):
@@ -205,22 +218,44 @@ class UInt8:
     """Exact Arrow uint8 values."""
 
 
-class UInt16: """Exact Arrow uint16 values."""
-class UInt32: """Exact Arrow uint32 values."""
+class UInt16:
+    """Exact Arrow uint16 values."""
+
+
+class UInt32:
+    """Exact Arrow uint32 values."""
+
+
 class UInt64:
     """Exact Arrow uint64 values."""
 
 
-class Int8: """Exact Arrow int8 values."""
-class Int16: """Exact Arrow int16 values."""
-class Int32: """Exact Arrow int32 values."""
-class Int64: """Exact Arrow int64 values."""
-class Float32: """Exact Arrow float32 values."""
+class Int8:
+    """Exact Arrow int8 values."""
+
+
+class Int16:
+    """Exact Arrow int16 values."""
+
+
+class Int32:
+    """Exact Arrow int32 values."""
+
+
+class Int64:
+    """Exact Arrow int64 values."""
+
+
+class Float32:
+    """Exact Arrow float32 values."""
+
+
 class Float64:
     """Exact Arrow float64 values."""
 
 
-class Bool: """Exact Arrow boolean values."""
+class Bool:
+    """Exact Arrow boolean values."""
 
 
 class _NumericConstraint:
@@ -232,7 +267,7 @@ class _NumericConstraint:
         return tuple((type(value), value) for value in values)
 
     def __eq__(self, other: object) -> bool:
-        if type(self) is not type(other):
+        if type(self) is not type(other) or not isinstance(other, _NumericConstraint):
             return NotImplemented
         return self._key() == other._key()
 
@@ -317,7 +352,7 @@ class Column:
     name: str
 
     def __eq__(self, other: object) -> bool:
-        if type(self) is not type(other):
+        if type(self) is not type(other) or not isinstance(other, Column):
             return NotImplemented
         if type(self.name) is str and type(other.name) is str:
             return self.name == other.name
@@ -456,6 +491,11 @@ class CompiledSchema:
     """Immutable compiled schema. Construct instances with ``Model.compile()``."""
 
     __slots__ = ("_native_schema", "fields", "model_name", "_annotation_aliases")
+
+    _native_schema: _native.NativeSchema
+    fields: tuple[str, ...]
+    model_name: str
+    _annotation_aliases: tuple[str | None, ...]
 
     def __init__(
         self,
@@ -678,7 +718,9 @@ class ValidationModel:
 
     @classmethod
     def _compile_uncached(cls) -> CompiledSchema:
-        native, names, aliases = _compiler.compile_model(cls, ValidationModel)
+        from ._compiler import compile_model
+
+        native, names, aliases = compile_model(cls, ValidationModel)
         return CompiledSchema(native, names, cls.__name__, annotation_aliases=aliases)
 
     @classmethod
@@ -687,18 +729,17 @@ class ValidationModel:
         _schema_cache.clear(cls)
 
 
-# These modules use the public classes defined above.
-from . import _compiler
-from ._bridge import (
-    _option_int,
-    _report_from_native,
-    _schema_report_from_native,
-    _summary_option,
-    _translate_native_error,
-    _workers_option,
-    _workspace_estimate_from_native,
-)
-from ._results import _restore_report_state
+def _restore_report_state(
+    report: SchemaIssue | ValidationIssue | ValidationReport | WorkspaceEstimate,
+    state: list[object],
+) -> None:
+    # Frozen, slotted dataclasses pickle field values in declaration order.
+    # Reports saved by older versions can omit fields added later.
+    for index, slot in enumerate(fields(report)):
+        value = state[index] if index < len(state) else slot.default
+        if value is MISSING:
+            raise ValueError(f"serialized report is missing {slot.name}")
+        object.__setattr__(report, slot.name, value)
 
 
 __all__ = [

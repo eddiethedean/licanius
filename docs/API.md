@@ -453,7 +453,8 @@ else:
 | `field: str \| None` | Bounded external source name, if available |
 | `code: str` | Stable primary diagnostic code |
 | `path: tuple[str \| int, ...]` | Typed external field names and zero-based list indices; empty for root-shape findings |
-| `path_truncated: bool` | True when a retained path exceeded the bounded path size |
+| `path_truncated: bool` | True when the path contains a shortened prefix |
+| `render_path() -> str` | Render external names and indices as `products[1].quantity`. Escaped names use quoted brackets, as in `["a.b"]`. The UTF-8 result fits in 256 bytes, including the ellipsis when shortened. |
 
 For a declared field with a `Column` mapping, use `schema.fields[issue.field_index]` to obtain its Python declaration name. Field display names may be truncated; use indices for unambiguous declared-field identity.
 

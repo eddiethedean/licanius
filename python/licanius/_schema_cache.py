@@ -13,6 +13,8 @@ class _ModelRef(weakref.ref):
 
     __slots__ = ("_identity",)
 
+    _identity: int
+
     def __new__(cls, model: type[ValidationModel], on_collect=None):
         ref = super().__new__(cls, model, on_collect)
         ref._identity = id(model)

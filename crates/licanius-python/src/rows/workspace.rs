@@ -4,10 +4,11 @@ use licanius_core::{
     checked_count_add, prefix_has_room,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PySlice, PyString};
+use pyo3::types::{PyDict, PyList, PyString};
 use std::mem::size_of;
 
 use super::text::TextScratch;
+use crate::diagnostic_path::CapturedName;
 use crate::reports::{render_failure_summary, set_validation_report_summary};
 
 #[derive(Clone, Copy)]
@@ -153,19 +154,21 @@ impl RowWorkspace {
         &mut self,
         row: u64,
         key: Option<&Bound<'_, PyAny>>,
-        py: Python<'_>,
+        _py: Python<'_>,
     ) -> PyResult<()> {
         if !prefix_has_room(self.samples.len(), self.max_errors)
             || !prefix_has_room(self.extras.len(), self.max_errors - self.samples.len())
         {
             return Ok(());
         }
-        let extra_name = key.and_then(|key| bounded_extra_name(py, key)).map(|name| {
-            // Only retained or pending extras get a name slot. Together they cannot exceed cap.
+        let extra_name = if let Some(key) = key {
+            let name = bounded_extra_name(key.cast_exact::<PyString>()?)?;
             let index = self.extra_names.len() as u32;
-            self.extra_names.push(name);
-            index
-        });
+            self.extra_names.push(BoundedText::new(name.display()));
+            Some(index)
+        } else {
+            None
+        };
         self.extras.push(RowIssue {
             row,
             field_index: None,
@@ -259,11 +262,25 @@ impl RowWorkspaceLayout {
     }
 }
 
-fn bounded_extra_name(py: Python<'_>, key: &Bound<'_, PyAny>) -> Option<BoundedText<256>> {
-    let prefix = key.get_item(PySlice::new(py, 0, 257, 1)).ok()?;
-    let prefix = prefix.cast::<PyString>().ok()?;
-    let display = prefix.to_string_lossy();
-    Some(BoundedText::new(&display))
+pub(super) fn bounded_extra_name(key: &Bound<'_, PyString>) -> PyResult<CapturedName> {
+    let length = key.as_any().len()?;
+    let mut bytes = [0; 260];
+    let mut written = 0;
+    for index in 0..length {
+        // SAFETY: this is a live exact str and the index is within its length.
+        let point = unsafe { pyo3::ffi::PyUnicode_ReadChar(key.as_ptr(), index as isize) };
+        if point == u32::MAX {
+            return Err(PyErr::fetch(key.py()));
+        }
+        let character = char::from_u32(point).unwrap_or(char::REPLACEMENT_CHARACTER);
+        written += character.encode_utf8(&mut bytes[written..]).len();
+        if written > 256 {
+            break;
+        }
+    }
+    let text = std::str::from_utf8(&bytes[..written])
+        .map_err(|_| pyo3::exceptions::PyValueError::new_err("invalid encoded diagnostic key"))?;
+    Ok(CapturedName::new(text))
 }
 
 pub(super) fn row_report_to_dict(

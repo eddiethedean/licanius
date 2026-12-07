@@ -416,6 +416,7 @@ pub(super) fn validate(
             let _ = object.setattr("limit", value);
             exception
         }
+        JsonError::Reader(ReadError::Interrupted) => crate::scan_signal_error(None),
         JsonError::CountOverflow | JsonError::Reader(ReadError::CountOverflow) => {
             NativeCountOverflowError::new_err("JSON row or error count overflow")
         }

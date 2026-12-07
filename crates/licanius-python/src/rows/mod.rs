@@ -21,6 +21,24 @@ pub(super) use scalar::RowRule;
 use workspace::{RowIssue, RowWorkspace, row_report_to_dict};
 pub(super) use workspace::{RowWorkspaceLayout, RowWorkspaceMode};
 
+fn lookup_key(
+    key: &Bound<'_, PyString>,
+    max_chars: usize,
+    lookup: impl FnOnce(&str) -> Option<usize>,
+) -> PyResult<Option<usize>> {
+    // The caller established the exact str type, so len cannot dispatch to user code.
+    if key.as_any().len()? > max_chars {
+        return Ok(None);
+    }
+    match key.to_str() {
+        Ok(name) => Ok(lookup(name)),
+        Err(error) if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(key.py()) => {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct RowValidationConfig<'a> {
     pub(super) schema: &'a CompiledSchema,
@@ -202,27 +220,18 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         } else if reordered_identity.is_some() {
             reordered_identity
         } else if let Ok(string) = key.cast_exact::<PyString>() {
-            // Reject keys that cannot match a declared name before requesting
-            // UTF-8, which can allocate a full encoding cache for Unicode.
-            // SAFETY: the key is a live exact str and Python is attached.
-            // The stable ABI Unicode length accessor cannot fail for this type.
-            let length = unsafe { pyo3::ffi::PyUnicode_GetLength(string.as_ptr()) } as usize;
-            if length <= config.max_field_name_chars {
-                string.to_str().ok().and_then(|name| {
-                    if config
-                        .schema
-                        .fields()
-                        .get(position)
-                        .is_some_and(|field| field.name == name)
-                    {
-                        Some(position)
-                    } else {
-                        lookup_compiled_field(config.schema, name)
-                    }
-                })
-            } else {
-                None
-            }
+            lookup_key(string, config.max_field_name_chars, |name| {
+                if config
+                    .schema
+                    .fields()
+                    .get(position)
+                    .is_some_and(|field| field.name == name)
+                {
+                    Some(position)
+                } else {
+                    lookup_compiled_field(config.schema, name)
+                }
+            })?
         } else {
             None
         };

@@ -2,6 +2,7 @@
 use pyo3::prelude::*;
 
 mod arrow;
+mod diagnostic_path;
 mod dispatch;
 mod errors;
 mod json;
@@ -28,9 +29,24 @@ pub(crate) fn validate_count(count: usize) -> PyResult<()> {
     Ok(())
 }
 
+/// Briefly attach to check interrupts, preserving the exact Python exception
+/// at the boundary while the native scan reports an interruption.
+fn check_scan_signals(signal: &mut Option<PyErr>) -> bool {
+    *signal = Python::attach(|py| py.check_signals().err());
+    signal.is_none()
+}
+
+fn scan_signal_error(signal: Option<PyErr>) -> PyErr {
+    signal.unwrap_or_else(|| pyo3::exceptions::PyKeyboardInterrupt::new_err(()))
+}
+
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<NativeSchema>()?;
+    module.add_function(wrap_pyfunction!(
+        diagnostic_path::render_issue_path,
+        module
+    )?)?;
     module.add(
         "NativeInvalidOptionError",
         module.py().get_type::<NativeInvalidOptionError>(),

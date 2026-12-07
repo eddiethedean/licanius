@@ -22,6 +22,7 @@ pub(super) enum ReadError {
     Document { code: &'static str, offset: usize },
     Limit { name: &'static str, value: usize },
     CountOverflow,
+    Interrupted,
 }
 
 pub(super) enum RecordKind {
@@ -108,17 +109,25 @@ impl ReaderWorkspace {
     }
 }
 
-pub(super) struct JsonReader<'a> {
+pub(super) struct JsonReader<'a, F = fn() -> bool> {
     source: &'a [u8],
     cursor: usize,
     record_start: Option<usize>,
     hash_state: RandomState,
     next_object: u32,
     members: usize,
+    check_signals: F,
+    events: usize,
 }
 
 impl<'a> JsonReader<'a> {
     pub(super) fn new(source: &'a [u8]) -> Self {
+        Self::with_checkpoint(source, || true)
+    }
+}
+
+impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
+    pub(super) fn with_checkpoint(source: &'a [u8], check_signals: F) -> Self {
         Self {
             source,
             cursor: 0,
@@ -126,7 +135,20 @@ impl<'a> JsonReader<'a> {
             hash_state: RandomState::new(),
             next_object: 0,
             members: 0,
+            check_signals,
+            events: 0,
         }
+    }
+
+    pub(super) fn checkpoint(&mut self) -> Result<(), ReadError> {
+        self.events += 1;
+        if self.events == 4096 {
+            self.events = 0;
+            if !(self.check_signals)() {
+                return Err(ReadError::Interrupted);
+            }
+        }
+        Ok(())
     }
 
     /// Open the root array. Returns false for a complete empty document.
@@ -231,6 +253,9 @@ impl<'a> JsonReader<'a> {
     fn skip_whitespace(&mut self) -> Result<(), ReadError> {
         while matches!(self.peek(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
             self.consume()?;
+            if self.cursor.is_multiple_of(65_536) && !(self.check_signals)() {
+                return Err(ReadError::Interrupted);
+            }
         }
         Ok(())
     }
@@ -469,6 +494,7 @@ impl<'a> JsonReader<'a> {
         workspace: &mut ReaderWorkspace,
         depth: usize,
     ) -> Result<(), ReadError> {
+        self.checkpoint()?;
         match self.peek() {
             Some(b'"') => {
                 self.parse_string(workspace, false)?;

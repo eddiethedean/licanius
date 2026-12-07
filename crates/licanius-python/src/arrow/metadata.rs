@@ -1,8 +1,11 @@
 use arrow_array::ffi::FFI_ArrowSchema;
+use arrow_schema::DataType;
 use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
-use arrow_schema::{DataType, Field, Schema};
-use licanius_core::{CoreError, SourceField, SourceLayout, SourceType, check_record_root};
+use licanius_core::{
+    BoundedText, CoreError, SourceField, SourceLayout, SourceType, check_record_root,
+};
 use std::ffi::{CStr, c_char};
+use std::fmt::{self, Write};
 use std::mem::size_of;
 use std::ptr;
 use std::slice;
@@ -27,49 +30,17 @@ impl<'a> RecordSchema<'a> {
         decode_field(self.0.child(index)?, true)
     }
 
-    /// Convert a recursively preflighted C schema to Arrow's logical schema.
-    /// Extension markers are preserved on their field so the nested matcher
-    /// can reject them without interpreting unrelated metadata.
-    pub(super) fn to_arrow_schema(&self) -> Result<Schema, CoreError> {
-        let mut fields = Vec::new();
-        fields
-            .try_reserve_exact(self.len())
-            .map_err(|_| CoreError::Reservation("could not reserve nested Arrow schema fields"))?;
-        for index in 0..self.len() {
-            fields.push(decode_arrow_field(self.0.child(index)?)?);
-        }
-        Ok(Schema::new(fields))
+    pub(super) fn nested_field(&self, index: usize) -> Result<SchemaView<'a>, CoreError> {
+        SchemaView::new(self.0.child(index)?)
+    }
+
+    pub(super) fn preflight_nested(&self) -> Result<(), CoreError> {
+        let mut active = [0; NESTED_SCHEMA_DEPTH];
+        self.0.preflight(&mut active, 0, false)
     }
 }
 
-fn decode_arrow_field(schema: &FFI_ArrowSchema) -> Result<arrow_schema::FieldRef, CoreError> {
-    let view = SchemaView::new(schema)?;
-    let data_type = decode_arrow_type(schema, &view)?;
-    let name = schema_text(view.raw, view.raw.name)?.unwrap_or("");
-    let mut field = Field::new(name, data_type, true);
-    if has_extension_marker(schema)? {
-        let mut metadata = field.metadata().clone();
-        metadata.insert(EXTENSION_TYPE_NAME_KEY.to_owned(), "present".to_owned());
-        field = field.with_metadata(metadata);
-    }
-    Ok(std::sync::Arc::new(field))
-}
-
-fn decode_arrow_type(
-    schema: &FFI_ArrowSchema,
-    view: &SchemaView<'_>,
-) -> Result<DataType, CoreError> {
-    view.validate_children()?;
-    // Validate every nested pointer and metadata string before Arrow's
-    // convenience conversion traverses it.
-    for index in 0..view.children.len() {
-        let _ = decode_arrow_field(view.child(index)?)?;
-    }
-    if let Some(dictionary) = view.dictionary()? {
-        let _ = decode_arrow_field(dictionary)?;
-    }
-    DataType::try_from(schema).map_err(|_| malformed("unsupported or malformed nested Arrow type"))
-}
+pub(super) const NESTED_SCHEMA_DEPTH: usize = 32;
 
 // repr(C) prefix from the pinned Arrow ABI. The public child accessor
 // assumes valid shape, and metadata() interprets values as UTF-8.
@@ -89,14 +60,16 @@ fn raw_schema(schema: &FFI_ArrowSchema) -> &ArrowSchemaPrefix {
     unsafe { &*ptr::from_ref(schema).cast::<ArrowSchemaPrefix>() }
 }
 
-struct SchemaView<'a> {
+#[derive(Clone, Copy)]
+pub(super) struct SchemaView<'a> {
+    schema: &'a FFI_ArrowSchema,
     raw: &'a ArrowSchemaPrefix,
     format: &'a str,
     children: &'a [*const FFI_ArrowSchema],
 }
 
 impl<'a> SchemaView<'a> {
-    fn new(schema: &'a FFI_ArrowSchema) -> Result<Self, CoreError> {
+    pub(super) fn new(schema: &'a FFI_ArrowSchema) -> Result<Self, CoreError> {
         let raw = raw_schema(schema);
         let format =
             schema_text(raw, raw.format)?.ok_or_else(|| malformed("missing Arrow format"))?;
@@ -110,7 +83,14 @@ impl<'a> SchemaView<'a> {
         let children = if count == 0 {
             &[]
         } else {
-            if raw.children.is_null() || !raw.children.is_aligned() {
+            if raw.children.is_null()
+                || !raw.children.is_aligned()
+                || raw
+                    .children
+                    .addr()
+                    .checked_add(count * size_of::<*const FFI_ArrowSchema>())
+                    .is_none()
+            {
                 return Err(malformed("invalid Arrow schema child array"));
             }
             // SAFETY: the live export supplies count readable C pointer slots.
@@ -118,6 +98,7 @@ impl<'a> SchemaView<'a> {
             unsafe { slice::from_raw_parts(raw.children, count) }
         };
         Ok(Self {
+            schema,
             raw,
             format,
             children,
@@ -146,6 +127,157 @@ impl<'a> SchemaView<'a> {
         Ok(unsafe { dictionary.as_ref() })
     }
 
+    pub(super) fn name(&self) -> Result<&'a str, CoreError> {
+        schema_text(self.raw, self.raw.name)?.ok_or_else(|| malformed("missing Arrow field name"))
+    }
+
+    pub(super) fn nested_matches(&self, expected: &DataType) -> Result<bool, CoreError> {
+        let schema = self.schema;
+        if self.dictionary()?.is_some() || has_extension_marker(schema)? {
+            return Ok(false);
+        }
+        match expected {
+            DataType::Struct(fields) if self.format == "+s" => {
+                if fields.len() != self.children.len() {
+                    return Ok(false);
+                }
+                for (index, field) in fields.iter().enumerate() {
+                    let child = Self::new(self.child(index)?)?;
+                    if child.name()? != field.name() || !child.nested_matches(field.data_type())? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            DataType::List(item) if self.format == "+l" => {
+                Self::new(self.child(0)?)?.nested_matches(item.data_type())
+            }
+            _ => Ok(!self.format.starts_with('+')
+                && decode_unencoded_type(schema, self)? == SourceType::from(expected)
+                && matches!(SourceType::from(expected), SourceType::Scalar(_))),
+        }
+    }
+
+    pub(super) fn describe(&self) -> BoundedText<128> {
+        describe_type(|out| self.write_type(out))
+    }
+
+    fn write_type(&self, out: &mut TypeDescription) -> fmt::Result {
+        if !self.raw.dictionary.is_null() {
+            return out.write_str("Dictionary");
+        }
+        let name = match self.format {
+            "+s" => {
+                out.write_str("Struct<")?;
+                for index in 0..self.children.len() {
+                    if index != 0 {
+                        out.write_str(", ")?;
+                    }
+                    let child = Self::new(self.child(index).map_err(|_| fmt::Error)?)
+                        .map_err(|_| fmt::Error)?;
+                    out.write_str(child.name().map_err(|_| fmt::Error)?)?;
+                    out.write_str(": ")?;
+                    child.write_type(out)?;
+                }
+                out.write_str(">")?;
+                ""
+            }
+            "+l" => {
+                out.write_str("List<")?;
+                Self::new(self.child(0).map_err(|_| fmt::Error)?)
+                    .map_err(|_| fmt::Error)?
+                    .write_type(out)?;
+                out.write_str(">")?;
+                ""
+            }
+            "+L" => "LargeList",
+            "+vl" => "ListView",
+            "+vL" => "LargeListView",
+            "+m" => "Map",
+            "+r" => "RunEndEncoded",
+            format if format.starts_with("+w:") => "FixedSizeList",
+            format if format.starts_with("+ud:") || format.starts_with("+us:") => "Union",
+            _ => decode_unencoded_type(self.schema, self)
+                .map_err(|_| fmt::Error)?
+                .name(),
+        };
+        out.write_str(name)?;
+        if has_extension_marker(self.schema).map_err(|_| fmt::Error)? {
+            out.write_str(" (extension)")?;
+        }
+        Ok(())
+    }
+
+    fn preflight(
+        &self,
+        active: &mut [usize; NESTED_SCHEMA_DEPTH],
+        depth: usize,
+        require_name: bool,
+    ) -> Result<(), CoreError> {
+        let address = ptr::from_ref(self.schema).addr();
+        if self.schema.release().is_none() {
+            return Err(malformed("Arrow schema child has no live owner"));
+        }
+        if depth >= active.len() || active[..depth].contains(&address) {
+            return Err(malformed("cyclic or excessively deep Arrow schema"));
+        }
+        active[depth] = address;
+        if require_name {
+            self.name()?;
+        } else {
+            schema_text(self.raw, self.raw.name)?;
+        }
+        self.validate_children()?;
+        has_extension_marker(self.schema)?;
+        if let Some(dictionary) = self.dictionary()? {
+            if !matches!(self.format, "c" | "C" | "s" | "S" | "i" | "I" | "l" | "L") {
+                return Err(malformed("Arrow dictionary key type must be an integer"));
+            }
+            Self::preflight_child(dictionary, active, depth, false)?;
+        }
+        match self.format {
+            "+s" | "+l" | "+L" | "+vl" | "+vL" | "+m" | "+r" => {}
+            format if format.starts_with("+ud:") || format.starts_with("+us:") => {
+                let ids = &format[4..];
+                let mut used = [false; 256];
+                let mut count = 0;
+                for id in ids.split(',').filter(|_| !ids.is_empty()) {
+                    let id = id
+                        .parse::<i8>()
+                        .map_err(|_| malformed("invalid Arrow union type id"))?;
+                    if std::mem::replace(&mut used[id as u8 as usize], true) {
+                        return Err(malformed("duplicate Arrow union type id"));
+                    }
+                    count += 1;
+                }
+                if count != self.children.len() {
+                    return Err(malformed("wrong Arrow union type id count"));
+                }
+            }
+            _ if self.raw.dictionary.is_null() => {
+                decode_unencoded_type(self.schema, self)?;
+            }
+            _ => {}
+        }
+        for index in 0..self.children.len() {
+            Self::preflight_child(self.child(index)?, active, depth, self.format == "+s")?;
+        }
+        Ok(())
+    }
+
+    fn preflight_child(
+        child: &'a FFI_ArrowSchema,
+        active: &mut [usize; NESTED_SCHEMA_DEPTH],
+        parent_depth: usize,
+        require_name: bool,
+    ) -> Result<(), CoreError> {
+        let depth = parent_depth + 1;
+        if depth >= active.len() || active[..depth].contains(&ptr::from_ref(child).addr()) {
+            return Err(malformed("cyclic or excessively deep Arrow schema"));
+        }
+        Self::new(child)?.preflight(active, depth, require_name)
+    }
+
     fn validate_children(&self) -> Result<(), CoreError> {
         let count = self.children.len();
         let expected = match self.format {
@@ -160,6 +292,71 @@ impl<'a> SchemaView<'a> {
             return Err(malformed("wrong Arrow schema child count"));
         }
         Ok(())
+    }
+}
+
+pub(super) fn describe_expected(data_type: &DataType) -> BoundedText<128> {
+    fn write_type(data_type: &DataType, out: &mut TypeDescription) -> fmt::Result {
+        match data_type {
+            DataType::Struct(fields) => {
+                out.write_str("Struct<")?;
+                for (index, field) in fields.iter().enumerate() {
+                    if index != 0 {
+                        out.write_str(", ")?;
+                    }
+                    out.write_str(field.name())?;
+                    out.write_str(": ")?;
+                    write_type(field.data_type(), out)?;
+                }
+                out.write_str(">")
+            }
+            DataType::List(item) => {
+                out.write_str("List<")?;
+                write_type(item.data_type(), out)?;
+                out.write_str(">")
+            }
+            _ => out.write_str(SourceType::from(data_type).name()),
+        }
+    }
+    describe_type(|out| write_type(data_type, out))
+}
+
+struct TypeDescription {
+    // Keep enough room for one UTF-8 character beyond the final limit,
+    // so the bounded text helper can attach the truncation marker.
+    bytes: [u8; 132],
+    len: usize,
+}
+
+impl Write for TypeDescription {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let mut take = text.len();
+        let remaining = self.bytes.len() - self.len;
+        if take > remaining {
+            take = remaining;
+            while !text.is_char_boundary(take) {
+                take -= 1;
+            }
+        }
+        self.bytes[self.len..self.len + take].copy_from_slice(&text.as_bytes()[..take]);
+        self.len += take;
+        if self.len > 128 {
+            Err(fmt::Error)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+fn describe_type(write_type: impl FnOnce(&mut TypeDescription) -> fmt::Result) -> BoundedText<128> {
+    let mut out = TypeDescription {
+        bytes: [0; 132],
+        len: 0,
+    };
+    let _ = write_type(&mut out);
+    match std::str::from_utf8(&out.bytes[..out.len]) {
+        Ok(text) => BoundedText::new(text),
+        Err(_) => BoundedText::new("unsupported"),
     }
 }
 
@@ -266,8 +463,14 @@ fn decode_unencoded_type(
         "+m" => "Map",
         "+vl" | "+vL" => "unsupported",
         format if let Some(size) = format.strip_prefix("+w:") => {
-            size.parse::<i32>()
-                .map_err(|_| malformed("invalid Arrow fixed-size list width"))?;
+            if size
+                .parse::<u32>()
+                .ok()
+                .filter(|&size| size <= i32::MAX as u32)
+                .is_none()
+            {
+                return Err(malformed("invalid Arrow fixed-size list width"));
+            }
             "FixedSizeList"
         }
         format if format.starts_with("+ud:") || format.starts_with("+us:") => "unsupported",
@@ -297,6 +500,9 @@ fn has_extension_marker(schema: &FFI_ArrowSchema) -> Result<bool, CoreError> {
     // offsets, and borrow only the bytes needed to compare a candidate key.
     let read_length = |offset: &mut usize| {
         let start = take_metadata_bytes(offset, size_of::<i32>())?;
+        if metadata.addr().checked_add(*offset).is_none() {
+            return Err(malformed("Arrow metadata address overflow"));
+        }
         // SAFETY: the producing schema owns these four length bytes. The
         // length prefix need not be aligned after a key or value.
         let length = unsafe { metadata.add(start).cast::<i32>().read_unaligned() };
@@ -305,22 +511,24 @@ fn has_extension_marker(schema: &FFI_ArrowSchema) -> Result<bool, CoreError> {
 
     let marker = EXTENSION_TYPE_NAME_KEY.as_bytes();
     let mut offset = 0;
+    let mut found = false;
     let entry_count = read_length(&mut offset)?;
     for _ in 0..entry_count {
         let key_length = read_length(&mut offset)?;
         let key_start = take_metadata_bytes(&mut offset, key_length)?;
         let value_length = read_length(&mut offset)?;
         take_metadata_bytes(&mut offset, value_length)?;
+        if metadata.addr().checked_add(offset).is_none() {
+            return Err(malformed("Arrow metadata address overflow"));
+        }
         if key_length == marker.len() {
             // SAFETY: these key bytes are part of the producer-owned metadata
             // buffer and are read only while the schema is live.
             let key = unsafe { slice::from_raw_parts(metadata.add(key_start), key_length) };
-            if key == marker {
-                return Ok(true);
-            }
+            found |= key == marker;
         }
     }
-    Ok(false)
+    Ok(found)
 }
 
 fn take_metadata_bytes(offset: &mut usize, size: usize) -> Result<usize, CoreError> {

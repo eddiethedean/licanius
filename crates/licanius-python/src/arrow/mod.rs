@@ -68,6 +68,7 @@ pub(super) struct NestedWorkspaceEstimate {
     pub(super) sample_bytes: usize,
     pub(super) path_bytes: usize,
     pub(super) summary_bytes: usize,
+    pub(super) schema_bytes: usize,
     pub(super) text_bytes: usize,
 }
 
@@ -84,6 +85,7 @@ pub(super) fn estimate_nested_workspace(
         sample_bytes: estimate.sample_bytes,
         path_bytes: estimate.path_bytes,
         summary_bytes: estimate.summary_bytes,
+        schema_bytes: estimate.schema_bytes,
         text_bytes: estimate.text_bytes,
     })
 }

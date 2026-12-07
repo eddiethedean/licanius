@@ -1,25 +1,25 @@
 from __future__ import annotations
 
-import ctypes as c
-from typing import Annotated, TypedDict
+import subprocess
+import sys
+from typing import Annotated, NotRequired, Required, TypedDict
 
 import pytest
-import pyarrow as pa
-
-from test_phase_04_ffi import TrackedArray, TrackedStream, child, patch_values, replace
 
 from licanius import (
     Column,
     Ge,
-    JsonDocumentError,
+    LimitExceededError,
+    OneOf,
     MinLength,
     PositiveFloat,
     PositiveInt,
+    ProducerError,
     MemoryBudgetError,
     SchemaError,
-    SchemaMismatchError,
     UnsupportedInputError,
     UInt64,
+    _native,
     ValidationModel,
 )
 
@@ -101,7 +101,7 @@ def test_nested_paths_preserve_punctuation_and_bound_long_segments():
 
     issue = LongName.compile().validate_row({}).errors[0]
     assert issue.path_truncated
-    assert issue.path[0].endswith("…")
+    assert issue.render_path().endswith("…")
     assert len(issue.path[0].encode("utf-8")) <= 256
 
 
@@ -202,8 +202,7 @@ def test_nested_null_missing_extra_and_summary_semantics():
     assert summary.errors == ()
     assert [(item.field_index, item.code, item.count) for item in summary.failure_summary] == [
         (0, "missing_field", 1),
-        (0, "extra_field", 1),
-        (None, "extra_field", 1),
+        (None, "extra_field", 2),
     ]
 
 
@@ -294,74 +293,6 @@ def test_required_typed_dict_declarations_match_reusable_models():
     assert model_report.errors[0].path == ("order", "products", 1, "quantity")
 
 
-def test_nested_json_matches_python_paths_and_normalizes_exact_values():
-    schema = Order.compile()
-    payload = (
-        b'[{"id":9007199254740993,"shipping_address":{"street":"1 Main",'
-        b'"city":"Albany","postalCode":"12207"},"billing_address":null,'
-        b'"products":[{"name":"bolt","price":1.5,"quantity":1},'
-        b'{"name":"nut","price":2.5,"quantity":2}],"tags":[],'
-        b'"quantities":[[],[0,2]]}]'
-    )
-    report = schema.validate_json(payload)
-    assert report.valid
-    assert report.rows_examined == 1
-
-    bad = payload.replace(b'"quantity":2', b'"quantity":0')
-    report = schema.validate_json(bad, max_errors=0)
-    assert report.error_count == 1
-    assert report.errors == ()
-    report = schema.validate_json(bad, max_errors=1)
-    assert [(item.code, item.path) for item in report.errors] == [
-        ("lower_bound", ("products", 1, "quantity")),
-    ]
-    report, normalized = schema.coerce_json(bad)
-    assert not report.valid
-    assert normalized is None
-
-    report, normalized = schema.coerce_json(payload)
-    assert report.valid
-    assert normalized[0]["id"] == 9007199254740993
-    assert normalized[0]["shipping_address"]["postalCode"] == "12207"
-    assert normalized[0]["quantities"] == [[], [0, 2]]
-
-    coercible = payload.replace(b'"quantity":2', b'"quantity":"2"')
-    strict = schema.validate_json(coercible)
-    assert [(issue.code, issue.path) for issue in strict.errors] == [
-        ("type_mismatch", ("products", 1, "quantity")),
-    ]
-    converted, normalized = schema.coerce_json(coercible)
-    assert converted.valid
-    assert normalized[0]["products"][1]["quantity"] == 2
-
-
-def test_nested_json_diagnostic_order_aliases_and_document_key_failures():
-    schema = Order.compile()
-    payload = (
-        b'[{"id":1,"shipping_address":{"street":"1 Main","city":"Albany",'
-        b'"postal_code":"12207"},"billing_address":null,"products":[],'
-        b'"tags":[],"quantities":[]}]'
-    )
-    report = schema.validate_json(payload)
-    assert [(item.code, item.path) for item in report.errors] == [
-        ("missing_field", ("shipping_address", "postalCode")),
-        ("extra_field", ("shipping_address", "postal_code")),
-        ("min_length", ("products",)),
-    ]
-
-    for invalid in (
-        b'[{"id":1,"unknown":{"\\ud800":1,"\\uD800":2}}]',
-        b'[{"id":1,"shipping_address":{"street":"a","street":"b",'
-        b'"city":"c","postalCode":"d"}}]',
-    ):
-        with pytest.raises(JsonDocumentError) as error:
-            schema.validate_json(invalid)
-        assert getattr(error.value, "code", None) in {
-            "invalid_key_unicode",
-            "duplicate_key",
-        }
-
-
 def test_optional_typed_dict_keys_are_rejected_before_input_consumption():
     class Partial(TypedDict, total=False):
         value: int
@@ -394,203 +325,268 @@ def test_local_forward_annotations_and_functional_typed_dicts_compile():
     assert DictWrapper.compile().validate_row({"item": {"values": [1, 2]}}).valid
 
 
-def test_nested_json_checks_keys_in_skipped_wrong_shape_and_unknown_subtrees():
-    class Item(ValidationModel):
-        label: str
+def test_native_nested_descriptor_rejects_repeated_nullable_wrappers():
+    fields = [("leaf", "Int64", False, None, None, ())]
+    scalar = ("scalar", 0)
+    for node in (
+        ("nullable", True, ("struct", (("x", scalar),))),
+        ("struct", (("x", ("nullable", True, ("nullable", False, scalar))),)),
+        ("struct", (("x", ()),)),
+    ):
+        with pytest.raises(ValueError):
+            _native.NativeSchema(fields, None, None, node)
+
+    code = """
+from licanius import _native
+
+fields = [("leaf", "Int64", False, None, None, ())]
+node = ("scalar", 0)
+for _ in range(100_000):
+    node = ("nullable", True, node)
+try:
+    _native.NativeSchema(fields, None, None, ("struct", (("x", node),)))
+except ValueError:
+    print("ValueError")
+else:
+    raise AssertionError("invalid descriptor was accepted")
+"""
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
+    assert (result.returncode, result.stdout.strip(), result.stderr) == (0, "ValueError", "")
+
+
+@pytest.mark.parametrize("primitive,members,other,invalid", [
+    (int, (1, 2), 3, True),
+    (UInt64, (2**53 + 1, 2**64 - 1), 0, 2**64),
+    (float, (1.5, 2.5), 3.0, float("inf")),
+    (bool, (True,), False, 1),
+    (str, ("é", "z"), "no", b"z"),
+    (bytes, (b"\x00", b"x"), b"y", "x"),
+])
+def test_nested_one_of_scalar_parity(primitive, members, other, invalid):
+    good = Annotated[primitive, OneOf(*members)]
+    declaration = {"scalar": good, "items": list[good]}
+    record = type("Record", (ValidationModel,), {"__annotations__": declaration})
+    schema = record.compile()
+    assert schema.validate_row({"scalar": members[0], "items": list(members)}).valid
+    bad = schema.validate_row({"scalar": other, "items": [members[0], other]})
+    assert [(issue.code, issue.path) for issue in bad.errors] == [
+        ("not_in_set", ("scalar",)), ("not_in_set", ("items", 1)),
+    ]
+
+    for bad_member in (OneOf(invalid), OneOf(members[0], members[0])):
+        broken = Annotated[primitive, bad_member]
+        for annotation in ({"scalar": broken, "items": list[good]}, {"items": list[broken]}):
+            model = type("Invalid", (ValidationModel,), {"__annotations__": annotation})
+            with pytest.raises(SchemaError):
+                model.compile()
+
+
+def test_required_typed_dict_wrappers():
+    class Parent(TypedDict, total=False):
+        y: Required[int]
+
+    class Child(Parent, total=False):
+        z: Annotated[Required[int | None], Ge(1)]
+
+    Functional = TypedDict("Functional", {"text": Required[str]}, total=False)
 
     class Record(ValidationModel):
-        items: list[Item]
+        child: Child
+        functional: Functional
 
     schema = Record.compile()
-    cases = (
-        (r'[{"items":[{"label":"ok","\ud800":1}]}]', "invalid_key_unicode"),
-        (r'[{"items":[],"unknown":{"\ud800":1,"\uD800":2}}]', "invalid_key_unicode"),
-        (r'[{"items":{"\ud800":1}}]', "invalid_key_unicode"),
-        (r'[{"items":[],"unknown":{"😀":1,"\uD83D\uDE00":2}}]', "duplicate_key"),
-    )
-    for text, code in cases:
-        payload = text.encode("utf-8")
-        with pytest.raises(JsonDocumentError) as error:
-            schema.validate_json(payload, max_errors=0)
-        assert error.value.code == code
+    assert schema.validate_row({"child": {"y": 1, "z": None}, "functional": {"text": "ok"}}).valid
+    issue, = schema.validate_row({"child": {"y": 1, "z": 0}, "functional": {"text": "ok"}}).errors
+    assert (issue.code, issue.path) == ("lower_bound", ("child", "z"))
 
-    long_key = "x" * 300
-    payload = ('[{"items":[],"' + long_key + '":1}]').encode("utf-8")
-    report = schema.validate_json(payload)
-    issue = next(issue for issue in report.errors if issue.code == "extra_field")
-    assert issue.path_truncated
-    assert issue.path[-1].endswith("…")
-    assert len(issue.path[-1].encode("utf-8")) <= 256
+    class OptionalBase(TypedDict, total=False):
+        omitted: int
 
+    class InheritedOptional(OptionalBase):
+        required: Required[int]
 
-def _order_arrow_batch(rows):
-    address = pa.struct([
-        pa.field("street", pa.string()),
-        pa.field("city", pa.string()),
-        pa.field("postalCode", pa.string()),
-    ])
-    product = pa.struct([
-        pa.field("name", pa.string()),
-        pa.field("price", pa.float64()),
-        pa.field("quantity", pa.int64()),
-    ])
-    schema = pa.schema([
-        pa.field("id", pa.uint64()),
-        pa.field("shipping_address", address),
-        pa.field("billing_address", address),
-        pa.field("products", pa.list_(product)),
-        pa.field("tags", pa.list_(pa.string())),
-        pa.field("quantities", pa.list_(pa.list_(pa.int64()))),
-    ])
-    return pa.RecordBatch.from_pylist(rows, schema=schema)
+    class OptionalExplicit(TypedDict):
+        omitted: NotRequired[int]
+
+    for declaration in (InheritedOptional, OptionalExplicit):
+        model = type("Invalid", (ValidationModel,), {"__annotations__": {"value": declaration}})
+        with pytest.raises(SchemaError, match="all be required"):
+            model.compile()
+
+    class Outside(ValidationModel):
+        value: Required[int]
+
+    with pytest.raises(SchemaError, match="only to TypedDict"):
+        Outside.compile()
 
 
-def test_nested_arrow_schema_and_values_match_python_order_and_paths():
-    schema = Order.compile()
-    later = {
-        **VALID,
-        "id": VALID["id"] + 1,
-        "products": [dict(item) for item in VALID["products"]],
-        "quantities": [[], [0, -1]],
-    }
-    later["products"][1]["quantity"] = 0
-    batch = _order_arrow_batch([VALID, later])
-
-    assert schema.check_schema(batch.schema).valid
-    report = schema.validate_many(batch, max_errors=1, summarize=True)
-    assert report.rows_examined == 2
-    assert report.error_count == 2
-    assert report.errors[0].row == 1
-    assert report.errors[0].path == ("products", 1, "quantity")
-    assert report.errors[0].code == "lower_bound"
-    assert report.truncated
-    assert [(item.field, item.code, item.count) for item in report.failure_summary] == [
-        ("products", "lower_bound", 1),
-        ("quantities", "lower_bound", 1),
-    ]
-
-    sliced = batch.slice(1, 1)
-    sliced_report = schema.validate_many(sliced)
-    assert sliced_report.rows_examined == 1
-    assert [(item.row, item.path) for item in sliced_report.errors] == [
-        (0, ("products", 1, "quantity")),
-        (0, ("quantities", 1, 1)),
-    ]
-
-    stream = pa.RecordBatchReader.from_batches(
-        batch.schema, [batch.slice(0, 1), batch.slice(1, 1)]
-    )
-    stream_report = schema.validate_many(stream, max_errors=1)
-    assert stream_report.rows_examined == 2
-    assert stream_report.error_count == 2
-    assert [(item.row, item.path) for item in stream_report.errors] == [
-        (1, ("products", 1, "quantity")),
-    ]
+class ShadowedChild(ValidationModel):
+    x: str
 
 
-@pytest.mark.parametrize("protocol", ("array", "stream"))
-def test_nested_arrow_rejects_malformed_list_offsets_and_releases_owners(protocol):
-    schema = Order.compile()
-    batch = _order_arrow_batch([VALID, {**VALID, "id": VALID["id"] + 1}])
-
-    def patch(root):
-        products = child(root, 3)
-        return patch_values(products, (c.c_int32 * 3)(0, 2, 1))
-
-    source = (
-        TrackedArray(batch, patch_batch=patch)
-        if protocol == "array"
-        else TrackedStream([batch], patch_batch=patch)
-    )
-    with pytest.raises(UnsupportedInputError, match="list offsets are decreasing"):
-        schema.validate_many(source)
-    expected = {"schema": 1, "batch": 1}
-    if protocol == "stream":
-        expected["stream"] = 1
-    assert source.released == expected
+UnresolvedModel = type("UnresolvedModel", (ValidationModel,), {
+    "__module__": __name__,
+    "__annotations__": {"child": "CallerOnlyChild"},
+})
 
 
-def test_nested_arrow_checks_sliced_structs_nullable_containers_and_schema_order():
-    class Record(ValidationModel):
-        child: Address | None
-        values: list[int | None]
+def test_local_forward_reference_shadows_module_declaration():
+    class Wrapper(ValidationModel):
+        child: "ShadowedChild"
 
-    schema = Record.compile()
-    child_type = pa.struct([
-        pa.field("street", pa.string()),
-        pa.field("city", pa.string()),
-        pa.field("postalCode", pa.string()),
-    ])
-    arrow_schema = pa.schema([
-        pa.field("child", child_type),
-        pa.field("values", pa.list_(pa.int64())),
-    ])
-    batch = pa.RecordBatch.from_pylist(
-        [
-            {"child": None, "values": [1, None]},
-            {"child": {"street": "1 Main", "city": "Albany", "postalCode": "12207"}, "values": []},
-        ],
-        schema=arrow_schema,
-    )
-    assert schema.validate_many(batch).valid
-    assert schema.validate_many(batch.slice(1, 1)).valid
+    class ShadowedChild(ValidationModel):
+        y: int
 
-    wrong_order = pa.schema([
-        pa.field("child", pa.struct([
-            pa.field("city", pa.string()),
-            pa.field("street", pa.string()),
-            pa.field("postalCode", pa.string()),
-        ])),
-        arrow_schema.field("values"),
-    ])
-    mismatch = schema.check_schema(wrong_order)
-    assert not mismatch.valid
-    assert mismatch.issues[0].code == "physical_type"
+    assert ShadowedChild.compile()
+    schema = Wrapper.compile()
+    assert schema is Wrapper.compile()
+    assert schema.validate_row({"child": {"y": 1}}).valid
 
 
-def test_nested_arrow_skips_hidden_children_and_rejects_other_list_layouts():
-    class Child(ValidationModel):
+def test_unrelated_caller_cannot_resolve_annotation():
+    class CallerOnlyChild(ValidationModel):
+        value: int
+
+    assert CallerOnlyChild.compile()
+    with pytest.raises(SchemaError, match="CallerOnlyChild"):
+        UnresolvedModel.compile()
+
+
+def test_reused_submodel_graph_is_not_expanded():
+    class Leaf(ValidationModel):
         value: PositiveInt
 
-    class NullableRecord(ValidationModel):
-        child: Child | None
+    model = Leaf
+    data = {"value": 0}
+    for level in range(12):
+        model = type(f"Model{level}", (ValidationModel,), {
+            "__annotations__": {"left": model, "right": model},
+        })
+        data = {"left": data, "right": data}
+    report = model.compile().validate_row(data, max_errors=1)
+    assert report.error_count == 2**12
+    assert report.errors[0].path == ("left",) * 12 + ("value",)
 
-    child_type = pa.struct([pa.field("value", pa.int64())])
-    hidden_invalid_child = pa.StructArray.from_arrays(
-        [pa.array([0], type=pa.int64())],
-        fields=child_type,
-        mask=pa.array([True]),
+
+def test_nested_schema_node_boundary():
+    class Child(ValidationModel):
+        value: int
+
+    def make_model(extra_edge=False):
+        # Four entries for the root and child's definition, field, and scalar.
+        # Two shared child edges plus two entries for each local scalar.
+        annotations = {"left": Child, "right": Child}
+        annotations.update({f"x{i}": int for i in range(2045)})
+        if extra_edge:
+            annotations["third"] = Child
+        return type("Boundary", (ValidationModel,), {"__annotations__": annotations})
+
+    assert make_model().compile()
+    with pytest.raises(SchemaError, match="4096-node limit"):
+        make_model(extra_edge=True).compile()
+
+
+def test_oversized_extra_key_has_bounded_scratch():
+    class Record(ValidationModel):
+        items: list[int]
+
+    schema = Record.compile()
+    for cap in (0, 1):
+        control = schema.validate_row({"items": [], "short": 1}, max_errors=cap)
+        report = schema.validate_row({"items": [], "🌍" * 1_000_000: 1}, max_errors=cap)
+        assert report.managed_bytes == control.managed_bytes
+        assert report.error_count == 1
+        assert len(report.errors) == cap
+        if cap:
+            issue, = report.errors
+            assert issue.code == "extra_field" and issue.path_truncated
+            assert len(issue.render_path().encode()) <= 256
+            assert issue.render_path().endswith("…")
+
+
+def test_nested_summary_groups_unexpected_keys():
+    class Child(ValidationModel):
+        number: PositiveInt
+
+    class Root(ValidationModel):
+        child: Child
+
+    schema = Root.compile()
+    row = {"child": {"number": 0, "extra": True, 1: True}, "extra": True}
+    findings = (
+        ("lower_bound", ("child", "number")),
+        ("extra_field", ("child", "extra")),
+        ("invalid_key", ("child",)),
+        ("extra_field", ("extra",)),
     )
-    hidden_batch = pa.record_batch([hidden_invalid_child], names=["child"])
-    assert NullableRecord.compile().validate_many(hidden_batch).valid
-
-    class Lists(ValidationModel):
-        values: list[int]
-
-    large = pa.array([[1, 2]], type=pa.large_list(pa.int64()))
-    batch = pa.record_batch([large], names=["values"])
-    with pytest.raises(SchemaMismatchError):
-        Lists.compile().validate_many(batch)
+    for cap in (0, 10):
+        report = schema.validate_rows([row], max_errors=cap, summarize=True)
+        assert report.error_count == len(findings)
+        assert tuple((issue.code, issue.path) for issue in report.errors) == findings[:cap]
+        assert [(entry.field_index, entry.code, entry.count) for entry in report.failure_summary] == [
+            (0, "lower_bound", 1), (None, "extra_field", 2), (None, "invalid_key", 1),
+        ]
 
 
-@pytest.mark.parametrize("protocol", ("array", "stream"))
-def test_nested_arrow_rejects_malformed_nested_schema_before_batch_pull(protocol):
-    schema = Order.compile()
-    batch = _order_arrow_batch([VALID])
+def test_nested_path_rendering_and_truncation():
+    class Child(ValidationModel):
+        quantity: int
 
-    def patch(root):
-        # A primitive schema node cannot advertise children.
-        return replace(child(root, 0), "n_children", 1)
+    class Root(ValidationModel):
+        products: list[Child]
 
-    source = (
-        TrackedArray(batch, patch_schema=patch)
-        if protocol == "array"
-        else TrackedStream([batch], patch_schema=patch)
-    )
-    with pytest.raises(UnsupportedInputError, match="invalid Arrow schema child array"):
-        schema.validate_many(source)
-    assert source.pulls == 0
-    expected = {"schema": 1}
-    if protocol == "stream":
-        expected["stream"] = 1
-    assert source.released == expected
+    schema = Root.compile()
+    report = schema.validate_row({
+        "products": [{"quantity": 1}, {"quantity": None}],
+        "a.b": 0, 'a"b\\c\n\t\x00': 0, "🦉": 0, "ends…": 0,
+    })
+    assert [item.render_path() for item in report.errors] == [
+        "products[1].quantity", '["a.b"]', r'["a\"b\\c\n\t\u0000"]', '["🦉"]', '["ends…"]',
+    ]
+    assert not any(item.path_truncated for item in report.errors)
+
+    names = ["a" * 224, "🦉" * 10]
+    child_model = type("Child", (ValidationModel,), {
+        "__annotations__": {"x": Annotated[int, Column(names[1])]},
+    })
+    model = type("Root", (ValidationModel,), {
+        "__annotations__": {"child": Annotated[child_model, Column(names[0])]},
+    })
+    issue, = model.compile().validate_row({names[0]: {}}).errors
+    assert issue.path[0] == names[0]
+    assert issue.path_truncated
+    assert issue.render_path() == names[0] + '["' + "🦉" * 6 + '"]…'
+    assert len(issue.render_path().encode()) == 255
+
+
+def test_nested_producer_limit_and_late_cleanup():
+    class Record(ValidationModel):
+        items: list[int]
+
+    schema = Record.compile()
+    rows = [{"items": ["1"]}, {"items": [2]}]
+    assert schema.validate_rows(iter(rows), coerce=True, max_rows=2).rows_examined == 2
+    seen = []
+
+    def over():
+        for row in [*rows, None]:
+            seen.append(row)
+            yield row
+
+    with pytest.raises(LimitExceededError) as error:
+        schema.validate_rows(over(), coerce=True, max_rows=2)
+    assert (error.value.limit_name, error.value.limit) == ("max_rows", 2)
+    assert seen == [*rows, None]
+
+    def probe_failure():
+        yield from rows
+        raise LookupError("failed during exhaustion probe")
+
+    with pytest.raises(ProducerError) as error:
+        schema.validate_rows(probe_failure(), coerce=True, max_rows=2)
+    assert isinstance(error.value.__cause__, LookupError)
+    assert str(error.value.__cause__) == "failed during exhaustion probe"
+    rows.append({"items": ["no"]})
+    report, output = schema.coerce_rows(rows)
+    assert report.error_count == 1 and output is None
+    assert rows == [{"items": ["1"]}, {"items": [2]}, {"items": ["no"]}]

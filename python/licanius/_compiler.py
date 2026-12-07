@@ -6,9 +6,9 @@ import struct
 import sys
 import types
 import typing
-from typing import Annotated, ClassVar, get_args, get_origin, get_type_hints
+from typing import Annotated, ClassVar, TypeGuard, get_args, get_origin, get_type_hints
 
-from ._scalar_compiler import BUDGET, VARIABLE, is_scalar_rule, lower_scalar_rules
+from ._scalar_compiler import BUDGET, VARIABLE, _ScalarRules, is_scalar_rule, lower_scalar_rules
 
 from . import (
     Binary,
@@ -49,12 +49,16 @@ from . import (
 )
 
 
-def _is_arrow_storage(item: object) -> bool:
+def _is_arrow_storage(item: object) -> TypeGuard[Dictionary | RunEndEncoded]:
     return type(item) is Dictionary or type(item) is RunEndEncoded
 
 
-def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
+def _bound_items(
+    annotation: object, *, typed_dict_required: bool | None = None,
+) -> tuple[object, bool, list[object]]:
     nullable = False
+    qualifier: bool | None = None
+    field_position = typed_dict_required is not None
     metadata: list[object] = []
     while True:
         origin = get_origin(annotation)
@@ -63,7 +67,16 @@ def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
             annotation = args[0]
             metadata.extend(args[1:])
             continue
+        if origin in (typing.Required, typing.NotRequired):
+            if not field_position:
+                raise SchemaError("Required and NotRequired apply only to TypedDict field declarations")
+            if qualifier is not None:
+                raise SchemaError("a TypedDict field has multiple requiredness qualifiers")
+            qualifier = origin is typing.Required
+            (annotation,) = get_args(annotation)
+            continue
         if origin in (typing.Union, types.UnionType):
+            field_position = False
             args = get_args(annotation)
             non_null = tuple(arg for arg in args if arg is not type(None))
             if len(non_null) != 1 or len(args) != 2:
@@ -72,6 +85,8 @@ def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
             nullable = True
             continue
         break
+    if qualifier is False or (qualifier is None and typed_dict_required is False):
+        raise SchemaError("TypedDict fields must all be required")
     for item in metadata:
         if isinstance(item, Nullable):
             nullable = True
@@ -82,45 +97,64 @@ def _bound_items(annotation: object) -> tuple[object, bool, list[object]]:
     return annotation, nullable, metadata
 
 
-def _resolved_type_hints(model: type) -> dict[str, object]:
-    """Resolve local forward references while the declaring scope is active.
+def _class_in_namespace(namespace: dict[str, object], class_path: list[str]) -> object:
+    declaration = namespace.get(class_path[0])
+    for name in class_path[1:]:
+        if not isinstance(declaration, type):
+            return None
+        declaration = vars(declaration).get(name)
+    return declaration
 
-    ``typing.get_type_hints`` only sees module globals and the class namespace
-    by default. A model declared inside a function can refer to a sibling
-    local model, so include the live caller scopes just as Python would while
-    evaluating that annotation. Walk outer-to-inner so the closest scope wins.
-    """
-    module = sys.modules.get(getattr(model, "__module__", ""))
+
+def _resolved_type_hints(model: type) -> dict[str, object]:
+    """Resolve only module, class, and live lexical declaration bindings."""
+    module = sys.modules.get(model.__module__)
     globalns = vars(module) if module is not None else {}
-    try:
-        return get_type_hints(model, globalns=globalns, include_extras=True)
-    except NameError:
-        # Only consult caller locals when module and class namespaces are not
-        # enough. This avoids allowing an unrelated stack local to shadow a
-        # normal module-level annotation name.
-        pass
-    frames: list[dict[str, object]] = []
-    frame = inspect.currentframe()
-    try:
-        frame = frame.f_back if frame is not None else None
-        while frame is not None:
-            if frame.f_globals.get("__name__") != __name__:
-                frames.append(frame.f_locals)
-            frame = frame.f_back
-        localns: dict[str, object] = {}
-        for namespace in reversed(frames):
-            localns.update(namespace)
-        localns.update(model.__dict__)
-        return get_type_hints(
-            model,
-            globalns=globalns,
-            localns=localns,
-            include_extras=True,
-        )
-    finally:
-        # Frame references keep entire caller stacks alive in CPython.
-        del frame
-        frames.clear()
+    scopes = model.__qualname__.split(".<locals>.")
+    class_path = scopes[-1].split(".")
+    lexical_names = {
+        ".<locals>.".join(scopes[:depth])
+        for depth in range(1, len(scopes))
+    }
+
+    localns: dict[str, object] = {}
+    if lexical_names:
+        declaring_scope = ".<locals>.".join(scopes[:-1])
+        frames: dict[str, list[dict[str, object]]] = {}
+        frame = inspect.currentframe()
+        try:
+            while frame is not None:
+                name = frame.f_code.co_qualname
+                if frame.f_globals is globalns and name in lexical_names:
+                    frames.setdefault(name, []).append(frame.f_locals)
+                frame = frame.f_back
+        finally:
+            del frame
+
+        for name in sorted(frames, key=len):
+            candidates = frames[name]
+            if name == declaring_scope:
+                # Another invocation of the same function can be on the
+                # stack. Use the invocation that actually holds this class.
+                owners = [
+                    namespace for namespace in candidates
+                    if any(value is model for value in namespace.values())
+                    or _class_in_namespace(namespace, class_path) is model
+                ]
+                if len(owners) == 1:
+                    localns.update(owners[0])
+            elif len(candidates) == 1:
+                localns.update(candidates[0])
+
+    namespace: typing.Mapping[str, object] = localns if lexical_names else globalns
+    for name in class_path[:-1]:
+        enclosing = namespace.get(name)
+        if not isinstance(enclosing, type):
+            break
+        namespace = vars(enclosing)
+        localns.update(namespace)
+    localns.update(vars(model))
+    return get_type_hints(model, globalns=globalns, localns=localns, include_extras=True)
 
 
 def _arrow_storage(name: str, metadata: list[object]) -> tuple[str, str] | None:
@@ -130,7 +164,8 @@ def _arrow_storage(name: str, metadata: list[object]) -> tuple[str, str] | None:
     if len(markers) != 1:
         raise SchemaError(f"field {name!r} requires a single Arrow storage marker")
     marker = markers[0]
-    if type(marker) is Dictionary:
+    allowed: tuple[type, ...]
+    if isinstance(marker, Dictionary):
         kind, width = "dictionary", marker.index_type
         allowed = (Int8, Int16, Int32, Int64, UInt8, UInt16, UInt32, UInt64)
     else:
@@ -188,8 +223,17 @@ _PYTHON_TYPE_ALIASES = (
 )
 
 
-def _compile_field(name: str, primitive: object, nullable: bool, metadata: list[object]) -> tuple[str, bool, tuple[str, bool] | None, tuple[str, bool] | None, tuple[tuple[str, str], ...]]:
-    if not any(primitive is kind for kind in (UInt8, UInt16, UInt32, UInt64, Int8, Int16, Int32, Int64, Float32, Float64, Bool, *VARIABLE)):
+_NumericBound = tuple[int | float, bool]
+
+
+def _compile_field(
+    name: str, primitive: object, nullable: bool, metadata: list[object],
+) -> tuple[str, bool, tuple[str, bool] | None, tuple[str, bool] | None, tuple[tuple[str, str], ...]]:
+    if not isinstance(primitive, type) or not any(
+        primitive is kind for kind in (
+            UInt8, UInt16, UInt32, UInt64, Int8, Int16, Int32, Int64, Float32, Float64, Bool, *VARIABLE,
+        )
+    ):
         raise SchemaError(f"field {name!r} uses an unsupported scalar annotation")
 
     if primitive in VARIABLE:
@@ -197,15 +241,15 @@ def _compile_field(name: str, primitive: object, nullable: bool, metadata: list[
             raise SchemaError("text and binary fields do not support numeric rules")
         return primitive.__name__, nullable, None, None, ()
 
-    lower: tuple[object, bool] | None = None
-    upper: tuple[object, bool] | None = None
-    compiled_rules: dict[str, object] = {}
+    lower: _NumericBound | None = None
+    upper: _NumericBound | None = None
+    compiled_rules: dict[str, int | float | bool] = {}
 
     def add_lower(value: object, inclusive: bool) -> None:
         nonlocal lower
         if primitive is Bool:
             raise SchemaError(f"Bool field {name!r} does not support numeric comparison bounds")
-        endpoint: object = _float_endpoint(value, name, primitive) if primitive in (Float32, Float64) else _int_endpoint(value, primitive, name)
+        endpoint = _float_endpoint(value, name, primitive) if primitive in (Float32, Float64) else _int_endpoint(value, primitive, name)
         if lower is None or endpoint > lower[0] or (endpoint == lower[0] and not inclusive):
             lower = (endpoint, inclusive)
 
@@ -213,7 +257,7 @@ def _compile_field(name: str, primitive: object, nullable: bool, metadata: list[
         nonlocal upper
         if primitive is Bool:
             raise SchemaError(f"Bool field {name!r} does not support numeric comparison bounds")
-        endpoint: object = _float_endpoint(value, name, primitive) if primitive in (Float32, Float64) else _int_endpoint(value, primitive, name)
+        endpoint = _float_endpoint(value, name, primitive) if primitive in (Float32, Float64) else _int_endpoint(value, primitive, name)
         if upper is None or endpoint < upper[0] or (endpoint == upper[0] and not inclusive):
             upper = (endpoint, inclusive)
 
@@ -221,7 +265,7 @@ def _compile_field(name: str, primitive: object, nullable: bool, metadata: list[
         if primitive is Bool:
             if kind == "multiple_of" or type(value) is not bool:
                 raise SchemaError(f"Bool field {name!r} supports only exact Eq(bool) and Ne(bool)")
-            endpoint: object = value
+            endpoint: int | float | bool = value
         elif primitive in (Float32, Float64):
             endpoint = _float_endpoint(value, name, primitive)
         else:
@@ -234,18 +278,27 @@ def _compile_field(name: str, primitive: object, nullable: bool, metadata: list[
         compiled_rules[kind] = endpoint
 
     for rule in metadata:
-        if isinstance(rule, Gt): add_lower(rule.value, False)
-        elif isinstance(rule, Ge): add_lower(rule.value, True)
-        elif isinstance(rule, Lt): add_upper(rule.value, False)
-        elif isinstance(rule, Le): add_upper(rule.value, True)
+        if isinstance(rule, Gt):
+            add_lower(rule.value, False)
+        elif isinstance(rule, Ge):
+            add_lower(rule.value, True)
+        elif isinstance(rule, Lt):
+            add_upper(rule.value, False)
+        elif isinstance(rule, Le):
+            add_upper(rule.value, True)
         elif isinstance(rule, Range):
             add_lower(rule.lower, True)
             add_upper(rule.upper, True)
-        elif isinstance(rule, Min): add_lower(rule.value, True)
-        elif isinstance(rule, Max): add_upper(rule.value, True)
-        elif isinstance(rule, Eq): add_rule("eq", rule.value)
-        elif isinstance(rule, Ne): add_rule("ne", rule.value)
-        elif isinstance(rule, MultipleOf): add_rule("multiple_of", rule.value)
+        elif isinstance(rule, Min):
+            add_lower(rule.value, True)
+        elif isinstance(rule, Max):
+            add_upper(rule.value, True)
+        elif isinstance(rule, Eq):
+            add_rule("eq", rule.value)
+        elif isinstance(rule, Ne):
+            add_rule("ne", rule.value)
+        elif isinstance(rule, MultipleOf):
+            add_rule("multiple_of", rule.value)
 
     if primitive is Bool and (lower is not None or upper is not None):
         raise SchemaError(f"Bool field {name!r} does not support numeric comparison bounds")
@@ -280,13 +333,19 @@ def _compile_field(name: str, primitive: object, nullable: bool, metadata: list[
             divisible = only % divisor == 0
         if not divisible:
             raise SchemaError(f"bounds and MultipleOf admit no value for field {name!r}")
-    encode = lambda item: None if item is None else (str(item[0]), item[1])
+    def encode(bound: _NumericBound | None) -> tuple[str, bool] | None:
+        return None if bound is None else (str(bound[0]), bound[1])
+
     encoded_rules = tuple(
         (kind, str(compiled_rules[kind]).lower() if type(compiled_rules[kind]) is bool else str(compiled_rules[kind]))
         for kind in ("eq", "ne", "multiple_of")
         if kind in compiled_rules
     )
     return primitive.__name__, nullable, encode(lower), encode(upper), encoded_rules
+
+
+def _scalar_alias(primitive: object) -> str | None:
+    return next((alias.__name__ for alias, _ in _PYTHON_TYPE_ALIASES if primitive is alias), None)
 
 
 def compile_model(
@@ -322,8 +381,11 @@ def compile_model(
             break
     if nested:
         compiler = _NestedCompiler(base)
-        tree = compiler.model_node(model, root=True, depth=1)
-        aliases = tuple(None for name in declared if get_origin(resolved.get(name)) is not ClassVar)
+        tree = compiler.model_node(model, root_annotations=(declared, resolved))
+        aliases = tuple(
+            _scalar_alias(_bound_items(resolved[name])[0])
+            for name in declared if get_origin(resolved[name]) is not ClassVar
+        )
         try:
             native = _native.NativeSchema(
                 compiler.leaf_fields,
@@ -400,48 +462,43 @@ class _NestedCompiler:
         self.nodes = 0
         self.active: set[int] = set()
         self.memo: dict[int, tuple[object, ...]] = {}
-        self.leaf_fields: list[tuple[object, ...]] = []
+        self.leaf_fields: list[_native._FieldDeclaration] = []
         self.leaf_storage: list[None] = []
-        self.leaf_rules: list[object | None] = []
+        self.leaf_rules: list[_ScalarRules | None] = []
         self.remaining = BUDGET
 
-    def _charge_node(self, depth: int) -> None:
-        self.nodes += 1
+    def _charge_node(self, depth: int, count: int = 1) -> None:
+        self.nodes += count
         if self.nodes > self.MAX_NODES:
             raise SchemaError(f"nested schema exceeds the {self.MAX_NODES}-node limit")
         if depth > self.MAX_DEPTH:
             raise SchemaError(f"nested schema exceeds the {self.MAX_DEPTH}-level depth limit")
 
     @staticmethod
-    def _annotations(model: type) -> tuple[dict[str, object], dict[str, object], set[str], bool]:
+    def _annotations(model: type) -> tuple[dict[str, object], dict[str, object], bool]:
         is_typed_dict = typing.is_typeddict(model)
         try:
             declared = inspect.get_annotations(model, eval_str=False)
             resolved = _resolved_type_hints(model)
         except (AttributeError, NameError, TypeError, SyntaxError) as error:
             raise SchemaError(f"could not resolve nested schema annotations: {error}") from error
-        if is_typed_dict:
-            inherited: dict[str, object] = {}
-            for parent in reversed(model.__mro__):
-                if typing.is_typeddict(parent):
-                    inherited.update(inspect.get_annotations(parent, eval_str=False))
-            declared = inherited
-            required = set(getattr(model, "__required_keys__", ()))
-            all_keys = set(resolved)
-            if required != all_keys:
-                raise SchemaError("TypedDict fields must all be required")
-        else:
-            required = set(resolved)
-        return declared, resolved, required, is_typed_dict
+        return declared, resolved, is_typed_dict
 
-    def model_node(self, model: type, *, root: bool = False, depth: int = 1) -> tuple[object, ...]:
+    def model_node(
+        self, model: type, *, depth: int = 1,
+        root_annotations: tuple[dict[str, object], dict[str, object]] | None = None,
+    ) -> tuple[object, ...]:
         identity = id(model)
         if identity in self.active:
             raise SchemaError("recursive nested schema declarations are not supported")
-        if identity in self.memo and not root:
+        if identity in self.memo:
             return self.memo[identity]
         self._charge_node(depth)
-        declared, resolved, required, is_typed_dict = self._annotations(model)
+        if root_annotations is None:
+            declared, resolved, is_typed_dict = self._annotations(model)
+        else:
+            declared, resolved = root_annotations
+            is_typed_dict = False
         if not declared:
             raise SchemaError("nested models must declare at least one field")
         if not is_typed_dict and model.__dict__.get("__orig_bases__"):
@@ -449,23 +506,24 @@ class _NestedCompiler:
             # parameters happen to be concrete at one use site.
             if any(get_origin(parent) is not None for parent in model.__dict__["__orig_bases__"]):
                 raise SchemaError("generic nested models are not supported")
-        if not is_typed_dict and not root and model.__bases__ != (self.base,):
+        if not is_typed_dict and root_annotations is None and model.__bases__ != (self.base,):
             raise SchemaError("nested ValidationModel declarations must directly inherit ValidationModel")
+        required_keys = getattr(model, "__required_keys__", None) if is_typed_dict else None
         self.active.add(identity)
         output: list[tuple[object, ...]] = []
         external_seen: set[str] = set()
         try:
-            for name, raw_annotation in declared.items():
+            for name in declared:
                 annotation = resolved.get(name)
                 if annotation is None:
                     raise SchemaError(f"could not resolve nested annotation for {name!r}")
                 if get_origin(annotation) is ClassVar:
                     continue
-                if name not in required:
-                    raise SchemaError("TypedDict fields must all be required")
                 if not is_typed_dict and name in model.__dict__:
                     raise SchemaError(f"defaults are not supported for nested field {name!r}")
-                external, child = self.field_node(name, annotation, depth=depth, typed_dict=is_typed_dict)
+                self._charge_node(depth)
+                required = name in required_keys if required_keys is not None else None
+                external, child = self.field_node(name, annotation, depth=depth, typed_dict_required=required)
                 if external in external_seen:
                     raise SchemaError(f"duplicate nested field name: {external!r}")
                 external_seen.add(external)
@@ -480,8 +538,10 @@ class _NestedCompiler:
         # API itself requires a record. Nested uses wrap this node at the use site.
         return result
 
-    def field_node(self, name: str, annotation: object, *, depth: int, typed_dict: bool) -> tuple[str, tuple[object, ...]]:
-        primitive, nullable, metadata = _bound_items(annotation)
+    def field_node(
+        self, name: str, annotation: object, *, depth: int, typed_dict_required: bool | None,
+    ) -> tuple[str, tuple[object, ...]]:
+        primitive, nullable, metadata = _bound_items(annotation, typed_dict_required=typed_dict_required)
         columns = [item for item in metadata if type(item) is Column]
         if len(columns) > 1:
             mapped = [item.name for item in columns]
@@ -494,86 +554,13 @@ class _NestedCompiler:
             external.encode("utf-8")
         except UnicodeEncodeError as error:
             raise SchemaError(f"Column mapping for {name!r} must be valid UTF-8") from error
-        if typed_dict and external != name:
+        if typed_dict_required is not None and external != name:
             raise SchemaError("Column aliases are not supported for TypedDict keys")
-        origin = get_origin(primitive)
-        if origin is list:
-            return external, self.annotation_node(annotation, depth, field_level=True)
-        if primitive in (self.base,):
-            raise SchemaError("ValidationModel itself has no fields")
-        if isinstance(primitive, type) and (primitive is self.base or self.base in getattr(primitive, "__mro__", ())):
-            return external, self.annotation_node(annotation, depth, field_level=True)
-        if isinstance(primitive, type) and typing.is_typeddict(primitive):
-            return external, self.annotation_node(annotation, depth, field_level=True)
-        self._charge_node(depth)
-        if any(_is_arrow_storage(item) for item in metadata):
-            raise SchemaError("nested Arrow scalar storage must be unencoded")
-        alias = None
-        for python_type, descriptor in _PYTHON_TYPE_ALIASES:
-            if primitive is python_type:
-                primitive = descriptor
-                alias = python_type.__name__
-                break
-        leaf_index = len(self.leaf_fields)
-        leaf_name = f"__licanius_leaf_{leaf_index}"
-        declaration = (leaf_name, *_compile_field(name, primitive, False, metadata))
-        self.leaf_fields.append(declaration)
-        self.leaf_storage.append(None)
-        rules, self.remaining = lower_scalar_rules(primitive, metadata, self.remaining)
-        self.leaf_rules.append(rules)
-        return external, ("nullable", nullable, ("scalar", leaf_index))
+        return external, self.annotation_node(primitive, nullable, metadata, depth, field_level=True)
 
-    @staticmethod
-    def _validate_struct_metadata(metadata: list[object], *, field_level: bool) -> None:
-        for rule in metadata:
-            if (field_level and type(rule) is Column) or isinstance(rule, Nullable):
-                continue
-            raise SchemaError("only Column and Nullable metadata apply to nested structs")
-
-    def annotation_node(
-        self, annotation: object, parent_depth: int, *, field_level: bool = False
+    def _scalar_node(
+        self, primitive: object, nullable: bool, metadata: list[object], parent_depth: int,
     ) -> tuple[object, ...]:
-        primitive, nullable, metadata = _bound_items(annotation)
-        if get_origin(primitive) is list:
-            self._charge_node(parent_depth + 1)
-            args = get_args(primitive)
-            if len(args) != 1:
-                raise SchemaError("nested lists require exactly one item annotation")
-            minimum = maximum = None
-            for rule in metadata:
-                if type(rule) in (MinLength, MaxLength, ExactLength):
-                    continue
-                elif type(rule) in (MinByteLength, MaxByteLength, ExactByteLength):
-                    raise SchemaError("byte-length constraints do not apply to lists")
-                elif type(rule) is Column and not field_level:
-                    raise SchemaError("Column mappings apply only to declared struct fields")
-                elif type(rule) is not Column and not isinstance(rule, Nullable):
-                    raise SchemaError("unsupported list constraint")
-            for rule in metadata:
-                if type(rule) in (MinLength, MaxLength, ExactLength):
-                    if type(rule.value) is not int or rule.value < 0 or rule.value > (1 << 63) - 1:
-                        raise SchemaError("list length constraints require a nonnegative Int64")
-                    if type(rule) is MinLength:
-                        minimum = rule.value if minimum is None else max(minimum, rule.value)
-                    elif type(rule) is MaxLength:
-                        maximum = rule.value if maximum is None else min(maximum, rule.value)
-                    else:
-                        minimum = rule.value if minimum is None else max(minimum, rule.value)
-                        maximum = rule.value if maximum is None else min(maximum, rule.value)
-            if minimum is not None and maximum is not None and minimum > maximum:
-                raise SchemaError("list length constraints are contradictory")
-            node = ("list", minimum, maximum, self.annotation_node(args[0], parent_depth + 1))
-            return ("nullable", nullable, node)
-        if isinstance(primitive, type) and self.base in getattr(primitive, "__mro__", ()):
-            self._validate_struct_metadata(metadata, field_level=field_level)
-            model = self.model_node(primitive, depth=parent_depth + 1)
-            return ("nullable", nullable, model)
-        if isinstance(primitive, type) and typing.is_typeddict(primitive):
-            self._validate_struct_metadata(metadata, field_level=field_level)
-            model = self.model_node(primitive, depth=parent_depth + 1)
-            return ("nullable", nullable, model)
-        if not field_level and any(type(rule) is Column for rule in metadata):
-            raise SchemaError("Column mappings apply only to declared struct fields")
         self._charge_node(parent_depth)
         if any(_is_arrow_storage(item) for item in metadata):
             raise SchemaError("nested Arrow scalar storage must be unencoded")
@@ -583,8 +570,59 @@ class _NestedCompiler:
                 break
         leaf_index = len(self.leaf_fields)
         leaf_name = f"__licanius_leaf_{leaf_index}"
-        self.leaf_fields.append((leaf_name, *_compile_field(leaf_name, primitive, False, metadata)))
+        declaration = (leaf_name, *_compile_field(leaf_name, primitive, False, metadata))
+        rules, self.remaining = lower_scalar_rules(declaration[1], metadata, self.remaining)
+        self.leaf_fields.append(declaration)
         self.leaf_storage.append(None)
-        rules, self.remaining = lower_scalar_rules(primitive, metadata, self.remaining)
         self.leaf_rules.append(rules)
         return ("nullable", nullable, ("scalar", leaf_index))
+
+    @staticmethod
+    def _validate_struct_metadata(metadata: list[object], *, field_level: bool) -> None:
+        for rule in metadata:
+            if (field_level and type(rule) is Column) or isinstance(rule, Nullable):
+                continue
+            raise SchemaError("only Column and Nullable metadata apply to nested structs")
+
+    def annotation_node(
+        self, primitive: object, nullable: bool, metadata: list[object], parent_depth: int,
+        *, field_level: bool = False,
+    ) -> tuple[object, ...]:
+        if get_origin(primitive) is list:
+            self._charge_node(parent_depth + 1, count=2)
+            args = get_args(primitive)
+            if len(args) != 1:
+                raise SchemaError("nested lists require exactly one item annotation")
+            minimum = maximum = None
+            for rule in metadata:
+                if type(rule) in (MinLength, MaxLength, ExactLength):
+                    length = typing.cast(MinLength | MaxLength | ExactLength, rule).value
+                    if type(length) is not int or not 0 <= length <= (1 << 63) - 1:
+                        raise SchemaError("list length constraints require a nonnegative Int64")
+                    if type(rule) is not MaxLength:
+                        minimum = length if minimum is None else max(minimum, length)
+                    if type(rule) is not MinLength:
+                        maximum = length if maximum is None else min(maximum, length)
+                elif type(rule) in (MinByteLength, MaxByteLength, ExactByteLength):
+                    raise SchemaError("byte-length constraints do not apply to lists")
+                elif type(rule) is Column and not field_level:
+                    raise SchemaError("Column mappings apply only to declared struct fields")
+                elif type(rule) is not Column and not isinstance(rule, Nullable):
+                    raise SchemaError("unsupported list constraint")
+            if minimum is not None and maximum is not None and minimum > maximum:
+                raise SchemaError("list length constraints are contradictory")
+            node = ("list", minimum, maximum, self.annotation_node(*_bound_items(args[0]), parent_depth + 1))
+            return ("nullable", nullable, node)
+        if isinstance(primitive, type) and self.base in getattr(primitive, "__mro__", ()):
+            self._validate_struct_metadata(metadata, field_level=field_level)
+            model = self.model_node(primitive, depth=parent_depth + 1)
+            return ("nullable", nullable, model)
+        if isinstance(primitive, type) and typing.is_typeddict(primitive):
+            self._validate_struct_metadata(metadata, field_level=field_level)
+            model = self.model_node(primitive, depth=parent_depth + 1)
+            return ("nullable", nullable, model)
+        if primitive is self.base:
+            raise SchemaError("ValidationModel itself has no fields")
+        if not field_level and any(type(rule) is Column for rule in metadata):
+            raise SchemaError("Column mappings apply only to declared struct fields")
+        return self._scalar_node(primitive, nullable, metadata, parent_depth)

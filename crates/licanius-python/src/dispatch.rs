@@ -272,7 +272,7 @@ impl NativeSchema {
                             sample_bytes: estimate.sample_bytes,
                             extra_sample_bytes: 0,
                             conversion_bytes: 0,
-                            schema_bytes: 0,
+                            schema_bytes: estimate.schema_bytes,
                             summary_bytes: estimate.summary_bytes,
                             text_scratch_bytes: estimate.text_bytes,
                             effective_workers_upper_bound: 1,

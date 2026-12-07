@@ -83,22 +83,21 @@ impl SchemaDiagnostics {
         Ok(())
     }
 
-    fn check_type(
+    fn check_type<'a, F: SchemaFields<'a>>(
         &mut self,
+        fields: &F,
         declaration_index: usize,
-        field: &FieldSpec,
-        storage: ArrowStorage,
         source_index: usize,
-        actual: SourceField<'_>,
+        actual: F::Source,
     ) -> Result<(), CoreError> {
-        if !actual.matches(field.primitive, storage) {
+        if !fields.matches(declaration_index, actual)? {
             self.add(|| SchemaIssue {
                 code: SchemaIssueCode::PhysicalType,
-                name: BoundedText::new(&field.name),
+                name: BoundedText::new(fields.expected_name(declaration_index)),
                 declaration_index: Some(declaration_index as u32),
                 source_index: Some(source_index as u32),
-                expected_type: Some(describe_storage(storage, field.primitive)),
-                actual_type: Some(actual.describe_type()),
+                expected_type: Some(fields.describe_expected(declaration_index)),
+                actual_type: Some(fields.describe_source(actual)),
             })?;
         }
         Ok(())
@@ -145,7 +144,7 @@ pub enum SourceType {
 }
 
 impl SourceType {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Scalar(primitive) => data_type_name(&primitive.arrow_type()),
             Self::Unsupported(name) => name,
@@ -311,6 +310,90 @@ pub fn compare_schema_fields<'a>(
     source_len: usize,
     source_field: impl Fn(usize) -> Result<SourceField<'a>, CoreError>,
     max_errors: usize,
+    issues: Vec<SchemaIssue>,
+    budget: SchemaBudget,
+) -> Result<SchemaReport, SchemaComparisonError> {
+    compare_field_layouts(
+        &FlatFields {
+            expected,
+            source_field,
+        },
+        source_len,
+        max_errors,
+        issues,
+        budget,
+    )
+}
+
+/// Metadata access for the shared ordered name and physical layout comparison.
+#[doc(hidden)]
+pub trait SchemaFields<'a> {
+    type Source: Copy;
+
+    fn expected_len(&self) -> usize;
+    fn expected_name(&self, index: usize) -> &str;
+    fn expected_index(&self, name: &str) -> Option<usize>;
+    fn source(&self, index: usize) -> Result<Self::Source, CoreError>;
+    fn source_name(&self, field: Self::Source) -> Result<&'a str, CoreError>;
+    fn matches(&self, index: usize, field: Self::Source) -> Result<bool, CoreError>;
+    fn describe_expected(&self, index: usize) -> BoundedText<128>;
+    fn describe_source(&self, field: Self::Source) -> BoundedText<128>;
+}
+
+struct FlatFields<'a, F> {
+    expected: &'a CompiledSchema,
+    source_field: F,
+}
+
+impl<'a, F: Fn(usize) -> Result<SourceField<'a>, CoreError>> SchemaFields<'a>
+    for FlatFields<'_, F>
+{
+    type Source = SourceField<'a>;
+
+    fn expected_len(&self) -> usize {
+        self.expected.fields().len()
+    }
+
+    fn expected_name(&self, index: usize) -> &str {
+        &self.expected.fields()[index].name
+    }
+
+    fn expected_index(&self, name: &str) -> Option<usize> {
+        self.expected.field_index(name)
+    }
+
+    fn source(&self, index: usize) -> Result<Self::Source, CoreError> {
+        (self.source_field)(index)
+    }
+
+    fn source_name(&self, field: Self::Source) -> Result<&'a str, CoreError> {
+        Ok(field.name)
+    }
+
+    fn matches(&self, index: usize, field: Self::Source) -> Result<bool, CoreError> {
+        Ok(field.matches(
+            self.expected.fields()[index].primitive,
+            self.expected.arrow_storage(index),
+        ))
+    }
+
+    fn describe_expected(&self, index: usize) -> BoundedText<128> {
+        describe_storage(
+            self.expected.arrow_storage(index),
+            self.expected.fields()[index].primitive,
+        )
+    }
+
+    fn describe_source(&self, field: Self::Source) -> BoundedText<128> {
+        field.describe_type()
+    }
+}
+
+#[doc(hidden)]
+pub fn compare_field_layouts<'a>(
+    fields: &impl SchemaFields<'a>,
+    source_len: usize,
+    max_errors: usize,
     mut issues: Vec<SchemaIssue>,
     budget: SchemaBudget,
 ) -> Result<SchemaReport, SchemaComparisonError> {
@@ -337,15 +420,15 @@ pub fn compare_schema_fields<'a>(
 
     // Identical ordered names imply uniqueness and matching ranks. Type-only
     // mismatches use the same linear, allocation-free path for name matching.
-    let mut ordered = source_len == expected.fields().len();
+    let mut ordered = source_len == fields.expected_len();
     if ordered {
-        for (index, field) in expected.fields().iter().enumerate() {
-            let actual = source_field(index)?;
-            if actual.name != field.name {
+        for index in 0..source_len {
+            let actual = fields.source(index)?;
+            if fields.source_name(actual)? != fields.expected_name(index) {
                 ordered = false;
                 break;
             }
-            diagnostics.check_type(index, field, expected.arrow_storage(index), index, actual)?;
+            diagnostics.check_type(fields, index, index, actual)?;
         }
     }
     let scratch_bytes = if ordered {
@@ -354,9 +437,8 @@ pub fn compare_schema_fields<'a>(
         diagnostics.count = 0;
         diagnostics.issues.clear();
         compare_schema_names(
-            expected,
+            fields,
             source_len,
-            source_field,
             &mut diagnostics,
             plan.required_bytes,
             budget,
@@ -386,7 +468,7 @@ enum SourceMatch {
 struct SourcePosition<'a> {
     index: usize,
     matches: SourceMatch,
-    field: SourceField<'a>,
+    name: &'a str,
 }
 
 #[derive(Clone, Copy)]
@@ -410,14 +492,13 @@ fn name_workspace_bytes(source: usize, declared: usize) -> Result<usize, CoreErr
 }
 
 fn compare_schema_names<'a>(
-    expected: &CompiledSchema,
+    fields: &impl SchemaFields<'a>,
     source_len: usize,
-    source_field: impl Fn(usize) -> Result<SourceField<'a>, CoreError>,
     diagnostics: &mut SchemaDiagnostics,
     report_bytes: usize,
     budget: SchemaBudget,
 ) -> Result<usize, SchemaComparisonError> {
-    let field_count = expected.fields().len();
+    let field_count = fields.expected_len();
     let required = budget.required(report_bytes, name_workspace_bytes(source_len, field_count)?)?;
     let mut positions = Vec::new();
     positions
@@ -434,14 +515,16 @@ fn compare_schema_names<'a>(
         positions.push(SourcePosition {
             index,
             matches: SourceMatch::Extra,
-            field: source_field(index)?,
+            name: fields.source_name(fields.source(index)?)?,
         });
     }
     declarations.resize(field_count, DeclarationMatch::Missing);
-    positions.sort_unstable_by_key(|pos| (pos.field.name, pos.index));
-    for same_name in positions.chunk_by_mut(|a, b| a.field.name == b.field.name) {
-        let (first, rest) = same_name.split_first_mut().expect("nonempty name group");
-        let declared = expected.field_index(first.field.name);
+    positions.sort_unstable_by_key(|pos| (pos.name, pos.index));
+    for same_name in positions.chunk_by_mut(|a, b| a.name == b.name) {
+        let Some((first, rest)) = same_name.split_first_mut() else {
+            continue;
+        };
+        let declared = fields.expected_index(first.name);
         if rest.is_empty() {
             if let Some(index) = declared {
                 first.matches = SourceMatch::Declared(index);
@@ -463,7 +546,7 @@ fn compare_schema_names<'a>(
         match pos.matches {
             SourceMatch::Duplicate => diagnostics.add(|| SchemaIssue {
                 code: SchemaIssueCode::DuplicateField,
-                name: BoundedText::new(pos.field.name),
+                name: BoundedText::new(pos.name),
                 declaration_index: None,
                 source_index: Some(pos.index as u32),
                 expected_type: None,
@@ -482,30 +565,26 @@ fn compare_schema_names<'a>(
 
     for (declaration_index, matched) in declarations.iter().enumerate() {
         if matches!(matched, DeclarationMatch::Missing) {
-            let field = &expected.fields()[declaration_index];
             diagnostics.add(|| SchemaIssue {
                 code: SchemaIssueCode::MissingField,
-                name: BoundedText::new(&field.name),
+                name: BoundedText::new(fields.expected_name(declaration_index)),
                 declaration_index: Some(declaration_index as u32),
                 source_index: None,
-                expected_type: Some(describe_storage(
-                    expected.arrow_storage(declaration_index),
-                    field.primitive,
-                )),
+                expected_type: Some(fields.describe_expected(declaration_index)),
                 actual_type: None,
             })?;
         }
     }
     for pos in &positions {
         if matches!(pos.matches, SourceMatch::Extra) {
-            let field = pos.field;
+            let field = fields.source(pos.index)?;
             diagnostics.add(|| SchemaIssue {
                 code: SchemaIssueCode::ExtraField,
-                name: BoundedText::new(field.name),
+                name: BoundedText::new(pos.name),
                 declaration_index: None,
                 source_index: Some(pos.index as u32),
                 expected_type: None,
-                actual_type: Some(field.describe_type()),
+                actual_type: Some(fields.describe_source(field)),
             })?;
         }
     }
@@ -522,7 +601,7 @@ fn compare_schema_names<'a>(
         if source_rank != expected_rank {
             diagnostics.add(|| SchemaIssue {
                 code: SchemaIssueCode::FieldOrder,
-                name: BoundedText::new(&expected.fields()[declaration_index].name),
+                name: BoundedText::new(fields.expected_name(declaration_index)),
                 declaration_index: Some(declaration_index as u32),
                 source_index: Some(source_index as u32),
                 expected_type: None,
@@ -535,11 +614,10 @@ fn compare_schema_names<'a>(
     for (declaration_index, matched) in declarations.iter().enumerate() {
         if let DeclarationMatch::Unique { source_index, .. } = *matched {
             diagnostics.check_type(
+                fields,
                 declaration_index,
-                &expected.fields()[declaration_index],
-                expected.arrow_storage(declaration_index),
                 source_index,
-                positions[source_index].field,
+                fields.source(source_index)?,
             )?;
         }
     }
