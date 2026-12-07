@@ -13,6 +13,8 @@ from plot_phase_02_lines import GRID, MINT, MUTED, setup_plot
 
 LABELS = {
     "native": "Licanius native JSON",
+    "baseline-native": "Licanius 0.6.0",
+    "msgspec": "msgspec typed structs",
     "stdlib-rows": "stdlib JSON + Licanius",
     "orjson-rows": "orjson + Licanius",
     "polars": "Polars JSON + checks",
@@ -53,20 +55,30 @@ def main():
     opener = gzip.open if args.evidence.suffix == ".gz" else open
     with opener(args.evidence, "rt", encoding="utf-8") as stream:
         evidence = json.load(stream)
+    evidence = evidence.get("paired_wheels", evidence)
     cases = evidence["cases"]
     setup_plot()
     fig = plt.figure(figsize=(15, 6.3))
     fig.text(0.045, 0.925, "Flat JSON validation and normalization", fontsize=28, weight="bold")
     fig.text(0.045, 0.866, f"100,000 text-heavy orders  •  {evidence['cpu']}  •  identical source bytes per workload",
              color=MUTED, fontsize=14)
-    bars(fig.add_axes((0.225, 0.22, 0.25, 0.46)), cases["strict-text"],
-         ("native", "stdlib-rows", "orjson-rows", "polars", "pyarrow", "pandera", "proofframe"),
-         "Strict validation", "Report routes and columnar pipelines")
-    bars(fig.add_axes((0.70, 0.22, 0.25, 0.46)), cases["output-sparse-text"],
-         ("native", "stdlib-rows", "orjson-rows", "pydantic", "msgspec-dicts"),
-         "Retained dictionaries", "One quantity in ten arrives as text")
-    fig.text(0.045, 0.055, "The columnar paths use typed materialization. The output peers differ on some coercion and duplicate-key probes.",
-             color=MUTED, fontsize=10)
+    if "baseline" in evidence:
+        bars(fig.add_axes((0.225, 0.22, 0.25, 0.46)), cases["strict-text"],
+             ("native", "baseline-native", "msgspec", "orjson-rows", "pydantic", "polars"),
+             "Strict validation", "Licanius returns an exact report")
+        bars(fig.add_axes((0.70, 0.22, 0.25, 0.46)), cases["output-sparse-text"],
+             ("native", "baseline-native", "orjson-rows", "pydantic", "msgspec-dicts"),
+             "Retained dictionaries", "One quantity in ten arrives as text")
+        footnote = "The typed and columnar comparison paths have different validation and error contracts."
+    else:
+        bars(fig.add_axes((0.225, 0.22, 0.25, 0.46)), cases["strict-text"],
+             ("native", "stdlib-rows", "orjson-rows", "polars", "pyarrow", "pandera", "proofframe"),
+             "Strict validation", "Report routes and columnar pipelines")
+        bars(fig.add_axes((0.70, 0.22, 0.25, 0.46)), cases["output-sparse-text"],
+             ("native", "stdlib-rows", "orjson-rows", "pydantic", "msgspec-dicts"),
+             "Retained dictionaries", "One quantity in ten arrives as text")
+        footnote = "The columnar paths use typed materialization. The output peers differ on some coercion and duplicate-key probes."
+    fig.text(0.045, 0.055, footnote, color=MUTED, fontsize=10)
     fig.savefig(args.output, dpi=160)
     plt.close(fig)
 

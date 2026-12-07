@@ -42,7 +42,7 @@ For one million orders with 1,000 findings, the native JSON path took **240.456 
 
 ![Primary strict JSON latency and managed workspace across three input sizes](benchmark-graphics/phase-0.6.0-flat-json.png)
 
-The [flat JSON competitor study](benchmark-results/phase-0.6-competitors.md) adds Pydantic and msgspec, faster decoder baselines, and end-to-end columnar pipelines. It measures coercibility checks and retained normalized dictionaries separately.
+The [flat JSON competitor study](benchmark-results/phase-0.6-competitors.md) · [0.6.1 paired performance evidence](releases/0.6.1.md#macos-arm64-measurements) adds Pydantic and msgspec, faster decoder baselines, and end-to-end columnar pipelines. It measures coercibility checks and retained normalized dictionaries separately.
 
 ## 0.5.1 Python record benchmarks
 

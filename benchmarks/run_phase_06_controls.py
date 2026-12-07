@@ -255,7 +255,7 @@ def record_fresh_processes(args):
     peers = [(name, name, []) for name in ("pydantic", "msgspec")]
     controls = [
         (case, peers if case.name.startswith("text-") else builds)
-        for case in (*inherited_cases(), *json_cases())
+        for case in (*inherited_cases(), *(() if args.inherited_only else json_cases()))
         if case.name.startswith(("rows-", "text-valid-", "text-sparse-"))
     ]
     regressions = []
@@ -286,6 +286,7 @@ def main():
     parser.add_argument("--baseline-site", type=Path)
     parser.add_argument("--baseline-wheel", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--inherited-only", action="store_true", help="compare the inherited Python record routes")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--input", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--case", help=argparse.SUPPRESS)
@@ -298,6 +299,11 @@ def main():
                                        args.baseline_wheel, args.output)):
         parser.error("supply both installed wheels, their sites, and an output directory")
     args.output.mkdir(parents=True, exist_ok=True)
+    if args.inherited_only:
+        regressions = record_fresh_processes(args)
+        if regressions:
+            raise SystemExit(f"Inherited cases above the 15% review threshold: {regressions}")
+        return
     record_controls(args)
     regressions = record_fresh_processes(args)
     primary = json.loads((args.output / "primary.json").read_text())

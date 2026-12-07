@@ -511,4 +511,6 @@ Pass `--baseline-site`, `--baseline-wheel` and `--baseline-revision` to interlea
 
 Run `python benchmarks/check_phase_06_json_parity.py` with each wheel in a separate installation directory on `PYTHONPATH`. Compare the output digests for the same document count and seed. The generated parity cases complement the independent assertions in the installed test suite.
 
+Use `run_phase_06_controls.py --inherited-only` with the same two wheels and sites to reproduce the nine Python row controls.
+
 [0.6.1 candidate and acceptance criteria](../docs/releases/0.6.1.md)
