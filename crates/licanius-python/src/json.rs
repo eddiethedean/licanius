@@ -331,6 +331,14 @@ pub(super) fn estimate_workspace(
     output: bool,
 ) -> PyResult<JsonComponents> {
     check_supported_schema(schema)?;
+    plan_workspace(schema, max_errors, output)
+}
+
+fn plan_workspace(
+    schema: &CompiledSchema,
+    max_errors: usize,
+    output: bool,
+) -> PyResult<JsonComponents> {
     JsonWorkspace::components(schema, max_errors, output)
         .ok_or_else(|| NativeMemoryBudgetError::new_err("managed JSON workspace size overflow"))
 }
@@ -346,7 +354,7 @@ pub(super) fn validate(
     let bytes = source.cast_exact::<PyBytes>().map_err(|_| {
         NativeUnsupportedInputError::new_err("JSON validation requires exact immutable UTF-8 bytes")
     })?;
-    let plan = estimate_workspace(schema, options.max_errors, options.output)?;
+    let plan = plan_workspace(schema, options.max_errors, options.output)?;
     let mut workspace = JsonWorkspace::try_new(schema, plan, options.memory_budget, py)?;
     let mut scanner = JsonScanner::new(
         bytes.as_bytes(),

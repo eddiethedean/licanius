@@ -111,6 +111,7 @@ nav:
       - Architecture: docs/ARCHITECTURE.md
       - SOLID refactor plan: docs/SOLID_REFACTOR_PLAN.md
       - Refactor baseline: docs/refactor-baseline/README.md
+      - PR 5 workspace evidence: docs/refactor-baseline/pr5-workspace-macos-arm64.md
       - Public Rust API baseline: docs/refactor-baseline/public-rust-api.md
       - Engineering contract and proposals: docs/CONTRACT.md
       - Testing: docs/TESTING.md

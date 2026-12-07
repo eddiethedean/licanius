@@ -37,3 +37,24 @@ The reported fixed sizes are host-specific measurements. PR 5 changed only tempo
 workspace-plan metadata; the managed row, JSON, and Arrow workspace structs did not gain
 fields. These local workspace results do not close any Phase 0.6 release gate or make a
 performance claim.
+
+## Review follow-up
+
+The review fix checks JSON schema support once per call. On the same host, three fresh
+processes per wheel timed `validate_json(b"[]", max_errors=0)` with precompiled schemas
+of plain `UInt8` fields. Each process ran 300 warmup calls and seven timed batches of
+3,000 calls. The table shows the median of the three process medians in microseconds
+per call.
+
+| Fields | Merged PR 4 parent | Original PR 5 | PR 5 with fix |
+| ---: | ---: | ---: | ---: |
+| 1 | 2.437 | 2.498 | 2.440 |
+| 128 | 2.523 | 2.568 | 2.509 |
+| 1,024 | 3.020 | 3.557 | 3.045 |
+| 4,096 | 4.594 | 6.658 | 4.615 |
+
+At 4,096 fields, the three process medians were 4.594, 4.600, and 4.593 µs for the
+parent, 6.487, 6.658, and 6.767 µs for the original PR, and 4.607, 4.672, and 4.615 µs
+with the fix. The 12 workspace snapshots in the capacity matrix matched across all
+three wheels. The fixed wheel SHA-256 was
+`24bfbaa23db531b1d7f93b5850665c7a64b6d6ed6c1c6358aca0531c669cf75e`.
