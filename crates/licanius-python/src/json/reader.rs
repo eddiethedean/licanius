@@ -488,6 +488,11 @@ impl<'a> JsonReader<'a> {
         }
     }
 
+    /// Peek at a byte inside a potential key. Only a full match consumes it.
+    pub(super) fn key_hint(&self, position: usize) -> Option<u8> {
+        self.source.get(self.cursor + 1 + position).copied()
+    }
+
     /// Try a complete quoted key whose spelling requires no JSON escapes.
     /// On a miss the cursor and member count are unchanged.
     pub(super) fn match_key(&mut self, name: &str) -> Result<Option<usize>, ReadError> {

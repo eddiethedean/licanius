@@ -11,10 +11,12 @@ use crate::scalar_conversion::{parse_json_number, parse_text_value};
 
 use super::output::{JsonOutputBuilder, OutputValue};
 use super::reader::{JsonReader, ReadError, RecordKind};
-use super::{JsonError, JsonOptions, JsonWorkspace};
+use super::{JsonError, JsonOptions, JsonWorkspace, KEY_LOOKUP_SLOTS, NO_KEY};
 
 pub(super) struct JsonScanner<'a, 'py> {
     reader: JsonReader<'a>,
+    key_byte: Option<usize>,
+    tried_key_lookup: bool,
     schema: &'a CompiledSchema,
     field_keys: &'a [Py<PyString>],
     workspace: &'a mut JsonWorkspace,
@@ -46,6 +48,8 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
         }
         Self {
             reader: JsonReader::new(source),
+            key_byte: None,
+            tried_key_lookup: false,
             schema,
             field_keys,
             workspace,
@@ -132,12 +136,8 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                     }
                     .into());
                 }
-                if matched.is_none()
-                    && let Some(predictions) = self.workspace.key_predictions.get_mut(position)
-                    && !predictions.contains(&Some(index as u32))
-                    && unescaped_name(&self.schema.fields()[index].name)
-                {
-                    *predictions = [Some(index as u32), predictions[0]];
+                if matched.is_none() && self.key_byte.is_none() {
+                    self.remember_key(position, index);
                 }
                 self.reader.require_colon()?;
                 self.workspace.seen_fields[index] = true;
@@ -167,12 +167,42 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
         }
     }
 
+    fn remember_key(&mut self, position: usize, index: usize) {
+        let Some(predictions) = self.workspace.key_predictions.get_mut(position) else {
+            return;
+        };
+        let candidate = Some(index as u32);
+        if predictions.contains(&candidate) || !unescaped_name(&self.schema.fields()[index].name) {
+            return;
+        }
+        // Two permutations fit in the positional predictor. A third distinct
+        // field at one position is evidence that order-independent lookup may help.
+        let try_lookup = predictions[1].is_some() && !self.tried_key_lookup;
+        *predictions = [candidate, predictions[0]];
+        if try_lookup {
+            self.tried_key_lookup = true;
+            self.key_byte = prepare_key_lookup(self.schema, &mut self.workspace.key_lookup);
+        }
+    }
+
     /// The first few positions remember up to two field indices across rows.
     /// Every hit still compares the complete quoted name.
     fn match_predicted_key(
         &mut self,
         position: usize,
     ) -> Result<Option<(usize, usize)>, ReadError> {
+        if let Some(key_byte) = self.key_byte {
+            if let Some(byte) = self.reader.key_hint(key_byte) {
+                let index = usize::from(self.workspace.key_lookup[key_slot(byte)]);
+                if let Some(field) = self.schema.fields().get(index) {
+                    return Ok(self
+                        .reader
+                        .match_key(&field.name)?
+                        .map(|offset| (index, offset)));
+                }
+            }
+            return Ok(None);
+        }
         if let Some(predictions) = self.workspace.key_predictions.get(position) {
             for index in predictions.iter().flatten().map(|&index| index as usize) {
                 if let Some(offset) = self.reader.match_key(&self.schema.fields()[index].name)? {
@@ -364,4 +394,33 @@ fn unescaped_name(name: &str) -> bool {
     !name
         .bytes()
         .any(|byte| byte < 0x20 || matches!(byte, b'"' | b'\\'))
+}
+
+fn key_slot(byte: u8) -> usize {
+    usize::from(byte) & (KEY_LOOKUP_SLOTS - 1)
+}
+
+fn prepare_key_lookup(
+    schema: &CompiledSchema,
+    lookup: &mut [u8; KEY_LOOKUP_SLOTS],
+) -> Option<usize> {
+    let fields = schema.fields();
+    if fields.len() > KEY_LOOKUP_SLOTS || !fields.iter().all(|field| unescaped_name(&field.name)) {
+        return None;
+    }
+    // Probe only a bounded prefix. A collision disables this byte position.
+    (0..8).find(|&position| {
+        lookup.fill(NO_KEY);
+        for (index, field) in fields.iter().enumerate() {
+            let Some(&byte) = field.name.as_bytes().get(position) else {
+                return false;
+            };
+            let slot = &mut lookup[key_slot(byte)];
+            if *slot != NO_KEY {
+                return false;
+            }
+            *slot = index as u8;
+        }
+        true
+    })
 }
