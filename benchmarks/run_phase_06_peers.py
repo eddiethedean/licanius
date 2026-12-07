@@ -32,6 +32,7 @@ CAP = 100
 MAX_ID = 2**64 - 1
 FIELDS = (*common.ORDER_FIELDS, "note")
 BASE = ("native", "stdlib-rows", "orjson-rows")
+BASELINE_ENGINE = "baseline-native"
 TYPED = ("pydantic", "msgspec")
 COLUMNAR = ("polars", "pyarrow", "pandera", "proofframe")
 @dataclass(frozen=True)
@@ -560,10 +561,8 @@ def parent(args):
     )
     variants = {}
     if baseline:
-        variants["baseline-native"] = (args.baseline_revision, baseline)
+        variants[BASELINE_ENGINE] = (args.baseline_revision, baseline)
     for label, revision, site, wheel in args.variant or ():
-        if label in variants or label in (*BASE, *TYPED, *COLUMNAR, "msgspec-dicts"):
-            raise SystemExit(f"variant label already in use: {label}")
         variants[label] = (revision, common.installed_wheel(site, wheel))
     sites = [build.site for _, build in variants.values()] + [artifact.site]
     if len(sites) != len(set(sites)):
@@ -596,7 +595,7 @@ def parent(args):
         record["variants"] = {
             label: {"wheel": build.wheel.name, "wheel_sha256": build.wheel_hash,
                     "wheel_revision": revision}
-            for label, (revision, build) in variants.items() if label != "baseline-native"
+            for label, (revision, build) in variants.items() if label != BASELINE_ENGINE
         }
 
     def measure(case, engine, path, rss=False):
@@ -667,6 +666,11 @@ def main():
         parser.error("--site, --wheel and --output are required")
     if bool(args.baseline_site) != bool(args.baseline_wheel):
         parser.error("--baseline-site and --baseline-wheel must be supplied together")
+    labels = {*BASE, *TYPED, *COLUMNAR, "msgspec-dicts", BASELINE_ENGINE}
+    for label, _, _, _ in args.variant or ():
+        if label in labels:
+            parser.error(f"variant label {label!r} is reserved or already in use")
+        labels.add(label)
     parent(args)
 
 
