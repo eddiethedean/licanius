@@ -15,25 +15,22 @@ def test_readme_python_examples(capsys):
         assert ("pa" in namespace) == (number in (0, 4))
 
 
-def test_readme_json_candidate_benchmark_matches_local_evidence():
+def test_readme_json_benchmark_matches_release_evidence():
+    import gzip
     import json
 
     root = Path(__file__).resolve().parents[1]
     readme = (root / "README.md").read_text(encoding="utf-8")
-    section = readme.split("### Phase 0.6 local JSON benchmark\n", 1)[1].split("\n## ", 1)[0]
-    evidence_dir = root / "docs" / "benchmark-results"
-    primary = json.loads((evidence_dir / "phase-0.6-primary-local.json").read_text(encoding="utf-8"))
+    section = readme.split("</a>Benchmarks\n", 1)[1].split("\n## ", 1)[0]
+    with gzip.open(root / "docs/releases/0.6.0-linux-x86_64.json.gz", "rt") as handle:
+        runs = json.load(handle)["runs"]
+    primary = runs["primary"]
     assert primary["rows"] == 1_000_000 and primary["mode"] == "strict"
     for engine in ("native", "python_json_rows"):
         median_ms = primary["medians"][engine]["median_ns"] / 1_000_000
         assert f"**{median_ms:.3f} ms**" in section
     assert {(run["error_count"], run["retained_errors"]) for run in primary["runs"]} == {(1000, 100)}
-
-    capacities = set()
-    for size in ("100k", "1m", "5m"):
-        evidence = json.loads((evidence_dir / f"phase-0.6-memory-{size}.json").read_text(encoding="utf-8"))
-        capacities.update(run["managed_bytes"] for run in evidence["runs"] if run["engine"] == "native")
-    capacity, = capacities
+    capacity, = set(runs["summary"]["managed_bytes_at_100k_1m_5m"])
     assert f"**{capacity:,} bytes**" in section
 
 
@@ -235,11 +232,16 @@ def test_readme_benchmark_claims_match_versioned_evidence():
         return f"{statistics.median(records) / 1e6:.3f} ms"
 
     numeric = "arrow:5000000:valid:100"
-    for engine in ("candidate", "published"):
-        assert phase_05_latency(numeric, engine) in readme
+    ready_05 = (root / "docs/releases/phase-0.5-candidate.md").read_text(encoding="utf-8")
+    previous, candidate = (
+        phase_05_latency(numeric, engine).removesuffix(" ms")
+        for engine in ("published", "candidate")
+    )
+    assert f"| 5M valid Arrow rows | {previous} | {candidate} |" in ready_05
+    released_05 = (root / "docs/releases/0.5.0.md").read_text(encoding="utf-8")
     for workers in (1, 4):
         scenario = f"text:1000000:unicode:sparse:32:100:{workers}:combined"
-        assert phase_05_latency(scenario, "candidate") in readme
+        assert phase_05_latency(scenario, "candidate") in released_05
     capacities = {
         run["verification"]["managed_bytes"]
         for run in phase_05_runs if run["kind"] == "first_call_rss" and run["engine"] == "candidate"
@@ -248,7 +250,7 @@ def test_readme_benchmark_claims_match_versioned_evidence():
         }
     }
     reserved, = capacities
-    assert f"{reserved:,} B" in readme
+    assert f"{reserved:,} bytes" in released_05
 
     prefix = "https://raw.githubusercontent.com/eddiethedean/licanius/"
     images = re.findall(r"!\[([^\]]+)\]\(" + re.escape(prefix) + r"([0-9a-f]{40})/([^\)]+)\)", readme)

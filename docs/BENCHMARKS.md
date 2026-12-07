@@ -1,8 +1,14 @@
 # Benchmark results
 
-Compare complete validation calls on prepared Arrow data and Python records. Each table identifies the measured workload and reporting contract.
+Compare complete validation calls on Arrow data, Python records, and flat JSON. Each table identifies the measured workload and reporting contract.
 
 <div class="lc-doc-cards" markdown="block">
+
+-   **Licanius 0.6.0**
+
+    Native flat JSON from UTF-8 bytes, measured against JSON decoding followed by strict row validation.
+
+    [Compare JSON validation paths](#06-flat-json-benchmarks) · [Read the release evidence](releases/0.6.0.md)
 
 -   **Licanius 0.5.0**
 
@@ -29,6 +35,12 @@ Compare complete validation calls on prepared Arrow data and Python records. Eac
     [Explore 0.2.0 results](benchmark-graphics/phase-0.2.0-branded-lines-explorer.html)
 
 </div>
+
+## 0.6 flat JSON benchmarks
+
+For one million orders with 1,000 findings, the native JSON path took **240.456 ms** median. Python decoding plus strict row validation took **552.819 ms**. Both paths start with the same UTF-8 bytes and return exact counts and the same cap of 100. Sampled RSS, normalized output, and the typed peer controls appear in the [release record](releases/0.6.0.md#linux-x86-64-performance).
+
+![Primary strict JSON latency and managed workspace across three input sizes](benchmark-graphics/phase-0.6.0-flat-json.png)
 
 ## 0.5.1 Python record benchmarks
 

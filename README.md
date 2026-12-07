@@ -176,19 +176,13 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-| Workload | Measured 0.5.0 candidate | Comparison |
+| Workload | Measured 0.6.0 candidate | Comparison |
 | --- | ---: | --- |
-| 5M valid fixed-width Arrow rows | **1.918 ms** | 1.860 ms in published 0.4.0 |
-| 1M mixed-Unicode and binary Arrow rows, four workers | **37.901 ms** | 136.076 ms with one worker on the same prepared batch |
-| Managed workspace for mixed-Unicode and binary Arrow | **56,504 B** | Same reservation at 100K, 1M, and 5M rows with one worker |
+| Native JSON validation | **240.456 ms** | 1M flat orders from UTF-8 bytes |
+| Python decode and row validation | **552.819 ms** | Same 1M-order payload |
+| Native JSON managed workspace | **1,496,935 bytes** | Same reservation at 100K, 1M, and 5M rows |
 
-The variable-width cases checked text length, literal containment, and binary length with exact summaries and a cap of 100. The fixed-width case used one worker and cap 100 with summaries off. Timings are medians of three fresh-process medians from an installed 0.5.0 candidate wheel with payload-aware UTF-8 scheduling on Apple M4 Pro. [0.5.0 benchmark evidence and raw measurements](https://licanius.readthedocs.io/en/v0.6.0/docs/releases/phase-0.5-candidate/#release-candidate-with-payload-aware-scheduling) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.6.0/benchmarks/#phase-05-variable-width-scalars)
-
-On Apple M4 Pro, the 0.5.1 candidate used 19%–56% less wall time than Pydantic 2.13.4 by paired median across eight cases on 100,000 prepared dictionaries. Licanius returned exact summaries and a capped report. Pydantic returned dictionaries or an exception containing all failures. [0.5.1 Python record benchmarks](https://licanius.readthedocs.io/en/v0.6.0/docs/BENCHMARKS/#051-python-record-benchmarks)
-
-### Phase 0.6 local JSON benchmark
-
-On Apple M4 Pro, the installed candidate validated the same 1M-order JSON payload in **140.050 ms** median versus **271.969 ms** for Python `json.loads` followed by `validate_rows`. Both paths counted all 1,000 findings and retained the first 100. Native managed workspace was **1,496,935 bytes** at 100K, 1M, and 5M rows. These measurements cover strict validation on one local host. [Method, memory measurements, and raw samples](https://github.com/eddiethedean/licanius/blob/589447de22f09d3fb3054ea8bf4da7074d82796b/docs/phases/0.6.md#local-candidate-measurements)
+The installed candidate ran on the Ubuntu x86-64 release VM. Both paths counted all 1,000 findings and retained the first 100. [Method, memory measurements, and raw samples](https://licanius.readthedocs.io/en/v0.6.0/docs/releases/0.6.0/#linux-x86-64-performance) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.6.0/benchmarks/#phase-06-native-flat-json)
 
 ## <a name="why-licanius"></a>Reports and memory
 
