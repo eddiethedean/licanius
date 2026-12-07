@@ -475,4 +475,15 @@ python benchmarks/run_phase_06.py \
   --output "$benchmark_run/phase-0.6-primary.json"
 ~~~
 
-The default case is the 1M-row strict report-only primary fixture. Use --rows 100000 or --rows 500000 for size controls, --text-heavy for escaped UTF-8 values, --quantity-text-every for explicit coercion inputs, and --mode output for normalized rows. The primary target is advisory until the designated isolated release-evidence run is complete.
+The default case is the 1M-row strict report-only primary fixture. Use --rows 100000 or --rows 500000 for size controls, --text-heavy for escaped UTF-8 values, --quantity-text-every for explicit coercion inputs, and --mode output for normalized rows. Gate 6B uses the designated Linux release-evidence job.
+
+For the full 0.6 release suite, use the CI manylinux x86-64 wheel and a separately installed published 0.5.1 wheel. Verify the published wheel's hash against the [0.5.1 manifest](../docs/releases/0.5.1-pypi-manifest.json). Use CPython 3.11 with psutil 7.2.2, Pydantic 2.13.4 and msgspec 0.20.0.
+
+~~~bash
+python benchmarks/run_phase_06_controls.py \
+  --site candidate-site --wheel candidate/*.whl \
+  --baseline-site published-site --baseline-wheel published/*.whl \
+  --output evidence
+~~~
+
+The JSON paths start with the same bytes. The inherited Python paths start with prepared dictionaries. Typed peers have different output and diagnostic behavior and are recorded separately. The runner checks the paired 1.25 primary ratio, constant managed bytes at 100K, 1M and 5M rows, and the 15% threshold for inherited row calls. It keeps the raw evidence if any check requires review.

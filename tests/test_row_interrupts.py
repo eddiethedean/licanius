@@ -1,6 +1,7 @@
 import itertools
 import operator
 import signal
+import subprocess
 import sys
 
 import pytest
@@ -16,6 +17,16 @@ class Event(ValidationModel):
 @pytest.mark.skipif(not hasattr(signal, "ITIMER_VIRTUAL"), reason="requires a POSIX CPU timer")
 @pytest.mark.parametrize("coerce_output", [False, True])
 def test_native_row_scan_observes_keyboard_interrupt(coerce_output):
+    # Unrelated finalizers from earlier tests can consume a pending interrupt
+    # while the scan allocates normalized dictionaries.
+    result = subprocess.run(
+        [sys.executable, __file__, "output" if coerce_output else "report"],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def run_interrupt_check(coerce_output):
     schema = Event.compile()
     if coerce_output:
         unchanged = int("1125899906842641")
@@ -42,9 +53,12 @@ def test_native_row_scan_observes_keyboard_interrupt(coerce_output):
     handler = signal.signal(signal.SIGVTALRM, interrupt)
     timer = signal.setitimer(signal.ITIMER_VIRTUAL, 0)
     try:
-        with pytest.raises(KeyboardInterrupt):
-            signal.setitimer(signal.ITIMER_VIRTUAL, 0.02)
-            validate(rows, max_errors=0)
+        signal.setitimer(signal.ITIMER_VIRTUAL, 0.02)
+        validate(rows, max_errors=0)
+    except KeyboardInterrupt:
+        pass
+    else:
+        raise AssertionError("native row scan finished without propagating KeyboardInterrupt")
     finally:
         signal.setitimer(signal.ITIMER_VIRTUAL, 0)
         signal.signal(signal.SIGVTALRM, handler)
@@ -58,3 +72,7 @@ def test_native_row_scan_observes_keyboard_interrupt(coerce_output):
         assert row == {"id": "12345", "unchanged": unchanged}
     else:
         assert 0 < operator.length_hint(rows) < row_count
+
+
+if __name__ == "__main__":
+    run_interrupt_check(coerce_output=sys.argv[1] == "output")

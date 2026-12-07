@@ -167,9 +167,9 @@ def verify_output(output, args, error_count: int) -> None:
     if output is None or len(output) != args.rows:
         raise RuntimeError("normalized output length differs from the input")
     for index, row in enumerate(output):
-        if row["order_id"] != ID_BASE + index:
+        if type(row["order_id"]) is not int or row["order_id"] != ID_BASE + index:
             raise RuntimeError("normalized order_id differs from the input")
-        if row["quantity"] != 3:
+        if type(row["quantity"]) is not int or row["quantity"] != 3:
             raise RuntimeError("normalized quantity differs from the oracle")
         if row["expedited"] is not (index % 2 == 1):
             raise RuntimeError("normalized Boolean differs from the oracle")
@@ -220,9 +220,18 @@ def installed_worker(args) -> int:
         return result if args.mode == "output" else (result, None)
 
     if args.measure_rss:
+        # getrusage reports KiB on Linux and bytes on macOS.
+        resource = None
+        if sys.platform in {"linux", "darwin"}:
+            import resource
+
         if sys.stdin.readline().strip() != "start":
             raise RuntimeError("RSS worker did not receive a start signal")
         report, output = unpack(call())
+        high_water_bytes = None
+        if resource is not None:
+            scale = 1024 if sys.platform == "linux" else 1
+            high_water_bytes = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * scale
         print("sample_complete", flush=True)
         # Keep the returned output alive until the parent records the final sample.
         if sys.stdin.readline().strip() != "verify":
@@ -239,6 +248,7 @@ def installed_worker(args) -> int:
             else 0
         )
         print(json.dumps({
+            "process_high_water_bytes": high_water_bytes,
             "decoded_python_object_bytes": decoded_bytes,
             "normalized_python_object_bytes": output_bytes,
             "extension_file": extension_file,
@@ -276,6 +286,7 @@ def installed_worker(args) -> int:
         "error_count": report.error_count,
         "retained_errors": len(report.errors),
         "managed_bytes": report.managed_bytes,
+        "managed_capacities": dict(report.capacities),
         "package_file": package_file,
         "extension_file": extension_file,
         "rows_per_second": (
@@ -521,7 +532,8 @@ def run_parent(args) -> int:
             "managed_bytes is native managed workspace. decoded_python_object_bytes and "
             "normalized_python_object_bytes estimate Python object graphs separately; "
             "RSS uses a separate fresh worker and samples a single call from an input-ready "
-            "baseline through output retention. Verification and object sizing follow sampling."
+            "baseline through output retention. The process high-water mark on Linux and "
+            "macOS includes setup and the call. Verification and object sizing follow sampling."
         ),
     }
     if len(artifacts) == 1:
