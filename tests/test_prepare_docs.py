@@ -32,14 +32,14 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Arrow validation](docs/guide/ARROW.md)" in home
     assert "[Memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
     assert "[Documentation](README.md)" in home
-    assert "https://licanius.readthedocs.io/en/v0.6.0/" not in home
+    assert "https://licanius.readthedocs.io/en/v0.6.1/" not in home
     assert "[What's new in 0.5.0](docs/releases/0.5.0.md)" in home
     assert "[What's new in 0.6.0](docs/releases/0.6.0.md)" in home
     assert "[Flat JSON guide and limits](docs/guide/JSON.md)" in home
     assert "[Text and binary rules](docs/guide/SCHEMAS.md#text-binary-and-membership)" in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
-    assert frontmatter["licanius_release"] == "0.6.0"
+    assert frontmatter["licanius_release"] == "0.6.1"
     assert (destination / f"docs/releases/{frontmatter['licanius_release']}.md").is_file()
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
     for heading, previous_slug in (
