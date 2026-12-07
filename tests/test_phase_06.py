@@ -903,3 +903,50 @@ def test_large_utf8_decoded_text_runs_compiled_pattern_rules():
             else:
                 assert [issue.code for issue in report.errors] == ["pattern_mismatch"]
                 assert rows is None
+
+
+def test_learned_key_positions_preserve_decoded_duplicate_scope():
+    class Aliased(ValidationModel):
+        order_id: Annotated[UInt64, Column('order"id')]
+        enabled: Bool
+
+    schema = Aliased.compile()
+    rows = [
+        br'{"order\"id":18446744073709551615,"enabled":true}',
+        br'{"enabled":false,"order\u0022id":9007199254740993}',
+    ] * 3
+    report, normalized = schema.coerce_json(b"[" + b",".join(rows) + b"]")
+    assert report.valid
+    assert normalized == [
+        {'order"id': 2**64 - 1, "enabled": True},
+        {'order"id': 2**53 + 1, "enabled": False},
+    ] * 3
+    assert all(tuple(row) == ('order"id', "enabled") for row in normalized)
+
+    prefix = b"[" + b",".join(rows) + b',' + br'{"order\"id":1,"enabled":true,'
+    duplicate = prefix + br'"order\u0022id"}]'
+    with pytest.raises(JsonDocumentError) as error:
+        schema.validate_json(duplicate)
+    assert (error.value.code, error.value.byte_offset) == ("duplicate_key", len(prefix))
+
+    nested = br'[{"order\"id":1,"enabled":true,"extra":{"enabled":true,"\u0065nabled":false}}]'
+    with pytest.raises(JsonDocumentError) as error:
+        schema.validate_json(nested, max_errors=0)
+    assert (error.value.code, error.value.byte_offset) == (
+        "duplicate_key", nested.index(br'"\u0065nabled"'),
+    )
+
+
+def test_fast_paths_keep_ordered_errors_and_match_bounded_text_rules():
+    class Note(ValidationModel):
+        value: UInt8
+        note: Annotated[str, MinLength(2), Contains("é")]
+
+    schema = Note.compile()
+    payload = (
+        '[{"note":"é🙂","value":255},{"value":256,"note":"a"},'
+        '{"note":"café","value":23},{"value":1,"note":"\\u00e9"}]'
+    ).encode()
+    report, rows = schema.coerce_json(payload, max_errors=2)
+    assert rows is None and report.rows_examined == 4 and report.error_count == 3
+    assert [(issue.row, issue.field) for issue in report.errors] == [(1, "value"), (1, "note")]

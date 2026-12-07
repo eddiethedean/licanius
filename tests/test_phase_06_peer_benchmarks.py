@@ -57,3 +57,21 @@ def test_preserved_peer_results_identify_distinct_failure_contracts():
     assert sparse["native"]["timing"][0]["verification"]["samples"] == 100
     assert sparse["msgspec"]["timing"][0]["verification"] == {"first_failure_row": 499}
     assert sparse["pydantic"]["timing"][0]["verification"] == {"findings": 200}
+
+
+@pytest.mark.parametrize("layout", ["patch-reversed", "patch-escaped", "patch-random",
+                                    "patch-alternating", "patch-wide", "patch-output-unique"])
+def test_patch_controls_preserve_fixture_semantics(layout, tmp_path):
+    from hashlib import sha256
+
+    from benchmarks.run_phase_06_peers import PATCH_CASES
+
+    case = replace(PATCH_CASES[layout], rows=6)
+    path = tmp_path / "fixture.json"
+    size, digest = case.payload(path)
+    payload = path.read_bytes()
+    assert (size, digest) == (len(payload), sha256(payload).hexdigest())
+    rows = json.loads(payload)
+    assert all(row["order_id"] == 2**53 + 1 + index for index, row in enumerate(rows))
+    route = build_route("native", case, payload)
+    assert route.verify(route.call(), True)["findings"] == 0
