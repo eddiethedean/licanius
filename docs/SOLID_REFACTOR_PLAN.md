@@ -52,11 +52,12 @@ see the [PR 5 workspace record](refactor-baseline/pr5-workspace-macos-arm64.md).
 PR 6 leaves the public `ArrowExecution` entry points and C Data/C Stream binding ownership
 in place. Worker sizing, range assignment and pool dispatch live in the execution policy
 module; ordered partition merging and large-cap quotas live in report reduction. Borrowed
-Arrow layout views, dictionary cache storage and bounded prefix reconstruction now have
-separate modules. The scan, cache and prefix algorithms and their workspace formulas are
-unchanged. The [PR 6 record](refactor-baseline/pr6-arrow-execution-macos-arm64.md) includes
-installed-wheel conformance and a local paired timing check against merged PR 5; that check
-does not close any Phase 0.6 or universal release gate.
+Arrow layout views, dictionary caching and bounded prefix reconstruction now have
+separate modules. The cache prepares its dense and keyed lookups and keeps its storage
+private. The scan, cache and prefix algorithms retain their workspace formulas. The
+[PR 6 record](refactor-baseline/pr6-arrow-execution-macos-arm64.md) includes installed-wheel
+conformance and paired timings for dense, valid and sparse findings against merged PR 5.
+Phase 0.6 release gates remain open.
 
 ## Compatibility and performance gates
 
