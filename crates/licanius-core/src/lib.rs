@@ -5,7 +5,9 @@
 #![deny(unsafe_code)]
 
 mod arrow_kernels;
+mod arrow_layout;
 mod diagnostics;
+mod dictionary_cache;
 mod encoded;
 mod error;
 mod execution;
@@ -13,6 +15,7 @@ mod formats;
 mod numeric;
 mod pattern;
 mod report;
+mod report_prefix;
 mod scalar_rules;
 mod schema;
 mod schema_match;

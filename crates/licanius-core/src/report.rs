@@ -2,7 +2,7 @@
 use std::mem::size_of;
 
 use crate::CoreError;
-use crate::encoded::DictionaryCache;
+use crate::dictionary_cache::DictionaryCache;
 use crate::{FailureCounts, PatternScratch, WorkspacePlan, checked_count_add, prefix_has_room};
 
 pub const SAMPLE_BYTES: usize = size_of::<ErrorSample>();

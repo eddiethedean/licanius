@@ -8,9 +8,9 @@ use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
 use std::ops::Range;
 
 use crate::CoreError;
-use crate::encoded::PartitionFailures;
 use crate::numeric::{PreparedRule, check_float, check_integer, check_signed};
 use crate::report::Accumulator;
+use crate::report_prefix::PartitionFailures;
 use crate::schema_match::{check_record_root, matches_physical_type};
 use crate::simd::{self, PORTABLE, Reducer};
 use crate::{ArrowStorage, CompiledSchema, ErrorCode, FieldSpec, PrimitiveType};
