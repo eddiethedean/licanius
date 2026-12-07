@@ -2,8 +2,9 @@
 
 This baseline pins the Phase 0.6 implementation candidate before production refactoring.
 Phase 0.6 remains an open candidate until its release gates pass; the recorded wheel is
-not a released artifact. Re-pin the baseline to the merged release commit and its
-verified wheel before starting the next refactor PR.
+not a released artifact. PR 4 is an explicitly authorized provisional step against the
+merged PR 3 tree. Re-pin the baseline to the merged release commit and its verified wheel
+before PR 5 unless the maintainer authorizes another provisional step.
 
 ## Reproduce the installed-wheel comparison
 
@@ -163,6 +164,43 @@ cargo test --workspace --locked
 The Rust integration test pins every public `licanius_core::` crate-root path listed in
 [public-rust-api.md](public-rust-api.md). The Python suite retains the historical pickle
 fixtures and adds the Phase 0.6 method and exception paths.
+
+### PR 4 primary JSON workload
+
+The parent wheel was built from merged PR 3 commit
+`9ff422e1631744eb625df552f14a2d18bffe3ca8`. The candidate wheel was built from PR 4
+commit `8fa965ef2454eb038f6a03a70e6ec5c41aae257d`.
+[Parent timings](pr4-parent-primary-macos-arm64.json) ·
+[Candidate timings](pr4-candidate-primary-macos-arm64.json)
+
+Both wheels ran the same 1M-row strict report-only fixture with a cap of 100 and
+1,000 `lower_bound` findings. The 60,500,001-byte input has SHA-256
+`12a36f0eec16397fe57958c9dc46def3006c4a247b7804c345133591d2f68a7b`.
+The runner checked the ordered prefix before timing and checked exact counts and
+retention on every timed call.
+
+| Measurement | PR 3 parent | PR 4 candidate |
+|---|---:|---:|
+| Native median | 139.990 ms | 147.380 ms |
+| Native process medians | 139.990, 141.132, 139.291 ms | 148.164, 147.380, 147.235 ms |
+| Native managed bytes | 1,496,935 | 1,496,935 |
+| Sampled RSS increase, median | 180,224 bytes | 147,456 bytes |
+| Python decode plus row validation median | 259.989 ms | 263.060 ms |
+
+The candidate native median was 5.3% slower than the parent. The investigation
+threshold is a repeatable 15% slowdown. The RSS results are external samples from
+separate fresh workers. Both measurements ran on one Apple M4 Pro Mac mini with
+macOS 26.7.3, CPython 3.11.14, Rust 1.96.0, and Maturin 1.14.1. Each of three fresh
+timing processes used two warmups and five timed calls.
+
+Parent wheel SHA-256 `f50091924585f7a2a2182ca31ab62c9b8481b726b285805d285aeadbd604ed8e`.
+Candidate wheel SHA-256 `76e1781cd52f06acbb85e92817033237b8944c11ad72121f92cfacb84e7e157d`.
+Phase 0.6 release gates remain open.
+
+To reproduce the comparison, build and install a release wheel from each commit above
+and run the [Phase 0.6 primary benchmark](../phases/0.6.md#4-primary-benchmark-and-controls)
+for each wheel in sequence. Use the default workload settings and a separate output file
+for each wheel.
 
 ## Candidate evidence
 

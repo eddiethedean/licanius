@@ -858,12 +858,21 @@ def test_numeric_conformance_against_independent_oracle(target, bits, signed):
                 assert actual == value
 
 
-def test_failed_output_scan_does_not_materialize_later_string_values():
+@pytest.mark.parametrize(
+    ("prefix", "rows_examined"),
+    [
+        pytest.param(b'[null,{"quantity":1,', 2, id="earlier-row"),
+        pytest.param(b'[{"quantity":0,', 1, id="earlier-field"),
+        pytest.param(b'[{"quantity":1,"extra":null,', 1, id="extra-field"),
+    ],
+)
+def test_failed_output_scan_does_not_materialize_later_string_values(prefix, rows_examined):
     class Text(ValidationModel):
+        quantity: Annotated[UInt8, Ge(1)]
         value: str
 
     schema = Text.compile()
-    payload = b'[null,{"value":"' + b"a" * 200_000 + b'"}]'
+    payload = prefix + b'"value":"' + b"a" * 200_000 + b'"}]'
     # Trace Python allocations around this call. A boxed 200K string raises
     # the peak even if the scanner immediately drops it. Rust scratch is outside
     # tracemalloc and already checked by the workspace budget tests.
@@ -873,7 +882,7 @@ def test_failed_output_scan_does_not_materialize_later_string_values():
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
-    assert (report.rows_examined, report.error_count, output) == (2, 1, None)
+    assert (report.rows_examined, report.error_count, output) == (rows_examined, 1, None)
     assert peak < 100_000
 
 

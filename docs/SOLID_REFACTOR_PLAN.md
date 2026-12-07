@@ -29,11 +29,12 @@ Keep the two existing crates. Rust modules can use ordinary functions, enums, an
 | 7. Close out the refactor | Update the architecture map and record the accepted dependency directions, compatibility results, and benchmark distributions. Remove temporary compatibility helpers only after checking that supported saved objects and public import paths still load. | Installed wheel CI across all eight targets, source-distribution rebuild, Rust tests and Clippy, strict docs build, and final paired runtime and memory comparisons. |
 
 PR 1 records a provisional baseline for the open Phase 0.6 candidate. The maintainer
-approved PR 2 and has explicitly authorized PR 3 while the Phase 0.6 release gates remain
-open. PR 2 and PR 3 compare against their merged parent tree; neither re-pins the release
-baseline nor marks any Phase 0.6 gate passed. Before PR 4, re-pin the baseline to the
-merged release commit and verified wheel after those gates pass, unless the maintainer
-explicitly authorizes another provisional step. See the
+approved PR 2 and explicitly authorized PR 3 and PR 4 while the Phase 0.6 release gates
+remain open. PR 2, PR 3, and PR 4 compare against their merged parent trees; none re-pins
+the release baseline or marks any Phase 0.6 gate passed. PR 4 uses the merged PR 3
+candidate tree as its provisional comparison point under that authorization. Before PR 5,
+re-pin the baseline to the merged release commit and verified wheel after those gates pass,
+unless the maintainer explicitly authorizes another provisional step. See the
 [baseline record](refactor-baseline/README.md).
 
 ## Compatibility and performance gates
