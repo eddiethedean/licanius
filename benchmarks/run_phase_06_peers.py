@@ -32,6 +32,7 @@ CAP = 100
 MAX_ID = 2**64 - 1
 FIELDS = (*common.ORDER_FIELDS, "note")
 BASE = ("native", "stdlib-rows", "orjson-rows")
+BASELINE_ENGINE = "baseline-native"
 TYPED = ("pydantic", "msgspec")
 COLUMNAR = ("polars", "pyarrow", "pandera", "proofframe")
 @dataclass(frozen=True)
@@ -48,12 +49,18 @@ class LayoutCase(Case):
             fields = row.split(b",")
             if self.layout == "reversed" or (self.layout == "alternating" and index % 2 == 0):
                 fields.reverse()
-            elif self.layout == "random":
+            elif (
+                self.layout == "random"
+                or (self.layout == "switch" and index >= self.rows // 2)
+                or (self.layout == "ordered-prefix" and index >= 100)
+                or (self.layout == "mixed" and self.rows // 3 <= index < 2 * self.rows // 3)
+            ):
                 rng.shuffle(fields)
             elif self.layout == "escaped":
                 fields[0] = fields[0].replace(b'"order_id"', br'"\u006frder_id"')
-            elif self.layout == "unique":
-                fields[-1] = f'"note":"note {index}"'.encode("ascii")
+            elif self.layout in ("unique", "unique-unicode"):
+                prefix = "café 📦" if self.layout == "unique-unicode" else "note"
+                fields[-1] = f'"note":"{prefix} {index}"'.encode("utf-8")
             if self.wide:
                 fields.extend(f'"flag_{number}":true'.encode("ascii") for number in range(24))
             rows[index] = b",".join(fields)
@@ -86,10 +93,19 @@ PATCH_CASES = {
         LayoutCase("patch-reversed", 100_000, text_heavy=True, layout="reversed"),
         LayoutCase("patch-alternating", 100_000, text_heavy=True, layout="alternating"),
         LayoutCase("patch-random", 100_000, text_heavy=True, layout="random"),
+        LayoutCase("patch-ordered-prefix", 100_000, text_heavy=True, layout="ordered-prefix"),
+        LayoutCase("patch-switch", 100_000, text_heavy=True, layout="switch"),
+        LayoutCase("patch-mixed", 100_000, text_heavy=True, layout="mixed"),
         LayoutCase("patch-escaped", 100_000, text_heavy=True, layout="escaped"),
         LayoutCase("patch-wide", 100_000, text_heavy=True, layout="random", wide=True),
         LayoutCase("patch-output-unique", 100_000, text_heavy=True, layout="unique",
                    mode="output", quantity_text_every=10),
+        LayoutCase("patch-output-unique-unicode", 100_000, text_heavy=True, layout="unique-unicode",
+                   mode="output", quantity_text_every=10),
+        LayoutCase("patch-report-unique", 100_000, text_heavy=True, layout="unique",
+                   mode="coerce", quantity_text_every=10),
+        LayoutCase("patch-report-unique-unicode", 100_000, text_heavy=True, layout="unique-unicode",
+                   mode="coerce", quantity_text_every=10),
     )
 }
 ALL_CASES = {**CASES, **PATCH_CASES}
@@ -178,9 +194,11 @@ def verify_dict_output(rows, case, errors):
     if not errors:
         if any(type(row) is not dict or tuple(row) != names(case) for row in rows):
             raise AssertionError("normalized keys, ordering or row type differ")
-        if getattr(case, "layout", None) == "unique":
+        layout = getattr(case, "layout", None)
+        if layout in ("unique", "unique-unicode"):
+            prefix = "café 📦" if layout == "unique-unicode" else "note"
             for index, row in enumerate(rows):
-                if row["note"] != f"note {index}":
+                if row["note"] != f"{prefix} {index}":
                     raise AssertionError("normalized unique note differs")
             common.verify_output(rows, replace(case, text_heavy=False), errors)
         else:
@@ -526,6 +544,13 @@ def run_process(args, artifact, case, engine, path, psutil, rss=False):
                 process.kill()
 
 
+def native_fingerprint(artifact):
+    paths = [path for path in artifact.verified_files if path.name.startswith("_native.")]
+    if len(paths) != 1:
+        raise SystemExit(f"expected one verified native extension in {artifact.site}")
+    return sha256(paths[0].read_bytes()).hexdigest()
+
+
 def parent(args):
     import psutil
 
@@ -534,13 +559,24 @@ def parent(args):
         common.installed_wheel(str(args.baseline_site), str(args.baseline_wheel))
         if args.baseline_site else None
     )
-    if baseline and baseline.site == artifact.site:
-        raise SystemExit("paired runs require separate baseline and candidate sites")
+    variants = {}
+    if baseline:
+        variants[BASELINE_ENGINE] = (args.baseline_revision, baseline)
+    for label, revision, site, wheel in args.variant or ():
+        variants[label] = (revision, common.installed_wheel(site, wheel))
+    sites = [build.site for _, build in variants.values()] + [artifact.site]
+    if len(sites) != len(set(sites)):
+        raise SystemExit("paired runs require separate installation directories")
+    fingerprints = {"native": native_fingerprint(artifact)}
+    fingerprints.update({label: native_fingerprint(build) for label, (_, build) in variants.items()})
+    if args.require_distinct_native and len(set(fingerprints.values())) != len(fingerprints):
+        raise SystemExit("paired builds contain identical native extensions")
     versions = {name: version(name) for name in VERSIONS}
     os.environ["POLARS_MAX_THREADS"] = "1"
     sys.path.insert(0, str(artifact.site))
     record = {
         "contract_probes": probe_routes(args.engine),
+        "native_sha256": fingerprints,
         "wheel": artifact.wheel.name, "wheel_sha256": artifact.wheel_hash,
         "wheel_revision": args.revision, "clock_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "cpu": args.cpu, "platform": platform.platform(), "python": sys.version,
@@ -555,9 +591,16 @@ def parent(args):
             "wheel_revision": args.baseline_revision,
         }
 
+    if args.variant:
+        record["variants"] = {
+            label: {"wheel": build.wheel.name, "wheel_sha256": build.wheel_hash,
+                    "wheel_revision": revision}
+            for label, (revision, build) in variants.items() if label != BASELINE_ENGINE
+        }
+
     def measure(case, engine, path, rss=False):
-        if engine == "baseline-native":
-            return run_process(args, baseline, case, "native", path, psutil, rss=rss)
+        if engine in variants:
+            return run_process(args, variants[engine][1], case, "native", path, psutil, rss=rss)
         return run_process(args, artifact, case, engine, path, psutil, rss=rss)
 
     rng = random.Random(args.seed)
@@ -567,8 +610,8 @@ def parent(args):
         for name in args.case or CASES:
             case = ALL_CASES[name]
             engines = [engine for engine in engines_for(case) if not args.engine or engine in args.engine]
-            if baseline and "native" in engines:
-                engines.append("baseline-native")
+            if "native" in engines:
+                engines.extend(variants)
             if not engines:
                 continue
             size, digest = case.payload(path)
@@ -598,6 +641,10 @@ def main():
     parser.add_argument("--baseline-site", type=Path)
     parser.add_argument("--baseline-wheel", type=Path)
     parser.add_argument("--baseline-revision", default="unspecified")
+    parser.add_argument("--variant", action="append", nargs=4, metavar=("LABEL", "REVISION", "SITE", "WHEEL"),
+                        help="interleave another installed native wheel")
+    parser.add_argument("--require-distinct-native", action="store_true",
+                        help="reject duplicate native extension fingerprints in a comparison")
     parser.add_argument("--revision", default="unspecified")
     parser.add_argument("--cpu", default=platform.processor())
     parser.add_argument("--output", type=Path)
@@ -619,6 +666,11 @@ def main():
         parser.error("--site, --wheel and --output are required")
     if bool(args.baseline_site) != bool(args.baseline_wheel):
         parser.error("--baseline-site and --baseline-wheel must be supplied together")
+    labels = {*BASE, *TYPED, *COLUMNAR, "msgspec-dicts", BASELINE_ENGINE}
+    for label, _, _, _ in args.variant or ():
+        if label in labels:
+            parser.error(f"variant label {label!r} is reserved or already in use")
+        labels.add(label)
     parent(args)
 
 

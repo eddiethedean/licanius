@@ -950,3 +950,44 @@ def test_fast_paths_keep_ordered_errors_and_match_bounded_text_rules():
     report, rows = schema.coerce_json(payload, max_errors=2)
     assert rows is None and report.rows_examined == 4 and report.error_count == 3
     assert [(issue.row, issue.field) for issue in report.errors] == [(1, "value"), (1, "note")]
+
+
+@pytest.mark.parametrize("width", [63, 64, 65])
+def test_json_presence_tracks_last_field_and_resets_between_rows(width):
+    values = {f"field_{index}": index for index in range(width)}
+    model = type("Wide", (ValidationModel,), {"__annotations__": dict.fromkeys(values, UInt8)})
+    schema = model.compile()
+    last = f"field_{width - 1}"
+    bad = dict(values, field_0=256)
+    del bad[last]
+    bad["extra"] = True
+    report, rows = schema.coerce_json(json.dumps([values, bad, {}, values]).encode(), max_errors=4)
+    assert rows is None
+    assert report.rows_examined == 4
+    assert report.error_count == width + 3
+    assert [(issue.row, issue.field, issue.code) for issue in report.errors] == [
+        (1, "field_0", "out_of_range"), (1, last, "missing_field"),
+        (1, "extra", "extra_field"), (2, "field_0", "missing_field"),
+    ]
+    report, rows = schema.coerce_json(json.dumps([dict(reversed(list(values.items())))]).encode())
+    assert report.valid and rows == [values] and list(rows[0]) == list(values)
+
+
+def test_json_adaptive_lookup_checks_full_keys_and_decoded_duplicates():
+    class Aliases(ValidationModel):
+        first: Annotated[UInt8, Column("ab")]
+        second: Annotated[UInt8, Column("ac")]
+        third: Annotated[UInt8, Column("ad")]
+
+    schema = Aliases.compile()
+    prefix = br'[{"ab":1,"ac":2,"ad":3},{"ac":2,"ad":3,"ab":1},{"ad":3,"ab":1,"ac":2},'
+    report, rows = schema.coerce_json(prefix + br'{"a\u0064":3,"a\u0063":2,"ab":1}]')
+    assert report.valid and rows == [{"ab": 1, "ac": 2, "ad": 3}] * 4
+    report = schema.validate_json(prefix + br'{"ab":1,"ac":2,"ud":3}]')
+    assert [(issue.row, issue.field, issue.code) for issue in report.errors] == [
+        (3, "ad", "missing_field"), (3, "ud", "extra_field"),
+    ]
+    before_duplicate = prefix + br'{"ab":1,"ac":2,"ad":3,'
+    with pytest.raises(JsonDocumentError) as error:
+        schema.validate_json(before_duplicate + br'"a\u0064":4}]')
+    assert (error.value.code, error.value.byte_offset) == ("duplicate_key", len(before_duplicate))

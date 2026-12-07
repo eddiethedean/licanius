@@ -1,5 +1,6 @@
 import gzip
 import json
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -7,6 +8,7 @@ import pytest
 
 from licanius import JsonDocumentError
 
+from benchmarks import run_phase_06_peers as peers
 from benchmarks.run_phase_06_peers import CASES, build_route, compatibility_probes, verify_dict_output
 
 
@@ -60,7 +62,8 @@ def test_preserved_peer_results_identify_distinct_failure_contracts():
 
 
 @pytest.mark.parametrize("layout", ["patch-reversed", "patch-escaped", "patch-random",
-                                    "patch-alternating", "patch-wide", "patch-output-unique"])
+                                    "patch-alternating", "patch-wide", "patch-output-unique",
+                                    "patch-output-unique-unicode", "patch-switch", "patch-mixed"])
 def test_patch_controls_preserve_fixture_semantics(layout, tmp_path):
     from hashlib import sha256
 
@@ -75,3 +78,26 @@ def test_patch_controls_preserve_fixture_semantics(layout, tmp_path):
     assert all(row["order_id"] == 2**53 + 1 + index for index, row in enumerate(rows))
     route = build_route("native", case, payload)
     assert route.verify(route.call(), True)["findings"] == 0
+
+
+@pytest.mark.parametrize(
+    "variant_labels, reserved_label",
+    [(["baseline-native"], "baseline-native"), (["comparison", "comparison"], "comparison")],
+)
+def test_benchmark_rejects_reserved_and_duplicate_variant_labels(
+    monkeypatch, capsys, variant_labels, reserved_label
+):
+    command = ["run_phase_06_peers.py", "--site", "candidate", "--wheel", "candidate.whl",
+               "--output", "result.json"]
+    for label in variant_labels:
+        command.extend(["--variant", label, "comparison-revision", "peer", "peer.whl"])
+    monkeypatch.setattr(sys, "argv", command)
+
+    def unexpected_parent(_args):
+        pytest.fail("invalid variant label reached wheel verification")
+
+    monkeypatch.setattr(peers, "parent", unexpected_parent)
+
+    with pytest.raises(SystemExit, match="^2$"):
+        peers.main()
+    assert f"variant label {reserved_label!r} is reserved or already in use" in capsys.readouterr().err
