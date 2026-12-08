@@ -559,8 +559,12 @@ def test_nested_summary_groups_unexpected_keys():
         ("invalid_key", ("child",)),
         ("extra_field", ("extra",)),
     )
-    for cap in (0, 10):
-        report = schema.validate_rows([row], max_errors=cap, summarize=True)
+    for cap in (0, 1, 2, 3, 10):
+        estimate = schema.estimate_workspace(max_errors=cap, mode="rows", summarize=True)
+        report = schema.validate_rows(
+            [row], max_errors=cap, summarize=True, memory_budget=estimate.required_bytes
+        )
+        assert report.managed_bytes == estimate.required_bytes
         assert report.error_count == len(findings)
         assert tuple((issue.code, issue.path) for issue in report.errors) == findings[:cap]
         assert [(entry.field_index, entry.code, entry.count) for entry in report.failure_summary] == [

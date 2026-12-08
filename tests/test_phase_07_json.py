@@ -62,6 +62,26 @@ def test_nested_json_matches_python_paths_and_normalizes_exact_values():
     assert normalized[0]["products"][1]["quantity"] == 2
 
 
+def test_nested_normalization_reuses_values_without_changing_text_or_float_bits():
+    class TextAndFloat(ValidationModel):
+        names: list[str]
+        prices: list[float]
+
+    schema = TextAndFloat.compile()
+    for names, prices in (
+        (["é" * 16, "é" * 15 + "a", "same"] * 60, [0.0, 0.0, -0.0, -0.0] * 60),
+        ([f"name-{i}" for i in range(120)], [i + 0.5 for i in range(120)]),
+    ):
+        row = {"names": names, "prices": prices}
+        for escaped in (False, True):
+            payload = json.dumps([row], ensure_ascii=escaped).encode()
+            report, output = schema.coerce_json(payload)
+            assert report.valid and output == [row]
+            observed = output[0]["prices"]
+            assert isinstance(observed, list)
+            assert [value.hex() for value in observed] == [value.hex() for value in prices]
+
+
 def test_nested_json_diagnostic_order_aliases_and_document_key_failures():
     schema = Order.compile()
     payload = (

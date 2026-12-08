@@ -6,7 +6,9 @@ from benchmarks import run_phase_07 as bench
 
 
 @pytest.mark.parametrize("workload,native", [("json_accept", "native_json"), ("python_accept", "native_rows")])
-@pytest.mark.parametrize("variant,failure", [("valid", []), ("early_invalid", [0]), ("late_invalid", [3])])
+@pytest.mark.parametrize(
+    "variant,failure", [("valid", []), ("early_invalid", [0]), ("middle_invalid", [2]), ("late_invalid", [3])]
+)
 def test_acceptance_compares_bool_on_the_same_inputs(tmp_path, workload, native, variant, failure):
     pytest.importorskip("msgspec")
     case = bench.Case(workload, 4, variant)
@@ -54,3 +56,18 @@ def test_report_routes_deliver_exact_totals_and_capped_details(tmp_path):
         checked = bench.check_result(case, engine, call(), to_row, full=True)
         assert checked["findings"] == bench.CAP + 1
         assert checked["retained_findings"] == expected
+
+
+@pytest.mark.parametrize("cap", [0, 1, 3])
+def test_late_invalid_output_checks_report_and_discarded_rows(tmp_path, cap):
+    case = bench.Case("json_output", 2, "late_invalid", max_errors=cap)
+    fixture = tmp_path / "orders.json"
+    bench.write_payload(fixture, case)
+    call, to_row, *_ = bench.prepare(case, "native_json", fixture)
+    report, output = call()
+    checked = bench.check_result(case, "native_json", (report, output), to_row, full=True)
+    assert checked["findings"] == 1
+    assert checked["retained_findings"] == [(1, bench.ORDER_PATH, "lower_bound")][:cap]
+    assert checked["output_rows"] is None
+    with pytest.raises(RuntimeError, match="no partial output"):
+        bench.check_result(case, "native_json", (report, []), to_row, full=True)

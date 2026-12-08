@@ -1,6 +1,35 @@
 # Phase 0.7 optimization results
 
-These are engineering results from successive Phase 0.7 candidates. The latest JSON results are in the [implementation record](../phases/0.7.md#9-nested-json-implementation-plan). Release gates and owner review remain pending.
+These are engineering results from successive Phase 0.7 candidates. The forward scanner is documented in the [JSON implementation record](../phases/0.7.md#9-nested-json-implementation-plan). Release gates and owner review remain pending.
+
+## Work by requested output
+
+The candidate uses one bounded diagnostic path stack when details can still enter the prefix. At cap zero it allocates no diagnostic path storage. Prepared Python validation defers extra-key names until after declared fields and stops constructing normalized descendants once a finding rules out the output. Nested JSON normalization reuses short immutable strings and repeated float values within a call. Each cache falls back to direct allocation when it detects few hits. Exact float bits distinguish positive and negative zero. The builder drops its cache references with the output on failure. [Implementation plan](../phases/0.7.md#10-minimize-work-by-requested-output)
+
+The comparisons pair the installed candidate with the previous forward-scanner wheel from `78e6513fa56bb24939010e7287c1eb9e217399dd` on one macOS ARM64 host with CPython 3.11.14 and msgspec 0.20.0. Each table entry gives the median of three fresh-process medians in each of two counterbalanced sessions. Each process ran one warm-up and five timed calls. The same-wheel control varied by at most 1.7% on the tested report and retained-output cases. The runner checks identical fixture hashes and verifies the expected public result outside the timers. [Raw samples and artifact hashes](phase-0.7-output-work-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#work-by-requested-output)
+
+| Workload | Previous Licanius, ms | Candidate Licanius, ms | msgspec route, ms |
+| --- | ---: | ---: | ---: |
+| 10K valid JSON, Boolean decision | 12.90 / 13.49 | 11.83 / 12.43 | 29.41 / 30.26 TypedDict and discard |
+| 10K JSON, middle order fails, Boolean decision | 13.16 / 13.63 | 11.66 / 12.32 | 12.52 / 13.45 TypedDict and discard |
+| 10K JSON, all orders fail, exact report, cap 0 | 13.01 / 13.40 | 11.74 / 12.27 | — |
+| 10K JSON, all orders fail, exact report, cap 100 | 13.37 / 13.48 | 11.86 / 12.39 | 42.16 / 45.96 untyped decode plus Licanius rows |
+| 500K JSON orders, 500 findings, cap 100 | 658.82 / 666.17 | 599.70 / 600.65 | — |
+| 10K valid JSON, retained dictionaries | 36.92 / 37.69 | 32.78 / 31.92 | 26.01 / 26.07 direct TypedDict |
+| 10K valid JSON, unique product names | 33.96 / 38.03 | 32.01 / 35.32 | 23.63 / 26.79 direct TypedDict |
+| 10K valid JSON, unique prices | 34.87 / 38.01 | 31.61 / 33.55 | 25.30 / 27.22 direct TypedDict |
+| 10K prepared Python orders, normalized dictionaries | 14.10 / 14.71 | 13.45 / 13.78 | — |
+| 500K valid prepared Python orders, exact report | 726.50 / 732.64 | 681.83 / 700.30 | — |
+
+Valid retained JSON output improved by 11–15%. Direct msgspec still returns those same dictionaries faster on the shared valid fixture. The verifier checks nested values, exact types and key order. Licanius also returns a report and enforces the native document rules. On dense errors, each report-producing route counted all 10,000 findings and kept the same first 100 details at cap 100. On the 500K fixture, Python `json` decoding followed by Licanius row validation returned the same report details in 4,431.50 / 4,561.43 ms. Direct msgspec exposes first-error rejection. See the semantic audit for policy differences outside the shared fixture. [Matched-result method and audit](#matched-result-msgspec-benchmarks)
+
+Instrumented builds confirm where the report work went. On 50 invalid nested orders at cap zero, path segment writes went from 2,800 to zero and prepared findings from 50 to zero. At cap one the same fixture used 50 path writes and prepared one finding. A nested-list fixture still prepared an enclosing length finding after the prefix filled because the length finding outranks its children. For 250 repeated-value orders, 4,000 text fields required 512 Python string creations and 2,500 prices required one Python float creation. A unique-prices probe created all 2,500 floats. Instrumented counts describe operations and the timing table uses uninstrumented wheels.
+
+At cap 100 the prepared-order workspace dropped from 912,048 to 67,528 bytes. The extra-key reservation fell from 857,600 to 12,800 bytes. At 100K, 1M and 5M compact fixed-shape rows, managed capacity stayed at 1,512,361 bytes for JSON, 67,400 bytes for Python rows and 81,936 bytes for Arrow. Nested JSON reports add one 256-byte path stack at positive caps and JSON normalization adds 3,096 bytes of fixed cache scratch. Retained Python objects are accounted outside managed scratch. For the 10K valid JSON output case, the median sampled first-call RSS increase was 31.31 MiB in each candidate session and 42.94 MiB in each predecessor session. Prepared-row RSS varied across workers. Raw results retain input sizes, process HWM and RSS baselines separately.
+
+A Boolean prototype switched later records to generic JSON validation once a schema error made rejection certain. It still checked document syntax, duplicate keys and limits. Early rejection took 14.19 / 14.60 ms with the switch and 12.13 / 12.03 ms with the full schema scan. The generic reader decodes and tracks keys even on ordered objects. The middle-failure prototype also lost in both sessions. Native success-report rendering took a few microseconds in the probe, and the separate Python report conversion had a 1.46-µs median. Those report costs were too small to justify a separate values-only API for the 10K workload. The existing report calls keep their full-scan semantics. msgspec's roughly 2-µs early rejection is a different workload because it stops consuming the document.
+
+The native builds agreed on 15,027 strict, coercibility, and normalization outcomes from 5,009 JSON documents and on 3,600 prepared-row outcomes with grouped summaries. The installed-wheel Python suite passed with 1,104 tests and one skip. The flat 100K JSON control was 9.9–11.3% slower than published 0.6.0, below the 15% investigation threshold. The paired flat Python and Arrow controls remained below the threshold. Release gates remain pending.
 
 ## Matched-result msgspec benchmarks
 

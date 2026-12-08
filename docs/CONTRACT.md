@@ -164,7 +164,7 @@ TypedDict keys must describe the keys actually present in the preserved source d
 ### Native JSON for nested models
 
 - The 0.7 JSON APIs accept the supported fixed-schema objects and homogeneous lists, including multidimensional lists, under the same declaration used for Python and Arrow. Apply local aliases, required keys, nullability, list length and item rules. Preserve raw numeric lexemes and distinguish token kinds. Require object keys to decode to Unicode scalar values. An unpaired surrogate in a key causes a document error at its first occurrence, before lookup or duplicate comparison. Reject duplicate decoded keys at every object depth. Both checks apply inside unknown keys and wrong-shaped values whose descendants are skipped for value findings.
-- Reuse the JSON record, token and depth limits and deterministic path and diagnostic rules. Report-only checks avoid decoded Python row trees. Explicit normalization constructs canonical rows and returns a result only after the entire input validates. Attribute parser and traversal scratch separately from input bytes and retained output.
+- Reuse the JSON record, token and depth limits and deterministic path and diagnostic rules. Report-only checks avoid decoded Python row trees. Explicit normalization constructs canonical rows and returns a result only after the entire input validates. Immutable text and float values may share instances within one normalized JSON result. Attribute parser, traversal and output-builder scratch separately from input bytes and retained output.
 
 ### Future nested-model extensions
 

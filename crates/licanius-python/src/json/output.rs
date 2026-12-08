@@ -1,5 +1,7 @@
 //! Python scalar boxing and normalized-row assembly.
 
+use std::cell::Cell;
+
 use licanius_core::ScalarValue;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyString};
@@ -54,6 +56,117 @@ impl OutputTextCache {
         } else {
             Ok(PyString::from_bytes(py, bytes)?.into_any().unbind())
         }
+    }
+}
+
+const NESTED_TEXT_SLOTS: usize = 64;
+const TEXT_OBSERVATIONS: u8 = 96;
+const FLOAT_MISS_LIMIT: u8 = 8;
+
+#[derive(Clone, Copy)]
+enum TextReuse {
+    Observe { total: u8, hits: u8 },
+    Enabled,
+    Disabled,
+}
+
+/// Per-call reuse of immutable output scalars. Cached references belong to
+/// the builder and each published value has its own reference from its row.
+pub(super) struct NestedOutputCache {
+    text: [Cell<Option<CachedText>>; NESTED_TEXT_SLOTS],
+    reuse_text: Cell<TextReuse>,
+    last_float: Cell<Option<(u64, Py<PyAny>)>>,
+    float_misses: Cell<u8>,
+}
+
+impl NestedOutputCache {
+    pub(super) fn new() -> Self {
+        Self {
+            text: std::array::from_fn(|_| Cell::new(None)),
+            reuse_text: Cell::new(TextReuse::Observe { total: 0, hits: 0 }),
+            last_float: Cell::new(None),
+            float_misses: Cell::new(0),
+        }
+    }
+
+    pub(super) fn discard(&self) {
+        self.discard_text();
+        self.last_float.set(None);
+    }
+
+    fn discard_text(&self) {
+        for slot in &self.text {
+            slot.set(None);
+        }
+    }
+
+    pub(super) fn text<'py>(&self, py: Python<'py>, text: &str) -> PyResult<Bound<'py, PyAny>> {
+        let bytes = text.as_bytes();
+        let mode = self.reuse_text.get();
+        if bytes.len() > CACHED_TEXT_BYTES || matches!(mode, TextReuse::Disabled) {
+            return PyString::from_bytes(py, bytes).map(Bound::into_any);
+        }
+        let hash = bytes.iter().fold(0usize, |hash, byte| {
+            hash.wrapping_mul(131).wrapping_add(usize::from(*byte))
+        });
+        let slot = &self.text[hash % NESTED_TEXT_SLOTS];
+        let (value, hit) = if let Some(entry) = slot.take()
+            && entry.bytes[..entry.len] == *bytes
+        {
+            let value = entry.value.bind(py).clone();
+            slot.set(Some(entry));
+            (value, true)
+        } else {
+            let value = PyString::from_bytes(py, bytes)?.into_any();
+            let mut buffer = [0; CACHED_TEXT_BYTES];
+            buffer[..bytes.len()].copy_from_slice(bytes);
+            slot.set(Some(CachedText {
+                bytes: buffer,
+                len: bytes.len(),
+                value: value.clone().unbind(),
+            }));
+            (value, false)
+        };
+        if let TextReuse::Observe { total, hits } = mode {
+            let total = total + 1;
+            let hits = hits + u8::from(hit);
+            // Sustained high-cardinality text would pay for cache misses on
+            // nearly every scalar. Leave the direct Python allocation path.
+            if total == TEXT_OBSERVATIONS {
+                if hits >= TEXT_OBSERVATIONS / 2 {
+                    self.reuse_text.set(TextReuse::Enabled);
+                } else {
+                    self.discard_text();
+                    self.reuse_text.set(TextReuse::Disabled);
+                }
+            } else {
+                self.reuse_text.set(TextReuse::Observe { total, hits });
+            }
+        }
+        Ok(value)
+    }
+
+    pub(super) fn float<'py>(&self, py: Python<'py>, value: f64) -> PyResult<Bound<'py, PyAny>> {
+        let misses = self.float_misses.get();
+        if misses >= FLOAT_MISS_LIMIT {
+            return box_scalar(py, ScalarValue::Float(value)).map(|value| value.into_bound(py));
+        }
+        // Signed zeros have equal numeric values but distinct output bits.
+        let bits = value.to_bits();
+        if let Some((cached_bits, cached)) = self.last_float.take()
+            && cached_bits == bits
+        {
+            let value = cached.bind(py).clone();
+            self.last_float.set(Some((cached_bits, cached)));
+            self.float_misses.set(0);
+            return Ok(value);
+        }
+        let boxed = box_scalar(py, ScalarValue::Float(value))?;
+        self.float_misses.set(misses + 1);
+        if misses + 1 < FLOAT_MISS_LIMIT {
+            self.last_float.set(Some((bits, boxed.clone_ref(py))));
+        }
+        Ok(boxed.into_bound(py))
     }
 }
 

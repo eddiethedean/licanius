@@ -44,6 +44,7 @@ PYTHON_PEERS = (
 )
 PEER_ENGINES = (*PYTHON_PEERS, "msgspec_typed_dict")
 ACCEPTANCE_WORKLOADS = {"json_accept", "python_accept"}
+SINGLE_FAILURE_VARIANTS = {"early_invalid", "middle_invalid", "late_invalid"}
 COMPARABLE_WORK = {
     "json_accept": {
         "result": "Boolean acceptance on the shared fixture",
@@ -136,6 +137,7 @@ class Case(NamedTuple):
     variant: str = "valid"
     width: int = 10
     depth: int = 1
+    max_errors: int = CAP
 
 
 def require(condition, context):
@@ -223,14 +225,20 @@ def order(index, variant):
         row["billing_address"] = None
         row["tags"] = ["a\nb"]
         row["products"] = row["products"][: (1, 10)[index % 2]]
+    if variant == "unique_text":
+        for i, product in enumerate(row["products"]):
+            product["name"] = f"order-{index}-product-{i}"
+    if variant == "unique_prices":
+        for i, product in enumerate(row["products"]):
+            product["price"] = 1.5 + index * 10 + i
     if variant in {"reversed", "shuffled"}:
         return reorder_nested(row, variant, index)
     return row
 
 
 def encode_record(case, index):
-    if case.workload in ACCEPTANCE_WORKLOADS:
-        failure = acceptance_failure_row(case)
+    if case.variant in SINGLE_FAILURE_VARIANTS:
+        failure = single_failure_row(case)
         return encode_order(index, "all_invalid" if index == failure else "valid")
     if case.workload == "json_siblings":
         items = b','.join(b'{"label":"same"}' for _ in range(case.width))
@@ -256,13 +264,21 @@ def encode_record(case, index):
     return encode_order(index, case.variant)
 
 
-def acceptance_failure_row(case):
-    return {"valid": None, "early_invalid": 0, "late_invalid": case.rows - 1}[case.variant]
+def single_failure_row(case):
+    return {"early_invalid": 0, "middle_invalid": case.rows // 2, "late_invalid": case.rows - 1}.get(
+        case.variant
+    )
 
 
 def expected_findings(case):
+    cap = case.max_errors
+    if case.variant in SINGLE_FAILURE_VARIANTS:
+        row = single_failure_row(case)
+        return 1, [(row, ORDER_PATH, "lower_bound")] if cap else []
     if case.workload == "json_bad_lists":
         count = case.rows * (1 + case.width * 3)
+        if cap == 0:
+            return count, []
         prefix = []
         for row in range(case.rows):
             prefix.append((row, ("items",), "max_length"))
@@ -273,11 +289,11 @@ def expected_findings(case):
                     (row, (*path, 0), "lower_bound"),
                     (row, (*path, 1), "lower_bound"),
                 ))
-                if len(prefix) >= CAP:
-                    return count, prefix[:CAP]
+                if len(prefix) >= cap:
+                    return count, prefix[:cap]
         return count, prefix
     if case.workload == "json_wide" and case.variant == "unknown":
-        return case.rows, [(i, ("unknown",), "extra_field") for i in range(min(case.rows, CAP))]
+        return case.rows, [(i, ("unknown",), "extra_field") for i in range(min(case.rows, cap))]
     if case.variant not in {"sparse", "all_invalid", "mixed"}:
         return 0, []
     failures = (
@@ -286,7 +302,7 @@ def expected_findings(case):
         else range(999, case.rows, 1000)
     )
     prefix = []
-    for index in failures[:CAP]:
+    for index in failures[:cap]:
         path, code = ORDER_PATH, "lower_bound"
         if case.workload == "flat":
             path = ("quantity",)
@@ -622,7 +638,7 @@ def same_ordered_value(actual, expected):
 
 def check_result(case, engine, result, to_row, full):
     if case.workload in ACCEPTANCE_WORKLOADS:
-        accepted = acceptance_failure_row(case) is None
+        accepted = single_failure_row(case) is None
         require(result is accepted, "shared Boolean acceptance")
         return {"accepted": accepted}
 
@@ -637,19 +653,28 @@ def check_result(case, engine, result, to_row, full):
         require(result == (count, [row for row, _, _ in prefix]), "peer row decisions")
         return {}
 
-    if case.workload.endswith("_output"):
+    output_case = case.workload.endswith("_output")
+    if output_case:
         report, output = (None, result) if engine in PEER_ENGINES else result
+    else:
+        report = result
+
+    if output_case and count:
+        require(output is None, "no partial output after a validation failure")
+    elif output_case:
         require(output is not None and len(output) == case.rows, "output row count")
         matching_dictionaries = (
             case.workload == "json_output"
-            and case.variant == "valid"
+            and case.variant in {"valid", "unique_text", "unique_prices"}
             and engine in {"native_json", "msgspec_typed_dict"}
         )
         if matching_dictionaries:
             require(type(output) is list, "dictionary output list")
         indices = range(case.rows) if full else (0, case.rows - 1)
         for i in indices:
-            expected = order(i, "escaped" if case.variant == "escaped" else "valid")
+            expected = order(
+                i, case.variant if case.variant in {"escaped", "unique_text", "unique_prices"} else "valid"
+            )
             if matching_dictionaries:
                 require(
                     same_ordered_value(output[i], expected),
@@ -666,9 +691,6 @@ def check_result(case, engine, result, to_row, full):
             )
         if report is None:
             return {"output_rows": len(output)}
-    else:
-        report = result
-
     if case.workload == "flat":
         for item in report.errors:
             require(
@@ -683,7 +705,7 @@ def check_result(case, engine, result, to_row, full):
         "row/finding totals",
     )
     require(
-        observed == prefix and report.truncated == (count > CAP),
+        observed == prefix and report.truncated == (count > case.max_errors),
         "ordered capped prefix",
     )
     require(report.valid == (count == 0), "overall result")
@@ -693,8 +715,8 @@ def check_result(case, engine, result, to_row, full):
         "managed_bytes": report.managed_bytes,
         "capacities": dict(report.capacities),
     }
-    if case.workload.endswith("_output"):
-        checked["output_rows"] = case.rows
+    if output_case:
+        checked["output_rows"] = None if output is None else len(output)
     return checked
 
 
@@ -713,6 +735,7 @@ def prepare(case, engine, path):
     fixture_sha256 = hashlib.sha256(payload).hexdigest() if payload is not None else None
     fixture_kind = "canonical_json_fixture" if payload is not None else None
     source = None
+    cap = case.max_errors
     to_row = dict
     arrow_engines = {"native_arrow", "pyarrow", "polars"}
     if engine in arrow_engines:
@@ -762,7 +785,7 @@ def prepare(case, engine, path):
                     row_call(row)
                 except rejected:
                     count += 1
-                    if len(prefix) < CAP:
+                    if len(prefix) < cap:
                         prefix.append(i)
             return count, prefix
 
@@ -803,22 +826,22 @@ def prepare(case, engine, path):
         if engine == "native_arrow":
 
             def call():
-                return schema.validate_many(source, max_errors=CAP, workers=1)
+                return schema.validate_many(source, max_errors=cap, workers=1)
         elif engine == "msgspec_decoded_rows":
             from msgspec.json import decode
 
             def call():
-                return schema.validate_rows(decode(source), max_errors=CAP)
+                return schema.validate_rows(decode(source), max_errors=cap)
         elif engine == "decoded_rows":
 
             def call():
                 if case.workload == "json_coerce":
-                    return schema.validate_rows(json.loads(source), max_errors=CAP, coerce=True)
-                return schema.validate_rows(json.loads(source), max_errors=CAP)
+                    return schema.validate_rows(json.loads(source), max_errors=cap, coerce=True)
+                return schema.validate_rows(json.loads(source), max_errors=cap)
         elif engine == "decoded_output":
 
             def call():
-                return schema.coerce_rows(json.loads(source), max_errors=CAP)
+                return schema.coerce_rows(json.loads(source), max_errors=cap)
         elif case.workload in ACCEPTANCE_WORKLOADS:
             validate = (
                 schema.validate_json if case.workload == "json_accept" else schema.validate_rows
@@ -829,26 +852,28 @@ def prepare(case, engine, path):
         elif case.workload == "json_output":
 
             def call():
-                return schema.coerce_json(source, max_errors=CAP)
+                return schema.coerce_json(source, max_errors=cap)
         elif case.workload == "python_output":
 
             def call():
-                return schema.coerce_rows(source, max_errors=CAP)
+                return schema.coerce_rows(source, max_errors=cap)
         elif engine == "native_json":
 
             def call():
                 if case.workload == "json_coerce":
-                    return schema.validate_json(source, max_errors=CAP, coerce=True)
-                return schema.validate_json(source, max_errors=CAP)
+                    return schema.validate_json(source, max_errors=cap, coerce=True)
+                return schema.validate_json(source, max_errors=cap)
         else:
 
             def call():
-                return schema.validate_rows(source, max_errors=CAP)
+                return schema.validate_rows(source, max_errors=cap)
 
     setup_ns = time.perf_counter_ns() - started
     if case.workload in {"flat", "compact"}:
+        fixture_case = case._asdict()
+        del fixture_case["max_errors"]
         fixture_spec = json.dumps(
-            {"generator": "phase-0.7-case-v1", "case": case._asdict()},
+            {"generator": "phase-0.7-case-v1", "case": fixture_case},
             sort_keys=True,
             separators=(",", ":"),
         ).encode()
@@ -1006,18 +1031,43 @@ def run_worker(case, engine, path, python, reps):
 
 
 def work_items(suite):
-    if suite == "msgspec":
+    if suite in {"msgspec", "output-work"}:
+        acceptance_variants = ("valid", "early_invalid", "late_invalid")
+        if suite == "output-work":
+            acceptance_variants = ("valid", "early_invalid", "middle_invalid", "late_invalid")
         for workload, native in (
             ("json_accept", "native_json"),
             ("python_accept", "native_rows"),
         ):
-            for variant in ("valid", "early_invalid", "late_invalid"):
-                yield Case(workload, 10_000, variant), (native, "msgspec_typed_dict")
+            for variant in acceptance_variants:
+                yield Case(workload, 10_000, variant, max_errors=0), (native, "msgspec_typed_dict")
         yield Case("json_output", 10_000), ("native_json", "msgspec_typed_dict")
+    if suite == "msgspec":
         for variant in ("sparse", "all_invalid"):
             yield Case("json_scan", 10_000, variant), (
                 "native_json", "decoded_rows", "msgspec_decoded_rows"
             )
+    if suite == "output-work":
+        for cap in (0, 1, CAP):
+            for variant in ("valid", "sparse", "all_invalid", "late_invalid"):
+                routes = ("native_json",)
+                if cap == CAP and variant in {"sparse", "all_invalid"}:
+                    routes += ("decoded_rows", "msgspec_decoded_rows")
+                yield Case("json_scan", 10_000, variant, max_errors=cap), routes
+        yield Case("json_scan", 100, "all_invalid", max_errors=101), ("native_json", "decoded_rows")
+        yield Case("json_scan", 500_000, "sparse"), ("native_json", "decoded_rows")
+        yield Case("json_coerce", 10_000, "sparse_strings", max_errors=0), ("native_json",)
+        for variant in ("unique_text", "unique_prices"):
+            yield Case("json_output", 10_000, variant), ("native_json", "msgspec_typed_dict")
+        for variant in ("sparse_strings", "escaped", "reversed", "shuffled", "late_invalid"):
+            yield Case("json_output", 10_000, variant), ("native_json",)
+        yield Case("json_bad_lists", 1000, "all_invalid", 16), ("native_json", "decoded_rows")
+        yield Case("python_scan", 100_000), ("native_rows",)
+        yield Case("python_scan", 500_000), ("native_rows",)
+        yield Case("python_scan", 10_000, "all_invalid", max_errors=0), ("native_rows",)
+        yield Case("python_output", 10_000, "sparse_strings"), ("native_rows",)
+        yield Case("arrow_full", 100_000, "sparse"), ("native_arrow",)
+        yield Case("flat", 100_000, "sparse"), ("native_json", "native_rows", "native_arrow")
     if suite in {"json", "all"}:
         for variant in ("valid", "sparse", "reversed", "shuffled", "escaped_keys", "all_invalid"):
             yield Case("json_scan", 10_000, variant), ("native_json", "decoded_rows")
@@ -1151,7 +1201,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--suite",
-        choices=("all", "primary", "peers", "controls", "flat", "json", "msgspec"),
+        choices=("all", "primary", "peers", "controls", "flat", "json", "msgspec", "output-work"),
         default="all",
     )
     parser.add_argument("--rounds", type=int, default=3)
@@ -1179,7 +1229,7 @@ def main():
     parser.add_argument(
         "--case",
         action="append",
-        metavar="WORKLOAD:ROWS:VARIANT[:WIDTH[:DEPTH]]",
+        metavar="WORKLOAD:ROWS:VARIANT[:WIDTH[:DEPTH[:MAX_ERRORS]]]",
         help="run only this case; repeat to select several cases",
     )
     parser.add_argument(
@@ -1298,7 +1348,7 @@ def main():
             ["rustc", "-Vv"], cwd=repo, text=True
         ).strip(),
     }
-    if args.suite == "msgspec":
+    if args.suite in {"msgspec", "output-work"}:
         evidence["comparison_criteria"] = {
             "scope": "Shared fixture and observable result per case; validation policies can differ outside the fixture.",
             "acceptance": "Report latency per decision. A first-error decoder may consume only part of the input.",
@@ -1315,16 +1365,16 @@ def main():
         matched_cases = 0
         seen_cases = set()
         for case, engines in work_items(args.suite):
-            case_key = (case.workload, case.rows, case.variant, case.width, case.depth)
-            if case_key in seen_cases:
+            if case in seen_cases:
                 continue
-            seen_cases.add(case_key)
+            seen_cases.add(case)
             if case.rows > args.max_rows:
                 continue
             case_ids = {
                 f"{case.workload}:{case.rows}:{case.variant}",
                 f"{case.workload}:{case.rows}:{case.variant}:{case.width}",
                 f"{case.workload}:{case.rows}:{case.variant}:{case.width}:{case.depth}",
+                ":".join(map(str, case)),
             }
             if args.case and case_ids.isdisjoint(args.case):
                 continue
@@ -1336,14 +1386,17 @@ def main():
             path = None
             work = logical_work(case)
             entry = {**case._asdict(), **work, "runs": {}}
-            if args.suite == "msgspec":
+            if args.suite in {"msgspec", "output-work"} and (
+                case.workload in ACCEPTANCE_WORKLOADS or "msgspec_typed_dict" in engines
+                or case.workload == "json_scan"
+            ):
                 comparison = COMPARABLE_WORK[case.workload]
                 entry["comparison"] = {
                     "observable_result": comparison["result"],
                     "timed_routes": {engine: comparison[engine] for engine in engines},
                 }
                 if case.workload in ACCEPTANCE_WORKLOADS:
-                    entry["fixture_failure_row"] = acceptance_failure_row(case)
+                    entry["fixture_failure_row"] = single_failure_row(case)
                 elif case.workload == "json_scan":
                     entry["comparison"]["direct_msgspec"] = "Unavailable for this report contract"
             if case.workload.startswith(("python_", "json_")):
@@ -1400,7 +1453,8 @@ def main():
             evidence["cases"].append(entry)
             save()
             print(
-                f"{case.workload} {case.rows:,} {case.variant} width={case.width} depth={case.depth}",
+                f"{case.workload} {case.rows:,} {case.variant} "
+                f"width={case.width} depth={case.depth} max_errors={case.max_errors}",
                 flush=True,
             )
         if matched_cases == 0:

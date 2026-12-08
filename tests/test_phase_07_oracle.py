@@ -168,6 +168,36 @@ def test_nested_list_rules_precede_children_when_prefix_is_full():
             assert [(issue.row, issue.code, issue.path) for issue in report.errors] == expected[:cap]
 
 
+def test_capped_json_keeps_ancestor_paths_through_object_replay():
+    class Pair(ValidationModel):
+        left: LengthTree
+        right: PositiveInt
+
+    schema = Pair.compile()
+    payload = (
+        br'[{"left":{"items":[[1]]},"right":1},'
+        br'{"right":0,"left":{"\u0065xtra":1,"items":[[0,0],[0]]}}]'
+    )
+    expected = [
+        (1, 0, "max_length", ("left", "items")),
+        (1, 0, "max_length", ("left", "items", 0)),
+        (1, 0, "lower_bound", ("left", "items", 0, 0)),
+        (1, 0, "lower_bound", ("left", "items", 0, 1)),
+        (1, 0, "lower_bound", ("left", "items", 1, 0)),
+        (1, 0, "extra_field", ("left", "extra")),
+        (1, 1, "lower_bound", ("right",)),
+    ]
+    for cap in (0, 1, 2, 3, 6, 7, 100):
+        converted, output = schema.coerce_json(payload, max_errors=cap)
+        assert output is None
+        for report in (converted, schema.validate_json(payload, max_errors=cap)):
+            assert (report.rows_examined, report.error_count) == (2, len(expected))
+            assert report.truncated is (len(expected) > cap)
+            assert [
+                (issue.row, issue.field_index, issue.code, issue.path) for issue in report.errors
+            ] == expected[:cap]
+
+
 class ModelWrapper(ValidationModel):
     order: Order
 

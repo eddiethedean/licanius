@@ -557,7 +557,7 @@ git worktree add "$benchmark_run/previous-source" "$previous_revision"
   --output "$benchmark_run/phase-0.7-local.json"
 ```
 
-Use `--suite primary` for strict JSON, `--suite peers` for nested peers and retained outputs, `--suite controls` for compact workspace and flat regression cases, or `--suite flat` for the flat comparison alone. Repeat `--case WORKLOAD:ROWS:VARIANT[:WIDTH[:DEPTH]]` and `--engine ENGINE` for focused paired runs, such as `--case arrow_predicate:500000:sparse --engine native_arrow`. The `json_siblings` cases hold total child objects at 100,000 while changing each list width among 10, 100 and 1,000. For a smoke run, add `--max-rows 10000 --rounds 1 --reps 1`. The full run stages a temporary 500K-order JSON document and can use several GiB of process memory when Python peers decode or materialize it. Run the full matrix on an idle machine with enough memory for the largest case. The [local study](../docs/benchmark-results/phase-0.7-competitors.md) describes exactly what each peer returned.
+Use `--suite primary` for strict JSON, `--suite peers` for nested peers and retained outputs, `--suite controls` for compact workspace and flat regression cases, or `--suite flat` for the flat comparison alone. Repeat `--case WORKLOAD:ROWS:VARIANT[:WIDTH[:DEPTH[:MAX_ERRORS]]]` and `--engine ENGINE` for focused paired runs, such as `--case arrow_predicate:500000:sparse --engine native_arrow`. The `json_siblings` cases hold total child objects at 100,000 while changing each list width among 10, 100 and 1,000. For a smoke run, add `--max-rows 10000 --rounds 1 --reps 1`. The full run stages a temporary 500K-order JSON document and can use several GiB of process memory when Python peers decode or materialize it. Run the full matrix on an idle machine with enough memory for the largest case. The [local study](../docs/benchmark-results/phase-0.7-competitors.md) describes exactly what each peer returned.
 
 Use `--suite json` for the parser experiments, including ordered, reversed and escaped keys, coercion checks, wide declared and ignored objects, and lists with length and item failures. For a paired JSON report, add `--case json_scan:100000:sparse --engine native_json`. For the Section 5 comparison, use `--suite primary --case json_scan:500000:sparse --previous-engine native_json`. That runs Python decode plus row validation in the candidate environment and pairs the two native wheels on identical bytes. Pass `--round-offset 1` on a repeat to start with a different build or engine. [Nested JSON implementation and evidence](../docs/phases/0.7.md#9-nested-json-implementation-plan)
 
@@ -575,3 +575,21 @@ done
 ```
 
 [Matched-result benchmarks and semantic limits](../docs/benchmark-results/phase-0.7-optimization.md#matched-result-msgspec-benchmarks)
+
+### Work by requested output
+
+Use `--suite output-work` to pair installed wheels across report caps, Boolean decisions, retained output, and inherited controls. The JSON output runs include repeated text and floats, unique product names, unique prices, and late rejection. Use `--case json_scan:10000:all_invalid:10:1:0` to select only cap zero. Omitting the cap selects every matching cap. The runner checks exact totals and retained paths for each cap and that late rejection returns no partial rows.
+
+```bash
+for offset in 0 1; do
+  "$candidate_python" benchmarks/run_phase_07.py --suite output-work --rounds 3 --reps 5 \
+    --round-offset "$offset" --wheel "$benchmark_run"/candidate-wheel/licanius-*.whl \
+    --previous-python "$previous_python" \
+    --previous-wheel "$benchmark_run"/previous-wheel/licanius-*.whl \
+    --previous-revision "$previous_revision" \
+    --previous-engine native_json --previous-engine native_rows --previous-engine native_arrow \
+    --output "$benchmark_run/phase-0.7-output-work-$offset.json"
+done
+```
+
+Run `--suite controls --case compact:100000:valid:1 --case compact:1000000:valid:1 --case compact:5000000:valid:1 --rounds 1 --reps 1` with the same wheels to verify capacity across fixed shapes. [Results and raw evidence](../docs/benchmark-results/phase-0.7-optimization.md#work-by-requested-output)

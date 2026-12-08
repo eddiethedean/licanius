@@ -132,7 +132,6 @@ impl ArrowDefinitions<'_> {
     }
 }
 
-#[derive(Clone)]
 struct NestedIssue {
     row: u64,
     field_index: Option<u32>,
@@ -142,7 +141,11 @@ struct NestedIssue {
     extra_name: Option<CapturedName>,
 }
 
-struct PendingExtra(NestedIssue);
+enum PendingExtra {
+    Name(Py<PyString>),
+    InvalidKey,
+}
+
 struct DictEntry {
     value: Py<PyAny>,
     replacement: Option<Py<PyAny>>,
@@ -150,6 +153,7 @@ struct DictEntry {
 
 struct Workspace {
     issues: Vec<NestedIssue>,
+    path: Vec<Segment>,
     pending: Vec<PendingExtra>,
     slots: Vec<Option<DictEntry>>,
     counts: Vec<u64>,
@@ -269,6 +273,7 @@ impl NestedSchema {
         let report = size_of::<Workspace>();
         let samples = cap
             .checked_mul(size_of::<NestedIssue>())
+            .and_then(|bytes| bytes.checked_add(path_slots(cap) * size_of::<Segment>()))
             .ok_or_else(|| schema_error("nested workspace size overflow"))?;
         let extras = cap
             .checked_mul(MAX_SCHEMA_DEPTH)
@@ -379,19 +384,14 @@ impl NestedSchema {
             };
             workspace.slots.iter_mut().for_each(|slot| *slot = None);
             let mut active = [0usize; MAX_SCHEMA_DEPTH];
-            let path = [Segment::Empty; PATH_CAPACITY];
             let mut normalized = None;
             let build_output = output && workspace.error_count == 0;
             if let Ok(dictionary) = row.cast_exact::<PyDict>() {
-                let row_u64 = u64::try_from(row_number)
-                    .map_err(|_| NativeCountOverflowError::new_err("row index overflow"))?;
                 let (valid, replacement) = match (coerce, build_output) {
                     (true, true) => self.scan_struct::<true, true>(
                         &self.root,
                         dictionary,
-                        row_u64,
                         None,
-                        path,
                         0,
                         0,
                         &mut active,
@@ -403,9 +403,7 @@ impl NestedSchema {
                     (true, false) => self.scan_struct::<true, false>(
                         &self.root,
                         dictionary,
-                        row_u64,
                         None,
-                        path,
                         0,
                         0,
                         &mut active,
@@ -417,9 +415,7 @@ impl NestedSchema {
                     (false, true) => self.scan_struct::<false, true>(
                         &self.root,
                         dictionary,
-                        row_u64,
                         None,
-                        path,
                         0,
                         0,
                         &mut active,
@@ -431,9 +427,7 @@ impl NestedSchema {
                     (false, false) => self.scan_struct::<false, false>(
                         &self.root,
                         dictionary,
-                        row_u64,
                         None,
-                        path,
                         0,
                         0,
                         &mut active,
@@ -447,19 +441,7 @@ impl NestedSchema {
                     normalized = replacement;
                 }
             } else {
-                let row_u64 = u64::try_from(row_number)
-                    .map_err(|_| NativeCountOverflowError::new_err("row index overflow"))?;
-                workspace.record(
-                    NestedIssue {
-                        row: row_u64,
-                        field_index: None,
-                        code: ErrorCode::InvalidRow,
-                        path,
-                        path_len: 0,
-                        extra_name: None,
-                    },
-                    None,
-                )?;
+                workspace.record(None, ErrorCode::InvalidRow, 0)?;
             }
             workspace.rows_examined = workspace
                 .rows_examined
@@ -507,9 +489,7 @@ impl NestedSchema {
         &self,
         node: &Node,
         value: &Bound<'_, PyDict>,
-        row: u64,
         root_field: Option<u32>,
-        mut path: [Segment; PATH_CAPACITY],
         path_len: usize,
         slot_start: usize,
         active: &mut [usize; MAX_SCHEMA_DEPTH],
@@ -536,8 +516,8 @@ impl NestedSchema {
             *slot = None;
         }
         let pending_start = workspace.pending.len();
-        let mut pending_count = 0usize;
-        let mut extra_count = 0usize;
+        let pending_limit = workspace.max_errors - workspace.issues.len();
+        let mut valid = true;
         for (ordinal, (key, item)) in value.iter().enumerate() {
             let exact_string = key.cast_exact::<PyString>().ok();
             let found = if let Some(key) = exact_string {
@@ -567,88 +547,45 @@ impl NestedSchema {
                     replacement: None,
                 });
             } else {
-                let code = if key.is_exact_instance_of::<PyString>() {
+                let code = if exact_string.is_some() {
                     ErrorCode::ExtraField
                 } else {
                     ErrorCode::InvalidKey
                 };
                 workspace.count(None, code)?;
-                if pending_count < workspace.max_errors.saturating_sub(workspace.issues.len()) {
-                    let mut extra_path = path;
-                    let mut extra_len = path_len;
-                    let name = exact_string.map(bounded_extra_name).transpose()?;
-                    if let Some(name) = name.as_ref() {
-                        if extra_len < PATH_CAPACITY {
-                            extra_path[extra_len] = Segment::Extra;
-                            extra_len += 1;
-                        }
-                        let issue = NestedIssue {
-                            row,
-                            field_index: root_field,
-                            code,
-                            path: extra_path,
-                            path_len: extra_len as u8,
-                            extra_name: Some(name.clone()),
-                        };
-                        workspace.pending.push(PendingExtra(issue));
-                    } else if code == ErrorCode::InvalidKey {
-                        workspace.pending.push(PendingExtra(NestedIssue {
-                            row,
-                            field_index: root_field,
-                            code,
-                            path,
-                            path_len: path_len as u8,
-                            extra_name: None,
-                        }));
-                    }
-                    pending_count += 1;
+                if workspace.pending.len() - pending_start < pending_limit {
+                    // Declared children precede extras and may fill the cap.
+                    // Save only the key needed to render an eligible extra.
+                    let pending = match exact_string {
+                        Some(name) => PendingExtra::Name(name.clone().unbind()),
+                        None => PendingExtra::InvalidKey,
+                    };
+                    workspace.pending.push(pending);
                 }
-                extra_count = extra_count.saturating_add(1);
+                valid = false;
             }
         }
-        let mut valid = extra_count == 0;
         let mut any_changed = false;
         for (index, field) in fields.iter().enumerate() {
-            if path_len >= PATH_CAPACITY {
-                return Err(NativeUnsupportedInputError::new_err(
-                    "nested path exceeds compiled depth limit",
-                ));
-            }
-            path[path_len] = Segment::Field(field.name_id);
-            let child_root = if root_field.is_none() {
-                Some(index as u32)
-            } else {
-                root_field
-            };
+            workspace.descend(path_len, Segment::Field(field.name_id))?;
+            let child_root = root_field.or(Some(index as u32));
             let slot_index = slot_start + index;
             let Some(mut entry) = workspace.slots[slot_index].take() else {
-                workspace.record(
-                    NestedIssue {
-                        row,
-                        field_index: child_root,
-                        code: ErrorCode::MissingField,
-                        path,
-                        path_len: (path_len + 1) as u8,
-                        extra_name: None,
-                    },
-                    child_root,
-                )?;
+                workspace.record(child_root, ErrorCode::MissingField, path_len + 1)?;
                 valid = false;
                 continue;
             };
             let (child_valid, replacement) = self.scan_node::<COERCE, OUTPUT>(
                 &field.node,
                 entry.value.bind(value.py()),
-                row,
                 child_root,
-                path,
                 path_len + 1,
                 slot_start + fields.len(),
                 active,
                 schema,
                 config,
                 workspace,
-                build_output,
+                build_output && valid,
             )?;
             valid &= child_valid;
             if let Some(replacement) = replacement {
@@ -657,12 +594,7 @@ impl NestedSchema {
             }
             workspace.slots[slot_index] = Some(entry);
         }
-        let pending_end = workspace.pending.len();
-        for index in pending_start..pending_end {
-            let issue = workspace.pending[index].0.clone();
-            workspace.retain(issue);
-        }
-        workspace.pending.truncate(pending_start);
+        workspace.retain_extras(pending_start, root_field, path_len, value.py())?;
         leave_container(active, path_len);
         if !valid || !build_output || !any_changed {
             return Ok((valid, None));
@@ -694,9 +626,7 @@ impl NestedSchema {
         &self,
         node: &Node,
         value: &Bound<'_, PyAny>,
-        row: u64,
         root_field: Option<u32>,
-        path: [Segment; PATH_CAPACITY],
         path_len: usize,
         slot_start: usize,
         active: &mut [usize; MAX_SCHEMA_DEPTH],
@@ -710,25 +640,13 @@ impl NestedSchema {
                 if *nullable {
                     return Ok((true, None));
                 }
-                workspace.record(
-                    NestedIssue {
-                        row,
-                        field_index: root_field,
-                        code: ErrorCode::NullNotAllowed,
-                        path,
-                        path_len: path_len as u8,
-                        extra_name: None,
-                    },
-                    root_field,
-                )?;
+                workspace.record(root_field, ErrorCode::NullNotAllowed, path_len)?;
                 return Ok((false, None));
             }
             return self.scan_node::<COERCE, OUTPUT>(
                 inner,
                 value,
-                row,
                 root_field,
-                path,
                 path_len,
                 slot_start,
                 active,
@@ -750,17 +668,7 @@ impl NestedSchema {
                     rule.validate_fallback::<COERCE>(value, field.spec().primitive, || field)
                 };
                 if let Some(code) = code {
-                    workspace.record(
-                        NestedIssue {
-                            row,
-                            field_index: root_field,
-                            code,
-                            path,
-                            path_len: path_len as u8,
-                            extra_name: None,
-                        },
-                        root_field,
-                    )?;
+                    workspace.record(root_field, code, path_len)?;
                     return Ok((false, None));
                 }
                 let replacement = if OUTPUT && build_output {
@@ -778,74 +686,38 @@ impl NestedSchema {
                 item,
             } => {
                 let Ok(list) = value.cast_exact::<PyList>() else {
-                    workspace.record(
-                        NestedIssue {
-                            row,
-                            field_index: root_field,
-                            code: ErrorCode::TypeMismatch,
-                            path,
-                            path_len: path_len as u8,
-                            extra_name: None,
-                        },
-                        root_field,
-                    )?;
+                    workspace.record(root_field, ErrorCode::TypeMismatch, path_len)?;
                     return Ok((false, None));
                 };
                 enter_container(list.as_ptr() as usize, active, path_len)?;
                 let len = list.len();
                 let mut valid = true;
                 if minimum.is_some_and(|limit| len < limit) {
-                    workspace.record(
-                        NestedIssue {
-                            row,
-                            field_index: root_field,
-                            code: ErrorCode::MinLength,
-                            path,
-                            path_len: path_len as u8,
-                            extra_name: None,
-                        },
-                        root_field,
-                    )?;
+                    workspace.record(root_field, ErrorCode::MinLength, path_len)?;
                     valid = false;
                 } else if maximum.is_some_and(|limit| len > limit) {
-                    workspace.record(
-                        NestedIssue {
-                            row,
-                            field_index: root_field,
-                            code: ErrorCode::MaxLength,
-                            path,
-                            path_len: path_len as u8,
-                            extra_name: None,
-                        },
-                        root_field,
-                    )?;
+                    workspace.record(root_field, ErrorCode::MaxLength, path_len)?;
                     valid = false;
                 }
                 let mut normalized: Option<Bound<'_, PyList>> = None;
                 for (index, element) in list.iter().enumerate() {
-                    if path_len >= PATH_CAPACITY {
-                        return Err(NativeUnsupportedInputError::new_err(
-                            "nested path exceeds compiled depth limit",
-                        ));
-                    }
-                    let mut item_path = path;
-                    item_path[path_len] = Segment::Index(index);
+                    workspace.descend(path_len, Segment::Index(index))?;
                     let (item_valid, replacement) = self.scan_node::<COERCE, OUTPUT>(
                         item,
                         &element,
-                        row,
                         root_field,
-                        item_path,
                         path_len + 1,
                         slot_start,
                         active,
                         schema,
                         config,
                         workspace,
-                        build_output,
+                        build_output && valid,
                     )?;
                     valid &= item_valid;
-                    if let Some(replacement) = replacement {
+                    if !valid {
+                        normalized = None;
+                    } else if let Some(replacement) = replacement {
                         if normalized.is_none() {
                             let copy = PyList::empty(value.py());
                             for prior in 0..index {
@@ -866,25 +738,13 @@ impl NestedSchema {
             }
             Node::Struct { .. } => {
                 let Ok(dictionary) = value.cast_exact::<PyDict>() else {
-                    workspace.record(
-                        NestedIssue {
-                            row,
-                            field_index: root_field,
-                            code: ErrorCode::TypeMismatch,
-                            path,
-                            path_len: path_len as u8,
-                            extra_name: None,
-                        },
-                        root_field,
-                    )?;
+                    workspace.record(root_field, ErrorCode::TypeMismatch, path_len)?;
                     return Ok((false, None));
                 };
                 self.scan_struct::<COERCE, OUTPUT>(
                     node,
                     dictionary,
-                    row,
                     root_field,
-                    path,
                     path_len,
                     slot_start,
                     active,
@@ -915,7 +775,8 @@ impl NestedSchema {
         )?;
         report.set_item(
             "sample_bytes",
-            workspace.issues.capacity() * size_of::<NestedIssue>(),
+            workspace.issues.capacity() * size_of::<NestedIssue>()
+                + workspace.path.capacity() * size_of::<Segment>(),
         )?;
         report.set_item(
             "extra_sample_bytes",
@@ -1009,6 +870,10 @@ fn workspace_bytes(
     Ok(schema.estimate_workspace(compiled, cap, summarize)?.0)
 }
 
+fn path_slots(max_errors: usize) -> usize {
+    if max_errors == 0 { 0 } else { PATH_CAPACITY }
+}
+
 impl Workspace {
     fn new(
         py: Python<'_>,
@@ -1022,12 +887,18 @@ impl Workspace {
             .checked_mul(MAX_SCHEMA_DEPTH)
             .ok_or_else(|| schema_error("nested workspace size overflow"))?;
         let mut issues = Vec::new();
+        let mut path = Vec::new();
         let mut pending = Vec::new();
         let mut slots = Vec::new();
         let mut counts = Vec::new();
         issues.try_reserve_exact(config.max_errors).map_err(|_| {
             pyo3::exceptions::PyMemoryError::new_err("could not reserve nested issue samples")
         })?;
+        let path_len = path_slots(config.max_errors);
+        path.try_reserve_exact(path_len).map_err(|_| {
+            pyo3::exceptions::PyMemoryError::new_err("could not reserve nested diagnostic path")
+        })?;
+        path.resize(path_len, Segment::Empty);
         pending.try_reserve_exact(pending_capacity).map_err(|_| {
             pyo3::exceptions::PyMemoryError::new_err("could not reserve nested pending issues")
         })?;
@@ -1053,6 +924,7 @@ impl Workspace {
         })?;
         let mut workspace = Self {
             issues,
+            path,
             pending,
             slots,
             counts,
@@ -1084,6 +956,7 @@ impl Workspace {
                     .capacity()
                     .checked_mul(size_of::<NestedIssue>())?,
             )?
+            .checked_add(self.path.capacity().checked_mul(size_of::<Segment>())?)?
             .checked_add(
                 self.pending
                     .capacity()
@@ -1118,16 +991,71 @@ impl Workspace {
         Ok(())
     }
 
-    fn record(&mut self, issue: NestedIssue, group: Option<u32>) -> PyResult<()> {
-        self.count(group, issue.code)?;
-        self.retain(issue);
+    fn can_retain(&self) -> bool {
+        self.issues.len() < self.max_errors
+    }
+
+    fn descend(&mut self, depth: usize, segment: Segment) -> PyResult<()> {
+        if depth >= PATH_CAPACITY {
+            return Err(NativeUnsupportedInputError::new_err(
+                "nested path exceeds compiled depth limit",
+            ));
+        }
+        if self.can_retain() {
+            self.path[depth] = segment;
+        }
         Ok(())
     }
 
-    fn retain(&mut self, issue: NestedIssue) {
-        if self.issues.len() < self.max_errors {
+    fn issue(&self, field_index: Option<u32>, code: ErrorCode, depth: usize) -> NestedIssue {
+        let mut path = [Segment::Empty; PATH_CAPACITY];
+        path[..depth].copy_from_slice(&self.path[..depth]);
+        NestedIssue {
+            row: self.rows_examined,
+            field_index,
+            code,
+            path,
+            path_len: depth as u8,
+            extra_name: None,
+        }
+    }
+
+    fn record(&mut self, field: Option<u32>, code: ErrorCode, depth: usize) -> PyResult<()> {
+        self.count(field, code)?;
+        if self.can_retain() {
+            let issue = self.issue(field, code, depth);
             self.issues.push(issue);
         }
+        Ok(())
+    }
+
+    fn retain_extras(
+        &mut self,
+        start: usize,
+        field: Option<u32>,
+        depth: usize,
+        py: Python<'_>,
+    ) -> PyResult<()> {
+        for index in start..self.pending.len() {
+            if !self.can_retain() {
+                break;
+            }
+            let issue = match &self.pending[index] {
+                PendingExtra::Name(name) => {
+                    let mut issue = self.issue(field, ErrorCode::ExtraField, depth);
+                    issue.extra_name = Some(bounded_extra_name(name.bind(py))?);
+                    if depth < PATH_CAPACITY {
+                        issue.path[depth] = Segment::Extra;
+                        issue.path_len += 1;
+                    }
+                    issue
+                }
+                PendingExtra::InvalidKey => self.issue(field, ErrorCode::InvalidKey, depth),
+            };
+            self.issues.push(issue);
+        }
+        self.pending.truncate(start);
+        Ok(())
     }
 }
 

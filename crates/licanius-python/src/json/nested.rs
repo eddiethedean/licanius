@@ -7,7 +7,7 @@ use licanius_core::{
     PrimitiveType, ScalarValue, checked_count_add,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyString};
+use pyo3::types::{PyAny, PyBytes, PyDict, PyList};
 
 use crate::diagnostic_path::{CapturedName, Segment as PathSegment, path_to_tuple};
 use crate::errors::{
@@ -17,7 +17,7 @@ use crate::errors::{
 use crate::rows::nested::{Field, NestedSchema, Node};
 use crate::scalar_conversion::{parse_json_number, parse_text_value};
 
-use super::output::box_scalar;
+use super::output::{NestedOutputCache, OutputValue, box_scalar};
 use super::reader::{JsonReader, ObjectKeys, ReadError, ReaderWorkspace};
 use super::{JsonComponents, JsonOptions};
 
@@ -41,12 +41,23 @@ struct ValueSpan {
 }
 
 #[derive(Clone, Copy)]
-struct StructContext {
-    row: u64,
+struct Location {
     root_field: Option<u32>,
-    path: [PathSegment; MAX_PATH],
-    path_len: usize,
+    depth: u8,
     json_depth: usize,
+}
+
+impl Location {
+    const ROOT: Self = Self {
+        root_field: None,
+        depth: 0,
+        json_depth: 1,
+    };
+}
+
+#[derive(Clone, Copy)]
+struct StructContext {
+    location: Location,
     valid_before: u64,
 }
 
@@ -63,6 +74,7 @@ struct FieldKey {
 
 struct Workspace {
     issues: Vec<NestedIssue>,
+    path: Vec<PathSegment>,
     slots: Vec<Option<ValueSpan>>,
     extras: Vec<usize>,
     reader: ReaderWorkspace,
@@ -71,6 +83,7 @@ struct Workspace {
     error_count: u64,
     max_errors: usize,
     managed_bytes: usize,
+    output_scratch: usize,
 }
 
 #[derive(Debug)]
@@ -85,6 +98,10 @@ impl<E> From<ReadError> for ScanError<E> {
     fn from(error: ReadError) -> Self {
         Self::Reader(error)
     }
+}
+
+fn path_segments(max_errors: usize) -> usize {
+    if max_errors == 0 { 0 } else { MAX_PATH }
 }
 
 pub(super) fn estimate_workspace(
@@ -109,12 +126,15 @@ pub(super) fn estimate_workspace(
     let full_sample_bytes = max_errors
         .checked_mul(size_of::<NestedIssue>())
         .ok_or_else(|| NativeMemoryBudgetError::new_err("managed JSON workspace size overflow"))?;
-    let nested_path_bytes = max_errors
+    let sample_path_bytes = max_errors
         .checked_mul(size_of::<[PathSegment; MAX_PATH]>())
         .ok_or_else(|| NativeMemoryBudgetError::new_err("nested path workspace size overflow"))?;
     let sample = full_sample_bytes
-        .checked_sub(nested_path_bytes)
+        .checked_sub(sample_path_bytes)
         .ok_or_else(|| NativeMemoryBudgetError::new_err("nested sample workspace size overflow"))?;
+    let nested_path_bytes = sample_path_bytes
+        .checked_add(path_segments(max_errors) * size_of::<PathSegment>())
+        .ok_or_else(|| NativeMemoryBudgetError::new_err("nested path workspace size overflow"))?;
     let field_capacity = nested.max_active_slots();
     let extra_bytes = MAX_RECORD_MEMBERS
         .checked_mul(size_of::<usize>())
@@ -138,7 +158,11 @@ pub(super) fn estimate_workspace(
         sample,
         extra_samples: 0,
         field_view: 0,
-        conversion: 0,
+        conversion: if output {
+            size_of::<NestedOutputCache>()
+        } else {
+            0
+        },
         json_string,
         json_keys,
         json_state,
@@ -172,7 +196,7 @@ pub(super) fn validate(
             schema,
             nested,
             workspace: &mut workspace,
-            builder: PythonOutput(py, nested),
+            builder: PythonOutput(py, nested, NestedOutputCache::new()),
             coerce: options.coerce,
             max_rows: options.max_rows,
             output: Some(PyList::empty(py)),
@@ -228,6 +252,11 @@ impl Workspace {
         issues
             .try_reserve_exact(plan.max_errors)
             .map_err(|_| memory_budget_error(py, required, memory_budget))?;
+        let mut path = Vec::new();
+        let path_len = path_segments(plan.max_errors);
+        path.try_reserve_exact(path_len)
+            .map_err(|_| memory_budget_error(py, required, memory_budget))?;
+        path.resize(path_len, PathSegment::Empty);
         let mut slots = Vec::new();
         slots
             .try_reserve_exact(plan.field_capacity)
@@ -238,6 +267,7 @@ impl Workspace {
             .map_err(|_| memory_budget_error(py, required, memory_budget))?;
         let workspace = Self {
             issues,
+            path,
             slots,
             extras,
             reader: ReaderWorkspace::try_new()
@@ -248,6 +278,7 @@ impl Workspace {
             error_count: 0,
             max_errors: plan.max_errors,
             managed_bytes: 0,
+            output_scratch: plan.conversion,
         };
         let mut workspace = workspace;
         workspace.managed_bytes = workspace.checked_managed_bytes().ok_or_else(|| {
@@ -269,33 +300,18 @@ impl Workspace {
             self.issues
                 .capacity()
                 .checked_mul(size_of::<NestedIssue>())?,
+            self.path.capacity().checked_mul(size_of::<PathSegment>())?,
             self.member_span_bytes()?,
             self.reader.managed_bytes(),
             self.pattern.bytes(),
+            self.output_scratch,
         ]
         .into_iter()
         .try_fold(0usize, usize::checked_add)
     }
 
-    fn record(&mut self, issue: NestedIssue) -> Option<()> {
-        self.error_count = checked_count_add(self.error_count, 1)?;
-        if self.issues.len() < self.max_errors {
-            self.issues.push(issue);
-        }
-        Some(())
-    }
-
-    fn record_list_length(&mut self, position: usize, issue: NestedIssue) -> Option<()> {
-        self.error_count = checked_count_add(self.error_count, 1)?;
-        if position < self.max_errors {
-            // The enclosing list precedes any child findings emitted after
-            // position. Keep the same capacity when the prefix is already full.
-            if self.issues.len() == self.max_errors {
-                self.issues.pop();
-            }
-            self.issues.insert(position, issue);
-        }
-        Some(())
+    fn can_retain(&self) -> bool {
+        self.issues.len() < self.max_errors
     }
 
     fn begin_row(&mut self) {
@@ -344,12 +360,6 @@ impl Workspace {
     }
 }
 
-enum Leaf<'a> {
-    Null,
-    Text(&'a str),
-    Scalar(ScalarValue),
-}
-
 trait Output {
     type Value;
     type Object;
@@ -367,10 +377,11 @@ trait Output {
         name_id: u32,
         value: Self::Value,
     ) -> Result<(), Self::Error>;
-    fn leaf(&self, leaf: Leaf<'_>) -> Result<Self::Value, Self::Error>;
+    fn leaf(&self, leaf: OutputValue<'_>) -> Result<Self::Value, Self::Error>;
+    fn discard(&self);
 }
 
-struct PythonOutput<'py, 'schema>(Python<'py>, &'schema NestedSchema);
+struct PythonOutput<'py, 'schema>(Python<'py>, &'schema NestedSchema, NestedOutputCache);
 
 impl<'py> Output for PythonOutput<'py, '_> {
     type Value = Bound<'py, PyAny>;
@@ -402,12 +413,19 @@ impl<'py> Output for PythonOutput<'py, '_> {
         object.set_item(self.1.python_name(name_id).bind(self.0), value)
     }
 
-    fn leaf(&self, leaf: Leaf<'_>) -> PyResult<Self::Value> {
+    fn leaf(&self, leaf: OutputValue<'_>) -> PyResult<Self::Value> {
         match leaf {
-            Leaf::Null => Ok(self.0.None().into_bound(self.0)),
-            Leaf::Text(text) => PyString::from_bytes(self.0, text.as_bytes()).map(Bound::into_any),
-            Leaf::Scalar(value) => box_scalar(self.0, value).map(|value| value.into_bound(self.0)),
+            OutputValue::Null => Ok(self.0.None().into_bound(self.0)),
+            OutputValue::Text(text) => self.2.text(self.0, text),
+            OutputValue::Scalar(ScalarValue::Float(value)) => self.2.float(self.0, value),
+            OutputValue::Scalar(value) => {
+                box_scalar(self.0, value).map(|value| value.into_bound(self.0))
+            }
         }
+    }
+
+    fn discard(&self) {
+        self.2.discard();
     }
 }
 
@@ -429,9 +447,11 @@ impl Output for ReportOnly {
     fn set(&self, (): &(), _: u32, (): ()) -> Result<(), Infallible> {
         Ok(())
     }
-    fn leaf(&self, _: Leaf<'_>) -> Result<(), Infallible> {
+    fn leaf(&self, _: OutputValue<'_>) -> Result<(), Infallible> {
         Ok(())
     }
+
+    fn discard(&self) {}
 }
 
 struct Scanner<'a, O: Output, F> {
@@ -456,15 +476,13 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             let kind = self
                 .reader
                 .begin_record(&mut self.workspace.reader, row, self.max_rows)?;
-            let row_number = u64::try_from(row).map_err(|_| ScanError::CountOverflow)?;
             self.workspace.begin_row();
             let before = self.workspace.error_count;
-            let path = [PathSegment::Empty; MAX_PATH];
             let row_output = if matches!(kind, super::reader::RecordKind::Object) {
-                self.scan_node(self.nested.root(), row_number, None, path, 0, 1)?
+                self.scan_node(self.nested.root(), Location::ROOT)?
             } else {
                 self.reader.skip_value(&mut self.workspace.reader, 1)?;
-                self.record(row_number, None, ErrorCode::InvalidRow, path, 0, None)?;
+                self.record(Location::ROOT, ErrorCode::InvalidRow)?;
                 None
             };
             self.workspace.rows_examined = self
@@ -479,9 +497,6 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     .append(output, row_output)
                     .map_err(ScanError::Output)?;
             }
-            if self.workspace.error_count != 0 {
-                self.output = None;
-            }
             row = row.checked_add(1).ok_or(ScanError::CountOverflow)?;
             if !self.reader.finish_record()? {
                 return Ok(());
@@ -489,27 +504,62 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         }
     }
 
-    fn record(
+    fn descend(
         &mut self,
-        row: u64,
-        field_index: Option<u32>,
-        code: ErrorCode,
-        path: [PathSegment; MAX_PATH],
-        path_len: usize,
-        extra_name: Option<CapturedName>,
-    ) -> Result<(), ScanError<O::Error>> {
-        self.workspace
-            .record(NestedIssue {
-                row,
-                field_index,
-                code,
-                path,
-                path_len: u8::try_from(path_len).map_err(|_| ScanError::CountOverflow)?,
-                extra_name,
-            })
-            .ok_or(ScanError::CountOverflow)?;
-        if self.workspace.error_count != 0 {
-            self.output = None;
+        location: Location,
+        segment: PathSegment,
+        field: Option<u32>,
+    ) -> Result<Location, ScanError<O::Error>> {
+        let depth = usize::from(location.depth);
+        if depth >= MAX_PATH {
+            return Err(ReadError::Limit {
+                name: "max_depth",
+                value: MAX_PATH,
+            }
+            .into());
+        }
+        if self.workspace.can_retain() {
+            self.workspace.path[depth] = segment;
+        }
+        Ok(Location {
+            root_field: location.root_field.or(field),
+            depth: location.depth + 1,
+            json_depth: location.json_depth + 1,
+        })
+    }
+
+    fn issue(&self, location: Location, code: ErrorCode) -> NestedIssue {
+        let mut path = [PathSegment::Empty; MAX_PATH];
+        let depth = usize::from(location.depth);
+        path[..depth].copy_from_slice(&self.workspace.path[..depth]);
+        NestedIssue {
+            row: self.workspace.rows_examined,
+            field_index: location.root_field,
+            code,
+            path,
+            path_len: location.depth,
+            extra_name: None,
+        }
+    }
+
+    fn count_finding(&mut self) -> Result<(), ScanError<O::Error>> {
+        self.workspace.error_count =
+            checked_count_add(self.workspace.error_count, 1).ok_or(ScanError::CountOverflow)?;
+        self.discard_output();
+        Ok(())
+    }
+
+    fn discard_output(&mut self) {
+        if self.output.take().is_some() {
+            self.builder.discard();
+        }
+    }
+
+    fn record(&mut self, location: Location, code: ErrorCode) -> Result<(), ScanError<O::Error>> {
+        self.count_finding()?;
+        if self.workspace.can_retain() {
+            let issue = self.issue(location, code);
+            self.workspace.issues.push(issue);
         }
         Ok(())
     }
@@ -517,55 +567,33 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
     fn scan_node(
         &mut self,
         node: &Node,
-        row: u64,
-        root_field: Option<u32>,
-        path: [PathSegment; MAX_PATH],
-        path_len: usize,
-        json_depth: usize,
+        location: Location,
     ) -> Result<Option<O::Value>, ScanError<O::Error>> {
         self.reader.checkpoint()?;
         if let Node::Nullable { nullable, inner } = node {
             if self.reader.peek() == Some(b'n') {
                 self.reader.parse_literal(b"null")?;
                 if *nullable {
-                    return self.box_leaf(Leaf::Null);
+                    return self.box_leaf(OutputValue::Null);
                 }
-                self.record(
-                    row,
-                    root_field,
-                    ErrorCode::NullNotAllowed,
-                    path,
-                    path_len,
-                    None,
-                )?;
+                self.record(location, ErrorCode::NullNotAllowed)?;
                 return Ok(None);
             }
-            return self.scan_node(inner, row, root_field, path, path_len, json_depth);
+            return self.scan_node(inner, location);
         }
         match node {
             Node::Struct { fields, lookup, .. } => {
                 if self.reader.peek() != Some(b'{') {
                     self.reader
-                        .skip_value(&mut self.workspace.reader, json_depth)?;
-                    self.record(
-                        row,
-                        root_field,
-                        ErrorCode::TypeMismatch,
-                        path,
-                        path_len,
-                        None,
-                    )?;
+                        .skip_value(&mut self.workspace.reader, location.json_depth)?;
+                    self.record(location, ErrorCode::TypeMismatch)?;
                     return Ok(None);
                 }
                 self.scan_struct(
                     fields,
                     lookup,
                     StructContext {
-                        row,
-                        root_field,
-                        path,
-                        path_len,
-                        json_depth,
+                        location,
                         valid_before: self.workspace.error_count,
                     },
                 )
@@ -577,20 +605,13 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             } => {
                 if self.reader.peek() != Some(b'[') {
                     self.reader
-                        .skip_value(&mut self.workspace.reader, json_depth)?;
-                    self.record(
-                        row,
-                        root_field,
-                        ErrorCode::TypeMismatch,
-                        path,
-                        path_len,
-                        None,
-                    )?;
+                        .skip_value(&mut self.workspace.reader, location.json_depth)?;
+                    self.record(location, ErrorCode::TypeMismatch)?;
                     return Ok(None);
                 }
                 let mut closed = self
                     .reader
-                    .begin_array(&mut self.workspace.reader, json_depth)?;
+                    .begin_array(&mut self.workspace.reader, location.json_depth)?;
                 let position = self.workspace.issues.len();
                 let mut length = 0usize;
                 let mut output_list = self.output.as_ref().map(|_| self.builder.list());
@@ -598,26 +619,11 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     // The next item establishes an excess length. Stop building
                     // output now, while retaining the length finding at close.
                     if output_list.is_some() && *maximum == Some(length) {
-                        self.output = None;
+                        self.discard_output();
                         output_list = None;
                     }
-                    if path_len >= MAX_PATH {
-                        return Err(ReadError::Limit {
-                            name: "max_depth",
-                            value: MAX_PATH,
-                        }
-                        .into());
-                    }
-                    let mut item_path = path;
-                    item_path[path_len] = PathSegment::Index(length);
-                    let item_value = self.scan_node(
-                        item,
-                        row,
-                        root_field,
-                        item_path,
-                        path_len + 1,
-                        json_depth + 1,
-                    )?;
+                    let child = self.descend(location, PathSegment::Index(length), None)?;
+                    let item_value = self.scan_node(item, child)?;
                     if let (Some(list), Some(value)) = (&output_list, item_value) {
                         self.builder
                             .append(list, value)
@@ -636,30 +642,23 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     None
                 };
                 if let Some(code) = code {
-                    self.workspace
-                        .record_list_length(
-                            position,
-                            NestedIssue {
-                                row,
-                                field_index: root_field,
-                                code,
-                                path,
-                                path_len: u8::try_from(path_len)
-                                    .map_err(|_| ScanError::CountOverflow)?,
-                                extra_name: None,
-                            },
-                        )
-                        .ok_or(ScanError::CountOverflow)?;
-                    self.output = None;
+                    self.count_finding()?;
+                    if position < self.workspace.max_errors {
+                        // Children only write below this list's path. The list
+                        // can still replace a child in a now-full prefix.
+                        let issue = self.issue(location, code);
+                        if !self.workspace.can_retain() {
+                            self.workspace.issues.pop();
+                        }
+                        self.workspace.issues.insert(position, issue);
+                    }
                 }
                 if self.workspace.error_count != 0 {
                     output_list = None;
                 }
                 Ok(output_list.map(|value| self.builder.list_value(value)))
             }
-            Node::Scalar(index) => {
-                self.scan_scalar(*index, row, root_field, path, path_len, json_depth)
-            }
+            Node::Scalar(index) => self.scan_scalar(*index, location),
             Node::Nullable { .. } => unreachable!(),
         }
     }
@@ -699,7 +698,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
     ) -> Result<Option<O::Value>, ScanError<O::Error>> {
         let (keys, empty) = self
             .reader
-            .begin_object(&mut self.workspace.reader, context.json_depth)?;
+            .begin_object(&mut self.workspace.reader, context.location.json_depth)?;
         let mut output_object = self.output.as_ref().map(|_| self.builder.object());
         let mut processed = 0usize;
         let mut closed = empty;
@@ -709,23 +708,12 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             if key.index == Some(processed) {
                 let field = &fields[processed];
                 self.reader.require_colon()?;
-                if context.path_len >= MAX_PATH {
-                    return Err(ScanError::Reader(ReadError::Limit {
-                        name: "max_depth",
-                        value: MAX_PATH,
-                    }));
-                }
-                let mut child_path = context.path;
-                child_path[context.path_len] = PathSegment::Field(field.name_id);
-                let child_root = context.root_field.or(Some(processed as u32));
-                let value = self.scan_node(
-                    &field.node,
-                    context.row,
-                    child_root,
-                    child_path,
-                    context.path_len + 1,
-                    context.json_depth + 1,
+                let child = self.descend(
+                    context.location,
+                    PathSegment::Field(field.name_id),
+                    Some(processed as u32),
                 )?;
+                let value = self.scan_node(&field.node, child)?;
                 if let (Some(object), Some(value)) = (&output_object, value) {
                     self.builder
                         .set(object, field.name_id, value)
@@ -743,7 +731,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             let members = self.collect_object_tail(
                 fields.len(),
                 lookup,
-                context.json_depth,
+                context.location.json_depth,
                 processed,
                 key,
                 keys,
@@ -825,43 +813,21 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         output_object: &mut Option<O::Object>,
     ) -> Result<(), ScanError<O::Error>> {
         for (index, field) in fields.iter().enumerate().skip(members.first_field) {
-            if context.path_len >= MAX_PATH {
-                return Err(ScanError::Reader(ReadError::Limit {
-                    name: "max_depth",
-                    value: MAX_PATH,
-                }));
-            }
-            let mut child_path = context.path;
-            child_path[context.path_len] = PathSegment::Field(field.name_id);
+            let child = self.descend(
+                context.location,
+                PathSegment::Field(field.name_id),
+                Some(index as u32),
+            )?;
             let Some(member) = members
                 .slots
                 .and_then(|base| self.workspace.slots[base + index])
             else {
-                self.record(
-                    context.row,
-                    if context.root_field.is_none() {
-                        Some(index as u32)
-                    } else {
-                        context.root_field
-                    },
-                    ErrorCode::MissingField,
-                    child_path,
-                    context.path_len + 1,
-                    None,
-                )?;
+                self.record(child, ErrorCode::MissingField)?;
                 *output_object = None;
                 continue;
             };
             let replay = self.reader.begin_replay(member.start.get());
-            let child_root = context.root_field.or(Some(index as u32));
-            let value = self.scan_node(
-                &field.node,
-                context.row,
-                child_root,
-                child_path,
-                context.path_len + 1,
-                context.json_depth + 1,
-            )?;
+            let value = self.scan_node(&field.node, child)?;
             if self.reader.cursor() != member.end {
                 return Err(ScanError::Reader(self.reader.syntax_error()));
             }
@@ -875,7 +841,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             }
         }
         for slot in members.extra_base..self.workspace.extras.len() {
-            let name = if self.workspace.issues.len() < self.workspace.max_errors {
+            if self.workspace.can_retain() {
                 let replay = self.reader.begin_replay(self.workspace.extras[slot]);
                 // The collection pass already validated this key. Decode it
                 // again only when its diagnostic is inside the retained prefix.
@@ -888,25 +854,17 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     CapturedName::new(text)
                 };
                 self.reader.resume(replay);
-                Some(name)
+                self.count_finding()?;
+                let mut issue = self.issue(context.location, ErrorCode::ExtraField);
+                if usize::from(issue.path_len) < MAX_PATH {
+                    issue.path[usize::from(issue.path_len)] = PathSegment::Extra;
+                    issue.path_len += 1;
+                }
+                issue.extra_name = Some(name);
+                self.workspace.issues.push(issue);
             } else {
-                None
-            };
-            let mut extra_path = context.path;
-            let extra_len = if context.path_len < MAX_PATH {
-                extra_path[context.path_len] = PathSegment::Extra;
-                context.path_len + 1
-            } else {
-                context.path_len
-            };
-            self.record(
-                context.row,
-                context.root_field,
-                ErrorCode::ExtraField,
-                extra_path,
-                extra_len,
-                name,
-            )?;
+                self.count_finding()?;
+            }
             *output_object = None;
         }
         self.workspace.extras.truncate(members.extra_base);
@@ -922,11 +880,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
     fn scan_scalar(
         &mut self,
         index: usize,
-        row: u64,
-        root_field: Option<u32>,
-        path: [PathSegment; MAX_PATH],
-        path_len: usize,
-        depth: usize,
+        location: Location,
     ) -> Result<Option<O::Value>, ScanError<O::Error>> {
         let field = self
             .schema
@@ -963,7 +917,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 {
                     Ok(leaf) => self.box_leaf(leaf),
                     Err(code) => {
-                        self.record(row, root_field, code, path, path_len, None)?;
+                        self.record(location, code)?;
                         Ok(None)
                     }
                 }
@@ -973,36 +927,15 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 self.reader
                     .parse_literal(if value { b"true" } else { b"false" })?;
                 if primitive != PrimitiveType::Bool {
-                    self.record(
-                        row,
-                        root_field,
-                        ErrorCode::TypeMismatch,
-                        path,
-                        path_len,
-                        None,
-                    )?;
+                    self.record(location, ErrorCode::TypeMismatch)?;
                     return Ok(None);
                 }
-                self.store_scalar(
-                    field,
-                    ScalarValue::Boolean(value),
-                    row,
-                    root_field,
-                    path,
-                    path_len,
-                )
+                self.store_scalar(field, ScalarValue::Boolean(value), location)
             }
             Some(b'-' | b'0'..=b'9') => {
                 if !is_numeric_or_bool(primitive) {
                     self.reader.parse_number()?;
-                    self.record(
-                        row,
-                        root_field,
-                        ErrorCode::TypeMismatch,
-                        path,
-                        path_len,
-                        None,
-                    )?;
+                    self.record(location, ErrorCode::TypeMismatch)?;
                     return Ok(None);
                 }
                 if matches!(
@@ -1013,34 +946,21 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                         | PrimitiveType::UInt64
                 ) && let Some(value) = self.reader.try_unsigned_integer()
                 {
-                    return self.store_scalar(
-                        field,
-                        ScalarValue::Unsigned(value),
-                        row,
-                        root_field,
-                        path,
-                        path_len,
-                    );
+                    return self.store_scalar(field, ScalarValue::Unsigned(value), location);
                 }
                 let (token, kind) = self.reader.read_number()?;
                 match parse_json_number(token, kind, primitive, self.coerce) {
-                    Ok(value) => self.store_scalar(field, value, row, root_field, path, path_len),
+                    Ok(value) => self.store_scalar(field, value, location),
                     Err(code) => {
-                        self.record(row, root_field, code, path, path_len, None)?;
+                        self.record(location, code)?;
                         Ok(None)
                     }
                 }
             }
             Some(b'{' | b'[') => {
-                self.reader.skip_value(&mut self.workspace.reader, depth)?;
-                self.record(
-                    row,
-                    root_field,
-                    ErrorCode::TypeMismatch,
-                    path,
-                    path_len,
-                    None,
-                )?;
+                self.reader
+                    .skip_value(&mut self.workspace.reader, location.json_depth)?;
+                self.record(location, ErrorCode::TypeMismatch)?;
                 Ok(None)
             }
             _ => Err(ScanError::Reader(self.reader.syntax_error())),
@@ -1051,19 +971,16 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         &mut self,
         field: licanius_core::CompiledField<'_>,
         value: ScalarValue,
-        row: u64,
-        root_field: Option<u32>,
-        path: [PathSegment; MAX_PATH],
-        path_len: usize,
+        location: Location,
     ) -> Result<Option<O::Value>, ScanError<O::Error>> {
         if let Some(code) = field.check_scalar(value) {
-            self.record(row, root_field, code, path, path_len, None)?;
+            self.record(location, code)?;
             return Ok(None);
         }
-        self.box_leaf(Leaf::Scalar(value))
+        self.box_leaf(OutputValue::Scalar(value))
     }
 
-    fn box_leaf(&self, leaf: Leaf<'_>) -> Result<Option<O::Value>, ScanError<O::Error>> {
+    fn box_leaf(&self, leaf: OutputValue<'_>) -> Result<Option<O::Value>, ScanError<O::Error>> {
         self.output
             .as_ref()
             .map(|_| self.builder.leaf(leaf))
@@ -1095,7 +1012,7 @@ fn parse_string_leaf<'a>(
     invalid_unicode: bool,
     coerce: bool,
     pattern: &mut PatternScratch,
-) -> Result<Result<Leaf<'a>, ErrorCode>, CoreError> {
+) -> Result<Result<OutputValue<'a>, ErrorCode>, CoreError> {
     let primitive = field.spec().primitive;
     if invalid_unicode {
         let code = if primitive.is_text() {
@@ -1118,7 +1035,7 @@ fn parse_string_leaf<'a>(
                 return Ok(Err(code));
             }
         }
-        return Ok(Ok(Leaf::Text(text)));
+        return Ok(Ok(OutputValue::Text(text)));
     }
     if !coerce || !is_numeric_or_bool(primitive) {
         return Ok(Err(ErrorCode::TypeMismatch));
@@ -1126,7 +1043,7 @@ fn parse_string_leaf<'a>(
     Ok(parse_text_value(text, primitive).and_then(|scalar| {
         field
             .check_scalar(scalar)
-            .map_or(Ok(Leaf::Scalar(scalar)), Err)
+            .map_or(Ok(OutputValue::Scalar(scalar)), Err)
     }))
 }
 
@@ -1148,14 +1065,17 @@ fn render_report(
     let full_sample_bytes = workspace.issues.capacity() * size_of::<NestedIssue>();
     let path_bytes = workspace.issues.capacity() * size_of::<[PathSegment; MAX_PATH]>();
     report.set_item("sample_bytes", full_sample_bytes - path_bytes)?;
-    report.set_item("nested_path_bytes", path_bytes)?;
+    report.set_item(
+        "nested_path_bytes",
+        path_bytes + workspace.path.capacity() * size_of::<PathSegment>(),
+    )?;
     let member_span_bytes = workspace
         .member_span_bytes()
         .ok_or_else(|| NativeMemoryBudgetError::new_err("managed JSON workspace size overflow"))?;
     report.set_item("json_member_span_bytes", member_span_bytes)?;
     report.set_item("field_view_bytes", 0)?;
     report.set_item("extra_sample_bytes", 0)?;
-    report.set_item("conversion_bytes", 0)?;
+    report.set_item("conversion_bytes", workspace.output_scratch)?;
     report.set_item("schema_bytes", 0)?;
     report.set_item("text_scratch_bytes", workspace.pattern.bytes())?;
     report.set_item(
