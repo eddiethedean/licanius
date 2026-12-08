@@ -43,9 +43,34 @@ PYTHON_PEERS = (
     "msgspec",
 )
 PEER_ENGINES = (*PYTHON_PEERS, "msgspec_typed_dict")
+ACCEPTANCE_WORKLOADS = {"json_accept", "python_accept"}
+COMPARABLE_WORK = {
+    "json_accept": {
+        "result": "Boolean acceptance on the shared fixture",
+        "native_json": "Strict native JSON validation with a complete scan and zero retained findings",
+        "msgspec_typed_dict": "Typed dictionary decode and discard, with first-error rejection",
+    },
+    "python_accept": {
+        "result": "Boolean acceptance on the shared prepared dictionaries",
+        "native_rows": "Strict row validation with a complete scan and zero retained findings",
+        "msgspec_typed_dict": "Bulk typed dictionary conversion and discard, with first-error rejection",
+    },
+    "json_output": {
+        "result": "Retained dictionaries with matching nested values, types and key order on valid input",
+        "native_json": "JSON validation, coercion to dictionaries, and a report",
+        "msgspec_typed_dict": "Typed dictionary decode",
+    },
+    "json_scan": {
+        "result": "Exact finding count and ordered capped prefix on a shared unique-key fixture",
+        "native_json": "Strict native JSON validation and report",
+        "decoded_rows": "Standard-library JSON decode followed by strict Licanius row validation and report",
+        "msgspec_decoded_rows": "Untyped msgspec JSON decode followed by strict Licanius row validation and report",
+    },
+}
 ENGINE_CHOICES = (
     "native_json",
     "decoded_rows",
+    "msgspec_decoded_rows",
     "decoded_output",
     "native_rows",
     "native_arrow",
@@ -204,6 +229,9 @@ def order(index, variant):
 
 
 def encode_record(case, index):
+    if case.workload in ACCEPTANCE_WORKLOADS:
+        failure = acceptance_failure_row(case)
+        return encode_order(index, "all_invalid" if index == failure else "valid")
     if case.workload == "json_siblings":
         items = b','.join(b'{"label":"same"}' for _ in range(case.width))
         return b'{"items":[' + items + b"]}"
@@ -226,6 +254,10 @@ def encode_record(case, index):
     if case.variant == "escaped_keys":
         return encode_order(index, "valid").replace(b'"quantity":', br'"qu\u0061ntity":')
     return encode_order(index, case.variant)
+
+
+def acceptance_failure_row(case):
+    return {"valid": None, "early_invalid": 0, "late_invalid": case.rows - 1}[case.variant]
 
 
 def expected_findings(case):
@@ -573,7 +605,27 @@ def typed_peer(engine):
     )
 
 
+def same_ordered_value(actual, expected):
+    if type(actual) is not type(expected):
+        return False
+    if isinstance(expected, dict):
+        return tuple(actual) == tuple(expected) and all(
+            same_ordered_value(actual[key], value) for key, value in expected.items()
+        )
+    if isinstance(expected, list):
+        return len(actual) == len(expected) and all(
+            same_ordered_value(value, reference)
+            for value, reference in zip(actual, expected, strict=True)
+        )
+    return actual == expected
+
+
 def check_result(case, engine, result, to_row, full):
+    if case.workload in ACCEPTANCE_WORKLOADS:
+        accepted = acceptance_failure_row(case) is None
+        require(result is accepted, "shared Boolean acceptance")
+        return {"accepted": accepted}
+
     count, prefix = expected_findings(case)
     if engine in {"pyarrow", "polars"}:
         require(
@@ -588,10 +640,23 @@ def check_result(case, engine, result, to_row, full):
     if case.workload.endswith("_output"):
         report, output = (None, result) if engine in PEER_ENGINES else result
         require(output is not None and len(output) == case.rows, "output row count")
+        matching_dictionaries = (
+            case.workload == "json_output"
+            and case.variant == "valid"
+            and engine in {"native_json", "msgspec_typed_dict"}
+        )
+        if matching_dictionaries:
+            require(type(output) is list, "dictionary output list")
         indices = range(case.rows) if full else (0, case.rows - 1)
         for i in indices:
-            got = to_row(output[i])
             expected = order(i, "escaped" if case.variant == "escaped" else "valid")
+            if matching_dictionaries:
+                require(
+                    same_ordered_value(output[i], expected),
+                    "ordered dictionary output with exact nested values and types",
+                )
+                continue
+            got = to_row(output[i])
             require(
                 got == expected and type(got["id"]) is int,
                 "normalized row values and exact IDs",
@@ -701,7 +766,16 @@ def prepare(case, engine, path):
                         prefix.append(i)
             return count, prefix
 
-        if case.workload == "python_scan":
+        if case.workload in ACCEPTANCE_WORKLOADS:
+            peer_call = json_call if case.workload == "json_accept" else bulk_call
+
+            def call():
+                try:
+                    peer_call(source, strict)
+                except rejected:
+                    return False
+                return True
+        elif case.workload == "python_scan":
             call = scan_rows
         elif case.workload == "python_output":
 
@@ -730,6 +804,11 @@ def prepare(case, engine, path):
 
             def call():
                 return schema.validate_many(source, max_errors=CAP, workers=1)
+        elif engine == "msgspec_decoded_rows":
+            from msgspec.json import decode
+
+            def call():
+                return schema.validate_rows(decode(source), max_errors=CAP)
         elif engine == "decoded_rows":
 
             def call():
@@ -740,6 +819,13 @@ def prepare(case, engine, path):
 
             def call():
                 return schema.coerce_rows(json.loads(source), max_errors=CAP)
+        elif case.workload in ACCEPTANCE_WORKLOADS:
+            validate = (
+                schema.validate_json if case.workload == "json_accept" else schema.validate_rows
+            )
+
+            def call():
+                return validate(source, max_errors=0).valid
         elif case.workload == "json_output":
 
             def call():
@@ -920,6 +1006,18 @@ def run_worker(case, engine, path, python, reps):
 
 
 def work_items(suite):
+    if suite == "msgspec":
+        for workload, native in (
+            ("json_accept", "native_json"),
+            ("python_accept", "native_rows"),
+        ):
+            for variant in ("valid", "early_invalid", "late_invalid"):
+                yield Case(workload, 10_000, variant), (native, "msgspec_typed_dict")
+        yield Case("json_output", 10_000), ("native_json", "msgspec_typed_dict")
+        for variant in ("sparse", "all_invalid"):
+            yield Case("json_scan", 10_000, variant), (
+                "native_json", "decoded_rows", "msgspec_decoded_rows"
+            )
     if suite in {"json", "all"}:
         for variant in ("valid", "sparse", "reversed", "shuffled", "escaped_keys", "all_invalid"):
             yield Case("json_scan", 10_000, variant), ("native_json", "decoded_rows")
@@ -1053,7 +1151,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--suite",
-        choices=("all", "primary", "peers", "controls", "flat", "json"),
+        choices=("all", "primary", "peers", "controls", "flat", "json", "msgspec"),
         default="all",
     )
     parser.add_argument("--rounds", type=int, default=3)
@@ -1200,6 +1298,12 @@ def main():
             ["rustc", "-Vv"], cwd=repo, text=True
         ).strip(),
     }
+    if args.suite == "msgspec":
+        evidence["comparison_criteria"] = {
+            "scope": "Shared fixture and observable result per case; validation policies can differ outside the fixture.",
+            "acceptance": "Report latency per decision. A first-error decoder may consume only part of the input.",
+            "release_gate_evidence": False,
+        }
     args.output.parent.mkdir(parents=True, exist_ok=True)
 
     def save():
@@ -1232,6 +1336,16 @@ def main():
             path = None
             work = logical_work(case)
             entry = {**case._asdict(), **work, "runs": {}}
+            if args.suite == "msgspec":
+                comparison = COMPARABLE_WORK[case.workload]
+                entry["comparison"] = {
+                    "observable_result": comparison["result"],
+                    "timed_routes": {engine: comparison[engine] for engine in engines},
+                }
+                if case.workload in ACCEPTANCE_WORKLOADS:
+                    entry["fixture_failure_row"] = acceptance_failure_row(case)
+                elif case.workload == "json_scan":
+                    entry["comparison"]["direct_msgspec"] = "Unavailable for this report contract"
             if case.workload.startswith(("python_", "json_")):
                 path = Path(temp) / "orders.json"
                 write_payload(path, case)
@@ -1275,12 +1389,13 @@ def main():
                         itertools.chain.from_iterable(run["samples_ns"] for run in runs)
                     )
                 )
-                rate = 1e9 / result["median_ns"]
-                result["rows_per_second"] = case.rows * rate
-                result["child_models_per_second"] = work["child_models"] * rate
-                source_bytes = runs[0]["source_buffer_bytes"]
-                if source_bytes is not None:
-                    result["source_bytes_per_second"] = source_bytes * rate
+                if case.workload not in ACCEPTANCE_WORKLOADS:
+                    rate = 1e9 / result["median_ns"]
+                    result["rows_per_second"] = case.rows * rate
+                    result["child_models_per_second"] = work["child_models"] * rate
+                    source_bytes = runs[0]["source_buffer_bytes"]
+                    if source_bytes is not None:
+                        result["source_bytes_per_second"] = source_bytes * rate
                 entry.setdefault("summary", {})[key] = result
             evidence["cases"].append(entry)
             save()

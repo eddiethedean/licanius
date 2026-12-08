@@ -2,6 +2,8 @@
 
 These comparisons use the final optimized candidate from commit `e8f7349ee739ef64bea4a6fe57e2f205efb6bfaf`, built with `maturin build --release --locked` on macOS ARM64 with CPython 3.11.14. The wheel SHA-256 is `ee5fd2d1df778e4aabbef92d543770d2672892dc9b96edbcfbdd6f3cb771c6e1`; its native module SHA-256 is `d9f7a7d71a2abeba9e4243d401fa4d18a929c4a8c5d8fe5b29f8d7b5c45b7f48`. Its wheel metadata remains 0.6.0 pending phase release.
 
+For msgspec comparisons on the later forward-scanner build, see the [matched-result benchmarks](phase-0.7-optimization.md#matched-result-msgspec-benchmarks). The timings below preserve the public calls and output choices in the original competitor study.
+
 Each case ran in three fresh processes with one warm-up and five measured calls per process. Tables report medians across 15 calls and min–max ranges. Schemas and input preparation were outside timed calls. PyArrow and Polars used one worker. The runner verified exact counts, capped details, or retained values before recording each case. Peer versions: Pydantic 2.13.4, pydantic-core 2.46.4, msgspec 0.20.0, PyArrow 23.0.1 and Polars 1.39.3.
 
 ![Final Phase 0.7 candidate compared with Python, JSON and Arrow validation peers](../benchmark-graphics/phase-0.7-competitors-final.png)

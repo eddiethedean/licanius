@@ -8,7 +8,7 @@ Compare validation calls on Arrow data, Python records, and JSON. Each table ide
 
     Nested Python and Arrow validation, native nested JSON, and explicit normalization on a shared macOS ARM64 host.
 
-    [Final-candidate competitor benchmarks](benchmark-results/phase-0.7-competitors-final.md) · [Earlier broad competitor suite](benchmark-results/phase-0.7-competitors.md) · [Optimization results](benchmark-results/phase-0.7-optimization.md)
+    [Matched-result msgspec benchmarks](benchmark-results/phase-0.7-optimization.md#matched-result-msgspec-benchmarks) · [Final-candidate competitor benchmarks](benchmark-results/phase-0.7-competitors-final.md) · [Earlier broad competitor suite](benchmark-results/phase-0.7-competitors.md) · [Optimization results](benchmark-results/phase-0.7-optimization.md)
 
 -   **Licanius 0.6.0**
 

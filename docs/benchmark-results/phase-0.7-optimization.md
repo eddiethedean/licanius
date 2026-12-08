@@ -2,6 +2,40 @@
 
 These are engineering results from successive Phase 0.7 candidates. The latest JSON results are in the [implementation record](../phases/0.7.md#9-nested-json-implementation-plan). Release gates and owner review remain pending.
 
+## Matched-result msgspec benchmarks
+
+Two serial sessions ran the forward-scanner wheel built from `78e6513fa56bb24939010e7287c1eb9e217399dd` and msgspec 0.20.0 on the same macOS ARM64 host with CPython 3.11.14. Each fixture contains 10,000 orders. The sessions rotated engine order and used three fresh processes per route with one warm-up and five timed calls. Each value below is the median of the three process medians for one session. Fixture loading, schema setup, and result checks were outside the timers. The runner checked the installed native module against the wheel before each session and verified the input hash in every worker. [Raw timing samples, artifact hashes, and semantic audit](phase-0.7-msgspec-matched-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#comparing-results-with-msgspec)
+
+### Boolean acceptance
+
+Both routes return the same Boolean on the three fixtures. Licanius reads `.valid` from strict validation with `max_errors=0` and scans the entire input. msgspec uses typed-dictionary decoding for JSON and bulk typed-dictionary conversion for prepared Python records. It discards any output inside the timed call and stops at the first validation error. The invalid fixtures have one zero quantity in either the first or last order.
+
+| 10K orders | Licanius, ms | msgspec, ms |
+| --- | ---: | ---: |
+| JSON, valid | 12.63 / 12.82 | 29.63 / 29.33 |
+| JSON, first order invalid | 12.93 / 12.83 | 0.0020 / 0.0020 |
+| JSON, last order invalid | 12.63 / 12.81 | 29.31 / 29.35 |
+| Prepared Python, valid | 14.01 / 13.99 | 28.77 / 29.54 |
+| Prepared Python, first order invalid | 13.93 / 14.81 | 0.0080 / 0.0093 |
+| Prepared Python, last order invalid | 14.04 / 14.32 | 28.59 / 31.95 |
+
+These are times per decision. A first-order rejection can leave almost the entire input unread. The previous prepared-Python chart measured per-row Struct conversion and discard against a complete Licanius report.
+
+### Retained JSON dictionaries
+
+On the valid fixture, Licanius `coerce_json` took **33.50 / 33.67 ms** and direct msgspec TypedDict decoding took **23.23 / 24.10 ms**. The runner verified all 10,000 returned dictionaries, including nested values, exact types, and key order, without projecting either output. Licanius also produces a report and enforces its document and schema rules. The measured difference is the latency to obtain the same dictionaries through the two public routes on this fixture. The timing alone cannot attribute the difference to any specific check.
+
+### Exact JSON reports
+
+The three routes returned the same number of findings and the same ordered prefix of row indices, nested paths, and finding codes. Both decode-first routes decoded to plain Python values before applying Licanius row validation inside the timer.
+
+| 10K orders | Licanius native JSON, ms | msgspec decode + Licanius rows, ms | Python `json` decode + Licanius rows, ms |
+| --- | ---: | ---: | ---: |
+| Sparse failures, 10 findings and 10 details | 12.74 / 13.07 | 42.37 / 42.36 | 56.20 / 56.66 |
+| Every order fails, 10,000 findings and 100 details | 12.81 / 12.83 | 43.61 / 43.21 | 56.99 / 56.78 |
+
+msgspec has no direct mode that returns an exact finding count and an ordered capped prefix. The decode-first comparison covers well-formed JSON with unique keys. Both decode-first routes accept the audited duplicate-key documents because the decoder has already collapsed the keys. The typed msgspec route also accepts unknown keys and an integer token in a float field on the audit fixtures. The full native JSON contract includes duplicate rejection and document limits. These are single-host workload results. Release gates remain pending.
+
 ## Build and method
 
 The candidate was built with `maturin build --release --locked` on macOS ARM64 using CPython 3.11.14 and PyArrow 23.0.1. The source revision was `373e237e0da37457a402eb0dba1fee134e60f6dc`, with source patch SHA-256 `a15b183e46d896a594b7ed8df8a19b0b72c0e625f6ee0809eece9868d7a592d1`.

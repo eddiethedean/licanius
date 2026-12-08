@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+from msgspec.json import decode
+
 from run_phase_07 import Order, encode_order, typed_peer
 
 
@@ -92,6 +94,9 @@ def main():
         )
         case["msgspec_typed_dict_json"] = outcome(
             lambda: typed_dict_peer[2](payload, True)
+        )
+        case["msgspec_decode_plus_licanius_rows"] = outcome(
+            lambda: schema.validate_rows(decode(payload), max_errors=100)
         )
         if name != "malformed_tail":
             decoded = json.loads(payload)
