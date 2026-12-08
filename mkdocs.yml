@@ -95,7 +95,8 @@ nav:
   - Performance & production:
       - Production use: docs/guide/PRODUCTION.md
       - Benchmark results: docs/BENCHMARKS.md
-      - Nested competitor benchmarks: docs/benchmark-results/phase-0.7-competitors.md
+      - Final-candidate competitor benchmarks: docs/benchmark-results/phase-0.7-competitors-final.md
+      - Earlier Phase 0.7 competitor suite: docs/benchmark-results/phase-0.7-competitors.md
       - Nested optimization results: docs/benchmark-results/phase-0.7-optimization.md
       - Flat JSON competitor benchmarks: docs/benchmark-results/phase-0.6-competitors.md
       - Flat JSON optimization benchmarks: docs/benchmark-results/phase-0.6-json-optimization.md
