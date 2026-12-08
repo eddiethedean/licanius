@@ -1,6 +1,6 @@
 # Phase 0.7 optimization results
 
-These are engineering results for the current Phase 0.7 candidate. They do not constitute phase acceptance or release approval. Release gates and owner review remain pending.
+These are engineering results from successive Phase 0.7 candidates. The latest JSON results are in the [implementation record](../phases/0.7.md#9-nested-json-implementation-plan). Release gates and owner review remain pending.
 
 ## Build and method
 
@@ -49,7 +49,7 @@ Managed bytes are reported separately from producer buffers and sampled process 
 - The JSON reader scopes duplicate-key entries and their byte storage to the current open objects, while preserving ancestor keys and cumulative member limits.
 - Nested schema fields cache interpreter-owned Python key objects for JSON output. Python row scanning checks the expected exact-string key first and keeps the fallback lookup.
 - Python row text validation uses a bounded inline UCS-4 buffer through 128 code points. Its scratch is included in managed workspace accounting, and invalid Unicode and validation precedence remain covered by tests.
-- The JSON scanner now streams nested struct members while they arrive in schema order. At the first ordering mismatch it retains and processes the remaining object in declaration order. Root objects still use the validated collection prepass, preserving syntax, duplicate-key and limit error precedence. The final paired run improved the 500K strict report by 23.0%; ordered and reversed/shuffled inputs and retained output were also measured.
+- This candidate streamed nested struct members in schema order and collected the remaining object at the first mismatch. Root objects used the validated collection pass. The paired run reduced the 500K strict report latency by 23.0%. Ordered, reversed and shuffled inputs and retained output were also measured.
 - Python row traversal moves an owned dictionary entry into the recursive scan and restores it after scanning, avoiding one redundant reference clone while keeping the owner alive through recursion. The isolated 500K valid-row probe improved 6.5%; the retained-output probe changed by 0.8%, within variation. The integrated final run improved the 500K case by 25.5% against the previous Phase 0.7 candidate.
 - Direct streaming of unconstrained list arrays was measured and removed: the 500K report was only 0.8% faster, while retained output was unchanged within measurement noise. See [the array stream probe](phase-0.7-array-stream-probe.json). The isolated ownership and nested-object stream probes are [here](phase-0.7-python-ownership-probe.json) and [here](phase-0.7-nested-object-stream-probe.json).
 - The benchmark runner records installed wheel and native-module hashes, source revisions, build flags and fixtures. It supports paired predecessor builds, selected workloads, sibling-width probes and flat-versus-nested path smoke checks.

@@ -89,8 +89,14 @@ def _mixed_rows():
         yield rng.choice([row, row, row, None, []])
 
 
-def test_seeded_nested_reference_parity():
+@pytest.mark.parametrize("reverse", (False, True))
+def test_seeded_nested_reference_parity(reverse):
     rows = list(_mixed_rows())
+    if reverse:
+        rows = [
+            dict(reversed(tuple(row.items()))) if type(row) is dict else row
+            for row in rows
+        ]
     payload = json.dumps(rows, ensure_ascii=False).encode()
     expected = [
         (index, code, path)
@@ -132,6 +138,34 @@ def test_nested_length_and_child_precedence():
             assert [(issue.code, issue.path) for issue in report.errors] == expected[:cap]
     assert schema.validate_row({"items": None}).valid
     assert schema.validate_json(b'[{"items":null}]').valid
+
+
+class LengthTree(ValidationModel):
+    items: Annotated[list[Annotated[list[PositiveInt], MaxLength(1)]], MaxLength(1)]
+
+
+def test_nested_list_rules_precede_children_when_prefix_is_full():
+    schema = LengthTree.compile()
+    payload = b'[{"items":[[0]]},{"items":[[0,0],[0]]}]'
+    expected = [
+        (0, "lower_bound", ("items", 0, 0)),
+        (1, "max_length", ("items",)),
+        (1, "max_length", ("items", 0)),
+        (1, "lower_bound", ("items", 0, 0)),
+        (1, "lower_bound", ("items", 0, 1)),
+        (1, "lower_bound", ("items", 1, 0)),
+    ]
+    for cap in (0, 1, 2, 3, 4, 100):
+        normalized_report, output = schema.coerce_json(payload, max_errors=cap)
+        assert output is None
+        for report in (
+            normalized_report,
+            schema.validate_json(payload, max_errors=cap),
+            schema.validate_json(payload, max_errors=cap, coerce=True),
+        ):
+            assert report.error_count == len(expected)
+            assert report.truncated == (len(expected) > cap)
+            assert [(issue.row, issue.code, issue.path) for issue in report.errors] == expected[:cap]
 
 
 class ModelWrapper(ValidationModel):

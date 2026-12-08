@@ -7,6 +7,7 @@
 use std::collections::{TryReserveError, hash_map::RandomState};
 use std::hash::BuildHasher;
 use std::mem::size_of;
+use std::num::NonZeroU16;
 
 use crate::scalar_conversion::JsonNumberKind;
 
@@ -16,6 +17,8 @@ const MAX_NUMBER_TOKEN_BYTES: usize = 1_024;
 const MAX_DEPTH: usize = 32;
 const MAX_RECORD_MEMBERS: usize = 4_096;
 const FRAME_CAPACITY: usize = MAX_DEPTH + 1;
+const LINEAR_KEYS: usize = 16;
+const KEY_BUCKETS: usize = MAX_RECORD_MEMBERS * 2;
 
 #[derive(Debug)]
 pub(super) enum ReadError {
@@ -31,11 +34,31 @@ pub(super) enum RecordKind {
 }
 
 #[derive(Clone, Copy)]
+pub(super) struct ObjectKeys {
+    base: usize,
+    bytes: usize,
+}
+
+pub(super) struct Replay {
+    cursor: usize,
+    was_replaying: bool,
+}
+
+#[derive(Clone, Copy)]
 struct KeyEntry {
-    object: u32,
     hash: u64,
-    start: usize,
-    len: usize,
+    start: u32,
+    len: u32,
+    bucket: Option<NonZeroU16>,
+}
+
+impl KeyEntry {
+    fn matches(self, storage: &[u8], hash: u64, key: &[u8]) -> bool {
+        let start = self.start as usize;
+        self.hash == hash
+            && self.len as usize == key.len()
+            && &storage[start..start + key.len()] == key
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -52,6 +75,7 @@ pub(super) struct ReaderWorkspace {
     pub(super) string_scratch: Vec<u8>,
     key_storage: Vec<u8>,
     keys: Vec<KeyEntry>,
+    key_index: Vec<Option<NonZeroU16>>,
     frames: Vec<ContainerFrame>,
 }
 
@@ -61,6 +85,7 @@ impl ReaderWorkspace {
             string_scratch: Vec::new(),
             key_storage: Vec::new(),
             keys: Vec::new(),
+            key_index: Vec::new(),
             frames: Vec::new(),
         };
         workspace
@@ -68,6 +93,8 @@ impl ReaderWorkspace {
             .try_reserve_exact(MAX_STRING_TOKEN_BYTES)?;
         workspace.key_storage.try_reserve_exact(MAX_RECORD_BYTES)?;
         workspace.keys.try_reserve_exact(MAX_RECORD_MEMBERS)?;
+        workspace.key_index.try_reserve_exact(KEY_BUCKETS)?;
+        workspace.key_index.resize(KEY_BUCKETS, None);
         workspace.frames.try_reserve_exact(FRAME_CAPACITY)?;
         Ok(workspace)
     }
@@ -75,38 +102,61 @@ impl ReaderWorkspace {
     pub(super) fn planned_bytes() -> Option<(usize, usize, usize)> {
         Some((
             MAX_STRING_TOKEN_BYTES,
-            MAX_RECORD_BYTES.checked_add(MAX_RECORD_MEMBERS.checked_mul(size_of::<KeyEntry>())?)?,
+            MAX_RECORD_BYTES
+                .checked_add(MAX_RECORD_MEMBERS.checked_mul(size_of::<KeyEntry>())?)?
+                .checked_add(KEY_BUCKETS.checked_mul(size_of::<Option<NonZeroU16>>())?)?,
             FRAME_CAPACITY.checked_mul(size_of::<ContainerFrame>())?,
         ))
     }
 
     pub(super) fn begin_row(&mut self) {
-        self.keys.clear();
-        self.key_storage.clear();
+        self.truncate_keys(0, 0);
         self.frames.clear();
         self.string_scratch.clear();
     }
 
-    fn reset_key_state_for_replay(&mut self) {
-        self.keys.clear();
-        self.key_storage.clear();
-        self.string_scratch.clear();
+    pub(super) fn close_object_keys(&mut self, keys: ObjectKeys) {
+        self.truncate_keys(keys.base, keys.bytes);
     }
 
     pub(super) fn managed_bytes(&self) -> usize {
-        self.string_scratch.capacity()
-            + self.key_storage.capacity()
-            + self.keys.capacity() * size_of::<KeyEntry>()
-            + self.frames.capacity() * size_of::<ContainerFrame>()
+        self.string_scratch.capacity() + self.key_bytes() + self.frame_bytes()
     }
 
     pub(super) fn key_bytes(&self) -> usize {
-        self.key_storage.capacity() + self.keys.capacity() * size_of::<KeyEntry>()
+        self.key_storage.capacity()
+            + self.keys.capacity() * size_of::<KeyEntry>()
+            + self.key_index.capacity() * size_of::<Option<NonZeroU16>>()
     }
 
     pub(super) fn frame_bytes(&self) -> usize {
         self.frames.capacity() * size_of::<ContainerFrame>()
     }
+
+    fn truncate_keys(&mut self, key_base: usize, byte_base: usize) {
+        // Buckets are installed in entry order and removed in reverse.
+        // An entry still live never probes across a newly emptied bucket.
+        if self.keys.len() - key_base > LINEAR_KEYS {
+            for entry in self.keys[key_base..].iter().rev() {
+                if let Some(bucket) = entry.bucket {
+                    self.key_index[usize::from(bucket.get()) - 1] = None;
+                }
+            }
+        }
+        self.keys.truncate(key_base);
+        self.key_storage.truncate(byte_base);
+    }
+
+    fn index_key(&mut self, index: usize, bucket: usize) {
+        // The reader admits at most 4,096 keys into 8,192 buckets.
+        self.keys[index].bucket = NonZeroU16::new((bucket + 1) as u16);
+        self.key_index[bucket] = NonZeroU16::new((index + 1) as u16);
+    }
+}
+
+fn key_buckets(hash: u64, capacity: usize) -> impl Iterator<Item = usize> {
+    let start = hash as usize & (capacity - 1);
+    (start..capacity).chain(0..start)
 }
 
 pub(super) struct JsonReader<'a, F = fn() -> bool> {
@@ -114,8 +164,8 @@ pub(super) struct JsonReader<'a, F = fn() -> bool> {
     cursor: usize,
     record_start: Option<usize>,
     hash_state: RandomState,
-    next_object: u32,
     members: usize,
+    replaying: bool,
     check_signals: F,
     events: usize,
 }
@@ -133,8 +183,8 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
             cursor: 0,
             record_start: None,
             hash_state: RandomState::new(),
-            next_object: 0,
             members: 0,
+            replaying: false,
             check_signals,
             events: 0,
         }
@@ -190,7 +240,6 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
             return Err(self.syntax_error());
         }
         self.record_start = Some(self.cursor);
-        self.next_object = 0;
         self.members = 0;
         workspace.begin_row();
         if byte == b'{' {
@@ -238,16 +287,21 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         self.cursor
     }
 
-    pub(super) fn seek(&mut self, cursor: usize) {
+    /// Revisit bytes already checked in document order. Keep the current
+    /// member count and open ancestors' duplicate state live during replay.
+    pub(super) fn begin_replay(&mut self, cursor: usize) -> Replay {
+        let saved = Replay {
+            cursor: self.cursor,
+            was_replaying: self.replaying,
+        };
         self.cursor = cursor;
+        self.replaying = true;
+        saved
     }
 
-    /// Rewind a validated value for schema-order semantic traversal. Parent
-    /// array frames stay live while object key state is reset for the replay.
-    pub(super) fn reset_for_replay(&mut self, workspace: &mut ReaderWorkspace) {
-        self.next_object = 0;
-        self.members = 0;
-        workspace.reset_key_state_for_replay();
+    pub(super) fn resume(&mut self, saved: Replay) {
+        self.cursor = saved.cursor;
+        self.replaying = saved.was_replaying;
     }
 
     fn skip_whitespace(&mut self) -> Result<(), ReadError> {
@@ -513,49 +567,6 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         }
     }
 
-    /// Validate one array value completely and return its length and end
-    /// cursor. A second pass can then report a list length error before any
-    /// item findings while retaining the JSON reader's structural checks.
-    pub(super) fn count_array_values(
-        &mut self,
-        workspace: &mut ReaderWorkspace,
-        depth: usize,
-    ) -> Result<(usize, usize), ReadError> {
-        self.check_depth_before_consume(depth)?;
-        if self.peek() != Some(b'[') {
-            return Err(self.syntax_error());
-        }
-        self.consume()?;
-        workspace.frames.push(ContainerFrame { kind: b'[' });
-        self.skip_whitespace()?;
-        let mut count = 0usize;
-        if self.peek() == Some(b']') {
-            self.consume()?;
-            self.pop_frame(workspace, b'[')?;
-            return Ok((0, self.cursor));
-        }
-        loop {
-            self.skip_value(workspace, depth + 1)?;
-            count = count.checked_add(1).ok_or(ReadError::CountOverflow)?;
-            self.skip_whitespace()?;
-            match self.peek() {
-                Some(b',') => {
-                    self.consume()?;
-                    self.skip_whitespace()?;
-                    if self.peek() == Some(b']') {
-                        return Err(self.syntax_error());
-                    }
-                }
-                Some(b']') => {
-                    self.consume()?;
-                    self.pop_frame(workspace, b'[')?;
-                    return Ok((count, self.cursor));
-                }
-                _ => return Err(self.syntax_error()),
-            }
-        }
-    }
-
     pub(super) fn begin_array(
         &mut self,
         workspace: &mut ReaderWorkspace,
@@ -605,22 +616,23 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         &mut self,
         workspace: &mut ReaderWorkspace,
         depth: usize,
-    ) -> Result<(u32, bool), ReadError> {
+    ) -> Result<(ObjectKeys, bool), ReadError> {
         self.check_depth_before_consume(depth)?;
         self.consume()?;
-        let object = self.next_object;
-        self.next_object = self
-            .next_object
-            .checked_add(1)
-            .ok_or(ReadError::CountOverflow)?;
+        // Open ancestors occupy the prefix. Child objects truncate their
+        // entries when they close, so the active object's keys form a suffix.
+        let keys = ObjectKeys {
+            base: workspace.keys.len(),
+            bytes: workspace.key_storage.len(),
+        };
         workspace.frames.push(ContainerFrame { kind: b'{' });
         self.skip_whitespace()?;
         if self.peek() == Some(b'}') {
             self.consume()?;
             self.pop_frame(workspace, b'{')?;
-            Ok((object, true))
+            Ok((keys, true))
         } else {
-            Ok((object, false))
+            Ok((keys, false))
         }
     }
 
@@ -669,28 +681,24 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     fn read_object_key(
         &mut self,
         workspace: &mut ReaderWorkspace,
-        object: u32,
+        keys: ObjectKeys,
     ) -> Result<(), ReadError> {
         let offset = self.decode_object_key(workspace)?;
-        self.track_decoded_key(workspace, object, offset)
+        self.track_decoded_key(workspace, keys, offset)
     }
 
     pub(super) fn track_decoded_key(
         &self,
         workspace: &mut ReaderWorkspace,
-        object: u32,
+        keys: ObjectKeys,
         offset: usize,
     ) -> Result<(), ReadError> {
+        if self.replaying {
+            return Ok(());
+        }
         let key = workspace.string_scratch.as_slice();
         let hash = self.hash_key(key);
-        self.check_duplicate(workspace, object, hash, key, offset)?;
-        Self::append_key(
-            &mut workspace.key_storage,
-            &mut workspace.keys,
-            object,
-            hash,
-            key,
-        )
+        Self::track_key(workspace, keys.base, hash, offset)
     }
 
     pub(super) fn require_colon(&mut self) -> Result<(), ReadError> {
@@ -735,19 +743,16 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         workspace: &mut ReaderWorkspace,
         depth: usize,
     ) -> Result<(), ReadError> {
-        let key_base = workspace.keys.len();
-        let key_storage_base = workspace.key_storage.len();
-        let (object, empty) = self.begin_object(workspace, depth)?;
+        let (keys, empty) = self.begin_object(workspace, depth)?;
         if empty {
             return Ok(());
         }
         loop {
-            self.read_object_key(workspace, object)?;
+            self.read_object_key(workspace, keys)?;
             self.require_colon()?;
             self.skip_value(workspace, depth + 1)?;
             if self.finish_object_member(workspace)? {
-                workspace.keys.truncate(key_base);
-                workspace.key_storage.truncate(key_storage_base);
+                workspace.close_object_keys(keys);
                 return Ok(());
             }
         }
@@ -790,6 +795,9 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
 
     fn increment_member(&mut self) -> Result<(), ReadError> {
         self.check_record_byte_available()?;
+        if self.replaying {
+            return Ok(());
+        }
         if self.members >= MAX_RECORD_MEMBERS {
             return Err(ReadError::Limit {
                 name: "max_record_members",
@@ -812,37 +820,55 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         self.hash_state.hash_one(key)
     }
 
-    fn check_duplicate(
-        &self,
-        workspace: &ReaderWorkspace,
-        object: u32,
+    fn track_key(
+        workspace: &mut ReaderWorkspace,
+        key_base: usize,
         hash: u64,
-        key: &[u8],
         quote_offset: usize,
     ) -> Result<(), ReadError> {
-        for entry in workspace.keys.iter().rev() {
-            if entry.object == object
-                && entry.hash == hash
-                && entry.len == key.len()
-                && &workspace.key_storage[entry.start..entry.start + entry.len] == key
-            {
-                return Err(ReadError::Document {
-                    code: "duplicate_key",
-                    offset: quote_offset,
-                });
+        let next = workspace.keys.len();
+        let local_count = next - key_base;
+        if local_count == LINEAR_KEYS {
+            for index in key_base..next {
+                let entry = workspace.keys[index];
+                let Some(bucket) = key_buckets(entry.hash, workspace.key_index.len())
+                    .find(|&bucket| workspace.key_index[bucket].is_none())
+                else {
+                    break;
+                };
+                workspace.index_key(index, bucket);
             }
         }
-        Ok(())
-    }
 
-    fn append_key(
-        key_storage: &mut Vec<u8>,
-        keys: &mut Vec<KeyEntry>,
-        object: u32,
-        hash: u64,
-        key: &[u8],
-    ) -> Result<(), ReadError> {
-        let start = key_storage.len();
+        let key = workspace.string_scratch.as_slice();
+        let duplicate = || ReadError::Document {
+            code: "duplicate_key",
+            offset: quote_offset,
+        };
+        let mut vacant = None;
+        if local_count >= LINEAR_KEYS && workspace.keys[next - 1].bucket.is_some() {
+            for bucket in key_buckets(hash, workspace.key_index.len()) {
+                let Some(entry) = workspace.key_index[bucket] else {
+                    vacant = Some(bucket);
+                    break;
+                };
+                let index = usize::from(entry.get()) - 1;
+                if index >= key_base
+                    && workspace.keys[index].matches(&workspace.key_storage, hash, key)
+                {
+                    return Err(duplicate());
+                }
+            }
+        } else if workspace.keys[key_base..]
+            .iter()
+            .rev()
+            .any(|entry| entry.matches(&workspace.key_storage, hash, key))
+        {
+            // Small objects stay linear. A saturated table also stays linear
+            // for the rest of this object, including entries never indexed.
+            return Err(duplicate());
+        }
+        let start = workspace.key_storage.len();
         let end = start
             .checked_add(key.len())
             .ok_or(ReadError::CountOverflow)?;
@@ -852,13 +878,16 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
                 value: MAX_RECORD_BYTES,
             });
         }
-        key_storage.extend_from_slice(key);
-        keys.push(KeyEntry {
-            object,
+        workspace.key_storage.extend_from_slice(key);
+        workspace.keys.push(KeyEntry {
             hash,
-            start,
-            len: key.len(),
+            start: start as u32,
+            len: key.len() as u32,
+            bucket: None,
         });
+        if let Some(bucket) = vacant {
+            workspace.index_key(next, bucket);
+        }
         Ok(())
     }
 
@@ -1017,27 +1046,123 @@ mod tests {
     }
 
     #[test]
-    fn decoded_duplicate_keys_are_rejected_by_the_reader() {
+    fn decoded_duplicate_keys_are_rejected_by_the_reader() -> Result<(), ReadError> {
         let bytes = br#"[{"a":0,"\u0061":1}]"#;
         let mut reader = JsonReader::new(bytes);
-        let mut workspace = ReaderWorkspace::try_new().unwrap();
-        assert!(reader.begin_document().unwrap());
+        let mut workspace = ReaderWorkspace::try_new().map_err(|_| ReadError::CountOverflow)?;
+        assert!(reader.begin_document()?);
         assert!(matches!(
-            reader.begin_record(&mut workspace, 0, None).unwrap(),
+            reader.begin_record(&mut workspace, 0, None)?,
             RecordKind::Object
         ));
-        let (object, empty) = reader.begin_object(&mut workspace, 1).unwrap();
+        let (key_base, empty) = reader.begin_object(&mut workspace, 1)?;
         assert!(!empty);
-        reader.read_object_key(&mut workspace, object).unwrap();
-        reader.require_colon().unwrap();
-        reader.skip_value(&mut workspace, 2).unwrap();
-        assert!(!reader.finish_object_member(&mut workspace).unwrap());
+        reader.read_object_key(&mut workspace, key_base)?;
+        reader.require_colon()?;
+        reader.skip_value(&mut workspace, 2)?;
+        assert!(!reader.finish_object_member(&mut workspace)?);
         assert!(matches!(
-            reader.read_object_key(&mut workspace, object),
+            reader.read_object_key(&mut workspace, key_base),
             Err(ReadError::Document {
                 code: "duplicate_key",
                 offset: 8
             })
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn replay_retains_authoritative_member_count_and_open_keys() -> Result<(), ReadError> {
+        let bytes = br#"[{"first":{"x":0},"\u0066irst":1}]"#;
+        let mut reader = JsonReader::new(bytes);
+        let mut workspace = ReaderWorkspace::try_new().map_err(|_| ReadError::CountOverflow)?;
+        assert!(reader.begin_document()?);
+        reader.begin_record(&mut workspace, 0, None)?;
+        let (keys, empty) = reader.begin_object(&mut workspace, 1)?;
+        assert!(!empty);
+        reader.read_object_key(&mut workspace, keys)?;
+        reader.require_colon()?;
+        let start = reader.cursor();
+        reader.skip_value(&mut workspace, 2)?;
+        let end = reader.cursor();
+        assert_eq!(reader.members, 2);
+
+        let saved = reader.begin_replay(start);
+        reader.skip_value(&mut workspace, 2)?;
+        assert_eq!(reader.cursor(), end);
+        reader.resume(saved);
+        assert_eq!(reader.members, 2);
+        assert!(!reader.finish_object_member(&mut workspace)?);
+        assert!(matches!(
+            reader.read_object_key(&mut workspace, keys),
+            Err(ReadError::Document {
+                code: "duplicate_key",
+                offset: 18
+            })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn indexed_keys_compare_decoded_bytes_and_restore_ancestor_buckets() -> Result<(), ReadError> {
+        let mut workspace = ReaderWorkspace::try_new().map_err(|_| ReadError::CountOverflow)?;
+        let hash = (KEY_BUCKETS - 1) as u64;
+        for key in b'a'..=b't' {
+            workspace.string_scratch.clear();
+            workspace.string_scratch.push(key);
+            JsonReader::<fn() -> bool>::track_key(&mut workspace, 0, hash, 0)?;
+        }
+        let parent_keys = workspace.keys.len();
+        let parent_bytes = workspace.key_storage.len();
+        for key in b'a'..=b't' {
+            workspace.string_scratch.clear();
+            workspace.string_scratch.push(key);
+            JsonReader::<fn() -> bool>::track_key(&mut workspace, parent_keys, hash, 0)?;
+        }
+        assert!(matches!(
+            JsonReader::<fn() -> bool>::track_key(&mut workspace, parent_keys, hash, 1),
+            Err(ReadError::Document {
+                code: "duplicate_key",
+                offset: 1
+            })
+        ));
+        workspace.truncate_keys(parent_keys, parent_bytes);
+        assert!(matches!(
+            JsonReader::<fn() -> bool>::track_key(&mut workspace, 0, hash, 2),
+            Err(ReadError::Document {
+                code: "duplicate_key",
+                offset: 2
+            })
+        ));
+        workspace.begin_row();
+        assert!(workspace.key_index.iter().all(Option::is_none));
+        Ok(())
+    }
+
+    #[test]
+    fn saturated_key_index_still_checks_unindexed_keys() -> Result<(), ReadError> {
+        let mut workspace = ReaderWorkspace::try_new().map_err(|_| ReadError::CountOverflow)?;
+        // Legal input cannot fill the production table. Use two buckets here
+        // to exercise the fallback with both indexed and unindexed entries.
+        workspace.key_index.truncate(2);
+        for key in b'a'..=b't' {
+            workspace.string_scratch.clear();
+            workspace.string_scratch.push(key);
+            JsonReader::<fn() -> bool>::track_key(&mut workspace, 0, 1, 0)?;
+        }
+        for key in [b'a', b't'] {
+            workspace.string_scratch.clear();
+            workspace.string_scratch.push(key);
+            assert!(matches!(
+                JsonReader::<fn() -> bool>::track_key(&mut workspace, 0, 1, 2),
+                Err(ReadError::Document {
+                    code: "duplicate_key",
+                    offset: 2
+                })
+            ));
+        }
+        workspace.begin_row();
+        assert!(workspace.key_index.iter().all(Option::is_none));
+        Ok(())
     }
 }

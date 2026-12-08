@@ -1,6 +1,6 @@
 //! Nested fixed-schema JSON validation for Phase 0.7.
 
-use std::{convert::Infallible, mem::size_of};
+use std::{convert::Infallible, mem::size_of, num::NonZeroUsize};
 
 use licanius_core::{
     BoundedText, CompiledField, CompiledSchema, CoreError, ErrorCode, PatternScratch,
@@ -18,7 +18,7 @@ use crate::rows::nested::{Field, NestedSchema, Node};
 use crate::scalar_conversion::{parse_json_number, parse_text_value};
 
 use super::output::box_scalar;
-use super::reader::{JsonReader, ReadError, ReaderWorkspace};
+use super::reader::{JsonReader, ObjectKeys, ReadError, ReaderWorkspace};
 use super::{JsonComponents, JsonOptions};
 
 const MAX_PATH: usize = 16;
@@ -34,11 +34,9 @@ struct NestedIssue {
     extra_name: Option<CapturedName>,
 }
 
-#[derive(Clone)]
-struct MemberSpan {
-    field_index: Option<usize>,
-    extra_name: Option<CapturedName>,
-    start: usize,
+#[derive(Clone, Copy)]
+struct ValueSpan {
+    start: NonZeroUsize,
     end: usize,
 }
 
@@ -53,15 +51,20 @@ struct StructContext {
 }
 
 struct MemberRange {
-    base: usize,
-    end: usize,
-    object_end: usize,
+    slots: Option<usize>,
+    extra_base: usize,
     first_field: usize,
+}
+
+struct FieldKey {
+    offset: usize,
+    index: Option<usize>,
 }
 
 struct Workspace {
     issues: Vec<NestedIssue>,
-    members: Vec<MemberSpan>,
+    slots: Vec<Option<ValueSpan>>,
+    extras: Vec<usize>,
     reader: ReaderWorkspace,
     pattern: PatternScratch,
     rows_examined: u64,
@@ -112,15 +115,20 @@ pub(super) fn estimate_workspace(
     let sample = full_sample_bytes
         .checked_sub(nested_path_bytes)
         .ok_or_else(|| NativeMemoryBudgetError::new_err("nested sample workspace size overflow"))?;
-    let member_span_bytes = MAX_RECORD_MEMBERS
-        .checked_mul(size_of::<MemberSpan>())
+    let field_capacity = nested.max_active_slots();
+    let extra_bytes = MAX_RECORD_MEMBERS
+        .checked_mul(size_of::<usize>())
+        .ok_or_else(|| NativeMemoryBudgetError::new_err("nested extra workspace size overflow"))?;
+    let member_span_bytes = field_capacity
+        .checked_mul(size_of::<Option<ValueSpan>>())
+        .and_then(|slots| slots.checked_add(extra_bytes))
         .ok_or_else(|| NativeMemoryBudgetError::new_err("nested member workspace size overflow"))?;
     let report = size_of::<Workspace>();
     let text_scratch = PatternScratch::required_bytes(schema.max_pattern_states())
         .ok_or_else(|| NativeMemoryBudgetError::new_err("nested text workspace size overflow"))?;
     let plan = JsonComponents {
         max_errors,
-        field_capacity: 0,
+        field_capacity,
         seen_capacity: 0,
         output_capacity: 0,
         output,
@@ -140,7 +148,6 @@ pub(super) fn estimate_workspace(
     };
     plan.total()
         .ok_or_else(|| NativeMemoryBudgetError::new_err("managed JSON workspace size overflow"))?;
-    let _ = nested;
     Ok(plan)
 }
 
@@ -221,13 +228,18 @@ impl Workspace {
         issues
             .try_reserve_exact(plan.max_errors)
             .map_err(|_| memory_budget_error(py, required, memory_budget))?;
-        let mut members = Vec::new();
-        members
+        let mut slots = Vec::new();
+        slots
+            .try_reserve_exact(plan.field_capacity)
+            .map_err(|_| memory_budget_error(py, required, memory_budget))?;
+        let mut extras = Vec::new();
+        extras
             .try_reserve_exact(MAX_RECORD_MEMBERS)
             .map_err(|_| memory_budget_error(py, required, memory_budget))?;
         let workspace = Self {
             issues,
-            members,
+            slots,
+            extras,
             reader: ReaderWorkspace::try_new()
                 .map_err(|_| memory_budget_error(py, required, memory_budget))?,
             pattern: PatternScratch::try_new(schema.max_pattern_states())
@@ -257,9 +269,7 @@ impl Workspace {
             self.issues
                 .capacity()
                 .checked_mul(size_of::<NestedIssue>())?,
-            self.members
-                .capacity()
-                .checked_mul(size_of::<MemberSpan>())?,
+            self.member_span_bytes()?,
             self.reader.managed_bytes(),
             self.pattern.bytes(),
         ]
@@ -275,9 +285,62 @@ impl Workspace {
         Some(())
     }
 
+    fn record_list_length(&mut self, position: usize, issue: NestedIssue) -> Option<()> {
+        self.error_count = checked_count_add(self.error_count, 1)?;
+        if position < self.max_errors {
+            // The enclosing list precedes any child findings emitted after
+            // position. Keep the same capacity when the prefix is already full.
+            if self.issues.len() == self.max_errors {
+                self.issues.pop();
+            }
+            self.issues.insert(position, issue);
+        }
+        Some(())
+    }
+
     fn begin_row(&mut self) {
-        self.members.clear();
-        self.reader.begin_row();
+        self.slots.clear();
+        self.extras.clear();
+    }
+
+    fn member_span_bytes(&self) -> Option<usize> {
+        self.slots
+            .capacity()
+            .checked_mul(size_of::<Option<ValueSpan>>())?
+            .checked_add(self.extras.capacity().checked_mul(size_of::<usize>())?)
+    }
+
+    fn open_slots(&mut self, width: usize) -> Result<usize, ReadError> {
+        let base = self.slots.len();
+        let end = base.checked_add(width).ok_or(ReadError::CountOverflow)?;
+        if end > self.slots.capacity() {
+            return Err(ReadError::CountOverflow);
+        }
+        self.slots.resize(end, None);
+        Ok(base)
+    }
+
+    fn stage_member(
+        &mut self,
+        base: usize,
+        field: Option<usize>,
+        key_offset: usize,
+        start: usize,
+        end: usize,
+    ) -> Result<(), ReadError> {
+        if let Some(index) = field {
+            let start = NonZeroUsize::new(start).ok_or(ReadError::CountOverflow)?;
+            self.slots[base + index] = Some(ValueSpan { start, end });
+        } else {
+            if self.extras.len() >= MAX_RECORD_MEMBERS {
+                return Err(ReadError::Limit {
+                    name: "max_record_members",
+                    value: MAX_RECORD_MEMBERS,
+                });
+            }
+            self.extras.push(key_offset);
+        }
+        Ok(())
     }
 }
 
@@ -494,42 +557,18 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     )?;
                     return Ok(None);
                 }
-                if path_len != 0 {
-                    return self.scan_nested_struct(
-                        fields,
-                        lookup,
-                        StructContext {
-                            row,
-                            root_field,
-                            path,
-                            path_len,
-                            json_depth,
-                            valid_before: self.workspace.error_count,
-                        },
-                    );
-                }
-                let (base, end, object_end) = self.collect_object(lookup, json_depth)?;
-                let context = StructContext {
-                    row,
-                    root_field,
-                    path,
-                    path_len,
-                    json_depth,
-                    valid_before: self.workspace.error_count,
-                };
-                let mut output_object = self.output.as_ref().map(|_| self.builder.object());
-                self.scan_collected_struct(
+                self.scan_struct(
                     fields,
-                    context,
-                    MemberRange {
-                        base,
-                        end,
-                        object_end,
-                        first_field: 0,
+                    lookup,
+                    StructContext {
+                        row,
+                        root_field,
+                        path,
+                        path_len,
+                        json_depth,
+                        valid_before: self.workspace.error_count,
                     },
-                    &mut output_object,
-                )?;
-                Ok(output_object.map(|value| self.builder.object_value(value)))
+                )
             }
             Node::List {
                 minimum,
@@ -549,58 +588,70 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     )?;
                     return Ok(None);
                 }
-                let start = self.reader.cursor();
-                let (length, end) = self
-                    .reader
-                    .count_array_values(&mut self.workspace.reader, json_depth)?;
-                if minimum.is_some_and(|limit| length < limit) {
-                    self.record(row, root_field, ErrorCode::MinLength, path, path_len, None)?;
-                } else if maximum.is_some_and(|limit| length > limit) {
-                    self.record(row, root_field, ErrorCode::MaxLength, path, path_len, None)?;
-                }
-                self.reader.reset_for_replay(&mut self.workspace.reader);
-                self.reader.seek(start);
-                let empty = self
+                let mut closed = self
                     .reader
                     .begin_array(&mut self.workspace.reader, json_depth)?;
+                let position = self.workspace.issues.len();
+                let mut length = 0usize;
                 let mut output_list = self.output.as_ref().map(|_| self.builder.list());
-                if !empty {
-                    for index in 0..length {
-                        if path_len >= MAX_PATH {
-                            return Err(ScanError::Reader(ReadError::Limit {
-                                name: "max_depth",
-                                value: MAX_PATH,
-                            }));
-                        }
-                        let mut item_path = path;
-                        item_path[path_len] = PathSegment::Index(index);
-                        let item_value = self.scan_node(
-                            item,
-                            row,
-                            root_field,
-                            item_path,
-                            path_len + 1,
-                            json_depth + 1,
-                        )?;
-                        if let (Some(list), Some(value)) = (&output_list, item_value) {
-                            self.builder
-                                .append(list, value)
-                                .map_err(ScanError::Output)?;
-                        } else if self.workspace.error_count != 0 {
-                            output_list = None;
-                        }
-                        if self.reader.finish_array_item(&mut self.workspace.reader)? {
-                            if index + 1 != length {
-                                return Err(ScanError::Reader(self.reader.syntax_error()));
-                            }
-                            break;
-                        }
-                        if index + 1 == length {
-                            return Err(ScanError::Reader(self.reader.syntax_error()));
-                        }
+                while !closed {
+                    // The next item establishes an excess length. Stop building
+                    // output now, while retaining the length finding at close.
+                    if output_list.is_some() && *maximum == Some(length) {
+                        self.output = None;
+                        output_list = None;
                     }
+                    if path_len >= MAX_PATH {
+                        return Err(ReadError::Limit {
+                            name: "max_depth",
+                            value: MAX_PATH,
+                        }
+                        .into());
+                    }
+                    let mut item_path = path;
+                    item_path[path_len] = PathSegment::Index(length);
+                    let item_value = self.scan_node(
+                        item,
+                        row,
+                        root_field,
+                        item_path,
+                        path_len + 1,
+                        json_depth + 1,
+                    )?;
+                    if let (Some(list), Some(value)) = (&output_list, item_value) {
+                        self.builder
+                            .append(list, value)
+                            .map_err(ScanError::Output)?;
+                    } else if self.workspace.error_count != 0 {
+                        output_list = None;
+                    }
+                    length = length.checked_add(1).ok_or(ScanError::CountOverflow)?;
+                    closed = self.reader.finish_array_item(&mut self.workspace.reader)?;
                 }
-                self.reader.seek(end);
+                let code = if minimum.is_some_and(|limit| length < limit) {
+                    Some(ErrorCode::MinLength)
+                } else if maximum.is_some_and(|limit| length > limit) {
+                    Some(ErrorCode::MaxLength)
+                } else {
+                    None
+                };
+                if let Some(code) = code {
+                    self.workspace
+                        .record_list_length(
+                            position,
+                            NestedIssue {
+                                row,
+                                field_index: root_field,
+                                code,
+                                path,
+                                path_len: u8::try_from(path_len)
+                                    .map_err(|_| ScanError::CountOverflow)?,
+                                extra_name: None,
+                            },
+                        )
+                        .ok_or(ScanError::CountOverflow)?;
+                    self.output = None;
+                }
                 if self.workspace.error_count != 0 {
                     output_list = None;
                 }
@@ -613,61 +664,40 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         }
     }
 
-    fn collect_object(
-        &mut self,
-        lookup: &std::collections::HashMap<String, usize>,
-        depth: usize,
-    ) -> Result<(usize, usize, usize), ScanError<O::Error>> {
-        self.reader.reset_for_replay(&mut self.workspace.reader);
-        let base = self.workspace.members.len();
-        let (object, empty) = self
-            .reader
-            .begin_object(&mut self.workspace.reader, depth)?;
-        if !empty {
-            loop {
-                let offset = self.reader.decode_object_key(&mut self.workspace.reader)?;
-                let key = std::str::from_utf8(&self.workspace.reader.string_scratch)
-                    .expect("decoded JSON keys are UTF-8");
-                let field_index = lookup.get(key).copied();
-                let extra_name = field_index.is_none().then(|| CapturedName::new(key));
-                self.reader
-                    .track_decoded_key(&mut self.workspace.reader, object, offset)?;
-                self.reader.require_colon()?;
-                let start = self.reader.cursor();
-                self.reader
-                    .skip_value(&mut self.workspace.reader, depth + 1)?;
-                let end = self.reader.cursor();
-                if self.workspace.members.len() == MAX_RECORD_MEMBERS {
-                    return Err(ReadError::Limit {
-                        name: "max_record_members",
-                        value: MAX_RECORD_MEMBERS,
-                    }
-                    .into());
-                }
-                self.workspace.members.push(MemberSpan {
-                    field_index,
-                    extra_name,
-                    start,
-                    end,
-                });
-                if self
-                    .reader
-                    .finish_object_member(&mut self.workspace.reader)?
-                {
-                    break;
-                }
-            }
-        }
-        Ok((base, self.workspace.members.len(), self.reader.cursor()))
+    fn decoded_key(&self) -> Result<&str, ReadError> {
+        std::str::from_utf8(&self.workspace.reader.string_scratch)
+            .map_err(|_| self.reader.syntax_error())
     }
 
-    fn scan_nested_struct(
+    fn read_field_key(
+        &mut self,
+        fields: &[Field],
+        lookup: &std::collections::HashMap<String, usize>,
+        expected: usize,
+    ) -> Result<FieldKey, ReadError> {
+        if let Some(field) = fields.get(expected)
+            && field.unescaped_json_name
+            && let Some(offset) = self.reader.match_key(self.nested.name(field.name_id))?
+        {
+            return Ok(FieldKey {
+                offset,
+                index: Some(expected),
+            });
+        }
+        let offset = self.reader.decode_object_key(&mut self.workspace.reader)?;
+        Ok(FieldKey {
+            offset,
+            index: lookup.get(self.decoded_key()?).copied(),
+        })
+    }
+
+    fn scan_struct(
         &mut self,
         fields: &[Field],
         lookup: &std::collections::HashMap<String, usize>,
         context: StructContext,
     ) -> Result<Option<O::Value>, ScanError<O::Error>> {
-        let (_object, empty) = self
+        let (keys, empty) = self
             .reader
             .begin_object(&mut self.workspace.reader, context.json_depth)?;
         let mut output_object = self.output.as_ref().map(|_| self.builder.object());
@@ -675,11 +705,8 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         let mut closed = empty;
 
         while !closed {
-            let _offset = self.reader.decode_object_key(&mut self.workspace.reader)?;
-            let key = std::str::from_utf8(&self.workspace.reader.string_scratch)
-                .map_err(|_| ScanError::Reader(self.reader.syntax_error()))?;
-            let field_index = lookup.get(key).copied();
-            if field_index == Some(processed) {
+            let key = self.read_field_key(fields, lookup, processed)?;
+            if key.index == Some(processed) {
                 let field = &fields[processed];
                 self.reader.require_colon()?;
                 if context.path_len >= MAX_PATH {
@@ -713,78 +740,81 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 continue;
             }
 
-            let extra_name = field_index.is_none().then(|| CapturedName::new(key));
-            let (base, end, object_end) =
-                self.collect_object_tail(lookup, context.json_depth, field_index, extra_name)?;
+            let members = self.collect_object_tail(
+                fields.len(),
+                lookup,
+                context.json_depth,
+                processed,
+                key,
+                keys,
+            )?;
+            self.scan_collected_struct(fields, context, members, &mut output_object)?;
+            return Ok(output_object.map(|value| self.builder.object_value(value)));
+        }
+
+        if processed < fields.len() {
             self.scan_collected_struct(
                 fields,
                 context,
                 MemberRange {
-                    base,
-                    end,
-                    object_end,
+                    slots: None,
+                    extra_base: self.workspace.extras.len(),
                     first_field: processed,
                 },
                 &mut output_object,
             )?;
-            return Ok(output_object.map(|value| self.builder.object_value(value)));
         }
-
-        let base = self.workspace.members.len();
-        self.scan_collected_struct(
-            fields,
-            context,
-            MemberRange {
-                base,
-                end: base,
-                object_end: self.reader.cursor(),
-                first_field: processed,
-            },
-            &mut output_object,
-        )?;
         Ok(output_object.map(|value| self.builder.object_value(value)))
     }
 
     fn collect_object_tail(
         &mut self,
+        width: usize,
         lookup: &std::collections::HashMap<String, usize>,
         depth: usize,
-        mut field_index: Option<usize>,
-        mut extra_name: Option<CapturedName>,
-    ) -> Result<(usize, usize, usize), ScanError<O::Error>> {
-        let base = self.workspace.members.len();
+        first_field: usize,
+        mut key: FieldKey,
+        keys: ObjectKeys,
+    ) -> Result<MemberRange, ScanError<O::Error>> {
+        let base = self.workspace.open_slots(width)?;
+        let extra_base = self.workspace.extras.len();
         loop {
+            if let Some(index) = key.index {
+                // The ordered prefix is already seen. Slots flag repeated
+                // fields in the tail, including alternate escaped spellings.
+                if index < first_field || self.workspace.slots[base + index].is_some() {
+                    return Err(ReadError::Document {
+                        code: "duplicate_key",
+                        offset: key.offset,
+                    }
+                    .into());
+                }
+            } else {
+                self.reader
+                    .track_decoded_key(&mut self.workspace.reader, keys, key.offset)?;
+            }
             self.reader.require_colon()?;
             let start = self.reader.cursor();
             self.reader
                 .skip_value(&mut self.workspace.reader, depth + 1)?;
             let end = self.reader.cursor();
-            if self.workspace.members.len() == MAX_RECORD_MEMBERS {
-                return Err(ReadError::Limit {
-                    name: "max_record_members",
-                    value: MAX_RECORD_MEMBERS,
-                }
-                .into());
-            }
-            self.workspace.members.push(MemberSpan {
-                field_index,
-                extra_name,
-                start,
-                end,
-            });
+            self.workspace
+                .stage_member(base, key.index, key.offset, start, end)?;
             if self
                 .reader
                 .finish_object_member(&mut self.workspace.reader)?
             {
                 break;
             }
-            let _offset = self.reader.decode_object_key(&mut self.workspace.reader)?;
-            let key = std::str::from_utf8(&self.workspace.reader.string_scratch)
-                .map_err(|_| ScanError::Reader(self.reader.syntax_error()))?;
-            field_index = lookup.get(key).copied();
-            extra_name = field_index.is_none().then(|| CapturedName::new(key));
+            key.offset = self.reader.decode_object_key(&mut self.workspace.reader)?;
+            key.index = lookup.get(self.decoded_key()?).copied();
         }
-        Ok((base, self.workspace.members.len(), self.reader.cursor()))
+        self.workspace.reader.close_object_keys(keys);
+        Ok(MemberRange {
+            slots: Some(base),
+            extra_base,
+            first_field,
+        })
     }
 
     fn scan_collected_struct(
@@ -801,11 +831,12 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     value: MAX_PATH,
                 }));
             }
-            let member_index = (members.base..members.end)
-                .find(|&slot| self.workspace.members[slot].field_index == Some(index));
             let mut child_path = context.path;
             child_path[context.path_len] = PathSegment::Field(field.name_id);
-            let Some(member_index) = member_index else {
+            let Some(member) = members
+                .slots
+                .and_then(|base| self.workspace.slots[base + index])
+            else {
                 self.record(
                     context.row,
                     if context.root_field.is_none() {
@@ -821,9 +852,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 *output_object = None;
                 continue;
             };
-            let member = self.workspace.members[member_index].clone();
-            self.reader.reset_for_replay(&mut self.workspace.reader);
-            self.reader.seek(member.start);
+            let replay = self.reader.begin_replay(member.start.get());
             let child_root = context.root_field.or(Some(index as u32));
             let value = self.scan_node(
                 &field.node,
@@ -836,6 +865,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             if self.reader.cursor() != member.end {
                 return Err(ScanError::Reader(self.reader.syntax_error()));
             }
+            self.reader.resume(replay);
             if let (Some(object), Some(value)) = (output_object.as_ref(), value) {
                 self.builder
                     .set(object, field.name_id, value)
@@ -844,29 +874,45 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 *output_object = None;
             }
         }
-        for slot in members.base..members.end {
-            let member = self.workspace.members[slot].clone();
-            if let Some(name) = member.extra_name {
-                let mut extra_path = context.path;
-                let extra_len = if context.path_len < MAX_PATH {
-                    extra_path[context.path_len] = PathSegment::Extra;
-                    context.path_len + 1
+        for slot in members.extra_base..self.workspace.extras.len() {
+            let name = if self.workspace.issues.len() < self.workspace.max_errors {
+                let replay = self.reader.begin_replay(self.workspace.extras[slot]);
+                // The collection pass already validated this key. Decode it
+                // again only when its diagnostic is inside the retained prefix.
+                let name = if let Some(text) = self.reader.try_borrow_string() {
+                    CapturedName::new(text)
                 } else {
-                    context.path_len
+                    self.reader.parse_string(&mut self.workspace.reader, true)?;
+                    let text = std::str::from_utf8(&self.workspace.reader.string_scratch)
+                        .map_err(|_| self.reader.syntax_error())?;
+                    CapturedName::new(text)
                 };
-                self.record(
-                    context.row,
-                    context.root_field,
-                    ErrorCode::ExtraField,
-                    extra_path,
-                    extra_len,
-                    Some(name),
-                )?;
-                *output_object = None;
-            }
+                self.reader.resume(replay);
+                Some(name)
+            } else {
+                None
+            };
+            let mut extra_path = context.path;
+            let extra_len = if context.path_len < MAX_PATH {
+                extra_path[context.path_len] = PathSegment::Extra;
+                context.path_len + 1
+            } else {
+                context.path_len
+            };
+            self.record(
+                context.row,
+                context.root_field,
+                ErrorCode::ExtraField,
+                extra_path,
+                extra_len,
+                name,
+            )?;
+            *output_object = None;
         }
-        self.workspace.members.truncate(members.base);
-        self.reader.seek(members.object_end);
+        self.workspace.extras.truncate(members.extra_base);
+        if let Some(base) = members.slots {
+            self.workspace.slots.truncate(base);
+        }
         if self.workspace.error_count != context.valid_before {
             *output_object = None;
         }
@@ -1103,10 +1149,10 @@ fn render_report(
     let path_bytes = workspace.issues.capacity() * size_of::<[PathSegment; MAX_PATH]>();
     report.set_item("sample_bytes", full_sample_bytes - path_bytes)?;
     report.set_item("nested_path_bytes", path_bytes)?;
-    report.set_item(
-        "json_member_span_bytes",
-        workspace.members.capacity() * size_of::<MemberSpan>(),
-    )?;
+    let member_span_bytes = workspace
+        .member_span_bytes()
+        .ok_or_else(|| NativeMemoryBudgetError::new_err("managed JSON workspace size overflow"))?;
+    report.set_item("json_member_span_bytes", member_span_bytes)?;
     report.set_item("field_view_bytes", 0)?;
     report.set_item("extra_sample_bytes", 0)?;
     report.set_item("conversion_bytes", 0)?;

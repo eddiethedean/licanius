@@ -115,7 +115,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
     fn parse_record_object(&mut self, row: u64) -> Result<(), JsonError> {
         let narrow = self.schema.fields().len() <= PRESENCE_MASK_FIELDS;
         let mut seen = 0u64;
-        let (object, empty) = self.reader.begin_object(&mut self.workspace.reader, 1)?;
+        let (keys, empty) = self.reader.begin_object(&mut self.workspace.reader, 1)?;
         if empty {
             return self
                 .workspace
@@ -162,7 +162,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 }
             } else {
                 self.reader
-                    .track_decoded_key(&mut self.workspace.reader, object, offset)?;
+                    .track_decoded_key(&mut self.workspace.reader, keys, offset)?;
                 let key = std::str::from_utf8(&self.workspace.reader.string_scratch)
                     .expect("decoded JSON keys contain UTF-8");
                 let name = BoundedText::<256>::new(key);

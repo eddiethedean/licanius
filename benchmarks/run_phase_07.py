@@ -25,6 +25,7 @@ from licanius import (
     Ge,
     JsonDocumentError,
     LimitExceededError,
+    MaxLength,
     MinLength,
     PositiveFloat,
     PositiveInt,
@@ -42,6 +43,16 @@ PYTHON_PEERS = (
     "msgspec",
 )
 PEER_ENGINES = (*PYTHON_PEERS, "msgspec_typed_dict")
+ENGINE_CHOICES = (
+    "native_json",
+    "decoded_rows",
+    "decoded_output",
+    "native_rows",
+    "native_arrow",
+    "pyarrow",
+    "polars",
+    *PEER_ENGINES,
+)
 
 
 class Address(ValidationModel):
@@ -83,6 +94,10 @@ class JsonSiblingItem(ValidationModel):
 
 class JsonSiblingOrder(ValidationModel):
     items: list[JsonSiblingItem]
+
+
+class JsonBadLists(ValidationModel):
+    items: Annotated[list[Annotated[list[PositiveInt], MaxLength(1)]], MaxLength(1)]
 
 
 class Flat(ValidationModel):
@@ -192,10 +207,45 @@ def encode_record(case, index):
     if case.workload == "json_siblings":
         items = b','.join(b'{"label":"same"}' for _ in range(case.width))
         return b'{"items":[' + items + b"]}"
+    if case.workload == "json_wide":
+        fields = b",".join(f'"field_{i}":1'.encode() for i in range(case.width))
+        if case.variant == "unknown":
+            return b'{"items":[],"unknown":{' + fields + b"}}"
+        if case.variant == "reversed":
+            fields = b",".join(reversed(fields.split(b",")))
+            return b'{"items":[],' + fields + b"}"
+        return b"{" + fields + b',"items":[]}'
+    if case.workload == "json_arrays":
+        row = order(index, "valid")
+        # products, tags and quantities account for three arrays before the
+        # innermost quantity lists.
+        row["quantities"] = [[0, 2] for _ in range(case.width - 3)]
+        return json.dumps(row, separators=(",", ":")).encode()
+    if case.workload == "json_bad_lists":
+        return b'{"items":[' + b",".join([b"[0,0]"] * case.width) + b"]}"
+    if case.variant == "escaped_keys":
+        return encode_order(index, "valid").replace(b'"quantity":', br'"qu\u0061ntity":')
     return encode_order(index, case.variant)
 
 
 def expected_findings(case):
+    if case.workload == "json_bad_lists":
+        count = case.rows * (1 + case.width * 3)
+        prefix = []
+        for row in range(case.rows):
+            prefix.append((row, ("items",), "max_length"))
+            for index in range(case.width):
+                path = ("items", index)
+                prefix.extend((
+                    (row, path, "max_length"),
+                    (row, (*path, 0), "lower_bound"),
+                    (row, (*path, 1), "lower_bound"),
+                ))
+                if len(prefix) >= CAP:
+                    return count, prefix[:CAP]
+        return count, prefix
+    if case.workload == "json_wide" and case.variant == "unknown":
+        return case.rows, [(i, ("unknown",), "extra_field") for i in range(min(case.rows, CAP))]
     if case.variant not in {"sparse", "all_invalid", "mixed"}:
         return 0, []
     failures = (
@@ -220,6 +270,20 @@ def expected_findings(case):
 
 
 def logical_work(case):
+    if case.workload == "json_bad_lists":
+        return {
+            "child_models": 0,
+            "list_elements": 3 * case.width * case.rows,
+            "scalar_leaves": 2 * case.width * case.rows,
+        }
+    if case.workload == "json_wide":
+        return {"child_models": 0, "list_elements": 0, "scalar_leaves": case.width * case.rows}
+    if case.workload == "json_arrays":
+        return {
+            "child_models": 12 * case.rows,
+            "list_elements": (10 + 3 * (case.width - 3)) * case.rows,
+            "scalar_leaves": (37 + 2 * (case.width - 3)) * case.rows,
+        }
     if case.workload == "json_siblings":
         children = case.rows * case.width
         return {
@@ -653,7 +717,14 @@ def prepare(case, engine, path):
             "compact": Compact if case.depth == 1 else None,
             "flat": Flat,
             "json_siblings": JsonSiblingOrder,
+            "json_bad_lists": JsonBadLists,
         }.get(case.workload, Order)
+        if case.workload == "json_wide":
+            model = Compact if case.variant == "unknown" else type(
+                "WideRecord",
+                (ValidationModel,),
+                {"__annotations__": {f"field_{i}": int for i in range(case.width)} | {"items": list[int]}},
+            )
         schema = (model or compact_schema(case.depth)).compile()
         if engine == "native_arrow":
 
@@ -662,6 +733,8 @@ def prepare(case, engine, path):
         elif engine == "decoded_rows":
 
             def call():
+                if case.workload == "json_coerce":
+                    return schema.validate_rows(json.loads(source), max_errors=CAP, coerce=True)
                 return schema.validate_rows(json.loads(source), max_errors=CAP)
         elif engine == "decoded_output":
 
@@ -678,6 +751,8 @@ def prepare(case, engine, path):
         elif engine == "native_json":
 
             def call():
+                if case.workload == "json_coerce":
+                    return schema.validate_json(source, max_errors=CAP, coerce=True)
                 return schema.validate_json(source, max_errors=CAP)
         else:
 
@@ -845,6 +920,20 @@ def run_worker(case, engine, path, python, reps):
 
 
 def work_items(suite):
+    if suite in {"json", "all"}:
+        for variant in ("valid", "sparse", "reversed", "shuffled", "escaped_keys", "all_invalid"):
+            yield Case("json_scan", 10_000, variant), ("native_json", "decoded_rows")
+        yield Case("json_scan", 100_000, "sparse"), ("native_json", "decoded_rows")
+        yield Case("json_coerce", 10_000, "sparse_strings"), ("native_json", "decoded_rows")
+        yield Case("json_output", 10_000, "valid"), ("native_json", "decoded_output", "msgspec_typed_dict")
+        for variant in ("escaped", "escaped_keys", "reversed", "shuffled"):
+            yield Case("json_output", 10_000, variant), ("native_json", "decoded_output")
+        for width in (16, 64, 256, 1024):
+            for variant in ("valid", "reversed", "unknown"):
+                yield Case("json_wide", 100, variant, width), ("native_json",)
+        for width in (31, 32, 33, 40):
+            yield Case("json_arrays", 1000, width=width), ("native_json",)
+        yield Case("json_bad_lists", 1000, "all_invalid", 16), ("native_json", "decoded_rows")
     if suite in {"primary", "all"}:
         for size in (100, 10_000, 100_000, 500_000):
             yield Case("json_scan", size, "sparse"), ("native_json", "decoded_rows")
@@ -964,11 +1053,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--suite",
-        choices=("all", "primary", "peers", "controls", "flat"),
+        choices=("all", "primary", "peers", "controls", "flat", "json"),
         default="all",
     )
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--reps", type=int, default=5)
+    parser.add_argument(
+        "--round-offset", type=int, default=0, help="rotate which engine runs first in the initial round"
+    )
     parser.add_argument("--max-rows", type=int, default=5_000_000)
     parser.add_argument("--wheel", type=Path)
     parser.add_argument("--baseline-python", type=Path)
@@ -977,6 +1069,12 @@ def main():
     parser.add_argument("--previous-wheel", type=Path)
     parser.add_argument("--previous-revision")
     parser.add_argument("--previous-source-patch-sha256", type=parse_sha256)
+    parser.add_argument(
+        "--previous-engine",
+        action="append",
+        choices=ENGINE_CHOICES,
+        help="measure this engine on the predecessor. Repeat to select several",
+    )
     parser.add_argument("--wheel-source-revision")
     parser.add_argument("--wheel-source-patch-sha256", type=parse_sha256)
     parser.add_argument("--build-flags", default="maturin build --release --locked")
@@ -989,16 +1087,7 @@ def main():
     parser.add_argument(
         "--engine",
         action="append",
-        choices=(
-            "native_json",
-            "decoded_rows",
-            "decoded_output",
-            "native_rows",
-            "native_arrow",
-            "pyarrow",
-            "polars",
-            *PEER_ENGINES,
-        ),
+        choices=ENGINE_CHOICES,
         help="run only this engine; repeat to select several engines",
     )
     parser.add_argument("--output", type=Path)
@@ -1019,6 +1108,8 @@ def main():
         parser.error("--previous-python and --previous-wheel must be provided together")
     if args.previous_wheel and not args.previous_revision:
         parser.error("--previous-revision is required with --previous-wheel")
+    if args.previous_engine and not args.previous_wheel:
+        parser.error("--previous-engine requires --previous-wheel")
     repo = Path(__file__).resolve().parents[1]
     source_revision = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=repo, text=True
@@ -1158,9 +1249,11 @@ def main():
                 (label, python, engine)
                 for label, python in source
                 for engine in engines
+                if label != "previous_phase_0_7_candidate"
+                or not args.previous_engine or engine in args.previous_engine
             ]
             for round_index in range(args.rounds):
-                shift = round_index % len(tasks)
+                shift = (round_index + args.round_offset) % len(tasks)
                 for label, python, engine in tasks[shift:] + tasks[:shift]:
                     key = f"{label}/{engine}"
                     runs = entry["runs"].setdefault(key, [])

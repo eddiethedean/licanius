@@ -103,7 +103,7 @@ report, rows = schema.coerce_json(
 )
 ~~~
 
-The managed reservation covers parser scratch, duplicate-key state, field state, text matcher scratch, and bounded diagnostics. Nested calls itemize retained path space and object member spans. Report-only scans run in Rust without building Python rows or scalar values. Explicit normalization allocates Python output separately and returns it after the entire document passes.
+The managed reservation covers parser scratch, duplicate-key state, field state, text matcher scratch, and bounded diagnostics. Nested calls itemize retained path space and object member spans. Keys in schema order let the nested reader validate fields as it encounters them. When the order differs, the reader may revisit bounded ranges of the input to preserve diagnostic and normalized key order. Report-only scans run in Rust without building Python rows or scalar values. Explicit normalization allocates Python output separately and returns it after the entire document passes.
 
 ## Validate before materializing rows
 

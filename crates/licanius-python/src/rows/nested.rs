@@ -44,6 +44,7 @@ pub(crate) enum Node {
 #[derive(Clone)]
 pub(crate) struct Field {
     pub(crate) name_id: u32,
+    pub(crate) unescaped_json_name: bool,
     pub(crate) node: Arc<Node>,
 }
 
@@ -71,6 +72,10 @@ impl NestedSchema {
 
     pub(crate) fn root_field_count(&self) -> usize {
         self.root_fields
+    }
+
+    pub(crate) fn max_active_slots(&self) -> usize {
+        self.max_active_slots
     }
 
     pub(crate) fn arrow_schema(&self) -> Arc<ArrowSchema> {
@@ -1265,6 +1270,9 @@ impl DescriptorParser<'_> {
                     lookup.insert(name.clone(), fields.len());
                     fields.push(Field {
                         name_id,
+                        unescaped_json_name: !name
+                            .bytes()
+                            .any(|byte| byte < 0x20 || matches!(byte, b'"' | b'\\')),
                         node: child,
                     });
                 }

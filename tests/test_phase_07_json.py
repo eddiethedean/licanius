@@ -1,10 +1,16 @@
 from __future__ import annotations
 
 import json
+import math
+import signal
+import subprocess
+import sys
+from typing import Annotated
 
 import pytest
 
 from licanius import (
+    Column,
     JsonDocumentError,
     LimitExceededError,
     MemoryBudgetError,
@@ -178,6 +184,138 @@ def json_routes(schema):
     }
 
 
+@pytest.mark.parametrize("width", (63, 64, 65, 1025))
+def test_nested_json_wide_replay_preserves_field_and_extra_order(width):
+    names = [f"field_{i}" for i in range(width - 1)]
+    record = type(
+        "WideRecord",
+        (ValidationModel,),
+        {"__annotations__": dict.fromkeys(names, PositiveInt) | {"items": list[int]}},
+    )
+    schema = record.compile()
+    row = {name: 1 for name in reversed(names)}
+    row[names[-1]] = 0
+    del row[names[0]]
+    payload = json.dumps([{"earlier": 0, **row, "items": [], "later": 0}]).encode()
+    expected = [
+        ("missing_field", (names[0],)),
+        ("lower_bound", (names[-1],)),
+        ("extra_field", ("earlier",)),
+        ("extra_field", ("later",)),
+    ]
+    for validate in json_routes(schema).values():
+        report = validate(payload, max_errors=3)
+        assert report.error_count == len(expected)
+        assert [(issue.code, issue.path) for issue in report.errors] == expected[:3]
+
+
+@pytest.mark.parametrize("arrays", (0, 31, 32, 33, 40))
+def test_nested_json_array_spans_are_local_to_each_record(arrays):
+    class Record(ValidationModel):
+        items: list[list[PositiveInt]] | None
+        tail: list[PositiveInt] | None
+
+    schema = Record.compile()
+    if arrays == 0:
+        row = {"items": None, "tail": None}
+        failing = row | {"tail": [0]}
+    else:
+        row = {"items": [[1]] * (arrays - 2), "tail": [1, 2]}
+        failing = row | {"tail": [0]}
+    payload = json.dumps([row, row]).encode()
+    report, output = schema.coerce_json(payload)
+    assert report.valid and output == [row, row]
+    assert payload == json.dumps([row, row]).encode()
+
+    payload = json.dumps([row, failing]).encode()
+    for validate in json_routes(schema).values():
+        report = validate(payload, max_errors=1)
+        assert (report.rows_examined, report.error_count) == (2, 1)
+        issue, = report.errors
+        assert (issue.row, issue.code, issue.path) == (1, "lower_bound", ("tail", 0))
+
+
+def test_nested_json_duplicate_after_prefix_and_wide_skipped_object():
+    class Child(ValidationModel):
+        first: PositiveInt
+        second: PositiveInt
+
+    class Record(ValidationModel):
+        first: PositiveInt
+        child: Child
+        last: PositiveInt
+
+    members = b",".join(f'"other_{i}":0'.encode() for i in range(100))
+    cases = (
+        (br'[{"first":0,"child":{"first":1},"last":1,"\u0066irst":0}]', br'"\u0066irst"'),
+        (br'[{"first":0,"child":{"first":1,"unexpected":0,"\u0066irst":2}}]', br'"\u0066irst"'),
+        (b'[{"first":0,"child":[{"same":0,' + members + br',"\u0073ame":1}]}]', br'"\u0073ame"'),
+    )
+    for validate in json_routes(Record.compile()).values():
+        for cap in (0, 1):
+            for payload, repeated in cases:
+                with pytest.raises(JsonDocumentError) as error:
+                    validate(payload, max_errors=cap)
+                assert (error.value.code, error.value.byte_offset) == (
+                    "duplicate_key", payload.index(repeated),
+                )
+
+
+def test_nested_json_distinguishes_value_starters_from_row_limit_syntax():
+    schema = JsonItems.compile()
+    prefix = b'[{"items":[-1]}, '
+    for validate in json_routes(schema).values():
+        with pytest.raises(LimitExceededError) as limit:
+            validate(prefix + b'{"bad":', max_rows=1, max_errors=0)
+        assert (limit.value.limit_name, limit.value.limit) == ("max_rows", 1)
+        with pytest.raises(JsonDocumentError) as error:
+            validate(prefix + b"x]", max_rows=1, max_errors=0)
+        assert (error.value.code, error.value.byte_offset) == ("invalid_json", len(prefix))
+
+
+def test_nested_json_preserves_escaped_aliases_and_numeric_tokens_on_replay():
+    class Item(ValidationModel):
+        real: Annotated[float, Column('r"eal')]
+        number: UInt64
+
+    class Record(ValidationModel):
+        item: Item
+        marker: int
+
+    schema = Record.compile()
+    payload = br'[{"marker":1,"item":{"number":18446744073709551615,"r\"eal":-0e0}}]'
+    assert schema.validate_json(payload).valid
+    report, output = schema.coerce_json(payload)
+    assert report.valid and output is not None
+    assert list(output[0]) == ["item", "marker"]
+    item = output[0]["item"]
+    assert list(item) == ['r"eal', "number"]
+    assert type(item["number"]) is int and item["number"] == 2**64 - 1
+    assert type(item['r"eal']) is float and math.copysign(1.0, item['r"eal']) == -1.0
+
+    strict = schema.validate_json(payload.replace(b"-0e0", b"0"))
+    issue, = strict.errors
+    assert (issue.code, issue.path) == ("type_mismatch", ("item", 'r"eal'))
+
+
+def test_nested_json_uses_whole_extra_keys_for_duplicate_checks():
+    schema = JsonItems.compile()
+    prefix = "é" * 160
+    row = {"items": [], prefix + "a": 0, prefix + "b": 0}
+    encoded = json.dumps([row], ensure_ascii=False).encode()
+    report = schema.validate_json(encoded, max_errors=1)
+    assert report.error_count == 2
+    issue, = report.errors
+    assert issue.code == "extra_field"
+    assert issue.path_truncated
+    assert issue.path == ("é" * 126,)
+
+    duplicate = encoded[:-2] + b',' + json.dumps(prefix + "a").encode() + b':0}]'
+    with pytest.raises(JsonDocumentError) as error:
+        schema.validate_json(duplicate, max_errors=0)
+    assert (error.value.code, error.value.byte_offset) == ("duplicate_key", len(encoded) - 1)
+
+
 @pytest.mark.parametrize("cap", (0, 1, 100))
 @pytest.mark.parametrize("mode", ("json", "json_coerce", "json_output"))
 def test_nested_json_workspace_categories(cap, mode):
@@ -310,3 +448,42 @@ def test_nested_json_report_releases_gil():
         ("out_of_range", ("items", 300_000)),
         ("out_of_range", ("items", 300_001)),
     ]
+
+
+@pytest.mark.skipif(not hasattr(signal, "ITIMER_VIRTUAL"), reason="requires a POSIX CPU timer")
+@pytest.mark.parametrize("mode", ("report", "output"))
+def test_nested_json_propagates_interrupt_and_releases_staged_state(mode):
+    program = """
+import signal
+import sys
+from licanius import ValidationModel
+
+class Record(ValidationModel):
+    items: list[int]
+
+def interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+schema = Record.compile()
+row = b'{"items":[1,2,3]}'
+payload = b"[" + (row + b",") * 1_000_000 + row + b"]"
+validate = schema.coerce_json if sys.argv[1] == "output" else schema.validate_json
+refs = sys.getrefcount(payload)
+signal.signal(signal.SIGVTALRM, interrupt)
+signal.setitimer(signal.ITIMER_VIRTUAL, 0.02)
+try:
+    validate(payload, max_errors=0)
+except KeyboardInterrupt:
+    pass
+else:
+    raise AssertionError("native JSON scan finished without propagating KeyboardInterrupt")
+finally:
+    signal.setitimer(signal.ITIMER_VIRTUAL, 0)
+assert sys.getrefcount(payload) == refs
+report, output = schema.coerce_json(b"[" + row + b"]")
+assert report.valid and output == [{"items": [1, 2, 3]}]
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", program, mode], capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
