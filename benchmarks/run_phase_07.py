@@ -45,7 +45,9 @@ PYTHON_PEERS = (
 PEER_ENGINES = (*PYTHON_PEERS, "msgspec_typed_dict")
 ACCEPTANCE_WORKLOADS = {"json_accept", "python_accept"}
 SINGLE_FAILURE_VARIANTS = {"early_invalid", "middle_invalid", "late_invalid"}
-HIGH_CARDINALITY_JSON_OUTPUT = ("unique_text", "unique_prices", "unique_all_text", "unique_after_warmup")
+HIGH_CARDINALITY_JSON_OUTPUT = (
+    "unique_text", "unique_prices", "unique_all_text", "unique_after_warmup", "unique_mixed_lengths",
+)
 COMPARABLE_WORK = {
     "json_accept": {
         "result": "Boolean acceptance on the shared fixture",
@@ -236,6 +238,16 @@ def order(index, variant):
                 row[key][field] = f"head-{index:05d}-a{side}{i}-tail"
         for i, product in enumerate(row["products"]):
             product["name"] = f"head-{index:05d}-p{i}-tail"
+    if variant == "unique_mixed_lengths":
+        byte_lengths = (7, 8, 15, 16, 31, 63, 64, 65, 100, 120)
+        for i, product in enumerate(row["products"]):
+            prefix = f"{index:05d}{i:02d}"
+            remaining = byte_lengths[i] - len(prefix)
+            # Alternate ASCII and multibyte names at fixed UTF-8 byte lengths.
+            suffix = "a" * remaining
+            if i % 2:
+                suffix = "é" * (remaining // 2) + "a" * (remaining % 2)
+            product["name"] = prefix + suffix
     if variant == "unique_prices":
         for i, product in enumerate(row["products"]):
             product["price"] = 1.5 + index * 10 + i

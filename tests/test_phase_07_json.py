@@ -298,6 +298,64 @@ def json_routes(schema):
     }
 
 
+def test_nested_string_scan_preserves_utf8_and_escape_boundaries():
+    class Record(ValidationModel):
+        names: list[str]
+
+    schema = Record.compile()
+    widths = (0, 7, 8, 15, 16, 31, 32, 62, 63, 64, 65)
+    names = ["a" * width + suffix for width in widths for suffix in ("", "é", '"\\\x1f')]
+    for escaped in (False, True):
+        payload = json.dumps([{"names": names}], ensure_ascii=escaped).encode()
+        assert schema.validate_json(payload).valid
+        report, output = schema.coerce_json(payload)
+        assert report.valid and output == [{"names": names}]
+
+    for validate in json_routes(schema).values():
+        for width in widths:
+            prefix = b'[{"names":["' + b"a" * width
+            for fragment, code in ((b"\x1f", "invalid_json"), (b"\xc3(", "invalid_utf8")):
+                with pytest.raises(JsonDocumentError) as error:
+                    validate(prefix + fragment + b'"]}]', max_errors=0)
+                assert (error.value.code, error.value.byte_offset) == (code, len(prefix))
+
+
+def test_nested_compact_separator_preserves_key_checks_and_record_limit():
+    class Record(ValidationModel):
+        items: list[int]
+        tail: str
+
+    schema = Record.compile()
+    for payload in (
+        b'[{"items":[0],"tail":"ok"}]',
+        b'[{"items":[0], \n"tail":"ok"}]',
+        b'[{"tail":"ok","items":[0]}]',
+    ):
+        report, output = schema.coerce_json(payload)
+        assert report.valid and output == [{"items": [0], "tail": "ok"}]
+
+    size_limit = 1_048_576
+    prefix, suffix = b'{"items":[', b'0],"tail":"ok"}'
+    for validate in json_routes(schema).values():
+        for before, after, code in (
+            (b'[{"items":[0],', b"}]", "invalid_json"),
+            (b'[{"items":[0],', br'"\u0069tems":[],"tail":"ok"}]', "duplicate_key"),
+        ):
+            with pytest.raises(JsonDocumentError) as error:
+                validate(before + after, max_errors=0)
+            assert (error.value.code, error.value.byte_offset) == (code, len(before))
+
+        record = prefix.ljust(size_limit - len(suffix), b" ") + suffix
+        assert validate(b"[" + record + b"]", max_errors=0).valid
+        # Move the boundary to the closing brace, the next quote, and the comma.
+        comma_offset = suffix.index(b",")
+        for remaining in (len(suffix) - 1, comma_offset + 1, comma_offset):
+            record = prefix.ljust(size_limit - remaining, b" ") + suffix
+            with pytest.raises(LimitExceededError) as limit:
+                validate(b"[" + record + b"]", max_errors=0)
+            assert (limit.value.limit_name, limit.value.limit) == ("max_record_bytes", size_limit)
+
+
 @pytest.mark.parametrize("width", (63, 64, 65, 1025))
 def test_nested_json_wide_replay_preserves_field_and_extra_order(width):
     names = [f"field_{i}" for i in range(width - 1)]

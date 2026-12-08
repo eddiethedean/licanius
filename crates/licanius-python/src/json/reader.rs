@@ -327,8 +327,30 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     /// The general parser handles longer strings, escapes and boundary errors.
     pub(super) fn try_borrow_string(&mut self) -> Option<&'a str> {
         const LOOKAHEAD: usize = 64;
+        const BYTE_HIGH_BITS: u64 = 0x8080_8080_8080_8080;
+        const BYTE_ONES: u64 = 0x0101_0101_0101_0101;
+        const CONTROL_MASK: u64 = 0xe0e0_e0e0_e0e0_e0e0;
+
         let tail = self.source.get(self.cursor + 1..)?;
-        for (length, &byte) in tail.iter().take(LOOKAHEAD).enumerate() {
+        let lookahead = &tail[..tail.len().min(LOOKAHEAD)];
+        let (chunks, _) = lookahead.as_chunks::<8>();
+        let mut start = 0;
+        for chunk in chunks {
+            // A zero byte flags a quote, escape, or byte below 0x20 after masking.
+            // The scalar scan then starts at the beginning of that chunk.
+            let has_zero_byte =
+                |word: u64| word.wrapping_sub(BYTE_ONES) & !word & BYTE_HIGH_BITS != 0;
+            let word = u64::from_ne_bytes(*chunk);
+            if has_zero_byte(word ^ u64::from_ne_bytes([b'"'; 8]))
+                || has_zero_byte(word ^ u64::from_ne_bytes([b'\\'; 8]))
+                || has_zero_byte(word & CONTROL_MASK)
+            {
+                break;
+            }
+            start += chunk.len();
+        }
+        for (offset, &byte) in lookahead[start..].iter().enumerate() {
+            let length = start + offset;
             match byte {
                 b'"' if self.fits_record(length + 2) => {
                     let text = std::str::from_utf8(&tail[..length]).ok()?;
@@ -792,6 +814,11 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         &mut self,
         workspace: &mut ReaderWorkspace,
     ) -> Result<bool, ReadError> {
+        // Consume the comma. The next key still checks its record, token, and member limits.
+        if self.source.get(self.cursor..self.cursor + 2) == Some(b",\"") && self.fits_record(1) {
+            self.cursor += 1;
+            return Ok(false);
+        }
         self.skip_whitespace()?;
         match self.peek() {
             Some(b',') => {

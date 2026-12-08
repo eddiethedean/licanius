@@ -103,6 +103,58 @@ The rebuilt wheel passed 1,112 Python tests with one skip, Rust workspace tests,
 
 Across the two implementation sessions, the combined change reduced Licanius latency by 8.9% on the shared valid fixture. The remaining gap to msgspec was 1.11–2.19 ms. The matched routes produce the same dictionaries on that fixture and Licanius also returns its validation report. Unique product names and the transition from repeated to unique strings improved in both sessions. The all-unique collision control improved by 1.6% in one session and slowed by 1.8% in the other. Two focused paired repeats improved by 2.5% and 3.9%. The cache adds 512 bytes of fixed managed scratch in normalization mode. Release gates remain pending.
 
+### Scanner overhead after the combined implementation
+
+The follow-up starts from the installed `86fd0936` wheel and msgspec 0.20.0. CPU sampling still showed allocation and collection in both engines. In Licanius, the nested scanner, object-member handling, UTF-8 validation, and scalar boxing were prominent. The sampling loop also releases the returned objects, so the weights include deallocation. [Raw samples, isolated patches, and correctness probes](phase-0.7-json-scanner-followup-macos-arm64.json.gz)
+
+The prototypes test a smaller scanner location, a fused check for an ordered key immediately followed by a colon, checking string bytes eight at a time before the existing UTF-8 validation, and a direct check for a member separator followed by a quote. Two more wheels test combinations. The punctuation paths preserve the member count and use the general reader for other cases. The string path uses the same full UTF-8 validation before returning a borrowed string.
+
+Each pair used installed release wheels and two counterbalanced sessions on macOS ARM64 with CPython 3.11.14. Each session used three fresh processes per route, one warm-up and five measured calls. The verifier checked exact output values, types, and key order. The same-wheel control moved up to 0.77% across the timed fixtures. Each pair has its own same-session baseline because absolute timings vary across runs.
+
+Separate probes held GC state equal for both engines. The gap in those sessions was 3.92–3.99 ms with ordinary cyclic GC and 5.56–5.74 ms with cyclic GC disabled. Running Licanius at `max_errors=0` saved 0.11–0.23 ms with the same output on this valid fixture. A Licanius coercibility report without retained dictionaries took 10.82 / 10.84 ms. The report-only case measures the cost of scanning for coercibility. The paired prototypes measure which parts of the retained-output route respond to changes in scanner overhead.
+
+| Repeat-heavy JSON, 10K retained orders | Baseline Licanius, ms | Prototype, ms | msgspec TypedDict, ms |
+| --- | ---: | ---: | ---: |
+| Smaller scanner location | 26.86 / 27.13 | 27.14 / 27.06 | 24.12 / 24.49 |
+| Fused key and colon | 27.41 / 27.40 | 27.33 / 27.48 | 23.94 / 24.91 |
+| Block string scan | 27.14 / 27.33 | 26.81 / 27.12 | 24.52 / 24.38 |
+| Smaller location and fused key | 27.18 / 27.43 | 27.06 / 27.12 | 24.22 / 24.32 |
+| Compact member separator | 27.21 / 27.26 | 26.88 / 26.93 | 24.43 / 24.62 |
+| Block string scan and compact member separator | 27.18 / 27.62 | 26.30 / 27.06 | 24.05 / 24.82 |
+
+Block string scanning plus the compact member separator saved 0.56–0.88 ms, closing 20–28% of the same-session gap and leaving 2.23–2.24 ms. Its report-only control at cap zero took 9.54 / 9.72 ms versus 10.60 / 10.56 ms for the baseline. The smaller scanner location and fused key had inconsistent retained-output gains. Their combination was also 1.85% slower in one run on all-unique colliding strings.
+
+| Unique-string control, 10K orders | Baseline Licanius, ms | Block scan and member separator, ms | msgspec TypedDict, ms | Reduction |
+| --- | ---: | ---: | ---: | ---: |
+| Unique product names | 30.97 / 31.39 | 29.75 / 30.41 | 24.36 / 24.92 | 3.1–3.9% |
+| All string values unique with colliding fingerprints | 30.73 / 30.45 | 29.13 / 29.21 | 23.18 / 23.47 | 4.1–5.2% |
+| Repeated values followed by unique colliding strings | 31.71 / 32.09 | 30.34 / 30.33 | 23.34 / 24.22 | 4.3–5.5% |
+| Unique ASCII and multibyte product names, 7–120 bytes | 43.38 / 43.29 | 42.21 / 41.34 | 29.35 / 28.80 | 2.7–4.5% |
+
+The combined prototype also improved both runs on escaped strings, reversed keys, and atomic failure on the last order. Its fast paths use the existing record checks and string validation. Each prototype agreed with the installed baseline on 15,027 raw JSON outcomes and 3,066 boundary outcomes, including malformed syntax, duplicate keys, UTF-8, and exact error offsets. All six passed 127 focused installed-wheel tests. The combined wheel passed the full installed Python suite with 1,112 tests and one skip, Rust workspace tests, formatting, and Clippy with warnings denied. Release gates remain pending.
+
+### Block string and compact separator implementation
+
+The native string reader classifies eight bytes at a time within its existing bounded lookahead. It scans a block byte by byte when it contains a quote, escape, or control byte, and still validates the complete borrowed value as UTF-8 before advancing. For a comma immediately followed by a quote, the reader checks the record limit and advances to the quote. The next key goes through the usual key and duplicate checks. The same general reader handles other separators and string tokens. The fast paths use the existing managed workspace reservation.
+
+The rerun compares the installed implementation with the `86fd0936` wheel and msgspec 0.20.0 on macOS ARM64 with CPython 3.11.14. The full matched suite and unique-value controls each use two counterbalanced sessions, three fresh processes per route, one warm-up, and five timed calls. The verifier compares the full nested dictionaries, exact types, and key order on the shared retained-output fixtures. Licanius also returns a validation report. [Raw timings, artifact hashes, and verification](phase-0.7-json-scanner-implementation-macos-arm64.json.gz)
+
+| Retain dictionaries for 10K orders | Previous Licanius, ms | Block scan and separator, ms | msgspec TypedDict, ms |
+| --- | ---: | ---: | ---: |
+| Repeated values, matched suite | 29.73 / 27.20 | 28.67 / 26.64 | 26.42 / 24.76 |
+| Repeated values, focused repeats | 27.23 / 27.40 | 26.35 / 26.57 | 24.59 / 24.58 |
+| Unique product names | 31.66 / 31.17 | 30.66 / 30.51 | 26.77 / 24.36 |
+| All text values unique with colliding fingerprints | 33.69 / 31.02 | 32.34 / 29.30 | 25.85 / 23.02 |
+| Repeated values followed by unique colliding strings | 34.67 / 32.06 | 32.33 / 30.03 | 24.81 / 22.99 |
+| Unique ASCII and multibyte names, 7–120 bytes | 47.52 / 43.52 | 43.97 / 40.40 | 30.64 / 28.28 |
+| Unique prices | 30.72 / 28.48 | 29.20 / 27.61 | 27.37 / 24.87 |
+
+The matched suite saved 0.56–1.06 ms on repeated values. The same-wheel baseline moved by up to 4.84% on that fixture across the full sessions, and the repeated-value case in the unique-value controls moved in both directions. Two focused sessions with six fresh processes per route saved 0.83–0.88 ms, or 3.0–3.2%, and left 1.76–1.99 ms to msgspec. The focused same-wheel controls varied by at most 0.16%.
+
+All four unique-string controls improved in both sessions by 2.1–7.5%. The valid report-only control improved by 8.7–11.1%, and the inherited 100K flat JSON report improved by 5.3–6.9%. The escaped and reversed-key controls moved in both directions. Late invalid input stayed atomic and was faster in both sessions. The separate peer semantic audit reproduced the preceding wheel's outcomes.
+
+The rebuilt wheel agreed with the preceding wheel on 15,027 raw JSON outcomes and 3,066 scanner boundary outcomes. The installed Python suite passed with 1,114 tests and one skip, including new cases for UTF-8 and escape boundaries, exact syntax offsets, duplicate keys, and exact-fit and over-limit records. Rust workspace tests, formatting, Clippy with warnings denied, mypy on the package source, and Ruff on the edited Python files passed. Release gates remain pending.
+
 ## Matched-result msgspec benchmarks
 
 Two serial sessions ran the forward-scanner wheel built from `78e6513fa56bb24939010e7287c1eb9e217399dd` and msgspec 0.20.0 on the same macOS ARM64 host with CPython 3.11.14. Each fixture contains 10,000 orders. The sessions rotated engine order and used three fresh processes per route with one warm-up and five timed calls. Each value below is the median of the three process medians for one session. Fixture loading, schema setup, and result checks were outside the timers. The runner checked the installed native module against the wheel before each session and verified the input hash in every worker. [Raw timing samples, artifact hashes, and semantic audit](phase-0.7-msgspec-matched-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#comparing-results-with-msgspec)
