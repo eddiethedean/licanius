@@ -529,6 +529,28 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         Some(if negative { -value } else { value })
     }
 
+    /// Parse a signed single-digit token after proving its delimiter and bounds.
+    pub(super) fn try_single_digit_integer(&mut self) -> Option<i64> {
+        let tail = &self.source[self.cursor..];
+        let negative = tail.first() == Some(&b'-');
+        let index = usize::from(negative);
+        let digit @ b'0'..=b'9' = *tail.get(index)? else {
+            return None;
+        };
+        let width = index + 1;
+        if !matches!(
+            tail.get(width),
+            Some(b',' | b']' | b'}' | b' ' | b'\t' | b'\r' | b'\n')
+        ) || width > MAX_NUMBER_TOKEN_BYTES
+            || !self.fits_record(width)
+        {
+            return None;
+        }
+        self.cursor += width;
+        let value = i64::from(digit - b'0');
+        Some(if negative { -value } else { value })
+    }
+
     pub(super) fn read_number(&mut self) -> Result<(&'a str, JsonNumberKind), ReadError> {
         let start = self.cursor;
         let kind = self.parse_number()?;

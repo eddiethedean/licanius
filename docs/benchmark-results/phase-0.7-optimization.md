@@ -71,6 +71,38 @@ Two counterbalanced sessions compared the installed implementation with the prec
 
 The short-decimal path reduced Licanius latency by 3.6–4.2% and closed 20–21% of the gap measured in those sessions. Release gates remain pending.
 
+### Combining signed integers and string-cache lookup with short decimals
+
+This follow-up compares a combined research wheel against the installed `d8023337` short-decimal wheel. The integer reader recognizes complete signed single-digit integer tokens before running the existing width and schema rules. The revised string-cache lookup borrows a slot on a hit and verifies complete byte equality before reusing a string. The [raw evidence](phase-0.7-combined-after-decimal-macos-arm64.json.gz) includes the source patch, fixture generator, and per-process samples.
+
+Two counterbalanced sessions each used three fresh processes, one warm-up, and five timed calls per route on macOS ARM64. Alongside the matched msgspec matrix and the original unique-product-name fixture, the comparison uses two input controls with globally unique short string values whose first and last four bytes are identical. One starts with unique strings and the other starts with 100 repeated-value orders to exercise an already enabled cache. The verifier checks the full returned dictionaries, including exact nested types and key order. Separate same-wheel runs establish variation on all four retained-output fixtures.
+
+| Retain dictionaries for 10K orders | Short decimals only, ms | Combined, ms | msgspec TypedDict, ms |
+| --- | ---: | ---: | ---: |
+| Repeated values | 29.56 / 29.66 | 27.65 / 27.66 | 24.76 / 24.84 |
+| Unique product names | 31.89 / 32.18 | 31.16 / 31.31 | 24.73 / 24.78 |
+| All string values unique with colliding fingerprints | 31.20 / 31.75 | 30.80 / 30.69 | 23.42 / 23.19 |
+| Repeated values followed by unique colliding strings | 35.03 / 35.97 | 31.76 / 32.02 | 23.27 / 23.35 |
+
+The combination saved 1.91–2.01 ms on the shared retained-output workload and left 2.81–2.89 ms to msgspec in the same sessions. All three unique-string controls were faster in both sessions. The combined wheel adds 512 bytes of fixed managed scratch for the cache slots in normalization mode. The exact-fit output probes verified that accounting alongside colliding strings, Unicode, escapes, and signed integers.
+
+The combined wheel matched the short-decimal wheel on 2,349 signed-integer outcomes, 30,054 decimal outcomes, 15,027 raw JSON outcomes, and 12 exact-output cache probes. It passed 1,110 Python tests with one skip. Rust workspace tests, formatting, and Clippy with warnings denied passed. This is a single-host experiment and the release gates remain pending.
+
+### Combined reader and cache implementation
+
+The implemented wheel pairs the signed-digit reader and revised cache with the existing short-decimal path. The integer shortcut leaves ambiguous tokens at their original cursor for the general parser. The cache fingerprint selects a slot and complete byte equality determines whether the value can be shared. The runtime estimate accounts for the new slot storage. The unique-string controls from the research experiment are now part of `--suite output-work`.
+
+The rebuilt wheel passed 1,112 Python tests with one skip, Rust workspace tests, formatting, Clippy with warnings denied, package mypy, and Ruff for the edited Python files. It agreed with the short-decimal wheel on 2,349 integer outcomes, 30,054 decimal outcomes, 15,027 raw JSON outcomes, and 12 cache probes with exact-fit workspace budgets. [Paired runs, fixture hashes, and verification evidence](phase-0.7-combined-implementation-macos-arm64.json.gz)
+
+| Retain dictionaries for 10K orders | Short decimals only, ms | Combined implementation, ms | msgspec TypedDict, ms |
+| --- | ---: | ---: | ---: |
+| Repeated values | 29.64 / 31.59 | 27.00 / 28.79 | 25.89 / 26.60 |
+| Unique product names | 31.27 / 33.99 | 31.00 / 32.69 | 23.89 / 24.01 |
+| All string values unique with colliding fingerprints | 30.56 / 33.00 | 30.06 / 33.60 | 23.00 / 25.24 |
+| Repeated values followed by unique colliding strings | 34.41 / 36.87 | 31.06 / 33.58 | 22.76 / 25.14 |
+
+Across the two implementation sessions, the combined change reduced Licanius latency by 8.9% on the shared valid fixture. The remaining gap to msgspec was 1.11–2.19 ms. The matched routes produce the same dictionaries on that fixture and Licanius also returns its validation report. Unique product names and the transition from repeated to unique strings improved in both sessions. The all-unique collision control improved by 1.6% in one session and slowed by 1.8% in the other. Two focused paired repeats improved by 2.5% and 3.9%. The cache adds 512 bytes of fixed managed scratch in normalization mode. Release gates remain pending.
+
 ## Matched-result msgspec benchmarks
 
 Two serial sessions ran the forward-scanner wheel built from `78e6513fa56bb24939010e7287c1eb9e217399dd` and msgspec 0.20.0 on the same macOS ARM64 host with CPython 3.11.14. Each fixture contains 10,000 orders. The sessions rotated engine order and used three fresh processes per route with one warm-up and five timed calls. Each value below is the median of the three process medians for one session. Fixture loading, schema setup, and result checks were outside the timers. The runner checked the installed native module against the wheel before each session and verified the input hash in every worker. [Raw timing samples, artifact hashes, and semantic audit](phase-0.7-msgspec-matched-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#comparing-results-with-msgspec)

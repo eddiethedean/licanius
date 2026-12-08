@@ -1,6 +1,6 @@
 //! Python scalar boxing and normalized-row assembly.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use licanius_core::ScalarValue;
 use pyo3::prelude::*;
@@ -59,7 +59,8 @@ impl OutputTextCache {
     }
 }
 
-const NESTED_TEXT_SLOTS: usize = 64;
+const NESTED_TEXT_SLOT_BITS: u32 = 6;
+const NESTED_TEXT_SLOTS: usize = 1 << NESTED_TEXT_SLOT_BITS;
 const TEXT_OBSERVATIONS: u8 = 96;
 const FLOAT_MISS_LIMIT: u8 = 8;
 
@@ -73,7 +74,7 @@ enum TextReuse {
 /// Per-call reuse of immutable output scalars. Cached references belong to
 /// the builder and each published value has its own reference from its row.
 pub(super) struct NestedOutputCache {
-    text: [Cell<Option<CachedText>>; NESTED_TEXT_SLOTS],
+    text: [RefCell<Option<CachedText>>; NESTED_TEXT_SLOTS],
     reuse_text: Cell<TextReuse>,
     last_float: Cell<Option<(u64, Py<PyAny>)>>,
     float_misses: Cell<u8>,
@@ -82,7 +83,7 @@ pub(super) struct NestedOutputCache {
 impl NestedOutputCache {
     pub(super) fn new() -> Self {
         Self {
-            text: std::array::from_fn(|_| Cell::new(None)),
+            text: std::array::from_fn(|_| RefCell::new(None)),
             reuse_text: Cell::new(TextReuse::Observe { total: 0, hits: 0 }),
             last_float: Cell::new(None),
             float_misses: Cell::new(0),
@@ -96,7 +97,7 @@ impl NestedOutputCache {
 
     fn discard_text(&self) {
         for slot in &self.text {
-            slot.set(None);
+            *slot.borrow_mut() = None;
         }
     }
 
@@ -106,25 +107,33 @@ impl NestedOutputCache {
         if bytes.len() > CACHED_TEXT_BYTES || matches!(mode, TextReuse::Disabled) {
             return PyString::from_bytes(py, bytes).map(Bound::into_any);
         }
-        let hash = bytes.iter().fold(0usize, |hash, byte| {
-            hash.wrapping_mul(131).wrapping_add(usize::from(*byte))
-        });
-        let slot = &self.text[hash % NESTED_TEXT_SLOTS];
-        let (value, hit) = if let Some(entry) = slot.take()
-            && entry.bytes[..entry.len] == *bytes
+        // This fingerprint chooses a slot only. Full byte equality is checked.
+        let mut fingerprint = bytes.len() as u64;
+        for chunk in [bytes.first_chunk::<4>(), bytes.last_chunk::<4>()]
+            .into_iter()
+            .flatten()
         {
-            let value = entry.value.bind(py).clone();
-            slot.set(Some(entry));
+            fingerprint = (fingerprint << 32) ^ u64::from(u32::from_le_bytes(*chunk));
+        }
+        fingerprint ^= fingerprint >> 33;
+        fingerprint = fingerprint.wrapping_mul(0xff51_afd7_ed55_8ccd);
+        let slot = &self.text[(fingerprint >> (u64::BITS - NESTED_TEXT_SLOT_BITS)) as usize];
+        let cached = slot
+            .borrow()
+            .as_ref()
+            .filter(|entry| entry.bytes[..entry.len] == *bytes)
+            .map(|entry| entry.value.bind(py).clone());
+        let (value, hit) = if let Some(value) = cached {
             (value, true)
         } else {
             let value = PyString::from_bytes(py, bytes)?.into_any();
             let mut buffer = [0; CACHED_TEXT_BYTES];
             buffer[..bytes.len()].copy_from_slice(bytes);
-            slot.set(Some(CachedText {
+            *slot.borrow_mut() = Some(CachedText {
                 bytes: buffer,
                 len: bytes.len(),
                 value: value.clone().unbind(),
-            }));
+            });
             (value, false)
         };
         if let TextReuse::Observe { total, hits } = mode {

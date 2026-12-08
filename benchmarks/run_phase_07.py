@@ -45,6 +45,7 @@ PYTHON_PEERS = (
 PEER_ENGINES = (*PYTHON_PEERS, "msgspec_typed_dict")
 ACCEPTANCE_WORKLOADS = {"json_accept", "python_accept"}
 SINGLE_FAILURE_VARIANTS = {"early_invalid", "middle_invalid", "late_invalid"}
+HIGH_CARDINALITY_JSON_OUTPUT = ("unique_text", "unique_prices", "unique_all_text", "unique_after_warmup")
 COMPARABLE_WORK = {
     "json_accept": {
         "result": "Boolean acceptance on the shared fixture",
@@ -228,6 +229,13 @@ def order(index, variant):
     if variant == "unique_text":
         for i, product in enumerate(row["products"]):
             product["name"] = f"order-{index}-product-{i}"
+    if variant == "unique_all_text" or (variant == "unique_after_warmup" and index >= 100):
+        # Equal first and last four bytes force cache fingerprint collisions.
+        for side, key in enumerate(("shipping_address", "billing_address")):
+            for i, field in enumerate(row[key]):
+                row[key][field] = f"head-{index:05d}-a{side}{i}-tail"
+        for i, product in enumerate(row["products"]):
+            product["name"] = f"head-{index:05d}-p{i}-tail"
     if variant == "unique_prices":
         for i, product in enumerate(row["products"]):
             product["price"] = 1.5 + index * 10 + i
@@ -665,7 +673,7 @@ def check_result(case, engine, result, to_row, full):
         require(output is not None and len(output) == case.rows, "output row count")
         matching_dictionaries = (
             case.workload == "json_output"
-            and case.variant in {"valid", "unique_text", "unique_prices"}
+            and case.variant in ("valid", *HIGH_CARDINALITY_JSON_OUTPUT)
             and engine in {"native_json", "msgspec_typed_dict"}
         )
         if matching_dictionaries:
@@ -673,7 +681,7 @@ def check_result(case, engine, result, to_row, full):
         indices = range(case.rows) if full else (0, case.rows - 1)
         for i in indices:
             expected = order(
-                i, case.variant if case.variant in {"escaped", "unique_text", "unique_prices"} else "valid"
+                i, case.variant if case.variant in ("escaped", *HIGH_CARDINALITY_JSON_OUTPUT) else "valid"
             )
             if matching_dictionaries:
                 require(
@@ -1057,7 +1065,7 @@ def work_items(suite):
         yield Case("json_scan", 100, "all_invalid", max_errors=101), ("native_json", "decoded_rows")
         yield Case("json_scan", 500_000, "sparse"), ("native_json", "decoded_rows")
         yield Case("json_coerce", 10_000, "sparse_strings", max_errors=0), ("native_json",)
-        for variant in ("unique_text", "unique_prices"):
+        for variant in HIGH_CARDINALITY_JSON_OUTPUT:
             yield Case("json_output", 10_000, variant), ("native_json", "msgspec_typed_dict")
         for variant in ("sparse_strings", "escaped", "reversed", "shuffled", "late_invalid"):
             yield Case("json_output", 10_000, variant), ("native_json",)

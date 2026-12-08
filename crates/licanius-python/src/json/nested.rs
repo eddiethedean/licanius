@@ -953,6 +953,16 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 {
                     return self.store_scalar(field, ScalarValue::Float(value), location);
                 }
+                if matches!(
+                    primitive,
+                    PrimitiveType::Int8
+                        | PrimitiveType::Int16
+                        | PrimitiveType::Int32
+                        | PrimitiveType::Int64
+                ) && let Some(value) = self.reader.try_single_digit_integer()
+                {
+                    return self.store_scalar(field, ScalarValue::Signed(value), location);
+                }
                 let (token, kind) = self.reader.read_number()?;
                 match parse_json_number(token, kind, primitive, self.coerce) {
                     Ok(value) => self.store_scalar(field, value, location),

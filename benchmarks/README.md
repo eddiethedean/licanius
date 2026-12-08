@@ -578,7 +578,7 @@ done
 
 ### Work by requested output
 
-Use `--suite output-work` to pair installed wheels across report caps, Boolean decisions, retained output, and inherited controls. The JSON output runs include repeated text and floats, unique product names, unique prices, and late rejection. Use `--case json_scan:10000:all_invalid:10:1:0` to select only cap zero. Omitting the cap selects every matching cap. The runner checks exact totals and retained paths for each cap and that late rejection returns no partial rows.
+Use `--suite output-work` to pair installed wheels across report caps, Boolean decisions, retained output, and inherited controls. The JSON output runs include repeated text and floats, unique product names, unique prices, and late rejection. The `unique_all_text` and `unique_after_warmup` cases also exercise colliding string fingerprints, from the start of input or after 100 repeated orders. Use `--case json_scan:10000:all_invalid:10:1:0` to select only cap zero. Omitting the cap selects every matching cap. The runner checks exact totals and retained paths for each cap and that late rejection returns no partial rows.
 
 ```bash
 for offset in 0 1; do

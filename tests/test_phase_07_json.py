@@ -12,6 +12,7 @@ import pytest
 from licanius import (
     Column,
     Float32,
+    Int8,
     JsonDocumentError,
     LimitExceededError,
     MemoryBudgetError,
@@ -100,6 +101,40 @@ def test_nested_short_decimals_preserve_exact_float_bits_and_fallback():
     values = output[0]["values"]
     assert isinstance(values, list)
     assert [value.hex() for value in values] == [float(token).hex() for token in tokens]
+
+
+def test_nested_signed_digits_keep_range_rules_and_fallback():
+    class Record(ValidationModel):
+        small: list[Int8]
+        positive: list[PositiveInt]
+
+    schema = Record.compile()
+    valid, output = schema.coerce_json(b'[{"small":[-9,-0,1,9,10,-128,127],"positive":[1,2e0]}]')
+    assert valid.valid
+    assert output == [{"small": [-9, 0, 1, 9, 10, -128, 127], "positive": [1, 2]}]
+    strict = schema.validate_json(b'[{"small":[-9,128],"positive":[0,1.0]}]')
+    assert [(issue.code, issue.path) for issue in strict.errors] == [
+        ("out_of_range", ("small", 1)),
+        ("lower_bound", ("positive", 0)),
+        ("type_mismatch", ("positive", 1)),
+    ]
+    prefix = b'[{"small":[-9,0'
+    with pytest.raises(JsonDocumentError) as error:
+        schema.validate_json(prefix + b'1],"positive":[]}]', max_errors=0)
+    assert (error.value.code, error.value.byte_offset) == ("invalid_json", len(prefix))
+
+
+def test_nested_text_cache_compares_colliding_strings_after_warmup():
+    class Record(ValidationModel):
+        names: list[str]
+
+    names = ["same"] * 120 + [f"head-{i:04d}-é-tail" for i in range(110)] + ["head-0000-é-tail"]
+    payload = json.dumps([{"names": names}], ensure_ascii=True).encode()
+    schema = Record.compile()
+    estimate = schema.estimate_workspace(mode="json_output", max_errors=0)
+    report, output = schema.coerce_json(payload, max_errors=0, memory_budget=estimate.required_bytes)
+    assert report.valid and report.managed_bytes == estimate.required_bytes
+    assert output == [{"names": names}]
 
 
 def test_nested_short_decimals_keep_rules_and_scalar_kinds():
