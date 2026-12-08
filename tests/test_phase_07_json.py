@@ -304,7 +304,8 @@ def test_nested_string_scan_preserves_utf8_and_escape_boundaries():
 
     schema = Record.compile()
     widths = (0, 7, 8, 15, 16, 31, 32, 62, 63, 64, 65)
-    names = ["a" * width + suffix for width in widths for suffix in ("", "é", '"\\\x1f')]
+    suffixes = ("", "é", "é€🌍", '"\\\x1f')
+    names = ["a" * width + suffix for width in widths for suffix in suffixes]
     for escaped in (False, True):
         payload = json.dumps([{"names": names}], ensure_ascii=escaped).encode()
         assert schema.validate_json(payload).valid
@@ -314,7 +315,13 @@ def test_nested_string_scan_preserves_utf8_and_escape_boundaries():
     for validate in json_routes(schema).values():
         for width in widths:
             prefix = b'[{"names":["' + b"a" * width
-            for fragment, code in ((b"\x1f", "invalid_json"), (b"\xc3(", "invalid_utf8")):
+            for fragment, code in (
+                (b"\x1f", "invalid_json"),
+                (b"\xc3(", "invalid_utf8"),
+                (b"\xe0\x80\x80", "invalid_utf8"),
+                (b"\xed\xa0\x80", "invalid_utf8"),
+                (b"\xf4\x90\x80\x80", "invalid_utf8"),
+            ):
                 with pytest.raises(JsonDocumentError) as error:
                     validate(prefix + fragment + b'"]}]', max_errors=0)
                 assert (error.value.code, error.value.byte_offset) == (code, len(prefix))

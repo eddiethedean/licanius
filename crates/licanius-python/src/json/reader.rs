@@ -324,6 +324,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     }
 
     /// Borrow short unescaped strings without touching decoded-string scratch.
+    /// Accumulate the ASCII proof during the syntax scan and validate UTF-8 otherwise.
     /// The general parser handles longer strings, escapes and boundary errors.
     pub(super) fn try_borrow_string(&mut self) -> Option<&'a str> {
         const LOOKAHEAD: usize = 64;
@@ -335,6 +336,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         let lookahead = &tail[..tail.len().min(LOOKAHEAD)];
         let (chunks, _) = lookahead.as_chunks::<8>();
         let mut start = 0;
+        let mut seen = 0u64;
         for chunk in chunks {
             // A zero byte flags a quote, escape, or byte below 0x20 after masking.
             // The scalar scan then starts at the beginning of that chunk.
@@ -347,18 +349,26 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
             {
                 break;
             }
+            seen |= word;
             start += chunk.len();
         }
         for (offset, &byte) in lookahead[start..].iter().enumerate() {
             let length = start + offset;
             match byte {
                 b'"' if self.fits_record(length + 2) => {
-                    let text = std::str::from_utf8(&tail[..length]).ok()?;
+                    let bytes = &tail[..length];
+                    let text = if seen & BYTE_HIGH_BITS == 0 {
+                        // SAFETY: The OR includes every byte of this exact slice.
+                        // No high bit is set, so each byte is ASCII and valid UTF-8.
+                        unsafe { std::str::from_utf8_unchecked(bytes) }
+                    } else {
+                        std::str::from_utf8(bytes).ok()?
+                    };
                     self.cursor += length + 2;
                     return Some(text);
                 }
                 0..=0x1f | b'\\' | b'"' => return None,
-                _ => {}
+                _ => seen |= u64::from(byte) * BYTE_ONES,
             }
         }
         None
@@ -1142,6 +1152,33 @@ mod tests {
         }
         for byte in b"x,+.]}" {
             assert!(!is_value_starter(*byte));
+        }
+    }
+
+    #[test]
+    fn borrowed_string_matches_scalar_validation_for_every_octet() {
+        for prefix_len in 0..=64 {
+            for byte in 0..=u8::MAX {
+                let mut source = vec![b'a'; prefix_len + 1];
+                source[0] = b'"';
+                source.extend([byte, b'z', b'"', b',', 0xff]);
+                let tail = &source[1..];
+                let end = tail
+                    .iter()
+                    .take(64)
+                    .position(|&value| matches!(value, 0..=0x1f | b'\\' | b'"'));
+                let expected = end
+                    .filter(|&end| tail[end] == b'"')
+                    .and_then(|end| std::str::from_utf8(&tail[..end]).ok());
+                let mut reader = JsonReader::new(&source);
+                reader.record_start = Some(0);
+                assert_eq!(
+                    reader.try_borrow_string(),
+                    expected,
+                    "prefix length {prefix_len}, byte {byte:#04x}"
+                );
+                assert_eq!(reader.cursor(), expected.map_or(0, |text| text.len() + 2));
+            }
         }
     }
 
