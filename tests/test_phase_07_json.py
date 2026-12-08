@@ -11,10 +11,12 @@ import pytest
 
 from licanius import (
     Column,
+    Float32,
     JsonDocumentError,
     LimitExceededError,
     MemoryBudgetError,
     OneOf,
+    PositiveFloat,
     PositiveInt,
     UInt64,
     ValidationModel,
@@ -80,6 +82,63 @@ def test_nested_normalization_reuses_values_without_changing_text_or_float_bits(
             observed = output[0]["prices"]
             assert isinstance(observed, list)
             assert [value.hex() for value in observed] == [value.hex() for value in prices]
+
+
+def test_nested_short_decimals_preserve_exact_float_bits_and_fallback():
+    class Record(ValidationModel):
+        values: list[float]
+
+    tokens = (
+        b"0.0", b"-0.0", b"0.1", b"-1.2345", b"99999999.9999", b"100000000.0",
+        b"0.00001", b"1.5e+2", b"-0.0e0",
+    )
+    payload = b'[{"values":[' + b", ".join(tokens) + b"]}]"
+    schema = Record.compile()
+    assert schema.validate_json(payload).valid
+    report, output = schema.coerce_json(payload)
+    assert report.valid and output is not None
+    values = output[0]["values"]
+    assert isinstance(values, list)
+    assert [value.hex() for value in values] == [float(token).hex() for token in tokens]
+
+
+def test_nested_short_decimals_keep_rules_and_scalar_kinds():
+    class Item(ValidationModel):
+        price: PositiveFloat
+        narrow: Float32
+        real: float
+
+    class Record(ValidationModel):
+        item: Item
+
+    schema = Record.compile()
+    payload = b'[{"item":{"price":-0.1,"narrow":0.1,"real":1}}]'
+    strict = schema.validate_json(payload)
+    assert [(issue.code, issue.path) for issue in strict.errors] == [
+        ("lower_bound", ("item", "price")),
+        ("precision_loss", ("item", "narrow")),
+        ("type_mismatch", ("item", "real")),
+    ]
+    report, output = schema.coerce_json(payload)
+    assert output is None
+    assert [(issue.code, issue.path) for issue in report.errors] == [
+        ("lower_bound", ("item", "price")),
+        ("precision_loss", ("item", "narrow")),
+    ]
+
+
+@pytest.mark.parametrize("token,offset", [(b"01.2", 1), (b"1.", 2), (b"1.2e", 4), (b"1.2x", 3)])
+def test_nested_malformed_short_decimals_keep_document_error_offsets(token, offset):
+    class Record(ValidationModel):
+        values: list[PositiveFloat]
+
+    schema = Record.compile()
+    prefix = b'[{"values":[0.0,'
+    payload = prefix + token + b"]}]"
+    for validate in (schema.validate_json, schema.coerce_json):
+        with pytest.raises(JsonDocumentError) as error:
+            validate(payload, max_errors=0)
+        assert (error.value.code, error.value.byte_offset) == ("invalid_json", len(prefix) + offset)
 
 
 def test_nested_json_diagnostic_order_aliases_and_document_key_failures():

@@ -31,6 +31,46 @@ A Boolean prototype switched later records to generic JSON validation once a sch
 
 The native builds agreed on 15,027 strict, coercibility, and normalization outcomes from 5,009 JSON documents and on 3,600 prepared-row outcomes with grouped summaries. The installed-wheel Python suite passed with 1,104 tests and one skip. The flat 100K JSON control was 9.9–11.3% slower than published 0.6.0, below the 15% investigation threshold. The paired flat Python and Arrow controls remained below the threshold. Release gates remain pending.
 
+### Remaining retained-dictionary gap
+
+The follow-up used commit `f56d280f`, msgspec 0.20.0, and the same 10,000-order input. Each prototype ran from a separately installed release wheel. Two counterbalanced sessions each used three fresh processes and five timed calls per process. The verifier compared exact nested values, types, and key order. It also checked reordered keys, escaped strings, high-cardinality text and prices, and atomic failure on the last order. [Raw results, sampling data, and prototype patches](phase-0.7-json-gap-macos-arm64.json.gz)
+
+The short-decimal prototype uses one reader pass for bounded Float64 decimal lexemes, then applies the ordinary compiled rules. Its significand and divisor are exactly representable in binary64, and one division rounds to the canonical value. The single-digit signed integer prototype keeps the existing width and bound checks. Other lexemes use the general reader. The cache prototype makes a cheaper slot lookup and checks full byte equality before reusing a string. Neither parser prototype relaxes token grammar, duplicate-key rejection, or document limits.
+
+An attribution run controlled GC state after warm-up and compared both engines under the same setting. Their usual GC behavior produced a 5.7–6.1 ms gap. Disabling cyclic GC in both workers widened it to 8.3–8.4 ms. Both routes triggered the same number of collections in the enabled probe. With the original native build, setting `max_errors=0` took 28.73 / 28.96 ms versus 28.31 / 28.70 ms at cap 100. A coercibility report without dictionary materialization took 12.12 / 12.09 ms. These probes preserve the usual output for both GC settings. They identify costs within this workload without treating the difference between the native report and output calls as an attribution of the gap to msgspec.
+
+CPU sampling showed Python allocation and collection in both engines. Licanius also spent samples in its nested scanner, UTF-8 validation, scalar boxing, and number parsing. The sampling loop creates and releases each output, so its weights include deallocation and cannot be used as a per-call latency breakdown.
+
+| Prototype | Previous Licanius, ms | Prototype, ms | msgspec, ms |
+| --- | ---: | ---: | ---: |
+| Short Float64 decimal | 34.21 / 33.00 | 32.58 / 32.12 | 27.54 / 27.33 |
+| Single-digit signed integer | 33.41 / 31.31 | 32.23 / 33.89 | 26.71 / 25.95 |
+| Cheaper cached-string lookup | 31.93 / 32.84 | 30.83 / 30.58 | 25.81 / 26.32 |
+| Short decimal and cache lookup | 33.80 / 30.78 | 30.18 / 28.63 | 27.91 / 25.08 |
+| All three changes | 31.91 / 32.36 | 29.41 / 29.55 | 26.95 / 27.51 |
+
+The three-change prototype saved 2.5–2.8 ms and left 2.0–2.5 ms to msgspec in the same sessions. The cache-only change gained 1.1–2.3 ms on repeated strings and regressed 2.5–4.3% with unique product names. The signed-integer shortcut helped the report-only call in both sessions and its retained-output results changed direction. Short-decimal parsing saved 0.9–1.6 ms on the shared retained-output fixture and 0.8–0.9 ms on report-only validation across the two sessions. It also improved both high-cardinality JSON cases in both sessions. It is the strongest isolated candidate for a follow-up implementation. The measurements come from one host and leave the release gates pending.
+
+The three-change wheel also improved every measured control across both sessions. With unique product names it still took 32.76 / 33.02 ms against msgspec at 26.10 / 26.22 ms. The prototypes agreed with the original wheel on 15,027 raw JSON outcomes and 30,054 decimal cases, including exact float bits and document-error offsets. Both signed-integer prototypes also agreed on 2,349 integer boundary outcomes. The three-change wheel passed the full Python suite with 1,104 tests and one skip. The changes remain isolated research patches.
+
+### Short-decimal implementation
+
+The nested Float64 reader now accepts a short decimal in one pass when it can establish the exact lexeme and its boundary. Up to eight whole digits and four fractional digits keep the significand and divisor exactly representable in binary64. One division produces the canonical value, including signed zero. The scanner then applies its existing compiled scalar rules. Other token shapes and ambiguous boundaries fall back at the original cursor. The fast path checks the token and record limits before advancing. Float32, strict integer-token rejection, duplicate-key detection, and full-document validation retain their existing behavior.
+
+The installed wheel matched the preceding wheel on 30,054 decimal and fallback outcomes and 15,027 raw JSON outcomes. The focused checks exercise exact float bits, Float32 precision, bounded findings, malformed-token error offsets, and exact-fit and over-limit record boundaries. The full installed-wheel suite passed with 1,110 tests and one skip. Rust workspace tests and Clippy with warnings denied passed.
+
+Two counterbalanced sessions compared the installed implementation with the preceding `f56d280f` wheel and msgspec 0.20.0 on the same macOS ARM64 host. Each session used three fresh processes per route with one warm-up and five measured calls. On the shared valid 10K fixture, the verifier checked every returned dictionary, including nested values, types, and key order. The Licanius route also returns its report and enforces its native document rules. [Raw timings, fixture hashes, and verification](phase-0.7-short-decimal-macos-arm64.json.gz)
+
+| 10K valid JSON orders, retained dictionaries | Session 1 | Session 2 |
+| --- | ---: | ---: |
+| Previous Licanius | 31.12 ms | 31.10 ms |
+| Short-decimal Licanius | 30.00 ms | 29.79 ms |
+| Direct msgspec TypedDict | 25.56 ms | 24.93 ms |
+| Licanius latency saved | 1.12 ms | 1.31 ms |
+| Remaining gap | 4.44 ms | 4.86 ms |
+
+The short-decimal path reduced Licanius latency by 3.6–4.2% and closed 20–21% of the gap measured in those sessions. Release gates remain pending.
+
 ## Matched-result msgspec benchmarks
 
 Two serial sessions ran the forward-scanner wheel built from `78e6513fa56bb24939010e7287c1eb9e217399dd` and msgspec 0.20.0 on the same macOS ARM64 host with CPython 3.11.14. Each fixture contains 10,000 orders. The sessions rotated engine order and used three fresh processes per route with one warm-up and five timed calls. Each value below is the median of the three process medians for one session. Fixture loading, schema setup, and result checks were outside the timers. The runner checked the installed native module against the wheel before each session and verified the input hash in every worker. [Raw timing samples, artifact hashes, and semantic audit](phase-0.7-msgspec-matched-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#comparing-results-with-msgspec)

@@ -478,6 +478,57 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         None
     }
 
+    /// Parse an unambiguous decimal with up to eight whole and four fractional
+    /// digits. The significand and divisor fit exactly in binary64, so the
+    /// division rounds once. Leave the cursor untouched on fallback.
+    pub(super) fn try_short_decimal(&mut self) -> Option<f64> {
+        let tail = &self.source[self.cursor..];
+        let negative = tail.first() == Some(&b'-');
+        let mut index = usize::from(negative);
+        let start = index;
+        let first = *tail.get(index)?;
+        if !first.is_ascii_digit() {
+            return None;
+        }
+        let mut number = u64::from(first - b'0');
+        index += 1;
+        if first != b'0' {
+            while let Some(&digit @ b'0'..=b'9') = tail.get(index) {
+                if index - start >= 8 {
+                    return None;
+                }
+                number = number * 10 + u64::from(digit - b'0');
+                index += 1;
+            }
+        }
+        if tail.get(index) != Some(&b'.') {
+            return None;
+        }
+        index += 1;
+        let fraction = index;
+        while let Some(&digit @ b'0'..=b'9') = tail.get(index) {
+            if index - fraction >= 4 {
+                return None;
+            }
+            number = number * 10 + u64::from(digit - b'0');
+            index += 1;
+        }
+        if index == fraction
+            || index > MAX_NUMBER_TOKEN_BYTES
+            || !matches!(
+                tail.get(index),
+                Some(b',' | b']' | b'}' | b' ' | b'\t' | b'\r' | b'\n')
+            )
+            || !self.fits_record(index)
+        {
+            return None;
+        }
+        let divisor = [1.0, 10.0, 100.0, 1000.0, 10000.0][index - fraction];
+        let value = number as f64 / divisor;
+        self.cursor += index;
+        Some(if negative { -value } else { value })
+    }
+
     pub(super) fn read_number(&mut self) -> Result<(&'a str, JsonNumberKind), ReadError> {
         let start = self.cursor;
         let kind = self.parse_number()?;
@@ -1042,6 +1093,44 @@ mod tests {
         }
         for byte in b"x,+.]}" {
             assert!(!is_value_starter(*byte));
+        }
+    }
+
+    #[test]
+    fn short_decimal_checks_lexeme_and_record_boundary_before_advancing() {
+        for input in [
+            &b"01.2,"[..],
+            b"1.,",
+            b".2,",
+            b"1.2e0,",
+            b"1.2x",
+            b"1.2",
+            b"123456789.2,",
+            b"1.12345,",
+            b"-",
+        ] {
+            let mut reader = JsonReader::new(input);
+            reader.record_start = Some(0);
+            assert_eq!(reader.try_short_decimal(), None);
+            assert_eq!(reader.cursor(), 0);
+        }
+
+        for (remaining, expected) in [(3, None), (4, Some((-0.0f64).to_bits()))] {
+            let start = MAX_RECORD_BYTES - remaining;
+            let mut input = vec![b' '; start];
+            input.extend(b"-0.0]");
+            let mut reader = JsonReader::new(&input);
+            reader.record_start = Some(0);
+            reader.cursor = start;
+            assert_eq!(reader.try_short_decimal().map(f64::to_bits), expected);
+            assert_eq!(
+                reader.cursor(),
+                if expected.is_some() {
+                    MAX_RECORD_BYTES
+                } else {
+                    start
+                }
+            );
         }
     }
 
