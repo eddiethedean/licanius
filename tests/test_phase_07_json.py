@@ -5,7 +5,13 @@ import json
 import pytest
 
 from licanius import (
-    JsonDocumentError, LimitExceededError, MemoryBudgetError, OneOf, UInt64, ValidationModel,
+    JsonDocumentError,
+    LimitExceededError,
+    MemoryBudgetError,
+    OneOf,
+    PositiveInt,
+    UInt64,
+    ValidationModel,
 )
 from test_phase_07_rows import Order
 
@@ -132,6 +138,32 @@ def test_nested_json_duplicate_key_state_is_scoped_to_open_objects():
     with pytest.raises(JsonDocumentError) as error:
         schema.validate_json(duplicate_in_parent)
     assert error.value.code == "duplicate_key"
+
+
+def test_nested_json_stream_fallback_keeps_declared_diagnostic_order():
+    class Child(ValidationModel):
+        first: PositiveInt
+        second: PositiveInt
+        third: PositiveInt
+
+    class Record(ValidationModel):
+        lead: PositiveInt
+        child: Child
+        tail: PositiveInt
+
+    schema = Record.compile()
+    payload = (
+        b'[{"lead":1,"child":{"first":1,"third":0,"extra":1},'
+        b'"tail":0,"root_extra":1}]'
+    )
+    report = schema.validate_json(payload)
+    assert [(issue.code, issue.path) for issue in report.errors] == [
+        ("missing_field", ("child", "second")),
+        ("lower_bound", ("child", "third")),
+        ("extra_field", ("child", "extra")),
+        ("lower_bound", ("tail",)),
+        ("extra_field", ("root_extra",)),
+    ]
 
 
 class JsonItems(ValidationModel):

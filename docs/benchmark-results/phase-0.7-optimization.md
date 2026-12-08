@@ -1,46 +1,60 @@
 # Phase 0.7 optimization results
 
-These are engineering results for the current Phase 0.7 working-tree candidate. They do not constitute phase acceptance or release approval. Release gates remain pending.
+These are engineering results for the current Phase 0.7 candidate. They do not constitute phase acceptance or release approval. Release gates and owner review remain pending.
 
 ## Build and method
 
-The candidate was built with `maturin build --release --locked` on macOS ARM64 using CPython 3.11.14 and PyArrow 23.0.1. It is based on source commit `680e66f74a3b4646f5416bcbad94d041f84d6bce`, with source patch SHA-256 `f4d59e5e3741284aece18f1cbdee07c9a668df8ada7f088241059d60e71182de`.
+The candidate was built with `maturin build --release --locked` on macOS ARM64 using CPython 3.11.14 and PyArrow 23.0.1. The source revision was `373e237e0da37457a402eb0dba1fee134e60f6dc`, with source patch SHA-256 `a15b183e46d896a594b7ed8df8a19b0b72c0e625f6ee0809eece9868d7a592d1`.
 
 | Artifact | SHA-256 |
 | --- | --- |
-| Candidate wheel | `fcd1af96611895f385da9a40bb6b2387d25dff1d0b468f97ad65b9aa20232fe7` |
-| Candidate native module | `5ee10de633e8cdf461d84ae85d18ccfde481fac4e749e33f54303a8eb7293079` |
+| Candidate wheel | `9f984436fefc66ad06123933890d653a96db197d58fd544b33922ca357dbeda7` |
+| Candidate native module | `d9f7a7d71a2abeba9e4243d401fa4d18a929c4a8c5d8fe5b29f8d7b5c45b7f48` |
 | Immediate predecessor wheel | `387e8280b76f87ac71ba35b92e44df957a9d3132216161f1bcd8e8cfa240a5b7` |
 | Published 0.6.0 wheel | `fceca2106a9d84fe8bead21ce8962be5d87a79c7d6f24e9f985ff7180c9c5925` |
 | Benchmark runner | `e0bc9d4aa3cb336de29c7c4142a9fea5de4aee1f34f2aca79600399cc46e7708` |
 
-Each paired case used three fresh processes, one warm-up and five measured calls per process. Input generation and schema setup were outside timed calls. The verifier checked exact results and fixture hashes. The table reports the runner's pooled median across 15 calls. The raw files retain the command, process samples, fixture hashes, workspace breakdowns and sampled RSS fields.
+Each paired case used three fresh processes, one warm-up and five measured calls per process. Input generation and schema setup were outside timed calls. The verifier checked exact results and fixture hashes. The table reports the pooled median across 15 calls. The [raw result](phase-0.7-final.json) retains the command, process samples, fixture hashes, workspace breakdowns and sampled RSS fields.
 
-## Candidate versus predecessor
+## Candidate versus the previous Phase 0.7 candidate
 
-| Workload | Candidate | Predecessor | Change |
+| Workload | Candidate | Previous candidate | Change |
 | --- | ---: | ---: | ---: |
-| 500K nested JSON strict report, sparse failures | 2,631.17 ms | 2,998.89 ms | −12.3% |
-| 500K prepared Python rows, valid | 783.22 ms | 977.60 ms | −19.9% |
-| 10K Python retained dictionaries, valid | 14.30 ms | 18.77 ms | −23.8% |
-| 10K JSON retained dictionaries, valid | 78.25 ms | 95.48 ms | −18.0% |
-| 10K Python rows, 64-code-point text | 19.01 ms | 32.87 ms | −42.2% |
-| 10K Python rows, 128-code-point text | 24.34 ms | 44.01 ms | −44.7% |
-| JSON sibling objects, 100K children at width 10 | 14.69 ms | 15.42 ms | −4.7% |
-| JSON sibling objects, 100K children at width 100 | 13.91 ms | 19.50 ms | −28.7% |
-| JSON sibling objects, 100K children at width 1,000 | 13.62 ms | 61.61 ms | −77.9% |
-| 500K complete Arrow orders, sparse failures | 309.79 ms | 313.48 ms | −1.2% |
-| 500K Arrow quantity projection, sparse failures | 74.06 ms | 73.80 ms | +0.4% |
+| 500K nested JSON strict report, sparse failures | 2,296.46 ms | 2,984.01 ms | −23.0% |
+| 500K prepared Python rows, valid | 721.66 ms | 968.95 ms | −25.5% |
+| 10K Python retained dictionaries, valid | 14.24 ms | 18.78 ms | −24.2% |
+| 10K JSON retained dictionaries, valid | 70.49 ms | 95.88 ms | −26.5% |
+| 10K Python rows, 64-code-point text | 17.97 ms | 32.19 ms | −44.2% |
+| 10K Python rows, 128-code-point text | 23.41 ms | 43.93 ms | −46.7% |
+| 10K JSON rows, reversed keys | 51.06 ms | 60.70 ms | −15.9% |
+| 10K JSON rows, shuffled keys | 52.34 ms | 65.05 ms | −19.5% |
+| 100K JSON children, width 10 | 13.03 ms | 15.39 ms | −15.3% |
+| 100K JSON children, width 100 | 11.92 ms | 19.29 ms | −38.2% |
+| 100K JSON children, width 1,000 | 11.64 ms | 60.38 ms | −80.7% |
+| 500K complete Arrow orders, sparse failures | 307.63 ms | 307.51 ms | +0.0% |
+| 500K Arrow quantity projection, sparse failures | 72.61 ms | 73.73 ms | −1.5% |
 
-![Candidate latency relative to the immediate predecessor, including the unchanged Arrow cases](../benchmark-graphics/phase-0.7-optimization-results.png)
+![Latency change for the final candidate relative to the previous Phase 0.7 candidate](../benchmark-graphics/phase-0.7-optimization-results.png)
 
-The Python text-length probes used the same 10K row count. JSON results were mixed for long text: the candidate was 1.5% faster at 64 code points and 0.4% faster at 128. The selected 100K flat JSON control measured 4.74 ms on the candidate, 4.80 ms on the predecessor and 4.23 ms on the published wheel; the candidate was 12.1% slower than published 0.6.0, below the documented 15% repeatable-investigation threshold. This run did not rebuild the published 0.6.0 source locally to isolate that difference.
+The flat 100K JSON control was 4.75 ms on the final candidate, 4.74 ms on the previous candidate and 4.30 ms on the published 0.6.0 wheel. That is a 0.3% change against the previous Phase 0.7 candidate and 10.5% slower than the published wheel, below the documented 15% repeatable-investigation threshold. This control has a separate flat dispatch path; the run did not rebuild published 0.6.0 source locally to isolate the difference.
 
-The complete candidate/predecessor run is in [phase-0.7-optimization.json](phase-0.7-optimization.json). The fixed-shape workspace run is in [phase-0.7-capacity.json](phase-0.7-capacity.json): managed Arrow workspace remained exactly 81,936 bytes at 100K, 1M and 5M rows for both candidate and predecessor.
+The selected results and flat control were measured in [phase-0.7-final.json](phase-0.7-final.json). Earlier baseline attribution remains in [phase-0.7-optimization.json](phase-0.7-optimization.json). The fixed-shape workspace run is in [phase-0.7-capacity.json](phase-0.7-capacity.json): managed Arrow workspace remained exactly 81,936 bytes at 100K, 1M and 5M rows for both builds.
 
 ![Managed Arrow workspace at fixed schema and worker count from 100K through 5M rows](../benchmark-graphics/phase-0.7-workspace-capacity.png)
 
-Managed bytes are reported separately from producer buffers and RSS measurements.
+Managed bytes are reported separately from producer buffers and sampled process RSS.
+
+## Measured implementation decisions
+
+- The JSON reader scopes duplicate-key entries and their byte storage to the current open objects, while preserving ancestor keys and cumulative member limits.
+- Nested schema fields cache interpreter-owned Python key objects for JSON output. Python row scanning checks the expected exact-string key first and keeps the fallback lookup.
+- Python row text validation uses a bounded inline UCS-4 buffer through 128 code points. Its scratch is included in managed workspace accounting, and invalid Unicode and validation precedence remain covered by tests.
+- The JSON scanner now streams nested struct members while they arrive in schema order. At the first ordering mismatch it retains and processes the remaining object in declaration order. Root objects still use the validated collection prepass, preserving syntax, duplicate-key and limit error precedence. The final paired run improved the 500K strict report by 23.0%; ordered and reversed/shuffled inputs and retained output were also measured.
+- Python row traversal moves an owned dictionary entry into the recursive scan and restores it after scanning, avoiding one redundant reference clone while keeping the owner alive through recursion. The isolated 500K valid-row probe improved 6.5%; the retained-output probe changed by 0.8%, within variation. The integrated final run improved the 500K case by 25.5% against the previous Phase 0.7 candidate.
+- Direct streaming of unconstrained list arrays was measured and removed: the 500K report was only 0.8% faster, while retained output was unchanged within measurement noise. See [the array stream probe](phase-0.7-array-stream-probe.json). The isolated ownership and nested-object stream probes are [here](phase-0.7-python-ownership-probe.json) and [here](phase-0.7-nested-object-stream-probe.json).
+- The benchmark runner records installed wheel and native-module hashes, source revisions, build flags and fixtures. It supports paired predecessor builds, selected workloads, sibling-width probes and flat-versus-nested path smoke checks.
+
+The remaining larger release matrix, owner review and universal Phase 0.7 acceptance gates are still required before release.
 
 ## Arrow optimization decision
 
@@ -48,12 +62,8 @@ The per-schema bound-view prototype was slower in two paired 500K runs. The full
 
 The final candidate keeps the existing general Arrow traversal. No Arrow fast path or extra Arrow view reservation remains in source.
 
-## Implemented changes and remaining work
+## Verification and release status
 
-- The JSON reader releases duplicate-key entries and their byte storage when each object closes, while preserving ancestor keys and cumulative member limits.
-- Nested schema fields cache interpreter-owned Python key objects for JSON output. Python row scanning checks the expected exact-string key first and retains the existing fallback lookup.
-- Python row text validation uses a bounded inline UCS-4 buffer through 128 code points. The added scratch is included in managed workspace accounting, and invalid Unicode and validation precedence remain covered by tests.
-- The benchmark runner records installed wheel and native-module hashes, source revisions, build flags and fixtures. It supports paired predecessor builds, selected workloads, sibling-width probes and flat-versus-nested path smoke checks.
-- Direct JSON replay reduction and further reference-ownership changes remain unimplemented. The larger release matrix, owner review, and remaining universal phase gates are still required before release.
+The candidate was rebuilt and installed before the final full suite. The verification wheel SHA-256 was `ee5fd2d1df778e4aabbef92d543770d2672892dc9b96edbcfbdd6f3cb771c6e1`; its native module hash matched the measured candidate above. Rust formatting, Clippy with warnings denied, and all 10 Rust library tests passed. The full installed-wheel Python suite passed with **1,072 passed, 1 skipped**. Mypy reported no issues in the 10 checked Python source files, and Ruff passed on all changed Python files.
 
-Rust formatting, Clippy, 10 Rust unit tests, changed-file Ruff checks, and the full installed-wheel Python suite passed. The installed-wheel suite reported **1,071 passed, 1 skipped**. These local checks do not pass the Phase 0.7 release gates.
+The repository-wide `ruff check .` still reports 82 diagnostics in files outside this change; the changed Python files pass. This local implementation evidence does not satisfy the broader Phase 0.7 acceptance matrix. The release gates and owner review remain pending.

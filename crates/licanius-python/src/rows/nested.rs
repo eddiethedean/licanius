@@ -616,7 +616,7 @@ impl NestedSchema {
                 root_field
             };
             let slot_index = slot_start + index;
-            let Some(entry) = workspace.slots[slot_index].as_ref() else {
+            let Some(mut entry) = workspace.slots[slot_index].take() else {
                 workspace.record(
                     NestedIssue {
                         row,
@@ -631,10 +631,9 @@ impl NestedSchema {
                 valid = false;
                 continue;
             };
-            let child_value = entry.value.clone_ref(value.py());
             let (child_valid, replacement) = self.scan_node::<COERCE, OUTPUT>(
                 &field.node,
-                child_value.bind(value.py()),
+                entry.value.bind(value.py()),
                 row,
                 child_root,
                 path,
@@ -648,12 +647,10 @@ impl NestedSchema {
             )?;
             valid &= child_valid;
             if let Some(replacement) = replacement {
-                workspace.slots[slot_index]
-                    .as_mut()
-                    .expect("field slot exists")
-                    .replacement = Some(replacement);
+                entry.replacement = Some(replacement);
                 any_changed = true;
             }
+            workspace.slots[slot_index] = Some(entry);
         }
         let pending_end = workspace.pending.len();
         for index in pending_start..pending_end {

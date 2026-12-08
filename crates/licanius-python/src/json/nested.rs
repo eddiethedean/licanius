@@ -14,7 +14,7 @@ use crate::errors::{
     NativeCountOverflowError, NativeJsonDocumentError, NativeLimitExceededError,
     NativeMemoryBudgetError, NativeUnsupportedInputError, map_core_error, memory_budget_error,
 };
-use crate::rows::nested::{NestedSchema, Node};
+use crate::rows::nested::{Field, NestedSchema, Node};
 use crate::scalar_conversion::{parse_json_number, parse_text_value};
 
 use super::output::box_scalar;
@@ -40,6 +40,23 @@ struct MemberSpan {
     extra_name: Option<CapturedName>,
     start: usize,
     end: usize,
+}
+
+#[derive(Clone, Copy)]
+struct StructContext {
+    row: u64,
+    root_field: Option<u32>,
+    path: [PathSegment; MAX_PATH],
+    path_len: usize,
+    json_depth: usize,
+    valid_before: u64,
+}
+
+struct MemberRange {
+    base: usize,
+    end: usize,
+    object_end: usize,
+    first_field: usize,
 }
 
 struct Workspace {
@@ -477,87 +494,41 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     )?;
                     return Ok(None);
                 }
-                let (base, end, object_end) = self.collect_object(lookup, json_depth)?;
-                let valid_before = self.workspace.error_count;
-                let mut output_object = self.output.as_ref().map(|_| self.builder.object());
-                for (index, field) in fields.iter().enumerate() {
-                    if path_len >= MAX_PATH {
-                        return Err(ScanError::Reader(ReadError::Limit {
-                            name: "max_depth",
-                            value: MAX_PATH,
-                        }));
-                    }
-                    let member_index = (base..end)
-                        .find(|&slot| self.workspace.members[slot].field_index == Some(index));
-                    let mut child_path = path;
-                    child_path[path_len] = PathSegment::Field(field.name_id);
-                    let Some(member_index) = member_index else {
-                        self.record(
-                            row,
-                            if root_field.is_none() {
-                                Some(index as u32)
-                            } else {
-                                root_field
-                            },
-                            ErrorCode::MissingField,
-                            child_path,
-                            path_len + 1,
-                            None,
-                        )?;
-                        output_object = None;
-                        continue;
-                    };
-                    let member = self.workspace.members[member_index].clone();
-                    self.reader.reset_for_replay(&mut self.workspace.reader);
-                    self.reader.seek(member.start);
-                    let child_root = root_field.or(Some(index as u32));
-                    let value = self.scan_node(
-                        &field.node,
-                        row,
-                        child_root,
-                        child_path,
-                        path_len + 1,
-                        json_depth + 1,
-                    )?;
-                    if self.reader.cursor() != member.end {
-                        return Err(ScanError::Reader(self.reader.syntax_error()));
-                    }
-                    if let (Some(object), Some(value)) = (&output_object, value) {
-                        self.builder
-                            .set(object, field.name_id, value)
-                            .map_err(ScanError::Output)?;
-                    } else if self.workspace.error_count != valid_before {
-                        output_object = None;
-                    }
-                }
-                // Extras follow all declared descendants, preserving their
-                // original object order.
-                for slot in base..end {
-                    let member = self.workspace.members[slot].clone();
-                    if let Some(name) = member.extra_name {
-                        let mut extra_path = path;
-                        let extra_len = if path_len < MAX_PATH {
-                            extra_path[path_len] = PathSegment::Extra;
-                            path_len + 1
-                        } else {
-                            path_len
-                        };
-                        self.record(
+                if path_len != 0 {
+                    return self.scan_nested_struct(
+                        fields,
+                        lookup,
+                        StructContext {
                             row,
                             root_field,
-                            ErrorCode::ExtraField,
-                            extra_path,
-                            extra_len,
-                            Some(name),
-                        )?;
-                        output_object = None;
-                    }
+                            path,
+                            path_len,
+                            json_depth,
+                            valid_before: self.workspace.error_count,
+                        },
+                    );
                 }
-                self.workspace.members.truncate(base);
-                self.reader.seek(object_end);
-                if self.workspace.error_count != valid_before {
-                    output_object = None;
-                }
+                let (base, end, object_end) = self.collect_object(lookup, json_depth)?;
+                let context = StructContext {
+                    row,
+                    root_field,
+                    path,
+                    path_len,
+                    json_depth,
+                    valid_before: self.workspace.error_count,
+                };
+                let mut output_object = self.output.as_ref().map(|_| self.builder.object());
+                self.scan_collected_struct(
+                    fields,
+                    context,
+                    MemberRange {
+                        base,
+                        end,
+                        object_end,
+                        first_field: 0,
+                    },
+                    &mut output_object,
+                )?;
                 Ok(output_object.map(|value| self.builder.object_value(value)))
             }
             Node::List {
@@ -688,6 +659,218 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             }
         }
         Ok((base, self.workspace.members.len(), self.reader.cursor()))
+    }
+
+    fn scan_nested_struct(
+        &mut self,
+        fields: &[Field],
+        lookup: &std::collections::HashMap<String, usize>,
+        context: StructContext,
+    ) -> Result<Option<O::Value>, ScanError<O::Error>> {
+        let (_object, empty) = self
+            .reader
+            .begin_object(&mut self.workspace.reader, context.json_depth)?;
+        let mut output_object = self.output.as_ref().map(|_| self.builder.object());
+        let mut processed = 0usize;
+        let mut closed = empty;
+
+        while !closed {
+            let _offset = self.reader.decode_object_key(&mut self.workspace.reader)?;
+            let key = std::str::from_utf8(&self.workspace.reader.string_scratch)
+                .map_err(|_| ScanError::Reader(self.reader.syntax_error()))?;
+            let field_index = lookup.get(key).copied();
+            if field_index == Some(processed) {
+                let field = &fields[processed];
+                self.reader.require_colon()?;
+                if context.path_len >= MAX_PATH {
+                    return Err(ScanError::Reader(ReadError::Limit {
+                        name: "max_depth",
+                        value: MAX_PATH,
+                    }));
+                }
+                let mut child_path = context.path;
+                child_path[context.path_len] = PathSegment::Field(field.name_id);
+                let child_root = context.root_field.or(Some(processed as u32));
+                let value = self.scan_node(
+                    &field.node,
+                    context.row,
+                    child_root,
+                    child_path,
+                    context.path_len + 1,
+                    context.json_depth + 1,
+                )?;
+                if let (Some(object), Some(value)) = (&output_object, value) {
+                    self.builder
+                        .set(object, field.name_id, value)
+                        .map_err(ScanError::Output)?;
+                } else if self.workspace.error_count != context.valid_before {
+                    output_object = None;
+                }
+                processed += 1;
+                closed = self
+                    .reader
+                    .finish_object_member(&mut self.workspace.reader)?;
+                continue;
+            }
+
+            let extra_name = field_index.is_none().then(|| CapturedName::new(key));
+            let (base, end, object_end) =
+                self.collect_object_tail(lookup, context.json_depth, field_index, extra_name)?;
+            self.scan_collected_struct(
+                fields,
+                context,
+                MemberRange {
+                    base,
+                    end,
+                    object_end,
+                    first_field: processed,
+                },
+                &mut output_object,
+            )?;
+            return Ok(output_object.map(|value| self.builder.object_value(value)));
+        }
+
+        let base = self.workspace.members.len();
+        self.scan_collected_struct(
+            fields,
+            context,
+            MemberRange {
+                base,
+                end: base,
+                object_end: self.reader.cursor(),
+                first_field: processed,
+            },
+            &mut output_object,
+        )?;
+        Ok(output_object.map(|value| self.builder.object_value(value)))
+    }
+
+    fn collect_object_tail(
+        &mut self,
+        lookup: &std::collections::HashMap<String, usize>,
+        depth: usize,
+        mut field_index: Option<usize>,
+        mut extra_name: Option<CapturedName>,
+    ) -> Result<(usize, usize, usize), ScanError<O::Error>> {
+        let base = self.workspace.members.len();
+        loop {
+            self.reader.require_colon()?;
+            let start = self.reader.cursor();
+            self.reader
+                .skip_value(&mut self.workspace.reader, depth + 1)?;
+            let end = self.reader.cursor();
+            if self.workspace.members.len() == MAX_RECORD_MEMBERS {
+                return Err(ReadError::Limit {
+                    name: "max_record_members",
+                    value: MAX_RECORD_MEMBERS,
+                }
+                .into());
+            }
+            self.workspace.members.push(MemberSpan {
+                field_index,
+                extra_name,
+                start,
+                end,
+            });
+            if self
+                .reader
+                .finish_object_member(&mut self.workspace.reader)?
+            {
+                break;
+            }
+            let _offset = self.reader.decode_object_key(&mut self.workspace.reader)?;
+            let key = std::str::from_utf8(&self.workspace.reader.string_scratch)
+                .map_err(|_| ScanError::Reader(self.reader.syntax_error()))?;
+            field_index = lookup.get(key).copied();
+            extra_name = field_index.is_none().then(|| CapturedName::new(key));
+        }
+        Ok((base, self.workspace.members.len(), self.reader.cursor()))
+    }
+
+    fn scan_collected_struct(
+        &mut self,
+        fields: &[Field],
+        context: StructContext,
+        members: MemberRange,
+        output_object: &mut Option<O::Object>,
+    ) -> Result<(), ScanError<O::Error>> {
+        for (index, field) in fields.iter().enumerate().skip(members.first_field) {
+            if context.path_len >= MAX_PATH {
+                return Err(ScanError::Reader(ReadError::Limit {
+                    name: "max_depth",
+                    value: MAX_PATH,
+                }));
+            }
+            let member_index = (members.base..members.end)
+                .find(|&slot| self.workspace.members[slot].field_index == Some(index));
+            let mut child_path = context.path;
+            child_path[context.path_len] = PathSegment::Field(field.name_id);
+            let Some(member_index) = member_index else {
+                self.record(
+                    context.row,
+                    if context.root_field.is_none() {
+                        Some(index as u32)
+                    } else {
+                        context.root_field
+                    },
+                    ErrorCode::MissingField,
+                    child_path,
+                    context.path_len + 1,
+                    None,
+                )?;
+                *output_object = None;
+                continue;
+            };
+            let member = self.workspace.members[member_index].clone();
+            self.reader.reset_for_replay(&mut self.workspace.reader);
+            self.reader.seek(member.start);
+            let child_root = context.root_field.or(Some(index as u32));
+            let value = self.scan_node(
+                &field.node,
+                context.row,
+                child_root,
+                child_path,
+                context.path_len + 1,
+                context.json_depth + 1,
+            )?;
+            if self.reader.cursor() != member.end {
+                return Err(ScanError::Reader(self.reader.syntax_error()));
+            }
+            if let (Some(object), Some(value)) = (output_object.as_ref(), value) {
+                self.builder
+                    .set(object, field.name_id, value)
+                    .map_err(ScanError::Output)?;
+            } else if self.workspace.error_count != context.valid_before {
+                *output_object = None;
+            }
+        }
+        for slot in members.base..members.end {
+            let member = self.workspace.members[slot].clone();
+            if let Some(name) = member.extra_name {
+                let mut extra_path = context.path;
+                let extra_len = if context.path_len < MAX_PATH {
+                    extra_path[context.path_len] = PathSegment::Extra;
+                    context.path_len + 1
+                } else {
+                    context.path_len
+                };
+                self.record(
+                    context.row,
+                    context.root_field,
+                    ErrorCode::ExtraField,
+                    extra_path,
+                    extra_len,
+                    Some(name),
+                )?;
+                *output_object = None;
+            }
+        }
+        self.workspace.members.truncate(members.base);
+        self.reader.seek(members.object_end);
+        if self.workspace.error_count != context.valid_before {
+            *output_object = None;
+        }
+        Ok(())
     }
 
     fn scan_scalar(
