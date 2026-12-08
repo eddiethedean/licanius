@@ -1,0 +1,1522 @@
+{
+  "candidate": {
+    "native_module_sha256": "43e2709e988f419d9dbd12336437644b4914b96be01b57a113e8c46a3b284aaa",
+    "source_manifest_sha256": "4ed6b04d6af2f0abd09a419f9a989c26cf8409f66fae6a117ebb91b0052f0de7",
+    "source_revision": "2b8f5088e3d3f6b312fea5b42f56f9b0461ad41d",
+    "wheel_sha256": "5f71c160983fd93b20b032a0411ae677b0b71e48bcb1ffcef1c3d85281ae1df4"
+  },
+  "date": "2026-12-07",
+  "decisions": {
+    "json_output": "The same parsing path remains active. CPython cyclic-GC collection accounts for 19.0% of self samples on this trace, with allocator/container traversal adding further cost. In three counterbalanced fresh-process pairs, disabling GC for the complete timed loop reduced median latency by 16.1%; Licanius still needs about 44.1% further reduction to tie msgspec. GC state is process-wide and the experiment is not safe to turn into a library toggle; investigate scoped construction/tracking only if normal GC semantics are preserved.",
+    "json_output_construction": "The output profile attributes 19.04% of self samples to cyclic-GC collection. A counterbalanced GC-disabled diagnostic reduced timed-loop latency 16.09%, but still required another 44.11% reduction to tie msgspec TypedDict. PyO3 0.29 has no safe dictionary-capacity constructor and its FFI omits private _PyDict_NewPresized; using it would require a private unsafe FFI call outside the project safety boundary. Do not change process-wide GC or use the private API.",
+    "json_report_only": "The dominant self samples are borrowed-string/UTF-8 processing and hashing/key tracking; object construction is absent. This supports focusing JSON work on records and key replay, not a scanner rewrite without more evidence.",
+    "python_rows": "The 100K nested self profile attributes 34.4% to scan_node/scan_struct combined and 10.5% to text validation. Ordered pointer identity did not beat noise, an all-key pointer map regressed by 6.2% to 15.2%, and direct scalar validation regressed ordered valid/sparse cases by 1.7%/4.4%. Keep these prototypes out of production and direct the next work toward measured output construction or other evidenced costs."
+  },
+  "gc_probe": {
+    "case": "10K valid JSON rows, coerce_json normalized output",
+    "disabled_collection_delta_per_9_calls_median": [
+      0,
+      0,
+      0
+    ],
+    "disabled_process_medians_ns": [
+      46447291,
+      46666917,
+      46395417
+    ],
+    "enabled_collection_delta_per_9_calls_median": [
+      2097,
+      190,
+      17
+    ],
+    "enabled_process_medians_ns": [
+      55356000,
+      55499625,
+      55620292
+    ],
+    "interpretation": "Disabling cyclic GC for the entire timed loop is a diagnostic upper bound, not a proposed library behavior. It reduces time by less than the remaining msgspec gap and may defer process-wide collections.",
+    "median_disabled_ns": 46447291,
+    "median_enabled_ns": 55499625,
+    "paired_median_reduction_percent": 16.09,
+    "remaining_reduction_to_msgspec_percent": 44.11,
+    "rounds": [
+      {
+        "disabled_collections_delta": [
+          0,
+          0,
+          0
+        ],
+        "enabled_collections_delta": [
+          2097,
+          190,
+          17
+        ],
+        "gc_disabled_median_ns": 46447291,
+        "gc_disabled_samples_ns": [
+          47468125,
+          46169000,
+          46447291,
+          47290666,
+          47120250,
+          46688292,
+          46131417,
+          45883958,
+          46160792
+        ],
+        "gc_enabled_median_ns": 55356000,
+        "gc_enabled_samples_ns": [
+          51788583,
+          53522500,
+          54287375,
+          55356000,
+          55587333,
+          55240208,
+          55359416,
+          55450417,
+          55661292
+        ],
+        "measurement_order": [
+          "enabled",
+          "disabled"
+        ],
+        "round": 1
+      },
+      {
+        "disabled_collections_delta": [
+          0,
+          0,
+          0
+        ],
+        "enabled_collections_delta": [
+          2097,
+          190,
+          17
+        ],
+        "gc_disabled_median_ns": 46666917,
+        "gc_disabled_samples_ns": [
+          46679584,
+          46933458,
+          46666917,
+          46060500,
+          46636292,
+          46627625,
+          46221958,
+          46673708,
+          47107666
+        ],
+        "gc_enabled_median_ns": 55499625,
+        "gc_enabled_samples_ns": [
+          53259375,
+          55190792,
+          55621292,
+          54315958,
+          55089875,
+          55499625,
+          56586166,
+          55948625,
+          56587291
+        ],
+        "measurement_order": [
+          "disabled",
+          "enabled"
+        ],
+        "round": 2
+      },
+      {
+        "disabled_collections_delta": [
+          0,
+          0,
+          0
+        ],
+        "enabled_collections_delta": [
+          2097,
+          190,
+          17
+        ],
+        "gc_disabled_median_ns": 46395417,
+        "gc_disabled_samples_ns": [
+          46343083,
+          46468625,
+          46798875,
+          46395417,
+          45868541,
+          46827625,
+          46562042,
+          46333375,
+          46153792
+        ],
+        "gc_enabled_median_ns": 55620292,
+        "gc_enabled_samples_ns": [
+          54392542,
+          55327666,
+          55142625,
+          55620292,
+          55559708,
+          56418833,
+          56693958,
+          56655125,
+          56445250
+        ],
+        "measurement_order": [
+          "enabled",
+          "disabled"
+        ],
+        "round": 3
+      }
+    ]
+  },
+  "host": {
+    "platform": "macOS 26.7.3 ARM64",
+    "profiler": "Instruments Time Profiler 26.0, 1 ms sample weight",
+    "python": "3.11.14"
+  },
+  "method": "One 10\u201312 second sample window per workload after fixture construction, schema compilation and correctness preflight. Top-frame weights estimate exclusive CPU samples; selected call-tree weights are inclusive. Sampling profiles identify hotspots and do not replace timed benchmark sessions.",
+  "privacy_note": "Only sanitized symbol names, fixture hashes, timing samples, artifact hashes, and methodology are retained. Raw Instruments trace bundles, exported call-sample XML, process environments, and sampled RSS values are excluded.",
+  "profiles": {
+    "flat_control": {
+      "engine": "native_rows",
+      "rows": 100000,
+      "sample_count": 10618,
+      "sampling_period_ms": 1,
+      "selected_inclusive_sample_seconds": {
+        "_native::rows::scalar::RowRule::strict": 2.999,
+        "_native::rows::validate": 10.213
+      },
+      "top_self_samples": {
+        "PyDict_Next": {
+          "sample_weight_ns": 1163000000,
+          "share_percent": 10.95
+        },
+        "PyDict_Size": {
+          "sample_weight_ns": 1010000000,
+          "share_percent": 9.51
+        },
+        "PyIter_Next": {
+          "sample_weight_ns": 281000000,
+          "share_percent": 2.65
+        },
+        "PyLong_AsLong": {
+          "sample_weight_ns": 294000000,
+          "share_percent": 2.77
+        },
+        "PyLong_AsUnsignedLongLong": {
+          "sample_weight_ns": 404000000,
+          "share_percent": 3.8
+        },
+        "PyType_GetFlags": {
+          "sample_weight_ns": 138000000,
+          "share_percent": 1.3
+        },
+        "_PyEval_EvalFrameDefault": {
+          "sample_weight_ns": 11000000,
+          "share_percent": 0.1
+        },
+        "_PyEval_Vector": {
+          "sample_weight_ns": 2000000,
+          "share_percent": 0.02
+        },
+        "_PyFrame_Clear": {
+          "sample_weight_ns": 2000000,
+          "share_percent": 0.02
+        },
+        "_PyLong_AsByteArray": {
+          "sample_weight_ns": 1392000000,
+          "share_percent": 13.11
+        },
+        "_Py_DecRef": {
+          "sample_weight_ns": 1207000000,
+          "share_percent": 11.37
+        },
+        "_Py_IncRef": {
+          "sample_weight_ns": 948000000,
+          "share_percent": 8.93
+        },
+        "_Py_dict_lookup": {
+          "sample_weight_ns": 1000000,
+          "share_percent": 0.01
+        },
+        "_native::rows::scalar::RowRule::strict": {
+          "sample_weight_ns": 752000000,
+          "share_percent": 7.08
+        },
+        "_native::rows::validate": {
+          "sample_weight_ns": 2158000000,
+          "share_percent": 20.32
+        },
+        "_platform_memcmp": {
+          "sample_weight_ns": 2000000,
+          "share_percent": 0.02
+        },
+        "_platform_memset": {
+          "sample_weight_ns": 271000000,
+          "share_percent": 2.55
+        },
+        "dictresize": {
+          "sample_weight_ns": 2000000,
+          "share_percent": 0.02
+        },
+        "listiter_next": {
+          "sample_weight_ns": 225000000,
+          "share_percent": 2.12
+        },
+        "memset": {
+          "sample_weight_ns": 70000000,
+          "share_percent": 0.66
+        },
+        "pymalloc_alloc": {
+          "sample_weight_ns": 4000000,
+          "share_percent": 0.04
+        },
+        "pyo3::conversions::std::num::_$LT$impl$u20$pyo3..conversion..FromPyObject$u20$for$u20$u64$GT$::extract": {
+          "sample_weight_ns": 155000000,
+          "share_percent": 1.46
+        },
+        "pyo3::types::iterator::_$LT$impl$u20$core..iter..traits..iterator..Iterator$u20$for$u20$pyo3..instance..Bound$LT$pyo3..types..iterator..PyIterator$GT$$GT$::next": {
+          "sample_weight_ns": 101000000,
+          "share_percent": 0.95
+        },
+        "unicodekeys_lookup_unicode": {
+          "sample_weight_ns": 3000000,
+          "share_percent": 0.03
+        },
+        "wrapperdescr_call": {
+          "sample_weight_ns": 2000000,
+          "share_percent": 0.02
+        }
+      },
+      "trace_duration_seconds": 11.03415,
+      "variant": "valid",
+      "weighted_cpu_sample_seconds": 10.618,
+      "workload": "flat prepared-row control"
+    },
+    "json_normalized_output": {
+      "engine": "native_json",
+      "fixture_sha256": "44782279810921367f24bfeb66d6a8a5dbc163d14778fb73e0857b7165fcda0a",
+      "rows": 10000,
+      "sample_count": 12072,
+      "sampling_period_ms": 1,
+      "selected_inclusive_sample_seconds": {
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_collected_struct": 8.71,
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_nested_struct": 6.564,
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_node": 11.287,
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_scalar": 1.639,
+        "_native::json::validate": 11.327
+      },
+      "top_self_samples": {
+        "_$LT$core..hash..sip..Hasher$LT$S$GT$$u20$as$u20$core..hash..Hasher$GT$::write": {
+          "sample_weight_ns": 508000000,
+          "share_percent": 4.21
+        },
+        "_PyObject_Free": {
+          "sample_weight_ns": 260000000,
+          "share_percent": 2.15
+        },
+        "_RNvNtNtCs6sq8b9ugfBC_4core3str8converts9from_utf8": {
+          "sample_weight_ns": 636000000,
+          "share_percent": 5.27
+        },
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_collected_struct": {
+          "sample_weight_ns": 131000000,
+          "share_percent": 1.09
+        },
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_nested_struct": {
+          "sample_weight_ns": 285000000,
+          "share_percent": 2.36
+        },
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_node": {
+          "sample_weight_ns": 465000000,
+          "share_percent": 3.85
+        },
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_scalar": {
+          "sample_weight_ns": 264000000,
+          "share_percent": 2.19
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::decode_borrowable_key": {
+          "sample_weight_ns": 221000000,
+          "share_percent": 1.83
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::finish_object_member": {
+          "sample_weight_ns": 344000000,
+          "share_percent": 2.85
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::parse_number": {
+          "sample_weight_ns": 166000000,
+          "share_percent": 1.38
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::parse_string": {
+          "sample_weight_ns": 221000000,
+          "share_percent": 1.83
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::require_colon": {
+          "sample_weight_ns": 173000000,
+          "share_percent": 1.43
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::skip_value": {
+          "sample_weight_ns": 255000000,
+          "share_percent": 2.11
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::track_borrowable_key": {
+          "sample_weight_ns": 186000000,
+          "share_percent": 1.54
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::try_borrow_string": {
+          "sample_weight_ns": 627000000,
+          "share_percent": 5.19
+        },
+        "dict_traverse": {
+          "sample_weight_ns": 205000000,
+          "share_percent": 1.7
+        },
+        "dictkeys_decref": {
+          "sample_weight_ns": 185000000,
+          "share_percent": 1.53
+        },
+        "gc_collect_main": {
+          "sample_weight_ns": 2298000000,
+          "share_percent": 19.04
+        },
+        "hashbrown::map::HashMap$LT$K$C$V$C$S$C$A$GT$::get": {
+          "sample_weight_ns": 200000000,
+          "share_percent": 1.66
+        },
+        "licanius_core::numeric::check_scalar": {
+          "sample_weight_ns": 144000000,
+          "share_percent": 1.19
+        },
+        "list_traverse": {
+          "sample_weight_ns": 490000000,
+          "share_percent": 4.06
+        },
+        "pymalloc_alloc": {
+          "sample_weight_ns": 557000000,
+          "share_percent": 4.61
+        },
+        "unicode_decode_utf8": {
+          "sample_weight_ns": 155000000,
+          "share_percent": 1.28
+        },
+        "visit_decref": {
+          "sample_weight_ns": 452000000,
+          "share_percent": 3.74
+        },
+        "visit_reachable": {
+          "sample_weight_ns": 383000000,
+          "share_percent": 3.17
+        }
+      },
+      "trace_duration_seconds": 12.671221,
+      "variant": "valid",
+      "weighted_cpu_sample_seconds": 12.072,
+      "workload": "json_normalized_output"
+    },
+    "json_report_only": {
+      "engine": "native_json",
+      "fixture_sha256": "44782279810921367f24bfeb66d6a8a5dbc163d14778fb73e0857b7165fcda0a",
+      "rows": 10000,
+      "sample_count": 10151,
+      "sampling_period_ms": 1,
+      "selected_inclusive_sample_seconds": {
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_collected_struct": 5.708,
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_nested_struct": 4.667,
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_node": 10.101,
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_scalar": 1.762,
+        "_native::json::validate": 10.148
+      },
+      "top_self_samples": {
+        "_$LT$core..hash..sip..Hasher$LT$S$GT$$u20$as$u20$core..hash..Hasher$GT$::write": {
+          "sample_weight_ns": 873000000,
+          "share_percent": 8.6
+        },
+        "_RNvNtNtCs6sq8b9ugfBC_4core3str8converts9from_utf8": {
+          "sample_weight_ns": 1171000000,
+          "share_percent": 11.54
+        },
+        "_RNvXs2_NtNtCs6sq8b9ugfBC_4core3num11float_parsedNtNtNtB9_3str6traits7FromStr8from_str": {
+          "sample_weight_ns": 120000000,
+          "share_percent": 1.18
+        },
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_collected_struct": {
+          "sample_weight_ns": 202000000,
+          "share_percent": 1.99
+        },
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_nested_struct": {
+          "sample_weight_ns": 489000000,
+          "share_percent": 4.82
+        },
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_node": {
+          "sample_weight_ns": 899000000,
+          "share_percent": 8.86
+        },
+        "_native::json::nested::Scanner$LT$O$C$F$GT$::scan_scalar": {
+          "sample_weight_ns": 332000000,
+          "share_percent": 3.27
+        },
+        "_native::json::nested::parse_string_leaf": {
+          "sample_weight_ns": 75000000,
+          "share_percent": 0.74
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::begin_object": {
+          "sample_weight_ns": 262000000,
+          "share_percent": 2.58
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::count_array_values": {
+          "sample_weight_ns": 119000000,
+          "share_percent": 1.17
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::decode_borrowable_key": {
+          "sample_weight_ns": 377000000,
+          "share_percent": 3.71
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::finish_object_member": {
+          "sample_weight_ns": 576000000,
+          "share_percent": 5.67
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::parse_number": {
+          "sample_weight_ns": 378000000,
+          "share_percent": 3.72
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::parse_string": {
+          "sample_weight_ns": 407000000,
+          "share_percent": 4.01
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::require_colon": {
+          "sample_weight_ns": 328000000,
+          "share_percent": 3.23
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::skip_value": {
+          "sample_weight_ns": 388000000,
+          "share_percent": 3.82
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::track_borrowable_key": {
+          "sample_weight_ns": 352000000,
+          "share_percent": 3.47
+        },
+        "_native::json::reader::JsonReader$LT$F$GT$::try_borrow_string": {
+          "sample_weight_ns": 1317000000,
+          "share_percent": 12.97
+        },
+        "_native::scalar_conversion::parse_json_number": {
+          "sample_weight_ns": 104000000,
+          "share_percent": 1.02
+        },
+        "_platform_memcmp": {
+          "sample_weight_ns": 107000000,
+          "share_percent": 1.05
+        },
+        "core::hash::BuildHasher::hash_one": {
+          "sample_weight_ns": 284000000,
+          "share_percent": 2.8
+        },
+        "hashbrown::map::HashMap$LT$K$C$V$C$S$C$A$GT$::get": {
+          "sample_weight_ns": 410000000,
+          "share_percent": 4.04
+        },
+        "licanius_core::numeric::check_float": {
+          "sample_weight_ns": 60000000,
+          "share_percent": 0.59
+        },
+        "licanius_core::numeric::check_scalar": {
+          "sample_weight_ns": 222000000,
+          "share_percent": 2.19
+        },
+        "licanius_core::schema::CompiledField::check_scalar": {
+          "sample_weight_ns": 69000000,
+          "share_percent": 0.68
+        }
+      },
+      "trace_duration_seconds": 10.837945,
+      "variant": "valid",
+      "weighted_cpu_sample_seconds": 10.151,
+      "workload": "json_report_only"
+    },
+    "prepared_python_rows": {
+      "engine": "native_rows",
+      "fixture_sha256": "deae0e78ac41951a8d859ff363c7eb7c5a9309bc7a515e638b4a19b6ae9ef1d3",
+      "rows": 100000,
+      "sample_count": 12644,
+      "sampling_period_ms": 1,
+      "selected_inclusive_sample_seconds": {
+        "_native::rows::nested::NestedSchema::run": 12.638,
+        "_native::rows::nested::NestedSchema::scan_node": 11.49,
+        "_native::rows::nested::NestedSchema::scan_struct": 12.503
+      },
+      "top_self_samples": {
+        "PyDict_Next": {
+          "sample_weight_ns": 710000000,
+          "share_percent": 5.62
+        },
+        "PyDict_Size": {
+          "sample_weight_ns": 557000000,
+          "share_percent": 4.41
+        },
+        "PyFloat_AsDouble": {
+          "sample_weight_ns": 92000000,
+          "share_percent": 0.73
+        },
+        "PyList_GetItem": {
+          "sample_weight_ns": 132000000,
+          "share_percent": 1.04
+        },
+        "PyList_Size": {
+          "sample_weight_ns": 225000000,
+          "share_percent": 1.78
+        },
+        "PyLong_AsLong": {
+          "sample_weight_ns": 121000000,
+          "share_percent": 0.96
+        },
+        "PyObject_Size": {
+          "sample_weight_ns": 590000000,
+          "share_percent": 4.67
+        },
+        "PyUnicode_AsUCS4": {
+          "sample_weight_ns": 57000000,
+          "share_percent": 0.45
+        },
+        "PyUnicode_AsUTF8AndSize": {
+          "sample_weight_ns": 789000000,
+          "share_percent": 6.24
+        },
+        "_PyLong_AsByteArray": {
+          "sample_weight_ns": 44000000,
+          "share_percent": 0.35
+        },
+        "_Py_DecRef": {
+          "sample_weight_ns": 828000000,
+          "share_percent": 6.55
+        },
+        "_Py_IncRef": {
+          "sample_weight_ns": 715000000,
+          "share_percent": 5.65
+        },
+        "_native::rows::nested::NestedSchema::run": {
+          "sample_weight_ns": 60000000,
+          "share_percent": 0.47
+        },
+        "_native::rows::nested::NestedSchema::scan_node": {
+          "sample_weight_ns": 2182000000,
+          "share_percent": 17.26
+        },
+        "_native::rows::nested::NestedSchema::scan_struct": {
+          "sample_weight_ns": 2163000000,
+          "share_percent": 17.11
+        },
+        "_native::rows::nested::enter_container": {
+          "sample_weight_ns": 313000000,
+          "share_percent": 2.48
+        },
+        "_native::rows::scalar::RowRule::strict": {
+          "sample_weight_ns": 277000000,
+          "share_percent": 2.19
+        },
+        "_native::rows::text::TextScratch::validate": {
+          "sample_weight_ns": 1327000000,
+          "share_percent": 10.5
+        },
+        "_platform_memcmp": {
+          "sample_weight_ns": 504000000,
+          "share_percent": 3.99
+        },
+        "_tlv_get_addr": {
+          "sample_weight_ns": 51000000,
+          "share_percent": 0.4
+        },
+        "as_ucs4": {
+          "sample_weight_ns": 426000000,
+          "share_percent": 3.37
+        },
+        "licanius_core::scalar_rules::ScalarRules::check_text_prefix": {
+          "sample_weight_ns": 112000000,
+          "share_percent": 0.89
+        },
+        "licanius_core::scalar_rules::ScalarRules::check_text_size": {
+          "sample_weight_ns": 60000000,
+          "share_percent": 0.47
+        },
+        "memcmp": {
+          "sample_weight_ns": 130000000,
+          "share_percent": 1.03
+        },
+        "unicode_length": {
+          "sample_weight_ns": 138000000,
+          "share_percent": 1.09
+        }
+      },
+      "trace_duration_seconds": 13.09883,
+      "variant": "valid",
+      "weighted_cpu_sample_seconds": 12.644,
+      "workload": "prepared_python_rows"
+    }
+  },
+  "purpose": "Exploratory profiling to choose the next measured optimization; not a speedup claim or release gate.",
+  "python_traversal_prototypes": {
+    "all_key_identity_map": {
+      "baseline": {
+        "native_module_sha256": "43e2709e988f419d9dbd12336437644b4914b96be01b57a113e8c46a3b284aaa",
+        "source_digest_kind": "source manifest",
+        "source_digest_sha256": "4ed6b04d6af2f0abd09a419f9a989c26cf8409f66fae6a117ebb91b0052f0de7",
+        "source_revision": "2b8f5088e3d3f6b312fea5b42f56f9b0461ad41d",
+        "wheel_sha256": "5f71c160983fd93b20b032a0411ae677b0b71e48bcb1ffcef1c3d85281ae1df4"
+      },
+      "benchmark_runner_sha256": "890d71284c87f6eaf8be280092f488a05382873f148ba75098f3dae9d27aa770",
+      "candidate": {
+        "build_flags": "maturin wheel --release; all-key PyString pointer identity lookup with exact-text fallback",
+        "native_module_sha256": "b4a00bc022d2b5312e23848524b1eee42a91a73b0e05d822687227b17c7b8652",
+        "source_digest_kind": "source manifest",
+        "source_digest_sha256": "588ecb2b7bf2559527d55a54eb6daa860163cbaf7f3682a874c17524acdbc304",
+        "source_revision": "2b8f5088e3d3f6b312fea5b42f56f9b0461ad41d",
+        "wheel_sha256": "0034e0b44cce882ac3b7b50a3c9d498749e7245648902267fb75d6d83b78e273"
+      },
+      "cases": [
+        {
+          "baseline_pooled_median_ns": 593088208,
+          "baseline_process_medians_ns": [
+            592180125,
+            593088208,
+            597322916
+          ],
+          "baseline_samples_ns_by_process": [
+            [
+              592103833,
+              592180125,
+              593256500,
+              590830167,
+              594286666
+            ],
+            [
+              594444167,
+              597502541,
+              589607500,
+              593088208,
+              589396417
+            ],
+            [
+              597322916,
+              591651083,
+              595550125,
+              598195000,
+              597586833
+            ]
+          ],
+          "candidate_latency_change_percent": 15.14,
+          "candidate_pooled_median_ns": 682873000,
+          "candidate_process_medians_ns": [
+            683588959,
+            680265291,
+            682873000
+          ],
+          "candidate_samples_ns_by_process": [
+            [
+              674348709,
+              685070125,
+              687905959,
+              683078583,
+              683588959
+            ],
+            [
+              679928250,
+              680213000,
+              680265291,
+              686293666,
+              689165042
+            ],
+            [
+              682873000,
+              683064000,
+              681253250,
+              685643125,
+              679799708
+            ]
+          ],
+          "fixture_sha256": "d017c6a045b4d1c386225023d2d7fb0d5c76e122cc96e8310dd1a23c58ad646b",
+          "managed_bytes_baseline": [
+            912048
+          ],
+          "managed_bytes_candidate": [
+            912048
+          ],
+          "rows": 500000,
+          "variant": "valid",
+          "workload": "python_scan"
+        },
+        {
+          "baseline_pooled_median_ns": 11883041,
+          "baseline_process_medians_ns": [
+            11883041,
+            11790125,
+            11884375
+          ],
+          "baseline_samples_ns_by_process": [
+            [
+              12156583,
+              11673500,
+              11846292,
+              11883041,
+              11910750
+            ],
+            [
+              11790125,
+              11995833,
+              11797375,
+              11729375,
+              11710917
+            ],
+            [
+              11998791,
+              12116708,
+              11884375,
+              11850875,
+              11828333
+            ]
+          ],
+          "candidate_latency_change_percent": 15.15,
+          "candidate_pooled_median_ns": 13683458,
+          "candidate_process_medians_ns": [
+            13837500,
+            13490750,
+            13683458
+          ],
+          "candidate_samples_ns_by_process": [
+            [
+              13823958,
+              13837500,
+              13828583,
+              13860667,
+              13881833
+            ],
+            [
+              13508500,
+              13507625,
+              13490750,
+              13487541,
+              13490542
+            ],
+            [
+              13467750,
+              13505625,
+              13683458,
+              13718542,
+              13776209
+            ]
+          ],
+          "fixture_sha256": "e5976244c24df413d9662de44c7bdc00f2cef432625b958516adcb3c6b43e814",
+          "managed_bytes_baseline": [
+            912048
+          ],
+          "managed_bytes_candidate": [
+            912048
+          ],
+          "rows": 10000,
+          "variant": "sparse",
+          "workload": "python_scan"
+        },
+        {
+          "baseline_pooled_median_ns": 17296708,
+          "baseline_process_medians_ns": [
+            17552125,
+            16573500,
+            17296708
+          ],
+          "baseline_samples_ns_by_process": [
+            [
+              17584084,
+              17480167,
+              17381208,
+              17608083,
+              17552125
+            ],
+            [
+              16756416,
+              16445916,
+              16573500,
+              16756500,
+              16568833
+            ],
+            [
+              17296708,
+              17246417,
+              17532125,
+              17125833,
+              17466458
+            ]
+          ],
+          "candidate_latency_change_percent": 6.2,
+          "candidate_pooled_median_ns": 18368542,
+          "candidate_process_medians_ns": [
+            18140666,
+            18383250,
+            18368542
+          ],
+          "candidate_samples_ns_by_process": [
+            [
+              17879458,
+              18140666,
+              17963875,
+              18477416,
+              18430292
+            ],
+            [
+              18435708,
+              18449709,
+              18235334,
+              18220750,
+              18383250
+            ],
+            [
+              18368542,
+              18524584,
+              18454375,
+              17878000,
+              17969541
+            ]
+          ],
+          "fixture_sha256": "d1840b4ce335b23d5eadb2eb9f097eb0c0745638eaeba132d2bf0fb82c51d37b",
+          "managed_bytes_baseline": [
+            912048
+          ],
+          "managed_bytes_candidate": [
+            912048
+          ],
+          "rows": 10000,
+          "variant": "reversed",
+          "workload": "python_scan"
+        },
+        {
+          "baseline_pooled_median_ns": 16894333,
+          "baseline_process_medians_ns": [
+            16920084,
+            16853459,
+            16894333
+          ],
+          "baseline_samples_ns_by_process": [
+            [
+              16510958,
+              16920084,
+              16995542,
+              16935541,
+              16846750
+            ],
+            [
+              16853459,
+              17331917,
+              17010625,
+              16839292,
+              16571958
+            ],
+            [
+              16794833,
+              17013208,
+              17132792,
+              16894333,
+              16388000
+            ]
+          ],
+          "candidate_latency_change_percent": 9.56,
+          "candidate_pooled_median_ns": 18510250,
+          "candidate_process_medians_ns": [
+            18481667,
+            18648208,
+            18510250
+          ],
+          "candidate_samples_ns_by_process": [
+            [
+              18404416,
+              18529958,
+              18481667,
+              18089417,
+              18705542
+            ],
+            [
+              18648208,
+              18820792,
+              18537708,
+              18553375,
+              18653208
+            ],
+            [
+              18491708,
+              18546333,
+              18556000,
+              18510250,
+              18357834
+            ]
+          ],
+          "fixture_sha256": "28301f2fac5fb0ea4c5b8648d04306b81e310532a86436cd40edd8b58fe0597b",
+          "managed_bytes_baseline": [
+            912048
+          ],
+          "managed_bytes_candidate": [
+            912048
+          ],
+          "rows": 10000,
+          "variant": "shuffled",
+          "workload": "python_scan"
+        }
+      ],
+      "kind": "All-key Python object-pointer HashMap with exact-text fallback",
+      "measurement": "Three fresh processes per variant, five measured calls per process, same fixture hashes, installed wheels, correctness preflight outside timed calls.",
+      "verification": {
+        "cargo_fmt_clippy_workspace_tests": "passed",
+        "installed_wheel_pytest": "1072 passed, 1 skipped"
+      }
+    },
+    "decision": "Reject all three Python lookup/scalar fast paths. Ordered pointer identity did not beat noise; the all-key map regressed all four measured workloads by 6.2% to 15.2%; direct scalar validation regressed valid and sparse ordered cases by 1.7% and 4.4%, with reordered controls near baseline.",
+    "ordered_pointer_identity": {
+      "baseline": {
+        "native_module_sha256": "43e2709e988f419d9dbd12336437644b4914b96be01b57a113e8c46a3b284aaa",
+        "source_digest_kind": "source manifest",
+        "source_digest_sha256": "4ed6b04d6af2f0abd09a419f9a989c26cf8409f66fae6a117ebb91b0052f0de7",
+        "source_revision": "2b8f5088e3d3f6b312fea5b42f56f9b0461ad41d",
+        "wheel_sha256": "5f71c160983fd93b20b032a0411ae677b0b71e48bcb1ffcef1c3d85281ae1df4"
+      },
+      "benchmark_runner_sha256": "890d71284c87f6eaf8be280092f488a05382873f148ba75098f3dae9d27aa770",
+      "candidate": {
+        "build_flags": "maturin build --release --locked; candidate adds ordered field-name identity fast path",
+        "native_module_sha256": "7e0ecba39b25e050cc20925f3ffa1de27c739586efb328114815d3812bd09707",
+        "source_digest_kind": "source manifest",
+        "source_digest_sha256": "491da2cac680d6988eb3a41415121218b5dd9f4b3f22b17f4ee3cd7cbf645320",
+        "source_revision": "2b8f5088e3d3f6b312fea5b42f56f9b0461ad41d",
+        "wheel_sha256": "77fbda82d1a2b3b7e0b83cd0d71033c45e3c457f4efd4dd0489bec165d9195b3"
+      },
+      "cases": [
+        {
+          "baseline_pooled_median_ns": 602573125,
+          "baseline_process_medians_ns": [
+            637475250,
+            602573125,
+            597794208
+          ],
+          "baseline_samples_ns_by_process": [
+            [
+              621997458,
+              644648334,
+              650041500,
+              637475250,
+              615318500
+            ],
+            [
+              602573125,
+              602074834,
+              602080166,
+              604502750,
+              603870000
+            ],
+            [
+              608982208,
+              599375791,
+              597170125,
+              596445625,
+              597794208
+            ]
+          ],
+          "candidate_latency_change_percent": 0.23,
+          "candidate_pooled_median_ns": 603965750,
+          "candidate_process_medians_ns": [
+            599992500,
+            603965750,
+            605788917
+          ],
+          "candidate_samples_ns_by_process": [
+            [
+              598647834,
+              599992500,
+              597969292,
+              601082625,
+              601753792
+            ],
+            [
+              602708750,
+              604452375,
+              600628459,
+              603965750,
+              620759667
+            ],
+            [
+              605788917,
+              603339500,
+              608306625,
+              602189000,
+              606142083
+            ]
+          ],
+          "fixture_sha256": "d017c6a045b4d1c386225023d2d7fb0d5c76e122cc96e8310dd1a23c58ad646b",
+          "managed_bytes_baseline": [
+            912048
+          ],
+          "managed_bytes_candidate": [
+            912048
+          ],
+          "rows": 500000,
+          "variant": "valid",
+          "workload": "python_scan"
+        },
+        {
+          "baseline_pooled_median_ns": 11899750,
+          "baseline_process_medians_ns": [
+            11899750,
+            11888334,
+            12107667
+          ],
+          "baseline_samples_ns_by_process": [
+            [
+              11954417,
+              12122167,
+              11898917,
+              11899750,
+              11899125
+            ],
+            [
+              11751375,
+              11924709,
+              11891750,
+              11888334,
+              11875417
+            ],
+            [
+              12352167,
+              12173500,
+              12080750,
+              12107667,
+              11949541
+            ]
+          ],
+          "candidate_latency_change_percent": -0.27,
+          "candidate_pooled_median_ns": 11867625,
+          "candidate_process_medians_ns": [
+            11997708,
+            11778458,
+            11867625
+          ],
+          "candidate_samples_ns_by_process": [
+            [
+              12074292,
+              11997708,
+              12191333,
+              11978042,
+              11919250
+            ],
+            [
+              11778458,
+              11715125,
+              11730208,
+              11793792,
+              11781750
+            ],
+            [
+              11904333,
+              11912500,
+              11812541,
+              11867625,
+              11862041
+            ]
+          ],
+          "fixture_sha256": "e5976244c24df413d9662de44c7bdc00f2cef432625b958516adcb3c6b43e814",
+          "managed_bytes_baseline": [
+            912048
+          ],
+          "managed_bytes_candidate": [
+            912048
+          ],
+          "rows": 10000,
+          "variant": "sparse",
+          "workload": "python_scan"
+        },
+        {
+          "baseline_pooled_median_ns": 17470792,
+          "baseline_process_medians_ns": [
+            17737084,
+            17470792,
+            17019834
+          ],
+          "baseline_samples_ns_by_process": [
+            [
+              17434917,
+              17646083,
+              17797417,
+              17737084,
+              17938875
+            ],
+            [
+              17227625,
+              17087666,
+              17631291,
+              17648250,
+              17470792
+            ],
+            [
+              17431959,
+              16895208,
+              16850041,
+              17113667,
+              17019834
+            ]
+          ],
+          "candidate_latency_change_percent": -1.32,
+          "candidate_pooled_median_ns": 17240542,
+          "candidate_process_medians_ns": [
+            17326750,
+            17240542,
+            17169875
+          ],
+          "candidate_samples_ns_by_process": [
+            [
+              17113833,
+              17402042,
+              17556458,
+              17326750,
+              17023000
+            ],
+            [
+              17240542,
+              17192792,
+              17249791,
+              17212167,
+              17290375
+            ],
+            [
+              17169875,
+              17021000,
+              17323167,
+              17132500,
+              17278542
+            ]
+          ],
+          "fixture_sha256": "d1840b4ce335b23d5eadb2eb9f097eb0c0745638eaeba132d2bf0fb82c51d37b",
+          "managed_bytes_baseline": [
+            912048
+          ],
+          "managed_bytes_candidate": [
+            912048
+          ],
+          "rows": 10000,
+          "variant": "reversed",
+          "workload": "python_scan"
+        }
+      ],
+      "kind": "Ordered Python key pointer-identity fast path with exact-text fallback",
+      "measurement": "Three fresh processes per variant, five measured calls per process, same fixture hashes, installed wheels, correctness preflight outside timed calls.",
+      "verification": {
+        "cargo_fmt_clippy_workspace_tests": "passed",
+        "installed_wheel_pytest": "1072 passed, 1 skipped"
+      }
+    },
+    "ordered_scalar_fast_path": {
+      "baseline": {
+        "native_module_sha256": "43e2709e988f419d9dbd12336437644b4914b96be01b57a113e8c46a3b284aaa",
+        "source_digest_kind": "SHA-256 of unified source diff against revision 2b8f5088e3d3f6b312fea5b42f56f9b0461ad41d",
+        "source_digest_sha256": "30dc764f8c914a1fa32bf052d3834b12997de23dfb839675412dbe51f9a320d5",
+        "source_revision": "2b8f5088e3d3f6b312fea5b42f56f9b0461ad41d",
+        "wheel_sha256": "5f71c160983fd93b20b032a0411ae677b0b71e48bcb1ffcef1c3d85281ae1df4"
+      },
+      "benchmark_runner_sha256": "890d71284c87f6eaf8be280092f488a05382873f148ba75098f3dae9d27aa770",
+      "candidate": {
+        "build_flags": "maturin build --release --locked; strict ordered struct scan directly validates scalar children",
+        "native_module_sha256": "8481e1f4f651a0a5028e0adf72a4bb95f8c4209a39b495fbff2f31b0a27d6845",
+        "source_digest_kind": "SHA-256 of unified source diff against revision 2b8f5088e3d3f6b312fea5b42f56f9b0461ad41d",
+        "source_digest_sha256": "ab100a9c7447e6a30abfc24b94a103c20e4cbcc2fecd21c1b69090fd32f11385",
+        "source_revision": "2b8f5088e3d3f6b312fea5b42f56f9b0461ad41d",
+        "wheel_sha256": "13b4c6ae82933e0ff9ce177c3e3d16ab7451df4b539ec27e655de0ef78f5e997"
+      },
+      "cases": [
+        {
+          "baseline_pooled_median_ns": 605244625,
+          "baseline_process_medians_ns": [
+            586712667,
+            625897708,
+            605244625
+          ],
+          "baseline_samples_ns_by_process": [
+            [
+              600933208,
+              586712667,
+              585306084,
+              584778208,
+              595382833
+            ],
+            [
+              591382625,
+              625897708,
+              632128167,
+              631770333,
+              625372708
+            ],
+            [
+              604828333,
+              600948541,
+              620335167,
+              610409167,
+              605244625
+            ]
+          ],
+          "candidate_latency_change_percent": 1.67,
+          "candidate_pooled_median_ns": 615378375,
+          "candidate_process_medians_ns": [
+            615506416,
+            615378375,
+            614256958
+          ],
+          "candidate_samples_ns_by_process": [
+            [
+              619264833,
+              616609583,
+              615506416,
+              609303042,
+              605854958
+            ],
+            [
+              615474208,
+              615378375,
+              615730917,
+              611771958,
+              605130459
+            ],
+            [
+              614250875,
+              616304750,
+              612151250,
+              614256958,
+              618955458
+            ]
+          ],
+          "fixture_sha256": "d017c6a045b4d1c386225023d2d7fb0d5c76e122cc96e8310dd1a23c58ad646b",
+          "managed_bytes_baseline": [
+            912048
+          ],
+          "managed_bytes_candidate": [
+            912048
+          ],
+          "rows": 500000,
+          "variant": "valid",
+          "workload": "python_scan"
+        },
+        {
+          "baseline_pooled_median_ns": 11818083,
+          "baseline_process_medians_ns": [
+            12004125,
+            11818083,
+            11641125
+          ],
+          "baseline_samples_ns_by_process": [
+            [
+              11813667,
+              12249750,
+              12192459,
+              12004125,
+              11988084
+            ],
+            [
+              11761333,
+              11700083,
+              11861625,
+              12101125,
+              11818083
+            ],
+            [
+              11618375,
+              11653791,
+              11641125,
+              11690000,
+              11630916
+            ]
+          ],
+          "candidate_latency_change_percent": 4.43,
+          "candidate_pooled_median_ns": 12342125,
+          "candidate_process_medians_ns": [
+            12342125,
+            12300875,
+            12363417
+          ],
+          "candidate_samples_ns_by_process": [
+            [
+              12310417,
+              12320542,
+              12342125,
+              12510375,
+              12448958
+            ],
+            [
+              12775083,
+              12300875,
+              12362833,
+              11893167,
+              11874625
+            ],
+            [
+              12389708,
+              12279667,
+              12259625,
+              12525500,
+              12363417
+            ]
+          ],
+          "fixture_sha256": "e5976244c24df413d9662de44c7bdc00f2cef432625b958516adcb3c6b43e814",
+          "managed_bytes_baseline": [
+            912048
+          ],
+          "managed_bytes_candidate": [
+            912048
+          ],
+          "rows": 10000,
+          "variant": "sparse",
+          "workload": "python_scan"
+        },
+        {
+          "baseline_pooled_median_ns": 17342458,
+          "baseline_process_medians_ns": [
+            17342458,
+            17289292,
+            17391291
+          ],
+          "baseline_samples_ns_by_process": [
+            [
+              17911667,
+              17342458,
+              16587500,
+              17002292,
+              17438584
+            ],
+            [
+              17289292,
+              17478834,
+              17506709,
+              16627125,
+              17168542
+            ],
+            [
+              17251000,
+              17408917,
+              17391291,
+              17497083,
+              17302708
+            ]
+          ],
+          "candidate_latency_change_percent": -0.43,
+          "candidate_pooled_median_ns": 17267375,
+          "candidate_process_medians_ns": [
+            16019833,
+            17415125,
+            17267375
+          ],
+          "candidate_samples_ns_by_process": [
+            [
+              16184375,
+              16554000,
+              15866042,
+              15851458,
+              16019833
+            ],
+            [
+              16764458,
+              17457834,
+              17570291,
+              17415125,
+              17316875
+            ],
+            [
+              17267375,
+              17387708,
+              17034667,
+              17321250,
+              16601917
+            ]
+          ],
+          "fixture_sha256": "d1840b4ce335b23d5eadb2eb9f097eb0c0745638eaeba132d2bf0fb82c51d37b",
+          "managed_bytes_baseline": [
+            912048
+          ],
+          "managed_bytes_candidate": [
+            912048
+          ],
+          "rows": 10000,
+          "variant": "reversed",
+          "workload": "python_scan"
+        },
+        {
+          "baseline_pooled_median_ns": 17079334,
+          "baseline_process_medians_ns": [
+            16468250,
+            17079334,
+            17211750
+          ],
+          "baseline_samples_ns_by_process": [
+            [
+              16468250,
+              16557000,
+              16391167,
+              16580583,
+              16196625
+            ],
+            [
+              16176833,
+              17143292,
+              17184917,
+              16984541,
+              17079334
+            ],
+            [
+              16843208,
+              17017375,
+              17272750,
+              17335416,
+              17211750
+            ]
+          ],
+          "candidate_latency_change_percent": -2.77,
+          "candidate_pooled_median_ns": 16606459,
+          "candidate_process_medians_ns": [
+            16494416,
+            16739291,
+            16606459
+          ],
+          "candidate_samples_ns_by_process": [
+            [
+              16494416,
+              16396250,
+              16466042,
+              16622000,
+              16495000
+            ],
+            [
+              16677625,
+              16739291,
+              17087209,
+              16870417,
+              16495500
+            ],
+            [
+              16529291,
+              16606459,
+              16504459,
+              16681416,
+              16625459
+            ]
+          ],
+          "fixture_sha256": "28301f2fac5fb0ea4c5b8648d04306b81e310532a86436cd40edd8b58fe0597b",
+          "managed_bytes_baseline": [
+            912048
+          ],
+          "managed_bytes_candidate": [
+            912048
+          ],
+          "rows": 10000,
+          "variant": "shuffled",
+          "workload": "python_scan"
+        }
+      ],
+      "kind": "Direct scalar validation for ordered strict struct fields",
+      "measurement": "Three fresh processes per variant, five measured calls per process, same fixture hashes, installed wheels, correctness preflight outside timed calls.",
+      "verification": {
+        "cargo_fmt_clippy_workspace_tests": "passed",
+        "installed_wheel_pytest": "1072 passed, 1 skipped"
+      }
+    },
+    "reference": {
+      "native_module_sha256": "43e2709e988f419d9dbd12336437644b4914b96be01b57a113e8c46a3b284aaa",
+      "source_manifest_sha256": "4ed6b04d6af2f0abd09a419f9a989c26cf8409f66fae6a117ebb91b0052f0de7",
+      "source_revision": "2b8f5088e3d3f6b312fea5b42f56f9b0461ad41d",
+      "wheel_sha256": "5f71c160983fd93b20b032a0411ae677b0b71e48bcb1ffcef1c3d85281ae1df4"
+    },
+    "workspace_note": "Managed call workspace stayed at 912048 bytes in these comparisons. The all-key identity-map prototype adds retained schema lookup allocations that are not included in managed call-workspace accounting."
+  },
+  "title": "Phase 0.7 self-time profile and garbage-collection probe"
+}
