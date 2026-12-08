@@ -67,3 +67,51 @@ The final candidate keeps the existing general Arrow traversal. No Arrow fast pa
 The candidate was rebuilt and installed before the final full suite. The verification wheel SHA-256 was `ee5fd2d1df778e4aabbef92d543770d2672892dc9b96edbcfbdd6f3cb771c6e1`; its native module hash matched the measured candidate above. Rust formatting, Clippy with warnings denied, and all 10 Rust library tests passed. The full installed-wheel Python suite passed with **1,072 passed, 1 skipped**. Mypy reported no issues in the 10 checked Python source files, and Ruff passed on all changed Python files.
 
 The repository-wide `ruff check .` still reports 82 diagnostics in files outside this change; the changed Python files pass. This local implementation evidence does not satisfy the broader Phase 0.7 acceptance matrix. The release gates and owner review remain pending.
+
+## Follow-up experiments against the optimized candidate
+
+Three isolated prototypes were built on macOS ARM64 from `2b8f5088e3d3f6b312fea5b42f56f9b0461ad41d`. Each comparison used installed wheels, the same benchmark fixtures and verifier, and three fresh processes with one warm-up and five timed calls each. Table values are pooled medians. Negative percentages mean lower latency.
+
+| Prototype | Primary workload | Baseline | Prototype | Change |
+| --- | --- | ---: | ---: | ---: |
+| Borrow unescaped JSON keys | 10K retained JSON dictionaries | 74.14 ms | 70.55 ms | −4.8% |
+| Reuse array lengths from preflight | 10K retained JSON dictionaries | 75.29 ms | 64.17 ms | −14.8% |
+| Reuse array lengths from preflight | 100K sparse JSON report | 468.30 ms | 362.91 ms | −22.5% |
+| Validate ordered Python fields before staging entries | 100K valid prepared rows | 146.96 ms | 134.91 ms | −8.2% |
+
+Borrowing keys kept planned workspace constant. Escaped keys still use decoded scratch, and duplicate detection compares their decoded bytes with the input bytes of borrowed keys. The array prototype reserves 32 spans per record and uses the original counting path if a span is absent. It adds 800 managed bytes in the measured nested JSON cases, including the reservation metadata. The ordered Python prototype applies to strict reports and stages the remaining fields at the first mismatch. Its shuffled 10K row median increased 1.2%, and Python retained output increased 1.4% in the isolated run.
+
+### Combined prototype
+
+| Workload | Baseline | Combined | Change |
+| --- | ---: | ---: | ---: |
+| 500K sparse nested JSON report | 2,367.22 ms | 1,783.06 ms | −24.7% |
+| 500K valid prepared Python rows | 742.26 ms | 677.51 ms | −8.7% |
+| 10K retained JSON dictionaries | 72.79 ms | 62.64 ms | −13.9% |
+| 10K retained JSON dictionaries with escapes | 45.09 ms | 37.63 ms | −16.6% |
+| 10K shuffled JSON report | 52.58 ms | 42.16 ms | −19.8% |
+| 10K shuffled prepared Python rows | 18.60 ms | 18.57 ms | −0.2% |
+| 100K flat JSON report | 4.83 ms | 4.75 ms | −1.7% |
+| 100K flat Python report | 3.61 ms | 3.67 ms | +1.8% |
+
+Standard-library decode plus Licanius took 56.84 ms on the same 10K valid-output case. Native output remains 10.2% slower on that comparison. The four prototype wheels each passed the 64 targeted tests and focused checks for cache overflow fallback, declaration order after an input key mismatch, and duplicate keys written once literally and once with an escape. The combined installed wheel passed the full Python suite with 1,072 passed and 1 skipped.
+
+### Repeat runs and decision
+
+- **Array span cache first.** The isolated repeat cut 10K valid retained JSON latency by 12.5% and escaped output latency by 18.2%. The cache has the largest measured benefit and keeps scratch independent of row count.
+- **Ordered Python traversal second.** The isolated repeat cut 100K valid-row latency by 7.5%. The shuffled case was 0.5% slower in the repeat and essentially unchanged on the combined wheel.
+- **Borrowed keys are a smaller follow-up.** The isolated repeat cut retained JSON latency by 1.1% on valid input, and escaped output was effectively unchanged. Adding borrowed keys on top of the array cache lowered valid retained output from 63.73 to 61.41 ms and lowered the 100K sparse JSON report from 371.52 to 354.74 ms. Those direct comparisons show a 3.6% and 4.5% benefit respectively. Both wheels use the same JSON array cache and neither enables ordered Python traversal on the timed JSON paths.
+
+The [experiment evidence](phase-0.7-catchup-experiments.json) includes fixture and wheel hashes, per-process timings, sampled RSS, managed bytes and the exact prototype patches. The prototypes were built outside the main checkout. The release gates remain pending.
+
+## Msgspec catch-up investigation
+
+Three fresh-process sessions compared the best shared-path-stack candidate with msgspec 0.20.0 on macOS ARM64. The Python case was 500K valid prepared rows; the JSON case returned 10K normalized dictionaries. Licanius measured 608.4 ms versus 426.1 ms for msgspec Struct conversion and discard on Python rows, and 60.7 ms versus 26.0 ms for direct msgspec TypedDict decoding on retained JSON. Licanius still needs about 30.0% less Python latency and 57.2% less JSON latency to tie. The graph shows the medians and spread across sessions.
+
+![Three-session Licanius and msgspec latency comparison](../benchmark-graphics/phase-0.7-msgspec-comparison.png)
+
+The shared mutable path stack improved the combined prototype by 7.3% on 500K valid rows across two sessions and improved shuffled and all-invalid row cases. Its installed wheel passed the full Python suite (**1,072 passed, 1 skipped**) and the Section 5 controls. A safe exact-size-list prototype passed 64 targeted tests but made retained JSON output 7.6% slower and was rejected.
+
+Native report-only JSON validation beat Python `json.loads` plus Licanius row validation on the shared valid input (34.9 ms versus 58.6 ms). Retaining normalized output raised native JSON time to 58.4 ms in that session; direct TypedDict decoding took 26.9 ms. This points the next experiment toward measuring object construction and scalar boxing. Native stack samples show these paths, but their counts are inclusive and do not establish exclusive time. Add exclusive attribution and per-order operation counts before attempting a larger scanner rewrite.
+
+The [investigation evidence](phase-0.7-msgspec-investigation.json) contains raw samples, source manifests, wheel and native-module hashes, the semantic audit, profiler reports and fixed-workspace controls. This is single-host ARM64 evidence; a second-machine run is still needed for broader claims. Phase 0.7 release gates and owner review remain pending.

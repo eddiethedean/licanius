@@ -36,7 +36,12 @@ CAP = 100
 FIRST_ID = 9007199254740993
 MAX_UINT64 = 2**64 - 1
 ORDER_PATH = ("products", 9, "quantity")
-PYTHON_PEERS = ("pydantic_model", "pydantic_dict", "msgspec")
+PYTHON_PEERS = (
+    "pydantic_model",
+    "pydantic_dict",
+    "msgspec",
+)
+PEER_ENGINES = (*PYTHON_PEERS, "msgspec_typed_dict")
 
 
 class Address(ValidationModel):
@@ -96,6 +101,14 @@ class Case(NamedTuple):
 def require(condition, context):
     if not condition:
         raise RuntimeError(f"Benchmark oracle mismatch: {context}")
+
+
+def parse_sha256(value: str) -> str:
+    if len(value) != 64 or any(
+        character not in "0123456789abcdefABCDEF" for character in value
+    ):
+        raise argparse.ArgumentTypeError("expected a 64-character SHA-256 hex digest")
+    return value.lower()
 
 
 def flagged(index, variant):
@@ -356,27 +369,57 @@ def arrow_peer(engine, batch):
 
 
 def typed_peer(engine):
-    if engine == "msgspec":
+    if engine in {"msgspec", "msgspec_typed_dict"}:
         import msgspec
 
-        class PeerAddress(msgspec.Struct, forbid_unknown_fields=True):
-            street: str
-            city: str
-            postalCode: str
+        if engine == "msgspec":
 
-        class PeerProduct(msgspec.Struct, forbid_unknown_fields=True):
-            name: Annotated[str, msgspec.Meta(min_length=1)]
-            price: Annotated[float, msgspec.Meta(gt=0)]
-            quantity: Annotated[int, msgspec.Meta(gt=0, le=2**63 - 1)]
+            class PeerAddress(msgspec.Struct, forbid_unknown_fields=True):
+                street: str
+                city: str
+                postalCode: str
 
-        class PeerOrder(msgspec.Struct, forbid_unknown_fields=True):
-            # All fixture IDs fit in signed 64 bits. msgspec's constraint is signed.
-            id: Annotated[int, msgspec.Meta(ge=0, le=2**63 - 1)]
-            shipping_address: PeerAddress
-            billing_address: PeerAddress | None
-            products: Annotated[list[PeerProduct], msgspec.Meta(min_length=1)]
-            tags: list[str]
-            quantities: list[list[Annotated[int, msgspec.Meta(ge=0, le=2**63 - 1)]]]
+            class PeerProduct(msgspec.Struct, forbid_unknown_fields=True):
+                name: Annotated[str, msgspec.Meta(min_length=1)]
+                price: Annotated[float, msgspec.Meta(gt=0)]
+                quantity: Annotated[int, msgspec.Meta(gt=0, le=2**63 - 1)]
+
+            class PeerOrder(msgspec.Struct, forbid_unknown_fields=True):
+                # All fixture IDs fit in signed 64 bits. msgspec's constraint is signed.
+                id: Annotated[int, msgspec.Meta(ge=0, le=2**63 - 1)]
+                shipping_address: PeerAddress
+                billing_address: PeerAddress | None
+                products: Annotated[list[PeerProduct], msgspec.Meta(min_length=1)]
+                tags: list[str]
+                quantities: list[
+                    list[Annotated[int, msgspec.Meta(ge=0, le=2**63 - 1)]]
+                ]
+
+            to_row = msgspec.to_builtins
+        else:
+            from typing_extensions import TypedDict
+
+            class PeerAddress(TypedDict):
+                street: str
+                city: str
+                postalCode: str
+
+            class PeerProduct(TypedDict):
+                name: Annotated[str, msgspec.Meta(min_length=1)]
+                price: Annotated[float, msgspec.Meta(gt=0)]
+                quantity: Annotated[int, msgspec.Meta(gt=0, le=2**63 - 1)]
+
+            class PeerOrder(TypedDict):
+                id: Annotated[int, msgspec.Meta(ge=0, le=2**63 - 1)]
+                shipping_address: PeerAddress
+                billing_address: PeerAddress | None
+                products: Annotated[list[PeerProduct], msgspec.Meta(min_length=1)]
+                tags: list[str]
+                quantities: list[
+                    list[Annotated[int, msgspec.Meta(ge=0, le=2**63 - 1)]]
+                ]
+
+            to_row = dict
 
         decoder = msgspec.json.Decoder(list[PeerOrder])
         lax_decoder = msgspec.json.Decoder(list[PeerOrder], strict=False)
@@ -387,7 +430,7 @@ def typed_peer(engine):
                 payload
             ),
             msgspec.ValidationError,
-            msgspec.to_builtins,
+            to_row,
         )
 
     from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -474,12 +517,12 @@ def check_result(case, engine, result, to_row, full):
             "Arrow quantity report",
         )
         return {}
-    if engine in PYTHON_PEERS and case.workload == "python_scan":
+    if engine in PEER_ENGINES and case.workload == "python_scan":
         require(result == (count, [row for row, _, _ in prefix]), "peer row decisions")
         return {}
 
     if case.workload.endswith("_output"):
-        report, output = (None, result) if engine in PYTHON_PEERS else result
+        report, output = (None, result) if engine in PEER_ENGINES else result
         require(output is not None and len(output) == case.rows, "output row count")
         indices = range(case.rows) if full else (0, case.rows - 1)
         for i in indices:
@@ -578,7 +621,7 @@ def prepare(case, engine, path):
     started = time.perf_counter_ns()
     if engine in {"pyarrow", "polars"}:
         call, input_bytes = arrow_peer(engine, source)
-    elif engine in PYTHON_PEERS:
+    elif engine in PEER_ENGINES:
         row_call, bulk_call, json_call, rejected, to_row = typed_peer(engine)
         strict = not case.variant.endswith("strings")
 
@@ -827,10 +870,10 @@ def work_items(suite):
                 ("native_arrow", "pyarrow", "polars"),
             )
         for variant in ("valid", "sparse_strings", "strings", "escaped"):
-            yield Case("python_output", 10_000, variant), ("native_rows", *PYTHON_PEERS)
+            yield Case("python_output", 10_000, variant), ("native_rows", *PEER_ENGINES)
             yield (
                 Case("json_output", 10_000, variant),
-                ("native_json", "decoded_output", *PYTHON_PEERS),
+                ("native_json", "decoded_output", *PEER_ENGINES),
             )
         for variant in ("valid", "all_invalid", "mixed", "escaped"):
             yield Case("json_scan", 10_000, variant), ("native_json", "decoded_rows")
@@ -933,6 +976,9 @@ def main():
     parser.add_argument("--previous-python", type=Path)
     parser.add_argument("--previous-wheel", type=Path)
     parser.add_argument("--previous-revision")
+    parser.add_argument("--previous-source-patch-sha256", type=parse_sha256)
+    parser.add_argument("--wheel-source-revision")
+    parser.add_argument("--wheel-source-patch-sha256", type=parse_sha256)
     parser.add_argument("--build-flags", default="maturin build --release --locked")
     parser.add_argument(
         "--case",
@@ -951,7 +997,7 @@ def main():
             "native_arrow",
             "pyarrow",
             "polars",
-            *PYTHON_PEERS,
+            *PEER_ENGINES,
         ),
         help="run only this engine; repeat to select several engines",
     )
@@ -992,8 +1038,9 @@ def main():
     )
     candidate = {
         **verify_install(sys.executable, args.wheel),
-        "source_revision": source_revision,
-        "source_patch_sha256": hashlib.sha256(source_patch).hexdigest(),
+        "source_revision": args.wheel_source_revision or source_revision,
+        "source_patch_sha256": args.wheel_source_patch_sha256
+        or hashlib.sha256(source_patch).hexdigest(),
         "build_flags": args.build_flags,
     }
     previous = None
@@ -1001,6 +1048,8 @@ def main():
         previous = {
             **verify_install(args.previous_python, args.previous_wheel),
             "source_revision": args.previous_revision,
+            "source_patch_sha256": args.previous_source_patch_sha256
+            or hashlib.sha256(b"").hexdigest(),
             "build_flags": args.build_flags,
         }
     baseline = None

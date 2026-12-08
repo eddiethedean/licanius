@@ -1,0 +1,84 @@
+--- a/crates/licanius-python/src/json/nested.rs
++++ b/crates/licanius-python/src/json/nested.rs
+@@ -294,10 +294,16 @@
+     type Error;
+ 
+     fn object(&self) -> Self::Object;
+-    fn list(&self) -> Self::List;
++    fn list(&self, length: usize) -> Result<Self::List, Self::Error>;
+     fn object_value(&self, object: Self::Object) -> Self::Value;
+     fn list_value(&self, list: Self::List) -> Self::Value;
+     fn append(&self, list: &Self::List, value: Self::Value) -> Result<(), Self::Error>;
++    fn set_list_item(
++        &self,
++        list: &Self::List,
++        index: usize,
++        value: Self::Value,
++    ) -> Result<(), Self::Error>;
+     fn set(
+         &self,
+         object: &Self::Object,
+@@ -319,8 +325,11 @@
+         PyDict::new(self.0)
+     }
+ 
+-    fn list(&self) -> Self::List {
+-        PyList::empty(self.0)
++    fn list(&self, length: usize) -> PyResult<Self::List> {
++        PyList::new(
++            self.0,
++            std::iter::repeat_with(|| self.0.None()).take(length),
++        )
+     }
+ 
+     fn object_value(&self, object: Self::Object) -> Self::Value {
+@@ -333,6 +342,10 @@
+ 
+     fn append(&self, list: &Self::List, value: Self::Value) -> PyResult<()> {
+         list.append(value)
++    }
++
++    fn set_list_item(&self, list: &Self::List, index: usize, value: Self::Value) -> PyResult<()> {
++        list.set_item(index, value)
+     }
+ 
+     fn set(&self, object: &Self::Object, name_id: u32, value: Self::Value) -> PyResult<()> {
+@@ -357,10 +370,15 @@
+     type Error = Infallible;
+ 
+     fn object(&self) {}
+-    fn list(&self) {}
++    fn list(&self, _: usize) -> Result<(), Infallible> {
++        Ok(())
++    }
+     fn object_value(&self, (): ()) {}
+     fn list_value(&self, (): ()) {}
+     fn append(&self, (): &(), (): ()) -> Result<(), Infallible> {
++        Ok(())
++    }
++    fn set_list_item(&self, (): &(), _: usize, (): ()) -> Result<(), Infallible> {
+         Ok(())
+     }
+     fn set(&self, (): &(), _: u32, (): ()) -> Result<(), Infallible> {
+@@ -568,7 +586,11 @@
+                 let empty = self
+                     .reader
+                     .begin_array(&mut self.workspace.reader, json_depth)?;
+-                let mut output_list = self.output.as_ref().map(|_| self.builder.list());
++                let mut output_list = if self.output.is_some() {
++                    Some(self.builder.list(length).map_err(ScanError::Output)?)
++                } else {
++                    None
++                };
+                 if !empty {
+                     for index in 0..length {
+                         if path_len >= MAX_PATH {
+@@ -589,7 +611,7 @@
+                         )?;
+                         if let (Some(list), Some(value)) = (&output_list, item_value) {
+                             self.builder
+-                                .append(list, value)
++                                .set_list_item(list, index, value)
+                                 .map_err(ScanError::Output)?;
+                         } else if self.workspace.error_count != 0 {
+                             output_list = None;
