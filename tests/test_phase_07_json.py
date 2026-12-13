@@ -666,3 +666,64 @@ assert report.valid and output == [{"items": [1, 2, 3]}]
         [sys.executable, "-c", program, mode], capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_nested_text_reuse_tracks_fields_across_distribution_changes():
+    class Item(ValidationModel):
+        city: str
+        name: str
+
+    class Record(ValidationModel):
+        items: list[Item]
+
+    schema = Record.compile()
+    unique = [f"head-{i:04d}-tail" for i in range(128)]
+    repeated = ["repeated-name"] * 128
+    for names in (unique + repeated, repeated + unique):
+        items = [{"city": "repeated-city", "name": name} for name in names]
+        payload = json.dumps([{"items": items}]).encode()
+        report, output = schema.coerce_json(payload)
+        assert report.valid and output == [{"items": items}]
+        # Hold all objects alive to observe reuse independently of allocator recycling.
+        assert len({id(item["city"]) for item in output[0]["items"]}) < 8
+
+
+def test_nested_number_cache_respects_token_boundaries_and_record_budget():
+    class Record(ValidationModel):
+        values: list[PositiveFloat]
+
+    schema = Record.compile()
+    prefix = b'{"values":[1.5,1.5,'
+    suffix = b'1.5,1.55,1.5e2]}'
+    limit = 1_048_576
+    exact = prefix.ljust(limit - len(suffix)) + suffix
+    report, output = schema.coerce_json(b"[" + exact + b"]")
+    assert report.valid and output == [{"values": [1.5, 1.5, 1.5, 1.55, 150.0]}]
+    for validate in (schema.coerce_json, schema.validate_json):
+        for remaining in (2, 3, len(suffix) - 1):
+            record = prefix.ljust(limit - remaining) + suffix
+            with pytest.raises(LimitExceededError) as exceeded:
+                validate(b"[" + record + b"]", max_errors=0)
+            assert (exceeded.value.limit_name, exceeded.value.limit) == ("max_record_bytes", limit)
+
+        for token, offset in ((b"1.5x", 3), (b"1.5e", 4)):
+            with pytest.raises(JsonDocumentError) as malformed:
+                validate(b"[" + prefix + token + b"]}]", max_errors=0)
+            assert (malformed.value.code, malformed.value.byte_offset) == (
+                "invalid_json", 1 + len(prefix) + offset,
+            )
+
+
+def test_nested_number_cache_checks_field_rules_after_slot_collision():
+    # The first and ninth scalar fields use the same numeric cache slot.
+    fields = {"first": int} | {f"f{i}": int for i in range(7)} | {"last": PositiveInt}
+    record = type("CacheRecord", (ValidationModel,), {"__annotations__": fields | {"items": list[int]}})
+    schema = record.compile()
+    row = dict.fromkeys(fields, 0) | {"items": []}
+    payload = json.dumps([row, row], separators=("   ,", ":")).encode()
+    for cap in (0, 1, 2):
+        report, output = schema.coerce_json(payload, max_errors=cap)
+        assert output is None and report.error_count == 2
+        assert [(issue.row, issue.code, issue.path) for issue in report.errors] == [
+            (i, "lower_bound", ("last",)) for i in range(cap)
+        ]

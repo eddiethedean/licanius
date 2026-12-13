@@ -248,6 +248,54 @@ Mixed-length names took 14.9–15.0% less time, closing 49.0–49.5% of the pair
 
 Both wheels reserved 1,512,361 managed bytes for the fixed-shape JSON report at 100K, 1M, and 5M orders. The candidate matched 123,725 differential outcomes and the peer audit. The installed wheel passed 1,114 Python tests with one skip, all eight stress tests, and 157 tests without PyArrow on each of CPython 3.11 and 3.14. Cargo formatting, Clippy with warnings denied, workspace tests, and mypy passed. Ruff 0.16.3 reported the same 40 diagnostics on the baseline and candidate for the package and Phase 0.7 test files. Phase 0.7 release gates remain pending.
 
+### Field-level string reuse and repeated numbers
+
+Nine experimental release wheels tested where the 128-byte reader still spends time. The most promising combination came within 0.16 ms of msgspec on repeated orders and closed about half the gap on unique product names. It won only one repeated-value session, so parity remains unproven. The table below records the experimental builds. [Source diffs, measurements, and checks](phase-0.7-json-field-reuse-macos-arm64.json.gz)
+
+**Why unique names hurt.** The baseline output builder at `6efaf3df` used the first 96 eligible strings across all fields to decide whether to keep reusing short strings. Unique product names can disable reuse for both addresses. In the short unique-name fixture, 60,000 address values had four distinct spellings and occupied 59,973 live Python string objects. The prototype retained seven. Counting identities with all dictionaries alive measures reuse. Total allocations remain unmeasured. Turning off reuse entirely added 14–16% to repeated-order latency in the initial trials.
+
+The prototype tracks consecutive misses in 32 counters indexed by compiled scalar field modulo 32. After 24 consecutive misses it bypasses reuse for that bucket. The existing 64 slots still require full byte equality. This change alone reduced short unique-name time by 6.0–6.3% and mixed-length time by 5.2–6.1% in the initial trials.
+
+The combined prototype also inlines key, separator and scalar helpers and keeps eight previously validated numbers per call. Only successful single-digit signed integer and short decimal paths can populate the slots. Reuse requires the same compiled field, a four-byte match covering the entire token plus its delimiter, and sufficient record space. All other cases use the existing reader. The extra managed reservation is 320 bytes for a report and 352 bytes when building dictionaries.
+
+Each pair shows session medians in milliseconds for 10,000 orders on one macOS ARM64 host with CPython 3.11.14. Each session used six fresh processes per route for the first five rows and three for the remaining controls. Each process ran one warm-up and five timed calls. The second session reversed case and route order. Checks outside timing compared all dictionary values, exact types and key order. Licanius also produced its report. The comparison covers shared valid inputs only. The decoders have different policies for unknown fields and invalid documents.
+
+| Workload | Licanius `6efaf3df` | Combined prototype | msgspec 0.20.0 TypedDict |
+| --- | ---: | ---: | ---: |
+| Repeated values | 25.44 / 26.14 | 24.82 / 24.97 | 24.67 / 25.00 |
+| Unique short product names | 29.26 / 29.55 | 26.89 / 26.95 | 24.56 / 24.64 |
+| All strings unique with colliding fingerprints | 27.97 / 28.15 | 27.52 / 27.67 | 23.26 / 23.32 |
+| Repeated values followed by unique colliding strings | 29.23 / 29.23 | 27.48 / 27.43 | 23.35 / 23.57 |
+| Unique ASCII and multibyte names, 7–120 bytes | 34.86 / 34.63 | 31.96 / 31.81 | 28.60 / 28.54 |
+| Unique prices | 26.64 / 26.67 | 26.44 / 26.60 | 24.93 / 24.97 |
+| Strict report only, zero retained errors | 8.57 / 8.83 | 7.08 / 7.13 | — |
+
+The combination reduced short unique-name time by 8.1–8.8%, mixed-length time by 8.1–8.3% and strict report time by 17.4–19.3%. Same-wheel differences on those workloads stayed below 1.3%. The unique-price change was within the observed noise. On the all-unique collision case, the prototype closed only 10% of the gap. Even perfect reuse cannot help values that never recur.
+
+**Holding input size constant.** A separate driver used nine-byte product names and 6,820,001 bytes per document. Changing only the names from repeated to unique added 2.71–3.30 ms on the current wheel, 1.73–1.79 ms on the prototype and 0.12–0.22 ms on the current wheel's coercibility report. msgspec took 0.01–0.28 ms less. The prototype trailed msgspec by 0.92–1.01 ms even on repeated names in this driver. Disabling cyclic garbage collection in both benchmark processes widened the unique-name gap from 2.75–2.99 ms to 4.04–4.16 ms. Keep normal garbage collection enabled. The next experiment should time validated text conversion, reference handling and dictionary insertion separately.
+
+**Limits and next steps.** Field buckets can interfere, and a field that begins with unique values can miss later repetition. In a separate test with 1,000 unique names followed by 9,000 identical ones, the prototype retained 10,000 strings. Periodic retries with field-specific slot selection reduced that to 1,025 but increased live strings on ordinary repeated orders from 14 to 20,012. Keep the existing slot selection and test retries separately. Prioritize field-based reuse, then evaluate inlining and numeric reuse independently on more distributions of prices and quantities.
+
+**Verification.** All nine prototypes passed 129 focused tests and matched 125,837 differential outcomes each, including 2,112 additional numeric and record-boundary checks. The field and inlining combination, with and without numeric reuse, passed the installed Python suite (1,114 passed, one skipped), Cargo formatting, Clippy with warnings denied and Rust workspace tests. The combined prototype reserved 1,512,681 managed bytes for fixed-shape reports at 100K, 1M and 5M orders, up from 1,512,361. In the two 100K sparse flat controls, JSON time fell 15.0–15.5%, prepared Python time rose 1.1–2.0% and Arrow time rose 0.6–1.9%. These controls lack same-wheel noise measurements. Phase 0.7 release gates remain pending.
+
+### Field and number cache implementation
+
+The release wheel built with field-based string reuse, selective inlining and the eight-slot numeric cache was compared with `6efaf3df` and msgspec 0.20.0 on macOS ARM64, CPython 3.11.14. Each entry gives the two session medians. Each session rotated route order across six fresh processes per route, with one warm-up and five measured calls. For retained orders the verifier checked dictionary values, types and key order.
+
+| 10,000 orders | Previous Licanius, ms | New Licanius, ms | msgspec TypedDict, ms |
+| --- | ---: | ---: | ---: |
+| Repeated values | 24.94 / 25.50 | 24.24 / 24.54 | 24.61 / 24.56 |
+| Unique short product names | 28.78 / 29.46 | 26.15 / 26.76 | 24.43 / 24.47 |
+| All strings unique with colliding fingerprints | 27.89 / 28.15 | 26.95 / 27.38 | 22.86 / 23.37 |
+| Repeated values followed by unique colliding strings | 28.76 / 29.20 | 27.08 / 27.17 | 22.85 / 23.19 |
+| Unique ASCII and multibyte names, 7–120 bytes | 34.16 / 34.54 | 31.00 / 31.77 | 27.85 / 28.46 |
+| Unique prices | 26.17 / 26.66 | 26.07 / 26.85 | 24.66 / 24.95 |
+| Strict report, zero retained errors | 8.72 / 8.66 | 6.96 / 6.99 | — |
+
+The new wheel closed 54–60% of the gap on unique short names and 46–50% on mixed-length names. Every unique-string workload improved in both sessions, with improvements exceeding its same-wheel variation. Unique prices were 0.4% faster in one session and 0.7% slower in the other. Repeated orders edged ahead of msgspec in both six-process controls. The separate three-process matched suite split the result on that fixture, with Licanius at 24.19 / 24.96 ms and msgspec at 24.47 / 24.57 ms. Consistent parity across runs remains unproven.
+
+The compact JSON report reserved 1,512,681 managed bytes at 100K, 1M and 5M orders, 320 bytes above the previous wheel. The nested output reservation increased by 352 bytes. The installed wheel passed 1,117 Python tests with one skip, all eight stress tests and 160 tests without PyArrow on each of CPython 3.11 and 3.14. It matched 125,837 differential outcomes and the peer audit. Cargo formatting, Clippy with warnings denied, Rust workspace tests and mypy passed. Ruff 0.16.3 reported the same 40 diagnostics on both revisions for the package and Phase 0.7 tests. Release gates remain pending. [Measurements, wheel hashes and verification](phase-0.7-json-field-reuse-implementation-macos-arm64.json.gz)
+
 ## Matched-result msgspec benchmarks
 
 Two serial sessions ran the forward-scanner wheel built from `78e6513fa56bb24939010e7287c1eb9e217399dd` and msgspec 0.20.0 on the same macOS ARM64 host with CPython 3.11.14. Each fixture contains 10,000 orders. The sessions rotated engine order and used three fresh processes per route with one warm-up and five timed calls. Each value below is the median of the three process medians for one session. Fixture loading, schema setup, and result checks were outside the timers. The runner checked the installed native module against the wheel before each session and verified the input hash in every worker. [Raw timing samples, artifact hashes, and semantic audit](phase-0.7-msgspec-matched-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#comparing-results-with-msgspec)

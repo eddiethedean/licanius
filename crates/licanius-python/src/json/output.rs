@@ -61,21 +61,16 @@ impl OutputTextCache {
 
 const NESTED_TEXT_SLOT_BITS: u32 = 6;
 const NESTED_TEXT_SLOTS: usize = 1 << NESTED_TEXT_SLOT_BITS;
-const TEXT_OBSERVATIONS: u8 = 96;
+const TEXT_MISS_LIMIT: u8 = 24;
 const FLOAT_MISS_LIMIT: u8 = 8;
-
-#[derive(Clone, Copy)]
-enum TextReuse {
-    Observe { total: u8, hits: u8 },
-    Enabled,
-    Disabled,
-}
 
 /// Per-call reuse of immutable output scalars. Cached references belong to
 /// the builder and each published value has its own reference from its row.
 pub(super) struct NestedOutputCache {
     text: [RefCell<Option<CachedText>>; NESTED_TEXT_SLOTS],
-    reuse_text: Cell<TextReuse>,
+    // Buckets bound scratch independently of schema size. Sharing a bucket
+    // only affects how often we attempt reuse.
+    misses: [Cell<u8>; 32],
     last_float: Cell<Option<(u64, Py<PyAny>)>>,
     float_misses: Cell<u8>,
 }
@@ -84,7 +79,7 @@ impl NestedOutputCache {
     pub(super) fn new() -> Self {
         Self {
             text: std::array::from_fn(|_| RefCell::new(None)),
-            reuse_text: Cell::new(TextReuse::Observe { total: 0, hits: 0 }),
+            misses: std::array::from_fn(|_| Cell::new(0)),
             last_float: Cell::new(None),
             float_misses: Cell::new(0),
         }
@@ -101,10 +96,16 @@ impl NestedOutputCache {
         }
     }
 
-    pub(super) fn text<'py>(&self, py: Python<'py>, text: &str) -> PyResult<Bound<'py, PyAny>> {
+    pub(super) fn text<'py>(
+        &self,
+        py: Python<'py>,
+        index: usize,
+        text: &str,
+    ) -> PyResult<Bound<'py, PyAny>> {
         let bytes = text.as_bytes();
-        let mode = self.reuse_text.get();
-        if bytes.len() > CACHED_TEXT_BYTES || matches!(mode, TextReuse::Disabled) {
+        let misses = &self.misses[index % self.misses.len()];
+        let streak = misses.get();
+        if bytes.len() > CACHED_TEXT_BYTES || streak >= TEXT_MISS_LIMIT {
             return PyString::from_bytes(py, bytes).map(Bound::into_any);
         }
         // This fingerprint chooses a slot only. Full byte equality is checked.
@@ -136,21 +137,12 @@ impl NestedOutputCache {
             });
             (value, false)
         };
-        if let TextReuse::Observe { total, hits } = mode {
-            let total = total + 1;
-            let hits = hits + u8::from(hit);
-            // Sustained high-cardinality text would pay for cache misses on
-            // nearly every scalar. Leave the direct Python allocation path.
-            if total == TEXT_OBSERVATIONS {
-                if hits >= TEXT_OBSERVATIONS / 2 {
-                    self.reuse_text.set(TextReuse::Enabled);
-                } else {
-                    self.discard_text();
-                    self.reuse_text.set(TextReuse::Disabled);
-                }
-            } else {
-                self.reuse_text.set(TextReuse::Observe { total, hits });
+        if hit {
+            if streak != 0 {
+                misses.set(0);
             }
+        } else {
+            misses.set(streak + 1);
         }
         Ok(value)
     }

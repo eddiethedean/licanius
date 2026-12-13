@@ -484,6 +484,18 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         })
     }
 
+    pub(super) fn number_prefix(&self) -> Option<[u8; 4]> {
+        self.source[self.cursor..].first_chunk::<4>().copied()
+    }
+
+    pub(super) fn advance_valid_number(&mut self, width: usize) -> bool {
+        if self.fits_record(width) {
+            self.cursor += width;
+            return true;
+        }
+        false
+    }
+
     /// Parse common positive integer tokens in one pass. Longer integers,
     /// other token kinds and uncertain boundaries use the general parser.
     pub(super) fn try_unsigned_integer(&mut self) -> Option<u64> {
@@ -750,6 +762,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
 
     /// Try a complete quoted key whose spelling requires no JSON escapes.
     /// On a miss the cursor and member count are unchanged.
+    #[inline(always)]
     pub(super) fn match_key(&mut self, name: &str) -> Result<Option<usize>, ReadError> {
         let start = self.cursor;
         let width = name.len() + 2;
@@ -808,6 +821,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         Self::track_key(workspace, keys.base, hash, offset)
     }
 
+    #[inline(always)]
     pub(super) fn require_colon(&mut self) -> Result<(), ReadError> {
         if self.peek() == Some(b':') && self.fits_record(1) {
             self.cursor += 1;
@@ -822,6 +836,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     }
 
     /// Finish an object member. Returns true after consuming the closing brace.
+    #[inline(always)]
     pub(super) fn finish_object_member(
         &mut self,
         workspace: &mut ReaderWorkspace,

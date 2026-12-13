@@ -72,7 +72,16 @@ struct FieldKey {
     index: Option<usize>,
 }
 
+#[derive(Clone, Copy)]
+struct ValidNumber {
+    index: usize,
+    prefix: [u8; 4],
+    width: usize,
+    value: ScalarValue,
+}
+
 struct Workspace {
+    validated: [Option<ValidNumber>; 8],
     issues: Vec<NestedIssue>,
     path: Vec<PathSegment>,
     slots: Vec<Option<ValueSpan>>,
@@ -266,6 +275,7 @@ impl Workspace {
             .try_reserve_exact(MAX_RECORD_MEMBERS)
             .map_err(|_| memory_budget_error(py, required, memory_budget))?;
         let workspace = Self {
+            validated: [None; 8],
             issues,
             path,
             slots,
@@ -377,7 +387,7 @@ trait Output {
         name_id: u32,
         value: Self::Value,
     ) -> Result<(), Self::Error>;
-    fn leaf(&self, leaf: OutputValue<'_>) -> Result<Self::Value, Self::Error>;
+    fn leaf(&self, index: usize, leaf: OutputValue<'_>) -> Result<Self::Value, Self::Error>;
     fn discard(&self);
 }
 
@@ -413,10 +423,10 @@ impl<'py> Output for PythonOutput<'py, '_> {
         object.set_item(self.1.python_name(name_id).bind(self.0), value)
     }
 
-    fn leaf(&self, leaf: OutputValue<'_>) -> PyResult<Self::Value> {
+    fn leaf(&self, index: usize, leaf: OutputValue<'_>) -> PyResult<Self::Value> {
         match leaf {
             OutputValue::Null => Ok(self.0.None().into_bound(self.0)),
-            OutputValue::Text(text) => self.2.text(self.0, text),
+            OutputValue::Text(text) => self.2.text(self.0, index, text),
             OutputValue::Scalar(ScalarValue::Float(value)) => self.2.float(self.0, value),
             OutputValue::Scalar(value) => {
                 box_scalar(self.0, value).map(|value| value.into_bound(self.0))
@@ -447,7 +457,7 @@ impl Output for ReportOnly {
     fn set(&self, (): &(), _: u32, (): ()) -> Result<(), Infallible> {
         Ok(())
     }
-    fn leaf(&self, _: OutputValue<'_>) -> Result<(), Infallible> {
+    fn leaf(&self, _: usize, _: OutputValue<'_>) -> Result<(), Infallible> {
         Ok(())
     }
 
@@ -504,6 +514,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         }
     }
 
+    #[inline(always)]
     fn descend(
         &mut self,
         location: Location,
@@ -574,7 +585,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             if self.reader.peek() == Some(b'n') {
                 self.reader.parse_literal(b"null")?;
                 if *nullable {
-                    return self.box_leaf(OutputValue::Null);
+                    return self.box_leaf(0, OutputValue::Null);
                 }
                 self.record(location, ErrorCode::NullNotAllowed)?;
                 return Ok(None);
@@ -668,6 +679,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             .map_err(|_| self.reader.syntax_error())
     }
 
+    #[inline(always)]
     fn read_field_key(
         &mut self,
         fields: &[Field],
@@ -915,7 +927,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 )
                 .map_err(ScanError::Core)?
                 {
-                    Ok(leaf) => self.box_leaf(leaf),
+                    Ok(leaf) => self.box_leaf(index, leaf),
                     Err(code) => {
                         self.record(location, code)?;
                         Ok(None)
@@ -933,6 +945,16 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 self.store_scalar(field, ScalarValue::Boolean(value), location)
             }
             Some(b'-' | b'0'..=b'9') => {
+                let prefix = self.reader.number_prefix();
+                let slot = index % self.workspace.validated.len();
+                if let Some(cached) = self.workspace.validated[slot]
+                    && cached.index == index
+                    && Some(cached.prefix) == prefix
+                    && self.reader.advance_valid_number(cached.width)
+                {
+                    return self.box_leaf(0, OutputValue::Scalar(cached.value));
+                }
+                let start = self.reader.cursor();
                 if !is_numeric_or_bool(primitive) {
                     self.reader.parse_number()?;
                     self.record(location, ErrorCode::TypeMismatch)?;
@@ -948,20 +970,36 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 {
                     return self.store_scalar(field, ScalarValue::Unsigned(value), location);
                 }
-                if primitive == PrimitiveType::Float64
-                    && let Some(value) = self.reader.try_short_decimal()
-                {
-                    return self.store_scalar(field, ScalarValue::Float(value), location);
-                }
-                if matches!(
-                    primitive,
+                let fast_value = match primitive {
+                    PrimitiveType::Float64 => {
+                        self.reader.try_short_decimal().map(ScalarValue::Float)
+                    }
                     PrimitiveType::Int8
-                        | PrimitiveType::Int16
-                        | PrimitiveType::Int32
-                        | PrimitiveType::Int64
-                ) && let Some(value) = self.reader.try_single_digit_integer()
-                {
-                    return self.store_scalar(field, ScalarValue::Signed(value), location);
+                    | PrimitiveType::Int16
+                    | PrimitiveType::Int32
+                    | PrimitiveType::Int64 => self
+                        .reader
+                        .try_single_digit_integer()
+                        .map(ScalarValue::Signed),
+                    _ => None,
+                };
+                if let Some(value) = fast_value {
+                    // Include the proven delimiter in the prefix so a longer token
+                    // with the same leading digits can never reuse this result.
+                    let width = self.reader.cursor() - start;
+                    let output = self.store_scalar(field, value, location)?;
+                    if let Some(prefix) = prefix
+                        && width < prefix.len()
+                        && self.workspace.error_count == 0
+                    {
+                        self.workspace.validated[slot] = Some(ValidNumber {
+                            index,
+                            prefix,
+                            width,
+                            value,
+                        });
+                    }
+                    return Ok(output);
                 }
                 let (token, kind) = self.reader.read_number()?;
                 match parse_json_number(token, kind, primitive, self.coerce) {
@@ -982,6 +1020,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         }
     }
 
+    #[inline(always)]
     fn store_scalar(
         &mut self,
         field: licanius_core::CompiledField<'_>,
@@ -992,13 +1031,18 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             self.record(location, code)?;
             return Ok(None);
         }
-        self.box_leaf(OutputValue::Scalar(value))
+        self.box_leaf(0, OutputValue::Scalar(value))
     }
 
-    fn box_leaf(&self, leaf: OutputValue<'_>) -> Result<Option<O::Value>, ScanError<O::Error>> {
+    #[inline(always)]
+    fn box_leaf(
+        &self,
+        index: usize,
+        leaf: OutputValue<'_>,
+    ) -> Result<Option<O::Value>, ScanError<O::Error>> {
         self.output
             .as_ref()
-            .map(|_| self.builder.leaf(leaf))
+            .map(|_| self.builder.leaf(index, leaf))
             .transpose()
             .map_err(ScanError::Output)
     }
