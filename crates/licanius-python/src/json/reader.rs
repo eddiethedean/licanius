@@ -13,6 +13,9 @@ use crate::scalar_conversion::JsonNumberKind;
 
 const MAX_RECORD_BYTES: usize = 1_048_576;
 const MAX_STRING_TOKEN_BYTES: usize = 262_144;
+// Includes the closing quote. The opening quote also counts toward the token limit.
+const STRING_BORROW_LOOKAHEAD: usize = 128;
+const _: () = assert!(STRING_BORROW_LOOKAHEAD < MAX_STRING_TOKEN_BYTES);
 const MAX_NUMBER_TOKEN_BYTES: usize = 1_024;
 const MAX_DEPTH: usize = 32;
 const MAX_RECORD_MEMBERS: usize = 4_096;
@@ -327,13 +330,12 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     /// Accumulate the ASCII proof during the syntax scan and validate UTF-8 otherwise.
     /// The general parser handles longer strings, escapes and boundary errors.
     pub(super) fn try_borrow_string(&mut self) -> Option<&'a str> {
-        const LOOKAHEAD: usize = 64;
         const BYTE_HIGH_BITS: u64 = 0x8080_8080_8080_8080;
         const BYTE_ONES: u64 = 0x0101_0101_0101_0101;
         const CONTROL_MASK: u64 = 0xe0e0_e0e0_e0e0_e0e0;
 
         let tail = self.source.get(self.cursor + 1..)?;
-        let lookahead = &tail[..tail.len().min(LOOKAHEAD)];
+        let lookahead = &tail[..tail.len().min(STRING_BORROW_LOOKAHEAD)];
         let (chunks, _) = lookahead.as_chunks::<8>();
         let mut start = 0;
         let mut seen = 0u64;
@@ -1157,7 +1159,7 @@ mod tests {
 
     #[test]
     fn borrowed_string_matches_scalar_validation_for_every_octet() {
-        for prefix_len in 0..=64 {
+        for prefix_len in 0..=STRING_BORROW_LOOKAHEAD {
             for byte in 0..=u8::MAX {
                 let mut source = vec![b'a'; prefix_len + 1];
                 source[0] = b'"';
@@ -1165,7 +1167,7 @@ mod tests {
                 let tail = &source[1..];
                 let end = tail
                     .iter()
-                    .take(64)
+                    .take(STRING_BORROW_LOOKAHEAD)
                     .position(|&value| matches!(value, 0..=0x1f | b'\\' | b'"'));
                 let expected = end
                     .filter(|&end| tail[end] == b'"')

@@ -303,7 +303,7 @@ def test_nested_string_scan_preserves_utf8_and_escape_boundaries():
         names: list[str]
 
     schema = Record.compile()
-    widths = (0, 7, 8, 15, 16, 31, 32, 62, 63, 64, 65)
+    widths = (0, 7, 8, 15, 16, 31, 32, 62, 63, 64, 65, 119, 124, 125, 126, 127, 128, 129)
     suffixes = ("", "é", "é€🌍", '"\\\x1f')
     names = ["a" * width + suffix for width in widths for suffix in suffixes]
     for escaped in (False, True):

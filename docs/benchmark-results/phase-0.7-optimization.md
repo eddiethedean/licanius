@@ -205,6 +205,49 @@ The focused matches saved 1.16–1.18 ms, or 4.4–4.5%, and left 0.91–0.93 ms
 
 The rebuilt wheel matched all 61,035 differential outcomes and probes, including exact UTF-8 error offsets, float bits, and workspace limits. It reproduced the previous wheel's peer semantic audit. The full installed Python suite passed with 1,114 tests and one skip. Rust workspace tests passed, including an exhaustive single-byte check at every position through the 64-byte lookahead. Formatting, Clippy with warnings denied, mypy on the package source, Ruff on the edited Python test, and the strict docs build passed. Release gates remain pending.
 
+### Where the retained-dictionary gap remains
+
+On the production ASCII reader at `615872b3`, an unescaped string can fall back to byte-by-byte decoding when its closing quote is outside a 64-byte window. Four of the ten product names in each mixed-length order cross that boundary. Widening the window to 128 bytes lets those names borrow directly from the input after the existing syntax, UTF-8 and record-size checks. Across four confirmation sessions, that change removed 50–55% of the mixed-length gap to msgspec. [Raw sessions, prototype patches and verification](phase-0.7-json-text-spans-macos-arm64.json.gz)
+
+| Retained dictionaries for 10,000 orders | Current Licanius, ms | 128-byte prototype, ms | msgspec TypedDict, ms |
+| --- | ---: | ---: | ---: |
+| Repeated values | 25.72 / 26.42 | 26.28 / 25.67 | 25.22 / 24.81 |
+| Unique short product names | 29.53 / 29.59 | 29.86 / 29.75 | 24.67 / 24.92 |
+| All strings unique with colliding fingerprints | 28.46 / 28.62 | 28.61 / 28.28 | 23.41 / 23.51 |
+| Repeated values followed by unique colliding strings | 29.38 / 29.58 | 29.40 / 29.42 | 23.47 / 23.83 |
+| Unique ASCII and multibyte names, 7–120 bytes | 42.34 / 41.12 | 35.05 / 34.95 | 29.01 / 28.91 |
+
+The table shows the two sessions with the rebuilt 128-byte prototype, CPython 3.11.14 and msgspec 0.20.0 on one Apple ARM64 host. Each number is the median of three fresh-process medians, with one warm-up and five timed calls per process. Session two reversed the route and case order. The benchmark checked the complete nested values, exact types and key order outside the timer. Licanius also returned its report. Two runs of the same production wheel differed by up to 1.19 ms on mixed lengths. The prototype saved 6.17–7.29 ms there. On short unique product names it cost 0.16–0.34 ms in these sessions, with smaller increases in the earlier pair. Replication on a second host should cover this possible regression.
+
+**Length and escape controls.** A separate fixture held the schema, output shape and cardinality constant at 1,024 dictionaries containing 8,192 unique strings, alternating ASCII and multibyte text. Increasing each name from 63 to 64 bytes raised current latency from 0.69 to 1.63–1.65 ms. The 128-byte prototype took 0.67–0.68 ms at 64 bytes. With a 1,024-byte window, increasing each name from 1,023 to 1,024 bytes raised latency from 4.58–5.12 to 20.85–20.99 ms. The closing quote accounts for the one-byte difference between the window size and maximum borrowable content.
+
+![Elapsed time across byte lengths for the borrowing windows and span-copy decoder](../benchmark-graphics/phase-0.7-json-text-spans.png)
+
+A separate prototype copied validated UTF-8 spans of up to 256 bytes into existing scratch inside the general decoder. At a content length of 1,024 bytes, it took 9.22–9.31 ms against 19.77–19.78 ms for the current reader. With a late escape in every 256-byte name it took 2.85–2.88 ms against 5.39–5.47 ms. The same prototype slowed the ordinary escaped-order control by 3.3% in both sessions. Combining it with the 128-byte window also slowed that control. A follow-up should enter the span copier only once a substantial plain run has been established, then retest escaped orders and short unique names.
+
+**Short strings and repeated orders.** On the 128-byte prototype, a coercibility report took 8.99–9.04 ms with repeated values and 8.95–9.01 ms with unique short product names. Retaining the dictionaries raised latency to 25.50–25.92 ms and 29.21–29.61 ms respectively. This isolates the additional 3.30–4.11 ms for unique names to the route that builds output. Object allocation, reference handling and cache behavior are still coupled in that measurement. The next experiment should measure short-string cache hits and Python string allocations per field, then test whether repeated address values can keep benefiting from reuse when product names are unique. On repeated orders, precomputing the record end, specializing compact delimiters, avoiding full character counts for a minimum length of one, and precompiling short quoted field names did not establish retained-output parity. The quoted-key combination did improve the valid report-only control in both sessions.
+
+Every prototype passed 129 focused installed-wheel tests. The two window sizes, the span copier and their tested 128-byte combination also passed the full Python suite (1,114 passed, one skipped), Rust workspace tests, formatting and Clippy with warnings denied. The finalist probes compared 123,725 outcomes per approach with the production baseline, including malformed UTF-8, escapes, exact token and record boundaries, report details, output atomicity and workspace limits. All timings are local engineering evidence. Phase 0.7 release gates remain pending.
+
+### 128-byte string window implementation
+
+The production reader now looks up to 128 bytes beyond the opening quote. A closing quote in that window allows it to borrow up to 127 bytes of unescaped content. The reader still checks the record limit and validates UTF-8 when it sees a non-ASCII byte. Strings requiring decoding still take the general path. The implementation adds a compile-time check that the entire borrowed token fits the string-token limit and extends the byte and Unicode tests across the new cutoff.
+
+The installed release wheel was compared with `615872b3` and msgspec 0.20.0 on macOS ARM64 with CPython 3.11.14. Each table entry shows the two session medians in milliseconds for 10,000 orders. Each session used six fresh processes per route, with one warm-up and five measured calls per process. The verifier checked the full dictionaries, exact types and key order outside the timer. Licanius also returned its validation report. [Raw timings, wheel hashes, and verification](phase-0.7-json-window128-macos-arm64.json.gz)
+
+| Retained dictionaries | Previous Licanius, ms | 128-byte window, ms | msgspec TypedDict, ms |
+| --- | ---: | ---: | ---: |
+| Repeated values | 25.00 / 25.25 | 24.85 / 25.35 | 24.35 / 24.58 |
+| Unique short product names | 28.68 / 28.96 | 29.08 / 29.04 | 24.01 / 24.33 |
+| All strings unique with colliding fingerprints | 27.57 / 28.69 | 27.74 / 29.16 | 22.92 / 23.53 |
+| Repeated values followed by unique colliding strings | 28.62 / 29.22 | 28.90 / 29.51 | 23.00 / 23.67 |
+| Unique ASCII and multibyte names, 7–120 bytes | 40.18 / 40.42 | 34.14 / 34.42 | 27.96 / 28.17 |
+| Unique prices | 26.14 / 26.56 | 26.21 / 26.69 | 24.42 / 25.13 |
+
+Mixed-length names took 14.9–15.0% less time, closing 49.0–49.5% of the paired gap to msgspec. Same-wheel mixed-length medians varied by at most 0.6%. Repeated-value medians varied by at most 0.6% versus 1.1% in the same-wheel control. The three short unique-string controls were 0.3–1.7% slower, with a 0.28–0.29 ms increase in both sessions for the transition from repeated to unique strings. The timings describe one host.
+
+Both wheels reserved 1,512,361 managed bytes for the fixed-shape JSON report at 100K, 1M, and 5M orders. The candidate matched 123,725 differential outcomes and the peer audit. The installed wheel passed 1,114 Python tests with one skip, all eight stress tests, and 157 tests without PyArrow on each of CPython 3.11 and 3.14. Cargo formatting, Clippy with warnings denied, workspace tests, and mypy passed. Ruff 0.16.3 reported the same 40 diagnostics on the baseline and candidate for the package and Phase 0.7 test files. Phase 0.7 release gates remain pending.
+
 ## Matched-result msgspec benchmarks
 
 Two serial sessions ran the forward-scanner wheel built from `78e6513fa56bb24939010e7287c1eb9e217399dd` and msgspec 0.20.0 on the same macOS ARM64 host with CPython 3.11.14. Each fixture contains 10,000 orders. The sessions rotated engine order and used three fresh processes per route with one warm-up and five timed calls. Each value below is the median of the three process medians for one session. Fixture loading, schema setup, and result checks were outside the timers. The runner checked the installed native module against the wheel before each session and verified the input hash in every worker. [Raw timing samples, artifact hashes, and semantic audit](phase-0.7-msgspec-matched-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#comparing-results-with-msgspec)
