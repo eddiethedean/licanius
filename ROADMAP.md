@@ -203,14 +203,14 @@ Build on released scalar schemas and the 0.6 JSON reader. Validate supported nes
 
 > **User story** As a financial data engineer, I want to check Arrow temporal and decimal columns against their declared units, timezones, precision and scale so I can enforce ledger rules on exact amounts and timestamps.
 
-Validate time, date and financial data across the Arrow temporal and decimal families. Build on exact scalar type declarations and ship the applicable metadata checks, value rules and supported Python representations together.
+The [proposed 0.8 plan](docs/phases/0.8.md) pairs a timestamp and Decimal256 ledger workflow with the native and Python support tables, error policy, work packages and acceptance evidence. Implementation and release approval remain pending.
 
 Review date, time, timestamp and duration metadata and value domains first, then calendar intervals and their component rules, then decimal widths and exact rules. Assemble the published support table and rerun the full type family on the installed wheels in 8B.
 
 - Cover Date32, Date64, Time32, Time64, timestamps, durations, all three calendar interval forms, and Decimal32, Decimal64, Decimal128 and Decimal256. Specify exact units, timezone metadata, precision and scale, and the acceptable parameter domains for each layout. Define calendar interval component rules independently of elapsed-time ordering.
 - Apply comparison, membership and divisibility where their semantics are defined. Document exact Python representations and their supported ranges, including the Date32 mapping for `datetime.date`. Preserve the full native Arrow domains even when a Python scalar mapping covers fewer values. Reject implicit unit, timezone, precision and scale changes.
 - **8A — correctness.** Verify all temporal units and widths, date and leap boundaries, whole-day Date64 values, time-of-day bounds, negative epochs, interval components and timezone metadata. Use a lossless oracle for decimal precision, scale, sign, extrema and rules through Decimal256. Cover nulls, checked overflow and deterministic primary findings. Reject unsupported rules or representations explicitly.
-- **8B — release evidence.** Verify strict native ingestion and rule coverage on installed Python wheels. Measure full-call and rule costs by width and unit, mixed-invalid inputs, compilation, managed workspace and RSS. Apply U1–U9. Carry the same layout fixtures forward to Node acceptance in 13E.
+- **8B — release evidence.** Verify strict native ingestion and rule coverage on installed Python wheels. Run the [1M-row ledger benchmark and controls](docs/phases/0.8.md#5-primary-benchmark-and-controls). Measure full-call and rule costs by width and unit, mixed-invalid inputs, compilation, managed workspace and RSS. Apply U1–U9. Carry the same layout fixtures forward to Node acceptance in 13E.
 
 ## 0.9.0 — explicit Arrow text conversion
 
@@ -363,4 +363,4 @@ Deferred topics include GPU, persistent validation attestations or trusted stati
 
 ## Next work
 
-After 0.7.0, the next planned phase is [0.8.0](#080--strict-arrow-temporal-and-decimal-validation), covering strict Arrow temporal and decimal validation.
+Review the [0.8.0 plan](docs/phases/0.8.md), especially the exact Python representations, rule literals and full-width decimal scale handling, before implementing [strict Arrow temporal and decimal validation](#080--strict-arrow-temporal-and-decimal-validation).

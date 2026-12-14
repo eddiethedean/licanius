@@ -120,6 +120,7 @@ nav:
           - Documentation: docs/DOCUMENTATION.md
       - Roadmap and engineering proposals:
           - Roadmap: ROADMAP.md
+          - Phase 0.8 proposal: docs/phases/0.8.md
           - Engineering contract and proposals: docs/CONTRACT.md
       - Archive:
           - Release records:
