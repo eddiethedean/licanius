@@ -1,8 +1,8 @@
 # Compatibility and support
 
-This page describes the published Licanius 0.6.0 interfaces and the evidence behind them. Use the documentation for the version you install.
+This page describes the Licanius 0.7.0 interfaces and links to publication evidence by version. Use the documentation for the version you install.
 
-| Area | Published interface and evidence |
+| Area | Interface and evidence |
 |---|---|
 | Python | The documented `licanius` declarations, compiled methods, reports, and exceptions are the public Python interface. Use the installed release's [API reference](../API.md) and [input matrix](INPUTS.md). |
 | Rust | Pin `licanius-core` and its matching Arrow Rust types. Use the [versioned Rust reference](RUST.md). `licanius-python` builds the Python binding. |

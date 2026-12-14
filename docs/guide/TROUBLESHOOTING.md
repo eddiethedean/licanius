@@ -50,7 +50,7 @@ A producer callback failed during export or iteration. Inspect the message and a
 
 ## Can I validate my current data?
 
-Use the [released input matrix](INPUTS.md) to check Arrow layouts, strict Python types, and JSON token types. Arrow field types can be narrower than the Python objects that produced them. Check the actual metadata with `check_schema` before scanning values.
+Use the [supported input matrix](INPUTS.md) to check Arrow layouts, strict Python types, and JSON token types. Arrow field types can be narrower than the Python objects that produced them. Check the actual metadata with `check_schema` before scanning values.
 
 ## JsonDocumentError
 
