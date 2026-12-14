@@ -613,3 +613,25 @@ python benchmarks/run_phase_08.py --wheel /path/to/licanius-wheel.whl \
 Use `--case` to repeat one workload or select the four inherited controls on published 0.7.0. The default runs three fresh processes and five timed calls per case. Preparation and the oracle run outside the timer. First-call RSS is sampled at 1 ms and reported separately from the native reservation. Use `--profile-ledger 1000000` for a separate exporter address and retained schema and report profile. The comparison using PyArrow compute reports a timestamp-only count and uses a different workload from the complete ledger.
 
 Run `python benchmarks/probe_phase_08_producers.py` in the candidate environment with pandas 3.0.0 and Polars 1.39.3 to reproduce the exported type and buffer-address observations. See the [candidate release record](../docs/releases/0.8.0.md#installed-wheel-measurements).
+
+### Compare Phase 0.8 with the archived Python prototype
+
+Use the Phase 0.8 wheel, the original CPython 3.11 prototype from the v0.6 research archive, and a stable-ABI rebuild of that prototype. For the stable-ABI build, copy the archived source to a separate directory and use Rust 1.96.0 and maturin 1.14.1.
+
+~~~bash
+maturin build --release --locked --features pyo3/abi3-py311 \
+  --interpreter python --out poc-dist
+~~~
+
+Install each wheel into its own directory. The runner checks the installed package files against the supplied wheel.
+
+~~~bash
+python benchmarks/compare_phase04_prototype.py --group phase08 \
+  --candidate-site "$candidate_site" --candidate-wheel "$candidate_wheel" \
+  --poc-site "$poc_site" --poc-wheel "$poc_abi3_wheel" \
+  --poc_original-site "$poc_original_site" --poc_original-wheel "$poc_original_wheel" \
+  --processes 5 --warmups 3 --repetitions 9 \
+  --output "$benchmark_run/phase-0.8-poc.json"
+~~~
+
+The group uses adjacent fresh processes for the same workload in seeded shuffled order. The fixtures cover shared flat and encoded Arrow, Python dictionaries, and flat JSON report calls. Exact summaries, the prototype’s persistent thread pool, and its explicit coercion cache are disabled. Each engine’s equivalent report codes, exact counts and ordered prefix are checked outside timing. A separate first-call process samples RSS before verification. Use `--case` with an exact scenario such as `rows:500000:valid:100` for a focused repeat. See the [Phase 0.8 prototype comparison and raw record](../docs/releases/0.8.0.md#comparison-with-the-archived-prototype).
