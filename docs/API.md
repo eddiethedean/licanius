@@ -55,7 +55,7 @@ records = [{"value": 2}, {"value": 0}]
 
 ### Nested models and lists (Phase 0.7)
 
-Annotate a field with another `ValidationModel` or a required-key `TypedDict` to declare a fixed struct. Use `list[T]` for a homogeneous list, including nested lists, nullable items and lists of structs. Reuse the compiled declaration across routes that support its types and storage. For example, binary leaves work with Python records and Arrow. JSON accepts numeric, Boolean, and text leaves.
+Annotate a field with another `ValidationModel` or a required-key `TypedDict` to declare a fixed struct. Use evaluated types in functional `TypedDict` declarations, including nested type arguments. See [declaration scopes](guide/SCHEMAS.md) for deferred annotations. Use `list[T]` for a homogeneous list, including nested lists, nullable items and lists of structs. Reuse the compiled declaration across routes that support its types and storage. For example, binary leaves work with Python records and Arrow. JSON accepts numeric, Boolean, and text leaves.
 
 ```python
 from typing import Annotated

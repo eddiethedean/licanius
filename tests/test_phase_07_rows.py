@@ -496,6 +496,62 @@ def test_local_typed_dict_does_not_substitute_a_shadowed_module_type():
     assert not schema.validate_row({"entry": {"values": [1.0]}}).valid
 
 
+def _functional_declaration(nested):
+    LocalMeasure = int
+    deferred = list["LocalMeasure"] if nested else "LocalMeasure"
+    evaluated = list[LocalMeasure] if nested else LocalMeasure
+    return TypedDict("Deferred", {"value": deferred}), TypedDict("Evaluated", {"value": evaluated})
+
+
+class InheritedFunctional(_functional_declaration(False)[0]):
+    other: int
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_functional_typed_dict_requires_evaluated_field_types(nested):
+    deferred, evaluated = _functional_declaration(nested)
+
+    class DeferredRecord(ValidationModel):
+        entry: deferred
+
+    class EvaluatedRecord(ValidationModel):
+        entry: evaluated
+
+    with pytest.raises(SchemaError, match=r"cannot resolve deferred TypedDict field 'value'"):
+        DeferredRecord.compile()
+    schema = EvaluatedRecord.compile()
+    assert schema.validate_row({"entry": {"value": [1] if nested else 1}}).valid
+    assert not schema.validate_row({"entry": {"value": [1.0] if nested else 1.0}}).valid
+
+
+def test_inherited_functional_typed_dict_cannot_resolve_factory_reference_from_module():
+    class Record(ValidationModel):
+        entry: InheritedFunctional
+
+    with pytest.raises(SchemaError, match=r"cannot resolve deferred TypedDict field 'value'"):
+        Record.compile()
+
+
+class ModuleEntry(TypedDict):
+    value: LocalMeasure
+
+
+class ModuleChild(ModuleEntry):
+    other: int
+
+
+def test_module_typed_dict_still_resolves_deferred_field_types():
+    class Record(ValidationModel):
+        entry: ModuleEntry
+
+    assert Record.compile().validate_row({"entry": {"value": 1.0}}).valid
+    if sys.version_info >= (3, 12):
+        class ChildRecord(ValidationModel):
+            entry: ModuleChild
+
+        assert ChildRecord.compile().validate_row({"entry": {"value": 1.0, "other": 1}}).valid
+
+
 def _local_typed_dict_base():
     LocalMeasure = int
 

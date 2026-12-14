@@ -92,6 +92,18 @@ def _has_deferred_type(annotation: object) -> bool:
     return any(_has_deferred_type(arg) for arg in args)
 
 
+def _has_class_body(declaration: type) -> bool:
+    # The functional TypedDict constructor drops the factory's qualname.
+    # CPython 3.13+ records the class statement's line on the class itself.
+    # On 3.11/3.12 the compiler writes __module__ first in a class body,
+    # whereas functional TypedDict supplies __annotations__ first. Require
+    # positive evidence of class syntax before resolving deferred names.
+    namespace = vars(declaration)
+    if sys.version_info >= (3, 13):
+        return "__firstlineno__" in namespace
+    return next(iter(namespace), None) == "__module__"
+
+
 def _check_typed_dict_annotations(model: type, declared: dict[str, object]) -> None:
     pending = [(model, declared)]
     seen: set[int] = set()
@@ -110,6 +122,11 @@ def _check_typed_dict_annotations(model: type, declared: dict[str, object]) -> N
         if ".<locals>." in declaration.__qualname__:
             raise SchemaError(
                 f"cannot resolve deferred TypedDict field {deferred!r} from a function-local class. "
+                "Use evaluated field types."
+            )
+        if not _has_class_body(declaration):
+            raise SchemaError(
+                f"cannot resolve deferred TypedDict field {deferred!r} in a functional declaration. "
                 "Use evaluated field types."
             )
         bases = vars(declaration).get("__orig_bases__")
