@@ -48,7 +48,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-035 | accepted (planning) | Specify runnable phase workflows, fixture handoffs, transport evidence and primary benchmarks. |
 | ADR-036 | accepted; implementation in PR, release evidence pending | Flat JSON APIs, exact input boundary, parser limits, duplicate-key handling and benchmark target. |
 | ADR-037 | accepted; implementation in PR, release evidence pending | Nested Python, Arrow and JSON routes, typed paths, schema bounds and installed evidence. |
-| ADR-038 | implemented in the 0.8 candidate | Keep Arrow temporal and decimal parameters exact across native validation and Python declarations. |
+| ADR-038 | implemented in 0.8.0 | Keep Arrow temporal and decimal parameters exact across native validation and Python declarations. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
 

@@ -13,14 +13,14 @@ Validate flat and nested records in Arrow, Python, and UTF-8 JSON. Reuse a compi
 
 [Start with Arrow](https://licanius.readthedocs.io/en/v0.8.0/docs/guide/QUICKSTART/#arrow-tables) · [Start with Python records](https://licanius.readthedocs.io/en/v0.8.0/docs/guide/QUICKSTART/#python-records) · [Nested validation](#nested-validation) · [JSON records](#json-records) · [Documentation](https://licanius.readthedocs.io/en/v0.8.0/) · [API reference](https://licanius.readthedocs.io/en/v0.8.0/docs/API/)
 
-Licanius 0.7.0 adds reusable nested models, required-key TypedDicts, homogeneous lists, and precise error paths such as `products[1].quantity`. [What's new in 0.7.0](https://licanius.readthedocs.io/en/v0.8.0/docs/releases/0.7.0/) · [What's new in 0.6.0](https://licanius.readthedocs.io/en/v0.8.0/docs/releases/0.6.0/) · [What's new in 0.5.0](https://licanius.readthedocs.io/en/v0.8.0/docs/releases/0.5.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.8.0/docs/BENCHMARKS/)
+Licanius 0.8.0 adds exact validation for dates, times, timestamps, durations, calendar intervals, and fixed-scale decimals in Arrow and Python records. [What's new in 0.8.0](https://licanius.readthedocs.io/en/v0.8.0/docs/releases/0.8.0/) · [Timestamp and Decimal256 ledger example](https://licanius.readthedocs.io/en/v0.8.0/docs/phases/0.8/#1-installed-ledger-workflow) · [What's new in 0.7.0](https://licanius.readthedocs.io/en/v0.8.0/docs/releases/0.7.0/) · [What's new in 0.6.0](https://licanius.readthedocs.io/en/v0.8.0/docs/releases/0.6.0/) · [What's new in 0.5.0](https://licanius.readthedocs.io/en/v0.8.0/docs/releases/0.5.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.8.0/docs/BENCHMARKS/)
 
 ## Install
 
-For the 0.8.0 candidate, download the wheel for your platform from [PR #121's CI artifacts](https://github.com/eddiethedean/licanius/pull/121/checks) into `wheelhouse`.
+Install the platform wheel from PyPI.
 
 ```bash
-python -m pip install --no-index --find-links wheelhouse "licanius==0.8.0"
+python -m pip install --only-binary=:all: "licanius==0.8.0"
 ```
 
 Use regular CPython 3.11 or later. The wheel includes the Rust extension and handles Python records and JSON without extra dependencies, including on native Windows ARM64. For the Arrow examples, install PyArrow on a supported platform with CPython 3.11–3.14. [Install and compatibility](https://licanius.readthedocs.io/en/v0.8.0/docs/guide/INSTALL/#tested-compatibility)
@@ -29,7 +29,7 @@ Use regular CPython 3.11 or later. The wheel includes the Rust extension and han
 python -m pip install --only-binary=:all: "pyarrow==23.0.1"
 ```
 
-[Python records quickstart](https://licanius.readthedocs.io/en/v0.8.0/docs/guide/QUICKSTART/#python-records)
+[Python records quickstart](https://licanius.readthedocs.io/en/v0.8.0/docs/guide/QUICKSTART/#python-records) · [Install from a verified wheelhouse](https://licanius.readthedocs.io/en/v0.8.0/docs/guide/INSTALL/#install-from-a-verified-wheelhouse)
 
 ## Nested validation
 
@@ -108,9 +108,11 @@ assert report.failure_summary[0].count == 1
 
 `error_count` is the exact issue total. `errors` is a capped sample, and `truncated` marks omitted details. With `summarize=True`, `failure_summary` gives exact counts by field and code. For Arrow streams, row indices are zero-based across all batches. For flat Arrow schemas, `workers` sets a ceiling on native parallelism. Nested Arrow validation runs serially. [Arrow validation](https://licanius.readthedocs.io/en/v0.8.0/docs/guide/ARROW/)
 
-## Temporal and decimal validation in the 0.8 candidate
+## Temporal and decimal validation
 
-The candidate adds exact Arrow date, time, timestamp, duration, interval, and decimal validation. Declare the storage unit, timezone, precision, and scale in your schema. Use `Ticks(0)` to express a timestamp floor and `Coefficient(5)` to express five-cent increments for a decimal with scale 2. The same schema can check exact, representable Python values. An installed macOS ARM64 wheel checked the 1 million-row ledger in a median of 20.692 ms and reserved 56,800 managed bytes. [Ledger example and benchmark evidence](https://licanius.readthedocs.io/en/v0.8.0/docs/releases/0.8.0/#installed-wheel-measurements)
+Declare units, timezone labels, decimal precision, and scale in your schema. Use `Ticks(0)` to express a timestamp floor and `Coefficient(5)` to express five-cent increments for a decimal with scale 2. The same schema can check exact, representable Python values. These fields require unencoded Arrow storage. JSON schemas cannot include them.
+
+A pre-release macOS ARM64 wheel checked the 1 million-row ledger in a median of 20.692 ms and reserved 56,800 managed bytes. [Benchmark method and raw evidence](https://licanius.readthedocs.io/en/v0.8.0/docs/releases/0.8.0/#installed-wheel-measurements)
 
 ## <a name="quick-start"></a>Python records
 
@@ -250,6 +252,6 @@ Regex uses a reserved search workspace. Python regex and format checks can also 
 
 ## Compatibility
 
-Licanius supports UTF-8 and binary at both offset widths, fixed-width integers, Float32, Float64, and Boolean fields. Nested Arrow uses `Struct` and standard 32-bit-offset `List` with unencoded leaves. Dictionary and run-end encoding cover flat fixed-width scalars. JSON supports text, numeric, and Boolean leaves. Wheels target x86-64 and ARM64 on Linux, macOS, and Windows. Windows ARM64 covers Python records and JSON. [Platform matrix](https://licanius.readthedocs.io/en/v0.8.0/docs/guide/INSTALL/#tested-compatibility) · [Roadmap](https://licanius.readthedocs.io/en/v0.8.0/ROADMAP/)
+Licanius supports UTF-8 and binary at both offset widths, fixed-width integers, Float32, Float64, and Boolean fields. Nested Arrow uses `Struct` and standard 32-bit-offset `List` with unencoded leaves. Dictionary and run-end encoding cover flat integer, float, and Boolean fields. JSON supports text, integer, float, and Boolean leaves. Wheels target x86-64 and ARM64 on Linux, macOS, and Windows. Windows ARM64 covers Python records and JSON. [Supported inputs](https://licanius.readthedocs.io/en/v0.8.0/docs/guide/INPUTS/#supported-inputs-and-types) · [Platform matrix](https://licanius.readthedocs.io/en/v0.8.0/docs/guide/INSTALL/#tested-compatibility) · [Roadmap](https://licanius.readthedocs.io/en/v0.8.0/ROADMAP/)
 
 <a name="documentation-and-contributing"></a>[Contributing](https://licanius.readthedocs.io/en/v0.8.0/CONTRIBUTING/) · [Changelog](https://licanius.readthedocs.io/en/v0.8.0/CHANGELOG/) · [Support](https://github.com/eddiethedean/licanius/blob/main/SUPPORT.md) · [Issues](https://github.com/eddiethedean/licanius/issues) · [MIT license](https://github.com/eddiethedean/licanius/blob/main/LICENSE) · [Third-party notices](https://licanius.readthedocs.io/en/v0.8.0/LICENSES/THIRD-PARTY-NOTICES/)

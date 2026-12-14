@@ -1,11 +1,11 @@
 # Changelog
 
-## 0.8.0 candidate
+## 0.8.0
 
 - Validate exact dates, times, timestamps, durations, three calendar interval layouts and four decimal widths in CPU Arrow batches and streams, including nested lists and structs.
 - Validate the corresponding exact Python values. Use `Ticks` and `Coefficient` for schema rules and `Component` for interval component constraints.
 - Compare full-width decimal scales and opaque timezone labels before borrowing Arrow buffers. Interval component findings expose `ValidationIssue.component` and preserve report order and grouping.
-- See the [candidate release record](docs/releases/0.8.0.md) for support and verification.
+- See the [0.8.0 release notes](docs/releases/0.8.0.md) for examples, compatibility, and publication evidence.
 
 ## 0.7.0
 

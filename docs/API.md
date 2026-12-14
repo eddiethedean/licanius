@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers the Licanius 0.8.0 candidate, including CPU Arrow data, Python records, and JSON. Use the version tabs where older signatures differ. PyArrow is optional and is only needed when you use it as an Arrow producer.
+This reference covers Licanius 0.8.0, including CPU Arrow data, Python records, and JSON. Use the version tabs where older signatures differ. PyArrow is optional and is only needed when you use it as an Arrow producer.
 
 | Task | Method |
 |---|---|
@@ -11,7 +11,7 @@ This reference covers the Licanius 0.8.0 candidate, including CPU Arrow data, Py
 | Check Arrow metadata without scanning values | [check_schema](#check_schema) |
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.7.0 release notes](releases/0.7.0.md) for the changes in this version.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.8.0 release notes](releases/0.8.0.md) for the changes in this version.
 
 ## Models and descriptors
 
@@ -35,7 +35,7 @@ Built-in aliases and constraint restrictions are documented under [supported typ
 
 Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
-## Temporal, interval, and decimal fields (Phase 0.8 candidate)
+## Temporal, interval, and decimal fields
 
 Date declarations accept `datetime.date` or `Date32` for signed days and `Date64` for signed whole-day milliseconds. Times require `Annotated[time, Time32(unit)]` with `s` or `ms`, or `Annotated[time, Time64(unit)]` with `us` or `ns`. Use `Annotated[datetime, Timestamp(unit, timezone=None)]` and `Annotated[timedelta, Duration(unit)]` with any of these four units. Arrow checks exact units and timezone labels. Python times and timestamps require `fold=0`. Python timestamps require either a naive datetime for an absent zone or `datetime.timezone.utc` for the `UTC` label. Other labels are available on Arrow.
 
@@ -45,7 +45,7 @@ Use `Ticks(n)` with temporal constraints and `Coefficient(n)` with decimal const
 
 `YearMonthInterval(months)`, `DayTimeInterval(days, milliseconds)`, and `MonthDayNanoInterval(months, days, nanoseconds)` represent independent signed components. `Eq`, `Ne`, and `OneOf` use the component tuple. Apply integer rules with `Component(name, rule)`, for example `Component("days", Ge(0))`. A read-only `ValidationIssue.component` identifies the first failing component in physical order. Other findings have `component=None`. Component findings retain the interval's path and the summary group for its existing error code.
 
-`validate_many` and `check_schema` support these unencoded leaves in flat schemas and in supported nested structs and lists. `validate_row`, `validate_rows`, and `coerce_rows` require exact Python values for these leaves, including when coercion is enabled on older fields. `validate_json` and `coerce_json` raise `SchemaError` for schemas containing these types. See the [ledger example and exact domain table](phases/0.8.md#1-installed-ledger-workflow).
+`validate_many` and `check_schema` support these unencoded leaves in flat schemas and in supported nested structs and lists. `validate_row`, `validate_rows`, and `coerce_rows` require exact Python values for these leaves, including when coercion is enabled on older fields. `validate_json` and `coerce_json` raise `SchemaError` for schemas containing these types. See the [ledger example](phases/0.8.md#1-installed-ledger-workflow) and the [exact domain table](phases/0.8.md#2-declarations-and-exact-domains).
 
 ## Example setup
 
@@ -127,7 +127,7 @@ Construct using `Model.compile()`. `fields` is the tuple of declared Python fiel
 
 ### validate_many
 
-=== "0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_many(
@@ -171,7 +171,7 @@ assert report.error_count == 1 and report.errors == ()
 
 ### validate_row
 
-=== "0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_row(
@@ -211,7 +211,7 @@ assert (report.errors[0].row, report.errors[0].code) == (0, "lower_bound")
 
 ### validate_rows
 
-=== "0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_rows(
@@ -253,7 +253,7 @@ assert report.rows_examined == 2 and report.errors[0].row == 1
 
 ### coerce_rows
 
-=== "0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     coerce_rows(
@@ -303,7 +303,7 @@ assert report.valid and normalized == [{"value": 2}]
 
 ### validate_json
 
-=== "0.7.0 / 0.6.0"
+=== "0.8.0 / 0.7.0 / 0.6.0"
 
     ~~~text
     validate_json(
@@ -316,7 +316,7 @@ assert report.valid and normalized == [{"value": 2}]
     ) -> ValidationReport
     ~~~
 
-**Inputs** Exact built-in `bytes` containing one UTF-8 JSON array. Version 0.6.0 supports flat schemas and 0.7.0 also supports nested declarations. Both versions accept numeric, Boolean, or text leaves. The source is borrowed for the call. `coerce=True` checks scalar conversions and returns a report. Strings, byte subclasses, mutable buffers, memory views, paths, and file-like objects are unsupported.
+**Inputs** Exact built-in `bytes` containing one UTF-8 JSON array. Version 0.6.0 supports flat schemas. Starting in 0.7.0, JSON also supports nested declarations. JSON accepts integer, float, Boolean, and text leaves. The source is borrowed for the call. `coerce=True` checks scalar conversions and returns a report. Strings, byte subclasses, mutable buffers, memory views, paths, and file-like objects are unsupported.
 
 **Returns** A `ValidationReport` with zero-based array row indices, exact counts, and the deterministic capped prefix. Non-object array elements produce one `invalid_row` finding. Missing keys, nullability, declared value rules and unexpected keys follow the compiled schema. Strict mode is the default. JSON reports have no grouped summary and the methods have no `summarize` option.
 
@@ -324,7 +324,7 @@ assert report.valid and normalized == [{"value": 2}]
 
 ### coerce_json
 
-=== "0.7.0"
+=== "0.8.0 / 0.7.0"
 
     ~~~text
     coerce_json(
@@ -351,7 +351,7 @@ assert report.valid and normalized == [{"value": 2}]
 
 **Inputs** The same exact `bytes` and schema contract as `validate_json`. Scalar conversions are enabled.
 
-**Cache option** In 0.7.0, pass `large_string_cache=True` for a nested schema to reserve 64 short-string cache entries for the call. The default reserves eight. For a matching reservation, pass the same option to `estimate_workspace(mode="json_output")`. The estimate and call require an exact bool, and `True` on a flat schema raises `InvalidOptionError`.
+**Cache option** Starting in 0.7.0, pass `large_string_cache=True` for a nested schema to reserve 64 short-string cache entries for the call. The default reserves eight. For a matching reservation, pass the same option to `estimate_workspace(mode="json_output")`. The estimate and call require an exact bool, and `True` on a flat schema raises `InvalidOptionError`.
 
 **Returns** `(report, normalized)`. A fully valid document returns new Python rows with object keys in schema order. Any validation finding returns `(report, None)`. A late document or limit failure discards staged output.
 
@@ -389,7 +389,7 @@ assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
 
 ### estimate_workspace
 
-=== "0.7.0"
+=== "0.8.0 / 0.7.0"
 
     ```text
     estimate_workspace(
@@ -492,6 +492,7 @@ else:
 | `field: str \| None` | Bounded external source name, if available |
 | `code: str` | Stable primary diagnostic code |
 | `path: tuple[str \| int, ...]` | Typed external field names and zero-based list indices. Flat-schema and root-shape issues have an empty path. |
+| `component: str \| None` | Failing interval component. Possible names are `months`, `days`, `milliseconds`, and `nanoseconds`. Other findings use `None`. |
 | `path_truncated: bool` | True when the retained tuple omits trailing segments or shortens a field name to fit the diagnostic budget |
 | `render_path() -> str` | Render external names and indices as `products[1].quantity`. Escaped names use quoted brackets, as in `["a.b"]`. The UTF-8 result fits in 256 bytes, including the ellipsis when shortened. |
 

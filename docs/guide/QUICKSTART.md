@@ -8,7 +8,7 @@ Compile one schema and reuse it to check batches. Choose the route that matches 
 | Arrow table, batch, or stream | [Arrow tables](#arrow-tables) | Licanius and PyArrow for this example |
 | UTF-8 bytes containing one array of flat objects | [Flat JSON](#flat-json) | Licanius |
 
-[Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md) · [Nested order example](#nested-records)
+[Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md) · [Nested order example](#nested-records) · [Timestamp and Decimal256 ledger](../phases/0.8.md#1-installed-ledger-workflow)
 
 ## Python records
 
