@@ -73,10 +73,14 @@ def test_phase_08_workers_use_verified_snapshot(benchmark, monkeypatch, tmp_path
     source.write_text(original, encoding="utf-8")
     native = package / benchmark.NATIVE_MODULE_FILES[0]
     native.write_bytes(b"extension")
+    metadata = site / "licanius-0.7.0.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text("Name: licanius\nVersion: 0.7.0\n", encoding="utf-8")
     wheel = tmp_path / "candidate.whl"
     with ZipFile(wheel, "w") as archive:
         archive.write(source, "licanius/__init__.py")
         archive.write(native, f"licanius/{native.name}")
+        archive.writestr("licanius-0.8.0.dist-info/METADATA", "Name: licanius\nVersion: 0.8.0\n")
     output = tmp_path / "evidence.json"
     monkeypatch.setattr(run_phase_08, "find_spec", lambda name: SimpleNamespace(origin=str(source)))
     monkeypatch.setattr(sys, "argv", [
@@ -93,6 +97,8 @@ def test_phase_08_workers_use_verified_snapshot(benchmark, monkeypatch, tmp_path
             return real_check_output(command, **kwargs)
         worker_site = Path(command[command.index("--package-path") + 1])
         assert (worker_site / "licanius" / source.name).read_text(encoding="utf-8") == original
+        distributions = importlib.metadata.distributions(name="licanius", path=[str(worker_site)])
+        assert [dist.version for dist in distributions] == ["0.8.0"]
         worker_sites.append(worker_site)
         if len(worker_sites) == 1:
             source.write_text("modified = True\n", encoding="utf-8")

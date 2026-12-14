@@ -5,6 +5,7 @@ import argparse
 from datetime import datetime, time, timedelta, timezone
 from dataclasses import fields, is_dataclass
 from decimal import Decimal
+from email.parser import BytesHeaderParser
 import gc
 from importlib.metadata import version
 from importlib.util import find_spec
@@ -13,7 +14,7 @@ import os
 from pathlib import Path
 import platform
 import resource
-from shutil import copytree
+from shutil import copyfile, copytree
 import statistics
 import subprocess
 import sys
@@ -21,6 +22,7 @@ import tempfile
 import threading
 from time import perf_counter_ns
 from typing import Annotated
+from zipfile import BadZipFile, ZipFile
 
 from run_phase_03 import check_artifact, use_verified_installation
 
@@ -369,6 +371,26 @@ def worker(name, calls):
     }
 
 
+def copy_wheel_metadata(wheel: Path, snapshot: Path) -> None:
+    with ZipFile(wheel) as archive:
+        paths = [
+            path for path in archive.namelist()
+            if path.startswith("licanius-") and path.endswith(".dist-info/METADATA")
+            and path.count("/") == 1
+        ]
+        if len(paths) != 1:
+            raise ValueError("the Licanius wheel must contain exactly one METADATA file")
+        path = paths[0]
+        contents = archive.read(path)
+    metadata = BytesHeaderParser().parsebytes(contents)
+    versions = metadata.get_all("Version", [])
+    if metadata.get_all("Name") != ["licanius"] or len(versions) != 1 or not versions[0].strip():
+        raise ValueError("the wheel must declare Licanius distribution metadata with a version")
+    target = snapshot / path
+    target.parent.mkdir()
+    target.write_bytes(contents)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", action="append", choices=tuple(fixtures()))
@@ -403,15 +425,15 @@ def main():
         parser.error("install the supplied Licanius wheel before benchmarking")
     site = Path(package.origin).absolute().parent.parent.resolve()
     with tempfile.TemporaryDirectory(prefix="licanius-phase-08-") as directory:
-        snapshot = Path(directory)
+        snapshot = Path(directory) / "site"
+        wheel = Path(directory) / args.wheel.name
         try:
-            artifact = check_artifact(site, args.wheel)
+            copyfile(args.wheel, wheel)
+            artifact = check_artifact(site, wheel)
             copytree(site / "licanius", snapshot / "licanius", symlinks=True)
-            for metadata in site.glob("licanius-*.dist-info"):
-                copytree(metadata, snapshot / metadata.name)
-            if check_artifact(snapshot, args.wheel) != artifact:
-                raise ValueError("the supplied wheel changed while preparing the benchmark")
-        except (OSError, ValueError) as error:
+            check_artifact(snapshot, wheel)
+            copy_wheel_metadata(wheel, snapshot)
+        except (OSError, ValueError, BadZipFile) as error:
             parser.error(str(error))
         run_cases(args, snapshot, artifact)
 
