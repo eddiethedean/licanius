@@ -170,6 +170,8 @@ pub(super) struct JsonReader<'a, F = fn() -> bool> {
     source: &'a [u8],
     cursor: usize,
     record_start: Option<usize>,
+    // Opening quote offset and validated byte length before its first escape.
+    escaped_prefix: Option<(usize, usize)>,
     hash_state: RandomState,
     members: usize,
     replaying: bool,
@@ -189,12 +191,24 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
             source,
             cursor: 0,
             record_start: None,
+            escaped_prefix: None,
             hash_state: RandomState::new(),
             members: 0,
             replaying: false,
             check_signals,
             events: 0,
         }
+    }
+
+    /// Count the nullability and value checkpoints without skipping signal polling.
+    #[inline(always)]
+    pub(super) fn checkpoint_field_and_value(&mut self) -> Result<(), ReadError> {
+        if self.events < 4094 {
+            self.events += 2;
+            return Ok(());
+        }
+        self.checkpoint()?;
+        self.checkpoint()
     }
 
     pub(super) fn checkpoint(&mut self) -> Result<(), ReadError> {
@@ -259,6 +273,10 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     /// Finish one record. Returns false after the root array closes.
     pub(super) fn finish_record(&mut self) -> Result<bool, ReadError> {
         self.record_start = None;
+        if self.source[self.cursor..].starts_with(b",{") {
+            self.cursor += 1;
+            return Ok(true);
+        }
         self.skip_whitespace()?;
         match self.peek() {
             Some(b',') => {
@@ -348,11 +366,13 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
             text.as_bytes()
         } else {
             let mut length = start;
-            for &byte in &lookahead[start..] {
-                match byte {
-                    b'"' => break,
-                    b'\\' | 0..=0x1f => return Ok(None),
-                    _ => length += 1,
+            if lookahead.len() - start < 8 && start.is_multiple_of(8) {
+                for &byte in &lookahead[start..] {
+                    match byte {
+                        b'"' => break,
+                        b'\\' | 0..=0x1f => return Ok(None),
+                        _ => length += 1,
+                    }
                 }
             }
             if lookahead.get(length) != Some(&b'"')
@@ -370,6 +390,35 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         Ok(value)
     }
 
+    /// Reuse the long scan's validated prefix when one simple escape ends the string.
+    /// Leave the cursor and prefix available for the scalar parser on any miss.
+    #[cold]
+    pub(super) fn try_decode_terminal_escape<T, E>(
+        &mut self,
+        scratch: &mut Vec<u8>,
+        decode: impl FnOnce(&[u8]) -> Result<Option<T>, E>,
+    ) -> Result<Option<T>, E> {
+        if let Some((offset, width)) = self.escaped_prefix
+            && offset == self.cursor
+            && width <= MAX_STRING_TOKEN_BYTES - 4
+            && self.fits_record(width + 4)
+            && let Some([b'\\', escaped, b'"']) =
+                self.source[offset + 1 + width..].first_chunk::<3>()
+            && let Some(decoded) = simple_escape(*escaped)
+        {
+            scratch.clear();
+            scratch.extend_from_slice(&self.source[offset + 1..offset + 1 + width]);
+            scratch.push(decoded);
+            let value = decode(scratch)?;
+            if value.is_some() {
+                self.cursor += width + 4;
+                self.escaped_prefix = None;
+            }
+            return Ok(value);
+        }
+        Ok(None)
+    }
+
     /// Borrow unescaped strings without touching decoded-string scratch.
     /// Accumulate the ASCII proof during the syntax scan and validate UTF-8 otherwise.
     /// The general parser handles escapes and reports failures at their exact offsets.
@@ -380,14 +429,14 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         let text = if start == STRING_BORROW_LOOKAHEAD {
             self.borrow_long_string(tail, start, seen)
         } else {
-            self.finish_borrowed_string(lookahead, start, seen)
+            self.finish_borrowed_string::<false>(lookahead, start, seen)
         }?;
         self.cursor += text.len() + 2;
         Some(text)
     }
 
     #[cold]
-    fn borrow_long_string(&self, tail: &'a [u8], start: usize, seen: u64) -> Option<&'a str> {
+    fn borrow_long_string(&mut self, tail: &'a [u8], start: usize, seen: u64) -> Option<&'a str> {
         let record_start = self.record_start?;
         let record_remaining = MAX_RECORD_BYTES.checked_sub(self.cursor - record_start)?;
         // Exclude the opening quote from the scan and count both quotes in the limits.
@@ -397,12 +446,12 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
             .min(record_remaining.checked_sub(1)?);
         let lookahead = tail.get(..end)?;
         let (width, more_seen) = plain_string_blocks(lookahead.get(start..)?);
-        self.finish_borrowed_string(lookahead, start + width, seen | more_seen)
+        self.finish_borrowed_string::<true>(lookahead, start + width, seen | more_seen)
     }
 
     #[inline]
-    fn finish_borrowed_string(
-        &self,
+    fn finish_borrowed_string<const REMEMBER_ESCAPE: bool>(
+        &mut self,
         lookahead: &'a [u8],
         start: usize,
         mut seen: u64,
@@ -423,11 +472,25 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
                     };
                     return Some(text);
                 }
+                b'\\' if REMEMBER_ESCAPE => {
+                    self.remember_escaped_prefix(&lookahead[..length], seen);
+                    return None;
+                }
                 0..=0x1f | b'\\' | b'"' => return None,
                 _ => seen |= u64::from(byte) * BYTE_ONES,
             }
         }
         None
+    }
+
+    #[cold]
+    fn remember_escaped_prefix(&mut self, bytes: &[u8], seen: u64) {
+        // The caller has already checked the syntax of this span and bounded
+        // it by the token and record limits. The full UTF-8 check keeps
+        // malformed sequences on the path that reports their exact offsets.
+        if seen & BYTE_HIGH_BITS == 0 || simdutf8::basic::from_utf8(bytes).is_ok() {
+            self.escaped_prefix = Some((self.cursor, bytes.len()));
+        }
     }
 
     pub(super) fn parse_string(
@@ -439,8 +502,38 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         self.consume()?;
         let token_start = quote_offset;
         workspace.string_scratch.clear();
+        if let Some((offset, width)) = self.escaped_prefix.take()
+            && offset == quote_offset
+        {
+            workspace
+                .string_scratch
+                .extend_from_slice(&self.source[self.cursor..self.cursor + width]);
+            self.cursor += width;
+            // The preceding bytes are already validated. A final two-byte
+            // escape and closing quote can complete the token in one step.
+            if let Some([b'\\', escaped, b'"']) = self.source[self.cursor..].first_chunk::<3>()
+                && let Some(decoded) = simple_escape(*escaped)
+                && width <= MAX_STRING_TOKEN_BYTES - 4
+                && self.fits_record(3)
+            {
+                workspace.string_scratch.push(decoded);
+                self.cursor += 3;
+                return Ok(ParsedString {
+                    quote_offset,
+                    invalid_unicode: None,
+                });
+            }
+        }
+        let record_end = self.record_start.map_or(self.source.len(), |start| {
+            start
+                .saturating_add(MAX_RECORD_BYTES)
+                .min(self.source.len())
+        });
+        let span_end = token_start
+            .saturating_add(MAX_STRING_TOKEN_BYTES)
+            .min(record_end);
         let mut invalid_unicode = None;
-        let mut next_span = token_start + 24;
+        let mut next_span = if key { token_start + 24 } else { self.cursor };
         loop {
             let Some(byte) = self.peek() else {
                 return Err(self.syntax_error());
@@ -454,18 +547,23 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
                 return Err(self.syntax_error_at(self.cursor - 1));
             }
             if byte == b'\\' {
-                self.consume_string_byte(token_start)?;
-                let escape_offset = self.cursor - 1;
-                let escaped = self.consume_escape_byte(token_start)?;
+                let escape_offset = self.cursor;
+                let escaped =
+                    if self.cursor + 1 < span_end && self.source[self.cursor + 1].is_ascii() {
+                        // Both bytes fit. The match below still validates the escape code.
+                        let escaped = self.source[self.cursor + 1];
+                        self.cursor += 2;
+                        escaped
+                    } else {
+                        // Preserve limit, truncation and malformed UTF-8 precedence.
+                        self.consume_string_byte(token_start)?;
+                        self.consume_escape_byte(token_start)?
+                    };
+                if let Some(decoded) = simple_escape(escaped) {
+                    workspace.string_scratch.push(decoded);
+                    continue;
+                }
                 match escaped {
-                    b'"' => workspace.string_scratch.push(b'"'),
-                    b'\\' => workspace.string_scratch.push(b'\\'),
-                    b'/' => workspace.string_scratch.push(b'/'),
-                    b'b' => workspace.string_scratch.push(0x08),
-                    b'f' => workspace.string_scratch.push(0x0c),
-                    b'n' => workspace.string_scratch.push(b'\n'),
-                    b'r' => workspace.string_scratch.push(b'\r'),
-                    b't' => workspace.string_scratch.push(b'\t'),
                     b'u' => {
                         let first = self.parse_hex_quad(token_start)?;
                         let scalar = if (0xd800..=0xdbff).contains(&first) {
@@ -517,17 +615,15 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
                 continue;
             }
             // Probe by distance so multi-byte sequences crossing the threshold qualify.
-            if self.cursor >= next_span
-                && let Some(start) = self.record_start
-            {
+            if self.cursor >= next_span && self.record_start.is_some() {
                 next_span = self.cursor + 24;
-                let token_end = token_start.saturating_add(MAX_STRING_TOKEN_BYTES);
-                let record_end = start.saturating_add(MAX_RECORD_BYTES);
-                let end = self.source.len().min(token_end).min(record_end);
-                let tail = &self.source[self.cursor..end];
-                let (width, seen) = plain_string_blocks(tail);
-                if width >= 16 {
-                    let count = if seen & BYTE_HIGH_BITS == 0 {
+                let tail = &self.source[self.cursor..span_end];
+                let (width, seen) = plain_output_prefix(tail);
+                if width >= 8 {
+                    // The block scan already checked the high bits of the full
+                    // words. Only the bytes in the final partial word remain.
+                    let count = if seen & BYTE_HIGH_BITS == 0 && tail[width & !7..width].is_ascii()
+                    {
                         width
                     } else {
                         simdutf8::compat::from_utf8(&tail[..width])
@@ -536,6 +632,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
                     if count > 0 {
                         workspace.string_scratch.extend_from_slice(&tail[..count]);
                         self.cursor += count;
+                        next_span = self.cursor;
                         continue;
                     }
                 }
@@ -827,6 +924,9 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
             bytes: workspace.key_storage.len(),
         };
         workspace.frames.push(ContainerFrame { kind: b'{' });
+        if self.peek() == Some(b'"') {
+            return Ok((keys, false));
+        }
         self.skip_whitespace()?;
         if self.peek() == Some(b'}') {
             self.consume()?;
@@ -835,6 +935,47 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         } else {
             Ok((keys, false))
         }
+    }
+
+    /// Match a complete key, colon and value opener. Leave the opener for
+    /// its value reader. A miss changes neither the cursor nor the member count.
+    #[inline(always)]
+    pub(super) fn match_field_prefix(
+        &mut self,
+        prefix: &crate::rows::nested::JsonFieldPrefix,
+    ) -> Result<bool, ReadError> {
+        let n = usize::from(prefix.width);
+        let Some(chunk) = self.source[self.cursor..].first_chunk::<16>() else {
+            return Ok(false);
+        };
+        let diff = u128::from_le_bytes(*chunk) ^ u128::from_le_bytes(prefix.token);
+        let n = if diff & u128::from_le_bytes(prefix.mask) == 0 {
+            n
+        } else if n < 16
+            && chunk[n - 1] == b' '
+            && chunk[n] == prefix.token[n - 1]
+            && chunk[..n - 1] == prefix.token[..n - 1]
+            // Let the whitespace reader poll if it would cross this offset.
+            && !(self.cursor + n).is_multiple_of(65_536)
+        {
+            n + 1
+        } else {
+            return Ok(false);
+        };
+        if !self.fits_record(n) {
+            return Ok(false);
+        }
+        if !self.replaying {
+            if self.members >= MAX_RECORD_MEMBERS {
+                return Err(ReadError::Limit {
+                    name: "max_record_members",
+                    value: MAX_RECORD_MEMBERS,
+                });
+            }
+            self.members += 1;
+        }
+        self.cursor += n - 1;
+        Ok(true)
     }
 
     /// Peek at a byte inside a potential key. Only a full match consumes it.
@@ -876,6 +1017,13 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
             return Err(self.syntax_error());
         }
         self.increment_member()?;
+        let offset = self.cursor;
+        if let Some(text) = self.try_borrow_string() {
+            // Key lookup and duplicate tracking share the decoded key buffer.
+            workspace.string_scratch.clear();
+            workspace.string_scratch.extend_from_slice(text.as_bytes());
+            return Ok(offset);
+        }
         self.parse_string(workspace, true)
             .map(|key| key.quote_offset)
     }
@@ -907,6 +1055,9 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     pub(super) fn require_colon(&mut self) -> Result<(), ReadError> {
         if self.peek() == Some(b':') && self.fits_record(1) {
             self.cursor += 1;
+            if self.peek().is_some_and(|byte| byte > b' ') {
+                return Ok(());
+            }
             return self.skip_whitespace();
         }
         self.skip_whitespace()?;
@@ -927,6 +1078,11 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         if self.source.get(self.cursor..self.cursor + 2) == Some(b",\"") && self.fits_record(1) {
             self.cursor += 1;
             return Ok(false);
+        }
+        if self.peek() == Some(b'}') && self.fits_record(1) {
+            self.cursor += 1;
+            self.pop_frame(workspace, b'{')?;
+            return Ok(true);
         }
         self.skip_whitespace()?;
         match self.peek() {
@@ -1225,6 +1381,19 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
 }
 
 #[inline]
+fn simple_escape(byte: u8) -> Option<u8> {
+    match byte {
+        b'"' | b'\\' | b'/' => Some(byte),
+        b'b' => Some(0x08),
+        b'f' => Some(0x0c),
+        b'n' => Some(b'\n'),
+        b'r' => Some(b'\r'),
+        b't' => Some(b'\t'),
+        _ => None,
+    }
+}
+
+#[inline]
 fn plain_output_prefix(bytes: &[u8]) -> (usize, u64) {
     let mut seen = 0;
     let mut width = 0;
@@ -1237,7 +1406,7 @@ fn plain_output_prefix(bytes: &[u8]) -> (usize, u64) {
             | marks(word ^ u64::from_le_bytes([b'\\'; 8]))
             | marks(word & 0xe0e0_e0e0_e0e0_e0e0);
         if mask != 0 {
-            // The ASCII proof is used only when the entire window is plain.
+            // The ASCII proof covers only the preceding complete words.
             return (width + mask.trailing_zeros() as usize / 8, seen);
         }
         seen |= word;
@@ -1288,6 +1457,28 @@ fn is_value_starter(byte: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paired_field_checkpoints_poll_at_the_same_event_as_scalar_checks() {
+        for (initial, expected) in [(4093, 4095), (4094, 0), (4095, 1)] {
+            let mut polls = 0;
+            let mut reader = JsonReader::with_checkpoint(b"", || {
+                polls += 1;
+                true
+            });
+            reader.events = initial;
+            assert!(reader.checkpoint_field_and_value().is_ok());
+            assert_eq!(reader.events, expected);
+            assert_eq!(polls, usize::from(initial >= 4094));
+        }
+        let mut reader = JsonReader::with_checkpoint(b"", || false);
+        reader.events = 4095;
+        assert!(matches!(
+            reader.checkpoint_field_and_value(),
+            Err(ReadError::Interrupted)
+        ));
+        assert_eq!(reader.events, 0);
+    }
 
     #[test]
     fn number_starter_is_exactly_json_scalar_starters() {

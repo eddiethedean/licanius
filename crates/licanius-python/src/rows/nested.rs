@@ -51,6 +51,60 @@ pub(crate) enum Node {
     },
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct JsonFieldPrefix {
+    pub(crate) token: [u8; 16],
+    pub(crate) width: u8,
+    pub(crate) mask: [u8; 16],
+    pub(crate) kind: JsonPrefixValue,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum JsonPrefixValue {
+    Object,
+    Text { index: usize, nonempty: bool },
+}
+
+impl JsonFieldPrefix {
+    fn compile(name: &str, node: &Node) -> Option<Self> {
+        // Two quotes, the colon and the first byte of the value require four bytes.
+        if name.len() > 12 {
+            return None;
+        }
+        let Node::Nullable { inner, .. } = node else {
+            return None;
+        };
+        let (kind, opener) = match inner.as_ref() {
+            Node::Scalar {
+                index,
+                json_text_rule,
+            } if *json_text_rule != JsonTextRule::General => (
+                JsonPrefixValue::Text {
+                    index: *index,
+                    nonempty: *json_text_rule == JsonTextRule::NonEmpty,
+                },
+                b'"',
+            ),
+            Node::Struct { .. } => (JsonPrefixValue::Object, b'{'),
+            _ => return None,
+        };
+        let width = name.len() + 4;
+        let mut token = [0; 16];
+        token[0] = b'"';
+        token[1..1 + name.len()].copy_from_slice(name.as_bytes());
+        token[1 + name.len()..width - 1].copy_from_slice(b"\":");
+        token[width - 1] = opener;
+        let mut mask = [0; 16];
+        mask[..width].fill(255);
+        Some(Self {
+            token,
+            width: width as u8,
+            mask,
+            kind,
+        })
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Field {
     pub(crate) name_id: u32,
@@ -59,6 +113,7 @@ pub(crate) struct Field {
 }
 
 pub(crate) struct NestedSchema {
+    json_prefixes: Vec<Option<JsonFieldPrefix>>,
     root: Arc<Node>,
     names: Vec<String>,
     python_names: Vec<Py<PyString>>,
@@ -74,6 +129,10 @@ impl NestedSchema {
 
     pub(crate) fn name(&self, id: u32) -> &str {
         &self.names[id as usize]
+    }
+
+    pub(crate) fn json_prefix(&self, id: u32) -> Option<&JsonFieldPrefix> {
+        self.json_prefixes[id as usize].as_ref()
     }
 
     pub(crate) fn python_name(&self, id: u32) -> &Py<PyString> {
@@ -181,6 +240,7 @@ impl NestedSchema {
         let mut parser = DescriptorParser {
             schema,
             names: Vec::new(),
+            json_prefixes: Vec::new(),
             nodes: 0,
             active: HashSet::new(),
             definitions: HashMap::new(),
@@ -217,6 +277,7 @@ impl NestedSchema {
         Ok(Self {
             root,
             names: parser.names,
+            json_prefixes: parser.json_prefixes,
             python_names,
             max_active_slots,
             root_fields,
@@ -1070,6 +1131,7 @@ impl Workspace {
 }
 
 struct DescriptorParser<'a> {
+    json_prefixes: Vec<Option<JsonFieldPrefix>>,
     schema: &'a CompiledSchema,
     names: Vec<String>,
     nodes: usize,
@@ -1203,14 +1265,25 @@ impl DescriptorParser<'_> {
                         )
                     })?;
                     self.names.push(name.clone());
+                    self.json_prefixes.try_reserve(1).map_err(|_| {
+                        pyo3::exceptions::PyMemoryError::new_err(
+                            "could not reserve JSON field prefixes",
+                        )
+                    })?;
+                    self.json_prefixes.push(None);
                     let child =
                         self.parse(&pair.get_item(1)?, level, descriptor_depth + 1, true)?;
                     lookup.insert(name.clone(), fields.len());
+                    let unescaped_json_name = !name
+                        .bytes()
+                        .any(|byte| byte < 0x20 || matches!(byte, b'"' | b'\\'));
+                    if unescaped_json_name {
+                        self.json_prefixes[name_id as usize] =
+                            JsonFieldPrefix::compile(&name, &child);
+                    }
                     fields.push(Field {
                         name_id,
-                        unescaped_json_name: !name
-                            .bytes()
-                            .any(|byte| byte < 0x20 || matches!(byte, b'"' | b'\\')),
+                        unescaped_json_name,
                         node: child,
                     });
                 }

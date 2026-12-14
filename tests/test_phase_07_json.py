@@ -441,8 +441,11 @@ def test_nested_ordered_text_matches_replay(reversed_keys):
     assert schema.coerce_json(payload(token, b"null"))[1] == [
         {"addresses": [{"street": text, "postalCode": None}]},
     ]
+    dense = ('界' * 10 + '"') * 32
+    report, rows = schema.coerce_json(payload(token, json.dumps(dense, ensure_ascii=False).encode()))
+    assert report.valid and rows == [{"addresses": [{"street": text, "postalCode": dense}]}]
 
-    invalid = payload(br'""', br'"\ud800"')
+    invalid = payload(br'""', token[:-1] + br'\ud800"')
     assert schema.coerce_json(invalid)[1] is None
     expected = [
         ("min_length", ("addresses", 0, "street")),
@@ -453,14 +456,100 @@ def test_nested_ordered_text_matches_replay(reversed_keys):
             findings = validate(invalid, max_errors=cap)
             assert findings.error_count == 2 and findings.truncated == (cap < 2)
             assert [(issue.code, issue.path) for issue in findings.errors] == expected[:cap]
-        for malformed_token in (token[:-1] + b'\xf4\x90\x80\x80"', token[:-1] + b'\\n\xff"'):
-            raw = payload(br'""', malformed_token)
-            byte = b"\xf4" if b"\xf4" in raw else b"\xff"
+        for fragment, byte, code in (
+            (b'\xf4\x90\x80\x80"', b"\xf4", "invalid_utf8"),
+            (b'\\n\xff"', b"\xff", "invalid_utf8"),
+            (b'\xe2\\n"', b"\xe2\\n", "invalid_utf8"),
+            (b'\x1f\\n"', b"\x1f", "invalid_json"),
+        ):
+            raw = payload(br'""', token[:-1] + fragment)
             with pytest.raises(JsonDocumentError) as error:
                 validate(raw, max_errors=0)
             assert (error.value.code, error.value.byte_offset) == (
-                "invalid_utf8", raw.index(byte),
+                code, raw.index(byte),
             )
+
+
+def test_nested_compiled_prefix_preserves_fallback_and_diagnostic_order():
+    class Address(ValidationModel):
+        street: Annotated[str, MinLength(1)]
+        postal_code: Annotated[str | None, Column("postalCode")]
+
+    class Pair(ValidationModel):
+        shipping: Address
+        billing: Annotated[Address, Column("billing_addr")]
+
+    schema = Pair.compile()
+    street = ("qa" * 15 + 'é"\\\n') * 32
+    token = json.dumps(street, ensure_ascii=False).encode()
+    for space in (b"", b" ", b"\t", b"  "):
+        prefix = b'[{"shipping":' + space + b'{"street":' + space
+        raw = prefix + token + (
+            b',"postalCode":null},"billing_addr":' + space
+            + br'{"postal\u0043ode":"2","street":"second"}}]'
+        )
+        report, rows = schema.coerce_json(raw)
+        assert report.valid and rows is not None
+        assert rows == [{
+            "shipping": {"street": street, "postalCode": None},
+            "billing_addr": {"street": "second", "postalCode": "2"},
+        }]
+        assert list(rows[0]) == ["shipping", "billing_addr"]
+        assert list(rows[0]["billing_addr"]) == ["street", "postalCode"]
+
+    # Put the single space after a colon at the whitespace interrupt boundary.
+    prefix = b'{"shipping":'
+    padded = b"[" + b" " * (65_535 - 1 - len(prefix)) + prefix
+    assert len(padded) == 65_535
+    raw = padded + b' {"street":"a","postalCode":"1"},"billing_addr":{"street":"b","postalCode":"2"}}]'
+    assert schema.coerce_json(raw)[0].valid
+
+    invalid = (
+        br'[{"shipping":{"street":"","postalCode":"\ud800"},'
+        br'"billing_addr":{"postalCode":null,"street":0}}]'
+    )
+    expected = [
+        ("min_length", ("shipping", "street")),
+        ("invalid_unicode", ("shipping", "postalCode")),
+        ("type_mismatch", ("billing_addr", "street")),
+    ]
+    assert schema.coerce_json(invalid)[1] is None
+    for validate in json_routes(schema).values():
+        for cap in (0, 1, 3):
+            report = validate(invalid, max_errors=cap)
+            assert report.error_count == len(expected)
+            assert [(issue.code, issue.path) for issue in report.errors] == expected[:cap]
+        duplicate = invalid.replace(b'"postalCode":"\\ud800"', br'"str\u0065et":"ok"')
+        with pytest.raises(JsonDocumentError) as error:
+            validate(duplicate, max_errors=0)
+        assert (error.value.code, error.value.byte_offset) == (
+            "duplicate_key", duplicate.index(br'"str\u0065et"'),
+        )
+
+
+def test_nested_terminal_escape_requires_valid_prefix_and_escape():
+    class Record(ValidationModel):
+        text: Annotated[str, MinLength(1)]
+
+    schema = Record.compile()
+    value = "é界" * 250
+    prefix = b'[{"text":"' + value.encode()
+    for escape, decoded in (
+        (br'\"', '"'), (br"\\", "\\"), (br"\/", "/"), (br"\b", "\b"),
+        (br"\f", "\f"), (br"\n", "\n"), (br"\r", "\r"), (br"\t", "\t"),
+    ):
+        report, rows = schema.coerce_json(prefix + escape + b'"}]')
+        assert report.valid and rows == [{"text": value + decoded}]
+
+    for validate in json_routes(schema).values():
+        for suffix, code, offset in (
+            (br'\x"}]', "invalid_json", 1),
+            (b'\\\xff"}]', "invalid_utf8", 1),
+            (b'\xff\\n"}]', "invalid_utf8", 0),
+        ):
+            with pytest.raises(JsonDocumentError) as error:
+                validate(prefix + suffix, max_errors=0)
+            assert (error.value.code, error.value.byte_offset) == (code, len(prefix) + offset)
 
 
 def test_nested_long_borrowed_value_respects_token_and_record_limits():
@@ -473,11 +562,16 @@ def test_nested_long_borrowed_value_respects_token_and_record_limits():
     prefix = b'{"names":['
     token = b'"' + b'a' * (token_limit - 2) + b'"'
     record = prefix.ljust(record_limit - len(token) - 2, b" ") + token + b"]}"
+    escaped = token[:-3] + br'\n"'
+    escaped_record = record.replace(token, escaped)
     for validate in json_routes(schema).values():
         assert validate(b"[" + record + b"]").valid
+        assert validate(b"[" + escaped_record + b"]").valid
         for source, expected in (
             (b"[" + prefix + token[:-1] + b'a"]}]', ("max_string_token_bytes", token_limit)),
             (b"[" + prefix + b"  " + record[len(prefix):] + b"]", ("max_record_bytes", record_limit)),
+            (b"[" + prefix + escaped[:-3] + b'a\\n"]}]', ("max_string_token_bytes", token_limit)),
+            (b"[ " + escaped_record[:-2] + b" ]}]", ("max_record_bytes", record_limit)),
         ):
             with pytest.raises(LimitExceededError) as error:
                 validate(source, max_errors=0)
@@ -518,6 +612,87 @@ def test_nested_compact_separator_preserves_key_checks_and_record_limit():
             with pytest.raises(LimitExceededError) as limit:
                 validate(b"[" + record + b"]", max_errors=0)
             assert (limit.value.limit_name, limit.value.limit) == ("max_record_bytes", size_limit)
+
+
+@pytest.mark.parametrize("width", (4, 5))
+def test_nested_json_decoded_field_lookup_preserves_order_and_duplicates(width):
+    names = ["é" * 65 + str(i) for i in range(width - 1)]
+    fields = {f"field_{i}": Annotated[int, Column(name)] for i, name in enumerate(names)}
+    schema = type(
+        "SharedPrefix", (ValidationModel,), {"__annotations__": fields | {"items": list[int]}}
+    ).compile()
+    row = {name: i for i, name in enumerate(names)}
+    payload = json.dumps([{"items": [], **dict(reversed(row.items()))}]).encode()
+    report, output = schema.coerce_json(payload)
+    assert report.valid and output == [row | {"items": []}]
+    assert list(output[0]) == [*names, "items"]
+
+    first = json.dumps(names[0], ensure_ascii=False).encode()
+    escaped = json.dumps(names[0]).encode()
+    prefix = b"[{" + first + b':0,"items":[],'
+    for validate in json_routes(schema).values():
+        with pytest.raises(JsonDocumentError) as error:
+            validate(prefix + escaped + b":1}]", max_errors=0)
+        assert (error.value.code, error.value.byte_offset) == ("duplicate_key", len(prefix))
+
+
+@pytest.mark.parametrize("alias_width", (32, 33))
+def test_nested_json_short_keys_in_unordered_tail_preserve_diagnostics(alias_width):
+    alias = "c" + "é" * 15 + "x" * (alias_width - 31)
+    short_keys = type(
+        "ShortKeys",
+        (ValidationModel,),
+        {
+            "__annotations__": {
+                "first": PositiveInt,
+                "place": Annotated[PositiveInt, Column(alias)],
+                "count": PositiveInt,
+                "last": PositiveInt,
+            }
+        },
+    )
+    schema = type("Envelope", (ValidationModel,), {"__annotations__": {"row": short_keys}}).compile()
+    plain_key = json.dumps(alias, ensure_ascii=False).encode()
+    escaped_key = json.dumps(alias).encode()
+    longer_key = json.dumps(alias + "x", ensure_ascii=False).encode()
+    prefix = b'[{"row":{"first":1,"last":4,'
+    for key in (plain_key, escaped_key):
+        report, rows = schema.coerce_json(prefix + key + b':2,"count":3}}]')
+        assert report.valid and rows == [{"row": {"first": 1, alias: 2, "count": 3, "last": 4}}]
+        assert rows is not None
+        assert list(rows[0]["row"]) == ["first", alias, "count", "last"]
+
+    invalid = prefix + longer_key + b':0,' + plain_key + b':0,"count":0}}]'
+    expected = [
+        ("lower_bound", ("row", alias)),
+        ("lower_bound", ("row", "count")),
+        ("extra_field", ("row", alias + "x")),
+    ]
+    assert schema.coerce_json(invalid)[1] is None
+    for validate in json_routes(schema).values():
+        for cap in (0, 1, 3):
+            report = validate(invalid, max_errors=cap)
+            assert report.error_count == 3 and report.truncated == (cap < 3)
+            assert [(issue.code, issue.path) for issue in report.errors] == expected[:cap]
+        for first_key, repeated in ((plain_key, escaped_key), (escaped_key, plain_key)):
+            before = prefix + first_key + b":2,"
+            with pytest.raises(JsonDocumentError) as error:
+                validate(before + repeated + b':3,"count":0}}]', max_errors=0)
+            assert (error.value.code, error.value.byte_offset) == ("duplicate_key", len(before))
+        with pytest.raises(JsonDocumentError) as error:
+            validate(prefix + b'"c\xff":0}}]', max_errors=0)
+        assert (error.value.code, error.value.byte_offset) == ("invalid_utf8", len(prefix) + 2)
+
+
+def test_nested_json_member_whitespace_and_invalid_value_offsets():
+    schema = JsonItems.compile()
+    for validate in json_routes(schema).values():
+        for space in (b"", b" ", b"\t", b"\r", b"\n", b" \t\r\n"):
+            prefix = b'[{"items":' + space
+            assert validate(prefix + b"[1]" + space + b"}]").valid
+            with pytest.raises(JsonDocumentError) as error:
+                validate(prefix + b"\x0b[1]}]", max_errors=0)
+            assert (error.value.code, error.value.byte_offset) == ("invalid_json", len(prefix))
 
 
 @pytest.mark.parametrize("width", (63, 64, 65, 1025))
@@ -650,6 +825,30 @@ def test_nested_json_uses_whole_extra_keys_for_duplicate_checks():
     with pytest.raises(JsonDocumentError) as error:
         schema.validate_json(duplicate, max_errors=0)
     assert (error.value.code, error.value.byte_offset) == ("duplicate_key", len(encoded) - 1)
+
+
+def test_nested_json_plain_key_borrowing_preserves_diagnostics():
+    schema = JsonItems.compile()
+    name = "é" * 80
+    plain = json.dumps(name, ensure_ascii=False).encode()
+    escaped = json.dumps(name).encode()
+    # Put the plain key second so duplicate detection uses the borrowed bytes.
+    prefix = b'[{"items":[-1],' + escaped + b':0,'
+    duplicate = prefix + plain + b':1}]'
+    key_prefix = b'[{"items":[-1],"' + name.encode()
+    for validate in json_routes(schema).values():
+        for cap in (0, 1):
+            with pytest.raises(JsonDocumentError) as error:
+                validate(duplicate, max_errors=cap)
+            assert (error.value.code, error.value.byte_offset) == ("duplicate_key", len(prefix))
+            for suffix, code in (
+                (b'\xc3":0}]', "invalid_utf8"),
+                (b'\x1f":0}]', "invalid_json"),
+                (br'\ud800":0}]', "invalid_key_unicode"),
+            ):
+                with pytest.raises(JsonDocumentError) as error:
+                    validate(key_prefix + suffix, max_errors=cap)
+                assert (error.value.code, error.value.byte_offset) == (code, len(key_prefix))
 
 
 @pytest.mark.parametrize("cap", (0, 1, 100))

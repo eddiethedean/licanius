@@ -589,6 +589,345 @@ The 500,000-order sparse report retained the same first 100 of 500 findings. The
 
 The platform checks and benchmarks are Phase 0.7 implementation evidence. Release gates remain pending. [Raw results, wheel hashes, harnesses and source diffs](phase-0.7-json-simd-implementation-macos-arm64.json.gz)
 
+### Escaped strings and the cost of unique values
+
+Six experimental release wheels used the SIMD implementation at `fa4e3bef` as the baseline. These are local results on macOS ARM64 with CPython 3.11.14 and msgspec 0.20.0. Each pair shows two counterbalanced sessions in milliseconds. Each session used three fresh processes per route, one warm-up and five timed calls per process. The warm-up checked types, key order and every value against the fixture. The comparison covers valid dictionaries only. Licanius also returns a validation report and enforces its own document policies.
+
+**Escapes.** The plain-string probe scans for syntax before borrowing a string. An escape sends the reader back to the opening quote. The general parser then walks the prefix again, copies decoded bytes to scratch and validates the completed buffer. Short runs between escapes often miss the block scanner.
+
+The prototype tries block copies earlier, resumes at a validated block boundary before a late escape and avoids a second UTF-8 check on decoded scratch for eligible fields. The parser still checks raw byte sequences, escapes, Unicode scalars, record and token limits. The output path requires an exact match to previously validated bytes or a strict Python decode. Malformed sequences retain the diagnostic path.
+
+| 10,000 names of 1,024 decoded bytes, ms | Baseline | Prototype | Baseline rerun | msgspec TypedDict |
+| --- | ---: | ---: | ---: | ---: |
+| ASCII, 32 escaped quotes | 8.18 / 7.98 | 3.67 / 3.64 | 8.78 / 8.43 | 3.58 / 3.58 |
+| ASCII, one final escaped quote | 2.93 / 3.09 | 1.92 / 2.03 | 2.96 / 3.03 | 2.50 / 2.49 |
+| Multibyte suffix, one final escaped quote | 8.22 / 8.04 | 6.15 / 6.15 | 8.01 / 7.96 | 6.18 / 6.94 |
+| ASCII, one early escaped quote | 2.19 / 2.15 | 2.19 / 2.19 | 2.17 / 2.18 | 2.49 / 2.50 |
+| Plain ASCII | 1.72 / 1.71 | 1.73 / 1.77 | 1.76 / 1.75 | 2.42 / 2.37 |
+| Plain multibyte suffix | 5.69 / 5.69 | 5.88 / 6.11 | 5.90 / 6.15 | 6.39 / 6.22 |
+
+Trying block copies earlier alone cut the dense case from 8.39 / 8.61 to 3.80 / 3.91 ms. Omitting prefix reuse from the combined prototype left the final ASCII escape at 2.95 / 3.00 ms. Strict report-only calls also benefited from prefix reuse and block copies. They fell from 2.22 / 2.22 to 1.26 / 1.25 ms for the final ASCII escape and from 7.41 / 7.86 to 3.00 / 3.16 ms for dense escapes. These gains occur before Python output allocation.
+
+**Regression checks.** Initial runs showed 6–7% slower repeated orders and 5–8% slower reversed orders. Four fresh processes per route per session gave the following recheck. The reader-only build kept the original scratch validation and output handling.
+
+| 10,000 names or orders, ms | Baseline | Prototype | Reader only | Baseline rerun |
+| --- | ---: | ---: | ---: | ---: |
+| Repeated orders | 24.03 / 23.92 | 23.81 / 24.28 | 24.31 / 24.31 | 23.72 / 24.91 |
+| Reversed orders | 49.06 / 49.27 | 49.15 / 49.45 | 49.02 / 49.06 | 48.83 / 48.98 |
+| All strings unique | 26.64 / 27.12 | 26.76 / 27.13 | 27.43 / 26.71 | 26.93 / 27.24 |
+| Plain ASCII | 1.75 / 1.76 | 1.74 / 1.80 | 1.75 / 1.75 | 1.74 / 1.74 |
+| Multibyte suffix, one final escaped quote | 8.07 / 8.16 | 6.44 / 6.28 | 7.45 / 6.68 | 8.70 / 8.23 |
+
+The escape gains repeated. The earlier large order regressions did not repeat. Plain ASCII was still 2.4% slower in the second recheck session. Keep the prototype experimental and recheck plain strings and repeated orders before adoption.
+
+**Unique values.** On 10,000 unique shipping and billing address pairs, the baseline took 3.63 / 3.82 ms, its rerun 3.56 / 3.61 ms, and msgspec 2.93 / 3.07 ms. Switching only the cache-bypass constructor to strict `PyUnicode_DecodeUTF8` took 3.57 / 3.52 ms. On fully unique orders it took 27.98 / 26.36 ms against 26.50 / 26.55 ms for the baseline. The evidence does not support adding that FFI path.
+
+**How much does reuse explain?** A second fixture held all 10,000 orders at 8,520,001 input bytes, with six 19-byte address fields and ten 18-byte product names per order. Each position used a separate cache slot. The two extreme cases retained 16 or 160,000 distinct Python string objects in Licanius. msgspec retained 160,000 in either case. With ordinary collection enabled, Licanius took 25.75 / 25.89 ms for repeated values and 26.73 / 28.55 ms for unique values. The same-wheel rerun for unique values took 26.44 / 26.71 ms. That variation makes it difficult to isolate the cost of each field group.
+
+The diagnostic below temporarily paused automatic cyclic garbage collection inside each worker. Each session used three processes, seven calls per condition and the same validation and output checks. The processes rotated case order and alternated the two decoders. These diagnostic times are separate from the public-call comparisons.
+
+| Fixed-width orders, automatic collection paused, ms | Licanius baseline | msgspec TypedDict |
+| --- | ---: | ---: |
+| Repeated addresses and names | 13.15 / 13.23 | 12.15 / 12.49 |
+| Unique addresses only | 13.68 / 14.00 | 12.22 / 12.82 |
+| Unique product names only | 14.34 / 14.33 | 12.15 / 12.36 |
+| Unique addresses and names | 14.93 / 14.88 | 12.22 / 12.31 |
+
+With unique values, the gap persisted at 2.71 / 2.57 ms. Changing only address cardinality cost Licanius 0.52 / 0.78 ms and changing only name cardinality cost 1.18 / 1.10 ms. Those differences include the cost of losing reuse, allocating fresh strings and building output. They do not isolate allocation alone. A gap of 1.00 / 0.74 ms remained even with all 16 positions reused.
+
+With collection enabled and callbacks timing each collection, Licanius spent 8.16 / 8.56 ms in collection on the fully unique fixture and msgspec spent 8.27 / 8.85 ms. Varying all unique strings from 15 to 16 to 18 bytes changed Licanius's paused medians by at most 0.14 ms within each session. Collection contributes substantially to elapsed time on both routes. The next useful measurement is the per-field cost of traversing the schema, matching keys and inserting owned values into dictionaries on these same fixed-width inputs. Keep the default collection policy and validation checks intact.
+
+**Verification.** Each of the six installed wheels passed 137 focused tests. The combined prototype matched 354,145 differential outcomes, including 16,164 new checks of UTF-8 boundaries, escapes, reversed keys, caps and token limits. It passed 1,122 Python tests with one skip, eight stress tests, the peer audit, Rust workspace tests, formatting and Clippy with warnings denied. The baseline and combined prototype each reserved 1,512,681 managed bytes on the 100K, 1M and 5M compact reports. The 100K flat Python, Arrow and JSON controls stayed within 1% of baseline across both sessions using six processes and nine timed calls per route. The archive records managed bytes and sampled RSS separately.
+
+The installed implementation below follows these experiments. [Raw timings, verification results, harnesses and experimental patches](phase-0.7-json-escapes-cardinality-macos-arm64.json.gz)
+
+### Escaped-string implementation
+
+The installed reader records a reusable prefix only when the long-string scan reaches its first escape. The parser resumes at that escape after checking the prefix's UTF-8 and confirming the saved opening quote. Short unescaped strings still take the bounded direct path. The scratch decoder copies runs between escapes and checks any incomplete or invalid sequence at its original byte offset. For unconstrained and nonempty text leaves, the output builder consumes the validated decoded bytes directly. Tests cover malformed UTF-8 and control bytes next to escapes, unpaired surrogates, dense escapes in multibyte strings, and token and record limits.
+
+The prior SIMD wheel at `fa4e3bef`, the rebuilt wheel and msgspec 0.20.0 ran on macOS ARM64 with CPython 3.11.14. Each cell gives the medians of two counterbalanced sessions. Each process warmed up once and made five timed public calls. The long-string and repeated-order controls used six fresh processes per route per session. The unique-string fixtures used three. Warm-up checked the full dictionaries, including nested value types and key order. Licanius also returned its validation report.
+
+| 10,000 names, address pairs or orders, ms | Prior wheel | Installed wheel | Prior wheel rerun | msgspec TypedDict |
+| --- | ---: | ---: | ---: | ---: |
+| Plain long ASCII names | 1.759 / 1.737 | 1.767 / 1.723 | 1.764 / 1.758 | 2.429 / 2.398 |
+| Repeated orders | 25.726 / 24.154 | 25.204 / 24.122 | 25.722 / 24.089 | 29.422 / 27.308 |
+| Dense escaped quotes | 8.311 / 8.417 | 3.776 / 3.784 | 8.482 / 8.474 | 3.669 / 3.745 |
+| Late ASCII escape | 2.980 / 2.982 | 1.863 / 1.838 | 3.004 / 2.957 | 2.491 / 2.490 |
+| Late multibyte escape | 8.301 / 8.094 | 6.040 / 5.957 | 8.479 / 8.419 | 6.499 / 6.450 |
+| Unique addresses | 3.543 / 3.545 | 3.592 / 3.577 | 3.543 / 3.540 | 2.920 / 3.035 |
+| Unique short product names | 26.377 / 25.844 | 26.400 / 26.468 | 26.086 / 26.157 | 26.358 / 26.483 |
+| Mixed-length unique names | 29.599 / 29.080 | 29.160 / 29.550 | 29.811 / 29.084 | 31.187 / 29.838 |
+| Unique names and addresses | 26.350 / 26.733 | 26.681 / 27.359 | 26.687 / 26.716 | 24.456 / 24.785 |
+
+Plain ASCII changed by +0.5% and −0.8%, and repeated orders improved by 2.0% and 0.1%. The dense escape case improved by 55% in both sessions. The late ASCII and multibyte cases beat msgspec in both sessions. On strict reports, dense escapes dropped from 7.22 / 7.39 to 3.01 / 3.02 ms and late multibyte escapes from 3.81 / 3.83 to 2.43 / 2.43 ms.
+
+Unique address output took 0.9–1.4% longer than the prior wheel. Unique names and addresses took 1.3–2.3% longer. The same-wheel rerun for the latter varied by up to 1.3%. The archive also includes fixed-width fixtures that vary address and name cardinality independently.
+
+Reversed-key orders took 52.25 / 50.37 ms against 49.41 / 49.66 ms in the initial comparison. The confirmation run measured 49.93 / 49.71 ms against 48.90 / 48.75 ms and a baseline rerun of 49.20 / 49.16 ms, a roughly 2% slowdown. The flat Python, Arrow and JSON controls stayed within 2.4% of baseline.
+
+The 500K sparse report returned 500 findings and the same first 100 paths. It took 295.57 / 293.47 ms against 300.54 / 303.84 ms on the prior wheel and 299.61 / 299.86 ms on its rerun. The 100K, 1M and 5M compact reports reserved 1,512,681 managed bytes on each wheel.
+
+The rebuilt wheel passed 1,122 Python tests with one skip, eight stress tests, and 165 tests each on CPython 3.11 and 3.14 without PyArrow. It matched 354,145 differential outcomes. Rust workspace tests, formatting, Clippy with warnings denied, mypy, the phase Ruff selection, and the peer audit passed. The full phase Ruff run reported the same 40 existing diagnostics. Release gates remain pending. [Raw timings, verification results, wheel hashes and harnesses](phase-0.7-json-escaped-string-implementation-macos-arm64.json.gz)
+
+### Reordered keys and unique strings after the escape changes
+
+An instrumented build counted operations on 10,000 orders. Reversing every object's fields produced 780,000 calls to the general key decoder and 420,000 field replays. When an object falls out of declaration order, the reader checks its remaining members and records their byte ranges. Replaying a nested object in schema order can encounter those keys again. This preserves duplicate detection, error precedence and canonical output order. Ordered and reversed orders both made 420,000 dictionary insertions and reused 159,986 of 160,000 text values.
+
+The ordered, fully unique fixture entered the general key and value decoders zero times. All 160,000 strings took the short output path. Of these, 96 filled cache entries and 159,904 bypassed the cache. The unique address fixture had 72 fills and 59,928 bypasses. Neither fixture used the saved escape prefix. These counts explain which operations the workloads exercise. They do not measure time per operation.
+
+The timing runs used separate uninstrumented release wheels on macOS ARM64 with CPython 3.11.14. One experiment borrowed validated plain keys and copied them into the existing key buffer. Another compiled the general parser separately for keys and values. A third used the closing quote identified by the block scanner directly for plain output and kept scalar handling for a partial final block. The fourth combined borrowing with the direct quote check.
+
+On reversed strict reports, borrowing alone reduced 31.07 / 31.14 ms to 28.84 / 28.74 ms in the initial screen. Specializing the parser took 31.28 / 31.26 ms. The direct quote check alone took 30.71 / 31.44 ms. Each pair gives two session medians with three fresh processes per route and five timed calls after warm-up.
+
+The confirmation run used five fresh processes per route per session. The prior wheel is the SIMD build at `fa4e3bef`. The current wheel includes the escaped-string implementation. The rerun used the identical current wheel.
+
+| 10,000 orders or address pairs, ms | Prior | Current | Current rerun | Borrow plain keys | Borrow and check quotes directly |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Reversed keys, strict report | 30.31 / 30.31 | 30.63 / 30.54 | 30.96 / 30.52 | 28.17 / 28.30 | 28.42 / 28.28 |
+| Reversed keys, output | 51.06 / 49.31 | 50.72 / 49.96 | 50.48 / 50.21 | 48.92 / 48.66 | 48.23 / 48.88 |
+| Shuffled keys, output | 50.21 / 50.64 | 50.19 / 50.71 | 49.86 / 49.59 | 49.73 / 47.37 | 50.08 / 47.33 |
+| Unique addresses, output | 3.56 / 3.62 | 3.53 / 3.56 | 3.63 / 3.50 | 3.60 / 3.64 | 3.56 / 3.54 |
+| Unique names and addresses, output | 27.43 / 27.97 | 28.80 / 29.83 | 28.64 / 27.33 | 27.59 / 29.52 | 27.63 / 27.51 |
+| Repeated orders, output | 24.82 / 24.02 | 24.72 / 24.89 | 26.21 / 24.39 | 27.14 / 24.61 | 26.57 / 24.06 |
+
+Borrowing keys saved about 2.2–2.5 ms on reversed reports and 1.3–1.8 ms on reversed output in this run. The earlier screen gave mixed results on reversed output. The combined build took 3.99 / 4.04 ms for dense escapes against 3.67 / 3.83 ms on the current wheel. It also slowed repeated addresses in both sessions.
+
+The two current-wheel runs differed by 2.50 ms on fully unique orders in the second confirmation session. A diagnostic repeated the public calls with automatic cyclic collection temporarily paused in the workers. It used three processes per route and nine timed calls per condition. With collection paused, reversed output still took 40.21 / 40.71 ms against 38.28 / 38.89 ms before the escape changes. The same-wheel rerun took 40.34 / 39.62 ms. Collection alone cannot explain the extra time on reversed keys.
+
+Unique addresses with collection paused took 2.68 / 2.78 ms against 2.67 / 2.80 ms. Fully unique orders took 16.60 / 17.02 ms against 16.76 / 16.70 ms. With automatic collection enabled, callbacks measured 9.33 / 10.20 ms in collection on the current wheel and 8.53 / 9.13 ms on its rerun. The small unique-string slowdown relative to the prior wheel was inconsistent. Both wheels still spend time constructing fresh output for every unique value.
+
+Borrowing plain keys is the most promising change for reordered reports. On a separate control run it took 3.72 / 3.86 ms for dense escapes against 3.81 / 3.91 ms on the current wheel. Plain ASCII and repeated orders varied within or below the range seen across the two comparison runs. Late ASCII escapes took 1.85 / 1.95 ms against 1.84 / 1.91 ms. Repeated orders and late escapes warrant a further check before adoption. The measurements identify an opportunity to reduce key decoding work, but do not isolate a single cause for the original timing shift.
+
+All four experimental wheels passed 137 focused tests each. The key-only and combined builds each matched 354,145 differential outcomes. The combined build passed 1,122 Python tests with one skip, eight stress tests, the peer audit, Rust workspace tests, formatting and Clippy with warnings denied. Compact reports reserved 1,512,681 managed bytes at 100K, 1M and 5M rows on the current and combined builds. These experiments leave release gates pending. [Samples, operation counts, verification results and prototype patches](phase-0.7-json-key-replay-experiments-macos-arm64.json.gz)
+
+### Plain-key borrowing implementation
+
+The reader tries the existing validated string scan when it needs to decode a key. A successful borrow copies the key into the existing buffer shared by lookup and duplicate detection. The general decoder still handles escapes and locates malformed bytes. The reader counts the member before either path. The implementation uses the existing short-value scanner.
+
+The escaped-string wheel and the rebuilt wheel ran on macOS ARM64 with CPython 3.11.14. The second baseline route used the identical escaped-string wheel. The reordered-key cases used six fresh processes per route in each of two counterbalanced sessions. The matched dictionary comparisons used five and included msgspec 0.20.0. Each process warmed up once and made five timed public calls. The matched fixtures checked every nested value, exact type and key order during warm-up.
+
+| 10,000 orders, ms | Prior wheel | Rebuilt wheel | Prior wheel rerun |
+| --- | ---: | ---: | ---: |
+| Reversed keys, strict report | 30.78 / 30.72 | 27.96 / 28.12 | 30.59 / 30.60 |
+| Reversed keys, output | 49.50 / 49.68 | 47.05 / 47.97 | 49.97 / 50.08 |
+| Shuffled keys, output | 50.55 / 49.12 | 46.65 / 46.97 | 49.28 / 48.77 |
+| Escaped keys, output | 27.21 / 27.73 | 27.75 / 27.47 | 26.90 / 27.29 |
+
+Borrowing plain keys reduced reversed report time by 8–9%, reversed output time by 3–5% and shuffled output time by 4–8%. Output on the escaped-key fixture moved in opposite directions against the first baseline route. It was 0.6–3.2% slower against the identical-wheel rerun.
+
+| Matched output, 10,000 orders or address pairs, ms | Prior wheel | Rebuilt wheel | Prior wheel rerun | msgspec TypedDict |
+| --- | ---: | ---: | ---: | ---: |
+| Repeated orders | 25.18 / 24.14 | 24.98 / 24.80 | 25.01 / 25.29 | 27.82 / 27.29 |
+| Unique addresses | 3.52 / 3.53 | 3.52 / 3.55 | 3.52 / 3.51 | 3.00 / 2.84 |
+| Unique short product names | 26.28 / 26.16 | 26.75 / 25.90 | 26.63 / 25.92 | 27.55 / 26.47 |
+| Mixed-length unique names | 29.49 / 29.55 | 29.92 / 29.81 | 29.48 / 29.70 | 30.31 / 30.63 |
+| Unique names and addresses | 26.66 / 27.58 | 26.65 / 28.07 | 27.09 / 27.34 | 24.87 / 25.16 |
+
+On the matched run, late multibyte escapes took 6.44 / 6.09 ms against 5.98 / 5.89 ms on the prior wheel. In a six-process recheck they took 5.91 / 6.23 ms against 5.99 / 6.05 ms. The identical-wheel rerun took 5.72 / 5.94 ms. The report-only version stayed within 0.1% of the prior wheel, and late ASCII escapes stayed within 0.5%. Plain ASCII output ran 1.1–1.3% slower in the recheck. The multibyte output slowdown varied by session and choice of baseline.
+
+The 500K sparse report returned the same 500 findings and first 100 retained paths in 300.58 / 296.64 ms against 296.93 / 296.61 ms on the prior wheel. The flat Python, Arrow and JSON controls stayed within 2% of the prior wheel.
+
+The rebuilt wheel passed 1,123 Python tests with one skip, eight stress tests, and 166 tests each on CPython 3.11 and 3.14 without PyArrow. It matched 354,145 differential outcomes. The new regression test checks duplicate keys across plain and escaped spellings, plus exact offsets for malformed UTF-8, unescaped control bytes and unpaired surrogates in long keys. Rust tests, formatting, Clippy with warnings denied, mypy, the phase Ruff selection, and the peer audit passed. The full phase Ruff run reported the same 40 existing diagnostics. The 100K, 1M and 5M compact reports each reserved 1,512,681 managed bytes on both wheels. Release gates remain pending. [Raw timings, verification results, wheel hashes and harnesses](phase-0.7-json-plain-key-implementation-macos-arm64.json.gz)
+
+### Escaped and reordered keys after plain-key borrowing
+
+**Where the slowdown repeats.** A separate instrumented wheel counted 780,000 successful key borrows on reversed orders and 693,791 on shuffled orders. With one escaped spelling of `quantity` per product, all 100,000 attempts missed. The reader then decoded the key and looked it up in the schema's hash map. Strict validation of 10,000 such orders took 9.08 / 9.24 ms against 8.88 / 8.89 ms before key borrowing. Returning dictionaries took 26.56 / 27.49 ms against 26.37 / 28.40 ms. Only the strict report showed a consistent penalty.
+
+Ordered addresses, ordered product names and long string fixtures made zero key borrowing attempts. Plain ASCII output moved by less than 1% in either direction. A multibyte string with a final escaped quote took 5.89 / 6.23 ms against 5.87 / 5.77 ms. Its strict report took 2.40 / 2.41 ms against 2.37 / 2.39 ms. The larger second-session difference appeared mainly when producing output. The counters rule out extra key probes as its cause.
+
+These repeat measurements pool two routes per wheel, each with four fresh processes per session. All timings here used uninstrumented macOS ARM64 release wheels, CPython 3.11.14, one warm-up and five timed public calls per process. Pairs show the median of process medians in two sessions with reversed execution order.
+
+**Avoiding hash lookups.** One prototype compared the fully decoded name with the next expected field before using the hash map. A second searched the field names directly for schemas of up to four fields, including the unordered tail. It kept the map for wider schemas. Both retained the existing checks for duplicates, unknown keys, UTF-8 and limits. A separate four-digit Unicode decoder tested in the initial screen gave inconsistent results by itself. The following confirmation used four processes per route per session.
+
+| 10,000 orders, ms | Current | Same wheel rerun | Compare expected field | Search up to four fields |
+| --- | ---: | ---: | ---: | ---: |
+| Escaped keys, strict report | 9.28 / 9.16 | 9.20 / 9.20 | 8.65 / 8.54 | 8.66 / 8.54 |
+| Reversed keys, strict report | 28.06 / 28.16 | 28.11 / 28.08 | 28.01 / 28.25 | 25.96 / 25.75 |
+| Reversed keys, output | 47.00 / 47.61 | 46.91 / 47.10 | 47.21 / 47.34 | 45.68 / 44.86 |
+| Shuffled keys, output | 46.69 / 46.28 | 46.76 / 46.65 | 46.86 / 46.52 | 45.54 / 44.90 |
+| Escaped keys, output | 27.62 / 27.67 | 28.41 / 27.03 | 27.40 / 26.48 | 27.70 / 26.51 |
+
+Direct search also reduced strict report time with the escape at the start or end of the key. On reversed orders with escaped keys it took 28.52 / 29.09 ms against 31.23 / 30.78 ms. Escaped-key dictionary output varied across runs.
+
+**Matched dictionary output.** On the same host, msgspec 0.20.0 decoded the shared valid fixtures into typed dictionaries. Warm-up checked every nested value, type and key order. Each route used four processes per session.
+
+| 10,000 orders, address pairs or strings, ms | Current | Same wheel rerun | Search up to four fields | msgspec |
+| --- | ---: | ---: | ---: | ---: |
+| Repeated orders | 24.11 / 24.26 | 24.13 / 24.56 | 24.48 / 24.55 | 27.40 / 27.14 |
+| Repeated addresses | 2.60 / 2.48 | 2.50 / 2.58 | 2.55 / 2.56 | 2.95 / 2.96 |
+| Unique addresses | 3.56 / 3.53 | 3.55 / 3.51 | 3.64 / 3.57 | 2.90 / 2.90 |
+| Unique product names | 26.18 / 26.49 | 25.40 / 25.95 | 25.67 / 26.47 | 25.30 / 26.42 |
+| Unique names and addresses | 27.17 / 27.89 | 27.80 / 27.84 | 27.64 / 27.86 | 24.80 / 25.05 |
+| Long ASCII | 1.74 / 1.75 | 1.76 / 1.75 | 1.75 / 1.78 | 2.42 / 2.38 |
+| ASCII, final escaped quote | 1.87 / 1.86 | 1.96 / 1.86 | 1.89 / 1.86 | 2.53 / 2.51 |
+| Multibyte suffix, final escaped quote | 5.85 / 6.07 | 6.31 / 6.29 | 6.09 / 6.17 | 6.92 / 6.41 |
+| Dense escaped quotes | 3.71 / 3.71 | 3.68 / 3.81 | 3.78 / 3.75 | 3.63 / 3.65 |
+
+Repeated addresses hit the string cache 59,994 times for 60,000 values. Unique addresses and fully unique orders had zero hits for 60,000 and 160,000 values respectively. Both ordered fixtures bypass decoded-key lookup entirely. The next investigation for the unique-value gap should focus on output construction and per-field validation. These counts alone cannot assign a time cost to either operation.
+
+**Why keep direct search experimental?** The first direct-search patch moved the forced inlining hint from the key reader to the new lookup helper. Restoring the hint on the reader produced the same ARM64 mnemonic sequences for the seven inspected routines. This comparison ignores operands and addresses. Moving the lookup helper out of line reduced the static instruction count of `scan_struct` from 2,026 to 1,790, compared with 1,873 on the current wheel.
+
+In a further two-session comparison, repeated orders with keys in schema order took 23.95 / 23.82 ms on the current wheel, 24.33 / 24.52 ms with inline search and 23.93 / 23.83 ms with the separate helper. The separate helper retained some of the reversed-key report improvement at 26.52 / 26.55 ms against 28.23 / 28.18 ms. Unique addresses took 3.51 / 3.55 ms on the current wheel, 3.58 / 3.65 ms with inline search and 3.62 / 3.56 ms with the separate helper. The extra time on ordered inputs remains unexplained. Before adoption, test the separate helper on additional builds and CPUs, including schemas with long shared key prefixes.
+
+**Verification.** All six experimental wheels passed 138 focused tests each and matched 135,168 Unicode escape outcomes each. The three direct-search builds also matched 39,285 outcomes across all permutations of one through six aliased fields, including missing, extra and duplicate keys. The first direct-search build matched 528,598 differential outcomes in total. It passed 1,123 Python tests with one skip, eight stress tests, Rust workspace tests, formatting, Clippy with warnings denied and the peer audit. It and the current wheel each reserved 1,512,681 managed bytes for compact reports at 100K, 1M and 5M rows. Release gates remain pending. [Timing samples, counters, verification results, harnesses and prototype patches](phase-0.7-json-decoded-key-experiments-macos-arm64.json.gz)
+
+### Small-field lookup and compact separators
+
+The first inline search prototype reproduced a slowdown on 10,000 unique shipping and billing address pairs. It took 3.650 / 3.643 ms against 3.584 / 3.533 ms for plain-key borrowing. An identical baseline rerun took 3.600 / 3.586 ms. Those addresses use ordered keys, so they never call the decoded-name lookup. Moving the lookup out of line gave mixed results across builds. The precise cause of the original timing shift remains uncertain.
+
+The rebuilt reader compares decoded names directly for objects with up to four fields. Wider objects keep the compiled hash map. Ordered plain keys still use the existing match against the next field. After a colon, a byte above ASCII space cannot be JSON whitespace. At an immediate closing brace, the reader checks the record boundary and closes the object frame directly. Both changes avoid a call to the whitespace loop on compact input. The reader still checks the next value, counts each member and rejects duplicate decoded keys.
+
+A broader shortcut at every whitespace check slowed indented addresses in both sessions. Scanning whitespace in runs, keeping a local cursor and checking four spaces together did not reliably recover that time. We kept the two narrower checks and the original whitespace loop.
+
+**Installed-wheel comparison.** On macOS ARM64 with CPython 3.11.14, two sessions reversed the order of the routes and fixtures. Pairs are medians of fresh-process medians. The address runs used six processes per route and eleven timed calls after warm-up. Reordered and escaped keys used three processes and five calls each. Both baseline columns use the same installation. Each fixture contains 10,000 address pairs or orders.
+
+| Workload, ms | Plain-key baseline | Rebuilt | Baseline rerun |
+| --- | ---: | ---: | ---: |
+| Compact unique addresses | 3.694 / 3.647 | 3.624 / 3.639 | 3.651 / 3.639 |
+| Indented unique addresses | 3.997 / 4.033 | 4.050 / 4.021 | 4.022 / 4.019 |
+| Repeated addresses | 2.574 / 2.558 | 2.572 / 2.598 | 2.576 / 2.591 |
+| Reversed keys, strict report | 28.388 / 27.767 | 25.531 / 25.711 | 27.911 / 28.657 |
+| Escaped keys, strict report | 9.244 / 9.120 | 8.723 / 8.791 | 9.220 / 9.339 |
+| Reversed keys, output | 49.908 / 47.677 | 46.619 / 44.762 | 47.897 / 47.507 |
+| Shuffled keys, output | 47.787 / 47.711 | 46.252 / 44.655 | 49.006 / 47.656 |
+
+The compact address run returned to baseline timing. Reversed-key reports took 7–10% less time and escaped-key reports took 4–6% less time. The longer indented run varied by session. A separate three-process check with five calls per process measured 3.894 / 3.892 ms on indented addresses against 3.815 / 3.777 ms, a 2–3% penalty. With long shared alias prefixes, four reversed fields took 3.461 / 3.303 ms against 4.292 / 4.211 ms. Five reversed fields took 5.152 / 5.086 ms against 5.172 / 5.147 ms.
+
+The matched run used four processes per route, five calls each and msgspec 0.20.0 with typed dictionaries. Warm-up checked all values, exact types and key order. These are shared valid inputs. Licanius rejects duplicate keys and can collect multiple findings on invalid input.
+
+| Matched dictionary output, ms | Plain-key baseline | Rebuilt | Baseline rerun | msgspec |
+| --- | ---: | ---: | ---: | ---: |
+| Unique addresses | 3.555 / 3.493 | 3.562 / 3.515 | 3.552 / 3.572 | 2.967 / 2.849 |
+| Repeated addresses | 2.665 / 2.559 | 2.547 / 2.525 | 2.637 / 2.523 | 3.013 / 2.923 |
+| Repeated orders | 23.316 / 22.851 | 23.584 / 22.983 | 24.152 / 23.140 | 27.363 / 25.552 |
+| Long ASCII | 1.748 / 1.709 | 1.767 / 1.715 | 1.751 / 1.710 | 2.382 / 2.396 |
+
+On unique addresses the rebuilt wheel took 0.2% and 0.6% longer than the first baseline route. The second session fell within same-wheel variation. These results support parity on compact unique addresses on this host. The gap to msgspec remained 0.60 / 0.67 ms. Long ASCII output took 1.1% and 0.3% longer than the first baseline.
+
+The 500K sparse report took 283.863 / 286.528 ms against 289.751 / 290.378 ms. All runs returned the same 500 findings and first 100 retained paths. Flat JSON took 3.946 / 3.928 ms against 3.980 / 3.962 ms. The archive includes flat Python and Arrow controls.
+
+**Verification.** The installed wheel passed 1,126 Python tests with one skip, eight stress tests, the peer audit and 593,866 differential checks. These include all byte values at separator positions, interruption boundaries, equivalent escaped and plain names, shared prefixes and schema widths on either side of the lookup threshold. The 100K, 1M and 5M compact reports each reserved 1,512,681 managed bytes on both wheels. Rust tests, formatting, Clippy with warnings denied, mypy and the phase Ruff selection passed. The broader phase Ruff run reported the same 40 existing diagnostics. The results cover one host. Release gates remain pending. [Samples, validation results, build hashes, harnesses and experimental patches](phase-0.7-json-small-field-lookup-macos-arm64.json.gz)
+
+### Compiling ordered JSON prefixes for dictionary output
+
+We built 25 isolated release wheels against the small-field lookup candidate. The most promising design (`dual`) closed 74.6% / 75.0% of the unique-address gap to msgspec. The remaining 0.160 / 0.156 ms was about 16 ns per shipping and billing pair. These measurements preceded the installed implementation below.
+
+The schema already knows which field should come next. For eligible text and nested object fields, the prototype stores the quoted external name, colon and opening quote or brace together. One masked comparison checks up to 16 bytes. A second exact match accepts one space after the colon when it fits. The output builder consumes a run of matching fields, uses the existing string validator and cache, and constructs the text field's diagnostic path only on fallback. The ordinary reader takes over at the first mismatch or short buffer. Member and record limits, interrupt checks, depth, duplicate detection and error collection still apply.
+
+**Matched results.** Two sessions on macOS ARM64 with CPython 3.11.14 rotated and reversed route order. Times are medians of three fresh-process medians per session with five timed calls after warm-up and normal garbage collection. Warm-up checked values, types and key order. Licanius returned a report and dictionaries. msgspec 0.20.0 decoded the same valid inputs to typed dictionaries. Their invalid-input policies differ. Each fixture contains 10,000 address pairs, orders or long strings.
+
+| Workload, ms | Current candidate | Separate table (`dual`) | msgspec |
+| --- | ---: | ---: | ---: |
+| Unique addresses | 3.467 / 3.471 | 2.999 / 3.003 | 2.839 / 2.847 |
+| Repeated addresses | 2.458 / 2.466 | 2.191 / 2.223 | 2.868 / 2.853 |
+| Unique multibyte addresses | 6.074 / 6.079 | 5.707 / 5.715 | 5.894 / 5.962 |
+| Repeated orders | 23.112 / 22.809 | 22.171 / 22.560 | 24.839 / 25.114 |
+| Orders with all text unique | 25.476 / 25.809 | 24.874 / 24.702 | 23.485 / 23.832 |
+| Long ASCII | 1.707 / 1.711 | 1.697 / 1.700 | 2.349 / 2.354 |
+| Multibyte with a late escape | 5.780 / 5.964 | 5.903 / 5.982 | 6.788 / 6.327 |
+| Dense escapes | 3.615 / 3.665 | 3.719 / 3.602 | 3.564 / 3.564 |
+
+**Choosing a design.** The fastest compact variant (`join`) stored the prefix inline and moved the general object loop out of line. With six processes and eleven calls each it took 2.930 / 2.948 ms on unique addresses against 3.451 / 3.459 ms for the candidate and 2.824 / 2.854 ms for msgspec. It closed 83–84% of the gap, but strict reports on 500K sparse orders slowed from 285.489 / 286.409 to 300.616 / 301.386 ms.
+
+The separate table keeps the prefix loop out of report-only code at compile time. In its own 500K comparison, reports took 279.691 / 282.663 ms against 282.493 / 284.813 ms. A second run of the same baseline took 289.448 / 289.002 ms. All returned the same 500 findings and first 100 paths. On indented addresses with five processes and eleven calls each, the separate table took 3.674 / 3.658 ms, inline took 3.908 / 3.871 ms, the candidate took 3.816 / 3.838 ms and msgspec took 3.090 / 3.090 ms.
+
+Both designs add schema memory. On this build the inline field grew from 16 to 72 bytes. The separate table kept fields at 16 bytes and added a 56-byte slot per field, including ineligible fields, before vector overhead and spare capacity. Both wheels still reserved 1,512,681 managed bytes for each 100K, 1M and 5M compact report. That figure excludes schema storage, output and process memory.
+
+**Where to look next.** Keeping the same 60,000 string values in the same order and shortening just the two outer keys reduced the separate-table time from 3.024 / 3.043 to 2.890 / 2.914 ms. Changing all keys to six-byte names brought it to 2.851 / 2.855 ms against 2.844 / 2.848 ms for msgspec. Removing the alias while keeping the original bytes gave no consistent gain. These controls change input size and byte offsets together. They motivate testing a single comparison across the child closing brace, comma and next parent key on the original fixture. For orders, test resuming the prefix loop after numeric fields. Recheck late escapes and dense escapes before adoption given the mixed timings above.
+
+**Verification.** All 25 wheels passed 141 focused tests and matched 58,383 differential outcomes each. Both finalists matched 652,249 outcomes each including those checks, passed 1,126 Python tests with one skip, eight stress tests, the peer audit, Rust workspace tests, formatting and Clippy with warnings denied. Results cover one host. Release gates remain pending. [Raw timings, build hashes, Rust patches, harnesses and verification](phase-0.7-json-compiled-prefix-experiments-macos-arm64.json.gz)
+
+### Compiled-prefix implementation
+
+The installed implementation keeps ordered JSON prefixes in a separate schema table and uses them when building normalized dictionaries. The general reader handles prefix misses. The escaped-string reader reuses the ASCII check for full blocks. If a validated prefix ends with a two-byte escape and a closing quote within the token and record limits, it can pass the decoded bytes directly to the output builder. This preserves the UTF-8 check and leaves malformed escapes and uncertain boundaries to the general reader.
+
+The same valid inputs produced equal dictionaries, value types and key order in both engines. Licanius also returned a validation report. The installed-wheel comparisons used CPython 3.11.14 and msgspec 0.20.0 on macOS ARM64, with two sessions that rotated and reversed engine order. Each value is the median of the fresh-process medians for that session. For addresses and long strings, each session used five processes per route and eleven timed calls after one checked warm-up. Order workloads used five timed calls per process.
+
+| Matched dictionary output, ms | Before | Installed | msgspec |
+| --- | ---: | ---: | ---: |
+| Unique addresses | 3.444 / 3.498 | 3.042 / 3.085 | 2.810 / 2.869 |
+| Repeated addresses | 2.462 / 2.486 | 2.243 / 2.250 | 2.886 / 2.909 |
+| Indented unique addresses | 3.808 / 3.848 | 3.683 / 3.738 | 3.151 / 3.151 |
+| Multibyte addresses | 6.178 / 6.155 | 5.865 / 5.819 | 6.007 / 5.988 |
+| Repeated orders | 22.772 / 22.523 | 22.443 / 22.055 | 25.043 / 24.873 |
+| Orders with all text unique | 26.154 / 25.624 | 25.336 / 24.928 | 23.634 / 23.635 |
+| Orders with unique product names | 24.764 / 24.701 | 24.141 / 24.233 | 24.899 / 24.653 |
+| Orders with mixed unique string lengths | 28.189 / 28.065 | 27.673 / 27.677 | 28.711 / 28.856 |
+| Long ASCII | 1.711 / 1.704 | 1.702 / 1.696 | 2.353 / 2.353 |
+| Early escape in long ASCII | 2.179 / 2.177 | 1.906 / 1.899 | 2.474 / 2.469 |
+| Mid-string escape in long ASCII | 1.871 / 1.869 | 1.762 / 1.765 | 2.384 / 2.388 |
+| Late escape in long ASCII | 1.819 / 1.825 | 1.787 / 1.786 | 2.462 / 2.459 |
+| Dense escapes | 3.570 / 3.591 | 3.504 / 3.510 | 3.535 / 3.551 |
+| Late escape in long multibyte strings | 5.940 / 5.799 | 5.972 / 5.912 | 6.245 / 6.178 |
+
+The installed wheel closed 63% / 66% of the unique-address gap to msgspec. Repeated addresses improved by 8.9% / 9.5%. On the 500K sparse fixture, strict reports took 284.622 / 282.424 ms, compared with 284.480 / 288.264 ms for the baseline and 282.954 / 285.159 ms for the same baseline rerun. All three reported the same 500 findings and first 100 paths. The separate repository msgspec suite measured 22.568 / 22.581 ms for Licanius and 24.831 / 25.051 ms for msgspec on retained order dictionaries.
+
+The late multibyte escape was within the spread of baseline measurements. The same-wheel rerun took 5.998 / 6.333 ms. Dense escapes and early, middle and late ASCII escapes improved in both sessions. Reversed-key output took 43.807 / 43.487 ms against 42.801 / 42.773 ms before.
+
+The rebuild passed 1,128 Python tests with one skip, eight stress tests, the peer audit, 652,249 differential checks, Rust tests, formatting, Clippy and mypy. The phase-wide Ruff selection found the same 40 existing diagnostics. Compact 100K, 1M and 5M reports reserved 1,512,681 managed bytes on both builds. The schema table adds a 56-byte slot per field on this target before vector overhead and spare capacity. Release gates remain pending. [Raw samples, artifact hashes, reproducible patches and harnesses](phase-0.7-json-compiled-prefix-implementation-macos-arm64.json.gz)
+
+### Reordered keys after compiled prefixes
+
+**What reproduced.** On 10,000 reversed orders the compiled-prefix wheel took 40.729 / 42.111 ms against 40.508 / 41.058 ms before. A second run of the earlier wheel took 40.966 / 41.390 ms. The first session fell inside that spread. Strict reports were within 0.05% of the first baseline in both sessions. Shuffled output and long multibyte text with a final escaped quote changed direction between sessions.
+
+**Why key order matters.** The first unexpected key makes the reader check the rest of the object in input order, stage byte ranges and revisit them in schema order. This preserves duplicate detection, deterministic errors and output order. When every object is reversed, the output builder also tries its compiled prefix at the start of eligible nested objects and misses. Disabling only the prefix loop reduced reversed output by 0.32–1.16 ms in the screen but added 0.35–0.36 ms to unique addresses. Code layout also changes between builds, so this comparison estimates the cost of enabling the loop on this fixture.
+
+In a separate test, the worker kept the expected Python trees live, alternated key orders and checked all values, types and dictionary order during warm-up. With the compiled-prefix wheel, ordered output took 27.997 / 27.077 ms. Reversing just the outer keys raised it to 40.555 / 40.153 ms. Reversing just the children took 35.702 / 35.975 ms. Reversing both took 49.139 / 48.866 ms. Disabling prefix matching brought that last case to 48.101 / 48.157 ms. Most of the order penalty comes from collecting and replaying values.
+
+**Late multibyte escapes.** Six fresh processes per session alternated plain and escaped final slashes on otherwise identical multibyte strings, producing identical values. The median within-process cost of escaping 10,000 slashes was 0.055 / 0.064 ms on the compiled-prefix wheel, 0.116 / 0.095 ms on the earlier wheel and 0.089 / 0.112 ms on its rerun. This control and the final-quote rerun give no consistent evidence of an escape regression.
+
+**Tradeoffs.** Direct matching of short, unescaped declared keys in small objects avoids copying a decoded key into scratch and then looking it up. A separate experiment deferred hashing skipped and unknown keys until the seventeenth member. Combining them cut reversed output from 43.199 / 42.400 to 37.558 / 37.374 ms. Strict reports with escaped keys rose from 8.270 / 8.348 to 8.891 / 9.028 ms. Skipped objects with 17 eight-byte keys sharing a prefix went from 2.801 / 2.858 to 4.273 / 4.084 ms. At that boundary the reader had to hash all previously stored keys before it could build its duplicate index.
+
+**Narrower prototype.** Keep the existing duplicate index and only attempt direct key matching after the reader has entered the unordered tail. The experiment tries at most four declared fields and limits raw matches to unescaped names of at most 32 bytes. It checks the complete quoted spelling before consuming a key. Misses go through the existing decoder. The same slots still flag duplicates, including escaped spellings of earlier keys.
+
+Two counterbalanced sessions on macOS ARM64 with CPython 3.11.14 used four fresh processes per route. Each process ran a checked warm-up and five timed calls for orders or eleven for addresses and strings. Pairs are session medians of process medians. Both current columns use the same compiled-prefix wheel.
+
+| Workload, ms | Current | Prototype | Current rerun |
+| --- | ---: | ---: | ---: |
+| Reversed orders, output | 43.492 / 43.238 | 39.751 / 40.641 | 42.888 / 42.974 |
+| Reversed orders, strict report | 25.114 / 24.826 | 22.254 / 22.242 | 24.868 / 25.025 |
+| Shuffled orders, output | 43.326 / 43.075 | 41.196 / 40.986 | 43.806 / 42.840 |
+| Escaped keys, strict report | 8.633 / 8.399 | 8.339 / 8.412 | 8.361 / 8.513 |
+| Escaped keys, output | 25.561 / 24.924 | 25.968 / 25.192 | 25.800 / 25.540 |
+| Ordered repeated orders | 22.535 / 22.321 | 22.603 / 22.377 | 22.667 / 22.524 |
+| Unique addresses | 3.052 / 3.085 | 3.058 / 3.079 | 3.064 / 3.056 |
+| Repeated addresses | 2.242 / 2.240 | 2.235 / 2.252 | 2.248 / 2.245 |
+| Orders with all text unique | 25.195 / 24.646 | 25.259 / 24.873 | 24.737 / 24.712 |
+| Dense escaped quotes | 3.524 / 3.507 | 3.524 / 3.576 | 3.500 / 3.530 |
+| Late multibyte escape | 5.795 / 6.264 | 5.869 / 5.953 | 5.860 / 5.675 |
+| Long ASCII | 1.715 / 1.694 | 1.699 / 1.708 | 1.708 / 1.708 |
+| Skipped object with 17 eight-byte keys | 2.791 / 2.896 | 2.782 / 2.807 | 2.807 / 2.916 |
+| 500K sparse orders, strict report | 281.426 / 286.017 | 288.209 / 286.691 | 287.571 / 284.401 |
+
+The narrower change cut reversed output by 6.0–8.6%, reversed strict reports by 10.4–11.4% and shuffled output by about 4.9%. Unique and repeated address results were within 0.6% of the current wheel. The remaining tradeoffs were smaller and less consistent. Escaped-key output took 1.1–1.6% longer than the first current route and fell within same-wheel variation in the second session. Dense escaped quotes took 2% longer in one session. The 500K report used three processes per session and the skipped-object test used nine calls per process.
+
+A six-process repeat measured escaped-key output at 25.525 / 25.376 ms against 25.853 / 25.214 ms. Dense escapes took 3.533 / 3.524 ms against 3.545 / 3.515 ms. Neither difference repeated consistently. The 500K report took 2.4% and 0.2% longer than the first current route, with a 2.2% same-wheel spread in the first session. These experiments identified the narrower prototype for the installed comparison below.
+
+**Verification.** All eight experimental wheels passed 143 focused Python tests each and matched the current wheel on 172,656 differential checks each. The narrower prototype matched 661,969 outcomes in total, including 9,720 new comparisons around the duplicate index threshold. It passed 1,128 Python tests with one skip, eight stress tests, the peer audit, Rust workspace tests, formatting and Clippy with warnings denied. Both wheels reserved 1,512,681 managed bytes on 100K, 1M and 5M compact reports. These experiments cover one host. Release gates remain pending. [Samples, experimental patches, harnesses and verification](phase-0.7-json-replay-and-hashing-macos-arm64.json.gz)
+
+### Direct key matching in reordered objects
+
+The installed reader tries exact quoted key matches in the remainder of an object after finding an out-of-order key. It tries up to four declared names and limits each attempt to unescaped names of at most 32 UTF-8 bytes. The general decoder handles misses. The reader counts each matched member and uses the existing slots to identify duplicate keys across raw and escaped spellings. Tests cover the length cutoff, shared prefixes, invalid UTF-8 offsets, capped finding order and atomic output.
+
+The macOS ARM64 comparison used CPython 3.11.14 and two counterbalanced sessions with four or five fresh processes per route. Each process ran a verified warm-up and five timed calls for orders or eleven for addresses and strings. Both baseline columns use the same compiled-prefix wheel. The msgspec 0.20.0 route measures shared valid fixtures with identical dictionaries, value types and key order. Licanius also returns a validation report.
+
+| Workload, ms | Baseline | Installed | Baseline rerun | msgspec |
+| --- | ---: | ---: | ---: | ---: |
+| Reversed orders, output | 46.217 / 47.315 | 43.820 / 43.552 | 46.792 / 46.270 | — |
+| Reversed orders, strict report | 25.203 / 25.412 | 22.970 / 22.752 | 25.547 / 25.266 | — |
+| Shuffled orders, output | 46.489 / 46.851 | 45.564 / 44.360 | 46.480 / 47.580 | — |
+| Escaped keys, output | 28.977 / 28.844 | 28.379 / 28.762 | 29.477 / 28.780 | — |
+| Escaped keys, strict report | 9.573 / 8.832 | 8.832 / 8.757 | 8.998 / 8.716 | — |
+| Unique addresses | 3.422 / 3.228 | 3.228 / 3.301 | 3.375 / 3.240 | 3.049 / 3.040 |
+| Repeated addresses | 2.381 / 2.292 | 2.340 / 2.302 | 2.259 / 2.284 | 3.047 / 3.060 |
+| Ordered repeated orders | 25.674 / 24.141 | 24.642 / 24.265 | 25.597 / 24.173 | 30.115 / 27.590 |
+| Orders with all text unique | 29.102 / 27.216 | 28.064 / 27.636 | 28.304 / 26.699 | 26.380 / 25.135 |
+| Long ASCII | 1.755 / 1.804 | 1.772 / 1.812 | 1.778 / 1.797 | 2.440 / 2.462 |
+
+The six-process repeat measured dense escapes at 3.630 / 3.713 ms against 3.593 / 3.587 ms for the baseline and 3.624 / 3.588 ms for its rerun. That is a 1.0–3.5% increase against the first baseline in the repeat. Late multibyte escapes took 5.970 / 6.156 ms against 5.986 / 5.871 ms and 5.950 / 6.009 ms. The unique-address repeat was 3.157 / 3.237 ms against 3.111 / 3.298 ms and 3.123 / 3.123 ms. Strict 500K sparse reports took 290.563 / 288.381 ms against 290.576 / 288.215 ms and 289.256 / 288.844 ms. All reported the same 500 findings and first 100 paths.
+
+The rebuilt wheel passed 1,130 Python tests with one skip, eight stress tests, the peer audit, 172,656 differential checks, Rust workspace tests, formatting, Clippy and mypy. The installed native module matches the investigated prototype byte for byte, including the module used for its 661,969 differential checks. The phase-wide Ruff selection had 40 existing diagnostics and zero new ones. Both wheels reserved 1,512,681 managed bytes on 100K, 1M and 5M compact reports. Results cover one host. Release gates remain pending. [Raw samples, build hashes, patches and harnesses](phase-0.7-json-direct-key-implementation-macos-arm64.json.gz)
+
 ## Matched-result msgspec benchmarks
 
 Two serial sessions ran the forward-scanner wheel built from `78e6513fa56bb24939010e7287c1eb9e217399dd` and msgspec 0.20.0 on the same macOS ARM64 host with CPython 3.11.14. Each fixture contains 10,000 orders. The sessions rotated engine order and used three fresh processes per route with one warm-up and five timed calls. Each value below is the median of the three process medians for one session. Fixture loading, schema setup, and result checks were outside the timers. The runner checked the installed native module against the wheel before each session and verified the input hash in every worker. [Raw timing samples, artifact hashes, and semantic audit](phase-0.7-msgspec-matched-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#comparing-results-with-msgspec)

@@ -14,7 +14,7 @@ use crate::errors::{
     NativeCountOverflowError, NativeJsonDocumentError, NativeLimitExceededError,
     NativeMemoryBudgetError, NativeUnsupportedInputError, map_core_error, memory_budget_error,
 };
-use crate::rows::nested::{Field, JsonTextRule, NestedSchema, Node};
+use crate::rows::nested::{Field, JsonPrefixValue, JsonTextRule, NestedSchema, Node};
 use crate::scalar_conversion::{parse_json_number, parse_text_value};
 
 use super::output::{NestedOutputCache, OutputValue, box_scalar};
@@ -371,6 +371,7 @@ impl Workspace {
 }
 
 trait Output {
+    const MATCH_ORDERED_PREFIXES: bool = false;
     type Value;
     type Object;
     type List;
@@ -388,6 +389,14 @@ trait Output {
         value: Self::Value,
     ) -> Result<(), Self::Error>;
     fn leaf(&self, index: usize, leaf: OutputValue<'_>) -> Result<Self::Value, Self::Error>;
+    fn decoded_text(
+        &self,
+        _index: usize,
+        _bytes: &[u8],
+    ) -> Result<Option<Self::Value>, Self::Error> {
+        Ok(None)
+    }
+
     fn plain_text<F: FnMut() -> bool>(
         &self,
         _index: usize,
@@ -402,6 +411,7 @@ trait Output {
 struct PythonOutput<'py, 'schema>(Python<'py>, &'schema NestedSchema, NestedOutputCache);
 
 impl<'py> Output for PythonOutput<'py, '_> {
+    const MATCH_ORDERED_PREFIXES: bool = true;
     type Value = Bound<'py, PyAny>;
     type Object = Bound<'py, PyDict>;
     type List = Bound<'py, PyList>;
@@ -442,6 +452,11 @@ impl<'py> Output for PythonOutput<'py, '_> {
                 box_scalar(self.0, value).map(|value| value.into_bound(self.0))
             }
         }
+    }
+
+    #[cold]
+    fn decoded_text(&self, index: usize, bytes: &[u8]) -> PyResult<Option<Self::Value>> {
+        self.2.text(self.0, index, bytes).map(Some)
     }
 
     #[inline(always)]
@@ -713,6 +728,55 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
     }
 
     #[inline(always)]
+    fn decoded_field_index(
+        &self,
+        fields: &[Field],
+        lookup: &std::collections::HashMap<String, usize>,
+    ) -> Result<Option<usize>, ReadError> {
+        let name = self.decoded_key()?;
+        // Avoid hashing decoded keys for small objects. Bound the linear
+        // search so wider schemas retain the compiled lookup table.
+        Ok(if fields.len() <= 4 {
+            fields
+                .iter()
+                .position(|field| self.nested.name(field.name_id) == name)
+        } else {
+            lookup.get(name).copied()
+        })
+    }
+
+    fn read_unordered_key(
+        &mut self,
+        fields: &[Field],
+        lookup: &std::collections::HashMap<String, usize>,
+    ) -> Result<FieldKey, ReadError> {
+        // The hint only filters candidates. Match the full name and quotes
+        // before consuming any input. Bound speculative work on long aliases.
+        if fields.len() <= 4
+            && let Some(first) = self.reader.key_hint(0)
+        {
+            for (index, field) in fields.iter().enumerate() {
+                let name = self.nested.name(field.name_id);
+                if field.unescaped_json_name
+                    && name.len() <= 32
+                    && name.as_bytes().first() == Some(&first)
+                    && let Some(offset) = self.reader.match_key(name)?
+                {
+                    return Ok(FieldKey {
+                        offset,
+                        index: Some(index),
+                    });
+                }
+            }
+        }
+        let offset = self.reader.decode_object_key(&mut self.workspace.reader)?;
+        Ok(FieldKey {
+            offset,
+            index: self.decoded_field_index(fields, lookup)?,
+        })
+    }
+
+    #[inline(always)]
     fn read_field_key(
         &mut self,
         fields: &[Field],
@@ -731,7 +795,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         let offset = self.reader.decode_object_key(&mut self.workspace.reader)?;
         Ok(FieldKey {
             offset,
-            index: lookup.get(self.decoded_key()?).copied(),
+            index: self.decoded_field_index(fields, lookup)?,
         })
     }
 
@@ -748,6 +812,68 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         let mut processed = 0usize;
         let mut closed = empty;
 
+        // An exact prefix proves the next declared key and the value's token kind.
+        // Any miss leaves the cursor at the key for the general object loop below.
+        while O::MATCH_ORDERED_PREFIXES
+            && !closed
+            && let Some(object) = &output_object
+            && let Some(field) = fields.get(processed)
+            && let Some(prefix) = self.nested.json_prefix(field.name_id)
+            && usize::from(context.location.depth) < MAX_PATH
+            && self.reader.match_field_prefix(prefix)?
+        {
+            self.reader.checkpoint_field_and_value()?;
+            let value = match prefix.kind {
+                JsonPrefixValue::Object => {
+                    let child = self.descend(
+                        context.location,
+                        PathSegment::Field(field.name_id),
+                        Some(processed as u32),
+                    )?;
+                    let Node::Nullable { inner, .. } = field.node.as_ref() else {
+                        return Err(self.reader.syntax_error().into());
+                    };
+                    let Node::Struct { fields, lookup, .. } = inner.as_ref() else {
+                        return Err(self.reader.syntax_error().into());
+                    };
+                    self.scan_struct(
+                        fields,
+                        lookup,
+                        StructContext {
+                            location: child,
+                            valid_before: self.workspace.error_count,
+                        },
+                    )?
+                }
+                JsonPrefixValue::Text { index, nonempty } => {
+                    if let Some(value) = self
+                        .builder
+                        .plain_text(index, &mut self.reader, nonempty)
+                        .map_err(ScanError::Output)?
+                    {
+                        Some(value)
+                    } else {
+                        let child = self.descend(
+                            context.location,
+                            PathSegment::Field(field.name_id),
+                            Some(processed as u32),
+                        )?;
+                        self.scan_scalar_fallback(index, child, nonempty, true)?
+                    }
+                }
+            };
+            if let Some(value) = value {
+                self.builder
+                    .set(object, field.name_id, value)
+                    .map_err(ScanError::Output)?;
+            } else if self.workspace.error_count != context.valid_before {
+                output_object = None;
+            }
+            processed += 1;
+            closed = self
+                .reader
+                .finish_object_member(&mut self.workspace.reader)?;
+        }
         while !closed {
             let key = self.read_field_key(fields, lookup, processed)?;
             if key.index == Some(processed) {
@@ -774,7 +900,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             }
 
             let members = self.collect_object_tail(
-                fields.len(),
+                fields,
                 lookup,
                 context.location.json_depth,
                 processed,
@@ -802,14 +928,14 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
 
     fn collect_object_tail(
         &mut self,
-        width: usize,
+        fields: &[Field],
         lookup: &std::collections::HashMap<String, usize>,
         depth: usize,
         first_field: usize,
         mut key: FieldKey,
         keys: ObjectKeys,
     ) -> Result<MemberRange, ScanError<O::Error>> {
-        let base = self.workspace.open_slots(width)?;
+        let base = self.workspace.open_slots(fields.len())?;
         let extra_base = self.workspace.extras.len();
         loop {
             if let Some(index) = key.index {
@@ -839,8 +965,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             {
                 break;
             }
-            key.offset = self.reader.decode_object_key(&mut self.workspace.reader)?;
-            key.index = lookup.get(self.decoded_key()?).copied();
+            key = self.read_unordered_key(fields, lookup)?;
         }
         self.workspace.reader.close_object_keys(keys);
         Ok(MemberRange {
@@ -987,6 +1112,17 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         nonempty: bool,
         tried_plain_string: bool,
     ) -> Result<Option<O::Value>, ScanError<O::Error>> {
+        if tried_plain_string
+            && self.output.is_some()
+            && let Some(value) = self
+                .reader
+                .try_decode_terminal_escape(&mut self.workspace.reader.string_scratch, |bytes| {
+                    self.builder.decoded_text(index, bytes)
+                })
+                .map_err(ScanError::Output)?
+        {
+            return Ok(Some(value));
+        }
         let token = self.reader.peek();
         let field = self
             .schema
@@ -1005,6 +1141,24 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     let parsed = self
                         .reader
                         .parse_string(&mut self.workspace.reader, false)?;
+                    // This flag is only set for text leaves with no rule or
+                    // a sole nonempty rule. The reader validated the bytes
+                    // as it appended them. The cache or strict Python
+                    // decoder can consume that scratch directly.
+                    if tried_plain_string && parsed.invalid_unicode.is_none() {
+                        let bytes = &self.workspace.reader.string_scratch;
+                        if nonempty && bytes.is_empty() {
+                            self.record(location, ErrorCode::MinLength)?;
+                            return Ok(None);
+                        }
+                        if self.output.is_some() {
+                            return self
+                                .builder
+                                .decoded_text(index, bytes)
+                                .map_err(ScanError::Output);
+                        }
+                        return Ok(None);
+                    }
                     let text = simdutf8::basic::from_utf8(&self.workspace.reader.string_scratch)
                         .map_err(|_| {
                             ScanError::Core(CoreError::Execution(
