@@ -7,6 +7,7 @@ use arrow_array::{
 
 use crate::exact::{Component, ExactArrowView, Finding};
 use crate::nested::{MAX_SCHEMA_DEPTH as PATH_CAPACITY, Node, Segment};
+use crate::numeric::PreparedRule;
 use crate::{
     CompiledSchema, CoreError, ErrorCode, FailureCounts, PatternScratch, PrimitiveType,
     ScalarValue, SchemaPlan, checked_count_add,
@@ -414,6 +415,23 @@ fn scan_scalar(
         "nested scalar points to an invalid compiled leaf",
     ))?;
     let primitive = field.spec().primitive;
+    // Most nested integer leaves only need their prepared inclusive range.
+    // An additional scalar rule, such as membership, uses the shared checker.
+    if primitive == PrimitiveType::Int64
+        && field.scalar_rules().is_none()
+        && let Some(PreparedRule::Int64(Some((lower, upper)))) =
+            schema.prepared_rules().get(field_index)
+    {
+        let value =
+            primitive_value::<arrow_array::types::Int64Type, _>(array, index, |value| value)?;
+        return Ok(if value < *lower {
+            Some(ErrorCode::LowerBound)
+        } else if value > *upper {
+            Some(ErrorCode::UpperBound)
+        } else {
+            None
+        });
+    }
     if primitive.is_text() {
         let bytes: &[u8] = match primitive {
             PrimitiveType::Utf8 => array
