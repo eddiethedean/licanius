@@ -418,6 +418,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             path,
             path_len: location.depth,
             extra_name: None,
+            component: None,
         }
     }
 

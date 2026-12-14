@@ -9,6 +9,7 @@ use std::mem::size_of;
 
 use super::text::TextScratch;
 use crate::reports::{render_failure_summary, set_validation_report_summary};
+use licanius_core::exact::Finding;
 use licanius_core::nested::CapturedName;
 
 #[derive(Clone, Copy)]
@@ -22,7 +23,7 @@ pub(super) struct RowIssue {
     pub(super) row: u64,
     pub(super) field_index: Option<u32>,
     pub(super) extra_name: Option<u32>,
-    pub(super) code: ErrorCode,
+    pub(super) finding: Finding,
 }
 
 pub(super) struct RowCounters {
@@ -36,7 +37,7 @@ pub(super) struct RowWorkspace {
     pub(super) summary: Option<FailureCounts>,
     pub(super) samples: Vec<RowIssue>,
     pub(super) extras: Vec<RowIssue>,
-    pub(super) codes: Vec<Option<ErrorCode>>,
+    pub(super) codes: Vec<Option<Finding>>,
     pub(super) extra_names: Vec<BoundedText<256>>,
     pub(super) conversions: Vec<Option<ScalarValue>>,
     pub(super) managed_bytes: usize,
@@ -63,7 +64,7 @@ impl RowWorkspace {
         codes
             .try_reserve_exact(field_count)
             .map_err(|_| CoreError::Reservation("could not reserve row field slots"))?;
-        codes.resize(field_count, Some(ErrorCode::MissingField));
+        codes.resize(field_count, Some(ErrorCode::MissingField.into()));
         let mut extra_names = Vec::new();
         extra_names
             .try_reserve_exact(layout.max_errors)
@@ -99,11 +100,7 @@ impl RowWorkspace {
                     })
             })
             .and_then(|value| {
-                value.checked_add(
-                    codes
-                        .capacity()
-                        .checked_mul(size_of::<Option<ErrorCode>>())?,
-                )
+                value.checked_add(codes.capacity().checked_mul(size_of::<Option<Finding>>())?)
             })
             .and_then(|value| {
                 value.checked_add(
@@ -114,6 +111,7 @@ impl RowWorkspace {
             })
             .and_then(|n| n.checked_add(summary.as_ref().map_or(0, FailureCounts::bytes)))
             .and_then(|bytes| bytes.checked_add(text.bytes()))
+            .and_then(|bytes| bytes.checked_add(layout.exact_arithmetic_bytes))
             .ok_or(CoreError::WorkspaceOverflow)?;
         Ok(Self {
             text,
@@ -143,7 +141,7 @@ impl RowWorkspace {
     }
 
     pub(super) fn clear_row(&mut self, output: bool) {
-        self.codes.fill(Some(ErrorCode::MissingField));
+        self.codes.fill(Some(ErrorCode::MissingField.into()));
         if output {
             self.conversions.fill(None);
         }
@@ -173,11 +171,12 @@ impl RowWorkspace {
             row,
             field_index: None,
             extra_name,
-            code: if key.is_some() {
+            finding: if key.is_some() {
                 ErrorCode::ExtraField
             } else {
                 ErrorCode::InvalidKey
-            },
+            }
+            .into(),
         });
         Ok(())
     }
@@ -197,6 +196,7 @@ pub(crate) struct RowWorkspaceLayout {
     pub(crate) conversion_bytes: usize,
     pub(crate) summary_bytes: usize,
     pub(crate) text_scratch_bytes: usize,
+    pub(crate) exact_arithmetic_bytes: usize,
     pub(crate) required_bytes: usize,
 }
 
@@ -211,8 +211,9 @@ impl RowWorkspaceLayout {
         let text_scratch_bytes =
             TextScratch::required_bytes(schema).ok_or(CoreError::WorkspaceOverflow)?;
         let report_bytes = size_of::<RowWorkspace>();
+        let exact_arithmetic_bytes = licanius_core::exact::arithmetic_bytes(schema);
         let field_slot_bytes = field_count
-            .checked_mul(size_of::<Option<ErrorCode>>())
+            .checked_mul(size_of::<Option<Finding>>())
             .ok_or(CoreError::WorkspaceOverflow)?;
         let sample_bytes = max_errors
             .checked_mul(size_of::<RowIssue>())
@@ -239,6 +240,7 @@ impl RowWorkspaceLayout {
             .and_then(|value| value.checked_add(conversion_bytes))
             .and_then(|value| value.checked_add(summary_bytes))
             .and_then(|value| value.checked_add(text_scratch_bytes))
+            .and_then(|value| value.checked_add(exact_arithmetic_bytes))
             .ok_or(CoreError::WorkspaceOverflow)?;
         Ok(Self {
             max_errors,
@@ -257,6 +259,7 @@ impl RowWorkspaceLayout {
             conversion_bytes,
             summary_bytes,
             text_scratch_bytes,
+            exact_arithmetic_bytes,
             required_bytes,
         })
     }
@@ -294,17 +297,34 @@ pub(super) fn row_report_to_dict(
     for issue in &workspace.samples {
         if let Some(index) = issue.field_index {
             let field = BoundedText::<256>::new(&schema.fields()[index as usize].name);
-            errors.append((
-                issue.row,
-                issue.field_index,
-                Some(field.as_str()),
-                issue.code.as_str(),
-            ))?;
+            if let Some(component) = issue.finding.component {
+                errors.append((
+                    issue.row,
+                    issue.field_index,
+                    field.as_str(),
+                    issue.finding.code.as_str(),
+                    py.None(),
+                    false,
+                    component.as_str(),
+                ))?;
+            } else {
+                errors.append((
+                    issue.row,
+                    issue.field_index,
+                    field.as_str(),
+                    issue.finding.code.as_str(),
+                ))?;
+            }
         } else {
             let field = issue
                 .extra_name
                 .map(|index| workspace.extra_names[index as usize].as_str());
-            errors.append((issue.row, issue.field_index, field, issue.code.as_str()))?;
+            errors.append((
+                issue.row,
+                issue.field_index,
+                field,
+                issue.finding.code.as_str(),
+            ))?;
         }
     }
     set_validation_report_summary(
@@ -318,7 +338,7 @@ pub(super) fn row_report_to_dict(
     output.set_item("report_bytes", size_of::<RowWorkspace>())?;
     output.set_item(
         "field_view_bytes",
-        workspace.codes.capacity() * size_of::<Option<ErrorCode>>(),
+        workspace.codes.capacity() * size_of::<Option<Finding>>(),
     )?;
     output.set_item(
         "sample_bytes",
@@ -334,6 +354,12 @@ pub(super) fn row_report_to_dict(
         workspace.conversions.capacity() * size_of::<Option<ScalarValue>>(),
     )?;
     output.set_item("schema_bytes", 0)?;
+    if schema.has_exact_rules() {
+        output.set_item(
+            "exact_arithmetic_bytes",
+            licanius_core::exact::ARITHMETIC_BYTES,
+        )?;
+    }
     output.set_item("row_mode", true)?;
     if workspace.text.bytes() != 0 {
         output.set_item("text_scratch_bytes", workspace.text.bytes())?;

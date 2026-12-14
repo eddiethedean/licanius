@@ -51,6 +51,7 @@ pub struct NestedIssue {
     pub path: [Segment; MAX_SCHEMA_DEPTH],
     pub path_len: u8,
     pub extra_name: Option<CapturedName>,
+    pub component: Option<crate::exact::Component>,
 }
 
 #[derive(Clone)]
@@ -220,6 +221,9 @@ impl ArrowDefinitions<'_> {
             Node::Nullable { nullable, inner } => (inner, *nullable),
             _ => (node, false),
         };
+        if let Node::Scalar { index } = inner.as_ref() {
+            return Ok(Arc::new(self.compiled.arrow_field(*index, name, nullable)));
+        }
         Ok(Arc::new(ArrowField::new(
             name,
             self.data_type(inner)?,

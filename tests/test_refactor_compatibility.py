@@ -39,11 +39,16 @@ def test_public_types_support_source_lookup_and_original_pickle_names():
         "StartsWith", "EndsWith", "Contains", "NonEmptyStr", "NotBlank", "Pattern", "OneOf",
         "Email", "Url", "Uuid", "JsonDocumentError",
     )
-    assert sorted(licanius.__all__) == sorted(exports)
-    for name in exports:
+    exact_exports = (
+        "Date32", "Date64", "Time32", "Time64", "Timestamp", "Duration",
+        "YearMonthInterval", "DayTimeInterval", "MonthDayNanoInterval",
+        "Decimal32", "Decimal64", "Decimal128", "Decimal256", "Ticks", "Coefficient", "Component",
+    )
+    assert sorted(licanius.__all__) == sorted(exports + exact_exports)
+    for name in exports + exact_exports:
         value = getattr(licanius, name)
         if isinstance(value, type):
-            assert value.__module__ == "licanius"
+            assert value.__module__ == ("licanius._exact" if name in exact_exports else "licanius")
             assert value.__qualname__ == name
             assert f"class {name}" in getsource(value)
             assert pickle.loads(pickle.dumps(value)) is value

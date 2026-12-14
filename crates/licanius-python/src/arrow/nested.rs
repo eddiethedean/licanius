@@ -365,11 +365,11 @@ impl<'schema> SchemaFields<'schema> for NestedFields<'_, 'schema> {
     }
 
     fn matches(&self, index: usize, field: Self::Source) -> Result<bool, licanius_core::CoreError> {
-        field.nested_matches(self.expected.field(index).data_type())
+        field.nested_matches(self.expected.field(index))
     }
 
     fn describe_expected(&self, index: usize) -> BoundedText<128> {
-        describe_expected(self.expected.field(index).data_type())
+        describe_expected(self.expected.field(index))
     }
 
     fn describe_source(&self, field: Self::Source) -> BoundedText<128> {
@@ -435,6 +435,9 @@ fn render_report(
     report.set_item("conversion_bytes", 0)?;
     report.set_item("schema_bytes", capacity.schema_bytes)?;
     report.set_item("text_scratch_bytes", capacity.text_bytes)?;
+    if capacity.exact_arithmetic_bytes != 0 {
+        report.set_item("exact_arithmetic_bytes", capacity.exact_arithmetic_bytes)?;
+    }
     report.set_item("row_mode", false)?;
     report.set_item("requested_workers", requested_workers)?;
     report.set_item(
@@ -457,14 +460,26 @@ fn render_report(
             })?;
         let field = BoundedText::<256>::new(name);
         let (path, path_truncated) = path_to_tuple(py, issue.path(), |id| nested.name(id), None)?;
-        errors.append((
-            issue.row,
-            issue.field_index,
-            field.as_str(),
-            issue.code.as_str(),
-            path,
-            path_truncated,
-        ))?;
+        if let Some(component) = issue.component {
+            errors.append((
+                issue.row,
+                issue.field_index,
+                field.as_str(),
+                issue.code.as_str(),
+                path,
+                path_truncated,
+                component.as_str(),
+            ))?;
+        } else {
+            errors.append((
+                issue.row,
+                issue.field_index,
+                field.as_str(),
+                issue.code.as_str(),
+                path,
+                path_truncated,
+            ))?;
+        }
     }
     report.set_item("errors", errors)?;
     Ok(report.into())

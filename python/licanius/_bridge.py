@@ -50,6 +50,8 @@ def _capacities(
         capacities.append(("worker_handles", data["scheduler_bytes"]))
     if data.get("summary_bytes"):
         capacities.append(("failure_summary", data["summary_bytes"]))
+    if data.get("exact_arithmetic_bytes"):
+        capacities.append(("exact_arithmetic", data["exact_arithmetic_bytes"]))
     if data.get("text_scratch_bytes"):
         capacities.append(("text_scratch", data["text_scratch_bytes"]))
     if data.get("json_string_scratch_bytes"):
@@ -100,6 +102,8 @@ def _issue_factory() -> typing.Callable[..., _api.ValidationIssue]:
     new_issue = object.__new__
     issue_type = _api.ValidationIssue
     nested_issue_type = _api._NestedValidationIssue
+    component_issue_type = _api._ComponentValidationIssue
+    set_component = vars(component_issue_type)["component"].__set__
     issue_slots = vars(issue_type)
     set_row = issue_slots["row"].__set__
     set_field_index = issue_slots["field_index"].__set__
@@ -112,9 +116,15 @@ def _issue_factory() -> typing.Callable[..., _api.ValidationIssue]:
     def from_native(
         row: int, field_index: int | None, field: str | None, code: str,
         path: tuple[str | int, ...] | None = None, path_truncated: bool = False,
+        component: str | None = None,
     ) -> _api.ValidationIssue:
         issue: _api.ValidationIssue
-        if path is not None:
+        if component is not None:
+            issue = new_issue(component_issue_type)
+            set_path(issue, path if path is not None else ())
+            set_path_truncated(issue, path_truncated)
+            set_component(issue, component)
+        elif path is not None:
             issue = new_issue(nested_issue_type)
             set_path(issue, path)
             set_path_truncated(issue, path_truncated)

@@ -1,0 +1,450 @@
+"""Independent integer fixtures and C Data/C Stream handoff for Phase 0.8."""
+
+from concurrent.futures import ThreadPoolExecutor
+import ctypes as c
+import os
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+import random
+import struct
+import sys
+from typing import Annotated
+
+import pytest
+
+import licanius as lc
+from test_phase_08_rows import schema_for
+
+pa = pytest.importorskip("pyarrow")
+
+from test_phase_04_ffi import (
+    CALL, GET_POINTER, TrackedArray, TrackedStream, _CArrowArrayStream, child, replace,
+)
+
+
+class ArrayOnly(TrackedArray):
+    exports = 0
+
+    def __arrow_c_array__(self, requested_schema=None):
+        self.exports += 1
+        # Transfer the only Python references, including on schema rejection.
+        pair, self.capsules = self.capsules, None
+        assert requested_schema is None
+        return pair
+
+
+class StreamOnly(TrackedStream):
+    exports = 0
+
+    def __arrow_c_stream__(self, requested_schema=None):
+        self.exports += 1
+        return super().__arrow_c_stream__(requested_schema)
+
+
+def source_for(protocol, batches, **patches):
+    if protocol == "array":
+        (batch,) = batches
+        return ArrayOnly(batch, **patches)
+    return StreamOnly(batches, **patches)
+
+
+def expect_releases(source, batches):
+    assert source.exports == 1
+    expected = {"schema": 1}
+    if isinstance(source, StreamOnly):
+        expected["stream"] = 1
+    if batches:
+        expected["batch"] = batches
+    assert source.released == expected
+
+
+def arrow_bytes(dtype, values, width, validity=None):
+    raw = b"".join(v.to_bytes(width, sys.byteorder, signed=True) for v in values)
+    buffer = pa.allocate_buffer(len(raw))
+    memoryview(buffer).cast("B")[:] = raw
+    bitmap = None
+    if validity is not None:
+        bits = bytearray((len(values) + 7) // 8)
+        for i, valid in enumerate(validity):
+            if valid:
+                bits[i // 8] |= 1 << (i % 8)
+        bitmap = pa.py_buffer(bits)
+    return pa.Array.from_buffers(dtype, len(values), [bitmap, buffer])
+
+
+def details(report):
+    return [(e.row, e.field_index, e.code, e.path, e.component) for e in report.errors]
+
+
+class Entry(lc.ValidationModel):
+    posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))]
+    amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
+
+
+def ledger(ticks, amounts):
+    return pa.record_batch([
+        arrow_bytes(pa.timestamp("ns", tz="UTC"), ticks, 8),
+        arrow_bytes(pa.decimal256(76, 2), amounts, 32),
+    ], names=["posted", "amount"])
+
+
+@pytest.mark.parametrize("protocol", ["array", "stream"])
+@pytest.mark.parametrize("cap", [0, 1, 2, 100])
+def test_installed_ledger_and_both_protocols(protocol, cap):
+    schema = Entry.compile()
+    batch = ledger([0, 0, -1, 1], [125, 125, 3, 2]).slice(1)
+    empty = batch.slice(0, 0)
+    source = source_for(protocol, [batch] if protocol == "array" else [batch.slice(0, 1), empty, batch.slice(1)])
+    plan = schema.estimate_workspace(max_errors=cap, summarize=True)
+    report = schema.validate_many(source, max_errors=cap, summarize=True, memory_budget=plan.required_bytes)
+    assert report.rows_examined == report.error_count == 3
+    assert report.managed_bytes == plan.required_bytes == sum(dict(report.capacities).values())
+    assert details(report) == [
+        (1, 0, "lower_bound", (), None),
+        (1, 1, "not_multiple_of", (), None),
+        (2, 1, "not_multiple_of", (), None),
+    ][:cap]
+    assert [(x.field_index, x.code, x.count) for x in report.failure_summary] == [
+        (0, "lower_bound", 1), (1, "not_multiple_of", 2),
+    ]
+    expect_releases(source, 1 if protocol == "array" else 3)
+    for public in (batch, pa.Table.from_batches([empty, batch]), pa.RecordBatchReader.from_batches(batch.schema, [batch])):
+        assert details(schema.validate_many(public, max_errors=cap)) == details(report)
+
+
+@pytest.mark.parametrize("protocol", ["array", "stream"])
+@pytest.mark.parametrize("kind, ticks, format_type, width, failures", [
+    (lc.Date32, [-(1 << 31), -1, 0, (1 << 31) - 1], pa.date32(), 4, []),
+    (lc.Date64, [-86_400_000, -1, 0, 1, 86_400_000], pa.date64(), 8, [1, 3]),
+    *[
+        (Annotated[time, marker(unit)], [-1, 0, 86400 * rate - 1, 86400 * rate],
+         dtype(unit), width, [0, 3])
+        for unit, marker, rate, dtype, width in (
+            ("s", lc.Time32, 1, pa.time32, 4), ("ms", lc.Time32, 1_000, pa.time32, 4),
+            ("us", lc.Time64, 1_000_000, pa.time64, 8), ("ns", lc.Time64, 1_000_000_000, pa.time64, 8),
+        )
+    ],
+    *[
+        (Annotated[datetime, lc.Timestamp(unit, zone)], [-(1 << 63), -1, 0, 1, (1 << 63) - 1],
+         pa.timestamp(unit, zone), 8, [])
+        for unit in ("s", "ms", "us", "ns") for zone in (None, "UTC", "+05:30", "America/New_York")
+    ],
+    *[
+        (Annotated[timedelta, lc.Duration(unit)], [-(1 << 63), -1, 0, 1, (1 << 63) - 1],
+         pa.duration(unit), 8, [])
+        for unit in ("s", "ms", "us", "ns")
+    ],
+])
+def test_native_temporal_domains(protocol, kind, ticks, format_type, width, failures):
+    schema = schema_for(kind)
+    array = arrow_bytes(format_type, ticks, width)
+    batch = pa.record_batch([array], names=["value"])
+    source = source_for(protocol, [batch])
+    assert schema.check_schema(batch.schema).valid
+    report = schema.validate_many(source)
+    assert details(report) == [(i, 0, "out_of_range", (), None) for i in failures]
+    assert array.buffers()[1].to_pybytes() == b"".join(tick.to_bytes(width, sys.byteorder, signed=True) for tick in ticks)
+    expect_releases(source, 1)
+
+
+@pytest.mark.parametrize("protocol", ["array", "stream"])
+@pytest.mark.parametrize("width, precision", [(32, 9), (64, 18), (128, 38), (256, 76)])
+@pytest.mark.parametrize("scale", [-(1 << 31), -129, -2, 0, 3, 128, (1 << 31) - 1])
+def test_decimals_against_signed_integer_oracle(protocol, width, precision, scale):
+    rng = random.Random(8001)
+    limit = 10**precision
+    low, high = -limit // 2, limit // 2
+    member = high // 5 * 5
+    values = [
+        -(1 << (width - 1)), -limit, -limit + 1, -1, 0, 1, limit - 1, limit,
+        (1 << (width - 1)) - 1, low, low + 1, high, high - 1, member, member - 1,
+    ] + [rng.randrange(-limit - 10, limit + 10) for _ in range(83)]
+    validity = [i % 9 != 7 for i in range(len(values))]
+    marker = getattr(lc, f"Decimal{width}")(precision, scale)
+    schema = schema_for(Annotated[
+        Decimal, marker, lc.Range(lc.Coefficient(low), lc.Coefficient(high)),
+        lc.Ne(lc.Coefficient(0)), lc.MultipleOf(lc.Coefficient(5)), lc.OneOf(lc.Coefficient(member)),
+    ] | None)
+    dtype = getattr(pa, f"decimal{width}")(precision, scale)
+    array = arrow_bytes(dtype, values, width // 8, validity)
+    imported = pa.Array._import_from_c_capsule(*array.__arrow_c_array__())
+    assert imported.type == dtype and imported.buffers()[1].address == array.buffers()[1].address
+    report_expected = []
+    for i, value in enumerate(values):
+        if not validity[i]:
+            continue
+        if abs(value) >= limit:
+            code = "out_of_range"
+        elif value < low:
+            code = "lower_bound"
+        elif value > high:
+            code = "upper_bound"
+        elif value == 0:
+            code = "forbidden_value"
+        elif value % 5:
+            code = "not_multiple_of"
+        elif value != member:
+            code = "not_in_set"
+        else:
+            continue
+        report_expected.append((i, 0, code, (), None))
+    batch = pa.record_batch([array], names=["value"])
+    source = source_for(protocol, [batch])
+    report = schema.validate_many(source)
+    assert report.error_count == len(report_expected)
+    assert details(report) == report_expected
+    assert schema.check_schema(batch.schema).valid
+    expect_releases(source, 1)
+
+
+def replace_format(node, tag):
+    value = c.create_string_buffer(tag)
+    return replace(node, "format", c.addressof(value), value)
+
+
+def fixed_interval(kind, parts):
+    code = {lc.YearMonthInterval: "i", lc.DayTimeInterval: "ii", lc.MonthDayNanoInterval: "iiq"}[kind]
+    payload = b"".join(struct.pack("=" + code, *part) for part in parts)
+    stride = struct.calcsize("=" + code)
+    buffer = pa.allocate_buffer(len(payload))
+    memoryview(buffer).cast("B")[:] = payload
+    return pa.Array.from_buffers(pa.binary(stride), len(parts), [None, buffer])
+
+
+@pytest.mark.parametrize("protocol", ["array", "stream"])
+@pytest.mark.parametrize("kind, tag, parts, name, failures", [
+    (lc.YearMonthInterval, b"tiM", [(-(1 << 31),), (0,), ((1 << 31) - 1,)], "months", [0]),
+    (lc.DayTimeInterval, b"tiD", [(1, -1), (0, (1 << 31) - 1), (-1, 0)], "days", [2]),
+    (lc.MonthDayNanoInterval, b"tin", [(0, 1, -(1 << 63)), (-1, 0, 0), (0, -1, (1 << 63) - 1)], "nanoseconds", [0]),
+])
+def test_interval_layouts_and_exact_component_order(protocol, kind, tag, parts, name, failures):
+    schema = schema_for(Annotated[kind, lc.Component(name, lc.Ge(0))])
+    batch = pa.record_batch([fixed_interval(kind, parts)], names=["value"])
+
+    class Metadata:
+        def __arrow_c_schema__(self):
+            capsule = batch.schema.__arrow_c_schema__()
+            # Hand-written format over a compatible, independently packed
+            # fixed-width buffer. Keep the replacement string live.
+            self.tag = c.create_string_buffer(tag)
+            from arrow_ffi import _CArrowSchema
+            child(_CArrowSchema.from_address(GET_POINTER(capsule, b"arrow_schema")), 0).format = c.addressof(self.tag)
+            return capsule
+
+    assert schema.check_schema(Metadata()).valid
+    source = source_for(protocol, [batch], patch_schema=lambda root: replace_format(child(root, 0), tag))
+    arrow_report = schema.validate_many(source)
+    row_report = schema.validate_rows([{"value": kind(*part)} for part in parts])
+    wanted = [(i, 0, "lower_bound", (), name) for i in failures]
+    assert details(arrow_report) == details(row_report) == wanted
+    expect_releases(source, 1)
+
+
+@pytest.mark.parametrize("protocol", ["array", "stream"])
+def test_nested_decimal_scale_paths_and_unreachable_slots(protocol):
+    class Exact(lc.ValidationModel):
+        amount: Annotated[Decimal, lc.Decimal256(76, 256)]
+        instant: Annotated[datetime, lc.Timestamp("ns"), lc.Ge(lc.Ticks(0))]
+
+    class Journal(lc.ValidationModel):
+        entries: Annotated[list[Exact], lc.MaxLength(1)] | None
+
+    amounts = [1, 10**76, 1, 10**76]
+    decimals = arrow_bytes(pa.decimal256(76, 256), amounts, 32)
+    ticks = arrow_bytes(pa.timestamp("ns"), [0, -1000, 1000, -1000], 8)
+    entries = pa.StructArray.from_arrays([decimals, ticks], names=["amount", "instant"])
+    lists = pa.ListArray.from_arrays(pa.array([0, 1, 3, 4], type=pa.int32()), entries,
+                                     mask=pa.array([False, False, True]))
+    batch = pa.record_batch([lists], names=["entries"]).slice(1)
+    schema = Journal.compile()
+    source = source_for(protocol, [batch])
+    report = schema.validate_many(source, workers=8, summarize=True)
+    assert report.effective_workers == 1
+    assert details(report) == [
+        (0, 0, "max_length", ("entries",), None),
+        (0, 0, "out_of_range", ("entries", 0, "amount"), None),
+        (0, 0, "lower_bound", ("entries", 0, "instant"), None),
+    ]
+    row_reports = schema.validate_rows([{
+        "entries": [
+            {"amount": Decimal((0, (1,) + (0,) * 76, -256)), "instant": datetime(1969, 12, 31, 23, 59, 59, 999999)},
+            {"amount": Decimal("1e-256"), "instant": datetime(1970, 1, 1, 0, 0, 0, 1)},
+        ],
+    }, {"entries": None}])
+    assert details(report) == details(row_reports)
+    expect_releases(source, 1)
+
+    wrong_decimals = arrow_bytes(pa.decimal256(76, 0), amounts, 32)
+    wrong_entries = pa.StructArray.from_arrays([wrong_decimals, ticks], names=["amount", "instant"])
+    wrong_lists = pa.ListArray.from_arrays(pa.array([0, 4], type=pa.int32()), wrong_entries)
+    wrong = pa.record_batch([wrong_lists], names=["entries"])
+    mismatch = schema.check_schema(wrong.schema)
+    issue, = mismatch.issues
+    assert issue.code == "physical_type"
+    assert "Decimal256(76, 256)" in issue.expected_type and "Decimal256(76, 0)" in issue.actual_type
+    with pytest.raises(lc.SchemaMismatchError) as caught:
+        schema.validate_many(source_for(protocol, [wrong]))
+    assert caught.value.report == mismatch
+
+
+@pytest.mark.parametrize("protocol", ["array", "stream"])
+@pytest.mark.parametrize("actual", [
+    pa.timestamp("us", "UTC"), pa.timestamp("ns"), pa.timestamp("ns", "+00:00"),
+    pa.timestamp("ns", "America/New_York"), pa.timestamp("ns", "é" * 2_000),
+    pa.binary(8), pa.int64(),
+])
+def test_exact_metadata_mismatch_before_pulling_rows(protocol, actual):
+    schema = Entry.compile()
+    batch = pa.record_batch([
+        pa.array([], type=actual), pa.array([], type=pa.decimal256(76, 2)),
+    ], names=["posted", "amount"])
+    expected = schema.check_schema(batch.schema)
+    issue, = expected.issues
+    assert (issue.code, issue.declaration_index) == ("physical_type", 0)
+    assert issue.expected_type == 'Timestamp(ns, timezone="UTC")'
+    assert len(issue.actual_type.encode()) <= 128
+    source = source_for(protocol, [batch])
+    with pytest.raises(lc.SchemaMismatchError) as caught:
+        schema.validate_many(source)
+    assert caught.value.report == expected
+    if protocol == "stream":
+        assert source.pulls == 0
+    expect_releases(source, 0 if protocol == "stream" else 1)
+
+
+def test_date_alias_hint_and_domain_parity():
+    wrong = pa.schema([("value", pa.date64())])
+    alias, explicit = schema_for(date), schema_for(lc.Date32)
+    assert alias.estimate_workspace() == explicit.estimate_workspace()
+    assert alias.check_schema(wrong).issues[0].annotation_alias == "date"
+    assert explicit.check_schema(wrong).issues[0].annotation_alias is None
+    batch = pa.record_batch([pa.array([date(2000, 2, 29)], type=pa.date32())], names=["value"])
+    assert alias.validate_many(batch) == explicit.validate_many(batch)
+
+
+@pytest.mark.parametrize("protocol", ["array", "stream"])
+@pytest.mark.parametrize("cap", [0, 1, 100])
+@pytest.mark.parametrize("defect", ["buffers", "pointer", "span", "alignment", "offset", "children", "format"])
+def test_malformed_storage_fails_closed(protocol, cap, defect):
+    schema = Entry.compile()
+    batch = ledger([0, -1], [0, 1])
+
+    def patch(root):
+        leaf = child(root, 1)
+        if defect == "buffers":
+            return replace(leaf, "n_buffers", 1)
+        if defect == "span":
+            return replace(leaf, "offset", (1 << 62))
+        if defect == "offset":
+            return replace(leaf, "offset", -1)
+        if defect == "children":
+            return replace(leaf, "n_children", 1)
+        payload = c.create_string_buffer(128)
+        aligned = (c.addressof(payload) + 15) & ~15
+        view = (c.c_void_p * 2)(None, None if defect == "pointer" else aligned + 1)
+        return replace(leaf, "buffers", c.addressof(view), (view, payload))
+
+    patches = ({"patch_schema": lambda root: replace_format(child(root, 1), b"d:76,2147483648,256")}
+               if defect == "format" else {"patch_batch": patch})
+    source = source_for(protocol, [batch], **patches)
+    with pytest.raises(lc.UnsupportedInputError) as error:
+        schema.validate_many(source, max_errors=cap)
+    assert type(error.value) is lc.UnsupportedInputError
+    expect_releases(source, 0 if protocol == "stream" and defect == "format" else 1)
+
+
+def test_late_stream_failures_limit_and_dual_exporter():
+    schema = Entry.compile()
+    batch = ledger([-1], [1])
+    source = StreamOnly([batch, batch], bad_batch=2,
+                        patch_batch=lambda root: replace(child(root, 1), "n_buffers", 1))
+
+    class Dual:
+        def __arrow_c_stream__(self):
+            return source.__arrow_c_stream__()
+
+        def __arrow_c_array__(self):
+            pytest.fail("dual exporter must not fall back to the array path")
+
+    with pytest.raises(lc.UnsupportedInputError):
+        schema.validate_many(Dual(), max_errors=1)
+    expect_releases(source, 2)
+    assert source.pulls == 2
+
+    source = StreamOnly([batch, batch])
+    with pytest.raises(lc.LimitExceededError):
+        schema.validate_many(source, max_batches=1)
+    expect_releases(source, 2)
+
+    source = StreamOnly([batch, batch])
+    raw = _CArrowArrayStream.from_address(GET_POINTER(source.capsule, b"arrow_array_stream"))
+    original = CALL(raw.get_next)
+    calls = []
+
+    @CALL
+    def fail(stream, out):
+        calls.append(1)
+        return original(stream, out) if len(calls) == 1 else 5
+
+    source.callbacks.append(fail)
+    raw.get_next = c.cast(fail, c.c_void_p).value
+    with pytest.raises(lc.ProducerError):
+        schema.validate_many(source, max_errors=1)
+    expect_releases(source, 1)
+
+
+def test_slices_parallel_prefix_caps_and_concurrent_calls():
+    # More than 32 MiB of touched values to exercise the real worker policy.
+    rows = 1_050_000
+    amounts = [2 if i % 7 == 0 else 5 for i in range(rows)]
+    timestamps = [-1 if i % 5 == 0 else 1 for i in range(rows)]
+    data = ledger(timestamps, amounts)
+    schema = Entry.compile()
+    expected = [(i, column, code, (), None) for i in range(rows) for column, divisor, code in (
+        (0, 5, "lower_bound"), (1, 7, "not_multiple_of"),
+    ) if i % divisor == 0]
+    for workers in (1, 2, 4, 8):
+        for cap in (0, 1, 100, 1024, 1025):
+            plan = schema.estimate_workspace(workers=workers, max_errors=cap, summarize=True)
+            report = schema.validate_many(data, workers=workers, summarize=True, max_errors=cap,
+                                          memory_budget=plan.required_bytes)
+            assert report.error_count == len(expected)
+            assert details(report) == expected[:cap]
+            assert report.managed_bytes == plan.required_bytes
+            if workers == 8 and os.environ.get("LICANIUS_TEST_REQUIRE_PARALLEL") == "1":
+                assert report.effective_workers > 1
+
+    validity = [i % 3 != 0 for i in range(90)]
+    amounts = arrow_bytes(pa.decimal256(76, 2), [1] * 90, 32, validity)
+    decimal_only = schema_for(Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))] | None)
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        def sample(offset):
+            batch = pa.record_batch([amounts.slice(offset, 20)], names=["value"])
+            return offset, details(decimal_only.validate_many(batch, max_errors=100))
+
+        for offset, result in executor.map(sample, range(64)):
+            assert result == [(i, 0, "not_multiple_of", (), None) for i in range(20) if validity[offset + i]]
+
+
+def test_mixed_encoded_sibling_and_budget_before_export():
+    class Mixed(lc.ValidationModel):
+        date: date
+        name_id: Annotated[lc.Int64, lc.Dictionary(lc.Int16), lc.Ge(0)]
+
+    data = pa.record_batch([
+        pa.array([date(2020, 1, 1)], type=pa.date32()),
+        pa.DictionaryArray.from_arrays(pa.array([0], type=pa.int16()), pa.array([-1], type=pa.int64())),
+    ], names=["date", "name_id"])
+    schema = Mixed.compile()
+    plan = schema.estimate_workspace()
+
+    class Uncalled:
+        def __arrow_c_array__(self):
+            pytest.fail("source called before reservation")
+
+    with pytest.raises(lc.MemoryBudgetError) as caught:
+        schema.validate_many(Uncalled(), memory_budget=plan.required_bytes - 1)
+    assert caught.value.required_bytes == plan.required_bytes
+    assert details(schema.validate_many(data, memory_budget=plan.required_bytes)) == [
+        (0, 1, "lower_bound", (), None),
+    ]

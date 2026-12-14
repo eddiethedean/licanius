@@ -24,6 +24,9 @@ _FlatIssue = tuple[int, int | None, str | None, str]
 _NestedIssue = tuple[int, int | None, str | None, str, _Path, bool]
 _FailureCount = tuple[int | None, str | None, str, int]
 
+from ._exact_compiler import ExactDeclaration
+
+
 class _CapacityData(TypedDict, total=False):
     report_bytes: Required[int]
     field_view_bytes: Required[int]
@@ -35,6 +38,7 @@ class _CapacityData(TypedDict, total=False):
     scheduler_bytes: int
     summary_bytes: int
     text_scratch_bytes: int
+    exact_arithmetic_bytes: int
     json_string_scratch_bytes: int
     json_duplicate_key_bytes: int
     json_parser_state_bytes: int
@@ -89,6 +93,7 @@ class NativeSchema:
         storage: Sequence[_StorageDeclaration] | None = None,
         scalar_rules: list[_ScalarRules | None] | None = None,
         nested_tree: object = None,
+        exact_rules: Sequence[ExactDeclaration | None] | None = None,
     ) -> NativeSchema: ...
     @property
     def prepared_scalar_bytes(self) -> int: ...

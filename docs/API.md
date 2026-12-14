@@ -35,6 +35,18 @@ Built-in aliases and constraint restrictions are documented under [supported typ
 
 Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
+## Temporal, interval, and decimal fields (Phase 0.8)
+
+Date declarations accept `datetime.date` or `Date32` for signed days and `Date64` for signed whole-day milliseconds. Times require `Annotated[time, Time32(unit)]` with `s` or `ms`, or `Annotated[time, Time64(unit)]` with `us` or `ns`. Use `Annotated[datetime, Timestamp(unit, timezone=None)]` and `Annotated[timedelta, Duration(unit)]` with any of these four units. Arrow checks exact units and timezone labels. Python times and timestamps require `fold=0`. Python timestamps require either a naive datetime for an absent zone or `datetime.timezone.utc` for the `UTC` label. Other labels are available on Arrow.
+
+Use `Annotated[Decimal, Decimal32(precision, scale)]`, `Decimal64(precision, scale)`, `Decimal128(precision, scale)`, or `Decimal256(precision, scale)` with matching Arrow metadata. The maximum precisions are 9, 18, 38, and 76 respectively. Scale is signed 32-bit. Python `Decimal` values must be finite and match the declared exponent exactly. The validator compares signed coefficients and preserves the original value.
+
+Use `Ticks(n)` with temporal constraints and `Coefficient(n)` with decimal constraints. For example, `Ge(Ticks(0))` on a timestamp requires the epoch or later, and `MultipleOf(Coefficient(5))` on a decimal with scale 2 requires five-cent increments. Divisibility applies to durations and fixed-scale decimals.
+
+`YearMonthInterval(months)`, `DayTimeInterval(days, milliseconds)`, and `MonthDayNanoInterval(months, days, nanoseconds)` represent independent signed components. `Eq`, `Ne`, and `OneOf` use the component tuple. Apply integer rules with `Component(name, rule)`, for example `Component("days", Ge(0))`. A read-only `ValidationIssue.component` identifies the first failing component in physical order. Other findings have `component=None`. Component findings retain the interval's path and the summary group for its existing error code.
+
+`validate_many` and `check_schema` support these unencoded leaves in flat schemas and in supported nested structs and lists. `validate_row`, `validate_rows`, and `coerce_rows` require exact Python values for these leaves, including when coercion is enabled on older fields. `validate_json` and `coerce_json` raise `SchemaError` for schemas containing these types. See the [ledger example and exact domain table](phases/0.8.md#1-installed-ledger-workflow).
+
 ## Example setup
 
 Run this setup once before the individual method examples. Use the [Arrow install path](guide/INSTALL.md#arrow-tables-batches-and-streams) for examples that import PyArrow.

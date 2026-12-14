@@ -82,7 +82,14 @@ impl<'schema> ArrowExecution<'schema> {
             },
             error => error,
         })?;
-        let schema_bytes = SchemaPlan::for_cap(issues.capacity())?.required_bytes;
+        let schema_bytes = SchemaPlan::for_cap(issues.capacity())?
+            .required_bytes
+            .checked_add(if schema.has_exact_rules() {
+                crate::exact::SCHEMA_PREFLIGHT_BYTES
+            } else {
+                0
+            })
+            .ok_or(CoreError::WorkspaceOverflow)?;
         execution.plan = plan
             .with_reservations(
                 &execution.total,

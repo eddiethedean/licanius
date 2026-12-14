@@ -126,7 +126,9 @@ pub(super) fn estimated_work(
                 )?));
             }
             let nulls = array.null_count();
-            let value_work = if field.primitive.is_variable() {
+            let value_work = if let Some(rule) = schema.exact_rules(index) {
+                (rows - nulls).saturating_mul(rule.layout().kind.stride())
+            } else if field.primitive.is_variable() {
                 let bytes_per_offset = match field.primitive {
                     PrimitiveType::LargeUtf8 | PrimitiveType::LargeBinary => 8,
                     _ => 4,

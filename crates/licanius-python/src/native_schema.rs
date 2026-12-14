@@ -1,4 +1,5 @@
 //! Compile the native schema and prepare source-specific schema views.
+use licanius_core::exact::{ExactRules, IntervalDeclaration, OrderedDeclaration};
 use licanius_core::{
     ArrowStorage, Bound as NumericBound, BoundValue, CompiledSchema, FieldRules, FieldSpec,
     PrimitiveType, ScalarRuleDeclaration,
@@ -8,6 +9,12 @@ use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyString};
 
 use crate::{arrow, nested_schema::NestedDeclaration, rows, scalar_declarations};
+
+pub(super) type ExactDeclaration = (
+    String,
+    Option<OrderedDeclaration>,
+    Option<IntervalDeclaration>,
+);
 
 type BoundDeclaration = Option<(String, bool)>;
 type NativeRuleDeclaration = (String, String);
@@ -86,12 +93,31 @@ impl NativeSchema {
         storage: Option<Vec<NativeStorageDeclaration>>,
         scalar_rules: Option<&Bound<'_, pyo3::types::PyList>>,
         nested_tree: Option<&Bound<'_, PyAny>>,
+        exact_rules: Option<Vec<Option<ExactDeclaration>>>,
     ) -> PyResult<Self> {
-        let (schema, field_keys) = compile_declarations(py, fields, storage, scalar_rules)?;
+        let (mut schema, field_keys) = compile_declarations(py, fields, storage, scalar_rules)?;
+        if let Some(exact_rules) = exact_rules {
+            let mut prepared = Vec::new();
+            prepared
+                .try_reserve_exact(exact_rules.len())
+                .map_err(|_| PyMemoryError::new_err("could not reserve exact scalar rules"))?;
+            for rule in exact_rules {
+                prepared.push(
+                    rule.map(|(format, ordered, interval)| {
+                        ExactRules::new(format, ordered, interval).map(Box::new)
+                    })
+                    .transpose()
+                    .map_err(PyValueError::new_err)?,
+                );
+            }
+            schema = schema
+                .with_exact_rules(prepared)
+                .map_err(PyValueError::new_err)?;
+        }
         let nested = nested_tree
             .map(|tree| NestedDeclaration::from_python(tree, &schema))
             .transpose()?;
-        let row_schema = rows::PreparedSchema::new(&schema, &field_keys)?;
+        let row_schema = rows::PreparedSchema::new(py, &schema, &field_keys)?;
         let python_keys = PythonFieldKeys::new(py, &schema, field_keys)?;
         Ok(Self {
             schema,

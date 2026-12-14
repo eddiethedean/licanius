@@ -1,8 +1,9 @@
 use arrow_array::ffi::FFI_ArrowSchema;
-use arrow_schema::DataType;
 use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
+use arrow_schema::{DataType, Field};
+use licanius_core::exact::{ExactLayout, FORMAT_METADATA};
 use licanius_core::{
-    BoundedText, CoreError, SourceField, SourceLayout, SourceType, check_record_root,
+    BoundedText, CoreError, PrimitiveType, SourceField, SourceLayout, SourceType, check_record_root,
 };
 use std::ffi::{CStr, c_char};
 use std::fmt::{self, Write};
@@ -40,7 +41,7 @@ impl<'a> RecordSchema<'a> {
     }
 }
 
-pub(super) const NESTED_SCHEMA_DEPTH: usize = 32;
+pub(super) use licanius_core::exact::SCHEMA_DEPTH as NESTED_SCHEMA_DEPTH;
 
 // repr(C) prefix from the pinned Arrow ABI. The public child accessor
 // assumes valid shape, and metadata() interprets values as UTF-8.
@@ -131,11 +132,16 @@ impl<'a> SchemaView<'a> {
         schema_text(self.raw, self.raw.name)?.ok_or_else(|| malformed("missing Arrow field name"))
     }
 
-    pub(super) fn nested_matches(&self, expected: &DataType) -> Result<bool, CoreError> {
+    pub(super) fn nested_matches(&self, expected: &Field) -> Result<bool, CoreError> {
         let schema = self.schema;
         if self.dictionary()?.is_some() || has_extension_marker(schema)? {
             return Ok(false);
         }
+        if let Some(format) = expected.metadata().get(FORMAT_METADATA) {
+            return Ok(ExactLayout::parse(format).map_err(malformed)?
+                == ExactLayout::parse(self.format).map_err(malformed)?);
+        }
+        let expected = expected.data_type();
         match expected {
             DataType::Struct(fields) if self.format == "+s" => {
                 if fields.len() != self.children.len() {
@@ -143,14 +149,14 @@ impl<'a> SchemaView<'a> {
                 }
                 for (index, field) in fields.iter().enumerate() {
                     let child = Self::new(self.child(index)?)?;
-                    if child.name()? != field.name() || !child.nested_matches(field.data_type())? {
+                    if child.name()? != field.name() || !child.nested_matches(field)? {
                         return Ok(false);
                     }
                 }
                 Ok(true)
             }
             DataType::List(item) if self.format == "+l" => {
-                Self::new(self.child(0)?)?.nested_matches(item.data_type())
+                Self::new(self.child(0)?)?.nested_matches(item)
             }
             _ => Ok(!self.format.starts_with('+')
                 && decode_unencoded_type(schema, self)? == SourceType::from(expected)
@@ -197,9 +203,13 @@ impl<'a> SchemaView<'a> {
             "+r" => "RunEndEncoded",
             format if format.starts_with("+w:") => "FixedSizeList",
             format if format.starts_with("+ud:") || format.starts_with("+us:") => "Union",
-            _ => decode_unencoded_type(self.schema, self)
-                .map_err(|_| fmt::Error)?
-                .name(),
+            _ => match decode_unencoded_type(self.schema, self).map_err(|_| fmt::Error)? {
+                SourceType::Exact(layout) => {
+                    write!(out, "{layout}")?;
+                    ""
+                }
+                source => source.name(),
+            },
         };
         out.write_str(name)?;
         if has_extension_marker(self.schema).map_err(|_| fmt::Error)? {
@@ -295,9 +305,15 @@ impl<'a> SchemaView<'a> {
     }
 }
 
-pub(super) fn describe_expected(data_type: &DataType) -> BoundedText<128> {
-    fn write_type(data_type: &DataType, out: &mut TypeDescription) -> fmt::Result {
-        match data_type {
+pub(super) fn describe_expected(field: &Field) -> BoundedText<128> {
+    fn write_type(field: &Field, out: &mut TypeDescription) -> fmt::Result {
+        if let Some(format) = field.metadata().get(FORMAT_METADATA) {
+            let layout = ExactLayout::parse(format)
+                .map_err(|_| fmt::Error)?
+                .ok_or(fmt::Error)?;
+            return write!(out, "{layout}");
+        }
+        match field.data_type() {
             DataType::Struct(fields) => {
                 out.write_str("Struct<")?;
                 for (index, field) in fields.iter().enumerate() {
@@ -306,19 +322,19 @@ pub(super) fn describe_expected(data_type: &DataType) -> BoundedText<128> {
                     }
                     out.write_str(field.name())?;
                     out.write_str(": ")?;
-                    write_type(field.data_type(), out)?;
+                    write_type(field, out)?;
                 }
                 out.write_str(">")
             }
             DataType::List(item) => {
                 out.write_str("List<")?;
-                write_type(item.data_type(), out)?;
+                write_type(item, out)?;
                 out.write_str(">")
             }
-            _ => out.write_str(SourceType::from(data_type).name()),
+            _ => out.write_str(SourceType::from(field.data_type()).name()),
         }
     }
-    describe_type(|out| write_type(data_type, out))
+    describe_type(|out| write_type(field, out))
 }
 
 struct TypeDescription {
@@ -389,11 +405,11 @@ fn decode_field(
     })
 }
 
-fn decode_type(
-    schema: &FFI_ArrowSchema,
-    view: &SchemaView<'_>,
+fn decode_type<'a>(
+    schema: &'a FFI_ArrowSchema,
+    view: &SchemaView<'a>,
     allow_encoding: bool,
-) -> Result<(SourceLayout, bool), CoreError> {
+) -> Result<(SourceLayout<'a>, bool), CoreError> {
     view.validate_children()?;
     let dictionary = view.dictionary()?;
     if view.format == "+r" {
@@ -421,14 +437,14 @@ fn decode_type(
     }
     if let Some(dictionary) = dictionary {
         let key = match view.format {
-            "c" => DataType::Int8,
-            "C" => DataType::UInt8,
-            "s" => DataType::Int16,
-            "S" => DataType::UInt16,
-            "i" => DataType::Int32,
-            "I" => DataType::UInt32,
-            "l" => DataType::Int64,
-            "L" => DataType::UInt64,
+            "c" => PrimitiveType::Int8,
+            "C" => PrimitiveType::UInt8,
+            "s" => PrimitiveType::Int16,
+            "S" => PrimitiveType::UInt16,
+            "i" => PrimitiveType::Int32,
+            "I" => PrimitiveType::UInt32,
+            "l" => PrimitiveType::Int64,
+            "L" => PrimitiveType::UInt64,
             _ => return Err(malformed("Arrow dictionary key type must be an integer")),
         };
         if !allow_encoding {
@@ -439,7 +455,7 @@ fn decode_type(
         }
         let value = decode_field(dictionary, false)?;
         return Ok((
-            SourceLayout::Dictionary((&key).into(), value.layout.as_child_type()),
+            SourceLayout::Dictionary(SourceType::Scalar(key), value.layout.as_child_type()),
             value.extension,
         ));
     }
@@ -452,10 +468,13 @@ fn decode_type(
 
 // Preserve the diagnostic name of each unsupported outer layout without
 // copying child names or decoding nested and variable-width buffers.
-fn decode_unencoded_type(
+fn decode_unencoded_type<'a>(
     schema: &FFI_ArrowSchema,
-    view: &SchemaView<'_>,
-) -> Result<SourceType, CoreError> {
+    view: &SchemaView<'a>,
+) -> Result<SourceType<'a>, CoreError> {
+    if let Some(layout) = ExactLayout::parse(view.format).map_err(malformed)? {
+        return Ok(SourceType::Exact(layout));
+    }
     let name = match view.format {
         "+s" => "Struct",
         "+l" => "List",
@@ -474,14 +493,14 @@ fn decode_unencoded_type(
             "FixedSizeList"
         }
         format if format.starts_with("+ud:") || format.starts_with("+us:") => "unsupported",
-        format if format.starts_with("ts") => match format.as_bytes().get(..4) {
-            Some(b"tss:" | b"tsm:" | b"tsu:" | b"tsn:") => "Timestamp",
-            _ => return Err(malformed("invalid Arrow timestamp format")),
-        },
         format if format.len() <= 1024 => {
             let data_type = DataType::try_from(schema)
                 .map_err(|_| malformed("unsupported or malformed Arrow field format"))?;
-            return Ok((&data_type).into());
+            return match (&data_type).into() {
+                SourceType::Scalar(kind) => Ok(SourceType::Scalar(kind)),
+                SourceType::Unsupported(name) => Ok(SourceType::Unsupported(name)),
+                SourceType::Exact(_) => unreachable!("exact formats handled before narrowing"),
+            };
         }
         _ => return Err(malformed("unsupported Arrow format length")),
     };

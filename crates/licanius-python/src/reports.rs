@@ -42,14 +42,26 @@ pub(super) fn render_nested_issues<'py>(
             |id| schema.name(id),
             issue.extra_name.as_ref(),
         )?;
-        errors.append((
-            issue.row,
-            issue.field_index,
-            field.as_ref().map(BoundedText::as_str),
-            issue.code.as_str(),
-            path,
-            truncated,
-        ))?;
+        if let Some(component) = issue.component {
+            errors.append((
+                issue.row,
+                issue.field_index,
+                field.as_ref().map(BoundedText::as_str),
+                issue.code.as_str(),
+                path,
+                truncated,
+                component.as_str(),
+            ))?;
+        } else {
+            errors.append((
+                issue.row,
+                issue.field_index,
+                field.as_ref().map(BoundedText::as_str),
+                issue.code.as_str(),
+                path,
+                truncated,
+            ))?;
+        }
     }
     Ok(errors)
 }
@@ -76,6 +88,9 @@ pub(super) fn validation_report_to_dict(
     }
     output.set_item("sample_bytes", plan.sample_bytes)?;
     output.set_item("schema_bytes", plan.schema_bytes)?;
+    if plan.exact_arithmetic_bytes != 0 {
+        output.set_item("exact_arithmetic_bytes", plan.exact_arithmetic_bytes)?;
+    }
     if plan.pattern_bytes != 0 {
         output.set_item("text_scratch_bytes", plan.pattern_bytes)?;
     }
@@ -109,12 +124,20 @@ pub(super) fn validation_report_to_dict(
     for sample in report.samples {
         let label = &*code_names[sample.code as usize - 1]
             .get_or_insert_with(|| PyString::new(py, sample.code.as_str()));
-        errors.append((
-            sample.row,
-            sample.field_index,
-            report_names[sample.field_index as usize].bind(py),
-            label,
-        ))?;
+        let field = report_names[sample.field_index as usize].bind(py);
+        if let Some(component) = sample.component() {
+            errors.append((
+                sample.row,
+                sample.field_index,
+                field,
+                label,
+                py.None(),
+                false,
+                component.as_str(),
+            ))?;
+        } else {
+            errors.append((sample.row, sample.field_index, field, label))?;
+        }
     }
     output.set_item("errors", errors)?;
     Ok(output.into())

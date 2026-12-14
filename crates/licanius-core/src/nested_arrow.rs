@@ -5,6 +5,7 @@ use arrow_array::{
     Array, BinaryArray, BooleanArray, LargeBinaryArray, ListArray, RecordBatch, StructArray,
 };
 
+use crate::exact::{Component, ExactArrowView, Finding};
 use crate::nested::{MAX_SCHEMA_DEPTH as PATH_CAPACITY, Node, Segment};
 use crate::{
     CompiledSchema, CoreError, ErrorCode, FailureCounts, PatternScratch, PrimitiveType,
@@ -16,6 +17,7 @@ pub struct Issue {
     pub row: u64,
     pub field_index: u32,
     pub code: ErrorCode,
+    pub component: Option<Component>,
     path: [Segment; PATH_CAPACITY],
     path_len: u8,
 }
@@ -39,6 +41,7 @@ pub struct WorkspaceEstimate {
     pub summary_bytes: usize,
     pub schema_bytes: usize,
     pub text_bytes: usize,
+    pub exact_arithmetic_bytes: usize,
 }
 
 pub fn estimate_workspace(
@@ -56,7 +59,14 @@ pub fn estimate_workspace(
     let text = PatternScratch::required_bytes(schema.max_pattern_states()).ok_or(
         CoreError::InvalidOption("nested Arrow text workspace size overflow"),
     )?;
-    WorkspaceEstimate::for_capacities(cap, cap, schema_scratch, summary, text)
+    WorkspaceEstimate::for_capacities(
+        cap,
+        cap,
+        schema_scratch,
+        summary,
+        text,
+        crate::exact::arithmetic_bytes(schema),
+    )
 }
 
 impl WorkspaceEstimate {
@@ -66,6 +76,7 @@ impl WorkspaceEstimate {
         schema_scratch: usize,
         summary_bytes: usize,
         text_bytes: usize,
+        exact_arithmetic_bytes: usize,
     ) -> Result<Self, CoreError> {
         let overflow = || CoreError::InvalidOption("nested Arrow workspace size overflow");
         let report_bytes = size_of::<Workspace>();
@@ -87,6 +98,7 @@ impl WorkspaceEstimate {
             summary_bytes,
             schema_bytes,
             text_bytes,
+            exact_arithmetic_bytes,
         ]
         .into_iter()
         .try_fold(0usize, usize::checked_add)
@@ -99,6 +111,7 @@ impl WorkspaceEstimate {
             summary_bytes,
             schema_bytes,
             text_bytes,
+            exact_arithmetic_bytes,
         })
     }
 }
@@ -140,6 +153,7 @@ impl Workspace {
             schema_scratch,
             counts.as_ref().map_or(0, FailureCounts::bytes),
             pattern.bytes(),
+            crate::exact::arithmetic_bytes(schema),
         )
         .map_err(ScanError::Core)?;
         if capacity.required_bytes > memory_budget {
@@ -163,7 +177,7 @@ impl Workspace {
         &mut self,
         row: u64,
         field_index: u32,
-        code: ErrorCode,
+        finding: Finding,
         path: &[Segment; PATH_CAPACITY],
         path_len: usize,
     ) -> Result<(), ScanError> {
@@ -174,7 +188,8 @@ impl Workspace {
             self.issues.push(Issue {
                 row,
                 field_index,
-                code,
+                code: finding.code,
+                component: finding.component,
                 path: *path,
                 path_len: u8::try_from(path_len)
                     .map_err(|_| ScanError::Count("nested Arrow path depth overflow"))?,
@@ -182,7 +197,7 @@ impl Workspace {
         }
         if let Some(counts) = &mut self.counts {
             counts
-                .add(Some(field_index as usize), code, 1)
+                .add(Some(field_index as usize), finding.code, 1)
                 .map_err(ScanError::Core)?;
         }
         Ok(())
@@ -254,7 +269,7 @@ impl BatchScan<'_> {
 
     fn record(&mut self, code: ErrorCode, depth: usize) -> Result<(), ScanError> {
         self.workspace
-            .record(self.row, self.root_field, code, &self.path, depth)
+            .record(self.row, self.root_field, code.into(), &self.path, depth)
     }
 
     fn scan_node(
@@ -345,7 +360,18 @@ impl BatchScan<'_> {
             Node::Scalar {
                 index: field_index, ..
             } => {
-                if let Some(code) = scan_scalar(
+                if let Some(exact) = self.schema.exact_rules(*field_index) {
+                    let view = ExactArrowView::new(array, exact, false).map_err(ScanError::Core)?;
+                    if let Some(finding) = view.check(index) {
+                        self.workspace.record(
+                            self.row,
+                            self.root_field,
+                            finding,
+                            &self.path,
+                            depth,
+                        )?;
+                    }
+                } else if let Some(code) = scan_scalar(
                     self.schema,
                     *field_index,
                     array,

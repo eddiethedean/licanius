@@ -8,6 +8,7 @@ use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
 use std::ops::Range;
 
 use crate::CoreError;
+use crate::exact::ExactArrowView;
 use crate::numeric::{PreparedRule, check_float, check_integer, check_signed};
 use crate::report::Accumulator;
 use crate::report_prefix::PartitionFailures;
@@ -46,7 +47,18 @@ impl Accumulator {
                     "record batch field name or order mismatch",
                 ));
             }
-            if !matches_physical_type(expected, schema.arrow_storage(index), actual, binary_text) {
+            let matches = schema.exact_rules(index).map_or_else(
+                || {
+                    matches_physical_type(
+                        expected,
+                        schema.arrow_storage(index),
+                        actual,
+                        binary_text,
+                    )
+                },
+                |rule| binary_text && rule.matches_import(actual),
+            );
+            if !matches {
                 return Err(CoreError::BatchSchema(
                     "record batch physical type mismatch",
                 ));
@@ -77,6 +89,21 @@ impl Accumulator {
             let storage = schema.arrow_storage(field_index);
             let previous = self.error_count;
             let first_possible = match storage {
+                ArrowStorage::Flat if let Some(exact) = schema.exact_rules(field_index) => {
+                    let view = ExactArrowView::new(array, exact, field.nullable)?;
+                    for row in rows.clone() {
+                        if let Some(finding) = view.check(row) {
+                            self.add_group(field_index, finding.code, 1)?;
+                            self.sample_finding(
+                                self.rows_examined + row as u64,
+                                field_index,
+                                finding,
+                            );
+                        }
+                    }
+                    self.backends |= PORTABLE;
+                    rows.start
+                }
                 ArrowStorage::Flat
                     if field.primitive.is_variable() || compiled.scalar_rules().is_some() =>
                 {

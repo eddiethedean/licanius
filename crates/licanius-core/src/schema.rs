@@ -3,6 +3,7 @@ use arrow_schema::{DataType, Schema};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::exact::ExactRules;
 use crate::numeric::{PreparedRule, ScalarValue, bound_as_float, check_scalar, float_is_multiple};
 use crate::{BoundedText, ErrorCode, RULE_SCHEMA_BYTES, ScalarRuleDeclaration, ScalarRules};
 
@@ -174,6 +175,7 @@ pub struct CompiledSchema {
     max_pattern_states: usize,
     max_staging_bytes: usize,
     prepared_scalar_bytes: usize,
+    exact_rules: Vec<Option<Box<ExactRules>>>,
 }
 
 impl CompiledSchema {
@@ -321,6 +323,7 @@ impl CompiledSchema {
             max_pattern_states,
             max_staging_bytes,
             prepared_scalar_bytes,
+            exact_rules: Vec::new(),
         })
     }
 
@@ -376,18 +379,75 @@ impl CompiledSchema {
         }
     }
 
+    /// Attach exact scalar plans to otherwise inert field slots. The existing
+    /// public primitive constructor and FieldSpec layout stay independent.
+    #[doc(hidden)]
+    pub fn with_exact_rules(mut self, rules: Vec<Option<Box<ExactRules>>>) -> Result<Self, String> {
+        if rules.len() != self.fields.len() {
+            return Err("exact rule count must match declared field count".into());
+        }
+        let mut retained = self
+            .prepared_scalar_bytes
+            .checked_add(
+                rules
+                    .capacity()
+                    .checked_mul(std::mem::size_of::<Option<Box<ExactRules>>>())
+                    .ok_or("exact rule table size overflow")?,
+            )
+            .ok_or("exact rule table size overflow")?;
+        for (index, rule) in rules.iter().enumerate() {
+            let Some(rule) = rule else { continue };
+            let field = &self.fields[index];
+            if field.primitive != PrimitiveType::Int32
+                || field.lower.is_some()
+                || field.upper.is_some()
+                || field.rules != FieldRules::default()
+                || self.scalar_rules(index).is_some()
+                || self.arrow_storage(index) != ArrowStorage::Flat
+            {
+                return Err("exact scalar requires an unencoded, reserved field slot".into());
+            }
+            retained = retained
+                .checked_add(std::mem::size_of::<ExactRules>() + rule.retained_bytes())
+                .filter(|&bytes| bytes <= RULE_SCHEMA_BYTES)
+                .ok_or("prepared rules exceed the schema size limit")?;
+        }
+        self.prepared_scalar_bytes = retained;
+        self.exact_rules = rules;
+        Ok(self)
+    }
+
+    #[doc(hidden)]
+    pub fn exact_rules(&self, index: usize) -> Option<&ExactRules> {
+        self.exact_rules.get(index).and_then(Option::as_deref)
+    }
+
+    #[doc(hidden)]
+    pub fn has_exact_rules(&self) -> bool {
+        !self.exact_rules.is_empty()
+    }
+
+    #[doc(hidden)]
+    pub fn arrow_field(&self, index: usize, name: &str, nullable: bool) -> arrow_schema::Field {
+        self.exact_rules(index).map_or_else(
+            || {
+                arrow_schema::Field::new(
+                    name,
+                    self.arrow_storage(index)
+                        .data_type(self.fields[index].primitive),
+                    nullable,
+                )
+            },
+            |rule| rule.import_field(name, nullable),
+        )
+    }
+
     pub fn arrow_schema(&self) -> Arc<Schema> {
         Arc::new(Schema::new(
             self.fields
                 .iter()
                 .enumerate()
-                .map(|(index, field)| {
-                    arrow_schema::Field::new(
-                        &field.name,
-                        self.arrow_storage(index).data_type(field.primitive),
-                        field.nullable,
-                    )
-                })
+                .map(|(index, field)| self.arrow_field(index, &field.name, field.nullable))
                 .collect::<Vec<_>>(),
         ))
     }

@@ -26,6 +26,7 @@ pub struct WorkspacePlan {
     pub summary_bytes: usize,
     pub dictionary_cache_bytes: usize,
     pub pattern_bytes: usize,
+    pub exact_arithmetic_bytes: usize,
     pub required_bytes: usize,
     pub requested_workers: usize,
     pub effective_workers_upper_bound: usize,
@@ -60,7 +61,7 @@ impl WorkspacePlan {
             schema.has_dictionary(),
             max_errors,
         )?
-        .with_pattern_states(schema.max_pattern_states())
+        .with_schema_scratch(schema)
     }
 
     /// Reserves a count-only structural report for large cell caps. The caller
@@ -79,21 +80,35 @@ impl WorkspacePlan {
             schema.has_dictionary(),
             validation_schema_cap(max_errors),
         )?
-        .with_pattern_states(schema.max_pattern_states())
+        .with_schema_scratch(schema)
     }
 
-    fn with_pattern_states(mut self, states: usize) -> Result<Self, CoreError> {
+    fn with_schema_scratch(mut self, schema: &CompiledSchema) -> Result<Self, CoreError> {
         let locals = if self.requested_workers > 1 {
             self.requested_workers
         } else {
             0
         };
-        self.pattern_bytes = crate::PatternScratch::required_bytes(states)
+        self.pattern_bytes = crate::PatternScratch::required_bytes(schema.max_pattern_states())
             .and_then(|bytes| bytes.checked_mul(1 + locals))
+            .ok_or(CoreError::WorkspaceOverflow)?;
+        let schema_scratch = if schema.has_exact_rules() {
+            crate::exact::SCHEMA_PREFLIGHT_BYTES
+        } else {
+            0
+        };
+        self.schema_bytes = self
+            .schema_bytes
+            .checked_add(schema_scratch)
+            .ok_or(CoreError::WorkspaceOverflow)?;
+        self.exact_arithmetic_bytes = crate::exact::arithmetic_bytes(schema)
+            .checked_mul(1 + locals)
             .ok_or(CoreError::WorkspaceOverflow)?;
         self.required_bytes = self
             .required_bytes
             .checked_add(self.pattern_bytes)
+            .and_then(|bytes| bytes.checked_add(schema_scratch))
+            .and_then(|bytes| bytes.checked_add(self.exact_arithmetic_bytes))
             .ok_or(CoreError::WorkspaceOverflow)?;
         Ok(self)
     }
@@ -156,6 +171,7 @@ impl WorkspacePlan {
                 summary_bytes,
                 dictionary_cache_bytes,
                 pattern_bytes: 0,
+                exact_arithmetic_bytes: 0,
                 required_bytes,
                 requested_workers: workers,
                 effective_workers_upper_bound: workers,
@@ -225,6 +241,7 @@ impl WorkspacePlan {
             plan.summary_bytes,
             plan.dictionary_cache_bytes,
             plan.pattern_bytes,
+            plan.exact_arithmetic_bytes,
         ]
         .into_iter()
         .try_fold(0usize, usize::checked_add)

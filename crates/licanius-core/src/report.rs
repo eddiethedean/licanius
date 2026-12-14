@@ -1,5 +1,8 @@
 //! Validation counts, ordered bounded samples, and diagnostic text.
+use std::fmt;
 use std::mem::size_of;
+
+use crate::exact::{Component, Finding};
 
 use crate::CoreError;
 use crate::dictionary_cache::DictionaryCache;
@@ -88,6 +91,12 @@ pub struct ErrorSample {
     pub field_index: u32,
     pub code: ErrorCode,
     pub reserved: [u8; 3],
+}
+
+impl ErrorSample {
+    pub fn component(&self) -> Option<Component> {
+        Component::from_tag(self.reserved[0])
+    }
 }
 
 #[derive(Debug)]
@@ -184,14 +193,22 @@ impl Accumulator {
     }
 
     pub(crate) fn sample(&mut self, row: u64, field_index: usize, code: ErrorCode) {
+        self.sample_finding(row, field_index, code.into());
+    }
+
+    pub(crate) fn sample_finding(&mut self, row: u64, field_index: usize, finding: Finding) {
         if !self.can_sample(row, field_index) {
             return;
         }
         let sample = ErrorSample {
             row,
             field_index: field_index as u32,
-            code,
-            reserved: [0; 3],
+            code: finding.code,
+            reserved: [
+                finding.component.map_or(0, |component| component as u8),
+                0,
+                0,
+            ],
         };
         if !prefix_has_room(self.samples.len(), self.sample_limit) {
             self.samples.pop();
@@ -288,9 +305,49 @@ impl<const N: usize> BoundedText<N> {
         }
     }
 
+    pub(crate) fn from_display(value: impl fmt::Display) -> Self {
+        use fmt::Write;
+        let mut out = Self::new("");
+        let _ = write!(out, "{value}");
+        out
+    }
+
     pub fn as_str(&self) -> &str {
         std::str::from_utf8(&self.bytes[..self.len as usize])
             .expect("bounded text copies valid UTF-8")
+    }
+}
+
+impl<const N: usize> fmt::Write for BoundedText<N> {
+    fn write_str(&mut self, value: &str) -> fmt::Result {
+        let prefix = usize::from(self.len);
+        if value.len() <= N - prefix {
+            self.bytes[prefix..prefix + value.len()].copy_from_slice(value.as_bytes());
+            self.len += value.len() as u16;
+            return Ok(());
+        }
+        const MARKER: &str = "…";
+        let limit = N.saturating_sub(MARKER.len());
+        let mut end = prefix.min(limit);
+        while !self.as_str().is_char_boundary(end) {
+            end -= 1;
+        }
+        let mut take = if end == prefix {
+            (limit - end).min(value.len())
+        } else {
+            0
+        };
+        while !value.is_char_boundary(take) {
+            take -= 1;
+        }
+        self.bytes[end..end + take].copy_from_slice(&value.as_bytes()[..take]);
+        end += take;
+        if N >= MARKER.len() {
+            self.bytes[end..end + MARKER.len()].copy_from_slice(MARKER.as_bytes());
+            end += MARKER.len();
+        }
+        self.len = end as u16;
+        Err(fmt::Error)
     }
 }
 
