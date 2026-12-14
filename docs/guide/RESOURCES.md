@@ -37,6 +37,12 @@ At caps through 1,024, flat Arrow partitions can retain local samples. Above 1,0
 
 Nested Arrow calls reserve for one serial scan at any requested worker ceiling. The matching estimate covers both traversal and schema compatibility. Nested Arrow and JSON reports itemize retained path space under `nested_path`. Nested JSON also itemizes the object member spans it uses to revisit fields in schema order under `json_member_spans`.
 
+Pass `large_string_cache=True` to both `coerce_json` and
+`estimate_workspace(mode="json_output")` on a nested schema to use 64 entries
+instead of eight for short strings. The cache is part of `conversion_values`
+and the workspace budget. Raising `memory_budget` alone keeps the default
+cache size. [Nested JSON normalization](JSON.md#validate-nested-order-items)
+
 !!! warning "Managed bytes are not process RAM"
     The budget excludes compiled schemas, original source data, producer/export allocations, Arrow import realignment, Python report objects, normalized output, and allocator/runtime overhead. RSS measures process memory and sampled peaks can miss short-lived allocations. A workspace estimate is not an RSS prediction or a hard process RAM limit.
 

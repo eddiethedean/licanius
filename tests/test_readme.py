@@ -30,21 +30,39 @@ def test_readme_nested_json_benchmark_matches_candidate_evidence():
     root = Path(__file__).resolve().parents[1]
     readme = (root / "README.md").read_text(encoding="utf-8")
     section = readme.split("</a>Benchmarks\n", 1)[1].split("\n## ", 1)[0]
-    evidence_path = root / "docs/benchmark-results/phase-0.7-json-ordered-number-implementation-macos-arm64.json.gz"
+    evidence_path = root / "docs/benchmark-results/phase-0.7-json-workspace-profiles-macos-arm64.json.gz"
     with gzip.open(evidence_path, "rt") as handle:
         evidence = json.load(handle)
-    medians = evidence["medians_ms"]
-    primary = medians["selected_primary"]["primary"]["adopted"]
-    repeated = medians["msgspec"]["json_output:10000:valid:100"]
-    for samples in (primary, repeated["candidate/native_json"], repeated["candidate/msgspec_typed_dict"]):
+    sessions = [evidence[f"peer-{index}"] for index in (0, 1)]
+    primary = [
+        next(case for case in session["cases"] if case["workload"] == "json_scan" and case["rows"] == 500_000)
+        for session in sessions
+    ]
+    repeated = [
+        next(case for case in session["cases"] if case["workload"] == "json_output" and case["variant"] == "valid")
+        for session in sessions
+    ]
+    for cases, route in (
+        (primary, "candidate/native_json"),
+        (repeated, "candidate/native_json"),
+        (repeated, "candidate/msgspec_typed_dict"),
+    ):
+        samples = [case["summary"][route]["median_ns"] / 1e6 for case in cases]
         assert f"{min(samples):.3f}–{max(samples):.3f} ms" in section
-    runs = evidence["controls"]["selected_primary"]["runs"]
+    runs = [run for case in primary for run in case["runs"]["candidate/native_json"]]
     assert {(run["findings"], len(run["retained_findings"])) for run in runs} == {(500, 100)}
     cases = evidence["workspace"]["cases"]
     compact = [case for case in cases if case["workload"] == "compact"]
     assert {case["rows"] for case in compact} == {100_000, 1_000_000, 5_000_000}
     capacity, = {run["managed_bytes"] for case in compact for run in case["runs"]["candidate/native_json"]}
     assert f"**{capacity:,} bytes**" in section
+    reference = evidence["published_flat_reference"]["results"]["published"]["managed_bytes"]
+    assert capacity <= reference
+    default_output = {run["managed_bytes"] for case in repeated for run in case["runs"]["candidate/native_json"]}
+    expanded_output = {
+        run["managed_bytes"] for case in repeated for run in case["runs"]["previous_phase_0_7_candidate/native_json"]
+    }
+    assert max(default_output) <= reference < min(expanded_output)
 
 
 def test_readme_badges_and_hosted_guide_links():

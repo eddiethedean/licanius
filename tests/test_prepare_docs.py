@@ -23,7 +23,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
     assert "[Reproduction commands](benchmarks/README.md#work-by-requested-output)" in home
-    assert "[Phase 0.7 measurements and raw data](docs/benchmark-results/phase-0.7-optimization.md#installed-ordered-numeric-fields)" in home
+    assert "[Phase 0.7 measurements and raw data](docs/benchmark-results/phase-0.7-optimization.md#json-workspace-baseline-and-optional-cache)" in home
     assert "[Roadmap](ROADMAP.md)" in home
     assert "[Platform matrix](docs/guide/INSTALL.md#tested-compatibility)" in home
     assert "[Coercion guide](docs/guide/COERCION.md)" in home
@@ -326,9 +326,19 @@ def test_reference_documents_all_public_names_and_report_fields():
         tabs = re.findall(r'^=== "(.*?)"$', section, re.M)
         if name == "check_schema":
             assert len(blocks) == 1
-        elif name.endswith("_json"):
+        elif name == "validate_json":
             assert tabs == ["0.7.0 / 0.6.0"]
             assert len(blocks) == 1
+        elif name == "coerce_json":
+            assert tabs == ["0.7.0", "0.6.0"]
+            assert len(blocks) == 2
+            assert "large_string_cache" not in blocks[1]
+        elif name == "estimate_workspace":
+            assert tabs == ["0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
+            assert len(blocks) == 3
+            assert all("large_string_cache" not in block for block in blocks[1:])
+            assert "workers=" not in blocks[2]
+            assert "summarize=" not in blocks[2]
         else:
             assert tabs == ["0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
             assert len(blocks) == 2

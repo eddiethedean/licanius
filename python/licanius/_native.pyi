@@ -98,6 +98,8 @@ class NativeSchema:
         mode: str = "arrow",
         workers: int = 1,
         summarize: bool = False,
+        *,
+        large_string_cache: bool = False,
     ) -> _WorkspaceData: ...
     def check_schema(
         self,
@@ -160,6 +162,7 @@ class NativeSchema:
         max_errors: int = 100,
         memory_budget: int = 67_108_864,
         max_rows: int | None = None,
+        large_string_cache: bool = False,
     ) -> tuple[_ValidationData, _NormalizedRows]: ...
 
 class NativeInvalidOptionError(ValueError): ...

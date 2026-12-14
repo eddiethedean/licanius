@@ -104,14 +104,14 @@ SUMMARY = ("summarize", False)
     [
         ("compile", None, ()),
         ("clear_schema_cache", None, ()),
-        ("estimate_workspace", None, (("max_errors", 100), ("mode", "arrow"), ("workers", 1), SUMMARY)),
+        ("estimate_workspace", None, (("max_errors", 100), ("mode", "arrow"), ("workers", 1), SUMMARY, ("large_string_cache", False))),
         ("check_schema", "metadata", BASE_OPTIONS),
         ("validate_many", "source", (*BASE_OPTIONS, ("max_batches", None), ("workers", 1), SUMMARY)),
         ("validate_row", "row", (*BASE_OPTIONS, ("coerce", False), SUMMARY)),
         ("validate_rows", "rows", (*BASE_OPTIONS, ("max_rows", None), ("coerce", False), SUMMARY)),
         ("coerce_rows", "rows", (*BASE_OPTIONS, ("max_rows", None), SUMMARY)),
         ("validate_json", "source", (*BASE_OPTIONS, ("max_rows", None), ("coerce", False))),
-        ("coerce_json", "source", (*BASE_OPTIONS, ("max_rows", None))),
+        ("coerce_json", "source", (*BASE_OPTIONS, ("max_rows", None), ("large_string_cache", False))),
     ],
 )
 def test_public_bound_method_signatures(method, argument, options):

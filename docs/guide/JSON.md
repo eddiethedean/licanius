@@ -78,7 +78,19 @@ assert issue.code == "type_mismatch"
 cart_report, carts = cart_schema.coerce_json(cart_bytes)
 assert cart_report.valid
 assert carts == [{"products": [{"quantity": 1}, {"quantity": 2}]}]
+
+# Reserve the larger string cache for this nested output call.
+estimate = cart_schema.estimate_workspace(mode="json_output", large_string_cache=True)
+cart_report, carts = cart_schema.coerce_json(
+    cart_bytes,
+    large_string_cache=True,
+    memory_budget=estimate.required_bytes,
+)
+assert cart_report.managed_bytes == estimate.required_bytes
 ~~~
+
+The larger cache can help when normalized records repeat many short strings.
+It uses 64 entries per call. The default uses eight.
 
 ## Framing and resource limits
 

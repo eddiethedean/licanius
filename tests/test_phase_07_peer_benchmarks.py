@@ -1,9 +1,52 @@
 import json
+import sys
+from io import StringIO
 
 import pytest
 
 from benchmarks import run_phase_07 as bench
 
+
+@pytest.mark.parametrize(
+    ("suite", "filters"),
+    [
+        ("primary", ["--case", "json_scan:100:sparse", "--engine", "native_json"]),
+        ("output-work", ["--case", "json_output:10000:valid", "--engine", "msgspec_typed_dict"]),
+        ("output-work", ["--case", "json_output:10000:valid", "--max-rows", "9999"]),
+    ],
+)
+def test_large_string_cache_requires_an_eligible_selected_route(tmp_path, monkeypatch, capsys, suite, filters):
+    output = tmp_path / "result.json"
+    monkeypatch.setattr(sys, "argv", [
+        "benchmark", "--wheel", str(tmp_path / "candidate.whl"), "--output", str(output),
+        "--suite", suite, "--large-string-cache", *filters,
+    ])
+    with pytest.raises(SystemExit) as error:
+        bench.main()
+    assert error.value.code == 2
+    assert "--large-string-cache requires a selected native nested JSON output case" in capsys.readouterr().err
+    assert not output.exists()
+
+
+def test_worker_records_the_effective_string_cache(tmp_path, monkeypatch, capsys):
+    case = bench.Case("json_output", 1)
+    fixture = tmp_path / "orders.json"
+    bench.write_payload(fixture, case)
+    reports = []
+    for enabled in (False, True):
+        args = ["benchmark", "--reps", "1", "--worker", json.dumps(case), "native_json", str(fixture)]
+        if enabled:
+            args.append("--large-string-cache")
+        monkeypatch.setattr(sys, "argv", args)
+        monkeypatch.setattr(sys, "stdin", StringIO("start\ncontinue\n"))
+        bench.main()
+        ready, measured, result = capsys.readouterr().out.splitlines()
+        assert (ready, measured) == ("ready", "measured")
+        report = json.loads(result)
+        assert report["large_string_cache"] is enabled
+        assert report["output_rows"] == 1
+        reports.append(report)
+    assert reports[1]["managed_bytes"] > reports[0]["managed_bytes"]
 
 @pytest.mark.parametrize("workload,native", [("json_accept", "native_json"), ("python_accept", "native_rows")])
 @pytest.mark.parametrize(

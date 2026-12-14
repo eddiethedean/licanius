@@ -532,10 +532,13 @@ class CompiledSchema:
         mode: str = "arrow",
         workers: int = 1,
         summarize: bool = False,
+        large_string_cache: bool = False,
     ) -> WorkspaceEstimate:
         cap = _option_int("max_errors", max_errors)
         workers = _workers_option(workers)
         _summary_option(summarize)
+        if type(large_string_cache) is not bool:
+            raise InvalidOptionError("large_string_cache must be an exact bool")
         if type(mode) is not str or mode not in {
             "arrow", "rows", "rows_coerce", "rows_output",
             "json", "json_coerce", "json_output",
@@ -546,7 +549,10 @@ class CompiledSchema:
         if mode != "arrow" and workers != 1:
             raise InvalidOptionError("row modes require workers=1")
         try:
-            data = self._native_schema.estimate_workspace(cap, mode=mode, workers=workers, summarize=summarize)
+            data = self._native_schema.estimate_workspace(
+                cap, mode=mode, workers=workers, summarize=summarize,
+                large_string_cache=large_string_cache,
+            )
         except Exception as error:
             raise _translate_native_error(error) from error
         return _workspace_estimate_from_native(data, mode, workers)
@@ -694,9 +700,12 @@ class CompiledSchema:
         max_errors: int = 100,
         memory_budget: int = 64 * 1024**2,
         max_rows: int | None = None,
+        large_string_cache: bool = False,
     ) -> tuple[ValidationReport, list[dict[str, object]] | None]:
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
+        if type(large_string_cache) is not bool:
+            raise InvalidOptionError("large_string_cache must be an exact bool")
         if max_rows is not None:
             max_rows = _option_int("max_rows", max_rows)
         try:
@@ -705,6 +714,7 @@ class CompiledSchema:
                 max_errors=cap,
                 memory_budget=budget,
                 max_rows=max_rows,
+                large_string_cache=large_string_cache,
             )
         except MemoryError:
             raise

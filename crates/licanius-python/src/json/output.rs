@@ -57,15 +57,15 @@ impl OutputTextCache {
     }
 }
 
-const NESTED_TEXT_SLOT_BITS: u32 = 6;
-const NESTED_TEXT_SLOTS: usize = 1 << NESTED_TEXT_SLOT_BITS;
+pub(super) const BASE_TEXT_SLOTS: usize = 8;
+pub(super) const LARGE_TEXT_SLOTS: usize = 64;
 const TEXT_MISS_LIMIT: u8 = 24;
 const FLOAT_MISS_LIMIT: u8 = 8;
 
 /// Per-call reuse of immutable output scalars. Cached references belong to
 /// the builder and each published value has its own reference from its row.
-pub(super) struct NestedOutputCache {
-    text: [RefCell<Option<CachedText>>; NESTED_TEXT_SLOTS],
+pub(super) struct NestedOutputCache<const SLOTS: usize> {
+    text: [RefCell<Option<CachedText>>; SLOTS],
     // Buckets bound scratch independently of schema size. Sharing a bucket
     // only affects how often we attempt reuse.
     misses: [Cell<u8>; 32],
@@ -73,7 +73,7 @@ pub(super) struct NestedOutputCache {
     float_misses: Cell<u8>,
 }
 
-impl NestedOutputCache {
+impl<const SLOTS: usize> NestedOutputCache<SLOTS> {
     pub(super) fn new() -> Self {
         Self {
             text: std::array::from_fn(|_| RefCell::new(None)),
@@ -116,7 +116,9 @@ impl NestedOutputCache {
         }
         fingerprint ^= fingerprint >> 33;
         fingerprint = fingerprint.wrapping_mul(0xff51_afd7_ed55_8ccd);
-        let slot = &self.text[(fingerprint >> (u64::BITS - NESTED_TEXT_SLOT_BITS)) as usize];
+        let bucket = (fingerprint >> (u64::BITS - SLOTS.trailing_zeros())) as usize;
+        // Spread fields with similar text across the small default cache.
+        let slot = &self.text[(bucket + index) % SLOTS];
         let cached = slot
             .borrow()
             .as_ref()
@@ -264,13 +266,13 @@ pub(super) fn box_scalar(py: Python<'_>, value: ScalarValue) -> PyResult<Py<PyAn
             .unbind()),
     }
 }
-pub(super) struct PythonOutput<'py, 'schema>(
+pub(super) struct PythonOutput<'py, 'schema, const SLOTS: usize>(
     pub(super) Python<'py>,
     pub(super) &'schema [Py<PyString>],
-    pub(super) NestedOutputCache,
+    pub(super) NestedOutputCache<SLOTS>,
 );
 
-impl<'py> Output for PythonOutput<'py, '_> {
+impl<'py, const SLOTS: usize> Output for PythonOutput<'py, '_, SLOTS> {
     const MATCH_ORDERED_PREFIXES: bool = true;
     type Value = Bound<'py, PyAny>;
     type Object = Bound<'py, PyDict>;

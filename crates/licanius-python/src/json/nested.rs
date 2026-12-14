@@ -50,6 +50,7 @@ struct StructContext {
 struct MemberRange {
     slots: Option<usize>,
     extra_base: usize,
+    first_key_offset: usize,
     first_field: usize,
 }
 
@@ -71,7 +72,7 @@ pub(super) struct Workspace {
     pub(super) issues: Vec<NestedIssue>,
     pub(super) path: Vec<PathSegment>,
     slots: Vec<Option<ValueSpan>>,
-    extras: Vec<usize>,
+    extras: Vec<u32>,
     pub(super) reader: ReaderWorkspace,
     pub(super) pattern: PatternScratch,
     pub(super) rows_examined: u64,
@@ -107,7 +108,7 @@ pub(super) fn estimate_workspace(
         .ok_or("nested path workspace size overflow")?;
     let field_capacity = nested.max_active_slots();
     let extra_bytes = MAX_RECORD_MEMBERS
-        .checked_mul(size_of::<usize>())
+        .checked_mul(size_of::<u32>())
         .ok_or("nested extra workspace size overflow")?;
     let member_span_bytes = field_capacity
         .checked_mul(size_of::<Option<ValueSpan>>())
@@ -223,7 +224,7 @@ impl Workspace {
         self.slots
             .capacity()
             .checked_mul(size_of::<Option<ValueSpan>>())?
-            .checked_add(self.extras.capacity().checked_mul(size_of::<usize>())?)
+            .checked_add(self.extras.capacity().checked_mul(size_of::<u32>())?)
     }
 
     fn open_slots(&mut self, width: usize) -> Result<usize, ReadError> {
@@ -239,12 +240,12 @@ impl Workspace {
     fn stage_member(
         &mut self,
         base: usize,
-        field: Option<usize>,
-        key_offset: usize,
+        key: FieldKey,
+        first_key_offset: usize,
         start: usize,
         end: usize,
     ) -> Result<(), ReadError> {
-        if let Some(index) = field {
+        if let Some(index) = key.index {
             let start = NonZeroUsize::new(start).ok_or(ReadError::CountOverflow)?;
             self.slots[base + index] = Some(ValueSpan { start, end });
         } else {
@@ -254,7 +255,14 @@ impl Workspace {
                     value: MAX_RECORD_MEMBERS,
                 });
             }
-            self.extras.push(key_offset);
+            // All keys in this tail belong to one record of at most 1 MiB.
+            // Relative offsets fit in u32 even late in a much larger document.
+            let offset = key
+                .offset
+                .checked_sub(first_key_offset)
+                .and_then(|offset| u32::try_from(offset).ok())
+                .ok_or(ReadError::CountOverflow)?;
+            self.extras.push(offset);
         }
         Ok(())
     }
@@ -750,6 +758,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 MemberRange {
                     slots: None,
                     extra_base: self.workspace.extras.len(),
+                    first_key_offset: self.reader.cursor(),
                     first_field: processed,
                 },
                 &mut output_object,
@@ -769,6 +778,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
     ) -> Result<MemberRange, JsonError<O::Error>> {
         let base = self.workspace.open_slots(fields.len())?;
         let extra_base = self.workspace.extras.len();
+        let first_key_offset = key.offset;
         loop {
             if let Some(index) = key.index {
                 // The ordered prefix is already seen. Slots flag repeated
@@ -790,7 +800,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 .skip_value(&mut self.workspace.reader, depth + 1)?;
             let end = self.reader.cursor();
             self.workspace
-                .stage_member(base, key.index, key.offset, start, end)?;
+                .stage_member(base, key, first_key_offset, start, end)?;
             if self
                 .reader
                 .finish_object_member(&mut self.workspace.reader)?
@@ -803,6 +813,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         Ok(MemberRange {
             slots: Some(base),
             extra_base,
+            first_key_offset,
             first_field,
         })
     }
@@ -844,7 +855,11 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         }
         for slot in members.extra_base..self.workspace.extras.len() {
             if self.workspace.can_retain() {
-                let replay = self.reader.begin_replay(self.workspace.extras[slot]);
+                let offset = members
+                    .first_key_offset
+                    .checked_add(self.workspace.extras[slot] as usize)
+                    .ok_or(ReadError::CountOverflow)?;
+                let replay = self.reader.begin_replay(offset);
                 // The collection pass already validated this key. Decode it
                 // again only when its diagnostic is inside the retained prefix.
                 let name = if let Some(text) = self.reader.try_borrow_string() {

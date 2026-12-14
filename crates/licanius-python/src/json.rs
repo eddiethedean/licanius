@@ -13,6 +13,7 @@ mod report;
 mod validation;
 
 use crate::nested_schema::NestedDeclaration;
+use output::{BASE_TEXT_SLOTS, LARGE_TEXT_SLOTS};
 use reader::{JsonReader, ReadError};
 use validation::{FlatOutput, JsonScanner, JsonWorkspace};
 
@@ -23,9 +24,9 @@ use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyString};
 
 use crate::errors::{
-    NativeCountOverflowError, NativeJsonDocumentError, NativeLimitExceededError,
-    NativeMemoryBudgetError, NativeSchemaError, NativeUnsupportedInputError, map_core_error,
-    memory_budget_error,
+    NativeCountOverflowError, NativeInvalidOptionError, NativeJsonDocumentError,
+    NativeLimitExceededError, NativeMemoryBudgetError, NativeSchemaError,
+    NativeUnsupportedInputError, map_core_error, memory_budget_error,
 };
 
 pub(super) struct JsonComponents {
@@ -89,6 +90,11 @@ pub(super) struct JsonOptions {
     pub(super) max_rows: Option<usize>,
     pub(super) coerce: bool,
     pub(super) output: bool,
+    pub(super) large_string_cache: bool,
+}
+
+pub(super) fn large_string_cache_unavailable() -> PyErr {
+    NativeInvalidOptionError::new_err("large_string_cache requires nested JSON output")
 }
 
 pub(super) fn check_supported_schema(schema: &CompiledSchema) -> PyResult<()> {
@@ -111,13 +117,14 @@ pub(super) fn estimate_workspace(
     nested_schema: Option<&licanius_core::nested::NestedSchema>,
     max_errors: usize,
     output: bool,
+    large_string_cache: bool,
 ) -> PyResult<JsonComponents> {
     if let Some(nested_schema) = nested_schema {
         check_supported_schema(schema)?;
-        let conversion = if output {
-            size_of::<output::NestedOutputCache>()
-        } else {
-            0
+        let conversion = match (output, large_string_cache) {
+            (true, true) => size_of::<output::NestedOutputCache<LARGE_TEXT_SLOTS>>(),
+            (true, false) => size_of::<output::NestedOutputCache<BASE_TEXT_SLOTS>>(),
+            (false, _) => 0,
         };
         return nested::estimate_workspace(schema, nested_schema, max_errors, conversion)
             .map_err(NativeMemoryBudgetError::new_err);
@@ -151,6 +158,9 @@ pub(super) fn validate(
 ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
     if let Some(nested_schema) = nested_schema {
         return validate_nested(schema, nested_schema, source, options);
+    }
+    if options.large_string_cache {
+        return Err(large_string_cache_unavailable());
     }
     let py = source.py();
     check_supported_schema(schema)?;
@@ -211,33 +221,37 @@ fn validate_nested(
     let bytes = source.cast_exact::<PyBytes>().map_err(|_| {
         NativeUnsupportedInputError::new_err("JSON validation requires exact immutable UTF-8 bytes")
     })?;
-    let plan = estimate_workspace(schema, Some(nested), options.max_errors, options.output)?;
+    let plan = estimate_workspace(
+        schema,
+        Some(nested),
+        options.max_errors,
+        options.output,
+        options.large_string_cache,
+    )?;
     let mut workspace = nested::Workspace::new(schema, plan, options.memory_budget)
         .map_err(|error| map_core_error(py, error, options.memory_budget))?;
     let payload = bytes.as_bytes();
     py.check_signals()?;
     let output = if options.output {
-        let mut signal = None;
-        let mut scanner = nested::Scanner {
-            reader: JsonReader::with_checkpoint(payload, || crate::check_scan_signals(&mut signal)),
-            schema,
-            nested,
-            json_fields: &declaration.json,
-            workspace: &mut workspace,
-            builder: output::PythonOutput(
+        if options.large_string_cache {
+            normalize_nested::<LARGE_TEXT_SLOTS>(
                 py,
-                &declaration.python_names,
-                output::NestedOutputCache::new(),
-            ),
-            coerce: options.coerce,
-            max_rows: options.max_rows,
-            output: Some(PyList::empty(py)),
-        };
-        let result = scanner.scan();
-        let output = scanner.output.map(Bound::unbind);
-        result
-            .map_err(|error| map_scan_error(py, error, signal, options.memory_budget, |err| err))?;
-        output
+                schema,
+                declaration,
+                payload,
+                options,
+                &mut workspace,
+            )?
+        } else {
+            normalize_nested::<BASE_TEXT_SLOTS>(
+                py,
+                schema,
+                declaration,
+                payload,
+                options,
+                &mut workspace,
+            )?
+        }
     } else {
         let mut signal = None;
         // The attached owner of these exact immutable bytes outlives the
@@ -266,6 +280,38 @@ fn validate_nested(
     py.check_signals()?;
     let report = report::render_nested(py, nested, &workspace)?;
     Ok((report, output))
+}
+
+// Separate stack frames keep the larger inline array out of default calls.
+#[inline(never)]
+fn normalize_nested<const SLOTS: usize>(
+    py: Python<'_>,
+    schema: &CompiledSchema,
+    declaration: &NestedDeclaration,
+    payload: &[u8],
+    options: JsonOptions,
+    workspace: &mut nested::Workspace,
+) -> PyResult<Option<Py<PyList>>> {
+    let mut signal = None;
+    let mut scanner = nested::Scanner {
+        reader: JsonReader::with_checkpoint(payload, || crate::check_scan_signals(&mut signal)),
+        schema,
+        nested: &declaration.logical,
+        json_fields: &declaration.json,
+        workspace,
+        builder: output::PythonOutput(
+            py,
+            &declaration.python_names,
+            output::NestedOutputCache::<SLOTS>::new(),
+        ),
+        coerce: options.coerce,
+        max_rows: options.max_rows,
+        output: Some(PyList::empty(py)),
+    };
+    let result = scanner.scan();
+    let output = scanner.output.map(Bound::unbind);
+    result.map_err(|error| map_scan_error(py, error, signal, options.memory_budget, |err| err))?;
+    Ok(output)
 }
 
 fn map_scan_error<E>(

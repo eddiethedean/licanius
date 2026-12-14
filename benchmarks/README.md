@@ -578,6 +578,13 @@ done
 
 ### Work by requested output
 
+For a same-wheel comparison of the JSON string cache sizes, pass
+`--large-string-cache` to the runner and use the same installation and wheel
+for the predecessor arguments. The flag enables the Python opt-in for the
+candidate's native `json_output` cases. The predecessor uses the default cache.
+The runner rejects the flag when the filters select no eligible cases. Each
+route's evidence records whether its calls used the larger cache.
+
 Use `--suite output-work` to pair installed wheels across report caps, Boolean decisions, retained output, and inherited controls. The JSON output runs include repeated text and floats, unique product names, unique prices, and late rejection. The `unique_all_text` and `unique_after_warmup` cases exercise colliding string fingerprints, from the start of input or after 100 repeated orders. The `unique_mixed_lengths` case uses unique ASCII and multibyte product names from 7 to 120 UTF-8 bytes. It straddles the original 64-byte lookahead, and all its unescaped names fit the 128-byte window. Use `--case json_scan:10000:all_invalid:10:1:0` to select only cap zero. Omitting the cap selects every matching cap. The runner checks exact totals and retained paths for each cap and that late rejection returns no partial rows.
 
 ```bash

@@ -176,7 +176,7 @@ def test_capped_json_keeps_ancestor_paths_through_object_replay():
     schema = Pair.compile()
     payload = (
         br'[{"left":{"items":[[1]]},"right":1},'
-        br'{"right":0,"left":{"\u0065xtra":1,"items":[[0,0],[0]]}}]'
+        br'{"right":0,"left":{"\u0065xtra":1,"items":[[0,0],[0]],"other":1},"outer":1}]'
     )
     expected = [
         (1, 0, "max_length", ("left", "items")),
@@ -185,9 +185,11 @@ def test_capped_json_keeps_ancestor_paths_through_object_replay():
         (1, 0, "lower_bound", ("left", "items", 0, 1)),
         (1, 0, "lower_bound", ("left", "items", 1, 0)),
         (1, 0, "extra_field", ("left", "extra")),
+        (1, 0, "extra_field", ("left", "other")),
         (1, 1, "lower_bound", ("right",)),
+        (1, None, "extra_field", ("outer",)),
     ]
-    for cap in (0, 1, 2, 3, 6, 7, 100):
+    for cap in (0, 1, 2, 3, 6, 7, 8, 9, 100):
         converted, output = schema.coerce_json(payload, max_errors=cap)
         assert output is None
         for report in (converted, schema.validate_json(payload, max_errors=cap)):

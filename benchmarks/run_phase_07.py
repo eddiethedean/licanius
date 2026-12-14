@@ -747,7 +747,7 @@ def compact_schema(depth):
     )
 
 
-def prepare(case, engine, path):
+def prepare(case, engine, path, *, large_string_cache=False):
     payload = path.read_bytes() if path else None
     input_bytes = len(payload) if payload is not None else None
     fixture_sha256 = hashlib.sha256(payload).hexdigest() if payload is not None else None
@@ -868,9 +868,10 @@ def prepare(case, engine, path):
             def call():
                 return validate(source, max_errors=0).valid
         elif case.workload == "json_output":
+            cache_options = {"large_string_cache": True} if large_string_cache else {}
 
             def call():
-                return schema.coerce_json(source, max_errors=cap)
+                return schema.coerce_json(source, max_errors=cap, **cache_options)
         elif case.workload == "python_output":
 
             def call():
@@ -957,14 +958,16 @@ def preflight():
         check_result(case, "native_rows", report, None, full=True)
 
 
-def worker(args):
+def worker(args, parser):
     import resource
 
     case = Case(*json.loads(args.worker[0]))
     engine = args.worker[1]
+    if args.large_string_cache and not uses_nested_json_output(case, engine):
+        parser.error("--large-string-cache requires a native nested JSON output case")
     path = Path(args.worker[2]) if args.worker[2] else None
     call, to_row, input_bytes, setup_ns, fixture_sha256, fixture_kind = prepare(
-        case, engine, path
+        case, engine, path, large_string_cache=args.large_string_cache
     )
     print("ready", flush=True)
     if sys.stdin.readline().strip() != "start":
@@ -994,6 +997,7 @@ def worker(args):
         json.dumps(
             {
                 **checked,
+                "large_string_cache": args.large_string_cache,
                 "fixture_sha256": fixture_sha256,
                 "fixture_kind": fixture_kind,
                 "source_buffer_bytes": input_bytes,
@@ -1007,7 +1011,7 @@ def worker(args):
     )
 
 
-def run_worker(case, engine, path, python, reps):
+def run_worker(case, engine, path, python, reps, *, large_string_cache=False):
     import psutil
 
     command = [
@@ -1020,6 +1024,8 @@ def run_worker(case, engine, path, python, reps):
         engine,
         str(path) if path else "",
     ]
+    if large_string_cache:
+        command.append("--large-string-cache")
     with subprocess.Popen(
         command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
     ) as child:
@@ -1175,6 +1181,31 @@ def summary(samples):
     return result
 
 
+def selected_work_items(suite, max_rows, cases, engines):
+    seen = set()
+    for case, routes in work_items(suite):
+        if case in seen:
+            continue
+        seen.add(case)
+        if case.rows > max_rows:
+            continue
+        case_ids = {
+            f"{case.workload}:{case.rows}:{case.variant}",
+            f"{case.workload}:{case.rows}:{case.variant}:{case.width}",
+            f"{case.workload}:{case.rows}:{case.variant}:{case.width}:{case.depth}",
+            ":".join(map(str, case)),
+        }
+        if cases and case_ids.isdisjoint(cases):
+            continue
+        selected = tuple(route for route in routes if not engines or route in engines)
+        if selected:
+            yield case, selected
+
+
+def uses_nested_json_output(case, engine):
+    return case.workload == "json_output" and engine == "native_json"
+
+
 def digest(path):
     with path.open("rb") as data:
         return hashlib.file_digest(data, "sha256").hexdigest()
@@ -1249,6 +1280,11 @@ def main():
     parser.add_argument("--wheel-source-patch-sha256", type=parse_sha256)
     parser.add_argument("--build-flags", default="maturin build --release --locked")
     parser.add_argument(
+        "--large-string-cache",
+        action="store_true",
+        help="enable the larger cache for the candidate's native nested JSON output cases",
+    )
+    parser.add_argument(
         "--case",
         action="append",
         metavar="WORKLOAD:ROWS:VARIANT[:WIDTH[:DEPTH[:MAX_ERRORS]]]",
@@ -1264,7 +1300,7 @@ def main():
     parser.add_argument("--worker", nargs=3, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
-        worker(args)
+        worker(args, parser)
         return
     if (
         not args.output
@@ -1280,6 +1316,15 @@ def main():
         parser.error("--previous-revision is required with --previous-wheel")
     if args.previous_engine and not args.previous_wheel:
         parser.error("--previous-engine requires --previous-wheel")
+    selected = list(selected_work_items(args.suite, args.max_rows, args.case, args.engine))
+    if args.large_string_cache and not any(
+        uses_nested_json_output(case, engine)
+        for case, engines in selected
+        for engine in engines
+    ):
+        parser.error("--large-string-cache requires a selected native nested JSON output case")
+    if not selected:
+        parser.error("no benchmark cases match the selected suite, rows, cases, and engines")
     import psutil
 
     repo = Path(__file__).resolve().parents[1]
@@ -1386,27 +1431,7 @@ def main():
         staging.replace(args.output)
 
     with tempfile.TemporaryDirectory(prefix="licanius-07-bench-") as temp:
-        matched_cases = 0
-        seen_cases = set()
-        for case, engines in work_items(args.suite):
-            if case in seen_cases:
-                continue
-            seen_cases.add(case)
-            if case.rows > args.max_rows:
-                continue
-            case_ids = {
-                f"{case.workload}:{case.rows}:{case.variant}",
-                f"{case.workload}:{case.rows}:{case.variant}:{case.width}",
-                f"{case.workload}:{case.rows}:{case.variant}:{case.width}:{case.depth}",
-                ":".join(map(str, case)),
-            }
-            if args.case and case_ids.isdisjoint(args.case):
-                continue
-            if args.engine:
-                engines = tuple(engine for engine in engines if engine in args.engine)
-                if not engines:
-                    continue
-            matched_cases += 1
+        for case, engines in selected:
             path = None
             work = logical_work(case)
             entry = {**case._asdict(), **work, "runs": {}}
@@ -1448,7 +1473,13 @@ def main():
                 for label, python, engine in tasks[shift:] + tasks[:shift]:
                     key = f"{label}/{engine}"
                     runs = entry["runs"].setdefault(key, [])
-                    run = run_worker(case, engine, path, python, args.reps)
+                    run = run_worker(
+                        case, engine, path, python, args.reps,
+                        large_string_cache=(
+                            args.large_string_cache and label == "candidate"
+                            and uses_nested_json_output(case, engine)
+                        ),
+                    )
                     fixture_hash = run.pop("fixture_sha256")
                     fixture_kind = run.pop("fixture_kind")
                     fixture = entry.get("fixture")
@@ -1466,6 +1497,7 @@ def main():
                         itertools.chain.from_iterable(run["samples_ns"] for run in runs)
                     )
                 )
+                result["large_string_cache"] = runs[0]["large_string_cache"]
                 if case.workload not in ACCEPTANCE_WORKLOADS:
                     rate = 1e9 / result["median_ns"]
                     result["rows_per_second"] = case.rows * rate
@@ -1481,8 +1513,6 @@ def main():
                 f"width={case.width} depth={case.depth} max_errors={case.max_errors}",
                 flush=True,
             )
-        if matched_cases == 0:
-            parser.error("no benchmark cases match the selected suite, rows, cases, and engines")
     evidence["complete"] = True
     save()
 

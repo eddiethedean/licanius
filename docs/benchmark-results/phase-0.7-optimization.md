@@ -1238,3 +1238,29 @@ The [investigation evidence](phase-0.7-msgspec-investigation.json) contains raw 
 The [self-time evidence](phase-0.7-msgspec-self-time.json) adds Instruments top-frame sample weights for nested Python rows, a flat Python control, JSON report-only validation and normalized JSON output. Recursive row scanning and text validation dominate the nested Python profile. Normalized JSON output shows 19.04% self samples in cyclic-GC collection; disabling GC for the timed loop cut latency by 16.09%, but still left 44.11% to reduce to tie msgspec TypedDict. GC behavior remains unchanged.
 
 Three installed-wheel traversal probes found no production candidate. Ordered key pointer identity stayed within noise, an all-key pointer map regressed all four cases by 6.2–15.2%, and direct scalar validation regressed ordered valid and sparse cases by 1.7% and 4.4%. Each wheel passed the full Python suite; the later Rust variants also passed formatting, Clippy and workspace tests. The probes remain outside the repository’s implementation. Safe PyO3 dictionary pre-sizing is unavailable in version 0.29, while its FFI omits the private presizing entry point and using it would require a private unsafe FFI call, outside the project safety boundary. Detailed paired samples and artifact hashes are in the evidence JSON. Release gates remain pending.
+## JSON workspace baseline and optional cache
+
+The verified PyPI 0.6.0 wheel reserved 1,497,292 managed bytes on the 100,000-row Phase 0.6 flat order fixture at cap 100. Both Phase 0.7 builds reserved 1,480,804 bytes on that same fixture. Since 0.6.0 did not accept nested schemas, its flat reservation is the reference for the standard Phase 0.7 nested workloads. Each schema and error cap still determines its own reservation.
+
+Both measured builds use compact extra-key offsets during object replay. The default nested JSON output cache holds eight short strings. The historical benchmark used a separate wheel for 64 entries. The same cache sizes are now available in one wheel through `coerce_json(..., large_string_cache=True)` and the matching workspace estimate. The runner's `--large-string-cache` flag exercises this Python option.
+
+| Workload at cap 100 | Default managed bytes | Larger cache managed bytes |
+| --- | ---: | ---: |
+| Compact nested JSON report at 100K, 1M, and 5M rows | 1,496,297 | 1,496,297 |
+| Report on 500K sparse nested orders | 1,496,425 | 1,496,425 |
+| Normalize 10K valid nested orders | 1,496,929 | 1,500,065 |
+
+The following are median milliseconds from two counterbalanced sessions with three fresh processes and five timed calls per route per session. The wheels used macOS ARM64, CPython 3.11.14, Rust 1.96.0, and msgspec 0.20.0. The independent fixture checks verified exact findings and order on reports and equal nested values, types, and key order on the shared valid normalization cases.
+
+| Normalize 10K nested orders | Default | Larger cache | msgspec TypedDict |
+| --- | ---: | ---: | ---: |
+| Repeated values | 27.241 / 26.184 | 21.841 / 21.886 | 26.517 / 26.217 |
+| Unique product names | 23.525 / 23.507 | 23.162 / 23.335 | 24.979 / 25.250 |
+| Unique prices | 27.825 / 28.601 | 24.050 / 25.291 | 25.885 / 26.771 |
+| Unique text in all fields | 24.120 / 25.090 | 24.161 / 24.429 | 24.806 / 24.706 |
+| Unique text after warm-up | 25.143 / 24.727 | 25.032 / 24.172 | 24.601 / 24.485 |
+| Mixed-length unique text | 26.905 / 27.456 | 27.646 / 26.928 | 29.416 / 29.884 |
+
+The default was near parity on repeated values and did not match msgspec in both sessions. The larger cache beat msgspec in both sessions on repeated values and unique prices. For unique product names and mixed-length unique text, the default already beat msgspec in both sessions. The same-wheel comparisons varied by about 1.2% on repeated values and mixed-length text. The 500K report had the same managed reservation with either build and returned all 500 findings with the same first 100 paths. Direct msgspec Boolean decisions have different work on rejected input and do not return Licanius's exact reports. These tests describe one host.
+
+The [raw benchmark archive](phase-0.7-json-workspace-profiles-macos-arm64.json.gz) records the source patch, wheel and fixture hashes, build flags, commands, per-process samples, report checks, and sampled RSS. Managed workspace excludes input buffers, retained output, compiled schema data, and process overhead.

@@ -13,6 +13,7 @@ from licanius import (
     Column,
     Float32,
     Int8,
+    InvalidOptionError,
     JsonDocumentError,
     LimitExceededError,
     MaxLength,
@@ -68,7 +69,8 @@ def test_nested_json_matches_python_paths_and_normalizes_exact_values():
     assert normalized[0]["products"][1]["quantity"] == 2
 
 
-def test_nested_normalization_reuses_values_without_changing_text_or_float_bits():
+@pytest.mark.parametrize("large_string_cache", (False, True))
+def test_nested_normalization_reuses_values_without_changing_text_or_float_bits(large_string_cache):
     class TextAndFloat(ValidationModel):
         names: list[str]
         prices: list[float]
@@ -81,7 +83,7 @@ def test_nested_normalization_reuses_values_without_changing_text_or_float_bits(
         row = {"names": names, "prices": prices}
         for escaped in (False, True):
             payload = json.dumps([row], ensure_ascii=escaped).encode()
-            report, output = schema.coerce_json(payload)
+            report, output = schema.coerce_json(payload, large_string_cache=large_string_cache)
             assert report.valid and output == [row]
             observed = output[0]["prices"]
             assert isinstance(observed, list)
@@ -972,6 +974,66 @@ def test_nested_json_workspace_categories(cap, mode):
     with pytest.raises(MemoryBudgetError) as error:
         validate(b"malformed", max_errors=cap, memory_budget=required - 1)
     assert (error.value.required_bytes, error.value.budget_bytes) == (required, required - 1)
+
+
+def test_large_string_cache_is_reserved_only_when_requested():
+    schema = JsonItems.compile()
+    options = {"mode": "json_output", "max_errors": 1}
+    base = schema.estimate_workspace(**options)
+    large = schema.estimate_workspace(**options, large_string_cache=True)
+    base_categories = dict(base.categories)
+    large_categories = dict(large.categories)
+    increase = large_categories.pop("conversion_values") - base_categories.pop("conversion_values")
+    assert large_categories == base_categories
+    assert large.required_bytes - base.required_bytes == increase > 0
+
+    payload = b'[{"items":[1]}]'
+    for enabled, estimate in ((False, base), (True, large)):
+        report, rows = schema.coerce_json(
+            payload, max_errors=1, memory_budget=estimate.required_bytes, large_string_cache=enabled,
+        )
+        assert report.valid and rows == [{"items": [1]}]
+        assert report.managed_bytes == estimate.required_bytes
+        assert dict(report.capacities) == dict(estimate.categories)
+        with pytest.raises(MemoryBudgetError) as error:
+            schema.coerce_json(
+                b"malformed", max_errors=1, memory_budget=estimate.required_bytes - 1,
+                large_string_cache=enabled,
+            )
+        assert (error.value.required_bytes, error.value.budget_bytes) == (
+            estimate.required_bytes, estimate.required_bytes - 1,
+        )
+    assert schema.coerce_json(payload, max_errors=1)[0].managed_bytes == base.required_bytes
+    invalid = b'[{"items":[1]},{"items":[-1]}]'
+    base_report, base_rows = schema.coerce_json(invalid)
+    large_report, large_rows = schema.coerce_json(invalid, large_string_cache=True)
+    assert base_rows is large_rows is None
+    assert large_report.error_count == base_report.error_count == 1
+    assert large_report.errors == base_report.errors
+
+
+@pytest.mark.parametrize("mode", ("arrow", "rows", "rows_coerce", "rows_output", "json", "json_coerce"))
+def test_large_string_cache_requires_nested_json_output(mode):
+    with pytest.raises(InvalidOptionError, match="requires nested JSON output"):
+        JsonItems.compile().estimate_workspace(mode=mode, large_string_cache=True)
+
+
+def test_large_string_cache_rejects_flat_schemas_and_non_bool_values():
+    class Flat(ValidationModel):
+        value: str
+
+    flat = Flat.compile()
+    with pytest.raises(InvalidOptionError, match="requires nested JSON output"):
+        flat.coerce_json(b'[{"value":"text"}]', large_string_cache=True)
+    with pytest.raises(InvalidOptionError, match="requires nested JSON output"):
+        flat.estimate_workspace(mode="json_output", large_string_cache=True)
+
+    schema = JsonItems.compile()
+    for option in (0, 1, "true", None):
+        with pytest.raises(InvalidOptionError, match="large_string_cache must be an exact bool"):
+            schema.coerce_json(b"[]", large_string_cache=option)
+        with pytest.raises(InvalidOptionError, match="large_string_cache must be an exact bool"):
+            schema.estimate_workspace(mode="json_output", large_string_cache=option)
 
 
 @pytest.mark.parametrize("cap", (0, 1))

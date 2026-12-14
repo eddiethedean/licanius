@@ -312,7 +312,20 @@ assert report.valid and normalized == [{"value": 2}]
 
 ### coerce_json
 
-=== "0.7.0 / 0.6.0"
+=== "0.7.0"
+
+    ~~~text
+    coerce_json(
+        source,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+        large_string_cache=False,
+    ) -> tuple[ValidationReport, list[dict[str, object]] | None]
+    ~~~
+
+=== "0.6.0"
 
     ~~~text
     coerce_json(
@@ -325,6 +338,8 @@ assert report.valid and normalized == [{"value": 2}]
     ~~~
 
 **Inputs** The same exact `bytes` and schema contract as `validate_json`. Scalar conversions are enabled.
+
+**Cache option** In 0.7.0, pass `large_string_cache=True` for a nested schema to reserve 64 short-string cache entries for the call. The default reserves eight. For a matching reservation, pass the same option to `estimate_workspace(mode="json_output")`. The estimate and call require an exact bool, and `True` on a flat schema raises `InvalidOptionError`.
 
 **Returns** `(report, normalized)`. A fully valid document returns new Python rows with object keys in schema order. Any validation finding returns `(report, None)`. A late document or limit failure discards staged output.
 
@@ -362,7 +377,20 @@ assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
 
 ### estimate_workspace
 
-=== "0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.7.0"
+
+    ```text
+    estimate_workspace(
+        *,
+        max_errors=100,
+        mode="arrow",
+        workers=1,
+        summarize=False,
+        large_string_cache=False,
+    ) -> WorkspaceEstimate
+    ```
+
+=== "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     estimate_workspace(
@@ -385,6 +413,8 @@ assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
     ```
 
 **Inputs** Modes `arrow`, `rows`, `rows_coerce`, `rows_output`, `json`, `json_coerce`, `json_output`. Pass the same cap as the intended call. Non-Arrow modes use `workers=1`. JSON modes reserve parser scratch. Flat `json_output` also reserves native scalar slots. Nested JSON modes reserve object member spans and path storage. Returned Python rows are accounted separately.
+
+Use `large_string_cache=True` only with `mode="json_output"` on a nested schema. Use the same value when calling `coerce_json`.
 
 **Returns** A `WorkspaceEstimate` in managed native bytes. Its status describes the reservation assumptions. See [workspace estimate statuses](#workspace-estimate-statuses).
 

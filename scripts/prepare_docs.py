@@ -80,12 +80,25 @@ def homepage_benchmark(root: Path, release_version: str) -> dict | None:
 
 
 def nested_json_benchmark(release_version: str, selection: dict, evidence: dict) -> dict:
-    medians = evidence["medians_ms"]
-    primary = medians["selected_primary"]["primary"]["adopted"]
-    output = medians["msgspec"]["json_output:10000:valid:100"]["candidate/native_json"]
+    def session_medians(workload, rows, variant):
+        medians = []
+        for name in ("peer-0", "peer-1"):
+            session = evidence[name]
+            if not session["complete"]:
+                raise ValueError("Homepage benchmark session is incomplete")
+            case, = (
+                case for case in session["cases"]
+                if (case["workload"], case["rows"], case["variant"]) == (workload, rows, variant)
+            )
+            medians.append(case["summary"]["candidate/native_json"]["median_ns"] / 1_000_000)
+        return medians
+
+    primary = session_medians("json_scan", 500_000, "sparse")
+    output = session_medians("json_output", 10_000, "valid")
     capacities = {
         run["managed_bytes"]
         for case in evidence["workspace"]["cases"]
+        if case["workload"] == "compact"
         for run in case["runs"]["candidate/native_json"]
     }
     if len(capacities) != 1:

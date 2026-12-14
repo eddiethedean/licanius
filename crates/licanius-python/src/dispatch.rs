@@ -128,19 +128,32 @@ impl NativeSchema {
         self.schema.prepared_scalar_bytes()
     }
 
-    #[pyo3(signature = (max_errors=100, mode="arrow", workers=1, summarize=false))]
+    #[pyo3(signature = (max_errors=100, mode="arrow", workers=1, summarize=false, *, large_string_cache=false))]
     fn estimate_workspace(
         &self,
         max_errors: usize,
         mode: &str,
         workers: usize,
         summarize: bool,
+        large_string_cache: bool,
     ) -> PyResult<Py<PyDict>> {
         validate_count(max_errors)?;
         let nested = self.nested.as_ref().map(|nested| &nested.logical);
-        let fields = match WorkspaceRequest::parse(mode, workers, summarize)? {
+        let request = WorkspaceRequest::parse(mode, workers, summarize)?;
+        if large_string_cache
+            && !(nested.is_some() && matches!(request, WorkspaceRequest::Json { output: true }))
+        {
+            return Err(json::large_string_cache_unavailable());
+        }
+        let fields = match request {
             WorkspaceRequest::Json { output } => {
-                let plan = json::estimate_workspace(&self.schema, nested, max_errors, output)?;
+                let plan = json::estimate_workspace(
+                    &self.schema,
+                    nested,
+                    max_errors,
+                    output,
+                    large_string_cache,
+                )?;
                 let required_bytes = plan.total().ok_or_else(|| {
                     NativeMemoryBudgetError::new_err("managed JSON workspace size overflow")
                 })?;
@@ -387,18 +400,20 @@ impl NativeSchema {
                 max_rows,
                 coerce,
                 output: false,
+                large_string_cache: false,
             },
         )
         .map(|(report, _)| report)
     }
 
-    #[pyo3(signature = (source, *, max_errors=100, memory_budget=67_108_864, max_rows=None))]
+    #[pyo3(signature = (source, *, max_errors=100, memory_budget=67_108_864, max_rows=None, large_string_cache=false))]
     fn coerce_json(
         &self,
         source: &Bound<'_, PyAny>,
         max_errors: usize,
         memory_budget: usize,
         max_rows: Option<usize>,
+        large_string_cache: bool,
     ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
         validate_count(max_errors)?;
         json::validate(
@@ -412,6 +427,7 @@ impl NativeSchema {
                 max_rows,
                 coerce: true,
                 output: true,
+                large_string_cache,
             },
         )
     }
