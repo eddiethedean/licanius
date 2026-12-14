@@ -423,19 +423,21 @@ def test_nested_one_of_scalar_parity(primitive, members, other, invalid):
 
 
 class RequiredParent(TypedDict, total=False):
-    y: Required[int]
+    __annotations__ = {"y": Required[int]}
 
 
 class RequiredChild(RequiredParent, total=False):
-    z: Annotated[Required[int | None], Ge(1)]
+    # Python 3.11 can discard TypedDict ancestry. Use evaluated annotations
+    # to exercise inherited requiredness and constraints on every version.
+    __annotations__ = {"z": Annotated[Required[int | None], Ge(1)]}
 
 
 class OptionalBase(TypedDict, total=False):
-    omitted: int
+    __annotations__ = {"omitted": int}
 
 
 class InheritedOptional(OptionalBase):
-    required: Required[int]
+    __annotations__ = {"required": Required[int]}
 
 
 class OptionalExplicit(TypedDict):
@@ -487,11 +489,32 @@ def test_local_typed_dict_does_not_substitute_a_shadowed_module_type():
     class EvaluatedRecord(ValidationModel):
         entry: evaluated
 
-    with pytest.raises(SchemaError, match=r"TypedDict field 'values' has a deferred annotation"):
+    with pytest.raises(SchemaError, match=r"cannot resolve deferred TypedDict field 'values'"):
         DeferredRecord.compile()
     schema = EvaluatedRecord.compile()
     assert schema.validate_row({"entry": {"values": [1]}}).valid
     assert not schema.validate_row({"entry": {"values": [1.0]}}).valid
+
+
+def _local_typed_dict_base():
+    LocalMeasure = int
+
+    class Base(TypedDict):
+        value: LocalMeasure
+
+    return Base
+
+
+class InheritedLocalTypedDict(_local_typed_dict_base()):
+    other: int
+
+
+def test_typed_dict_inheritance_does_not_substitute_a_shadowed_module_type():
+    class Record(ValidationModel):
+        entry: InheritedLocalTypedDict
+
+    with pytest.raises(SchemaError, match=r"cannot resolve deferred TypedDict field 'value'"):
+        Record.compile()
 
 
 def test_local_schema_metadata_does_not_collide_with_field_names():

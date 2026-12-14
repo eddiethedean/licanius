@@ -7,7 +7,7 @@ import types
 import typing
 from typing import Annotated, ClassVar, TypeGuard, get_args, get_origin
 
-from ._annotations import _check_local_typed_dict_annotations, _resolved_type_hints
+from ._annotations import _check_typed_dict_annotations, _resolved_type_hints
 from ._scalar_compiler import BUDGET, VARIABLE, _ScalarRules, is_scalar_rule, lower_scalar_rules
 
 from . import (
@@ -420,7 +420,7 @@ class _NestedCompiler:
         try:
             declared = inspect.get_annotations(model, eval_str=False)
             if is_typed_dict:
-                _check_local_typed_dict_annotations(model, declared)
+                _check_typed_dict_annotations(model, declared)
             resolved = _resolved_type_hints(model)
         except (AttributeError, NameError, TypeError, SyntaxError) as error:
             raise SchemaError(f"could not resolve nested schema annotations: {error}") from error

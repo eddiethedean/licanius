@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import sys
 import types
 import typing
@@ -91,17 +92,35 @@ def _has_deferred_type(annotation: object) -> bool:
     return any(_has_deferred_type(arg) for arg in args)
 
 
-def _check_local_typed_dict_annotations(model: type, declared: dict[str, object]) -> None:
-    # A local TypedDict has no declaration hook. On Python versions that
-    # retain an unevaluated reference, resolving through module globals can
-    # silently substitute a different type for a shadowed function binding.
-    if ".<locals>." in model.__qualname__:
-        for name, annotation in declared.items():
-            if _has_deferred_type(annotation):
-                raise SchemaError(
-                    f"function-local TypedDict field {name!r} has a deferred annotation. "
-                    "Use the functional TypedDict form with evaluated types."
-                )
+def _check_typed_dict_annotations(model: type, declared: dict[str, object]) -> None:
+    pending = [(model, declared)]
+    seen: set[int] = set()
+    while pending:
+        declaration, fields = pending.pop()
+        identity = id(declaration)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        deferred = next((name for name, value in fields.items() if _has_deferred_type(value)), None)
+        if deferred is None:
+            continue
+        # A TypedDict can carry a reference copied from a local base even
+        # when the subclass itself is global. Python 3.11 can discard the
+        # original bases, leaving no way to verify where the name was bound.
+        if ".<locals>." in declaration.__qualname__:
+            raise SchemaError(
+                f"cannot resolve deferred TypedDict field {deferred!r} from a function-local class. "
+                "Use evaluated field types."
+            )
+        bases = vars(declaration).get("__orig_bases__")
+        if bases is None:
+            raise SchemaError(
+                f"cannot resolve deferred TypedDict field {deferred!r} without its declaration bases. "
+                "Use evaluated field types."
+            )
+        for base in bases:
+            if isinstance(base, type) and typing.is_typeddict(base):
+                pending.append((base, inspect.get_annotations(base, eval_str=False)))
 
 
 def _unavailable_binding(name: str) -> typing.NoReturn:
