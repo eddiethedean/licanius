@@ -23,7 +23,7 @@ Run `python scripts/prepare_docs.py` again after editing source Markdown or addi
 
 ## Visual design
 
-The public guide lives in `docs/guide/` and the versioned public API reference is `docs/API.md`. Keep the root README quick starts compatible with the supported release, and put future proposals in the engineering contract, roadmap, or phase plans. Package metadata and README links on PyPI point to the documentation for the package version, such as `/en/v0.4.0/`. Staging rewrites these destinations to local guide pages in the selected documentation version, while preserving immutable benchmark images and historical evidence links.
+The public guide lives in `docs/guide/` and the versioned public API reference is `docs/API.md`. Keep the root README quickstarts compatible with the version they target. Put future proposals in the engineering contract, roadmap, or phase plans. Staging uses the README's versioned Documentation link to preview the intended release and rewrites its destinations to local pages. At publication, the release preflight verifies that the README and package metadata both point to the documentation for the package version, such as `/en/v0.7.0/`.
 
 The site presentation lives in `docs_theme/main.html` and `docs/assets/licanius.css`. The homepage leads to all shipped input routes. Archive evidence carries a lower search boost than the current guides. Each reference describes its own version's public signatures.
 

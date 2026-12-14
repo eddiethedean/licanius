@@ -4,6 +4,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PySlice, PyString};
 
 use crate::NativeProducerError;
+use crate::errors::internal_error;
 
 pub(super) fn changed_dictionary<'py>(
     dictionary: &Bound<'py, PyDict>,
@@ -18,7 +19,8 @@ pub(super) fn changed_dictionary<'py>(
         let changed = PyDict::new(py);
         for (key, conversion) in field_keys.iter().zip(conversions) {
             // Every slot is present and changed, and original key identity was verified.
-            let value = conversion.expect("all field values changed");
+            let value = conversion
+                .ok_or_else(|| internal_error("changed row is missing a converted field"))?;
             changed.set_item(key.bind(py), box_scalar(py, value)?)?;
         }
         Ok(changed)
@@ -98,7 +100,7 @@ impl<'a, 'py> NormalizedRows<'a, 'py> {
             }
             self.output
                 .as_ref()
-                .expect("changed row has an output list")
+                .ok_or_else(|| internal_error("normalized list was not staged"))?
                 .append(changed)?;
         } else if let Some(output) = &self.output {
             output.append(row)?;

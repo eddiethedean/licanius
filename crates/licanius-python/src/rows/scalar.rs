@@ -3,7 +3,7 @@ use licanius_core::{CompiledField, ErrorCode, PreparedRule, PrimitiveType, Scala
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBoolMethods, PyFloat, PyFloatMethods, PyInt, PyString};
 
-use crate::scalar_conversion::{
+use licanius_core::scalar_conversion::{
     MAX_TEXT_TOKEN_CHARS, float_for_target, float_to_integer, parse_text_value,
     signed_integer_to_float, supports_integer, supports_unsigned, unsigned_integer_to_float,
 };
@@ -60,7 +60,7 @@ impl RowRule {
     }
 
     #[inline]
-    fn strict(self, value: &Bound<'_, PyAny>) -> Option<ErrorCode> {
+    fn strict(self, value: &Bound<'_, PyAny>) -> Option<Option<ErrorCode>> {
         macro_rules! integer {
             ($t:ty, $lo:ident, $hi:ident) => {{
                 if !value.is_exact_instance_of::<PyInt>() {
@@ -73,7 +73,7 @@ impl RowRule {
                 }
             }};
         }
-        match self {
+        Some(match self {
             Self::U8(lo, hi) => integer!(u8, lo, hi),
             Self::U16(lo, hi) => integer!(u16, lo, hi),
             Self::U32(lo, hi) => integer!(u32, lo, hi),
@@ -118,8 +118,8 @@ impl RowRule {
                     }
                 }
             },
-            Self::General | Self::Variable => unreachable!("fallback handled by caller"),
-        }
+            Self::General | Self::Variable => return None,
+        })
     }
 
     #[inline]
@@ -165,10 +165,7 @@ impl RowRule {
         self,
         value: &Bound<'_, PyAny>,
     ) -> Option<Option<ErrorCode>> {
-        if matches!(self, Self::General | Self::Variable) {
-            return None;
-        }
-        let code = self.strict(value);
+        let code = self.strict(value)?;
         (!COERCE || code != Some(ErrorCode::TypeMismatch)).then_some(code)
     }
 

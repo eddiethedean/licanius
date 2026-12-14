@@ -153,6 +153,21 @@ impl ScalarRuleDeclaration {
 }
 
 impl ScalarRules {
+    /// Whether checking for nonempty text suffices once UTF-8 is validated.
+    pub fn is_only_minimum_one_char(&self) -> bool {
+        self.primitive.is_text()
+            && self.length.min == Some(1)
+            && self.length.max.is_none()
+            && self.byte_length == LengthLimits::default()
+            && !self.not_blank
+            && self.prefix.is_none()
+            && self.suffix.is_none()
+            && self.substring.is_none()
+            && self.membership.is_none()
+            && self.pattern.is_none()
+            && self.format.is_none()
+    }
+
     pub(crate) fn compile(
         mut decl: ScalarRuleDeclaration,
         ty: PrimitiveType,

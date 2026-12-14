@@ -1,4 +1,5 @@
 //! Serial traversal of exact Python dictionaries and one-pass producers.
+use crate::errors::internal_error;
 use licanius_core::{CompiledSchema, ErrorCode, checked_count_add, prefix_has_room};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyString};
@@ -10,6 +11,7 @@ use crate::errors::{
 };
 use crate::protocol::row_iterator;
 
+pub(crate) mod nested;
 mod output;
 pub(crate) mod scalar;
 mod text;
@@ -19,6 +21,24 @@ use output::{NormalizedRows, changed_dictionary};
 pub(super) use scalar::RowRule;
 use workspace::{RowIssue, RowWorkspace, row_report_to_dict};
 pub(super) use workspace::{RowWorkspaceLayout, RowWorkspaceMode};
+
+fn lookup_key(
+    key: &Bound<'_, PyString>,
+    max_chars: usize,
+    lookup: impl FnOnce(&str) -> Option<usize>,
+) -> PyResult<Option<usize>> {
+    // The caller established the exact str type, so len cannot dispatch to user code.
+    if key.as_any().len()? > max_chars {
+        return Ok(None);
+    }
+    match key.to_str() {
+        Ok(name) => Ok(lookup(name)),
+        Err(error) if error.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(key.py()) => {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct RowValidationConfig<'a> {
@@ -143,7 +163,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             workspace
                 .summary
                 .as_mut()
-                .expect("enabled summary")
+                .ok_or_else(|| internal_error("row summary was not reserved"))?
                 .add(None, ErrorCode::InvalidRow, 1)
                 .map_err(|error| map_core_error(py, error, config.memory_budget))?;
         }
@@ -201,27 +221,18 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         } else if reordered_identity.is_some() {
             reordered_identity
         } else if let Ok(string) = key.cast_exact::<PyString>() {
-            // Reject keys that cannot match a declared name before requesting
-            // UTF-8, which can allocate a full encoding cache for Unicode.
-            // SAFETY: the key is a live exact str and Python is attached.
-            // The stable ABI Unicode length accessor cannot fail for this type.
-            let length = unsafe { pyo3::ffi::PyUnicode_GetLength(string.as_ptr()) } as usize;
-            if length <= config.max_field_name_chars {
-                string.to_str().ok().and_then(|name| {
-                    if config
-                        .schema
-                        .fields()
-                        .get(position)
-                        .is_some_and(|field| field.name == name)
-                    {
-                        Some(position)
-                    } else {
-                        lookup_compiled_field(config.schema, name)
-                    }
-                })
-            } else {
-                None
-            }
+            lookup_key(string, config.max_field_name_chars, |name| {
+                if config
+                    .schema
+                    .fields()
+                    .get(position)
+                    .is_some_and(|field| field.name == name)
+                {
+                    Some(position)
+                } else {
+                    lookup_compiled_field(config.schema, name)
+                }
+            })?
         } else {
             None
         };
@@ -236,17 +247,14 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             } else if let Some(code) = rule.check_prepared::<COERCE>(&value) {
                 (code, None)
             } else {
-                let field = || {
-                    config
-                        .schema
-                        .field(index)
-                        .expect("resolved schema field index")
-                };
+                let field = config
+                    .schema
+                    .field(index)
+                    .ok_or_else(|| internal_error("invalid compiled row field index"))?;
                 if matches!(rule, RowRule::Variable) {
-                    (workspace.text.validate(&value, field())?, None)
+                    (workspace.text.validate(&value, field)?, None)
                 } else {
-                    let primitive = config.schema.fields()[index].primitive;
-                    rule.validate_fallback::<COERCE>(&value, primitive, field)
+                    rule.validate_fallback::<COERCE>(&value, field.spec().primitive, || field)
                 }
             };
             if OUTPUT && build_output && code.is_none() {
@@ -267,7 +275,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                 workspace
                     .summary
                     .as_mut()
-                    .expect("enabled summary")
+                    .ok_or_else(|| internal_error("row summary was not reserved"))?
                     .add(None, code, 1)
                     .map_err(|error| map_core_error(py, error, config.memory_budget))?;
             }
@@ -292,7 +300,10 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             .and_then(|count| checked_count_add(count, extra_count))
             .ok_or_else(|| NativeCountOverflowError::new_err("validation error count overflow"))?;
     if SUMMARY && field_errors != 0 {
-        let summary = workspace.summary.as_mut().expect("enabled summary");
+        let summary = workspace
+            .summary
+            .as_mut()
+            .ok_or_else(|| internal_error("row summary was not reserved"))?;
         for (index, code) in workspace.codes.iter().enumerate() {
             if let Some(code) = code {
                 summary
@@ -351,6 +362,77 @@ pub(super) enum RowInput<'a, 'py> {
     },
 }
 
+impl<'a, 'py> RowInput<'a, 'py> {
+    fn source(self) -> &'a Bound<'py, PyAny> {
+        match self {
+            Self::Single(row) | Self::Many { rows: row, .. } => row,
+        }
+    }
+
+    fn preflight(self) -> PyResult<bool> {
+        let Self::Many { rows, max_rows } = self else {
+            return Ok(false);
+        };
+        if rows.is_instance_of::<PyDict>()
+            || rows.is_instance_of::<PyString>()
+            || rows.is_instance_of::<PyBytes>()
+        {
+            return Err(NativeUnsupportedInputError::new_err(
+                "rows must be an iterable of exact dictionaries",
+            ));
+        }
+        if let Ok(list) = rows.cast_exact::<PyList>() {
+            if let Some(limit) = max_rows
+                && list.len() > limit
+            {
+                return Err(InputLimit::Rows.exceeded(rows.py(), limit));
+            }
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn open(self, exact_list: bool) -> PyResult<Option<Bound<'py, pyo3::types::PyIterator>>> {
+        match self {
+            Self::Single(_) => Ok(None),
+            Self::Many { rows, .. } if exact_list => rows.try_iter().map(Some),
+            Self::Many { rows, .. } => row_iterator(rows).map(Some),
+        }
+    }
+
+    fn next(
+        self,
+        iterator: &mut Option<Bound<'py, pyo3::types::PyIterator>>,
+        row_number: usize,
+        stop_at_list_limit: bool,
+    ) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let py = self.source().py();
+        if row_number.is_multiple_of(1024) {
+            py.check_signals()?;
+        }
+        match self {
+            Self::Single(row) => Ok((row_number == 0).then(|| row.clone())),
+            Self::Many { max_rows, .. } => {
+                let limit = max_rows.filter(|&limit| row_number >= limit);
+                if limit.is_some() && stop_at_list_limit {
+                    return Ok(None);
+                }
+                let next = iterator
+                    .as_mut()
+                    .ok_or_else(|| internal_error("row iterator was not opened"))?
+                    .next()
+                    .transpose()?;
+                if let Some(limit) = limit
+                    && next.is_some()
+                {
+                    return Err(InputLimit::Rows.exceeded(py, limit));
+                }
+                Ok(next)
+            }
+        }
+    }
+}
+
 pub(super) fn validate<'py>(
     input: RowInput<'_, 'py>,
     config: RowValidationConfig<'_>,
@@ -386,37 +468,12 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     config: RowValidationConfig<'_>,
     output_source: Option<&Bound<'py, PyList>>,
 ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
-    let (source, single, max_rows) = match input {
-        RowInput::Single(row) => (row, true, None),
-        RowInput::Many { rows, max_rows } => (rows, false, max_rows),
-    };
+    let source = input.source();
     let py = source.py();
     let schema = config.schema;
     let max_errors = config.max_errors;
     let memory_budget = config.memory_budget;
-    if !single
-        && (source.is_instance_of::<PyDict>()
-            || source.is_instance_of::<PyString>()
-            || source.is_instance_of::<PyBytes>())
-    {
-        return Err(NativeUnsupportedInputError::new_err(
-            "rows must be an iterable of exact dictionaries",
-        ));
-    }
-    let source_list = if !single && source.is_exact_instance_of::<PyList>() {
-        Some(
-            source
-                .cast::<PyList>()
-                .map_err(|_| NativeUnsupportedInputError::new_err("rows must be an exact list"))?,
-        )
-    } else {
-        None
-    };
-    if let (Some(list), Some(limit)) = (source_list.as_ref(), max_rows)
-        && list.len() > limit
-    {
-        return Err(InputLimit::Rows.exceeded(py, limit));
-    }
+    let exact_list = input.preflight()?;
     let mode = if OUTPUT {
         RowWorkspaceMode::Normalize
     } else {
@@ -442,44 +499,9 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     }
 
     let mut output = output_source.map(NormalizedRows::new);
-    let mut iterator = if single {
-        None
-    } else if source_list.is_some() {
-        Some(source.try_iter()?)
-    } else {
-        Some(row_iterator(source)?)
-    };
-    const ROW_SIGNAL_CHECK_INTERVAL: usize = 1024;
+    let mut next = input.open(exact_list)?;
     let mut row_number = 0usize;
-    loop {
-        if row_number.is_multiple_of(ROW_SIGNAL_CHECK_INTERVAL) {
-            py.check_signals()?;
-        }
-        let row = if single {
-            if row_number > 0 {
-                break;
-            }
-            source.clone()
-        } else {
-            if max_rows.is_some_and(|limit| row_number >= limit) {
-                if source_list.is_some() {
-                    break;
-                }
-                match iterator.as_mut().expect("row iterator exists").next() {
-                    None => break,
-                    Some(Err(error)) => return Err(error),
-                    Some(Ok(_probe)) => {
-                        let limit = max_rows.unwrap_or_default();
-                        return Err(InputLimit::Rows.exceeded(py, limit));
-                    }
-                }
-            }
-            match iterator.as_mut().expect("row iterator exists").next() {
-                None => break,
-                Some(Err(error)) => return Err(error),
-                Some(Ok(row)) => row,
-            }
-        };
+    while let Some(row) = input.next(&mut next, row_number, exact_list)? {
         let row_index = u64::try_from(row_number)
             .map_err(|_| NativeCountOverflowError::new_err("row index overflow"))?;
         let scanned = scan_row::<COERCE, OUTPUT, SUMMARY>(

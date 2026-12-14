@@ -1,51 +1,134 @@
 import re
+import tomllib
 from pathlib import Path
+
+from scripts.prepare_docs import documentation_version
 
 
 def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
-    example, = examples
-    namespace = {"__name__": "__main__"}
-    exec(compile(example, "README.md Python record example", "exec"), namespace)
-    assert capsys.readouterr().out.strip() == "2 True\n1 reading lower_bound"
-    assert "pa" not in namespace
+    expected = (
+        ("", True),  # Nested Python, Arrow, and JSON
+        ("3 1", True),
+        ("2 True\n1 reading lower_bound", False),
+        ("", False),
+        ("", False),
+        ("2 2", True),
+    )
+    for number, (example, (output, uses_arrow)) in enumerate(zip(examples, expected, strict=True), start=1):
+        namespace = {"__name__": "__main__"}
+        exec(compile(example, f"README.md example {number}", "exec"), namespace)
+        assert capsys.readouterr().out.strip() == output
+        assert ("pa" in namespace) == uses_arrow
 
 
-def test_readme_json_benchmark_matches_release_evidence():
+def test_readme_nested_json_benchmark_matches_candidate_evidence():
     import gzip
     import json
 
     root = Path(__file__).resolve().parents[1]
     readme = (root / "README.md").read_text(encoding="utf-8")
     section = readme.split("</a>Benchmarks\n", 1)[1].split("\n## ", 1)[0]
-    with gzip.open(root / "docs/releases/0.6.0-optimized-linux-x86_64.json.gz", "rt") as handle:
+    config = tomllib.loads((root / "docs/site-benchmarks.toml").read_text(encoding="utf-8"))
+    evidence_path = root / config["0.7.0"]["record"]
+    with gzip.open(evidence_path, "rt") as handle:
         evidence = json.load(handle)
-    assert evidence["distribution_manifest"]["version"] == "0.6.0"
-    runs = evidence["runs"]
-    primary = runs["primary"]
-    assert primary["rows"] == 1_000_000 and primary["mode"] == "strict"
-    for engine in ("native", "python_json_rows"):
-        median_ms = primary["medians"][engine]["median_ns"] / 1_000_000
-        assert f"**{median_ms:.3f} ms**" in section
-    assert {(run["error_count"], run["retained_errors"]) for run in primary["runs"]} == {(1000, 100)}
-    capacity, = set(evidence["summary"]["managed_bytes_at_100k_1m_5m"])
+    sessions = [evidence[f"peer-{index}"] for index in (0, 1)]
+    primary = [
+        next(case for case in session["cases"] if case["workload"] == "json_scan" and case["rows"] == 500_000)
+        for session in sessions
+    ]
+    repeated = [
+        next(case for case in session["cases"] if case["workload"] == "json_output" and case["variant"] == "valid")
+        for session in sessions
+    ]
+    for cases, route in (
+        (primary, "candidate/native_json"),
+        (repeated, "candidate/native_json"),
+        (repeated, "candidate/msgspec_typed_dict"),
+    ):
+        samples = [case["summary"][route]["median_ns"] / 1e6 for case in cases]
+        assert f"{min(samples):.3f}–{max(samples):.3f} ms" in section
+    runs = [run for case in primary for run in case["runs"]["candidate/native_json"]]
+    assert {(run["findings"], len(run["retained_findings"])) for run in runs} == {(500, 100)}
+    cases = evidence["workspace"]["cases"]
+    compact = [case for case in cases if case["workload"] == "compact"]
+    assert {case["rows"] for case in compact} == {100_000, 1_000_000, 5_000_000}
+    capacity, = {run["managed_bytes"] for case in compact for run in case["runs"]["candidate/native_json"]}
     assert f"**{capacity:,} bytes**" in section
+    reference = evidence["published_flat_reference"]["results"]["published"]["managed_bytes"]
+    assert capacity <= reference
+    default_output = {run["managed_bytes"] for case in repeated for run in case["runs"]["candidate/native_json"]}
+    cache_case, = evidence["cache-opt-in"]["cases"]
+    assert cache_case["fixture"] == repeated[0]["fixture"] == repeated[1]["fixture"]
+    assert evidence["cache-opt-in"]["candidate"] == sessions[0]["candidate"]
+    cache_runs = cache_case["runs"]["candidate/native_json"]
+    assert all(run["large_string_cache"] and run["output_rows"] == 10_000 for run in cache_runs)
+    expanded_output = {run["managed_bytes"] for run in cache_runs}
+    assert max(default_output) <= reference < min(expanded_output)
+
+
+def test_candidate_evidence_matches_ci_manifest_and_primary_oracle():
+    import gzip
+    import hashlib
+    import json
+
+    releases = Path(__file__).resolve().parents[1] / "docs/releases"
+    raw = (releases / "0.7.0-macos-arm64.json.gz").read_bytes()
+    assert hashlib.sha256(raw).hexdigest() in (releases / "0.7.0.md").read_text(encoding="utf-8")
+    evidence = json.loads(gzip.decompress(raw))
+    manifest = json.loads((releases / "0.7.0-ci-manifest.json").read_bytes())
+    wheel = evidence["peer-1"]["candidate"]
+    assert manifest["version"] == "0.7.0" and len(manifest["files"]) == 9
+    assert manifest["commit"] == wheel["source_revision"]
+    assert manifest["files"][wheel["filename"]] == wheel["sha256"]
+    expected = [[row, ["products", 9, "quantity"], "lower_bound"] for row in range(999, 100_000, 1_000)]
+    for key in ("peer-0", "peer-1"):
+        session = evidence[key]
+        assert session["complete"]
+        primary, = (case for case in session["cases"]
+                    if case["workload"] == "json_scan" and case["rows"] == 500_000)
+        for route in ("candidate/native_json", "candidate/decoded_rows"):
+            runs = primary["runs"][route]
+            assert len(runs) == 3
+            for run in runs:
+                assert len(run["samples_ns"]) == 5
+                assert run["findings"] == 500 and run["retained_findings"] == expected
 
 
 def test_readme_badges_and_hosted_guide_links():
-    import tomllib
-
     root = Path(__file__).resolve().parents[1]
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     readme = (root / "README.md").read_text(encoding="utf-8")
+    docs_version = documentation_version(root)
+    docs_url = f"https://licanius.readthedocs.io/en/v{docs_version}/"
+    package_docs_url = f"https://licanius.readthedocs.io/en/v{project['version']}/"
+    assert project["urls"]["Documentation"] == package_docs_url
+    assert project["urls"]["Changelog"] == package_docs_url + "CHANGELOG/"
+    assert (root / f"docs/releases/{docs_version}.md").is_file()
     intro = readme.partition("\n## ")[0]
     badges = re.findall(r"\[!\[([^\]]+)\]\((https://[^)]+)\)\]\((https://[^)]+)\)", intro)
     assert {name for name, _, _ in badges} == {
         "PyPI version", "Documentation status", "CI status", "MIT license",
     }
+    assert f"[Documentation]({docs_url})" in intro
+    assert next(url for name, _, url in badges if name == "Documentation status") == docs_url
     for path in ("docs/BENCHMARKS/", "docs/API/", "docs/guide/RESOURCES/"):
-        assert project["urls"]["Documentation"] + path in readme
+        assert docs_url + path in readme
+    for link in re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", readme):
+        assert link.startswith(docs_url)
+    assert not re.search(r"\]\((?:\./)?docs/", readme)
+
+
+def test_install_pins_match_documentation_version():
+    root = Path(__file__).resolve().parents[1]
+    docs_version = documentation_version(root)
+    for path in ("README.md", "docs/guide/INSTALL.md"):
+        content = (root / path).read_text(encoding="utf-8")
+        assert set(re.findall(r'"licanius==([0-9]+(?:\.[0-9]+)+)"', content)) == {docs_version}
+    rust = (root / "docs/guide/RUST.md").read_text(encoding="utf-8")
+    assert f'licanius-core = "={docs_version}"' in rust
 
 
 def test_readme_benchmark_claims_match_versioned_evidence():

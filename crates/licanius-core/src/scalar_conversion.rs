@@ -3,17 +3,17 @@
 //! Python object extraction stays at the row adapter boundary. JSON numbers
 //! retain their source lexeme and token kind, while decoded numeric strings
 //! use the separate text grammar below.
-use licanius_core::{ErrorCode, PrimitiveType, ScalarValue};
+use crate::{ErrorCode, PrimitiveType, ScalarValue};
 
-pub(crate) const MAX_TEXT_TOKEN_CHARS: usize = 128;
+pub const MAX_TEXT_TOKEN_CHARS: usize = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum JsonNumberKind {
+pub enum JsonNumberKind {
     Integer,
     FractionOrExponent,
 }
 
-pub(crate) fn supports_integer(primitive: PrimitiveType) -> bool {
+pub fn supports_integer(primitive: PrimitiveType) -> bool {
     matches!(
         primitive,
         PrimitiveType::UInt8
@@ -27,7 +27,7 @@ pub(crate) fn supports_integer(primitive: PrimitiveType) -> bool {
     )
 }
 
-pub(crate) fn supports_unsigned(primitive: PrimitiveType) -> bool {
+pub fn supports_unsigned(primitive: PrimitiveType) -> bool {
     matches!(
         primitive,
         PrimitiveType::UInt8
@@ -37,7 +37,7 @@ pub(crate) fn supports_unsigned(primitive: PrimitiveType) -> bool {
     )
 }
 
-pub(crate) fn signed_integer_to_float(value: i64) -> Result<f64, ErrorCode> {
+pub fn signed_integer_to_float(value: i64) -> Result<f64, ErrorCode> {
     let converted = value as f64;
     if converted as i128 != value as i128 {
         return Err(ErrorCode::PrecisionLoss);
@@ -45,7 +45,7 @@ pub(crate) fn signed_integer_to_float(value: i64) -> Result<f64, ErrorCode> {
     Ok(converted)
 }
 
-pub(crate) fn unsigned_integer_to_float(value: u64) -> Result<f64, ErrorCode> {
+pub fn unsigned_integer_to_float(value: u64) -> Result<f64, ErrorCode> {
     let converted = value as f64;
     if converted as u128 != value as u128 {
         return Err(ErrorCode::PrecisionLoss);
@@ -53,10 +53,7 @@ pub(crate) fn unsigned_integer_to_float(value: u64) -> Result<f64, ErrorCode> {
     Ok(converted)
 }
 
-pub(crate) fn float_for_target(
-    value: f64,
-    primitive: PrimitiveType,
-) -> Result<ScalarValue, ErrorCode> {
+pub fn float_for_target(value: f64, primitive: PrimitiveType) -> Result<ScalarValue, ErrorCode> {
     if !value.is_finite() {
         return Err(ErrorCode::NonFinite);
     }
@@ -75,10 +72,7 @@ pub(crate) fn float_for_target(
     Ok(ScalarValue::Float(narrowed as f64))
 }
 
-pub(crate) fn float_to_integer(
-    value: f64,
-    primitive: PrimitiveType,
-) -> Result<ScalarValue, ErrorCode> {
+pub fn float_to_integer(value: f64, primitive: PrimitiveType) -> Result<ScalarValue, ErrorCode> {
     // Narrow integer maxima are exactly representable in binary64. For the
     // 64-bit domains, the upper-exclusive power of two is exact instead.
     let in_range = match primitive {
@@ -109,10 +103,7 @@ pub(crate) fn float_to_integer(
 
 /// Convert decoded numeric text. This grammar intentionally remains separate
 /// from JSON number lexemes: strings such as `"1.0"` are not integer tokens.
-pub(crate) fn parse_text_value(
-    text: &str,
-    primitive: PrimitiveType,
-) -> Result<ScalarValue, ErrorCode> {
+pub fn parse_text_value(text: &str, primitive: PrimitiveType) -> Result<ScalarValue, ErrorCode> {
     if text.chars().count() > MAX_TEXT_TOKEN_CHARS {
         return Err(ErrorCode::InvalidToken);
     }
@@ -174,7 +165,7 @@ pub(crate) fn parse_text_value(
 }
 
 /// Convert a scanned JSON numeric lexeme without first erasing its token kind.
-pub(crate) fn parse_json_number(
+pub fn parse_json_number(
     token: &str,
     kind: JsonNumberKind,
     primitive: PrimitiveType,
@@ -290,7 +281,7 @@ mod tests {
     use super::{
         JsonNumberKind, float_for_target, float_to_integer, parse_json_number, parse_text_value,
     };
-    use licanius_core::{ErrorCode, PrimitiveType, ScalarValue};
+    use crate::{ErrorCode, PrimitiveType, ScalarValue};
 
     #[test]
     fn json_lexeme_kind_and_decoded_numeric_text_remain_distinct() {

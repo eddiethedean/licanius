@@ -3,3 +3,9 @@ kind = "flat_json"
 record = "docs/releases/0.6.0-optimized-linux-x86_64.json.gz"
 release_section = "docs/releases/0.6.0/#linux-x86-64-performance"
 host = "Ubuntu 24.04 on a GitHub-hosted runner"
+
+["0.7.0"]
+kind = "nested_json"
+record = "docs/releases/0.7.0-macos-arm64.json.gz"
+release_section = "docs/releases/0.7.0/#installed-wheel-measurements"
+host = "one macOS ARM64 host"

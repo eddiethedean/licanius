@@ -1,0 +1,6576 @@
+{
+  "complete": true,
+  "suite": "all",
+  "rounds": 3,
+  "reps": 5,
+  "max_rows": 500000,
+  "cap": 100,
+  "workers": 1,
+  "source_commit": "373e237e0da37457a402eb0dba1fee134e60f6dc",
+  "runner_sha256": "e0bc9d4aa3cb336de29c7c4142a9fea5de4aee1f34f2aca79600399cc46e7708",
+  "candidate": {
+    "filename": "licanius-0.6.0-cp311-abi3-macosx_11_0_arm64.whl",
+    "sha256": "9f984436fefc66ad06123933890d653a96db197d58fd544b33922ca357dbeda7",
+    "native_module_sha256": "d9f7a7d71a2abeba9e4243d401fa4d18a929c4a8c5d8fe5b29f8d7b5c45b7f48",
+    "source_revision": "373e237e0da37457a402eb0dba1fee134e60f6dc",
+    "source_patch_sha256": "a15b183e46d896a594b7ed8df8a19b0b72c0e625f6ee0809eece9868d7a592d1",
+    "build_flags": "maturin build --release --locked"
+  },
+  "previous_phase_0_7_candidate": {
+    "filename": "licanius-0.6.0-cp311-abi3-macosx_11_0_arm64.whl",
+    "sha256": "d3017380f71f73b688844af5238a3fe071b76519af22d456e5c4889ba3cf8483",
+    "native_module_sha256": "82bf8bf5607e9bed23011ea91b4adb429700b9fa82a45d6833f0071764427804",
+    "source_revision": "373e237e0da37457a402eb0dba1fee134e60f6dc plus Python slot ownership",
+    "build_flags": "maturin build --release --locked"
+  },
+  "published_0_6_0": null,
+  "host": {
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "cpu": "arm",
+    "logical_cpus": 12,
+    "ram_bytes": 25769803776,
+    "available_ram_bytes_at_start": 6603915264,
+    "load_at_start": [
+      4.6064453125,
+      4.3173828125,
+      3.12841796875
+    ]
+  },
+  "python": "3.11.14 (main, Oct  9 2025, 16:16:55) [Clang 17.0.0 (clang-1700.6.3.2)]",
+  "dependencies": {
+    "pydantic": "2.13.4",
+    "pydantic-core": "2.46.4",
+    "msgspec": "0.20.0",
+    "pyarrow": "23.0.1",
+    "polars": "1.39.3",
+    "psutil": "7.2.2",
+    "typing-extensions": "4.15.0"
+  },
+  "command": [
+    "/private/tmp/licanius-phase07-replay-venv/bin/python",
+    "benchmarks/run_phase_07.py",
+    "--wheel",
+    "/private/tmp/licanius-phase07-direct/licanius-0.6.0-cp311-abi3-macosx_11_0_arm64.whl",
+    "--previous-python",
+    "/private/tmp/licanius-phase07-owned-venv/bin/python",
+    "--previous-wheel",
+    "/private/tmp/licanius-phase07-owned/licanius-0.6.0-cp311-abi3-macosx_11_0_arm64.whl",
+    "--previous-revision",
+    "373e237e0da37457a402eb0dba1fee134e60f6dc plus Python slot ownership",
+    "--case",
+    "json_scan:500000:sparse",
+    "--case",
+    "json_output:10000:valid",
+    "--case",
+    "json_scan:10000:reversed",
+    "--case",
+    "json_scan:10000:shuffled",
+    "--engine",
+    "native_json",
+    "--rounds",
+    "3",
+    "--reps",
+    "5",
+    "--max-rows",
+    "500000",
+    "--output",
+    "/private/tmp/licanius-phase07-direct.json"
+  ],
+  "cases": [
+    {
+      "workload": "json_scan",
+      "rows": 500000,
+      "variant": "sparse",
+      "width": 10,
+      "depth": 1,
+      "child_models": 6000000,
+      "list_elements": 7000000,
+      "scalar_leaves": 19500000,
+      "runs": {
+        "candidate/native_json": [
+          {
+            "findings": 500,
+            "retained_findings": [
+              [
+                999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                1999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                2999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                3999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                4999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                5999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                6999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                7999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                8999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                9999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                10999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                11999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                12999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                13999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                14999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                15999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                16999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                17999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                18999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                19999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                20999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                21999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                22999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                23999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                24999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                25999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                26999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                27999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                28999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                29999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                30999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                31999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                32999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                33999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                34999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                35999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                36999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                37999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                38999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                39999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                40999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                41999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                42999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                43999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                44999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                45999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                46999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                47999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                48999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                49999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                50999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                51999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                52999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                53999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                54999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                55999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                56999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                57999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                58999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                59999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                60999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                61999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                62999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                63999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                64999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                65999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                66999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                67999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                68999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                69999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                70999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                71999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                72999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                73999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                74999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                75999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                76999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                77999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                78999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                79999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                80999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                81999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                82999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                83999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                84999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                85999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                86999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                87999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                88999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                89999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                90999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                91999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                92999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                93999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                94999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                95999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                96999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                97999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                98999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                99999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ]
+            ],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 341000001,
+            "engine_setup_ns": 1150375,
+            "warmup_ns": 2294310333,
+            "samples_ns": [
+              2252530083,
+              2299109416,
+              2262140500,
+              2252940041,
+              2296771500
+            ],
+            "cpu_samples_ns": [
+              2252244000,
+              2298845000,
+              2261979000,
+              2252688000,
+              2296572000
+            ],
+            "process_hwm_bytes": 374308864,
+            "input_ready_rss_bytes": 373686272,
+            "sampled_first_call_peak_rss_bytes": 374079488,
+            "sampled_rss_increase_bytes": 393216
+          },
+          {
+            "findings": 500,
+            "retained_findings": [
+              [
+                999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                1999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                2999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                3999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                4999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                5999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                6999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                7999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                8999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                9999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                10999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                11999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                12999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                13999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                14999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                15999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                16999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                17999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                18999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                19999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                20999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                21999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                22999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                23999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                24999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                25999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                26999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                27999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                28999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                29999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                30999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                31999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                32999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                33999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                34999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                35999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                36999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                37999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                38999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                39999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                40999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                41999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                42999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                43999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                44999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                45999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                46999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                47999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                48999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                49999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                50999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                51999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                52999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                53999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                54999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                55999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                56999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                57999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                58999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                59999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                60999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                61999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                62999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                63999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                64999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                65999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                66999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                67999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                68999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                69999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                70999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                71999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                72999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                73999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                74999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                75999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                76999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                77999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                78999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                79999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                80999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                81999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                82999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                83999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                84999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                85999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                86999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                87999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                88999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                89999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                90999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                91999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                92999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                93999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                94999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                95999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                96999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                97999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                98999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                99999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ]
+            ],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 341000001,
+            "engine_setup_ns": 1186792,
+            "warmup_ns": 2316274208,
+            "samples_ns": [
+              2309685250,
+              2285307250,
+              2280693667,
+              2301925583,
+              2326145375
+            ],
+            "cpu_samples_ns": [
+              2309340000,
+              2284648000,
+              2280498000,
+              2301741000,
+              2325993000
+            ],
+            "process_hwm_bytes": 374292480,
+            "input_ready_rss_bytes": 373702656,
+            "sampled_first_call_peak_rss_bytes": 374079488,
+            "sampled_rss_increase_bytes": 376832
+          },
+          {
+            "findings": 500,
+            "retained_findings": [
+              [
+                999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                1999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                2999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                3999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                4999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                5999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                6999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                7999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                8999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                9999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                10999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                11999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                12999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                13999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                14999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                15999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                16999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                17999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                18999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                19999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                20999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                21999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                22999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                23999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                24999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                25999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                26999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                27999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                28999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                29999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                30999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                31999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                32999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                33999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                34999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                35999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                36999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                37999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                38999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                39999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                40999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                41999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                42999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                43999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                44999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                45999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                46999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                47999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                48999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                49999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                50999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                51999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                52999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                53999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                54999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                55999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                56999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                57999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                58999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                59999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                60999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                61999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                62999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                63999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                64999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                65999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                66999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                67999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                68999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                69999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                70999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                71999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                72999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                73999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                74999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                75999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                76999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                77999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                78999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                79999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                80999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                81999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                82999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                83999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                84999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                85999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                86999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                87999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                88999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                89999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                90999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                91999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                92999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                93999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                94999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                95999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                96999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                97999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                98999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                99999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ]
+            ],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 341000001,
+            "engine_setup_ns": 1304000,
+            "warmup_ns": 2335017167,
+            "samples_ns": [
+              2305255084,
+              2333843041,
+              2307975958,
+              2280426375,
+              2315461875
+            ],
+            "cpu_samples_ns": [
+              2305124000,
+              2328896000,
+              2307453000,
+              2280276000,
+              2315078000
+            ],
+            "process_hwm_bytes": 373948416,
+            "input_ready_rss_bytes": 373309440,
+            "sampled_first_call_peak_rss_bytes": 373702656,
+            "sampled_rss_increase_bytes": 393216
+          }
+        ],
+        "previous_phase_0_7_candidate/native_json": [
+          {
+            "findings": 500,
+            "retained_findings": [
+              [
+                999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                1999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                2999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                3999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                4999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                5999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                6999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                7999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                8999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                9999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                10999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                11999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                12999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                13999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                14999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                15999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                16999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                17999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                18999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                19999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                20999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                21999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                22999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                23999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                24999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                25999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                26999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                27999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                28999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                29999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                30999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                31999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                32999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                33999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                34999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                35999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                36999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                37999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                38999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                39999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                40999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                41999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                42999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                43999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                44999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                45999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                46999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                47999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                48999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                49999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                50999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                51999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                52999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                53999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                54999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                55999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                56999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                57999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                58999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                59999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                60999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                61999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                62999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                63999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                64999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                65999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                66999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                67999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                68999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                69999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                70999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                71999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                72999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                73999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                74999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                75999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                76999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                77999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                78999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                79999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                80999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                81999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                82999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                83999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                84999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                85999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                86999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                87999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                88999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                89999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                90999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                91999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                92999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                93999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                94999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                95999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                96999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                97999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                98999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                99999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ]
+            ],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 341000001,
+            "engine_setup_ns": 2267375,
+            "warmup_ns": 2605691250,
+            "samples_ns": [
+              2580897208,
+              2615268583,
+              2603037791,
+              2605999834,
+              2595558083
+            ],
+            "cpu_samples_ns": [
+              2580714000,
+              2614046000,
+              2602285000,
+              2605782000,
+              2595339000
+            ],
+            "process_hwm_bytes": 374325248,
+            "input_ready_rss_bytes": 373719040,
+            "sampled_first_call_peak_rss_bytes": 374030336,
+            "sampled_rss_increase_bytes": 311296
+          },
+          {
+            "findings": 500,
+            "retained_findings": [
+              [
+                999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                1999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                2999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                3999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                4999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                5999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                6999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                7999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                8999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                9999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                10999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                11999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                12999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                13999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                14999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                15999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                16999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                17999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                18999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                19999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                20999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                21999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                22999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                23999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                24999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                25999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                26999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                27999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                28999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                29999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                30999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                31999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                32999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                33999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                34999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                35999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                36999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                37999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                38999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                39999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                40999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                41999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                42999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                43999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                44999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                45999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                46999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                47999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                48999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                49999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                50999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                51999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                52999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                53999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                54999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                55999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                56999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                57999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                58999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                59999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                60999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                61999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                62999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                63999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                64999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                65999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                66999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                67999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                68999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                69999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                70999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                71999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                72999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                73999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                74999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                75999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                76999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                77999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                78999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                79999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                80999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                81999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                82999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                83999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                84999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                85999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                86999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                87999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                88999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                89999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                90999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                91999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                92999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                93999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                94999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                95999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                96999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                97999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                98999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                99999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ]
+            ],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 341000001,
+            "engine_setup_ns": 1986666,
+            "warmup_ns": 2625995542,
+            "samples_ns": [
+              2608281916,
+              2622795209,
+              2568557750,
+              2607470417,
+              2614130375
+            ],
+            "cpu_samples_ns": [
+              2607917000,
+              2622590000,
+              2568200000,
+              2607217000,
+              2613932000
+            ],
+            "process_hwm_bytes": 374358016,
+            "input_ready_rss_bytes": 373964800,
+            "sampled_first_call_peak_rss_bytes": 374276096,
+            "sampled_rss_increase_bytes": 311296
+          },
+          {
+            "findings": 500,
+            "retained_findings": [
+              [
+                999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                1999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                2999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                3999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                4999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                5999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                6999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                7999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                8999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                9999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                10999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                11999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                12999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                13999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                14999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                15999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                16999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                17999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                18999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                19999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                20999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                21999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                22999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                23999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                24999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                25999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                26999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                27999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                28999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                29999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                30999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                31999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                32999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                33999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                34999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                35999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                36999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                37999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                38999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                39999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                40999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                41999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                42999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                43999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                44999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                45999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                46999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                47999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                48999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                49999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                50999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                51999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                52999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                53999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                54999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                55999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                56999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                57999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                58999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                59999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                60999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                61999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                62999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                63999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                64999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                65999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                66999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                67999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                68999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                69999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                70999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                71999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                72999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                73999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                74999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                75999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                76999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                77999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                78999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                79999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                80999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                81999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                82999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                83999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                84999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                85999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                86999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                87999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                88999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                89999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                90999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                91999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                92999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                93999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                94999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                95999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                96999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                97999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                98999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ],
+              [
+                99999,
+                [
+                  "products",
+                  9,
+                  "quantity"
+                ],
+                "lower_bound"
+              ]
+            ],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 341000001,
+            "engine_setup_ns": 2740667,
+            "warmup_ns": 2709126542,
+            "samples_ns": [
+              2649857833,
+              2649451250,
+              2644220208,
+              2655494375,
+              2672427292
+            ],
+            "cpu_samples_ns": [
+              2649667000,
+              2649218000,
+              2642676000,
+              2655235000,
+              2672138000
+            ],
+            "process_hwm_bytes": 374325248,
+            "input_ready_rss_bytes": 373850112,
+            "sampled_first_call_peak_rss_bytes": 374145024,
+            "sampled_rss_increase_bytes": 294912
+          }
+        ]
+      },
+      "fixture": {
+        "kind": "canonical_json_fixture",
+        "json_bytes": 341000001,
+        "sha256": "3de35a889da8b86019e7a29ea594c30cc017062d43ee13539c930b10fcacf7cb"
+      },
+      "summary": {
+        "candidate/native_json": {
+          "min_ns": 2252530083,
+          "median_ns": 2299109416,
+          "max_ns": 2333843041,
+          "p90_ns": 2321871975.0,
+          "rows_per_second": 217475.51313582197,
+          "child_models_per_second": 2609706.157629864,
+          "source_bytes_per_second": 148318300.3935816
+        },
+        "previous_phase_0_7_candidate/native_json": {
+          "min_ns": 2568557750,
+          "median_ns": 2614130375,
+          "max_ns": 2672427292,
+          "p90_ns": 2653239758.2,
+          "rows_per_second": 191268.195642308,
+          "child_models_per_second": 2295218.3477076963,
+          "source_bytes_per_second": 130444909.81059046
+        }
+      }
+    },
+    {
+      "workload": "json_scan",
+      "rows": 10000,
+      "variant": "reversed",
+      "width": 10,
+      "depth": 1,
+      "child_models": 120000,
+      "list_elements": 140000,
+      "scalar_leaves": 390000,
+      "runs": {
+        "candidate/native_json": [
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 920125,
+            "warmup_ns": 52129083,
+            "samples_ns": [
+              51410375,
+              51142292,
+              51347958,
+              50979416,
+              51543291
+            ],
+            "cpu_samples_ns": [
+              51411000,
+              51136000,
+              51349000,
+              50972000,
+              51544000
+            ],
+            "process_hwm_bytes": 40042496,
+            "input_ready_rss_bytes": 39796736,
+            "sampled_first_call_peak_rss_bytes": 40026112,
+            "sampled_rss_increase_bytes": 229376
+          },
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 588041,
+            "warmup_ns": 52460708,
+            "samples_ns": [
+              51434709,
+              50634250,
+              50528458,
+              50492834,
+              51527416
+            ],
+            "cpu_samples_ns": [
+              51402000,
+              50635000,
+              50530000,
+              50494000,
+              51517000
+            ],
+            "process_hwm_bytes": 39731200,
+            "input_ready_rss_bytes": 39501824,
+            "sampled_first_call_peak_rss_bytes": 39731200,
+            "sampled_rss_increase_bytes": 229376
+          },
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 693500,
+            "warmup_ns": 51300125,
+            "samples_ns": [
+              51473166,
+              51860167,
+              52085583,
+              51932791,
+              51854792
+            ],
+            "cpu_samples_ns": [
+              51467000,
+              51861000,
+              52086000,
+              51923000,
+              51856000
+            ],
+            "process_hwm_bytes": 39763968,
+            "input_ready_rss_bytes": 39534592,
+            "sampled_first_call_peak_rss_bytes": 39763968,
+            "sampled_rss_increase_bytes": 229376
+          }
+        ],
+        "previous_phase_0_7_candidate/native_json": [
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 914042,
+            "warmup_ns": 53159916,
+            "samples_ns": [
+              52912000,
+              53195166,
+              53099667,
+              52484792,
+              52316333
+            ],
+            "cpu_samples_ns": [
+              52913000,
+              53196000,
+              53099000,
+              52478000,
+              52317000
+            ],
+            "process_hwm_bytes": 39796736,
+            "input_ready_rss_bytes": 39600128,
+            "sampled_first_call_peak_rss_bytes": 39796736,
+            "sampled_rss_increase_bytes": 196608
+          },
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 571583,
+            "warmup_ns": 53682250,
+            "samples_ns": [
+              52981250,
+              53441792,
+              53599000,
+              53556250,
+              53001208
+            ],
+            "cpu_samples_ns": [
+              52963000,
+              53436000,
+              53600000,
+              53556000,
+              52994000
+            ],
+            "process_hwm_bytes": 39321600,
+            "input_ready_rss_bytes": 39124992,
+            "sampled_first_call_peak_rss_bytes": 39321600,
+            "sampled_rss_increase_bytes": 196608
+          },
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 576291,
+            "warmup_ns": 52860792,
+            "samples_ns": [
+              52697125,
+              52147625,
+              52446083,
+              52556834,
+              51741042
+            ],
+            "cpu_samples_ns": [
+              52698000,
+              52141000,
+              52447000,
+              52504000,
+              51734000
+            ],
+            "process_hwm_bytes": 39354368,
+            "input_ready_rss_bytes": 39157760,
+            "sampled_first_call_peak_rss_bytes": 39354368,
+            "sampled_rss_increase_bytes": 196608
+          }
+        ]
+      },
+      "fixture": {
+        "kind": "canonical_json_fixture",
+        "json_bytes": 6820001,
+        "sha256": "d1840b4ce335b23d5eadb2eb9f097eb0c0745638eaeba132d2bf0fb82c51d37b"
+      },
+      "summary": {
+        "candidate/native_json": {
+          "min_ns": 50492834,
+          "median_ns": 51434709,
+          "max_ns": 52085583,
+          "p90_ns": 51903741.4,
+          "rows_per_second": 194421.24188940195,
+          "child_models_per_second": 2333054.9026728235,
+          "source_bytes_per_second": 132595306.41069631
+        },
+        "previous_phase_0_7_candidate/native_json": {
+          "min_ns": 51741042,
+          "median_ns": 52912000,
+          "max_ns": 53599000,
+          "p90_ns": 53510466.8,
+          "rows_per_second": 188993.04505594194,
+          "child_models_per_second": 2267916.5406713034,
+          "source_bytes_per_second": 128893275.62745692
+        }
+      }
+    },
+    {
+      "workload": "json_scan",
+      "rows": 10000,
+      "variant": "shuffled",
+      "width": 10,
+      "depth": 1,
+      "child_models": 120000,
+      "list_elements": 140000,
+      "scalar_leaves": 390000,
+      "runs": {
+        "candidate/native_json": [
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 746083,
+            "warmup_ns": 52919916,
+            "samples_ns": [
+              52257667,
+              52355333,
+              53006709,
+              52313875,
+              52393542
+            ],
+            "cpu_samples_ns": [
+              52259000,
+              52349000,
+              53006000,
+              52305000,
+              52395000
+            ],
+            "process_hwm_bytes": 39485440,
+            "input_ready_rss_bytes": 39256064,
+            "sampled_first_call_peak_rss_bytes": 39485440,
+            "sampled_rss_increase_bytes": 229376
+          },
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 641583,
+            "warmup_ns": 52079333,
+            "samples_ns": [
+              51860209,
+              52385167,
+              52003500,
+              52537209,
+              52496792
+            ],
+            "cpu_samples_ns": [
+              51860000,
+              52355000,
+              51997000,
+              52537000,
+              52488000
+            ],
+            "process_hwm_bytes": 39763968,
+            "input_ready_rss_bytes": 39518208,
+            "sampled_first_call_peak_rss_bytes": 39747584,
+            "sampled_rss_increase_bytes": 229376
+          },
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 617125,
+            "warmup_ns": 52331459,
+            "samples_ns": [
+              51438000,
+              51437458,
+              51707500,
+              51729667,
+              51913916
+            ],
+            "cpu_samples_ns": [
+              51430000,
+              51437000,
+              51708000,
+              51730000,
+              51907000
+            ],
+            "process_hwm_bytes": 39452672,
+            "input_ready_rss_bytes": 39223296,
+            "sampled_first_call_peak_rss_bytes": 39452672,
+            "sampled_rss_increase_bytes": 229376
+          }
+        ],
+        "previous_phase_0_7_candidate/native_json": [
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 682667,
+            "warmup_ns": 56328125,
+            "samples_ns": [
+              55345750,
+              55196333,
+              55793666,
+              55754792,
+              57250375
+            ],
+            "cpu_samples_ns": [
+              55347000,
+              55189000,
+              55795000,
+              55747000,
+              56862000
+            ],
+            "process_hwm_bytes": 39452672,
+            "input_ready_rss_bytes": 39256064,
+            "sampled_first_call_peak_rss_bytes": 39452672,
+            "sampled_rss_increase_bytes": 196608
+          },
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 612958,
+            "warmup_ns": 55934917,
+            "samples_ns": [
+              55114583,
+              55174791,
+              55319125,
+              56271083,
+              56178333
+            ],
+            "cpu_samples_ns": [
+              55114000,
+              55175000,
+              55293000,
+              56238000,
+              56179000
+            ],
+            "process_hwm_bytes": 39780352,
+            "input_ready_rss_bytes": 39583744,
+            "sampled_first_call_peak_rss_bytes": 39780352,
+            "sampled_rss_increase_bytes": 196608
+          },
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 615083,
+            "warmup_ns": 56049791,
+            "samples_ns": [
+              55639250,
+              55430417,
+              55213208,
+              55556916,
+              55545333
+            ],
+            "cpu_samples_ns": [
+              55640000,
+              55423000,
+              55205000,
+              55558000,
+              55546000
+            ],
+            "process_hwm_bytes": 39829504,
+            "input_ready_rss_bytes": 39632896,
+            "sampled_first_call_peak_rss_bytes": 39829504,
+            "sampled_rss_increase_bytes": 196608
+          }
+        ]
+      },
+      "fixture": {
+        "kind": "canonical_json_fixture",
+        "json_bytes": 6820001,
+        "sha256": "28301f2fac5fb0ea4c5b8648d04306b81e310532a86436cd40edd8b58fe0597b"
+      },
+      "summary": {
+        "candidate/native_json": {
+          "min_ns": 51437458,
+          "median_ns": 52257667,
+          "max_ns": 53006709,
+          "p90_ns": 52521042.2,
+          "rows_per_second": 191359.48032276297,
+          "child_models_per_second": 2296313.7638731557,
+          "source_bytes_per_second": 130507184.71607237
+        },
+        "previous_phase_0_7_candidate/native_json": {
+          "min_ns": 55114583,
+          "median_ns": 55545333,
+          "max_ns": 57250375,
+          "p90_ns": 56233983.0,
+          "rows_per_second": 180033.12717559907,
+          "child_models_per_second": 2160397.526107189,
+          "source_bytes_per_second": 122782610.73707129
+        }
+      }
+    },
+    {
+      "workload": "json_output",
+      "rows": 10000,
+      "variant": "valid",
+      "width": 10,
+      "depth": 1,
+      "child_models": 120000,
+      "list_elements": 140000,
+      "scalar_leaves": 390000,
+      "runs": {
+        "candidate/native_json": [
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "output_rows": 10000,
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 624500,
+            "warmup_ns": 69935834,
+            "samples_ns": [
+              70074875,
+              69364708,
+              70851000,
+              71728708,
+              65086000
+            ],
+            "cpu_samples_ns": [
+              70079000,
+              69356000,
+              70824000,
+              71731000,
+              65076000
+            ],
+            "process_hwm_bytes": 84590592,
+            "input_ready_rss_bytes": 39518208,
+            "sampled_first_call_peak_rss_bytes": 84574208,
+            "sampled_rss_increase_bytes": 45056000
+          },
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "output_rows": 10000,
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 609375,
+            "warmup_ns": 71336542,
+            "samples_ns": [
+              72927125,
+              73142958,
+              72453625,
+              74035458,
+              65918000
+            ],
+            "cpu_samples_ns": [
+              72929000,
+              73145000,
+              72446000,
+              74014000,
+              65921000
+            ],
+            "process_hwm_bytes": 84557824,
+            "input_ready_rss_bytes": 39485440,
+            "sampled_first_call_peak_rss_bytes": 84541440,
+            "sampled_rss_increase_bytes": 45056000
+          },
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "output_rows": 10000,
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 685500,
+            "warmup_ns": 72611500,
+            "samples_ns": [
+              70284500,
+              71509792,
+              73196875,
+              72879583,
+              64450458
+            ],
+            "cpu_samples_ns": [
+              70280000,
+              71512000,
+              73188000,
+              72882000,
+              64442000
+            ],
+            "process_hwm_bytes": 84262912,
+            "input_ready_rss_bytes": 39174144,
+            "sampled_first_call_peak_rss_bytes": 84246528,
+            "sampled_rss_increase_bytes": 45072384
+          }
+        ],
+        "previous_phase_0_7_candidate/native_json": [
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "output_rows": 10000,
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 626209,
+            "warmup_ns": 78597042,
+            "samples_ns": [
+              79073667,
+              77944417,
+              79945834,
+              78776750,
+              73080833
+            ],
+            "cpu_samples_ns": [
+              79067000,
+              77948000,
+              79938000,
+              78778000,
+              73070000
+            ],
+            "process_hwm_bytes": 84639744,
+            "input_ready_rss_bytes": 39583744,
+            "sampled_first_call_peak_rss_bytes": 84623360,
+            "sampled_rss_increase_bytes": 45039616
+          },
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "output_rows": 10000,
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 611917,
+            "warmup_ns": 78205417,
+            "samples_ns": [
+              78188834,
+              77877125,
+              81756042,
+              81971875,
+              73006541
+            ],
+            "cpu_samples_ns": [
+              78180000,
+              77870000,
+              81758000,
+              81962000,
+              73008000
+            ],
+            "process_hwm_bytes": 84656128,
+            "input_ready_rss_bytes": 39600128,
+            "sampled_first_call_peak_rss_bytes": 84639744,
+            "sampled_rss_increase_bytes": 45039616
+          },
+          {
+            "findings": 0,
+            "retained_findings": [],
+            "managed_bytes": 2708041,
+            "capacities": {
+              "report": 200,
+              "json_field_state": 0,
+              "sample_records": 28000,
+              "extra_key_samples": 0,
+              "schema_compatibility": 0,
+              "json_string_scratch": 262144,
+              "json_duplicate_keys": 1179648,
+              "json_parser_state": 33,
+              "nested_path": 25600,
+              "json_member_spans": 1212416
+            },
+            "output_rows": 10000,
+            "source_buffer_bytes": 6820001,
+            "engine_setup_ns": 663167,
+            "warmup_ns": 79453209,
+            "samples_ns": [
+              78946042,
+              80675958,
+              78507334,
+              79815750,
+              73025042
+            ],
+            "cpu_samples_ns": [
+              78937000,
+              80679000,
+              78486000,
+              79818000,
+              73027000
+            ],
+            "process_hwm_bytes": 84328448,
+            "input_ready_rss_bytes": 39256064,
+            "sampled_first_call_peak_rss_bytes": 84312064,
+            "sampled_rss_increase_bytes": 45056000
+          }
+        ]
+      },
+      "fixture": {
+        "kind": "canonical_json_fixture",
+        "json_bytes": 6820001,
+        "sha256": "44782279810921367f24bfeb66d6a8a5dbc163d14778fb73e0857b7165fcda0a"
+      },
+      "summary": {
+        "candidate/native_json": {
+          "min_ns": 64450458,
+          "median_ns": 71509792,
+          "max_ns": 74035458,
+          "p90_ns": 73175308.2,
+          "rows_per_second": 139840.9884900798,
+          "child_models_per_second": 1678091.8618809576,
+          "source_bytes_per_second": 95371568.13433327
+        },
+        "previous_phase_0_7_candidate/native_json": {
+          "min_ns": 73006541,
+          "median_ns": 78776750,
+          "max_ns": 81971875,
+          "p90_ns": 81324008.4,
+          "rows_per_second": 126941.00734036375,
+          "child_models_per_second": 1523292.088084365,
+          "source_bytes_per_second": 86573779.70022881
+        }
+      }
+    }
+  ],
+  "comparison_criteria": {
+    "primary": "Exact findings; compare medians and spread at 500K rows without a speed multiplier.",
+    "flat_regression_investigation_threshold_percent": 15,
+    "workspace": "Exact managed-byte equality at fixed schema, cap, and workers as row counts grow.",
+    "release_gate_evidence": false
+  },
+  "toolchain": "rustc 1.96.0 (ac68faa20 2026-05-25)\nbinary: rustc\ncommit-hash: ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96\ncommit-date: 2026-05-25\nhost: aarch64-apple-darwin\nrelease: 1.96.0\nLLVM version: 22.1.2"
+}

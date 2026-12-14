@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
-from typing import Annotated
+from dataclasses import MISSING, dataclass, field, fields
+from typing import TYPE_CHECKING, Annotated, cast
 
-from . import _native, _schema_cache
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
+from . import _native as _native
+from . import _schema_cache
+from ._bridge import (
+    _option_int,
+    _report_from_native,
+    _schema_report_from_native,
+    _summary_option,
+    _translate_native_error,
+    _workers_option,
+    _workspace_estimate_from_native,
+)
 
 
 class LicaniusError(Exception):
@@ -29,7 +41,7 @@ class LimitExceededError(LicaniusError):
         self.limit = limit
         super().__init__(f"{limit_name} exceeded ({limit})")
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type[object], tuple[object, ...], dict[str, object]]:
         state = {**self.__dict__, "args": self.args}
         return type(self), (self.limit_name, self.limit), state
 
@@ -42,7 +54,7 @@ class JsonDocumentError(LicaniusError, ValueError):
         self.byte_offset = byte_offset
         super().__init__(f"{code} at byte {byte_offset}")
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type[object], tuple[object, ...], dict[str, object]]:
         state = {**self.__dict__, "args": self.args}
         return type(self), (self.code, self.byte_offset), state
 
@@ -82,7 +94,7 @@ class SchemaMismatchError(UnsupportedInputError):
         self.report = report
         super().__init__(f"Arrow schema has {report.issue_count} compatibility issue(s)")
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type[object], tuple[object, ...], dict[str, object]]:
         state = {**self.__dict__, "args": self.args}
         return type(self), (self.report,), state
 
@@ -96,7 +108,7 @@ class MemoryBudgetError(LicaniusError, MemoryError):
         detail = "unknown" if required_bytes is None else str(required_bytes)
         super().__init__(f"managed workspace requires {detail} bytes; budget is {budget_bytes} bytes")
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type[object], tuple[object, ...], dict[str, object]]:
         state = {**self.__dict__, "args": self.args}
         return type(self), (self.required_bytes, self.budget_bytes), state
 
@@ -116,7 +128,7 @@ class ValidationError(LicaniusError):
         self.report = report
         super().__init__(f"validation found {report.error_count} issue(s)")
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type[object], tuple[object, ...], dict[str, object]]:
         state = {**self.__dict__, "args": self.args}
         return type(self), (self.report,), state
 
@@ -127,6 +139,29 @@ class ValidationIssue:
     field_index: int | None
     field: str | None
     code: str
+
+    def __setstate__(self, state: list[object]) -> None:
+        _restore_report_state(self, state)
+
+    @property
+    def path(self) -> tuple[str | int, ...]:
+        """Typed nested path; flat-schema issues have an empty path."""
+        return ()
+
+    @property
+    def path_truncated(self) -> bool:
+        """Whether the retained nested path was shortened for diagnostics."""
+        return False
+
+    def render_path(self) -> str:
+        """Render the typed path with escaping and a 256-byte UTF-8 limit."""
+        return _native.render_issue_path(self.path, self.path_truncated)
+
+
+@dataclass(frozen=True, slots=True)
+class _NestedValidationIssue(ValidationIssue):
+    path: tuple[str | int, ...] = ()
+    path_truncated: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,34 +221,56 @@ class UInt8:
     """Exact Arrow uint8 values."""
 
 
-class UInt16: """Exact Arrow uint16 values."""
-class UInt32: """Exact Arrow uint32 values."""
+class UInt16:
+    """Exact Arrow uint16 values."""
+
+
+class UInt32:
+    """Exact Arrow uint32 values."""
+
+
 class UInt64:
     """Exact Arrow uint64 values."""
 
 
-class Int8: """Exact Arrow int8 values."""
-class Int16: """Exact Arrow int16 values."""
-class Int32: """Exact Arrow int32 values."""
-class Int64: """Exact Arrow int64 values."""
-class Float32: """Exact Arrow float32 values."""
+class Int8:
+    """Exact Arrow int8 values."""
+
+
+class Int16:
+    """Exact Arrow int16 values."""
+
+
+class Int32:
+    """Exact Arrow int32 values."""
+
+
+class Int64:
+    """Exact Arrow int64 values."""
+
+
+class Float32:
+    """Exact Arrow float32 values."""
+
+
 class Float64:
     """Exact Arrow float64 values."""
 
 
-class Bool: """Exact Arrow boolean values."""
+class Bool:
+    """Exact Arrow boolean values."""
 
 
 class _NumericConstraint:
     __slots__ = ()
 
-    def _key(self):
+    def _key(self) -> tuple[tuple[type[object], object], ...]:
         # Annotated interning must not conflate bool, int and float endpoints.
-        values = (getattr(self, field.name) for field in fields(self))
+        values = (getattr(self, field.name) for field in fields(cast("DataclassInstance", self)))
         return tuple((type(value), value) for value in values)
 
     def __eq__(self, other: object) -> bool:
-        if type(self) is not type(other):
+        if type(self) is not type(other) or not isinstance(other, _NumericConstraint):
             return NotImplemented
         return self._key() == other._key()
 
@@ -298,7 +355,7 @@ class Column:
     name: str
 
     def __eq__(self, other: object) -> bool:
-        if type(self) is not type(other):
+        if type(self) is not type(other) or not isinstance(other, Column):
             return NotImplemented
         if type(self.name) is str and type(other.name) is str:
             return self.name == other.name
@@ -438,6 +495,15 @@ class CompiledSchema:
 
     __slots__ = ("_native_schema", "fields", "model_name", "_annotation_aliases")
 
+    _native_schema: _native.NativeSchema
+    if TYPE_CHECKING:
+        @property
+        def fields(self) -> tuple[str, ...]: ...
+        @property
+        def model_name(self) -> str: ...
+
+    _annotation_aliases: tuple[str | None, ...]
+
     def __init__(
         self,
         native_schema: _native.NativeSchema,
@@ -466,10 +532,13 @@ class CompiledSchema:
         mode: str = "arrow",
         workers: int = 1,
         summarize: bool = False,
+        large_string_cache: bool = False,
     ) -> WorkspaceEstimate:
         cap = _option_int("max_errors", max_errors)
         workers = _workers_option(workers)
         _summary_option(summarize)
+        if type(large_string_cache) is not bool:
+            raise InvalidOptionError("large_string_cache must be an exact bool")
         if type(mode) is not str or mode not in {
             "arrow", "rows", "rows_coerce", "rows_output",
             "json", "json_coerce", "json_output",
@@ -480,7 +549,10 @@ class CompiledSchema:
         if mode != "arrow" and workers != 1:
             raise InvalidOptionError("row modes require workers=1")
         try:
-            data = self._native_schema.estimate_workspace(cap, mode=mode, workers=workers, summarize=summarize)
+            data = self._native_schema.estimate_workspace(
+                cap, mode=mode, workers=workers, summarize=summarize,
+                large_string_cache=large_string_cache,
+            )
         except Exception as error:
             raise _translate_native_error(error) from error
         return _workspace_estimate_from_native(data, mode, workers)
@@ -628,9 +700,12 @@ class CompiledSchema:
         max_errors: int = 100,
         memory_budget: int = 64 * 1024**2,
         max_rows: int | None = None,
+        large_string_cache: bool = False,
     ) -> tuple[ValidationReport, list[dict[str, object]] | None]:
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
+        if type(large_string_cache) is not bool:
+            raise InvalidOptionError("large_string_cache must be an exact bool")
         if max_rows is not None:
             max_rows = _option_int("max_rows", max_rows)
         try:
@@ -639,6 +714,7 @@ class CompiledSchema:
                 max_errors=cap,
                 memory_budget=budget,
                 max_rows=max_rows,
+                large_string_cache=large_string_cache,
             )
         except MemoryError:
             raise
@@ -650,6 +726,13 @@ class CompiledSchema:
 class ValidationModel:
     """Base for ordered declarative schemas. Instances are not data models."""
 
+    def __init_subclass__(cls) -> None:
+        super().__init_subclass__()
+        if ".<locals>." in cls.__qualname__:
+            from ._annotations import _record_declaration_scope
+
+            _record_declaration_scope(cls)
+
     def __init__(self, *_: object, **__: object) -> None:
         raise TypeError("ValidationModel classes declare schemas and cannot be instantiated")
 
@@ -659,7 +742,9 @@ class ValidationModel:
 
     @classmethod
     def _compile_uncached(cls) -> CompiledSchema:
-        native, names, aliases = _compiler.compile_model(cls, ValidationModel)
+        from ._compiler import compile_model
+
+        native, names, aliases = compile_model(cls, ValidationModel)
         return CompiledSchema(native, names, cls.__name__, annotation_aliases=aliases)
 
     @classmethod
@@ -668,18 +753,17 @@ class ValidationModel:
         _schema_cache.clear(cls)
 
 
-# These modules use the public classes defined above.
-from . import _compiler
-from ._bridge import (
-    _option_int,
-    _report_from_native,
-    _schema_report_from_native,
-    _summary_option,
-    _translate_native_error,
-    _workers_option,
-    _workspace_estimate_from_native,
-)
-from ._results import _restore_report_state
+def _restore_report_state(
+    report: SchemaIssue | ValidationIssue | ValidationReport | WorkspaceEstimate,
+    state: list[object],
+) -> None:
+    # Frozen, slotted dataclasses pickle field values in declaration order.
+    # Reports saved by older versions can omit fields added later.
+    for index, slot in enumerate(fields(report)):
+        value = state[index] if index < len(state) else slot.default
+        if value is MISSING:
+            raise ValueError(f"serialized report is missing {slot.name}")
+        object.__setattr__(report, slot.name, value)
 
 
 __all__ = [

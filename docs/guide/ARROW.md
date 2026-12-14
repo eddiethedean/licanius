@@ -23,9 +23,45 @@ assert (report.errors[0].row, report.errors[0].code) == (1, "lower_bound")
 
 - Use compatible CPU Arrow tables, record batches, or finite streams exporting `__arrow_c_stream__` or `__arrow_c_array__`. Stream export is preferred when both are available; no implicit fallback or conversion schema is requested.
 - Physical types, column names and order must match exactly. Names are case-sensitive; missing, extra, or duplicate columns reject. A nullable metadata flag does not change the declared value-nullability rule.
-- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. Fixed-width scalars support flat storage and explicit dictionary or run-end storage. Flat text and binary support 32- and 64-bit offsets. Nested values, stacked encodings, GPU or device-only exports, and raw pointer integers are unsupported.
+- A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. Fixed-width scalars support flat storage and explicit dictionary or run-end storage. Text and binary support 32- and 64-bit offsets. Nested schemas use `Struct` and standard 32-bit-offset `List` with unencoded leaves. Stacked encodings, GPU or device-only exports, and raw pointer integers are unsupported.
 - Dictionary and run-end buffers, and text and binary offsets, must have native alignment. Unaligned flat fixed-width values can require a temporary aligned copy outside the managed workspace.
 - Licanius consumes one batch at a time and releases its acquired ownership on return or failure. Keep all buffers stable (including writable aliases) throughout validation. The caller and producer must not mutate them concurrently. Exporters may allocate while exposing buffers; zero-copy applies to compatible buffers received by Licanius, not to arbitrary producer conversion or to all process allocations.
+
+## Nested structs and lists
+
+Match top-level and struct child names, declaration order, and physical types. List item wrapper names are producer metadata. Declared nullability applies to each field and item. Null parents bypass descendant value checks.
+
+```python
+from typing import Annotated
+
+import pyarrow as pa
+
+from licanius import MaxLength, PositiveInt, ValidationModel
+
+
+class Product(ValidationModel):
+    quantity: PositiveInt
+
+
+class Cart(ValidationModel):
+    products: Annotated[list[Product], MaxLength(1)]
+
+
+schema = Cart.compile()
+products = pa.list_(pa.struct([("quantity", pa.int64())]))
+batch = pa.record_batch(
+    [pa.array([[{"quantity": 2}, {"quantity": 0}]], type=products)],
+    names=["products"],
+)
+assert schema.check_schema(batch.schema).valid
+report = schema.validate_many(batch)
+assert [(issue.render_path(), issue.code) for issue in report.errors] == [
+    ("products", "max_length"),
+    ("products[1].quantity", "lower_bound"),
+]
+```
+
+Licanius preflights nested array layouts before importing them. Malformed child buffers or invalid UTF-8 in a reachable string raise `UnsupportedInputError`. Layouts such as `LargeList` or list views produce a schema mismatch.
 
 ## Preflight and limits
 
@@ -37,7 +73,7 @@ Arrow validation remains strict when using multiple workers. Use the [Python coe
 
 ## Native partitions
 
-Pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. Above cap 1,024, partitions count failures and a single call-wide buffer retains the ordered detail prefix. A worker request is a ceiling. `report.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.simd_backends` identifies the kernels that actually ran, including the portable fallback.
+For flat schemas, pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. Above cap 1,024, partitions count failures and a single call-wide buffer retains the ordered detail prefix. A worker request is a ceiling. `report.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.simd_backends` identifies the kernels that actually ran, including the portable fallback.
 
 ```python
 import pyarrow as pa
@@ -58,7 +94,7 @@ assert tuple((group.code, group.count) for group in report.failure_summary) == (
 )
 ```
 
-The caller thread exports, imports and releases Arrow owners with Python attached. Native scanning can run without the GIL. Keep all backing buffers stable until the call returns, including through writable NumPy aliases. The call checks Python signals at batch boundaries after joining scans and before requesting more input. A running native scan or a producer blocked inside a pull must return before the next boundary check. Concurrent callers each get an independent workspace and worker ceiling, so choose the sum of your requests with the machine's available cores and memory bandwidth in mind.
+Nested Arrow scans run serially. They report one effective worker for nonempty input and zero for empty input. The caller thread exports, imports, and releases Arrow owners with Python attached. Native scanning runs without the GIL. Keep backing buffers stable until the call returns, including writable NumPy aliases. Licanius checks signals between batches and periodically during nested scans. A blocked producer pull must return before validation can continue. Concurrent callers reserve independent workspaces.
 
 ## Text and binary columns
 

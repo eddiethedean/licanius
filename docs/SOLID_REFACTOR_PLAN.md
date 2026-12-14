@@ -87,3 +87,51 @@ PR 1 made the baseline reproducible. PRs 2 through 6 then separated schema dispa
 conversion, JSON, workspace reporting and Arrow execution. This PR 7 record closes the
 provisional refactor sequence. Keep the pre-refactor artifact pinned and pair it with the
 verified Phase 0.6 release wheel when repeating the final comparison.
+
+
+## Phase 0.7 follow-up
+
+The nested implementation added dependencies from the Arrow and JSON adapters to the Python row module. The shared descriptor graph, scalar conversion and serial nested Arrow scan now live in the core. The binding prepares Python field keys and JSON matching tables separately. It retains responsibility for Arrow import, owner lifetime, interrupt translation and Python report construction. JSON drivers use typed Rust errors and the fixed byte reader. The nested output variation remains statically dispatched through its existing trait. The flat scanner sends validated values and row completion events to the optional output adapter.
+
+Nested rows and Arrow reuse the core's checked summary counters and order summaries lexicographically by code within each declared field. The detail prefix still follows traversal order. Workspace estimates and reports use checked reservation layouts. Flat JSON charges the text reuse cache to conversion scratch only in output mode. Report-only calls reserve only the validation workspace. Fixed workspace sizes are build and architecture dependent.
+
+The native stub describes the frozen schema and the dictionary shapes passed to the Python bridge. CI runs the strict type checker against the package and checks the native stub against an installed wheel. Direct native JSON workspace estimates reject summary requests, matching the public wrapper. Native signature introspection displays the existing 64 MiB default. The public class definitions and pickle shims stay in their original locations.
+
+The nested JSON adapter stores a copy of each field name eligible for direct
+matching in its prepared field table. The presence of the name establishes
+eligibility, so ordered matching and the short-key search in reordered
+objects retrieve both with one lookup. Schema compilation copies only names
+that fit the JSON string token limit with both quotes. Other spellings use
+the existing decoder and duplicate checks. The copies use fallible
+reservations and add compiled schema storage outside per-call managed workspace.
+
+### Local verification
+
+The macOS ARM64 comparison used installed release-profile wheels built with Rust 1.96.0 and tested with CPython 3.11. Both wheels were built from base revision `7a7c6116` with different working-tree patches. The baseline wheel SHA-256 was `0357d6d17fd8294a847b647b5b10e8f8a9412e76c09933a0b082963e0fb277a0`. The candidate wheel SHA-256 was `de4c184988430cd5b292f2ca311d1e4ade3a6c7f017706859b37b64d5085bdb4`. The Phase 0.7 benchmark runner checked both wheels and verified counts, sampled prefixes and output against its fixture expectations. Each of two sessions used three fresh processes per side and five timed calls per process, alternating the starting side.
+
+| Workload | Session 1 baseline → candidate | Session 2 baseline → candidate |
+| --- | ---: | ---: |
+| Nested JSON report, 500,000 sparse orders | 286.16 → 298.77 ms | 287.45 → 303.38 ms |
+| Nested JSON normalized output, 10,000 orders | 22.45 → 21.51 ms | 21.57 → 21.36 ms |
+| Prepared Python rows, 100,000 orders | 142.84 → 138.59 ms | 143.98 → 141.01 ms |
+| Nested Arrow, 100,000 sparse orders | 63.64 → 59.80 ms | 63.64 → 59.96 ms |
+
+The primary JSON report took 4.4% and 5.5% longer in the two sessions. The 100- and 100,000-row flat JSON, Python and Arrow controls varied between −5.2% and +3.7%. This single-host comparison leaves the release performance and platform gates open.
+
+For the fixed compact nested schema at 100,000, 1 million and 5 million rows, managed workspace stayed at 1,512,681 bytes for JSON, 67,392 for Python rows and 81,928 for Arrow. The externally sampled RSS increases ranged from 163,840 to 196,608 bytes for JSON, 98,304 to 114,688 for Python rows and 638,976 to 671,744 for Arrow. These RSS samples came from one warm-up call per fixture with the input already prepared. JSON input bytes and Arrow producer buffers grew with the fixture size. Normalized output was measured separately.
+
+The JSON report-only layout reserves 128 fewer managed bytes in the flat control. Nested Python and Arrow report headers each reserve eight fewer bytes on this build. The workspace tests use the reported estimate for exact-fit and one-byte-short checks.
+
+Rust tests, Clippy, strict mypy, the installed native stub check, the wheel and source-distribution checks, and the strict documentation build passed. The installed CPython 3.11 wheel passed 1,165 integration tests and eight stress tests. One deferred-annotation integration test requires CPython 3.14. A separate installed CPython 3.14 smoke check verified its deferred-annotation scenario and nested Python and JSON validation.
+
+### Nested JSON field lookup
+
+The single-lookup wheel (SHA-256 `5f40f49cfd0c476a741f712c9f60ce47d818f2d199137dbc82d56e1341eadf78`) was compared with both wheels above on macOS ARM64. Each session used three fresh processes and five timed calls per build. All builds reported 500 findings with the expected first 100 paths on the 500,000-order fixture. Each reserved 1,512,809 managed bytes.
+
+| Build | Session 1 median | Session 2 median | Pooled median |
+| --- | ---: | ---: | ---: |
+| Before the refactor | 285.06 ms | 286.12 ms | 285.28 ms |
+| Before the lookup change | 300.40 ms | 301.94 ms | 301.11 ms |
+| Single lookup | 286.58 ms | 287.04 ms | 286.81 ms |
+
+The pooled median fell by 4.75% from the refactored wheel and was 0.53% above the pre-refactor wheel. Pooled medians for the reordered and escaped JSON report controls fell by 2.85% and 4.54%. The valid and escaped normalized output controls were within 0.3% of the refactored wheel. On the compact nested JSON control, both builds reserved 1,512,681 managed bytes at 100,000, 1 million and 5 million rows. Sampled RSS increases were 163,840–196,608 bytes before the lookup change and 180,224–212,992 bytes after it. The benchmark excludes schema compilation and does not quantify the extra compiled name storage. The results are local to this host.

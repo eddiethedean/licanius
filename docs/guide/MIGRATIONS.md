@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.6.0 to 0.7.0 | [Nested validation and migration notes](../releases/0.7.0.md#upgrade-from-060). |
 | 0.5.1 to 0.6.0 | [Move a decoded-record pipeline to flat JSON](#move-from-decoded-python-records-to-flat-json). Existing Arrow and Python-record method signatures are unchanged. |
 | 0.5.0 to 0.5.1 | [Text-validation patch notes](../releases/0.5.1.md). |
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |

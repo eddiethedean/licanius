@@ -19,6 +19,41 @@ pub(crate) fn set_validation_report_summary(
     Ok(())
 }
 
+pub(super) fn render_nested_issues<'py>(
+    py: Python<'py>,
+    schema: &licanius_core::nested::NestedSchema,
+    issues: &[licanius_core::nested::NestedIssue],
+) -> PyResult<Bound<'py, PyList>> {
+    let errors = PyList::empty(py);
+    for issue in issues {
+        let field = issue
+            .field_index
+            .and_then(|index| schema.root_field_name(index as usize))
+            .map(BoundedText::<256>::new);
+        let segments = issue
+            .path
+            .get(..usize::from(issue.path_len))
+            .ok_or_else(|| {
+                crate::errors::internal_error("invalid nested diagnostic path length")
+            })?;
+        let (path, truncated) = crate::diagnostic_path::path_to_tuple(
+            py,
+            segments,
+            |id| schema.name(id),
+            issue.extra_name.as_ref(),
+        )?;
+        errors.append((
+            issue.row,
+            issue.field_index,
+            field.as_ref().map(BoundedText::as_str),
+            issue.code.as_str(),
+            path,
+            truncated,
+        ))?;
+    }
+    Ok(errors)
+}
+
 pub(super) fn validation_report_to_dict(
     py: Python<'_>,
     report: licanius_core::ValidationReport,
@@ -63,7 +98,9 @@ pub(super) fn validation_report_to_dict(
         output.set_item("summary_bytes", plan.summary_bytes)?;
         output.set_item(
             "failure_summary",
-            render_failure_summary(py, summary, fields)?,
+            render_failure_summary(py, summary, |index| {
+                fields.get(index).map(|field| field.name.as_str())
+            })?,
         )?;
     }
     let errors = PyList::empty(py);
@@ -83,14 +120,14 @@ pub(super) fn validation_report_to_dict(
     Ok(output.into())
 }
 
-pub(super) fn render_failure_summary<'py>(
+pub(super) fn render_failure_summary<'py, 'name>(
     py: Python<'py>,
     summary: &FailureCounts,
-    fields: &[FieldSpec],
+    field_name: impl Fn(usize) -> Option<&'name str>,
 ) -> PyResult<Bound<'py, PyList>> {
     let output = PyList::empty(py);
     for (index, code, count) in summary.entries() {
-        let name = index.map(|index| BoundedText::<256>::new(&fields[index].name));
+        let name = index.and_then(&field_name).map(BoundedText::<256>::new);
         output.append((
             index,
             name.as_ref().map(BoundedText::as_str),

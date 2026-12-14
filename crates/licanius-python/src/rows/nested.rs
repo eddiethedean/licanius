@@ -1,0 +1,785 @@
+//! Recursive fixed-schema Python row validation for Phase 0.7.
+
+use std::mem::size_of;
+
+use licanius_core::nested::{MAX_SCHEMA_DEPTH, NestedIssue, NestedSchema, Node, Segment};
+use licanius_core::{CompiledSchema, ErrorCode, FailureCounts, ScalarValue};
+use pyo3::prelude::*;
+use pyo3::types::{PyAny, PyDict, PyList, PyString};
+
+use super::text::TextScratch;
+use super::workspace::bounded_extra_name;
+use super::{RowInput, RowRule, RowValidationConfig, lookup_key};
+use crate::errors::{
+    NativeCountOverflowError, NativeUnsupportedInputError, internal_error, memory_budget_error,
+};
+use crate::reports::{render_nested_issues, set_validation_report_summary};
+
+const PATH_CAPACITY: usize = MAX_SCHEMA_DEPTH;
+
+enum PendingExtra {
+    Name(Py<PyString>),
+    InvalidKey,
+}
+
+struct DictEntry {
+    value: Py<PyAny>,
+    replacement: Option<Py<PyAny>>,
+}
+
+struct Workspace {
+    issues: Vec<NestedIssue>,
+    path: Vec<Segment>,
+    pending: Vec<PendingExtra>,
+    slots: Vec<Option<DictEntry>>,
+    counts: Option<FailureCounts>,
+    text: TextScratch,
+    error_count: u64,
+    rows_examined: u64,
+    max_errors: usize,
+    managed_bytes: usize,
+}
+
+pub(crate) struct WorkspaceLayout {
+    pub(crate) required_bytes: usize,
+    pub(crate) report_bytes: usize,
+    pub(crate) field_slot_bytes: usize,
+    pub(crate) sample_bytes: usize,
+    pub(crate) extra_sample_bytes: usize,
+    pub(crate) summary_bytes: usize,
+    pub(crate) text_scratch_bytes: usize,
+    sample_capacity: usize,
+    path_capacity: usize,
+    extra_capacity: usize,
+    field_capacity: usize,
+}
+
+pub(crate) struct NestedRows<'a>(pub(crate) &'a NestedSchema);
+
+impl NestedRows<'_> {
+    pub(crate) fn validate(
+        &self,
+        input: RowInput<'_, '_>,
+        config: RowValidationConfig<'_>,
+        coerce: bool,
+    ) -> PyResult<Py<PyDict>> {
+        self.run(input, config, coerce, None)
+            .map(|(report, _)| report)
+    }
+
+    pub(crate) fn normalize<'py>(
+        &self,
+        rows: &Bound<'py, PyList>,
+        max_rows: Option<usize>,
+        config: RowValidationConfig<'_>,
+    ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+        self.run(
+            RowInput::Many {
+                rows: rows.as_any(),
+                max_rows,
+            },
+            config,
+            true,
+            Some(rows),
+        )
+    }
+
+    pub(crate) fn estimate_workspace(
+        &self,
+        compiled: &CompiledSchema,
+        cap: usize,
+        summarize: bool,
+    ) -> PyResult<WorkspaceLayout> {
+        let report = size_of::<Workspace>();
+        let path_capacity = path_slots(cap);
+        let samples = cap
+            .checked_mul(size_of::<NestedIssue>())
+            .and_then(|bytes| bytes.checked_add(path_capacity * size_of::<Segment>()))
+            .ok_or_else(|| schema_error("nested workspace size overflow"))?;
+        let extra_capacity = cap
+            .checked_mul(MAX_SCHEMA_DEPTH)
+            .ok_or_else(|| schema_error("nested workspace size overflow"))?;
+        let extras = extra_capacity
+            .checked_mul(size_of::<PendingExtra>())
+            .ok_or_else(|| schema_error("nested workspace size overflow"))?;
+        let field_capacity = self.0.max_active_slots();
+        let field_slots = field_capacity
+            .checked_mul(size_of::<Option<DictEntry>>())
+            .ok_or_else(|| schema_error("nested workspace size overflow"))?;
+        let summary = if summarize {
+            FailureCounts::required_bytes(self.0.root_field_count(), true).map_err(schema_error)?
+        } else {
+            0
+        };
+        let text = TextScratch::required_bytes(compiled)
+            .ok_or_else(|| schema_error("nested text workspace size overflow"))?;
+        let required = [report, samples, extras, field_slots, summary, text]
+            .into_iter()
+            .try_fold(0usize, usize::checked_add)
+            .ok_or_else(|| schema_error("nested workspace size overflow"))?;
+        Ok(WorkspaceLayout {
+            required_bytes: required,
+            report_bytes: report,
+            field_slot_bytes: field_slots,
+            sample_bytes: samples,
+            extra_sample_bytes: extras,
+            summary_bytes: summary,
+            text_scratch_bytes: text,
+            sample_capacity: cap,
+            path_capacity,
+            extra_capacity,
+            field_capacity,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run<'py>(
+        &self,
+        input: RowInput<'_, 'py>,
+        config: RowValidationConfig<'_>,
+        coerce: bool,
+        output_source: Option<&Bound<'py, PyList>>,
+    ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+        let output = output_source.is_some();
+        let py = input.source().py();
+        let exact_list = input.preflight()?;
+        let plan = self.estimate_workspace(config.schema, config.max_errors, config.summarize)?;
+        if plan.required_bytes > config.memory_budget {
+            return Err(memory_budget_error(
+                py,
+                plan.required_bytes,
+                config.memory_budget,
+            ));
+        }
+        let mut workspace = Workspace::new(py, self.0, config, plan)?;
+        let mut staged: Option<Bound<'py, PyList>> = None;
+        let mut next = input.open(exact_list)?;
+        let mut row_number = 0usize;
+        while let Some(row) = input.next(&mut next, row_number, false)? {
+            let mut active = [0usize; MAX_SCHEMA_DEPTH];
+            let mut normalized = None;
+            let build_output = output && workspace.error_count == 0;
+            if let Ok(dictionary) = row.cast_exact::<PyDict>() {
+                let (valid, replacement) = match (coerce, build_output) {
+                    (true, true) => self.scan_struct::<true, true>(
+                        self.0.root(),
+                        dictionary,
+                        None,
+                        0,
+                        0,
+                        &mut active,
+                        config,
+                        &mut workspace,
+                        true,
+                    )?,
+                    (true, false) => self.scan_struct::<true, false>(
+                        self.0.root(),
+                        dictionary,
+                        None,
+                        0,
+                        0,
+                        &mut active,
+                        config,
+                        &mut workspace,
+                        false,
+                    )?,
+                    (false, true) => self.scan_struct::<false, true>(
+                        self.0.root(),
+                        dictionary,
+                        None,
+                        0,
+                        0,
+                        &mut active,
+                        config,
+                        &mut workspace,
+                        true,
+                    )?,
+                    (false, false) => self.scan_struct::<false, false>(
+                        self.0.root(),
+                        dictionary,
+                        None,
+                        0,
+                        0,
+                        &mut active,
+                        config,
+                        &mut workspace,
+                        false,
+                    )?,
+                };
+                if valid {
+                    normalized = replacement;
+                }
+            } else {
+                workspace.record(None, ErrorCode::InvalidRow, 0)?;
+            }
+            workspace.rows_examined = workspace
+                .rows_examined
+                .checked_add(1)
+                .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
+            if build_output && workspace.error_count == 0 {
+                if let Some(replacement) = normalized {
+                    if staged.is_none() {
+                        let copy = PyList::empty(py);
+                        if let Some(source) = &output_source {
+                            for prefix in 0..row_number {
+                                copy.append(source.get_item(prefix)?)?;
+                            }
+                        }
+                        staged = Some(copy);
+                    }
+                    staged
+                        .as_ref()
+                        .ok_or_else(|| internal_error("normalized list was not staged"))?
+                        .append(replacement.bind(py))?;
+                } else if let Some(copy) = &staged {
+                    copy.append(&row)?;
+                }
+            } else if workspace.error_count != 0 {
+                staged = None;
+            }
+            // Drop field references before the producer is asked for another row.
+            workspace.slots.fill_with(|| None);
+            row_number = row_number
+                .checked_add(1)
+                .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
+        }
+        let report = self.report(py, &workspace)?;
+        let output_rows = if workspace.error_count == 0 {
+            staged.or_else(|| output_source.cloned()).map(Bound::unbind)
+        } else {
+            None
+        };
+        Ok((report, output_rows))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn scan_struct<const COERCE: bool, const OUTPUT: bool>(
+        &self,
+        node: &Node,
+        value: &Bound<'_, PyDict>,
+        root_field: Option<u32>,
+        path_len: usize,
+        slot_start: usize,
+        active: &mut [usize; MAX_SCHEMA_DEPTH],
+        config: RowValidationConfig<'_>,
+        workspace: &mut Workspace,
+        build_output: bool,
+    ) -> PyResult<(bool, Option<Py<PyAny>>)> {
+        let Node::Struct {
+            fields,
+            lookup,
+            max_key_chars,
+        } = node
+        else {
+            return Err(internal_error("expected a compiled nested struct"));
+        };
+        enter_container(value.as_ptr() as usize, active, path_len)?;
+        for slot in workspace
+            .slots
+            .iter_mut()
+            .skip(slot_start)
+            .take(fields.len())
+        {
+            *slot = None;
+        }
+        let pending_start = workspace.pending.len();
+        let pending_limit = workspace.max_errors - workspace.issues.len();
+        let mut valid = true;
+        for (ordinal, (key, item)) in value.iter().enumerate() {
+            let exact_string = key.cast_exact::<PyString>().ok();
+            let found = if let Some(key) = exact_string {
+                lookup_key(key, *max_key_chars, |name| {
+                    if fields
+                        .get(ordinal)
+                        .is_some_and(|field| self.0.name(field.name_id) == name)
+                    {
+                        Some(ordinal)
+                    } else {
+                        lookup.get(name).copied()
+                    }
+                })?
+            } else {
+                None
+            };
+            if let Some(index) = found {
+                let Some(slot) = workspace.slots.get_mut(slot_start + index) else {
+                    return Err(memory_budget_error(
+                        value.py(),
+                        workspace.managed_bytes + size_of::<DictEntry>(),
+                        config.memory_budget,
+                    ));
+                };
+                *slot = Some(DictEntry {
+                    value: item.clone().unbind(),
+                    replacement: None,
+                });
+            } else {
+                let code = if exact_string.is_some() {
+                    ErrorCode::ExtraField
+                } else {
+                    ErrorCode::InvalidKey
+                };
+                workspace.count(None, code)?;
+                if workspace.pending.len() - pending_start < pending_limit {
+                    // Declared children precede extras and may fill the cap.
+                    // Save only the key needed to render an eligible extra.
+                    let pending = match exact_string {
+                        Some(name) => PendingExtra::Name(name.clone().unbind()),
+                        None => PendingExtra::InvalidKey,
+                    };
+                    workspace.pending.push(pending);
+                }
+                valid = false;
+            }
+        }
+        let mut any_changed = false;
+        for (index, field) in fields.iter().enumerate() {
+            workspace.descend(path_len, Segment::Field(field.name_id))?;
+            let child_root = root_field.or(Some(index as u32));
+            let slot_index = slot_start + index;
+            let Some(mut entry) = workspace.slots[slot_index].take() else {
+                workspace.record(child_root, ErrorCode::MissingField, path_len + 1)?;
+                valid = false;
+                continue;
+            };
+            let (child_valid, replacement) = self.scan_node::<COERCE, OUTPUT>(
+                &field.node,
+                entry.value.bind(value.py()),
+                child_root,
+                path_len + 1,
+                slot_start + fields.len(),
+                active,
+                config,
+                workspace,
+                build_output && valid,
+            )?;
+            valid &= child_valid;
+            if let Some(replacement) = replacement {
+                entry.replacement = Some(replacement);
+                any_changed = true;
+            }
+            workspace.slots[slot_index] = Some(entry);
+        }
+        workspace.retain_extras(pending_start, root_field, path_len, value.py())?;
+        leave_container(active, path_len);
+        if !valid || !build_output || !any_changed {
+            return Ok((valid, None));
+        }
+        let rebuilt = PyDict::new(value.py());
+        for (key, item) in value.iter() {
+            let index = if let Ok(key) = key.cast_exact::<PyString>() {
+                lookup_key(key, *max_key_chars, |name| lookup.get(name).copied())?
+            } else {
+                None
+            };
+            let replacement = index.and_then(|index| {
+                workspace.slots[slot_start + index]
+                    .as_ref()?
+                    .replacement
+                    .as_ref()
+            });
+            if let Some(replacement) = replacement {
+                rebuilt.set_item(&key, replacement.bind(value.py()))?;
+            } else {
+                rebuilt.set_item(&key, &item)?;
+            }
+        }
+        Ok((true, Some(rebuilt.into_any().unbind())))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn scan_node<const COERCE: bool, const OUTPUT: bool>(
+        &self,
+        node: &Node,
+        value: &Bound<'_, PyAny>,
+        root_field: Option<u32>,
+        path_len: usize,
+        slot_start: usize,
+        active: &mut [usize; MAX_SCHEMA_DEPTH],
+        config: RowValidationConfig<'_>,
+        workspace: &mut Workspace,
+        build_output: bool,
+    ) -> PyResult<(bool, Option<Py<PyAny>>)> {
+        if let Node::Nullable { nullable, inner } = node {
+            if value.is_none() {
+                if *nullable {
+                    return Ok((true, None));
+                }
+                workspace.record(root_field, ErrorCode::NullNotAllowed, path_len)?;
+                return Ok((false, None));
+            }
+            return self.scan_node::<COERCE, OUTPUT>(
+                inner,
+                value,
+                root_field,
+                path_len,
+                slot_start,
+                active,
+                config,
+                workspace,
+                build_output,
+            );
+        }
+        match node {
+            Node::Scalar { index, .. } => {
+                let field = config
+                    .schema
+                    .field(*index)
+                    .ok_or_else(|| internal_error("invalid compiled nested scalar index"))?;
+                let rule = config.row_rules[*index];
+                let (code, replacement) = if let Some(code) = rule.check_prepared::<COERCE>(value) {
+                    (code, None)
+                } else if matches!(rule, RowRule::Variable) {
+                    (workspace.text.validate(value, field)?, None)
+                } else {
+                    rule.validate_fallback::<COERCE>(value, field.spec().primitive, || field)
+                };
+                if let Some(code) = code {
+                    workspace.record(root_field, code, path_len)?;
+                    return Ok((false, None));
+                }
+                let replacement = if OUTPUT && build_output {
+                    replacement
+                        .map(|scalar| box_scalar(value.py(), scalar))
+                        .transpose()?
+                } else {
+                    None
+                };
+                Ok((true, replacement))
+            }
+            Node::List {
+                minimum,
+                maximum,
+                item,
+            } => {
+                let Ok(list) = value.cast_exact::<PyList>() else {
+                    workspace.record(root_field, ErrorCode::TypeMismatch, path_len)?;
+                    return Ok((false, None));
+                };
+                enter_container(list.as_ptr() as usize, active, path_len)?;
+                let len = list.len();
+                let mut valid = true;
+                if minimum.is_some_and(|limit| len < limit) {
+                    workspace.record(root_field, ErrorCode::MinLength, path_len)?;
+                    valid = false;
+                } else if maximum.is_some_and(|limit| len > limit) {
+                    workspace.record(root_field, ErrorCode::MaxLength, path_len)?;
+                    valid = false;
+                }
+                let mut normalized: Option<Bound<'_, PyList>> = None;
+                for (index, element) in list.iter().enumerate() {
+                    workspace.descend(path_len, Segment::Index(index))?;
+                    let (item_valid, replacement) = self.scan_node::<COERCE, OUTPUT>(
+                        item,
+                        &element,
+                        root_field,
+                        path_len + 1,
+                        slot_start,
+                        active,
+                        config,
+                        workspace,
+                        build_output && valid,
+                    )?;
+                    valid &= item_valid;
+                    if !valid {
+                        normalized = None;
+                    } else if let Some(replacement) = replacement {
+                        if normalized.is_none() {
+                            let copy = PyList::empty(value.py());
+                            for prior in 0..index {
+                                copy.append(list.get_item(prior)?)?;
+                            }
+                            normalized = Some(copy);
+                        }
+                        normalized
+                            .as_ref()
+                            .ok_or_else(|| internal_error("normalized list was not staged"))?
+                            .append(replacement.bind(value.py()))?;
+                    } else if let Some(copy) = &normalized {
+                        copy.append(&element)?;
+                    }
+                }
+                leave_container(active, path_len);
+                Ok((valid, normalized.map(|list| list.into_any().unbind())))
+            }
+            Node::Struct { .. } => {
+                let Ok(dictionary) = value.cast_exact::<PyDict>() else {
+                    workspace.record(root_field, ErrorCode::TypeMismatch, path_len)?;
+                    return Ok((false, None));
+                };
+                self.scan_struct::<COERCE, OUTPUT>(
+                    node,
+                    dictionary,
+                    root_field,
+                    path_len,
+                    slot_start,
+                    active,
+                    config,
+                    workspace,
+                    build_output,
+                )
+            }
+            Node::Nullable { .. } => Err(internal_error("invalid nested row nullability")),
+        }
+    }
+
+    fn report(&self, py: Python<'_>, workspace: &Workspace) -> PyResult<Py<PyDict>> {
+        let report = PyDict::new(py);
+        set_validation_report_summary(
+            &report,
+            workspace.rows_examined,
+            workspace.error_count,
+            workspace.issues.len(),
+        )?;
+        report.set_item("managed_bytes", workspace.managed_bytes)?;
+        report.set_item("report_bytes", size_of::<Workspace>())?;
+        report.set_item(
+            "field_view_bytes",
+            workspace.slots.capacity() * size_of::<Option<DictEntry>>(),
+        )?;
+        report.set_item(
+            "sample_bytes",
+            workspace.issues.capacity() * size_of::<NestedIssue>()
+                + workspace.path.capacity() * size_of::<Segment>(),
+        )?;
+        report.set_item(
+            "extra_sample_bytes",
+            workspace.pending.capacity() * size_of::<PendingExtra>(),
+        )?;
+        report.set_item("conversion_bytes", 0)?;
+        report.set_item("schema_bytes", 0)?;
+        report.set_item("text_scratch_bytes", workspace.text.bytes())?;
+        report.set_item("row_mode", true)?;
+        report.set_item(
+            "effective_workers",
+            usize::from(workspace.rows_examined != 0),
+        )?;
+        report.set_item(
+            "errors",
+            render_nested_issues(py, self.0, &workspace.issues)?,
+        )?;
+        if let Some(summary) = &workspace.counts {
+            report.set_item(
+                "failure_summary",
+                crate::reports::render_failure_summary(py, summary, |index| {
+                    self.0.root_field_name(index)
+                })?,
+            )?;
+            report.set_item("summary_bytes", summary.bytes())?;
+        }
+        Ok(report.into())
+    }
+}
+
+fn path_slots(max_errors: usize) -> usize {
+    if max_errors == 0 { 0 } else { PATH_CAPACITY }
+}
+
+impl Workspace {
+    fn new(
+        py: Python<'_>,
+        schema: &NestedSchema,
+        config: RowValidationConfig<'_>,
+        plan: WorkspaceLayout,
+    ) -> PyResult<Self> {
+        let mut issues = Vec::new();
+        let mut path = Vec::new();
+        let mut pending = Vec::new();
+        let mut slots = Vec::new();
+        issues
+            .try_reserve_exact(plan.sample_capacity)
+            .map_err(|_| {
+                pyo3::exceptions::PyMemoryError::new_err("could not reserve nested issue samples")
+            })?;
+        let path_len = plan.path_capacity;
+        path.try_reserve_exact(path_len).map_err(|_| {
+            pyo3::exceptions::PyMemoryError::new_err("could not reserve nested diagnostic path")
+        })?;
+        path.resize(path_len, Segment::Empty);
+        pending
+            .try_reserve_exact(plan.extra_capacity)
+            .map_err(|_| {
+                pyo3::exceptions::PyMemoryError::new_err("could not reserve nested pending issues")
+            })?;
+        slots.try_reserve_exact(plan.field_capacity).map_err(|_| {
+            pyo3::exceptions::PyMemoryError::new_err("could not reserve nested field slots")
+        })?;
+        slots.resize_with(plan.field_capacity, || None);
+        let counts = config
+            .summarize
+            .then(|| FailureCounts::try_new(schema.root_field_count(), true))
+            .transpose()
+            .map_err(|_| {
+                pyo3::exceptions::PyMemoryError::new_err(
+                    "could not reserve nested summary counters",
+                )
+            })?;
+        let text = TextScratch::try_new(config.schema).map_err(|_| {
+            pyo3::exceptions::PyMemoryError::new_err("could not reserve nested scalar text scratch")
+        })?;
+        let mut workspace = Self {
+            issues,
+            path,
+            pending,
+            slots,
+            counts,
+            text,
+            error_count: 0,
+            rows_examined: 0,
+            max_errors: config.max_errors,
+            managed_bytes: 0,
+        };
+        workspace.managed_bytes = workspace
+            .checked_bytes()
+            .ok_or_else(|| schema_error("nested workspace size overflow"))?;
+        if workspace.managed_bytes > config.memory_budget {
+            return Err(memory_budget_error(
+                py,
+                workspace.managed_bytes.max(plan.required_bytes),
+                config.memory_budget,
+            ));
+        }
+        Ok(workspace)
+    }
+
+    fn checked_bytes(&self) -> Option<usize> {
+        size_of::<Self>()
+            .checked_add(
+                self.issues
+                    .capacity()
+                    .checked_mul(size_of::<NestedIssue>())?,
+            )?
+            .checked_add(self.path.capacity().checked_mul(size_of::<Segment>())?)?
+            .checked_add(
+                self.pending
+                    .capacity()
+                    .checked_mul(size_of::<PendingExtra>())?,
+            )?
+            .checked_add(
+                self.slots
+                    .capacity()
+                    .checked_mul(size_of::<Option<DictEntry>>())?,
+            )?
+            .checked_add(self.counts.as_ref().map_or(0, FailureCounts::bytes))?
+            .checked_add(self.text.bytes())
+    }
+
+    fn count(&mut self, field: Option<u32>, code: ErrorCode) -> PyResult<()> {
+        self.error_count = self
+            .error_count
+            .checked_add(1)
+            .ok_or_else(|| NativeCountOverflowError::new_err("validation error count overflow"))?;
+        if let Some(summary) = &mut self.counts {
+            summary
+                .add(field.map(|index| index as usize), code, 1)
+                .map_err(|error| NativeCountOverflowError::new_err(error.to_string()))?;
+        }
+        Ok(())
+    }
+
+    fn can_retain(&self) -> bool {
+        self.issues.len() < self.max_errors
+    }
+
+    fn descend(&mut self, depth: usize, segment: Segment) -> PyResult<()> {
+        if depth >= PATH_CAPACITY {
+            return Err(NativeUnsupportedInputError::new_err(
+                "nested path exceeds compiled depth limit",
+            ));
+        }
+        if self.can_retain() {
+            self.path[depth] = segment;
+        }
+        Ok(())
+    }
+
+    fn issue(&self, field_index: Option<u32>, code: ErrorCode, depth: usize) -> NestedIssue {
+        let mut path = [Segment::Empty; PATH_CAPACITY];
+        path[..depth].copy_from_slice(&self.path[..depth]);
+        NestedIssue {
+            row: self.rows_examined,
+            field_index,
+            code,
+            path,
+            path_len: depth as u8,
+            extra_name: None,
+        }
+    }
+
+    fn record(&mut self, field: Option<u32>, code: ErrorCode, depth: usize) -> PyResult<()> {
+        self.count(field, code)?;
+        if self.can_retain() {
+            let issue = self.issue(field, code, depth);
+            self.issues.push(issue);
+        }
+        Ok(())
+    }
+
+    fn retain_extras(
+        &mut self,
+        start: usize,
+        field: Option<u32>,
+        depth: usize,
+        py: Python<'_>,
+    ) -> PyResult<()> {
+        for index in start..self.pending.len() {
+            if !self.can_retain() {
+                break;
+            }
+            let issue = match &self.pending[index] {
+                PendingExtra::Name(name) => {
+                    let mut issue = self.issue(field, ErrorCode::ExtraField, depth);
+                    issue.extra_name = Some(bounded_extra_name(name.bind(py))?);
+                    if depth < PATH_CAPACITY {
+                        issue.path[depth] = Segment::Extra;
+                        issue.path_len += 1;
+                    }
+                    issue
+                }
+                PendingExtra::InvalidKey => self.issue(field, ErrorCode::InvalidKey, depth),
+            };
+            self.issues.push(issue);
+        }
+        self.pending.truncate(start);
+        Ok(())
+    }
+}
+
+fn enter_container(
+    pointer: usize,
+    active: &mut [usize; MAX_SCHEMA_DEPTH],
+    depth: usize,
+) -> PyResult<()> {
+    if depth >= MAX_SCHEMA_DEPTH {
+        return Err(NativeUnsupportedInputError::new_err(
+            "nested input exceeds the compiled depth limit",
+        ));
+    }
+    if active[..depth].contains(&pointer) {
+        return Err(NativeUnsupportedInputError::new_err(
+            "cyclic Python input containers are not supported",
+        ));
+    }
+    active[depth] = pointer;
+    Ok(())
+}
+
+fn leave_container(active: &mut [usize; MAX_SCHEMA_DEPTH], depth: usize) {
+    active[depth] = 0;
+}
+
+fn box_scalar(py: Python<'_>, value: ScalarValue) -> PyResult<Py<PyAny>> {
+    Ok(match value {
+        ScalarValue::Unsigned(value) => value.into_pyobject(py)?.into_any().unbind(),
+        ScalarValue::Signed(value) => value.into_pyobject(py)?.into_any().unbind(),
+        ScalarValue::Float(value) => value.into_pyobject(py)?.into_any().unbind(),
+        ScalarValue::Boolean(value) => pyo3::types::PyBool::new(py, value)
+            .to_owned()
+            .into_any()
+            .unbind(),
+    })
+}
+
+fn schema_error(message: impl std::fmt::Display) -> PyErr {
+    pyo3::exceptions::PyValueError::new_err(message.to_string())
+}

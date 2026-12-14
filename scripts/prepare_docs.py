@@ -40,10 +40,12 @@ def homepage_benchmark(root: Path, release_version: str) -> dict | None:
     selection = tomllib.loads(config_path.read_text(encoding="utf-8")).get(release_version)
     if selection is None:
         return None
-    if selection["kind"] != "flat_json":
-        raise ValueError(f"Unknown homepage benchmark kind: {selection['kind']}")
     with gzip.open(root / selection["record"], "rt", encoding="utf-8") as handle:
         evidence = json.load(handle)
+    if selection["kind"] == "nested_json":
+        return nested_json_benchmark(release_version, selection, evidence)
+    if selection["kind"] != "flat_json":
+        raise ValueError(f"Unknown homepage benchmark kind: {selection['kind']}")
     if evidence["distribution_manifest"]["version"] != release_version:
         raise ValueError("Homepage benchmark evidence version differs from the docs version")
 
@@ -72,6 +74,46 @@ def homepage_benchmark(root: Path, release_version: str) -> dict | None:
             f"Both strict paths scanned {primary['rows']:,} prepared orders, "
             f"counted {findings:,} issues, and retained {retained:,} details at cap "
             f"{primary['max_errors']:,}. Process RSS is reported separately."
+        ),
+        "evidence": selection["release_section"],
+    }
+
+
+def nested_json_benchmark(release_version: str, selection: dict, evidence: dict) -> dict:
+    def session_medians(workload, rows, variant):
+        medians = []
+        for name in ("peer-0", "peer-1"):
+            session = evidence[name]
+            if not session["complete"]:
+                raise ValueError("Homepage benchmark session is incomplete")
+            case, = (
+                case for case in session["cases"]
+                if (case["workload"], case["rows"], case["variant"]) == (workload, rows, variant)
+            )
+            medians.append(case["summary"]["candidate/native_json"]["median_ns"] / 1_000_000)
+        return medians
+
+    primary = session_medians("json_scan", 500_000, "sparse")
+    output = session_medians("json_output", 10_000, "valid")
+    capacities = {
+        run["managed_bytes"]
+        for case in evidence["workspace"]["cases"]
+        if case["workload"] == "compact"
+        for run in case["runs"]["candidate/native_json"]
+    }
+    if len(capacities) != 1:
+        raise ValueError("Homepage benchmark native workspace differs between runs")
+    capacity, = capacities
+    return {
+        "title": f"Phase {release_version.rsplit('.', 1)[0]} nested JSON benchmarks",
+        "cards": [
+            {"label": "Report on 500K nested JSON orders", "value": f"{min(primary):.3f}–{max(primary):.3f} ms"},
+            {"label": "Normalize 10K valid nested JSON orders", "value": f"{min(output):.3f}–{max(output):.3f} ms"},
+            {"label": "Nested JSON managed workspace", "value": f"{capacity:,} bytes"},
+        ],
+        "context": (
+            f"Measured with an installed candidate on {selection['host']}. "
+            "Timings span two sessions. Managed workspace excludes input, returned dictionaries, and process overhead."
         ),
         "evidence": selection["release_section"],
     }

@@ -1,4 +1,4 @@
-# Start with Licanius 0.6.0
+# Start with Licanius 0.7.0
 
 Compile one schema and reuse it to check batches. Choose the route that matches your existing data. Save your chosen example as `validate_readings.py` and run `python validate_readings.py` in the environment where you installed Licanius.
 
@@ -8,7 +8,7 @@ Compile one schema and reuse it to check batches. Choose the route that matches 
 | Arrow table, batch, or stream | [Arrow tables](#arrow-tables) | Licanius and PyArrow for this example |
 | UTF-8 bytes containing one array of flat objects | [Flat JSON](#flat-json) | Licanius |
 
-[Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md)
+[Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md) · [Nested order example](#nested-records)
 
 ## Python records
 
@@ -105,3 +105,36 @@ Expected output:
 ```
 
 A completed scan can report bad values. A malformed document raises `JsonDocumentError`. Use `Path("readings.json").read_bytes()` after applying your application's file-size policy. [Validate a file or normalize JSON](JSON.md) · [Handle document errors](JSON_DIAGNOSTICS.md)
+
+## Nested records
+
+Install the [Licanius 0.7.0 wheel](INSTALL.md#python-records) to run this example.
+
+Declare each product once, then reuse it as the item type of the order's list. This example checks matching Python and JSON records and locates a failure in the second product.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+
+
+class Product(lc.ValidationModel):
+    quantity: lc.PositiveInt
+
+
+class Order(lc.ValidationModel):
+    id: lc.UInt64
+    products: Annotated[list[Product], lc.MinLength(1)]
+
+
+schema = Order.compile()
+row = {"id": 9007199254740993, "products": [{"quantity": 1}, {"quantity": 0}]}
+payload = b'[{"id":9007199254740993,"products":[{"quantity":1},{"quantity":0}]}]'
+for report in (schema.validate_row(row), schema.validate_json(payload)):
+    issue, = report.errors
+    assert issue.row == 0 and issue.code == "lower_bound"
+    assert issue.path == ("products", 1, "quantity")
+    assert issue.render_path() == "products[1].quantity"
+```
+
+The row and list indices start at zero. Use `Column` to match an external key, and `T | None` to allow a present null. The same nested declaration accepts matching CPU Arrow batches. [Define nested schemas](SCHEMAS.md#nested-models-and-lists) · [Build a nested Arrow batch](ARROW.md#nested-structs-and-lists)

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0
+
+- Validate reusable nested models and required-key TypedDicts with exact Python dictionaries and lists, recursive CPU Arrow structs and standard lists, and nested raw JSON arrays.
+- Reject unresolved functional TypedDict field references, including inherited fields and list items, before they can resolve to a shadowed module type.
+- Add list length rules, per-level nullability, bounded typed field/index paths, active-cycle checks, and copy-on-write nested normalization.
+- Preflight nested Arrow schemas and raw child layouts before typed import; reject unsupported list layouts and nested encodings explicitly.
+- Preserve scalar validation, exact counts, and report prefixes while reserving schema and traversal workspace from fixed limits.
+- Add an opt-in larger string cache for nested JSON normalization and account for it in workspace estimates.
+
+[0.7.0 release notes](docs/releases/0.7.0.md)
+
 ## 0.6.0
 
 Published on December 7, 2026 to PyPI, crates.io, and GitHub. All 25 required tag workflow jobs and the public installation and documentation smoke test passed. [Publication and verified artifacts](docs/releases/0.6.0.md#publication)

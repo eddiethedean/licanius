@@ -107,7 +107,7 @@ The macOS Apple Silicon job uses the standard ARM64 hosted `macos-latest` runner
 
 Linux wheels use Zig for portable libc compatibility. Musl wheels are installed and tested in matching-architecture Alpine containers pinned by image index digest. Other wheels are tested on native runners. The matrix tests CPython 3.11 and 3.14 on each supported runner where available. Windows ARM64 builds the stable-ABI wheel and smoke-tests it with native CPython 3.14. The release workflow pins the PyPI publishing action by commit SHA.
 
-Windows ARM64 runs the dependency-free Python row and flat JSON suites on native CPython 3.14. Arrow ingestion is covered on the wheel targets with a compatible PyArrow producer. See [ADR-023](DECISIONS.md) and the [0.1 phase plan](phases/0.1.md).
+Windows ARM64 runs the dependency-free Python record and JSON suites, including nested cases, on native CPython 3.14. Arrow ingestion is covered on the wheel targets with a compatible PyArrow producer. See [ADR-023](DECISIONS.md) and the [0.1 phase plan](phases/0.1.md).
 
 ## Current status
 

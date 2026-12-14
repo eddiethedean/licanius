@@ -1,19 +1,28 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 import threading
 import weakref
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 if TYPE_CHECKING:
     from . import CompiledSchema, ValidationModel
 
+    _WeakModel = weakref.ref[type]
+else:
+    _WeakModel = weakref.ref
 
-class _ModelRef(weakref.ref):
+
+class _ModelRef(_WeakModel):
     """A cache key that never calls the model's metaclass comparison methods."""
 
     __slots__ = ("_identity",)
 
-    def __new__(cls, model: type[ValidationModel], on_collect=None):
+    _identity: int
+
+    def __new__(
+        cls, model: type, on_collect: Callable[[weakref.ref[type]], None] | None = None,
+    ) -> Self:
         ref = super().__new__(cls, model, on_collect)
         ref._identity = id(model)
         return ref
@@ -36,8 +45,9 @@ _SCHEMA_CACHE_LOCK = threading.RLock()
 _SCHEMA_CACHE: dict[_ModelRef, CompiledSchema] = {}
 
 
-def _discard_schema(key: _ModelRef) -> None:
-    _SCHEMA_CACHE.pop(key, None)
+def _discard_schema(key: weakref.ref[type]) -> None:
+    if isinstance(key, _ModelRef):
+        _SCHEMA_CACHE.pop(key, None)
 
 
 def get_or_compile(model: type[ValidationModel]) -> CompiledSchema:

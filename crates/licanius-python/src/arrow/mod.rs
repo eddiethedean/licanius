@@ -22,6 +22,7 @@ use crate::validate_count;
 mod array;
 mod capsule;
 mod metadata;
+mod nested;
 mod stream;
 
 use capsule::{take_array_capsule, take_schema_capsule, take_stream_capsule, unpack_capsule_pair};
@@ -35,9 +36,16 @@ pub(super) struct ArrowSchemaState {
 }
 
 impl ArrowSchemaState {
-    fn import_schema(&self, schema: &CompiledSchema) -> &ImportSchema {
-        self.import_schema
-            .get_or_init(|| ImportSchema::new(schema.arrow_schema()))
+    fn import_schema(
+        &self,
+        schema: &CompiledSchema,
+        nested: Option<&licanius_core::nested::NestedSchema>,
+    ) -> &ImportSchema {
+        self.import_schema.get_or_init(|| {
+            let logical =
+                nested.map_or_else(|| schema.arrow_schema(), |nested| nested.arrow_schema());
+            ImportSchema::new(logical)
+        })
     }
 }
 
@@ -53,6 +61,8 @@ pub(super) struct ArrowRequest {
     pub(super) workers: usize,
     pub(super) summarize: bool,
 }
+
+pub(super) use nested::estimate_workspace as estimate_nested_workspace;
 
 /// Workspace held before accessing a producer's metadata.
 struct SchemaReservation {
@@ -158,11 +168,15 @@ struct ArrowCall<'a> {
 
 pub(super) fn validate_many(
     schema: &CompiledSchema,
+    nested: Option<&licanius_core::nested::NestedSchema>,
     arrow_schema: &ArrowSchemaState,
     report_names: &[Py<PyString>],
     source: &Bound<'_, PyAny>,
     request: ArrowRequest,
 ) -> PyResult<Py<PyDict>> {
+    if let Some(nested) = nested {
+        return nested::validate_many(schema, nested, arrow_schema, source, request);
+    }
     let py = source.py();
     let SchemaRequest {
         max_errors,
@@ -211,9 +225,13 @@ pub(super) fn validate_many(
 
 pub(super) fn check_schema(
     schema: &CompiledSchema,
+    nested: Option<&licanius_core::nested::NestedSchema>,
     metadata: &Bound<'_, PyAny>,
     request: SchemaRequest,
 ) -> PyResult<Py<PyDict>> {
+    if let Some(nested) = nested {
+        return nested::check_schema(nested, metadata, request);
+    }
     let py = metadata.py();
     let SchemaRequest {
         max_errors,
@@ -275,7 +293,7 @@ fn validate_array(
         return Err(InputLimit::Batches.exceeded(py, 0));
     }
     let ffi_array = take_array_capsule(py, &array_capsule)?;
-    let import_schema = arrow_schema.import_schema(schema);
+    let import_schema = arrow_schema.import_schema(schema, None);
     let batch = array::import_batch(ffi_array, import_schema)?;
     scan_arrow_batch(py, &batch, &mut execution, memory_budget)?;
     let report = execution
@@ -305,7 +323,7 @@ fn validate_stream(
         RecordSchema::new(&ffi_schema).map_err(|error| map_core_error(py, error, memory_budget))?;
     reservation.require_match(py, schema, &actual, execution.plan(), memory_budget)?;
     drop(ffi_schema);
-    let import_schema = arrow_schema.import_schema(schema);
+    let import_schema = arrow_schema.import_schema(schema, None);
 
     let mut batches = 0usize;
     loop {

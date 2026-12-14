@@ -1,6 +1,6 @@
 # Choose a validation route
 
-Licanius 0.6.0 checks batches against a compiled schema. Use it when you have a flat schema and need an exact issue count with a bounded sample. The schema describes the input fields. Your application decides how to read, prepare, accept, or quarantine the data.
+Licanius 0.7.0 checks flat and nested batches against a compiled schema. Reports give exact issue counts and a bounded sample. The schema describes the input fields. Your application decides how to read, prepare, accept, or quarantine the data.
 
 | What you have | What to call | What you get |
 |---|---|---|
@@ -21,10 +21,11 @@ Licanius 0.6.0 checks batches against a compiled schema. Use it when you have a 
 | `bytes`, `Binary`, `LargeBinary` | Flat binary with matching 32- or 64-bit offsets | Exact built-in `bytes` | Unsupported schema |
 | Fixed-width dictionary and run-end storage | Explicit encoding and integer width | Logical scalar values | Unsupported schema |
 | Nullable scalar | Null slot permitted | Key must be present, with `None` allowed | Key must be present, with `null` allowed |
-| Nested lists or objects, decimals, dates, times, timestamps | Unsupported | Unsupported | Schema fields are scalars. Nested values can produce findings. |
+| Fixed-shape nested records and homogeneous lists | Unencoded `Struct` and standard 32-bit-offset `List` with supported leaves | Exact built-in dictionaries and lists with supported leaves | Objects and arrays with text, Boolean, or numeric leaves |
+| Decimals, dates, times, timestamps | Unsupported | Unsupported | Use a supported representation |
 | Arrow views, fixed-size binary, encoded text or binary, extension types, GPU or device-only producers | Unsupported | Use a supported scalar representation | Use a supported scalar representation |
 
-Arrow field names are case-sensitive and follow declaration order. For readable metadata, `check_schema` can explain incompatible source types. Python records require exact built-in dictionaries with exact string keys. JSON requires one array of flat objects. NDJSON, a single object, and file handles require input preparation. Every route reports violations of declared scalar rules. [Declare constraints](SCHEMAS.md) · [Arrow input and ownership](ARROW.md#input-and-ownership) · [JSON diagnostics](JSON_DIAGNOSTICS.md)
+Arrow field names are case-sensitive and follow declaration order. For readable metadata, `check_schema` can explain incompatible source types. Python records require exact built-in dictionaries with exact string keys. JSON requires one array of records. NDJSON, a single object, and file handles require input preparation. Every route reports violations of declared rules. [Declare constraints](SCHEMAS.md) · [Arrow input and ownership](ARROW.md#input-and-ownership) · [JSON diagnostics](JSON_DIAGNOSTICS.md)
 
 ## Decide whether it fits
 

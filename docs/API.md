@@ -1,17 +1,17 @@
 # API reference
 
-This reference covers Licanius 0.6.0. Use the documentation version for your installed release. [0.5.1 reference](https://licanius.readthedocs.io/en/v0.5.1/docs/API/) · [0.2.0 reference](https://licanius.readthedocs.io/en/v0.2.0/docs/API/)
+This reference covers Licanius 0.7.0, including nested Python records, CPU Arrow data, and JSON. Use the version tabs where older signatures differ. PyArrow is optional and is only needed when you use it as an Arrow producer.
 
 | Task | Method |
 |---|---|
 | Validate a CPU Arrow table, batch, or stream | [validate_many](#validate_many) |
 | Validate one Python record or an iterable | [validate_row](#validate_row) or [validate_rows](#validate_rows) |
 | Return normalized Python records | [coerce_rows](#coerce_rows) |
-| Validate or normalize a flat JSON array | [validate_json](#validate_json), [coerce_json](#coerce_json) |
+| Validate or normalize a JSON array of records | [validate_json](#validate_json), [coerce_json](#coerce_json) |
 | Check Arrow metadata without scanning values | [check_schema](#check_schema) |
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [migration guide](guide/MIGRATIONS.md) for upgrade guidance.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.7.0 release notes](releases/0.7.0.md) for the changes in this version.
 
 ## Models and descriptors
 
@@ -53,6 +53,53 @@ schema = Reading.compile()
 records = [{"value": 2}, {"value": 0}]
 ```
 
+### Nested models and lists (Phase 0.7)
+
+Annotate a field with another `ValidationModel` or a required-key `TypedDict` to declare a fixed struct. Use evaluated types in functional `TypedDict` declarations, including nested type arguments. See [declaration scopes](guide/SCHEMAS.md) for deferred annotations. Use `list[T]` for a homogeneous list, including nested lists, nullable items and lists of structs. Reuse the compiled declaration across routes that support its types and storage. For example, binary leaves work with Python records and Arrow. JSON accepts numeric, Boolean, and text leaves.
+
+```python
+from typing import Annotated
+
+from licanius import Column, Ge, MinLength, PositiveFloat, PositiveInt, UInt64, ValidationModel
+
+
+class Address(ValidationModel):
+    street: str
+    city: str
+    postal_code: Annotated[str, Column("postalCode")]
+
+
+class Product(ValidationModel):
+    name: Annotated[str, MinLength(1)]
+    price: PositiveFloat
+    quantity: PositiveInt
+
+
+class Order(ValidationModel):
+    id: UInt64
+    shipping_address: Address
+    billing_address: Address | None
+    products: Annotated[list[Product], MinLength(1)]
+    tags: list[str]
+    quantities: list[list[Annotated[int, Ge(0)]]]
+
+
+orders = Order.compile()
+report = orders.validate_rows([{
+    "id": 9007199254740993,
+    "shipping_address": {"street": "1 Main", "city": "Albany", "postalCode": "12207"},
+    "billing_address": None,
+    "products": [{"name": "bolt", "price": 1.5, "quantity": 1}],
+    "tags": [],
+    "quantities": [[], [0, 2]],
+}])
+assert report.valid
+```
+
+In Python, nested objects require exact built-in dictionaries and lists require exact built-in lists. Report-only validation preserves input identity. `coerce_rows` copies only changed ancestors and returns normalized rows after successful validation. Nested Arrow uses structs and standard 32-bit-offset lists with unencoded leaves. JSON uses the existing array framing and parser limits. A schema supports up to 4,096 entries across definitions and declaration edges and up to 16 logical container levels. The JSON parser independently limits input to 32 structural levels. Recursive declarations, optional TypedDict keys, container subclasses, alternate Arrow list layouts, and nested Arrow encodings are unsupported.
+
+Finding order is row order, then declared field order and list index order. Each `ValidationIssue.path` is a tuple of external string names and zero-based integer indices. A present nullable parent suppresses descendant findings; a list length finding does not suppress item findings. See the [nested model contract](CONTRACT.md#nested-models-07) for the full source and failure rules.
+
 `Model.compile()` takes the class's declarations and returns its cached compiled schema. It raises `SchemaError` when the declarations cannot be compiled. `Model.clear_schema_cache()` takes no arguments and returns `None`. The next call compiles a new snapshot.
 
 ```python
@@ -68,19 +115,33 @@ Construct using `Model.compile()`. `fields` is the tuple of declared Python fiel
 
 ### validate_many
 
-```text
-validate_many(
-    source,
-    *,
-    max_errors=100,
-    memory_budget=64 * 1024**2,
-    max_batches=None,
-    workers=1,
-    summarize=False,
-) -> ValidationReport
-```
+=== "0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
-**Inputs** A compatible CPU Arrow table, record batch, or stream. Column names, order, and physical types must match. A one-pass stream is consumed to exhaustion within `max_batches`, which includes empty batches. See [Arrow validation](guide/ARROW.md).
+    ```text
+    validate_many(
+        source,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_batches=None,
+        workers=1,
+        summarize=False,
+    ) -> ValidationReport
+    ```
+
+=== "0.2.0"
+
+    ```text
+    validate_many(
+        source,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_batches=None,
+    ) -> ValidationReport
+    ```
+
+**Inputs** A compatible CPU Arrow table, record batch, or stream. Struct child names, order, and physical types must match recursively. Nested lists use standard 32-bit offsets. A one-pass stream is consumed to exhaustion within `max_batches`, which includes empty batches. Nested calls run serially at any requested worker ceiling. [Arrow validation](guide/ARROW.md)
 
 **Returns** A frozen `ValidationReport` with exact issue counts and an ordered detail sample. A completed scan with invalid values has `valid=False`. Use `summarize=True` for grouped counts.
 
@@ -98,22 +159,36 @@ assert report.error_count == 1 and report.errors == ()
 
 ### validate_row
 
-```text
-validate_row(
-    row,
-    *,
-    max_errors=100,
-    memory_budget=64 * 1024**2,
-    coerce=False,
-    summarize=False,
-) -> ValidationReport
-```
+=== "0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+
+    ```text
+    validate_row(
+        row,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        coerce=False,
+        summarize=False,
+    ) -> ValidationReport
+    ```
+
+=== "0.2.0"
+
+    ```text
+    validate_row(
+        row,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        coerce=False,
+    ) -> ValidationReport
+    ```
 
 **Inputs** One Python record. The supported shape is an exact built-in dictionary with exact string keys. `coerce=True` checks explicit scalar conversions.
 
 **Returns** A `ValidationReport` with row index zero on any retained issue. A dict subclass or any other input that fails the exact `dict` type check produces one `invalid_row` issue. In an exact `dict`, each key that fails the exact `str` type check produces one `invalid_key` issue. `max_errors` caps retained details.
 
-**Raises** `InvalidOptionError` for invalid options and `MemoryBudgetError` for an insufficient managed workspace budget. See [Exceptions](#exceptions) for other runtime failures.
+**Raises** `UnsupportedInputError` for a cycle encountered during nested traversal, `InvalidOptionError` for invalid options, and `MemoryBudgetError` for an insufficient managed workspace budget. See [Exceptions](#exceptions) for other runtime failures.
 
 **Example**
 
@@ -124,23 +199,38 @@ assert (report.errors[0].row, report.errors[0].code) == (0, "lower_bound")
 
 ### validate_rows
 
-```text
-validate_rows(
-    rows,
-    *,
-    max_errors=100,
-    memory_budget=64 * 1024**2,
-    max_rows=None,
-    coerce=False,
-    summarize=False,
-) -> ValidationReport
-```
+=== "0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+
+    ```text
+    validate_rows(
+        rows,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+        coerce=False,
+        summarize=False,
+    ) -> ValidationReport
+    ```
+
+=== "0.2.0"
+
+    ```text
+    validate_rows(
+        rows,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+        coerce=False,
+    ) -> ValidationReport
+    ```
 
 **Inputs** A finite iterable of Python records. `max_rows` limits validated items and can require an extra read to distinguish exhaustion. `coerce=True` checks converted native values. See [Python record shape](guide/ROWS.md#shape-and-ordering).
 
 **Returns** One `ValidationReport`. Malformed items and field issues are reported at their input positions. The iterable is consumed and the return value contains diagnostics.
 
-**Raises** `UnsupportedInputError` for an unsupported top-level input, `ProducerError` for an iterator failure, and `LimitExceededError` for excess records. See [Exceptions](#exceptions) for resource and option errors.
+**Raises** `UnsupportedInputError` for an unsupported top-level input or a cycle encountered during nested traversal, `ProducerError` for an iterator failure, and `LimitExceededError` for excess records. See [Exceptions](#exceptions) for resource and option errors.
 
 **Example**
 
@@ -151,27 +241,46 @@ assert report.rows_examined == 2 and report.errors[0].row == 1
 
 ### coerce_rows
 
-```text
-coerce_rows(
-    rows,
-    *,
-    max_errors=100,
-    memory_budget=64 * 1024**2,
-    max_rows=None,
-    summarize=False,
-) -> tuple[
-    ValidationReport,
-    list[
-        dict[str, object]
-    ] | None,
-]
-```
+=== "0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+
+    ```text
+    coerce_rows(
+        rows,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+        summarize=False,
+    ) -> tuple[
+        ValidationReport,
+        list[
+            dict[str, object]
+        ] | None,
+    ]
+    ```
+
+=== "0.2.0"
+
+    ```text
+    coerce_rows(
+        rows,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+    ) -> tuple[
+        ValidationReport,
+        list[
+            dict[str, object]
+        ] | None,
+    ]
+    ```
 
 **Inputs** An exact built-in list of records. Scalar conversions follow the [coercion rules](guide/COERCION.md#conversion-rules).
 
-**Returns** `(report, normalized)`. A valid canonical list is returned by identity. If conversion changes values, the result is a new list with copies of changed dictionaries. Invalid records produce `(report, None)`.
+**Returns** `(report, normalized)`. A valid canonical list is returned by identity. Conversions copy only the dictionaries and lists on paths to changed leaves, sharing unchanged subtrees. Invalid records produce `(report, None)`.
 
-**Raises** `UnsupportedInputError` for an unsupported top-level input, `LimitExceededError` for excess records, and `MemoryBudgetError` or `InvalidOptionError` for resource or option failures.
+**Raises** `UnsupportedInputError` for an unsupported top-level input or a cycle encountered during nested traversal, `LimitExceededError` for excess records, and `MemoryBudgetError` or `InvalidOptionError` for resource or option failures.
 
 **Example**
 
@@ -182,42 +291,59 @@ assert report.valid and normalized == [{"value": 2}]
 
 ### validate_json
 
-```text
-validate_json(
-    source,
-    *,
-    max_errors=100,
-    memory_budget=64 * 1024**2,
-    max_rows=None,
-    coerce=False,
-) -> ValidationReport
-```
+=== "0.7.0 / 0.6.0"
 
-**Inputs** One exact built-in `bytes` containing a UTF-8 JSON document whose root is an array of flat objects. The source is borrowed for the call. `coerce=True` checks the existing scalar conversions without returning rows. JSON strings, byte subclasses, mutable buffers, memory views, paths and file-like objects are unsupported.
+    ~~~text
+    validate_json(
+        source,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+        coerce=False,
+    ) -> ValidationReport
+    ~~~
 
-**Returns** A `ValidationReport` with zero-based array row indices, exact counts and the deterministic capped prefix. Non-object array elements produce one `invalid_row` finding. Missing keys, nullability, declared value rules and unexpected keys follow the compiled schema. Strict mode is the default. `failure_summary` is `None`. The JSON methods have no `summarize` parameter.
+**Inputs** Exact built-in `bytes` containing one UTF-8 JSON array. Version 0.6.0 supports flat schemas and 0.7.0 also supports nested declarations. Both versions accept numeric, Boolean, or text leaves. The source is borrowed for the call. `coerce=True` checks scalar conversions and returns a report. Strings, byte subclasses, mutable buffers, memory views, paths, and file-like objects are unsupported.
 
-**Raises** `JsonDocumentError` for malformed framing or JSON, invalid UTF-8, duplicate keys or trailing input. It carries `code` and a zero-based `byte_offset`. `LimitExceededError` reports parser ceilings or a caller-supplied `max_rows`; `SchemaError` rejects binary and Arrow encoded descriptors. Invalid inputs, options, and workspace budgets can raise the exceptions listed below. [Document codes and limits](guide/JSON_DIAGNOSTICS.md)
+**Returns** A `ValidationReport` with zero-based array row indices, exact counts, and the deterministic capped prefix. Non-object array elements produce one `invalid_row` finding. Missing keys, nullability, declared value rules and unexpected keys follow the compiled schema. Strict mode is the default. JSON reports have no grouped summary and the methods have no `summarize` option.
+
+**Raises** `JsonDocumentError` for malformed framing or JSON, invalid UTF-8, duplicate decoded keys, unpaired surrogate keys, or trailing input. It carries `code` and a zero-based `byte_offset`. Key checks apply in ignored subtrees. `LimitExceededError` reports parser ceilings or a caller-supplied `max_rows`. Unsupported binary and Arrow encoding declarations raise `SchemaError`. [JSON diagnostics and limits](guide/JSON_DIAGNOSTICS.md)
 
 ### coerce_json
 
-```text
-coerce_json(
-    source,
-    *,
-    max_errors=100,
-    memory_budget=64 * 1024**2,
-    max_rows=None,
-) -> tuple[ValidationReport, list[dict[str, object]] | None]
-```
+=== "0.7.0"
 
-**Inputs** The same exact `bytes` and flat-schema contract as validate_json. Scalar conversions are enabled.
+    ~~~text
+    coerce_json(
+        source,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+        large_string_cache=False,
+    ) -> tuple[ValidationReport, list[dict[str, object]] | None]
+    ~~~
 
-**Returns** (report, normalized). A fully valid document returns new dictionaries in schema order. Any validation finding returns (report, None). The source bytes are never modified, and no staged rows are returned if later framing, syntax, row or limit checks fail. `failure_summary` is `None`.
+=== "0.6.0"
 
-**Raises** The same exceptions as [validate_json](#validate_json).
+    ~~~text
+    coerce_json(
+        source,
+        *,
+        max_errors=100,
+        memory_budget=64 * 1024**2,
+        max_rows=None,
+    ) -> tuple[ValidationReport, list[dict[str, object]] | None]
+    ~~~
 
-**Example**
+**Inputs** The same exact `bytes` and schema contract as `validate_json`. Scalar conversions are enabled.
+
+**Cache option** In 0.7.0, pass `large_string_cache=True` for a nested schema to reserve 64 short-string cache entries for the call. The default reserves eight. For a matching reservation, pass the same option to `estimate_workspace(mode="json_output")`. The estimate and call require an exact bool, and `True` on a flat schema raises `InvalidOptionError`.
+
+**Returns** `(report, normalized)`. A fully valid document returns new Python rows with object keys in schema order. Any validation finding returns `(report, None)`. A late document or limit failure discards staged output.
+
+Example:
 
 ~~~python
 report, normalized = schema.coerce_json(b'[{"value":"2"}]')
@@ -251,17 +377,44 @@ assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
 
 ### estimate_workspace
 
-```text
-estimate_workspace(
-    *,
-    max_errors=100,
-    mode="arrow",
-    workers=1,
-    summarize=False,
-) -> WorkspaceEstimate
-```
+=== "0.7.0"
 
-**Inputs** Modes `arrow`, `rows`, `rows_coerce`, `rows_output`, `json`, `json_coerce`, `json_output`. Pass the same cap as the intended call. Non-Arrow modes use `workers=1`. JSON report modes reserve parser scratch; `json_output` also reserves native scalar slots for `coerce_json`.
+    ```text
+    estimate_workspace(
+        *,
+        max_errors=100,
+        mode="arrow",
+        workers=1,
+        summarize=False,
+        large_string_cache=False,
+    ) -> WorkspaceEstimate
+    ```
+
+=== "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+
+    ```text
+    estimate_workspace(
+        *,
+        max_errors=100,
+        mode="arrow",
+        workers=1,
+        summarize=False,
+    ) -> WorkspaceEstimate
+    ```
+
+=== "0.2.0"
+
+    ```text
+    estimate_workspace(
+        *,
+        max_errors=100,
+        mode="arrow",
+    ) -> WorkspaceEstimate
+    ```
+
+**Inputs** Modes `arrow`, `rows`, `rows_coerce`, `rows_output`, `json`, `json_coerce`, `json_output`. Pass the same cap as the intended call. Non-Arrow modes use `workers=1`. JSON modes reserve parser scratch. Flat `json_output` also reserves native scalar slots. Nested JSON modes reserve object member spans and path storage. Returned Python rows are accounted separately.
+
+Use `large_string_cache=True` only with `mode="json_output"` on a nested schema. Use the same value when calling `coerce_json`.
 
 **Returns** A `WorkspaceEstimate` in managed native bytes. Its status describes the reservation assumptions. See [workspace estimate statuses](#workspace-estimate-statuses).
 
@@ -281,20 +434,9 @@ See [the Arrow budget example](guide/RESOURCES.md#try-an-arrow-workspace-budget)
 
 ### Options and limits
 
-| Method | Input limit | Conversion | Workers | Grouped counts | Result |
-|---|---|---|---|---|---|
-| `validate_many` | `max_batches` | Strict | `workers` | `summarize` | `ValidationReport` |
-| `validate_row` | One dictionary | `coerce` | Serial | `summarize` | `ValidationReport` |
-| `validate_rows` | `max_rows` | `coerce` | Serial | `summarize` | `ValidationReport` |
-| `coerce_rows` | `max_rows` | Always | Serial | `summarize` | Report and normalized list or `None` |
-| `validate_json` | `max_rows` and parser ceilings | `coerce` | Serial | Unavailable | `ValidationReport` |
-| `coerce_json` | `max_rows` and parser ceilings | Always | Serial | Unavailable | Report and normalized list or `None` |
-| `check_schema` | Metadata only | Strict | Serial | Unavailable | `SchemaReport` |
-| `estimate_workspace` | No input consumed | Same `mode` as the intended call | Arrow mode only | Arrow and row modes | `WorkspaceEstimate` |
+All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. `max_rows` and `max_batches` also accept `None`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. Estimates for Python and JSON modes require `workers=1`. JSON calls provide exact issue counts and capped details. Failure summaries are available on Arrow and Python record calls. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
 
-All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. `max_rows` and `max_batches` also accept `None`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. Estimates for Python row and JSON modes require `workers=1`. JSON estimate modes require `summarize=False`. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
-
-Since 0.4.0, Arrow detail caps above 1,024 use a single call-wide sample buffer and can still use multiple partitions up to the requested worker ceiling. In 0.3.0, Arrow validation runs serially at these caps.
+Since 0.4.0, flat Arrow detail caps above 1,024 use a single call-wide sample buffer and can still use multiple partitions up to the requested worker ceiling. In 0.3.0, Arrow validation runs serially at these caps.
 
 ## Reports and issues
 
@@ -337,8 +479,11 @@ else:
 | `field_index: int \| None` | Zero-based declaration index; absent for shape-only issues without a declaration |
 | `field: str \| None` | Bounded external source name, if available |
 | `code: str` | Stable primary diagnostic code |
+| `path: tuple[str \| int, ...]` | Typed external field names and zero-based list indices. Flat-schema and root-shape issues have an empty path. |
+| `path_truncated: bool` | True when the retained tuple omits trailing segments or shortens a field name to fit the diagnostic budget |
+| `render_path() -> str` | Render external names and indices as `products[1].quantity`. Escaped names use quoted brackets, as in `["a.b"]`. The UTF-8 result fits in 256 bytes, including the ellipsis when shortened. |
 
-For a declared field with a `Column` mapping, use `schema.fields[issue.field_index]` to obtain its Python declaration name. Field display names may be truncated; use indices for unambiguous declared-field identity.
+For a declared field with a `Column` mapping, `schema.fields[issue.field_index]` gives the top-level Python declaration name when `field_index` is present. Check `code` and `path_truncated` before following a nested path into the input. Even a complete path can describe an absent or invalid key. For `missing_field`, the final segment is the absent key. For `invalid_key`, the path identifies the containing dictionary. [Working with a report](guide/RESOURCES.md#working-with-a-report)
 
 | `SchemaReport` field | Meaning |
 |---|---|
@@ -362,7 +507,7 @@ A `SchemaIssue` has `code: str`, `name: str`, `declaration_index: int | None`, `
 | `ValidationReport` field | Meaning |
 |---|---|
 | `requested_workers: int` | Accepted worker ceiling, always 1 for row operations |
-| `effective_workers: int \| None` | Largest partition count planned in any nonempty batch. Empty inputs report 0. Legacy manually constructed reports can omit it. |
+| `effective_workers: int \| None` | Largest planned partition count for flat Arrow, or 1 for a nonempty serial scan. Empty inputs report 0. Legacy manually constructed reports can omit it. |
 | `simd_backends: tuple[str, ...]` | Distinct selected Arrow kernels, in the order `portable`, `neon`, `avx2`. An empty tuple means no Arrow kernel ran. |
 | `failure_summary: tuple[FailureCount, ...] \| None` | Grouped counts, enabled with `summarize=True`. Disabled reports carry `None`. |
 
@@ -370,7 +515,7 @@ Phase 0.3 appends the new fields after the existing positional fields. Report re
 
 Pickled reports and workspace estimates from 0.2.0 load with their original fields and the defaults for the new fields.
 
-A `FailureCount` has `field_index: int | None`, `field: str | None`, `code: str`, and `count: int`. Entries contain only nonzero counts, ordered by declaration index and then code. Non-field issues use `None` for both index and name and appear last, ordered by code. The sum of the group counts equals `error_count` at every cap. A valid summary-enabled report carries an empty tuple. Use [memory, limits and diagnostics](guide/RESOURCES.md#exact-failure-summaries) for examples.
+A `FailureCount` has `field_index: int | None`, `field: str | None`, `code: str`, and `count: int`. Entries contain only nonzero counts, ordered by declaration index and then code. Non-field issues use `None` for both index and name and appear last, ordered by code. Nested declared failures group by top-level field. Extra keys and invalid keys group under `None` at every depth. The sum of the group counts equals `error_count` at every cap. A valid summary-enabled report carries an empty tuple. Use [memory, limits and diagnostics](guide/RESOURCES.md#exact-failure-summaries) for examples.
 
 | `WorkspaceEstimate` field | Meaning |
 |---|---|
@@ -385,11 +530,13 @@ A `FailureCount` has `field_index: int | None`, `field: str | None`, `code: str`
 | `exact_for_matching_declared_schemas` | Serial Arrow capacity for matching inputs. A metadata mismatch can need additional managed diagnostic space. |
 | `conservative_for_requested_workers` | Arrow capacity for the requested worker ceiling. Actual partition planning can use fewer workers. |
 | `exact_for_reserved_rust_vectors` | Reserved native capacity for the selected Python-record mode. Returned Python objects use separate memory. |
-| `exact_for_reserved_json_vectors` | Reserved native capacity for flat JSON parser scratch, diagnostics and optional scalar slots. Returned Python objects use separate memory. |
+| `exact_for_nested_serial_traversal` | Nested Arrow capacity for matching schemas, including traversal and schema comparison. A name mismatch can require extra scratch. |
+| `exact_for_reserved_nested_vectors` | Reserved native capacity for the selected nested Python record mode. |
+| `exact_for_reserved_json_vectors` | Reserved native JSON parser and diagnostic capacity, plus mode-specific output scratch or nested member spans and path storage. Returned Python objects use separate memory. |
 
 ## Diagnostic codes
 
-Declared-field issues are emitted in declaration order for each row, then unexpected-key issues in dictionary insertion order. Rows are ordered globally. A failing field receives at most one primary code; shape issues count separately. A valid present nullable null bypasses scalar rules.
+Rows are ordered globally. Within each object, declared fields are visited in declaration order, then unexpected keys in input order. Lists are visited in index order after their length check. A failing scalar receives at most one primary code. A present nullable null bypasses rules and descendant checks.
 
 | Validation code | Condition |
 |---|---|
@@ -408,8 +555,8 @@ Declared-field issues are emitted in declaration order for each row, then unexpe
 | `not_multiple_of` | Declared `MultipleOf` fails |
 | `extra_field` | Unexpected exact string key |
 | `invalid_key` | Key is not an exact string; no user-derived key representation |
-| `invalid_unicode` | A Python string contains a surrogate code point |
-| `min_length`, `max_length` | A code-point length for text or an octet length for binary is outside its bounds |
+| `invalid_unicode` | A Python string or declared JSON text value contains an unpaired surrogate |
+| `min_length`, `max_length` | Text code-point count, binary octet count, or list item count is outside its bounds |
 | `min_byte_length`, `max_byte_length` | A text value's UTF-8 byte length is outside its bounds |
 | `blank` | `NotBlank()` found no non-whitespace code point |
 | `prefix_mismatch`, `suffix_mismatch`, `substring_missing` | The required literal test fails |
@@ -428,7 +575,9 @@ Coercion validates token grammar before interpreting numeric value, then finite/
 | `field_order` | Relative ordering of unique common fields differs |
 | `physical_type` | Source child's physical type differs or is unsupported |
 
-Metadata issues appear in the table's order: duplicates by source index, missing fields by declaration index, extras by source index, then order and type mismatches by declaration index. Reports may contain independent issues for the same field.
+The table's name and order codes apply to top-level fields. Below a top-level field, a missing, extra, duplicate, or reordered struct child produces one `physical_type` issue for the enclosing field, as does a mismatched child type. Inspect `expected_type` and `actual_type` for the nested layouts. [Nested schema troubleshooting](guide/TROUBLESHOOTING.md#schemamismatcherror-or-an-invalid-schemareport)
+
+Metadata issues appear in the table's order. Duplicates and extras follow source order. Missing fields, order mismatches, and type mismatches follow declaration order within each code. Reports may contain independent issues for the same field.
 
 ## Exceptions
 
@@ -438,7 +587,7 @@ All package-defined exceptions derive from `LicaniusError`. Ordinary invalid val
 |---|---|
 | `SchemaError` (also `ValueError`) | Unsupported or inconsistent schema declaration |
 | `InvalidOptionError` (also `ValueError`) | Invalid option or checked size calculation |
-| `UnsupportedInputError` | Unsupported source or representation |
+| `UnsupportedInputError` | Unsupported source or representation, including a cycle encountered during Python record traversal |
 | `SchemaMismatchError` (subclass of `UnsupportedInputError`) | Readable incompatible Arrow data schema; `report: SchemaReport` |
 | `MemoryBudgetError` (also `MemoryError`) | Managed reservation exceeds budget; `required_bytes: int \| None`, `budget_bytes: int` |
 | `CountOverflowError` (also `OverflowError`) | Exact count exceeded its supported native range |

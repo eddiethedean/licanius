@@ -2,6 +2,7 @@
 
 | Release | Release record | Published artifacts |
 |---|---|---|
+| 0.7.0 candidate | [Nested validation](0.7.0.md) | [Publication status](0.7.0.md#publication) |
 | 0.6.0 | [Flat JSON and release verification](0.6.0.md) | [GitHub release](https://github.com/eddiethedean/licanius/releases/tag/v0.6.0) · [PyPI files](https://pypi.org/project/licanius/0.6.0/#files) · [Publication and manifests](0.6.0.md#publication) |
 | 0.5.1 | [Faster text validation for Python records](0.5.1.md) | [GitHub release](https://github.com/eddiethedean/licanius/releases/tag/v0.5.1) · [PyPI files](https://pypi.org/project/licanius/0.5.1/#files) |
 | 0.5.0 | [Strings, binary and scalar constraints](0.5.0.md) | [PyPI files](https://pypi.org/project/licanius/0.5.0/#files) |

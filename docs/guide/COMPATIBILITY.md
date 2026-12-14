@@ -1,8 +1,8 @@
 # Compatibility and support
 
-This page describes the published Licanius 0.6.0 interfaces and the evidence behind them. Use the documentation for the version you install.
+This page describes the Licanius 0.7.0 interfaces and links to publication evidence by version. Use the documentation for the version you install.
 
-| Area | Published interface and evidence |
+| Area | Interface and evidence |
 |---|---|
 | Python | The documented `licanius` declarations, compiled methods, reports, and exceptions are the public Python interface. Use the installed release's [API reference](../API.md) and [input matrix](INPUTS.md). |
 | Rust | Pin `licanius-core` and its matching Arrow Rust types. Use the [versioned Rust reference](RUST.md). `licanius-python` builds the Python binding. |
@@ -13,6 +13,8 @@ This page describes the published Licanius 0.6.0 interfaces and the evidence beh
 The project currently provides public issue triage and a [security reporting route](../../SECURITY.md). There is no published long-term support window, security backport schedule, or response-time commitment. For an affected version, monitor the repository's [security advisories](https://github.com/eddiethedean/licanius/security/advisories) and the [publication record](../releases/0.6.0.md#publication). [Where to get help](../../SUPPORT.md)
 
 ## Verify release artifacts
+
+See the [0.7.0 publication status](../releases/0.7.0.md#publication) for the nested validation candidate.
 
 For 0.6.0, the [publication record](../releases/0.6.0.md#publication) links the tagged CI bundle, independent PyPI manifest, public smoke test, and crate checksums. Compare the downloaded file's SHA-256 with the manifest entry for that exact filename. Then [install from a verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse) or run the [source build](INSTALL.md#build-from-source) for the release archive.
 
