@@ -445,7 +445,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
             .min(MAX_STRING_TOKEN_BYTES - 1)
             .min(record_remaining.checked_sub(1)?);
         let lookahead = tail.get(..end)?;
-        let (width, more_seen) = plain_string_blocks(lookahead.get(start..)?);
+        let (width, more_seen) = plain_output_prefix(lookahead.get(start..)?);
         self.finish_borrowed_string::<true>(lookahead, start + width, seen | more_seen)
     }
 
@@ -620,10 +620,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
                 let tail = &self.source[self.cursor..span_end];
                 let (width, seen) = plain_output_prefix(tail);
                 if width >= 8 {
-                    // The block scan already checked the high bits of the full
-                    // words. Only the bytes in the final partial word remain.
-                    let count = if seen & BYTE_HIGH_BITS == 0 && tail[width & !7..width].is_ascii()
-                    {
+                    let count = if seen & BYTE_HIGH_BITS == 0 {
                         width
                     } else {
                         simdutf8::compat::from_utf8(&tail[..width])
@@ -632,6 +629,15 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
                     if count > 0 {
                         workspace.string_scratch.extend_from_slice(&tail[..count]);
                         self.cursor += count;
+                        // Consume a complete simple escape only after validating the
+                        // entire run. The bounded slice enforces both byte limits.
+                        if count == width
+                            && let Some([b'\\', escaped]) = tail[count..].first_chunk::<2>()
+                            && let Some(decoded) = simple_escape(*escaped)
+                        {
+                            workspace.string_scratch.push(decoded);
+                            self.cursor += 2;
+                        }
                         next_span = self.cursor;
                         continue;
                     }
@@ -1406,8 +1412,13 @@ fn plain_output_prefix(bytes: &[u8]) -> (usize, u64) {
             | marks(word ^ u64::from_le_bytes([b'\\'; 8]))
             | marks(word & 0xe0e0_e0e0_e0e0_e0e0);
         if mask != 0 {
-            // The ASCII proof covers only the preceding complete words.
-            return (width + mask.trailing_zeros() as usize / 8, seen);
+            // Include high bits only before the first marked lane. Its bit
+            // is the lowest set bit because lanes are in little-endian order.
+            let before = (mask & mask.wrapping_neg()).wrapping_sub(1);
+            return (
+                width + mask.trailing_zeros() as usize / 8,
+                seen | (word & before),
+            );
         }
         seen |= word;
         width += 8;

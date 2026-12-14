@@ -928,6 +928,79 @@ The six-process repeat measured dense escapes at 3.630 / 3.713 ms against 3.593 
 
 The rebuilt wheel passed 1,130 Python tests with one skip, eight stress tests, the peer audit, 172,656 differential checks, Rust workspace tests, formatting, Clippy and mypy. The installed native module matches the investigated prototype byte for byte, including the module used for its 661,969 differential checks. The phase-wide Ruff selection had 40 existing diagnostics and zero new ones. Both wheels reserved 1,512,681 managed bytes on 100K, 1M and 5M compact reports. Results cover one host. Release gates remain pending. [Raw samples, build hashes, patches and harnesses](phase-0.7-json-direct-key-implementation-macos-arm64.json.gz)
 
+### Dense escapes after direct key matching
+
+**The small slowdown varied by run.** The dense fixture has one ordered `items` key per object. It never reaches the unordered key matcher. The two installed wheels have the same 928 instructions in `parse_string` after accounting for address references. The initial rerun measured 3.510 / 3.558 ms before direct matching and 3.579 / 3.577 ms with it. The later comparison below did not reproduce that difference consistently. Code placement changed, but the measurements cannot establish why the original timings shifted.
+
+**Where work repeats.** Each of 10,000 strings has 32 escaped quotes, usually separated by 30 ASCII bytes. The decoder locates the backslash in an eight-byte word, then checks the remaining six bytes of that run again for high bits. One prototype kept the high bits preceding the first marked byte in the scanner's existing accumulator. A second consumed a following simple escape immediately after a fully validated run, provided both escape bytes fit within the input, record and token limits. Incomplete or invalid UTF-8, Unicode escapes and malformed input still go through the existing checks.
+
+In a three-process screen, dense output took 3.535 / 3.525 ms on the current wheel, 3.211 / 3.211 ms with the partial-word mask, 3.377 / 3.382 ms with immediate escape handling and 3.170 / 3.170 ms with both. Including the entire last word in the high-bit check took 3.353 / 3.224 ms and can trigger extra UTF-8 validation for bytes beyond the run.
+
+The confirmation used installed release wheels on one macOS ARM64 host with CPython 3.11.14. Each pair shows two counterbalanced sessions, with medians across five fresh processes for strings and addresses or four for reversed orders. Each process verified a warm-up and timed eleven calls for strings and addresses or five for orders. The msgspec 0.20.0 comparisons use shared valid inputs with identical dictionary values, types and key order. Licanius also returns a report.
+
+| Workload, ms | Before direct matching | Current | Combined prototype | msgspec |
+| --- | ---: | ---: | ---: | ---: |
+| Dense escaped quotes, output | 3.557 / 3.526 | 3.532 / 3.547 | 3.147 / 3.175 | 3.544 / 3.546 |
+| Dense escaped quotes, strict report | 2.852 / 2.858 | 2.879 / 2.882 | 2.485 / 2.501 | — |
+| Reversed orders, output | 43.229 / 43.475 | 40.477 / 40.275 | 40.417 / 39.937 | — |
+| Reversed orders, strict report | 25.266 / 24.877 | 22.044 / 22.284 | 22.114 / 21.818 | — |
+| Long ASCII | 1.698 / 1.700 | 1.705 / 1.707 | 1.698 / 1.702 | 2.350 / 2.347 |
+| Final escaped quote after multibyte text | 5.836 / 5.735 | 5.726 / 5.618 | 6.041 / 5.946 | 6.325 / 6.140 |
+| Unique addresses | 3.041 / 3.068 | 3.062 / 3.077 | 3.068 / 3.062 | 2.818 / 2.841 |
+| Repeated addresses | 2.244 / 2.239 | 2.244 / 2.249 | 2.263 / 2.236 | 2.851 / 2.865 |
+
+The combined wheel reduced dense output latency by 10.5–10.9% and strict report latency by 13.2–13.7%. A second current-wheel route measured 3.537 / 3.531 ms and 2.884 / 2.893 ms respectively. Reversed output stayed 6.5–8.1% faster than before direct matching. A separate reversed-output repeat moved in opposite directions across sessions, from 40.258 / 40.479 to 40.810 / 39.995 ms.
+
+**Escape placement matters.** With the same decoded slash strings, input length and 320,000 escapes, the combined prototype beat the current wheel at all four placements. It also helped mixed simple escapes and clustered quotes. The mask alone was faster on clustered quotes. Adjacent quotes have no intervening run to copy and showed little change. Dense multibyte timings fell between the two current-wheel routes.
+
+**What still needs checking.** In an eight-process repeat, dense quotes took 3.156 / 3.151 ms with both changes, 3.252 / 3.226 ms with the mask alone and 3.550 / 3.541 ms on the current wheel. The combined change is the strongest candidate for dense quotes and reversed keys. The main uncertainty is the final escaped quote after multibyte text. The 5.5–5.9% slowdown against the first current route in the table shrank to 0.5–3.0% in the repeat. The combined wheel took 5.902 / 5.938 ms against 5.873 / 5.765 ms and a current-wheel rerun of 5.708 / 5.953 ms.
+
+Alternating a literal and escaped final slash in each process held the decoded multibyte text constant. The median within-process increase was 0.077 / 0.042 ms for the combined prototype and 0.047 / 0.048 ms for the current wheel. This did not isolate a consistent increase in escape handling cost. Recheck the original late-quote fixture on a second host before claiming parity.
+
+**Regression controls.** The combined wheel took 287.322 / 290.144 ms on the 500K sparse report against 287.525 / 286.596 ms and a current-wheel rerun of 287.984 / 286.574 ms. Every run returned all 500 findings and the same first 100 paths. Flat JSON reports took 3.763 / 3.712 ms against 3.705 / 3.707 ms and 3.713 / 3.731 ms. The archive also includes prepared Python and Arrow controls.
+
+**Verification.** All four experimental wheels passed 145 focused tests each and matched the current wheel on 384,300 outcomes each. These include 45,792 new checks across all eight byte positions, with all 256 byte values next to escapes, malformed UTF-8, duplicate decoded keys, ignored values, capped findings, atomic output and exact token and record limits. The combined wheel passed 1,130 Python tests with one skip, eight stress tests, the peer audit, Rust workspace tests, formatting and Clippy with warnings denied. Both the current and combined wheels reserved 1,512,681 managed bytes on 100K, 1M and 5M compact reports. The prototypes remain outside the production reader. Release gates remain pending. [Raw samples, incremental patches, build hashes and verification harnesses](phase-0.7-json-dense-escape-experiments-macos-arm64.json.gz)
+
+### Installed dense-escape optimization
+
+The installed reader combines the partial-word ASCII check and immediate decoding of simple escapes. The bounded long-string scan now uses the same mask to locate the first quote, escape or control byte directly. The mask retains the high bits of every byte up to that point. Borrowing still requires valid UTF-8, and the decoder still uses the scalar path for malformed or incomplete input to preserve error offsets and limit precedence.
+
+The follow-up compared three isolated wheels with the original combined prototype and two routes on the current wheel. The variants that kept the original scan for plain output ran slower than the first current-wheel route on late quotes in both sessions. Reusing the mask for long strings took 5.592 / 5.564 ms on the late-quote fixture, against 5.498 / 5.709 ms and a rerun of 5.930 / 5.636 ms. It also reduced long ASCII latency from 1.633 / 1.608 ms to 1.518 / 1.526 ms. The installed native module matches that variant byte for byte.
+
+All numbers below are two session medians of fresh-process medians on macOS ARM64 with CPython 3.11.14 and msgspec 0.20.0. The installed controls used five processes per route with one verified warm-up and five timed order calls or eleven timed string or address calls per process. The paired slash comparison alternated the two spellings within five fresh processes per route in each session. The official matched and unique-string suites used four fresh processes with five timed calls per process in each rotation.
+
+| Installed-wheel control, ms | Previous wheel | Previous wheel rerun | Installed | msgspec |
+| --- | ---: | ---: | ---: | ---: |
+| Dense escaped quotes, output | 3.446 / 3.514 | 3.446 / 3.516 | 3.050 / 3.136 | 3.401 / 3.479 |
+| Dense escaped quotes, strict report | 2.839 / 2.855 | 2.846 / 2.859 | 2.472 / 2.475 | — |
+| Final escaped quote after multibyte text | 5.857 / 5.716 | 6.016 / 5.744 | 6.084 / 5.776 | 6.097 / 6.717 |
+| Long unescaped multibyte text | 5.677 / 5.704 | 5.620 / 5.699 | 5.608 / 5.623 | 5.988 / 6.221 |
+| Long ASCII | 1.631 / 1.661 | 1.646 / 1.649 | 1.519 / 1.570 | 2.232 / 2.254 |
+| Unique addresses | 2.973 / 3.040 | 2.918 / 3.015 | 3.002 / 3.027 | 2.779 / 2.804 |
+| Repeated addresses | 2.206 / 2.230 | 2.199 / 2.218 | 2.224 / 2.247 | 2.771 / 2.806 |
+| Reversed orders, output | 38.475 / 38.855 | 38.738 / 39.128 | 38.905 / 39.254 | — |
+| Reversed orders, strict report | 21.519 / 21.932 | 21.784 / 21.499 | 21.944 / 21.985 | — |
+
+The final-quote medians were 0.6–1.1% above the slower previous-wheel route, within the range of its fresh-process medians in each session. Alternating literal and escaped final slashes within each process gave a median change of −0.006 / +0.008 ms on the installed wheel, compared with +0.049 / +0.150 ms and +0.046 / +0.074 ms on the two previous-wheel routes. The decoded values were identical for both slash spellings. This paired comparison measured a smaller escape cost in both sessions.
+
+Reversed output took 38.905 / 39.254 ms, 6.2–7.0% less time than before direct key matching (41.474 / 42.227 ms). Strict reversed reports remained 10.8% faster. Reversed output was about 1% slower than the first previous-wheel route and less than 0.5% slower than its rerun.
+
+The official matched runs verify exact dictionary values, types and key order on 10,000 valid orders per fixture. Licanius returns a validation report alongside those dictionaries.
+
+| Retained dictionaries, ms | Previous wheel | Installed | msgspec |
+| --- | ---: | ---: | ---: |
+| Repeated order values | 22.891 / 21.885 | 22.739 / 21.993 | 25.423 / 23.897 |
+| Unique product names | 24.869 / 23.751 | 24.728 / 24.464 | 24.871 / 24.677 |
+| All unique text with shared fingerprints | 25.579 / 24.636 | 25.208 / 24.669 | 23.739 / 23.164 |
+| Unique text after 100 repeated orders | 25.256 / 25.205 | 25.327 / 24.871 | 23.776 / 23.713 |
+| Unique names with mixed lengths | 26.878 / 27.753 | 26.862 / 27.515 | 29.549 / 28.732 |
+
+Unique product names changed by −0.6% and +3.0% against the previous wheel. The two cases with shared cache fingerprints still trail msgspec. The full run also measured Boolean acceptance and exact reports. Valid JSON acceptance took 6.081 / 5.841 ms for Licanius and 29.999 / 30.866 ms for msgspec. On rejection, Licanius scans the document and msgspec returns at the first error. The archive keeps those decision times and the separate exact-report comparisons.
+
+The 500K sparse report took 288.906 / 288.247 ms against 284.028 / 286.383 ms and a rerun of 285.947 / 287.564 ms. Every route returned all 500 findings with the same first 100 paths. Flat JSON, prepared Python and Arrow controls are included in the archive.
+
+The installed wheel passed 1,138 Python tests with one skip, eight stress tests, the peer and canonical key order audits, 384,300 differential checks, Rust workspace tests, formatting, Clippy and mypy. The edited test file had five existing Ruff diagnostics and zero new ones. Managed workspace remained at 1,512,681 bytes on 100K, 1M and 5M compact reports. Phase 0.7 release gates remain pending. [Raw samples, verification and source patches](phase-0.7-json-dense-escape-implementation-macos-arm64.json.gz)
+
 ## Matched-result msgspec benchmarks
 
 Two serial sessions ran the forward-scanner wheel built from `78e6513fa56bb24939010e7287c1eb9e217399dd` and msgspec 0.20.0 on the same macOS ARM64 host with CPython 3.11.14. Each fixture contains 10,000 orders. The sessions rotated engine order and used three fresh processes per route with one warm-up and five timed calls. Each value below is the median of the three process medians for one session. Fixture loading, schema setup, and result checks were outside the timers. The runner checked the installed native module against the wheel before each session and verified the input hash in every worker. [Raw timing samples, artifact hashes, and semantic audit](phase-0.7-msgspec-matched-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#comparing-results-with-msgspec)

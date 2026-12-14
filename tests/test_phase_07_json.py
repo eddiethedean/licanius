@@ -552,6 +552,34 @@ def test_nested_terminal_escape_requires_valid_prefix_and_escape():
             assert (error.value.code, error.value.byte_offset) == (code, len(prefix) + offset)
 
 
+@pytest.mark.parametrize("lane", range(8))
+def test_nested_escape_after_copied_span_preserves_values_and_error_offsets(lane):
+    class Record(ValidationModel):
+        items: list[Annotated[str, MinLength(1)]]
+
+    schema = Record.compile()
+    head = br'a\"'
+    span = b"b" * (24 + lane)
+    suffix = b'"]}]'
+    prefix = b'[{"items":["' + head + span
+    escaped = br'\n\uD83D\uDE00\/'
+    raw = prefix + escaped + "é".encode() + suffix
+    report, rows = schema.coerce_json(raw)
+    assert report.valid and rows == [{"items": ['a"' + span.decode() + "\n😀/é"]}]
+
+    prefix = b'[{"items":["","' + head + span
+    for validate in json_routes(schema).values():
+        for bad_tail, code, offset in (
+            (b'\xc3\\n', "invalid_utf8", 0),
+            (b'\\n\xff', "invalid_utf8", 2),
+            (br'\x', "invalid_json", 1),
+            (b'\x1f\\n', "invalid_json", 0),
+        ):
+            with pytest.raises(JsonDocumentError) as error:
+                validate(prefix + bad_tail + suffix, max_errors=0)
+            assert (error.value.code, error.value.byte_offset) == (code, len(prefix) + offset)
+
+
 def test_nested_long_borrowed_value_respects_token_and_record_limits():
     class Record(ValidationModel):
         names: list[Annotated[str, MinLength(1)]]
