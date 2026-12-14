@@ -27,6 +27,18 @@ assert (report.errors[0].row, report.errors[0].code) == (1, "lower_bound")
 - Dictionary and run-end buffers, and text and binary offsets, must have native alignment. Unaligned flat fixed-width values can require a temporary aligned copy outside the managed workspace.
 - Licanius consumes one batch at a time and releases its acquired ownership on return or failure. Keep all buffers stable (including writable aliases) throughout validation. The caller and producer must not mutate them concurrently. Exporters may allocate while exposing buffers; zero-copy applies to compatible buffers received by Licanius, not to arbitrary producer conversion or to all process allocations.
 
+### Temporal, calendar interval, and decimal buffers
+
+The 0.8 candidate compares the original C format before borrowing exact fixed-width buffers. Unit, timezone label, interval kind, precision, scale and width must match recursively. The native alignment requirements below apply to the value buffer. Validity bitmaps use byte alignment.
+
+| Layout | Value-buffer alignment |
+|---|---|
+| Date32, Time32, YearMonthInterval, DayTimeInterval, Decimal32 | 4 bytes |
+| Date64, Time64, Timestamp, Duration, MonthDayNanoInterval, Decimal64 | 8 bytes |
+| Decimal128 and Decimal256 | 16 bytes |
+
+Empty buffers may have no value pointer when the declared span is zero. Licanius checks counts, alignment, declared spans and child coverage before import. The producer guarantees accessible backing storage and keeps it stable through release. Unencoded temporal, interval and decimal buffers retain their addresses on import. See the [0.8 route and fixture matrix](../phases/0.8.md#4-ingestion-and-fixture-handoff).
+
 ## Nested structs and lists
 
 Match top-level and struct child names, declaration order, and physical types. List item wrapper names are producer metadata. Declared nullability applies to each field and item. Null parents bypass descendant value checks.

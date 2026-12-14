@@ -448,3 +448,102 @@ def test_mixed_encoded_sibling_and_budget_before_export():
     assert details(schema.validate_many(data, memory_budget=plan.required_bytes)) == [
         (0, 1, "lower_bound", (), None),
     ]
+
+
+def test_decimal256_wide_divisor_and_adjacent_equality():
+    rng = random.Random(8001)
+    step = 2**187 + 261
+    values = [sign * (step * rng.randrange(1, 65536) + change)
+              for sign in (-1, 1) for change in (-1, 0, 1) for _ in range(20)]
+    boundary = 10**75 + 1
+    data = pa.record_batch([
+        arrow_bytes(pa.decimal256(76, 2), values + [0], 32),
+        arrow_bytes(pa.decimal256(76, 2), [boundary + i % 2 for i in range(len(values) + 1)], 32),
+    ], names=["amount", "adjacent"])
+
+    class Exact(lc.ValidationModel):
+        amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(step))]
+        adjacent: Annotated[Decimal, lc.Decimal256(76, 2), lc.Eq(lc.Coefficient(boundary))]
+
+    expected = []
+    for i, value in enumerate(values + [0]):
+        if value % step:
+            expected.append((i, 0, "not_multiple_of", (), None))
+        if i % 2:
+            expected.append((i, 1, "not_equal", (), None))
+    for protocol in ("array", "stream"):
+        source = source_for(protocol, [data])
+        actual = Exact.compile().validate_many(source, max_errors=200)
+        assert details(actual) == expected
+        expect_releases(source, 1)
+
+
+def test_component_is_retained_by_large_prefix_reconstruction():
+    class Period(lc.ValidationModel):
+        value: Annotated[lc.MonthDayNanoInterval, lc.Component("days", lc.Ge(0)),
+                         lc.Component("nanoseconds", lc.Ge(0))]
+
+    # Offset and callback tracking are independent from PyArrow's calendar
+    # conversion routines. Arrow bytes map directly to the component tuple.
+    parts = [(0, -1, 0) if i % 2 == 0 else (0, 0, -1) for i in range(2_100)]
+    batch = pa.record_batch([fixed_interval(lc.MonthDayNanoInterval, parts)], names=["value"])
+    for cap in (1, 1024, 1025, 2200):
+        source = ArrayOnly(batch, patch_schema=lambda root: replace_format(child(root, 0), b"tin"))
+        report = Period.compile().validate_many(source, max_errors=cap, workers=4, summarize=True)
+        assert report.error_count == len(parts)
+        assert details(report) == [
+            (i, 0, "lower_bound", (), "nanoseconds" if i % 2 else "days")
+            for i in range(min(cap, len(parts)))
+        ]
+        assert [(item.code, item.count) for item in report.failure_summary] == [("lower_bound", len(parts))]
+        expect_releases(source, 1)
+
+
+def test_interruption_discards_findings_and_releases_acquired_batches():
+    import _thread
+    from threading import Event, Thread
+
+    schema = Entry.compile()
+    first = ledger([-1], [1])
+    length = 630_000
+    payload = pa.allocate_buffer(length * 32)
+    memoryview(payload).cast("B")[:] = bytes(length * 32)
+    large = pa.record_batch([
+        pa.Array.from_buffers(pa.timestamp("ns", "UTC"), length, [None, pa.py_buffer(bytes(length * 8))]),
+        pa.Array.from_buffers(pa.decimal256(76, 2), length, [None, payload]),
+    ], names=["posted", "amount"])
+    source = StreamOnly([first, large])
+    raw = _CArrowArrayStream.from_address(GET_POINTER(source.capsule, b"arrow_array_stream"))
+    original = CALL(raw.get_next)
+    entered = Event()
+    ready = Event()
+
+    @CALL
+    def next_batch(stream, out):
+        status = original(stream, out)
+        if source.pulls == 2:
+            entered.set()
+        return status
+
+    raw.get_next = c.cast(next_batch, c.c_void_p).value
+
+    def interrupt():
+        ready.set()
+        if entered.wait(timeout=5):
+            _thread.interrupt_main()
+
+    thread = Thread(target=interrupt)
+    interval = sys.getswitchinterval()
+    try:
+        # Keep both producer callbacks on the caller's timeslice. The
+        # interrupter enters Python after the second batch detaches.
+        sys.setswitchinterval(10.0)
+        thread.start()
+        assert ready.wait(timeout=5)
+        with pytest.raises(KeyboardInterrupt):
+            schema.validate_many(source, max_errors=1)
+    finally:
+        sys.setswitchinterval(interval)
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+    expect_releases(source, 2)

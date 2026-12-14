@@ -35,7 +35,7 @@ Built-in aliases and constraint restrictions are documented under [supported typ
 
 Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
-## Temporal, interval, and decimal fields (Phase 0.8)
+## Temporal, interval, and decimal fields (Phase 0.8 candidate)
 
 Date declarations accept `datetime.date` or `Date32` for signed days and `Date64` for signed whole-day milliseconds. Times require `Annotated[time, Time32(unit)]` with `s` or `ms`, or `Annotated[time, Time64(unit)]` with `us` or `ns`. Use `Annotated[datetime, Timestamp(unit, timezone=None)]` and `Annotated[timedelta, Duration(unit)]` with any of these four units. Arrow checks exact units and timezone labels. Python times and timestamps require `fold=0`. Python timestamps require either a naive datetime for an absent zone or `datetime.timezone.utc` for the `UTC` label. Other labels are available on Arrow.
 

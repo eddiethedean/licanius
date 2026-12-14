@@ -108,6 +108,10 @@ assert report.failure_summary[0].count == 1
 
 `error_count` is the exact issue total. `errors` is a capped sample, and `truncated` marks omitted details. With `summarize=True`, `failure_summary` gives exact counts by field and code. For Arrow streams, row indices are zero-based across all batches. For flat Arrow schemas, `workers` sets a ceiling on native parallelism. Nested Arrow validation runs serially. [Arrow validation](https://licanius.readthedocs.io/en/v0.7.0/docs/guide/ARROW/)
 
+## Temporal and decimal validation in the 0.8 candidate
+
+The candidate adds exact Arrow date, time, timestamp, duration, interval, and decimal validation. Declare the storage unit, timezone, precision, and scale in your schema. Use `Ticks(0)` to express a timestamp floor and `Coefficient(5)` to express five-cent increments for a decimal with scale 2. The same schema can check exact, representable Python values. [Candidate pull request and ledger example](https://github.com/eddiethedean/licanius/pull/121)
+
 ## <a name="quick-start"></a>Python records
 
 Use `validate_rows` to check a finite iterable of existing dictionaries and get one report for the batch. Here the scan counts both bad readings and keeps the first detail.

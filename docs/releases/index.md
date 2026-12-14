@@ -1,5 +1,7 @@
 # Releases and publication
 
+[0.8.0 candidate and verification](0.8.0.md)
+
 | Release | Release record | Published artifacts |
 |---|---|---|
 | 0.7.0 | [Nested validation](0.7.0.md) | [GitHub release](https://github.com/eddiethedean/licanius/releases/tag/v0.7.0) · [PyPI files](https://pypi.org/project/licanius/0.7.0/#files) · [Publication and manifests](0.7.0.md#publication) |

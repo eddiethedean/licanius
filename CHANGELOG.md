@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 candidate
+
+- Validate exact dates, times, timestamps, durations, three calendar interval layouts and four decimal widths in CPU Arrow batches and streams, including nested lists and structs.
+- Validate the corresponding exact Python values. Use `Ticks` and `Coefficient` for schema rules and `Component` for interval component constraints.
+- Compare full-width decimal scales and opaque timezone labels before borrowing Arrow buffers. Interval component findings expose `ValidationIssue.component` and preserve report order and grouping.
+- See the [candidate release record](docs/releases/0.8.0.md) for support and verification.
+
 ## 0.7.0
 
 Published on December 14, 2026 to PyPI, crates.io, and GitHub. All 25 required tag workflow jobs and the public installation and documentation smoke test passed. [Publication and verified artifacts](docs/releases/0.7.0.md#publication)

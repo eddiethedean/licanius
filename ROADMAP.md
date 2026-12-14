@@ -203,7 +203,7 @@ Build on released scalar schemas and the 0.6 JSON reader. Validate supported nes
 
 > **User story** As a financial data engineer, I want to check Arrow temporal and decimal columns against their declared units, timezones, precision and scale so I can enforce ledger rules on exact amounts and timestamps.
 
-The [proposed 0.8 plan](docs/phases/0.8.md) pairs a timestamp and Decimal256 ledger workflow with the native and Python support tables, error policy, work packages and acceptance evidence. Implementation and release approval remain pending.
+The [0.8 plan](docs/phases/0.8.md) pairs a timestamp and Decimal256 ledger workflow with the native and Python support tables, error policy, and acceptance gates. The [0.8 candidate record](docs/releases/0.8.0.md) tracks installed-artifact verification and release evidence.
 
 Review date, time, timestamp and duration metadata and value domains first, then calendar intervals and their component rules, then decimal widths and exact rules. Assemble the published support table and rerun the full type family on the installed wheels in 8B.
 
