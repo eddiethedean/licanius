@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from typing import Final, Required, TypedDict, TypeVar, final
 
+from ._exact_compiler import ExactDeclaration
 from ._scalar_compiler import _ScalarRules
 
 __all__ = [
@@ -22,9 +23,8 @@ _Row = TypeVar("_Row")
 _Path = tuple[str | int, ...]
 _FlatIssue = tuple[int, int | None, str | None, str]
 _NestedIssue = tuple[int, int | None, str | None, str, _Path, bool]
+_ComponentIssue = tuple[int, int | None, str | None, str, _Path | None, bool, str]
 _FailureCount = tuple[int | None, str | None, str, int]
-
-from ._exact_compiler import ExactDeclaration
 
 
 class _CapacityData(TypedDict, total=False):
@@ -50,7 +50,7 @@ class _CapacityData(TypedDict, total=False):
 class _ValidationData(_CapacityData, total=False):
     rows_examined: Required[int]
     error_count: Required[int]
-    errors: Required[list[_FlatIssue | _NestedIssue]]
+    errors: Required[list[_FlatIssue | _NestedIssue | _ComponentIssue]]
     valid: Required[bool]
     truncated: Required[bool]
     managed_bytes: Required[int]
