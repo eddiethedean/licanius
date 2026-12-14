@@ -231,7 +231,9 @@ Float-target decimal strings use correctly rounded float-text parsing per the de
 
 ### 0.8 strict Arrow temporal and decimal validation
 
-- Require exact declared Arrow layouts and applicable units, timezone metadata, precision and scale. Cover both date and time layouts, timestamp, duration, all Arrow interval forms and all four decimal widths. Document exact supported Python representations, including any host range limitations. Rules compare corresponding units and precision. Reject unsupported representations and implicit timezone, unit or precision changes.
+The [proposed 0.8 support table](phases/0.8.md#2-declarations-and-exact-domains) defines the Arrow and Python domains for dates, times, timestamps, durations, all three interval layouts and all four decimal widths. Check the declared unit, timezone label, precision and scale exactly. Preserve native ticks and signed coefficients even outside the Python host range. Compare calendar intervals by their independent components.
+
+The [proposed rules and failures](phases/0.8.md#3-rule-semantics-and-diagnostics) distinguish metadata mismatch, malformed storage and reachable invalid values. Apply the same logical checks to unencoded leaves under the released struct and list layouts. Keep new leaves strict even on row paths that explicitly convert other fields. Text conversion is a separate 0.9 deliverable.
 
 ### 0.9 explicit Arrow text conversion
 

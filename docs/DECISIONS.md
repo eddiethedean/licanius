@@ -48,8 +48,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-035 | accepted (planning) | Specify runnable phase workflows, fixture handoffs, transport evidence and primary benchmarks. |
 | ADR-036 | accepted; implementation in PR, release evidence pending | Flat JSON APIs, exact input boundary, parser limits, duplicate-key handling and benchmark target. |
 | ADR-037 | accepted; implementation in PR, release evidence pending | Nested Python, Arrow and JSON routes, typed paths, schema bounds and installed evidence. |
+| ADR-038 | proposed | Keep Arrow temporal and decimal parameters exact across native validation and Python declarations. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-038 — 2026-12-14 — Exact temporal and decimal domains
+
+- **Context.** Host datetime precision and the pinned Rust Arrow reader's decimal scale representation are narrower than the metadata and values that Arrow producers can supply.
+- **Options.** Limit schemas to a shared host subset, convert during import, or preserve the declared layout and validate in its storage units.
+- **Proposal.** Preserve the native domain. Use tagged integer rule literals, exact timezone labels, independent calendar components and signed decimal coefficients. Check host representability separately on Python rows. Keep text conversion in 0.9.
+- **Consequences.** The importer must retain wide scale metadata before dependency parsing can narrow it. The [0.8 plan](phases/0.8.md) proposes a producer probe, source matrix and independent boundary fixtures. Schema and report behavior must agree across flat, nested and streamed input.
+- **Owner and evidence.** Maintainer review pending. The producer probe only establishes representability. Gates 8A, 8B and U1–U9 remain open.
 
 ### ADR-036 — 2026-12-06 — Flat JSON API and parser boundaries
 
