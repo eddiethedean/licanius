@@ -199,7 +199,9 @@ impl NativeSchema {
                         schema_bytes: plan.schema_bytes,
                         summary_bytes: plan.summary_bytes,
                         text_scratch_bytes: plan.text_bytes,
-                        exact_arithmetic_bytes: plan.exact_arithmetic_bytes,
+                        exact_arithmetic_bytes: licanius_core::exact::arithmetic_bytes(
+                            &self.schema,
+                        ),
                         estimate: "exact_for_nested_serial_traversal",
                         route_fields: [
                             Some(("nested_path_bytes", plan.path_bytes)),

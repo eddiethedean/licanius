@@ -248,12 +248,121 @@ impl IntervalRules {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+struct SmallDivisor {
+    step: u64,
+    weights: [u32; 8],
+    negative_residue: u64,
+}
+
+impl SmallDivisor {
+    fn prepare(rules: &Ordered<i256>) -> Option<Self> {
+        if rules.equal.is_some() || rules.forbidden.is_some() || !rules.members.is_empty() {
+            return None;
+        }
+        let step = u64::try_from(rules.divisor?.to_i128()?).ok()?;
+        if step > (1 << 29) {
+            return None;
+        }
+        let mut residue = 1 % step;
+        let weights = std::array::from_fn(|_| {
+            let weight = residue;
+            residue = (residue << 32) % step;
+            weight as u32
+        });
+        Some(Self {
+            step,
+            weights,
+            negative_residue: residue,
+        })
+    }
+
+    #[inline]
+    fn check(&self, value: i256) -> Option<ErrorCode> {
+        // Each weight is congruent to 2^(32*i) mod step.
+        // Eight products < 2^32 * 2^29 fit in u64 including their sum.
+        // An unsigned reading of a negative coefficient adds 2^256.
+        // Compare with its residue to test divisibility of the signed value.
+        let (low, high) = value.to_parts();
+        let words = [
+            low as u32,
+            (low >> 32) as u32,
+            (low >> 64) as u32,
+            (low >> 96) as u32,
+            high as u32,
+            (high >> 32) as u32,
+            (high >> 64) as u32,
+            (high >> 96) as u32,
+        ];
+        let sum: u64 = words
+            .into_iter()
+            .zip(self.weights)
+            .map(|(word, weight)| u64::from(word) * u64::from(weight))
+            .sum();
+        let expected = if high < 0 { self.negative_residue } else { 0 };
+        (sum % self.step != expected).then_some(ErrorCode::NotMultipleOf)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Predicate {
+    Decimal256Divisibility {
+        limit: i256,
+        divisor: SmallDivisor,
+    },
+    Decimal256BoundedDivisibility {
+        limit: i256,
+        lower: i256,
+        upper: i256,
+        divisor: SmallDivisor,
+    },
     Ticks(Ordered<i64>),
-    SmallDecimal { limit: i64, rules: Ordered<i64> },
-    Decimal128 { limit: i128, rules: Ordered<i128> },
-    Decimal256 { limit: i256, rules: Ordered<i256> },
+    SmallDecimal {
+        limit: i64,
+        rules: Ordered<i64>,
+    },
+    Decimal128 {
+        limit: i128,
+        rules: Ordered<i128>,
+    },
+    Decimal256 {
+        limit: i256,
+        rules: Ordered<i256>,
+    },
     Interval(IntervalRules),
+}
+
+impl Predicate {
+    #[inline]
+    fn check_decimal256(&self, value: i256) -> Option<Finding> {
+        let finding = match self {
+            Self::Decimal256Divisibility { limit, divisor } => {
+                if value <= -*limit || value >= *limit {
+                    Some(ErrorCode::OutOfRange)
+                } else {
+                    divisor.check(value)
+                }
+            }
+            Self::Decimal256BoundedDivisibility {
+                limit,
+                lower,
+                upper,
+                divisor,
+            } => {
+                if value <= -*limit || value >= *limit {
+                    Some(ErrorCode::OutOfRange)
+                } else if value < *lower {
+                    Some(ErrorCode::LowerBound)
+                } else if value > *upper {
+                    Some(ErrorCode::UpperBound)
+                } else {
+                    divisor.check(value)
+                }
+            }
+            Self::Decimal256 { limit, rules } => return decimal(value, *limit, rules),
+            _ => unreachable!("compiled decimal256 rules"),
+        };
+        finding.map(Finding::from)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -288,12 +397,25 @@ impl ExactRules {
                 },
                 Some(rule),
                 None,
-            ) => Predicate::Decimal256 {
-                limit: i256::from_i128(10)
+            ) => {
+                let limit = i256::from_i128(10)
                     .checked_pow(u32::from(precision))
-                    .ok_or("invalid decimal precision")?,
-                rules: Ordered::parse(rule)?,
-            },
+                    .ok_or("invalid decimal precision")?;
+                let rules = Ordered::parse(rule)?;
+                if let Some(divisor) = SmallDivisor::prepare(&rules) {
+                    match (rules.lower, rules.upper) {
+                        (None, None) => Predicate::Decimal256Divisibility { limit, divisor },
+                        (lower, upper) => Predicate::Decimal256BoundedDivisibility {
+                            limit,
+                            lower: lower.unwrap_or(i256::MIN),
+                            upper: upper.unwrap_or(i256::MAX),
+                            divisor,
+                        },
+                    }
+                } else {
+                    Predicate::Decimal256 { limit, rules }
+                }
+            }
             (
                 ExactKind::Decimal {
                     width: 16,
@@ -352,6 +474,8 @@ impl ExactRules {
     pub fn retained_bytes(&self) -> usize {
         // All declaration tables are bounded before constructing this immutable plan.
         let heap = match &self.predicate {
+            Predicate::Decimal256Divisibility { .. }
+            | Predicate::Decimal256BoundedDivisibility { .. } => 0,
             Predicate::Ticks(rule) | Predicate::SmallDecimal { rules: rule, .. } => {
                 rule.members.capacity() * size_of::<i64>()
             }
@@ -407,8 +531,7 @@ impl ExactRules {
                 .map_or(Some(ErrorCode::OutOfRange.into()), |value| {
                     decimal(value, *limit, rules)
                 }),
-            Predicate::Decimal256 { limit, rules } => decimal(coefficient, *limit, rules),
-            _ => unreachable!("compiled decimal rules"),
+            predicate => predicate.check_decimal256(coefficient),
         }
     }
 
@@ -438,13 +561,15 @@ impl ExactRules {
                 let value = i128::from_ne_bytes(bytes.try_into().expect("checked decimal128 slot"));
                 decimal(value, *limit, rules)
             }
-            Predicate::Decimal256 { limit, rules } => {
+            predicate @ (Predicate::Decimal256Divisibility { .. }
+            | Predicate::Decimal256BoundedDivisibility { .. }
+            | Predicate::Decimal256 { .. }) => {
                 let bytes = bytes.try_into().expect("checked decimal256 slot");
                 #[cfg(target_endian = "little")]
                 let value = i256::from_le_bytes(bytes);
                 #[cfg(target_endian = "big")]
                 let value = i256::from_be_bytes(bytes);
-                decimal(value, *limit, rules)
+                predicate.check_decimal256(value)
             }
             Predicate::Interval(rules) => {
                 let value = match bytes.len() {
@@ -496,6 +621,32 @@ impl<'a> ExactArrowView<'a> {
             rule,
             nullable,
         })
+    }
+
+    pub(crate) fn simple_ticks(&self) -> Option<(&'a [[u8; 8]], i64, i64)> {
+        if !matches!(
+            self.rule.kind,
+            ExactKind::Timestamp(_) | ExactKind::Duration(_)
+        ) || self.values.null_count() != 0
+        {
+            return None;
+        }
+        let Predicate::Ticks(rules) = &self.rule.predicate else {
+            return None;
+        };
+        if rules.equal.is_some()
+            || rules.forbidden.is_some()
+            || rules.divisor.is_some()
+            || !rules.members.is_empty()
+        {
+            return None;
+        }
+        let (data, _) = self.values.value_data().as_chunks::<8>();
+        Some((
+            data,
+            rules.lower.unwrap_or(i64::MIN),
+            rules.upper.unwrap_or(i64::MAX),
+        ))
     }
 
     #[inline]

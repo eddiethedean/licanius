@@ -24,7 +24,7 @@ pub struct ArrowExecution<'schema> {
     plan: WorkspacePlan,
     max_workers: u8,
     failed: bool,
-    effective_workers: usize,
+    effective_workers: u8,
 }
 
 impl<'schema> ArrowExecution<'schema> {
@@ -235,7 +235,9 @@ impl<'schema> ArrowExecution<'schema> {
             reduction.merge_partitions(active, partitions, &mut self.fill, &mut self.total)?;
         }
         self.total.rows_examined = final_rows;
-        self.effective_workers = self.effective_workers.max(active);
+        self.effective_workers = self
+            .effective_workers
+            .max(u8::try_from(active).map_err(|_| CoreError::Execution("invalid worker count"))?);
         Ok(())
     }
 
@@ -249,7 +251,7 @@ impl<'schema> ArrowExecution<'schema> {
             samples: self.total.samples,
             summary: self.total.summary,
             backends: self.total.backends,
-            effective_workers: self.effective_workers,
+            effective_workers: usize::from(self.effective_workers),
             plan: self.plan,
         })
     }
@@ -523,7 +525,7 @@ mod tests {
             // Exercise actual worker threads even when CI restricts CPU availability.
             execution.max_workers = u8::try_from(workers).unwrap();
             execution.add_batch(&first).unwrap();
-            assert_eq!(execution.effective_workers, workers.min(2));
+            assert_eq!(usize::from(execution.effective_workers), workers.min(2));
             execution.add_batch(&batch).unwrap();
             assert_eq!(
                 execution

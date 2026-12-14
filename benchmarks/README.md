@@ -614,6 +614,31 @@ Use `--case` to repeat one workload or select the four inherited controls on pub
 
 Run `python benchmarks/probe_phase_08_producers.py` in the candidate environment with pandas 3.0.0 and Polars 1.39.3 to reproduce the exported type and buffer-address observations. See the [candidate release record](../docs/releases/0.8.0.md#installed-wheel-measurements).
 
+### Verify 0.8 performance
+
+Install the candidate, the original 0.8 build, and the published 0.7.0 wheel in three separate target directories. Use a shared interpreter and the release benchmark dependencies. The replay checks against the 0.7.0 manifest, regenerates the release fixtures, and checks the full reports and normalized output with the original benchmark worker.
+
+~~~bash
+PYTHONPATH="$candidate_site" python benchmarks/replay_phase_07.py \
+  --reference "$published_wheel" "$published_site" \
+  --candidate "$candidate_wheel" "$candidate_site" \
+  --revision "$(git rev-parse HEAD)" --output "$benchmark_run/phase-0.7-replay.json"
+~~~
+
+Use `--baseline "$original_wheel" "$original_site"` and repeat `--case ID` for a focused comparison with the original 0.8 build. Increase `--rounds` and `--reps` for short calls. The results include rosters of fresh processes, paired timing changes, managed reservations, and sampled RSS.
+
+For the 1M-row ledger, install the pinned DataFusion 55.0.0 wheel in a separate target directory. Use PyArrow 23.0.1 and the shared benchmark dependencies.
+
+~~~bash
+PYTHONPATH="$candidate_site:$datafusion_site" TOKIO_WORKER_THREADS=1 \
+  python benchmarks/compare_phase_08_datafusion.py \
+  --licanius-wheel "$candidate_wheel" --datafusion-wheel "$datafusion_wheel" \
+  --cpu-model "Apple M4 Pro" --revision "$(git rev-parse HEAD)" \
+  --output "$benchmark_run/phase-0.8-datafusion.json"
+~~~
+
+Both engines return the same 2,000 errors and the same first 100 ordered diagnostics. The DataFusion full call includes Arrow import, query planning, execution, and Python report construction. The prepared query case moves binding and logical planning outside the timer. The runner samples first-call RSS separately from warm timing and records Licanius's managed reservation.
+
 ### Compare Phase 0.8 with the archived Python prototype
 
 Use the Phase 0.8 wheel, the original CPython 3.11 prototype from the v0.6 research archive, and a stable-ABI rebuild of that prototype. For the stable-ABI build, copy the archived source to a separate directory and use Rust 1.96.0 and maturin 1.14.1.

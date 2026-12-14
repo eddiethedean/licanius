@@ -166,12 +166,15 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     workspace.clear_row(OUTPUT && build_output);
     let Ok(dictionary) = row.cast_exact::<PyDict>() else {
         workspace
-            .record(RowIssue {
-                row: row_number,
-                field_index: None,
-                extra_name: None,
-                finding: ErrorCode::InvalidRow.into(),
-            })
+            .record(
+                config.max_errors,
+                RowIssue {
+                    row: row_number,
+                    field_index: None,
+                    extra_name: None,
+                    finding: ErrorCode::InvalidRow.into(),
+                },
+            )
             .map_err(|error| map_core_error(py, error, config.memory_budget))?;
         if SUMMARY {
             workspace
@@ -287,7 +290,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                 workspace.conversions[index] = replacement;
                 changed_count += usize::from(replacement.is_some());
             }
-            workspace.codes[index] = finding;
+            workspace.codes[index] = workspace::FieldFinding::new(finding);
             missing -= 1; // exact string keys in a dict are unique
             invalid += usize::from(finding.is_some());
         } else {
@@ -305,7 +308,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                     .add(None, code, 1)
                     .map_err(|error| map_core_error(py, error, config.memory_budget))?;
             }
-            workspace.extra_sample(row_number, string_key.then_some(&key), py)?;
+            workspace.extra_sample(config.max_errors, row_number, string_key.then_some(&key))?;
             extra_count = checked_count_add(extra_count, 1)
                 .ok_or_else(|| NativeCountOverflowError::new_err("row issue count overflow"))?;
         }
@@ -331,30 +334,30 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             .as_mut()
             .ok_or_else(|| internal_error("row summary was not reserved"))?;
         for (index, finding) in workspace.codes.iter().enumerate() {
-            if let Some(finding) = finding {
+            if let Some(finding) = finding.get() {
                 summary
                     .add(Some(index), finding.code, 1)
                     .map_err(|error| map_core_error(py, error, config.memory_budget))?;
             }
         }
     }
-    if field_errors != 0 && prefix_has_room(workspace.samples.len(), workspace.max_errors) {
+    if field_errors != 0 && prefix_has_room(workspace.samples.len(), config.max_errors) {
         for (index, finding) in workspace.codes.iter().enumerate() {
-            if !prefix_has_room(workspace.samples.len(), workspace.max_errors) {
+            if !prefix_has_room(workspace.samples.len(), config.max_errors) {
                 break;
             }
-            if let Some(finding) = finding {
+            if let Some(finding) = finding.get() {
                 workspace.samples.push(RowIssue {
                     row: row_number,
                     field_index: Some(index as u32),
                     extra_name: None,
-                    finding: *finding,
+                    finding,
                 });
             }
         }
     }
     for issue in workspace.extras.drain(..) {
-        if !prefix_has_room(workspace.samples.len(), workspace.max_errors) {
+        if !prefix_has_room(workspace.samples.len(), config.max_errors) {
             break;
         }
         workspace.samples.push(issue);

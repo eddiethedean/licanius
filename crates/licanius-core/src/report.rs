@@ -48,6 +48,21 @@ pub enum ErrorCode {
 impl ErrorCode {
     pub const COUNT: usize = Self::InvalidUuid as usize;
 
+    /// Resolve a stored internal diagnostic discriminant.
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        const CODES: [Option<ErrorCode>; ErrorCode::COUNT + 1] = {
+            let mut by_tag = [None; ErrorCode::COUNT + 1];
+            let mut i = 0;
+            while i < crate::summary::CODES.len() {
+                let code = crate::summary::CODES[i];
+                by_tag[code as usize] = Some(code);
+                i += 1;
+            }
+            by_tag
+        };
+        CODES.get(usize::from(tag)).copied().flatten()
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::NullNotAllowed => "null_not_allowed",

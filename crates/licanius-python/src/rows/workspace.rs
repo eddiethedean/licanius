@@ -9,7 +9,7 @@ use std::mem::size_of;
 
 use super::text::TextScratch;
 use crate::reports::{render_failure_summary, set_validation_report_summary};
-use licanius_core::exact::Finding;
+use licanius_core::exact::{Component, Finding};
 use licanius_core::nested::CapturedName;
 
 #[derive(Clone, Copy)]
@@ -26,6 +26,32 @@ pub(super) struct RowIssue {
     pub(super) finding: Finding,
 }
 
+// One byte per field preserves the reservation for existing wide row schemas.
+#[derive(Clone, Copy)]
+pub(super) struct FieldFinding(u8);
+
+impl FieldFinding {
+    const CODE_BITS: u8 = 5;
+    const CODE_MASK: u8 = (1 << Self::CODE_BITS) - 1;
+    const MISSING: Self = Self(ErrorCode::MissingField as u8);
+
+    pub(super) fn new(finding: Option<Finding>) -> Self {
+        const { assert!(ErrorCode::COUNT <= FieldFinding::CODE_MASK as usize) };
+        const { assert!((Component::Nanoseconds as u8) <= (u8::MAX >> FieldFinding::CODE_BITS)) };
+        Self(finding.map_or(0, |finding| {
+            let component = finding.component.map_or(0, |component| component as u8);
+            (component << Self::CODE_BITS) | finding.code as u8
+        }))
+    }
+
+    pub(super) fn get(self) -> Option<Finding> {
+        ErrorCode::from_tag(self.0 & Self::CODE_MASK).map(|code| Finding {
+            code,
+            component: Component::from_tag(self.0 >> Self::CODE_BITS),
+        })
+    }
+}
+
 pub(super) struct RowCounters {
     pub(super) rows_examined: u64,
     pub(super) error_count: u64,
@@ -37,11 +63,10 @@ pub(super) struct RowWorkspace {
     pub(super) summary: Option<FailureCounts>,
     pub(super) samples: Vec<RowIssue>,
     pub(super) extras: Vec<RowIssue>,
-    pub(super) codes: Vec<Option<Finding>>,
+    pub(super) codes: Vec<FieldFinding>,
     pub(super) extra_names: Vec<BoundedText<256>>,
     pub(super) conversions: Vec<Option<ScalarValue>>,
     pub(super) managed_bytes: usize,
-    pub(super) max_errors: usize,
     pub(super) wide_key_reuse: bool,
 }
 
@@ -64,7 +89,7 @@ impl RowWorkspace {
         codes
             .try_reserve_exact(field_count)
             .map_err(|_| CoreError::Reservation("could not reserve row field slots"))?;
-        codes.resize(field_count, Some(ErrorCode::MissingField.into()));
+        codes.resize(field_count, FieldFinding::MISSING);
         let mut extra_names = Vec::new();
         extra_names
             .try_reserve_exact(layout.max_errors)
@@ -100,7 +125,7 @@ impl RowWorkspace {
                     })
             })
             .and_then(|value| {
-                value.checked_add(codes.capacity().checked_mul(size_of::<Option<Finding>>())?)
+                value.checked_add(codes.capacity().checked_mul(size_of::<FieldFinding>())?)
             })
             .and_then(|value| {
                 value.checked_add(
@@ -126,22 +151,21 @@ impl RowWorkspace {
             extra_names,
             conversions,
             managed_bytes,
-            max_errors: layout.max_errors,
             wide_key_reuse: false,
         })
     }
 
-    pub(super) fn record(&mut self, issue: RowIssue) -> Result<(), CoreError> {
+    pub(super) fn record(&mut self, max_errors: usize, issue: RowIssue) -> Result<(), CoreError> {
         self.counters.error_count = checked_count_add(self.counters.error_count, 1)
             .ok_or(CoreError::CountOverflow("validation error count overflow"))?;
-        if prefix_has_room(self.samples.len(), self.max_errors) {
+        if prefix_has_room(self.samples.len(), max_errors) {
             self.samples.push(issue);
         }
         Ok(())
     }
 
     pub(super) fn clear_row(&mut self, output: bool) {
-        self.codes.fill(Some(ErrorCode::MissingField.into()));
+        self.codes.fill(FieldFinding::MISSING);
         if output {
             self.conversions.fill(None);
         }
@@ -150,12 +174,12 @@ impl RowWorkspace {
 
     pub(super) fn extra_sample(
         &mut self,
+        max_errors: usize,
         row: u64,
         key: Option<&Bound<'_, PyAny>>,
-        _py: Python<'_>,
     ) -> PyResult<()> {
-        if !prefix_has_room(self.samples.len(), self.max_errors)
-            || !prefix_has_room(self.extras.len(), self.max_errors - self.samples.len())
+        if !prefix_has_room(self.samples.len(), max_errors)
+            || !prefix_has_room(self.extras.len(), max_errors - self.samples.len())
         {
             return Ok(());
         }
@@ -213,7 +237,7 @@ impl RowWorkspaceLayout {
         let report_bytes = size_of::<RowWorkspace>();
         let exact_arithmetic_bytes = licanius_core::exact::arithmetic_bytes(schema);
         let field_slot_bytes = field_count
-            .checked_mul(size_of::<Option<Finding>>())
+            .checked_mul(size_of::<FieldFinding>())
             .ok_or(CoreError::WorkspaceOverflow)?;
         let sample_bytes = max_errors
             .checked_mul(size_of::<RowIssue>())
@@ -338,7 +362,7 @@ pub(super) fn row_report_to_dict(
     output.set_item("report_bytes", size_of::<RowWorkspace>())?;
     output.set_item(
         "field_view_bytes",
-        workspace.codes.capacity() * size_of::<Option<Finding>>(),
+        workspace.codes.capacity() * size_of::<FieldFinding>(),
     )?;
     output.set_item(
         "sample_bytes",

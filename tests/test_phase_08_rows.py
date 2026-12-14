@@ -295,3 +295,20 @@ def test_routes_preflight_and_normalization_is_atomic():
     assert output[1] is rows[1] and first["count"] == "4"
     report, output = schema.coerce_rows([first, {**first, "amount": Decimal("1.2")}])
     assert output is None and codes(report) == [(1, "type_mismatch", None)]
+
+
+def test_wide_legacy_row_uses_single_byte_finding_slots():
+    fields = {f"col_{i}": int for i in range(128)}
+    model = type("WideLegacyRow", (lc.ValidationModel,), {"__annotations__": fields})
+    schema = model.compile()
+    row = dict.fromkeys(fields, 0)
+    row["col_50"] = "invalid"
+    del row["col_100"]
+    estimate = schema.estimate_workspace(mode="rows", max_errors=2, summarize=True)
+    report = schema.validate_rows([row], max_errors=2, summarize=True,
+                                  memory_budget=estimate.required_bytes)
+    assert dict(report.capacities)["row_field_slots"] == len(fields)
+    assert report.managed_bytes == estimate.required_bytes
+    assert [(error.field, error.code) for error in report.errors] == [
+        ("col_50", "type_mismatch"), ("col_100", "missing_field"),
+    ]

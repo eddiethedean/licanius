@@ -547,3 +547,78 @@ def test_interruption_discards_findings_and_releases_acquired_batches():
         thread.join(timeout=5)
     assert not thread.is_alive()
     expect_releases(source, 2)
+
+
+@pytest.mark.parametrize("protocol", ["array", "stream"])
+@pytest.mark.parametrize("divisor", [1, 5, 2**29, 2**29 + 1, 2**187 + 261])
+@pytest.mark.parametrize("with_bounds", [False, True])
+def test_decimal256_divisibility_specializations(protocol, divisor, with_bounds):
+    limit = 10**76
+    lower, upper = -(10**75), 10**75
+    rules = [lc.MultipleOf(lc.Coefficient(divisor))]
+    if with_bounds:
+        rules += [lc.Ge(lc.Coefficient(lower)), lc.Le(lc.Coefficient(upper))]
+    schema = schema_for(Annotated[Decimal, lc.Decimal256(76, 2), *rules])
+    coefficients = [-2**255, -limit, -limit + 1, lower - 1, lower, 0,
+                    upper, upper + 1, limit - 1, limit, 2**255 - 1]
+    rng = random.Random(8001)
+    for _ in range(40):
+        multiple = divisor * rng.randrange(-(limit // divisor), limit // divisor)
+        coefficients.extend([multiple - 1, multiple, multiple + 1])
+    expected = []
+    for row, value in enumerate(coefficients):
+        if abs(value) >= limit:
+            code = "out_of_range"
+        elif with_bounds and value < lower:
+            code = "lower_bound"
+        elif with_bounds and value > upper:
+            code = "upper_bound"
+        elif value % divisor:
+            code = "not_multiple_of"
+        else:
+            continue
+        expected.append((row, 0, code, (), None))
+    arr = arrow_bytes(pa.decimal256(76, 2), [0, *coefficients], 32).slice(1)
+    batch = pa.record_batch([arr], names=["value"])
+    source = source_for(protocol, [batch])
+    report = schema.validate_many(source, max_errors=100)
+    assert report.error_count == len(expected)
+    assert details(report) == expected[:100]
+    expect_releases(source, 1)
+
+
+@pytest.mark.parametrize("cap", [0, 1, 100, 1025])
+def test_sliced_tick_ranges_with_and_without_summary(cap):
+    class Ranges(lc.ValidationModel):
+        posted: Annotated[datetime, lc.Timestamp("ns"), lc.Ge(lc.Ticks(-5)), lc.Le(lc.Ticks(5))]
+        elapsed: Annotated[timedelta, lc.Duration("ns"), lc.Ge(lc.Ticks(0))]
+        unrestricted: Annotated[datetime, lc.Timestamp("ns")]
+
+    posted = [-2**63, -6, -5, 0, 5, 6, 2**63 - 1] * 257
+    elapsed = [2**63 - 1, -1, 0, 1, -2**63, 0, 0] * 257
+    batch = pa.record_batch(
+        [arrow_bytes(pa.timestamp("ns"), [0, *posted], 8).slice(1),
+         arrow_bytes(pa.duration("ns"), [0, *elapsed], 8).slice(1),
+         arrow_bytes(pa.timestamp("ns"), [0, *posted], 8).slice(1)],
+        names=["posted", "elapsed", "unrestricted"],
+    )
+    expected = []
+    for row, (tick, duration) in enumerate(zip(posted, elapsed)):
+        if tick < -5 or tick > 5:
+            expected.append((row, 0, "lower_bound" if tick < -5 else "upper_bound", (), None))
+        if duration < 0:
+            expected.append((row, 1, "lower_bound", (), None))
+    schema = Ranges.compile()
+    for summarize in (False, True):
+        source = source_for("stream", [batch.slice(0, 290), batch.slice(290, 0), batch.slice(290)])
+        estimate = schema.estimate_workspace(max_errors=cap, summarize=summarize)
+        report = schema.validate_many(source, max_errors=cap, summarize=summarize,
+                                      memory_budget=estimate.required_bytes)
+        assert report.error_count == len(expected)
+        assert details(report) == expected[:cap]
+        assert report.managed_bytes == estimate.required_bytes
+        if summarize:
+            assert [(x.field_index, x.code, x.count) for x in report.failure_summary] == [
+                (0, "lower_bound", 514), (0, "upper_bound", 514), (1, "lower_bound", 514),
+            ]
+        expect_releases(source, 3)

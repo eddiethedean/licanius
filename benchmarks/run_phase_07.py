@@ -1011,7 +1011,7 @@ def worker(args, parser):
     )
 
 
-def run_worker(case, engine, path, python, reps, *, large_string_cache=False):
+def run_worker(case, engine, path, python, reps, *, large_string_cache=False, env=None):
     import psutil
 
     command = [
@@ -1027,7 +1027,7 @@ def run_worker(case, engine, path, python, reps, *, large_string_cache=False):
     if large_string_cache:
         command.append("--large-string-cache")
     with subprocess.Popen(
-        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env
     ) as child:
         if child.stdout.readline().strip() != "ready":
             raise RuntimeError(f"{case} {engine}: input setup failed ({child.wait()})")
@@ -1225,7 +1225,7 @@ def digest_arrow(batch):
     return digest_.hexdigest()
 
 
-def verify_install(python, wheel):
+def verify_install(python, wheel, *, env=None):
     import zipfile
 
     command = [
@@ -1233,7 +1233,7 @@ def verify_install(python, wheel):
         "-c",
         "import json, licanius; print(json.dumps([licanius.__file__, licanius._native.__file__]))",
     ]
-    installed_files = json.loads(subprocess.check_output(command, text=True))
+    installed_files = json.loads(subprocess.check_output(command, text=True, env=env))
     with zipfile.ZipFile(wheel) as contents:
         for name in installed_files:
             path = Path(name)

@@ -208,7 +208,13 @@ fn validate_array(
         workspace,
         request.metadata.memory_budget,
     )?;
-    render_report(py, nested, workspace, request.workers)
+    render_report(
+        py,
+        nested,
+        workspace,
+        request.workers,
+        licanius_core::exact::arithmetic_bytes(compiled),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -268,7 +274,13 @@ fn validate_stream(
             .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
     }
     py.check_signals()?;
-    render_report(py, nested, workspace, request.workers)
+    render_report(
+        py,
+        nested,
+        workspace,
+        request.workers,
+        licanius_core::exact::arithmetic_bytes(compiled),
+    )
 }
 
 fn require_schema_match(
@@ -417,6 +429,7 @@ fn render_report(
     nested: &NestedSchema,
     workspace: &Workspace,
     requested_workers: usize,
+    exact_arithmetic_bytes: usize,
 ) -> PyResult<Py<PyDict>> {
     let report = PyDict::new(py);
     set_validation_report_summary(
@@ -435,8 +448,8 @@ fn render_report(
     report.set_item("conversion_bytes", 0)?;
     report.set_item("schema_bytes", capacity.schema_bytes)?;
     report.set_item("text_scratch_bytes", capacity.text_bytes)?;
-    if capacity.exact_arithmetic_bytes != 0 {
-        report.set_item("exact_arithmetic_bytes", capacity.exact_arithmetic_bytes)?;
+    if exact_arithmetic_bytes != 0 {
+        report.set_item("exact_arithmetic_bytes", exact_arithmetic_bytes)?;
     }
     report.set_item("row_mode", false)?;
     report.set_item("requested_workers", requested_workers)?;

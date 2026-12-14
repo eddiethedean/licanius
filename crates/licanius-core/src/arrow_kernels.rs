@@ -90,18 +90,7 @@ impl Accumulator {
             let previous = self.error_count;
             let first_possible = match storage {
                 ArrowStorage::Flat if let Some(exact) = schema.exact_rules(field_index) => {
-                    let view = ExactArrowView::new(array, exact, field.nullable)?;
-                    for row in rows.clone() {
-                        if let Some(finding) = view.check(row) {
-                            self.add_group(field_index, finding.code, 1)?;
-                            self.sample_finding(
-                                self.rows_examined + row as u64,
-                                field_index,
-                                finding,
-                            );
-                        }
-                    }
-                    self.backends |= PORTABLE;
+                    self.scan_exact(array, exact, field.nullable, field_index, rows.clone())?;
                     rows.start
                 }
                 ArrowStorage::Flat
@@ -128,6 +117,56 @@ impl Accumulator {
                 failures.mark(field_index, first_possible);
             }
         }
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn scan_exact(
+        &mut self,
+        array: &dyn Array,
+        exact: &crate::exact::ExactRules,
+        nullable: bool,
+        field_index: usize,
+        rows: Range<usize>,
+    ) -> Result<(), CoreError> {
+        let view = ExactArrowView::new(array, exact, nullable)?;
+        if self.summary.is_none()
+            && let Some((values, lo, hi)) = view.simple_ticks()
+        {
+            if lo != i64::MIN || hi != i64::MAX {
+                self.scan_values(
+                    &values[rows.clone()],
+                    rows.start,
+                    field_index,
+                    |block| {
+                        let mut counts = 0usize;
+                        for &bytes in block {
+                            let ticks = i64::from_ne_bytes(bytes);
+                            counts += usize::from(ticks < lo || ticks > hi);
+                        }
+                        counts
+                    },
+                    |bytes| {
+                        let ticks = i64::from_ne_bytes(bytes);
+                        if ticks < lo {
+                            Some(ErrorCode::LowerBound)
+                        } else if ticks > hi {
+                            Some(ErrorCode::UpperBound)
+                        } else {
+                            None
+                        }
+                    },
+                )?;
+            }
+        } else {
+            for row in rows.clone() {
+                if let Some(finding) = view.check(row) {
+                    self.add_group(field_index, finding.code, 1)?;
+                    self.sample_finding(self.rows_examined + row as u64, field_index, finding);
+                }
+            }
+        }
+        self.backends |= PORTABLE;
         Ok(())
     }
 

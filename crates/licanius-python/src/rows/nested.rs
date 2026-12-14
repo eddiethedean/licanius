@@ -39,7 +39,6 @@ struct Workspace {
     rows_examined: u64,
     max_errors: usize,
     managed_bytes: usize,
-    exact_arithmetic_bytes: usize,
 }
 
 pub(crate) struct WorkspaceLayout {
@@ -256,7 +255,11 @@ impl NestedRows<'_> {
                 .checked_add(1)
                 .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
         }
-        let report = self.report(py, &workspace)?;
+        let report = self.report(
+            py,
+            &workspace,
+            licanius_core::exact::arithmetic_bytes(config.schema),
+        )?;
         let output_rows = if workspace.error_count == 0 {
             staged.or_else(|| output_source.cloned()).map(Bound::unbind)
         } else {
@@ -547,7 +550,12 @@ impl NestedRows<'_> {
         }
     }
 
-    fn report(&self, py: Python<'_>, workspace: &Workspace) -> PyResult<Py<PyDict>> {
+    fn report(
+        &self,
+        py: Python<'_>,
+        workspace: &Workspace,
+        exact_arithmetic_bytes: usize,
+    ) -> PyResult<Py<PyDict>> {
         let report = PyDict::new(py);
         set_validation_report_summary(
             &report,
@@ -572,8 +580,8 @@ impl NestedRows<'_> {
         )?;
         report.set_item("conversion_bytes", 0)?;
         report.set_item("schema_bytes", 0)?;
-        if workspace.exact_arithmetic_bytes != 0 {
-            report.set_item("exact_arithmetic_bytes", workspace.exact_arithmetic_bytes)?;
+        if exact_arithmetic_bytes != 0 {
+            report.set_item("exact_arithmetic_bytes", exact_arithmetic_bytes)?;
         }
         report.set_item("text_scratch_bytes", workspace.text.bytes())?;
         report.set_item("row_mode", true)?;
@@ -655,10 +663,9 @@ impl Workspace {
             rows_examined: 0,
             max_errors: config.max_errors,
             managed_bytes: 0,
-            exact_arithmetic_bytes: plan.exact_arithmetic_bytes,
         };
         workspace.managed_bytes = workspace
-            .checked_bytes()
+            .checked_bytes(plan.exact_arithmetic_bytes)
             .ok_or_else(|| schema_error("nested workspace size overflow"))?;
         if workspace.managed_bytes > config.memory_budget {
             return Err(memory_budget_error(
@@ -670,7 +677,7 @@ impl Workspace {
         Ok(workspace)
     }
 
-    fn checked_bytes(&self) -> Option<usize> {
+    fn checked_bytes(&self, exact_arithmetic_bytes: usize) -> Option<usize> {
         size_of::<Self>()
             .checked_add(
                 self.issues
@@ -690,7 +697,7 @@ impl Workspace {
             )?
             .checked_add(self.counts.as_ref().map_or(0, FailureCounts::bytes))?
             .checked_add(self.text.bytes())?
-            .checked_add(self.exact_arithmetic_bytes)
+            .checked_add(exact_arithmetic_bytes)
     }
 
     fn count(&mut self, field: Option<u32>, code: ErrorCode) -> PyResult<()> {

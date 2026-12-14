@@ -41,7 +41,6 @@ pub struct WorkspaceEstimate {
     pub summary_bytes: usize,
     pub schema_bytes: usize,
     pub text_bytes: usize,
-    pub exact_arithmetic_bytes: usize,
 }
 
 pub fn estimate_workspace(
@@ -111,7 +110,6 @@ impl WorkspaceEstimate {
             summary_bytes,
             schema_bytes,
             text_bytes,
-            exact_arithmetic_bytes,
         })
     }
 }
@@ -220,7 +218,7 @@ pub fn scan_batch(
     workspace: &mut Workspace,
     check_signals: &mut dyn FnMut() -> bool,
 ) -> Result<(), ScanError> {
-    BatchScan {
+    let mut scan = BatchScan {
         schema,
         workspace,
         check_signals,
@@ -228,8 +226,12 @@ pub fn scan_batch(
         row: 0,
         root_field: 0,
         path: [Segment::Empty; PATH_CAPACITY],
+    };
+    if schema.has_exact_rules() {
+        scan.scan::<true>(batch, root)
+    } else {
+        scan.scan::<false>(batch, root)
     }
-    .scan(batch, root)
 }
 
 struct BatchScan<'a> {
@@ -243,7 +245,11 @@ struct BatchScan<'a> {
 }
 
 impl BatchScan<'_> {
-    fn scan(&mut self, batch: &RecordBatch, root: &Node) -> Result<(), ScanError> {
+    fn scan<const EXACT: bool>(
+        &mut self,
+        batch: &RecordBatch,
+        root: &Node,
+    ) -> Result<(), ScanError> {
         let Node::Struct { fields, .. } = root else {
             return Err(ScanError::Storage("invalid compiled Arrow record root"));
         };
@@ -257,7 +263,7 @@ impl BatchScan<'_> {
             for (field_index, field) in fields.iter().enumerate() {
                 self.root_field = field_index as u32;
                 self.path[0] = Segment::Field(field.name_id);
-                self.scan_node(&field.node, batch.column(field_index).as_ref(), index, 1)?;
+                self.scan_node::<EXACT>(&field.node, batch.column(field_index).as_ref(), index, 1)?;
             }
             self.workspace.rows_examined = self
                 .row
@@ -272,7 +278,7 @@ impl BatchScan<'_> {
             .record(self.row, self.root_field, code.into(), &self.path, depth)
     }
 
-    fn scan_node(
+    fn scan_node<const EXACT: bool>(
         &mut self,
         node: &Node,
         array: &dyn Array,
@@ -311,7 +317,7 @@ impl BatchScan<'_> {
                     .ok_or(ScanError::Storage("nested Arrow struct downcast failed"))?;
                 for (field_index, field) in fields.iter().enumerate() {
                     self.set_segment(depth, Segment::Field(field.name_id))?;
-                    self.scan_node(
+                    self.scan_node::<EXACT>(
                         &field.node,
                         value
                             .columns()
@@ -354,13 +360,13 @@ impl BatchScan<'_> {
                 }
                 for (item_index, child_index) in (start..end).enumerate() {
                     self.set_segment(depth, Segment::Index(item_index))?;
-                    self.scan_node(item, value.values().as_ref(), child_index, depth + 1)?;
+                    self.scan_node::<EXACT>(item, value.values().as_ref(), child_index, depth + 1)?;
                 }
             }
             Node::Scalar {
                 index: field_index, ..
             } => {
-                if let Some(exact) = self.schema.exact_rules(*field_index) {
+                if EXACT && let Some(exact) = self.schema.exact_rules(*field_index) {
                     let view = ExactArrowView::new(array, exact, false).map_err(ScanError::Core)?;
                     if let Some(finding) = view.check(index) {
                         self.workspace.record(
