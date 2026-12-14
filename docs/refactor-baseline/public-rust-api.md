@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.4
+---
+
 # Public Rust core paths
 
 The core crate exposes these stable crate-root paths. `crates/licanius-core/tests/public_api.rs`

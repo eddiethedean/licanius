@@ -7,6 +7,7 @@ copies of the documentation in Git or importing the Rust extension.
 """
 from __future__ import annotations
 
+import gzip
 import json
 import re
 import shutil
@@ -19,41 +20,104 @@ DEST = ROOT / ".docs-source"
 MARKER = ".licanius-docs-source"
 
 
-def readme_docs_version(text: str) -> str | None:
-    """Read the version targeted by the README's documentation link."""
-    link = re.search(r"\[Documentation\]\(https://licanius\.readthedocs\.io/en/v(\d+\.\d+\.\d+)/\)", text)
-    return link[1] if link else None
-
-
-def homepage_metadata(text: str, release_version: str) -> str:
-    """Reuse the measured metrics table in the README for the visual homepage."""
-    match = re.search(
-        r'^## (?:<a name="[^"]+"></a>)?Benchmarks\n\n'
-        r"\| Workload \| [^|\n]+ \| Comparison \|\n"
-        r"\|[^\n]+\|\n"
-        r"(?P<rows>(?:\|[^|\n]+\|[^|\n]+\|[^|\n]+\|\n)+)",
-        text,
-        re.M,
+def documentation_version(root: Path) -> str:
+    # Candidate docs can name the next version before the package is stamped.
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    version_link = re.search(
+        r"\[Documentation\]\(https://licanius\.readthedocs\.io/en/v([0-9]+(?:\.[0-9]+)+)/\)", readme,
     )
-    if not match:
-        return text
-    cards = []
-    for row in match.group("rows").splitlines():
-        label, value, _ = (cell.strip() for cell in row.strip("|").split("|"))
-        cards.append({"label": label, "value": value.strip("*")})
+    if version_link:
+        return version_link[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    return project["version"]
+
+
+def homepage_benchmark(root: Path, release_version: str) -> dict | None:
+    """Read the selected release evidence. Omit the cards for unconfigured versions."""
+    config_path = root / "docs" / "site-benchmarks.toml"
+    if not config_path.is_file():
+        return None
+    selection = tomllib.loads(config_path.read_text(encoding="utf-8")).get(release_version)
+    if selection is None:
+        return None
+    with gzip.open(root / selection["record"], "rt", encoding="utf-8") as handle:
+        evidence = json.load(handle)
+    if selection["kind"] == "nested_json":
+        return nested_json_benchmark(release_version, selection, evidence)
+    if selection["kind"] != "flat_json":
+        raise ValueError(f"Unknown homepage benchmark kind: {selection['kind']}")
+    if evidence["distribution_manifest"]["version"] != release_version:
+        raise ValueError("Homepage benchmark evidence version differs from the docs version")
+
+    primary = evidence["runs"]["primary"]
+    if primary["mode"] != "strict":
+        raise ValueError("The homepage flat JSON benchmark requires a strict report workload")
+    native = primary["medians"]["native"]["median_ns"] / 1_000_000
+    baseline = primary["medians"]["python_json_rows"]["median_ns"] / 1_000_000
+    counts = {(run["error_count"], run["retained_errors"]) for run in primary["runs"]}
+    if len(counts) != 1:
+        raise ValueError("Homepage benchmark paths have different report counts")
+    (findings, retained), = counts
+    capacities = {run["managed_bytes"] for run in primary["runs"] if run["engine"] == "native"}
+    if len(capacities) != 1:
+        raise ValueError("Homepage benchmark native workspace differs between runs")
+    capacity, = capacities
+    return {
+        "title": f"{release_version} flat JSON benchmark",
+        "cards": [
+            {"label": "Native JSON validation", "value": f"{native:.3f} ms"},
+            {"label": "Python decode and row validation", "value": f"{baseline:.3f} ms"},
+            {"label": "Native JSON managed workspace", "value": f"{capacity:,} bytes"},
+        ],
+        "context": (
+            f"Optimized candidate wheel on {selection['host']} ({primary['machine']}). "
+            f"Both strict paths scanned {primary['rows']:,} prepared orders, "
+            f"counted {findings:,} issues, and retained {retained:,} details at cap "
+            f"{primary['max_errors']:,}. Process RSS is reported separately."
+        ),
+        "evidence": selection["release_section"],
+    }
+
+
+def nested_json_benchmark(release_version: str, selection: dict, evidence: dict) -> dict:
+    medians = evidence["medians_ms"]
+    primary = medians["selected_primary"]["primary"]["adopted"]
+    output = medians["msgspec"]["json_output:10000:valid:100"]["candidate/native_json"]
+    capacities = {
+        run["managed_bytes"]
+        for case in evidence["workspace"]["cases"]
+        for run in case["runs"]["candidate/native_json"]
+    }
+    if len(capacities) != 1:
+        raise ValueError("Homepage benchmark native workspace differs between runs")
+    capacity, = capacities
+    return {
+        "title": f"Phase {release_version.rsplit('.', 1)[0]} nested JSON benchmarks",
+        "cards": [
+            {"label": "Report on 500K nested JSON orders", "value": f"{min(primary):.3f}–{max(primary):.3f} ms"},
+            {"label": "Normalize 10K valid nested JSON orders", "value": f"{min(output):.3f}–{max(output):.3f} ms"},
+            {"label": "Nested JSON managed workspace", "value": f"{capacity:,} bytes"},
+        ],
+        "context": (
+            f"Measured with an installed candidate on {selection['host']}. "
+            "Timings span two sessions. Managed workspace excludes input, returned dictionaries, and process overhead."
+        ),
+        "evidence": selection["release_section"],
+    }
+
+
+def homepage_metadata(text: str, release_version: str, snapshot: dict | None) -> str:
+    """Attach release metadata and keep the README intro available to link checking."""
     metadata = {
-        "licanius_cards": cards,
+        "licanius_benchmark": snapshot,
         "licanius_release": release_version,
         "hide": ["navigation", "toc"],
     }
-    # The themed hero replaces the introduction. Keep its staged links
-    # available to MkDocs' validator.
     wrapper = '<div class="lc-readme-duplicate" markdown data-search-exclude>'
     title, separator, body = text.partition("\n\n")
     intro, first_section, content = body.partition("\n## ")
     if separator and first_section:
         text = f'{title}\n\n{wrapper}\n\n{intro.strip()}\n\n</div>\n\n## {content}'
-    # JSON is a YAML subset, so MkDocs can parse this front matter safely.
     return "---\n" + json.dumps(metadata, ensure_ascii=False) + "\n---\n" + text
 
 
@@ -64,7 +128,10 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
         shutil.rmtree(destination)
     destination.mkdir()
     (destination / MARKER).touch()
-    for name in ("README.md", "ROADMAP.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSE"):
+    for name in (
+        "README.md", "ROADMAP.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
+        "CODE_OF_CONDUCT.md", "SUPPORT.md", "LICENSE",
+    ):
         shutil.copy2(root / name, destination / name)
     for name in ("docs", "LICENSES"):
         shutil.copytree(root / name, destination / name, ignore=shutil.ignore_patterns(".DS_Store", "__pycache__"))
@@ -86,9 +153,7 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
                 rows.append(f"- [{path.name}]({path.name}/)")
         (directory / "index.md").write_text("\n".join(rows) + "\n", encoding="utf-8")
 
-    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    readme = (destination / "README.md").read_text(encoding="utf-8")
-    release_version = readme_docs_version(readme) or project["version"]
+    release_version = documentation_version(root)
     version_path = re.escape(f"v{release_version}")
     for path in destination.rglob("*.md"):
         text = path.read_text(encoding="utf-8")
@@ -112,7 +177,8 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
                 "docs/API.md", "docs/CONTRACT.md", "docs/BENCHMARKS.md",
                 "docs/guide/SCHEMAS.md", "docs/guide/COERCION.md",
                 "docs/RELEASING.md", "docs/phases/0.2.md", "docs/phases/0.3.md", "ROADMAP.md",
-                "CONTRIBUTING.md", "LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md",
+                "CONTRIBUTING.md", "SUPPORT.md", "LICENSE",
+                "LICENSES/THIRD-PARTY-NOTICES.md",
             }
 
             def local_guide_link(match: re.Match[str]) -> str:
@@ -157,7 +223,8 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
                 lambda m: m.group(1) if (destination / m.group(1)).is_file() else m.group(0),
                 text,
             )
-            text = homepage_metadata(text, release_version)
+            benchmark = homepage_benchmark(root, release_version)
+            text = homepage_metadata(text, release_version, benchmark)
         path.write_text(text, encoding="utf-8")
 
 

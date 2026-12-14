@@ -10,6 +10,7 @@ From the repository root with Python 3.11 or newer:
 python -m pip install -r requirements-docs.txt
 python scripts/prepare_docs.py
 mkdocs build --strict
+python scripts/check_published_docs.py --site-dir site
 ```
 
 The generated site is in `site/`. To preview it with automatic reload:
@@ -18,13 +19,15 @@ The generated site is in `site/`. To preview it with automatic reload:
 mkdocs serve
 ```
 
-Run `python scripts/prepare_docs.py` again after editing source Markdown or adding assets; edit the original files, not `.docs-source/`. The staging script mirrors repository-relative paths, derives the homepage benchmark snapshot from the canonical README table, and generates indices for raw evidence directories. Both generated directories are ignored by Git.
+Run `python scripts/prepare_docs.py` again after editing source Markdown or adding assets; edit the original files, not `.docs-source/`. The staging script mirrors repository-relative paths, derives homepage benchmark values and their context from the evidence selected in `docs/site-benchmarks.toml`, and generates indices for raw evidence directories. Both generated directories are ignored by Git.
 
 ## Visual design
 
 The public guide lives in `docs/guide/` and the versioned public API reference is `docs/API.md`. Keep the root README quickstarts compatible with the version they target. Put future proposals in the engineering contract, roadmap, or phase plans. Staging uses the README's versioned Documentation link to preview the intended release and rewrites its destinations to local pages. At publication, the release preflight verifies that the README and package metadata both point to the documentation for the package version, such as `/en/v0.7.0/`.
 
-The site presentation lives in `docs_theme/main.html` and `docs/assets/licanius.css`. The original vector mark is `docs/assets/licanius-mark.svg`. The homepage places the quickstarts and guide links ahead of the benchmark detail. Archive pages carry an Archive search tag and a lower search boost. Roadmap proposals carry the Planned work tag. The API reference uses linked version tabs for changed signatures, with the published signature selected on first load. The canonical README and benchmark data supply the homepage metrics. The docs tests check the example and metric cards.
+The site presentation lives in `docs_theme/main.html` and `docs/assets/licanius.css`. The homepage leads to all shipped input routes. Archive evidence carries a lower search boost than the current guides. Each reference describes its own version's public signatures.
+
+For a benchmark snapshot, register the version, evidence archive, evidence section, and host in `docs/site-benchmarks.toml`. The builder derives timing, report options, issue counts, machine architecture, and workspace from the archive. A release without a registered record has no benchmark cards. Run the rendered-site check after staging. The public smoke workflow checks the matching tagged site after deployment and follows the stable publication and compatibility links.
 
 ## Read the Docs setup (one time)
 

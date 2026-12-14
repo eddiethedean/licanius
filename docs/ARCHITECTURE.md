@@ -43,7 +43,9 @@ The compiler builds immutable struct and list descriptors from reusable models a
 
 The Python schema compiler normalizes supported familiar Python annotations to canonical Licanius descriptors before passing them to Rust. Alias normalization happens once at compilation, preserves constraints and nullability, and is independent of the input producer. Native planning and execution use the same descriptors and kernels as explicit types, with no alias-specific hot loops or inferred casts. The phased mapping is defined in [the validation contract](CONTRACT.md#python-annotation-mappings).
 
-## Current and planned modules
+## Current modules
+
+<a id="current-and-planned-modules"></a>
 
 | Location | Responsibility |
 |---|---|

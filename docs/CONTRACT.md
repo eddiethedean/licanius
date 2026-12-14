@@ -7,7 +7,7 @@ search:
 
 # Validation contract
 
-This is the engineering contract and forward design for Licanius. The [API reference](API.md) covers the shipped interface. See the [roadmap](../ROADMAP.md) for scheduled phases. Changes after release require migration notes. [0.5.0 release notes](releases/0.5.0.md)
+This is the engineering contract and forward design for Licanius. The [API reference](API.md) covers the shipped interface. See the [roadmap](../ROADMAP.md) for scheduled phases. Changes after release require migration notes. [Published input matrix](guide/INPUTS.md) · [Release records](releases/index.md)
 
 Stable 1.0 consideration requires shipped, verified strict native validation for the Arrow types and layouts listed in the [full Arrow type coverage gate](../ROADMAP.md#full-arrow-type-coverage-before-10).
 

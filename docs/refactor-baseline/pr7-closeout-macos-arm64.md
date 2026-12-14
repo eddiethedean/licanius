@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.4
+---
+
 # PR 7 provisional closeout evidence
 
 PR 7 updates the architecture map and records the final local comparison for the

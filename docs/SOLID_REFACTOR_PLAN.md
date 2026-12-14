@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.4
+---
+
 # Proposed SOLID refactor
 
 Refactor Licanius in small pull requests so that schema compilation, source decoding, scalar conversion, validation, and report construction can change independently. Preserve the behavior and measured performance of the installed package. PR 1 pins the Phase 0.6 candidate commit `01a66827` from [PR #104](https://github.com/eddiethedean/licanius/pull/104) as the pre-refactor baseline. Use that baseline for the refactor's cumulative comparisons, including the comparison with the verified Phase 0.6 release wheel once it is available.
@@ -93,9 +100,10 @@ The native stub describes the frozen schema and the dictionary shapes passed to 
 The nested JSON adapter stores a copy of each field name eligible for direct
 matching in its prepared field table. The presence of the name establishes
 eligibility, so ordered matching and the short-key search in reordered
-objects retrieve both with one lookup. Other spellings use the existing
-decoder and duplicate checks. Schema compilation reserves the copies
-fallibly. They add compiled schema storage outside per-call managed workspace.
+objects retrieve both with one lookup. Schema compilation copies only names
+that fit the JSON string token limit with both quotes. Other spellings use
+the existing decoder and duplicate checks. The copies use fallible
+reservations and add compiled schema storage outside per-call managed workspace.
 
 ### Local verification
 

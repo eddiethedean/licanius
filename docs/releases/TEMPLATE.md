@@ -10,5 +10,10 @@ Complete this short record for each release. CI automatically retains the exact 
 - Required phase gates and evidence:
 - Benchmark and memory evidence:
 - Supported platforms and known limitations:
+
+## Publication
+
+Link here from the release index and the compatibility guide for this version. Record pending publication before tagging and add the verified results to the maintained publication record after the release.
+
 - PyPI verification and clean-install result:
 - GitHub release link:

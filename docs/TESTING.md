@@ -1,6 +1,29 @@
 # Testing and verification plan
 
-Every production behavior needs a test before release. Earlier proof-of-concept tests are research evidence only; the 0.1 and 0.2 suites in this repository exercise the production implementation. The checkpoints below record historical evidence at their specific commits; consult the [0.4.0 release record](releases/0.4.0.md) for current platform and artifact evidence.
+Use the focused commands in [Contributing](../CONTRIBUTING.md#local-setup-and-checks) against a built and installed extension. Current platform and artifact evidence lives in [Releases and publication](releases/index.md).
+
+| Change | Start with |
+|---|---|
+| Markdown, navigation, or homepage | Strict MkDocs build and the rendered-site check. Run `tests/test_readme.py` and `tests/test_prepare_docs.py` for Python examples. |
+| Python records or JSON | `tests/test_package_smoke.py`, `tests/test_phase_02_rows.py`, `tests/test_phase_06.py`, and `test_dependency_free_docs`. PyArrow is optional for this selection. |
+| Arrow schema, storage, or ownership | `tests/test_arrow_schema_matching.py`, `tests/test_phase_04.py`, and `tests/test_phase_04_ffi.py` with the pinned producer. |
+| Rust core or native bindings | `cargo test --workspace --locked` plus a public installed-wheel test when behavior changes. |
+| Distribution or release | Follow the [release procedure](RELEASING.md) and the installed stress selection below. |
+
+## Native Windows ARM64
+
+Build or install the native extension with CPython and install `pytest==9.1.1` in the same environment. Run the JSON tests and the dependency-free docs check first, then run the row and package selection.
+
+~~~powershell
+python -m pytest -q tests/test_phase_06.py tests/test_prepare_docs.py::test_dependency_free_docs
+python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py tests/test_exception_serialization.py tests/test_refactor_compatibility.py tests/test_column_metadata.py tests/test_phase_04_rows.py tests/test_phase_05_rows.py
+~~~
+
+Tests requiring a producer may skip. The release matrix uses native CPython 3.14 on this target. See the [installed-wheel stress selection](#installed-wheel-stress-tests) for the separate row stress command.
+
+## Coverage and historical checkpoints
+
+The coverage table includes design targets. For shipped behavior use the release record, and for upcoming features use the phase plan linked from the [roadmap](../ROADMAP.md).
 
 | Suite | Minimum coverage |
 |---|---|
@@ -16,7 +39,7 @@ Every production behavior needs a test before release. Earlier proof-of-concept 
 | Kernel/pool tuning (3G) | Domain shortcuts, nullable word densities/offsets, partial words, tile sizes, cap saturation and late errors in later columns, portable-vs-SIMD ablation, overflow-safe reductions, worker plateau/cold/warm/parallel call lifecycle and fork policy. |
 | Encoded/report tuning (4E) | Dense vs direct-mapped dictionary cache thresholds/collisions, all-valid and null keys, clipped runs, physical work planning; small/large cap crossover and exact disjoint quotas, oversized caps, reused memory and bounded preflight. |
 | Encodings | Logical flat oracle, run clipping and repeated failure weight, dictionary unreferenced values, null key/value, safe malformed indices/metadata. |
-| Later types and rules | Nesting/offset ranges (0.7), decimal precision/scale and temporal types (0.11), cross-field/row null logic (0.12) and dataset scopes/aggregate/uniqueness exactness (0.13). |
+| Later types and rules | Nesting/offset ranges (0.7), decimal precision/scale and temporal types (0.8), typed row predicates (0.10), and ordered dataset validation (0.11). |
 | Packaging | Build locked wheels and source archive on the release tag, test the installed sdist and wheels, verify MIT SPDX metadata and complete third-party notices, verify the release manifest against the distribution files, and smoke public examples across the declared Python/OS/architecture matrix. |
 | Performance | Repeated fresh-process matched semantic comparisons and RSS; separate cold vs warmed calls, memory and diagnostics. |
 | Schema preflight and helpers (0.1+) | Bounded explanatory structural mismatches, alias expected/actual details, no value scan or stream consumption, reservation estimate/execution agreement, unknown estimates, budget exception bytes, summary and raising helper. |
@@ -81,4 +104,4 @@ Unit tests in the Python-independent core, integration tests against installed w
 
 CI runs formatting, Rust unit tests, release wheel builds and installed-wheel Python integration tests. Windows ARM64 has a dedicated package smoke and Python-row conformance path because PyArrow 23.0.1 does not publish a Windows ARM64 wheel; this does not count as Arrow producer integration on that platform. Dedicated performance machines execute release performance/stress gates; CI runner timings are advisory. Cross compiling alone is not runtime verification. All release evidence contains run URL/commit, matrix status, exact commands, seeds, hashes and unresolved failures. No passing on skipped required targets.
 
-Support launch target: eight CPython 3.11+ stable-ABI wheels matching the [release matrix](RELEASING.md#python-wheel-targets). Test actual native/Alpine wheel installations on 3.11 and 3.14 where available and ordinary CPython 3.11–3.14 CI. Windows ARM64 runs package and Python row tests, column metadata checks, refactor compatibility tests, and structured exception tests including a spawned process pool. Arrow ingestion remains outside the support claim until a conforming producer is tested on that target. Stable ABI is not evidence of every future interpreter or free-threaded compatibility.
+The release matrix has eight CPython 3.11+ stable-ABI wheels matching the [release matrix](RELEASING.md#python-wheel-targets). Test actual native/Alpine wheel installations on 3.11 and 3.14 where available and ordinary CPython 3.11–3.14 CI. Windows ARM64 runs package and Python row tests, column metadata checks, refactor compatibility tests, and structured exception tests including a spawned process pool. Arrow ingestion remains outside the support claim until a conforming producer is tested on that target. Stable ABI is not evidence of every future interpreter or free-threaded compatibility.

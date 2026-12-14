@@ -113,8 +113,6 @@ assert schema.validate_row({"value": 2}).valid
 
 Construct using `Model.compile()`. `fields` is the tuple of declared Python field names in declaration order, and `model_name` is the declared class name. The object is immutable.
 
-<div class="lc-api-signatures" markdown="1">
-
 ### validate_many
 
 === "0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
@@ -308,9 +306,9 @@ assert report.valid and normalized == [{"value": 2}]
 
 **Inputs** Exact built-in `bytes` containing one UTF-8 JSON array. Version 0.6.0 supports flat schemas and 0.7.0 also supports nested declarations. Both versions accept numeric, Boolean, or text leaves. The source is borrowed for the call. `coerce=True` checks scalar conversions and returns a report. Strings, byte subclasses, mutable buffers, memory views, paths, and file-like objects are unsupported.
 
-**Returns** A `ValidationReport` with zero-based array row indices, exact counts, and the deterministic capped prefix. Non-object array elements produce one `invalid_row` finding. Missing keys, nullability, declared value rules and unexpected keys follow the compiled schema. Strict mode is the default.
+**Returns** A `ValidationReport` with zero-based array row indices, exact counts, and the deterministic capped prefix. Non-object array elements produce one `invalid_row` finding. Missing keys, nullability, declared value rules and unexpected keys follow the compiled schema. Strict mode is the default. JSON reports have no grouped summary and the methods have no `summarize` option.
 
-**Raises** `JsonDocumentError` for malformed framing or JSON, invalid UTF-8, duplicate decoded keys, unpaired surrogate keys, or trailing input. It carries `code` and a zero-based `byte_offset`. Key checks apply in ignored subtrees. `LimitExceededError` reports parser ceilings or a caller-supplied `max_rows`. Unsupported binary and Arrow encoding declarations raise `SchemaError`.
+**Raises** `JsonDocumentError` for malformed framing or JSON, invalid UTF-8, duplicate decoded keys, unpaired surrogate keys, or trailing input. It carries `code` and a zero-based `byte_offset`. Key checks apply in ignored subtrees. `LimitExceededError` reports parser ceilings or a caller-supplied `max_rows`. Unsupported binary and Arrow encoding declarations raise `SchemaError`. [JSON diagnostics and limits](guide/JSON_DIAGNOSTICS.md)
 
 ### coerce_json
 
@@ -403,7 +401,6 @@ assert report.managed_bytes == estimate.required_bytes
 
 See [the Arrow budget example](guide/RESOURCES.md#try-an-arrow-workspace-budget) for a matching budget and a one-byte-short failure.
 
-</div>
 
 ### Options and limits
 
@@ -606,4 +603,4 @@ assert Event.compile().validate_row({
 
 ## Release scope
 
-Licanius 0.5.0 supports flat UTF-8 and binary columns with 32- or 64-bit offsets, plus fixed-width numeric and Boolean columns in flat, dictionary-encoded, and run-end-encoded layouts. Python records use the same logical scalar rules and support explicit numeric and Boolean coercion. Both paths support exact optional failure summaries. See the [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) for later phases.
+Use the [released input matrix](guide/INPUTS.md) for 0.6.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.

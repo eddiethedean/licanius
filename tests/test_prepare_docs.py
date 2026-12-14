@@ -10,7 +10,7 @@ from types import ModuleType
 
 import pytest
 
-from scripts.prepare_docs import MARKER, ROOT, homepage_metadata, prepare, readme_docs_version
+from scripts.prepare_docs import MARKER, ROOT, documentation_version, homepage_benchmark, homepage_metadata, prepare
 
 
 def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
@@ -43,7 +43,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Text and binary rules](docs/guide/SCHEMAS.md#text-binary-and-membership)" in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
-    assert frontmatter["licanius_release"] == readme_docs_version(original_readme.decode("utf-8"))
+    assert frontmatter["licanius_release"] == documentation_version(ROOT)
     assert (destination / f"docs/releases/{frontmatter['licanius_release']}.md").is_file()
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
     for heading, previous_slug in (
@@ -61,7 +61,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     install = home.split("## Install", 1)[1].split("## ", 1)[0]
     assert "native Windows ARM64" in install
     assert "[Python records quickstart](docs/guide/QUICKSTART.md#python-records)" in install
-    assert [card["label"] for card in frontmatter["licanius_cards"]] == [
+    assert [card["label"] for card in frontmatter["licanius_benchmark"]["cards"]] == [
         "Report on 500K nested JSON orders",
         "Normalize 10K valid nested JSON orders",
         "Nested JSON managed workspace",
@@ -147,9 +147,19 @@ def test_documentation_staging_refuses_to_replace_unowned_directory(tmp_path):
     assert keep.read_text(encoding="utf-8") == "keep"
 
 
-def test_homepage_without_metrics_leaves_markdown_unchanged():
-    source = "# Documentation\n\nNo benchmark data.\n"
-    assert homepage_metadata(source, "0.5.1") == source
+def test_homepage_benchmark_is_versioned_and_matches_the_release_record():
+    benchmark = homepage_benchmark(ROOT, "0.6.0")
+    assert benchmark["title"] == "0.6.0 flat JSON benchmark"
+    assert benchmark["evidence"] == "docs/releases/0.6.0/#linux-x86-64-performance"
+    assert "Ubuntu 24.04" in benchmark["context"] and "x86_64" in benchmark["context"]
+    assert "1,000,000 prepared orders" in benchmark["context"]
+    assert "counted 1,000 issues, and retained 100 details at cap 100" in benchmark["context"]
+    assert [card["value"] for card in benchmark["cards"]] == [
+        "86.992 ms", "552.791 ms", "1,497,292 bytes",
+    ]
+    assert homepage_benchmark(ROOT, "0.6.99") is None
+    staged = homepage_metadata("# Documentation\n\nIntro.\n", "0.6.99", None)
+    assert json.loads(staged.split("---", 2)[1])["licanius_benchmark"] is None
 
 
 def test_homepage_code_example_is_executable(capsys):
@@ -199,6 +209,34 @@ def test_flat_json_guide():
     namespace = {"__name__": "__main__"}
     for index, example in enumerate(examples, start=1):
         exec(compile(example, f"{path} example {index}", "exec"), namespace)
+
+
+def test_dependency_free_docs(capsys):
+    def run(path, content):
+        main = {"__name__": "__main__"}
+        examples = re.findall(r"^([`~]{3})python\n(.*?)^\1$", content, re.M | re.S)
+        assert examples
+        for _, example in examples:
+            exec(compile(example, str(path), "exec"), main)
+
+    quickstart = ROOT / "docs/guide/QUICKSTART.md"
+    sections = re.split(r"^## ", quickstart.read_text(encoding="utf-8"), flags=re.M)
+    for route in ("Python records", "Flat JSON"):
+        section, = [section for section in sections if section.startswith(f"{route}\n")]
+        run(quickstart, section)
+        assert capsys.readouterr().out == "2 1 False\n1 lower_bound\n"
+
+    for name in ("JSON", "MIGRATIONS", "PRODUCTION"):
+        guide = ROOT / f"docs/guide/{name}.md"
+        run(guide, guide.read_text(encoding="utf-8"))
+
+
+def test_polars_producer_example():
+    pytest.importorskip("polars")
+    guide = ROOT / "docs/guide/ARROW.md"
+    section = guide.read_text(encoding="utf-8").split("## Validate a Polars DataFrame", 1)[1]
+    example, = re.findall(r"~~~python\n(.*?)\n~~~", section, re.S)
+    exec(compile(example, str(guide), "exec"), {"__name__": "__main__"})
 
 
 def test_api_reference_examples():

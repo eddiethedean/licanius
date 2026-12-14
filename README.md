@@ -7,7 +7,7 @@
 [![CI status](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/License-MIT-087f8c)](https://github.com/eddiethedean/licanius/blob/main/LICENSE)
 
-**Bulk data validation with exact failure counts and a native workspace budget.**
+**Validate batches of data against a Python schema.**
 
 Validate flat and nested records in Arrow, Python, and UTF-8 JSON. Reuse a compiled schema across inputs that support its declared types and storage. Reports give exact failure counts and an ordered, capped sample of diagnostics. Arrow validation borrows compatible buffers.
 
@@ -248,4 +248,4 @@ Regex uses a reserved search workspace. Python regex and format checks can also 
 
 Licanius supports UTF-8 and binary at both offset widths, fixed-width integers, Float32, Float64, and Boolean fields. Nested Arrow uses `Struct` and standard 32-bit-offset `List` with unencoded leaves. Dictionary and run-end encoding cover flat fixed-width scalars. JSON supports text, numeric, and Boolean leaves. Wheels target x86-64 and ARM64 on Linux, macOS, and Windows. Windows ARM64 covers Python records and JSON. [Platform matrix](https://licanius.readthedocs.io/en/v0.7.0/docs/guide/INSTALL/#tested-compatibility) · [Roadmap](https://licanius.readthedocs.io/en/v0.7.0/ROADMAP/)
 
-<a name="documentation-and-contributing"></a>[Contributing](https://licanius.readthedocs.io/en/v0.7.0/CONTRIBUTING/) · [Changelog](https://licanius.readthedocs.io/en/v0.7.0/CHANGELOG/) · [Issues](https://github.com/eddiethedean/licanius/issues) · [MIT license](https://github.com/eddiethedean/licanius/blob/main/LICENSE) · [Third-party notices](https://licanius.readthedocs.io/en/v0.7.0/LICENSES/THIRD-PARTY-NOTICES/)
+<a name="documentation-and-contributing"></a>[Contributing](https://licanius.readthedocs.io/en/v0.7.0/CONTRIBUTING/) · [Changelog](https://licanius.readthedocs.io/en/v0.7.0/CHANGELOG/) · [Support](https://github.com/eddiethedean/licanius/blob/main/SUPPORT.md) · [Issues](https://github.com/eddiethedean/licanius/issues) · [MIT license](https://github.com/eddiethedean/licanius/blob/main/LICENSE) · [Third-party notices](https://licanius.readthedocs.io/en/v0.7.0/LICENSES/THIRD-PARTY-NOTICES/)

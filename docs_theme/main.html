@@ -15,6 +15,7 @@
             <a class="lc-button lc-button--primary" href="{{ 'docs/guide/QUICKSTART/' | url }}#nested-records">Validate nested records <span aria-hidden="true">→</span></a>
             <a class="lc-button lc-button--secondary" href="{{ 'docs/guide/QUICKSTART/' | url }}#arrow-tables">Start with Arrow</a>
             <a class="lc-button lc-button--secondary" href="{{ 'docs/guide/QUICKSTART/' | url }}#python-records">Start with Python records</a>
+            <a class="lc-button lc-button--secondary" href="{{ 'docs/guide/QUICKSTART/' | url }}#flat-json">Start with flat JSON</a>
           </div>
         </div>
 
@@ -55,6 +56,9 @@ report = schema.<span class="lc-c-call">validate_json</span>(
           <a href="{{ ('docs/releases/' ~ page.meta.licanius_release ~ '/') | url }}">{{ page.meta.licanius_release }} release notes</a>
           <span>Python 3.11+</span>
         </div>
+        <a class="lc-status__candidate" href="{{ 'docs/releases/' | url }}">
+          All releases <span aria-hidden="true">→</span>
+        </a>
       </div>
 
       <nav class="lc-paths" aria-label="Documentation guides">
@@ -72,21 +76,22 @@ report = schema.<span class="lc-c-call">validate_json</span>(
         </a>
       </nav>
 
-      {% if page.meta.licanius_cards %}
+      {% set benchmark = page.meta.licanius_benchmark %}
+      {% if benchmark %}
         <section class="lc-snapshot" aria-labelledby="lc-snapshot-title">
           <div class="lc-snapshot__header">
-            <p id="lc-snapshot-title">Phase 0.7 nested JSON benchmarks</p>
-            <a href="{{ 'docs/benchmark-results/phase-0.7-optimization/' | url }}#installed-ordered-numeric-fields">Workloads and methodology <span aria-hidden="true">→</span></a>
+            <p id="lc-snapshot-title">{{ benchmark.title | e }}</p>
+            <a href="{{ benchmark.evidence | url }}">Workloads and methodology <span aria-hidden="true">→</span></a>
           </div>
           <dl class="lc-snapshot__grid">
-            {% for card in page.meta.licanius_cards %}
+            {% for card in benchmark.cards %}
               <div>
                 <dt>{{ card.label | e }}</dt>
                 <dd>{{ card.value | e }}</dd>
               </div>
             {% endfor %}
           </dl>
-          <p class="lc-snapshot__context">Measured with an installed candidate on one macOS ARM64 host. Timings span two sessions. Managed workspace excludes input, returned dictionaries, and process overhead.</p>
+          <p class="lc-snapshot__context">{{ benchmark.context | e }}</p>
         </section>
       {% endif %}
 

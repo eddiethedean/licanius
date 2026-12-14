@@ -63,7 +63,7 @@ jobs:
       - name: Check release versions are available
         run: python scripts/release_artifacts.py check-unpublished
       - name: Verify tagged documentation is public
-        run: python scripts/check_published_docs.py
+        run: python scripts/check_published_docs.py --verify-navigation
 
   publish-core:
     name: Publish licanius-core to crates.io

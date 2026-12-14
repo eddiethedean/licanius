@@ -6,6 +6,8 @@ Send details through [GitHub private vulnerability reporting](https://github.com
 
 In the private report, include the Licanius version, Python and platform, the producer and its version, the observed impact, and the smallest safe reproduction you can share. Use synthetic inputs wherever possible.
 
+See [Compatibility and support](docs/guide/COMPATIBILITY.md) for release scope and the published support policy. Disclosed fixes are listed in [GitHub security advisories](https://github.com/eddiethedean/licanius/security/advisories) or the [changelog](CHANGELOG.md).
+
 ## Operating boundary
 
 Use trusted CPU Arrow exporters. NumPy views and other writable aliases must stay stable during validation. The caller controls producer lifetime, callback behavior, concurrent writers, and any external process isolation. See [Arrow ownership](docs/guide/ARROW.md#input-and-ownership).

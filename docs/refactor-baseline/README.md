@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.4
+---
+
 # SOLID refactor baseline
 
 This baseline pins the Phase 0.6 implementation candidate before production refactoring.

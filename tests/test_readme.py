@@ -2,7 +2,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from scripts.prepare_docs import readme_docs_version
+from scripts.prepare_docs import documentation_version
 
 
 def test_readme_python_examples(capsys):
@@ -51,8 +51,7 @@ def test_readme_badges_and_hosted_guide_links():
     root = Path(__file__).resolve().parents[1]
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     readme = (root / "README.md").read_text(encoding="utf-8")
-    docs_version = readme_docs_version(readme)
-    assert docs_version is not None
+    docs_version = documentation_version(root)
     docs_url = f"https://licanius.readthedocs.io/en/v{docs_version}/"
     package_docs_url = f"https://licanius.readthedocs.io/en/v{project['version']}/"
     assert project["urls"]["Documentation"] == package_docs_url
@@ -74,8 +73,7 @@ def test_readme_badges_and_hosted_guide_links():
 
 def test_install_pins_match_documentation_version():
     root = Path(__file__).resolve().parents[1]
-    docs_version = readme_docs_version((root / "README.md").read_text(encoding="utf-8"))
-    assert docs_version is not None
+    docs_version = documentation_version(root)
     for path in ("README.md", "docs/guide/INSTALL.md"):
         content = (root / path).read_text(encoding="utf-8")
         assert set(re.findall(r'"licanius==([0-9]+(?:\.[0-9]+)+)"', content)) == {docs_version}

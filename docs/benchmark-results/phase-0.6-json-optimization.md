@@ -1,3 +1,10 @@
+---
+tags:
+  - Archive
+search:
+  boost: 0.4
+---
+
 # Phase 0.6 native JSON optimization benchmarks
 
 These experiments led to the native flat JSON optimizations included in the [0.6.0 release candidate](../releases/0.6.0.md). The comparison used the original 0.6.0 candidate as a baseline and development wheels labeled 0.6.1 as optimization prototypes. The raw archives retain their original wheel labels, commit IDs and hashes. The [Phase 0.6 contract](../phases/0.6.md) defines the public behavior.

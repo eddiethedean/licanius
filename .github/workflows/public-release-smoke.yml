@@ -32,11 +32,15 @@ jobs:
           python -m venv "$RUNNER_TEMP/licanius-public"
           smoke_python="$RUNNER_TEMP/licanius-public/bin/python"
           "$smoke_python" -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple \
-            --only-binary=:all: "licanius==$RELEASE_VERSION" -r requirements-test.txt
+            --only-binary=:all: "licanius==$RELEASE_VERSION" "pytest==9.1.1"
           "$smoke_python" -c 'from importlib.metadata import version; import licanius, os; assert version("licanius") == os.environ["RELEASE_VERSION"]'
+          "$smoke_python" -c 'import importlib.util; assert importlib.util.find_spec("pyarrow") is None'
+          "$smoke_python" -m pytest -q tests/test_prepare_docs.py::test_dependency_free_docs
+          "$smoke_python" -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple \
+            --only-binary=:all: -r requirements-test.txt
           "$smoke_python" -m pytest -q tests/test_readme.py::test_readme_python_examples \
             tests/test_prepare_docs.py::test_user_guide_examples_work_in_isolation \
             tests/test_prepare_docs.py::test_api_reference_examples \
             tests/test_prepare_docs.py::test_flat_json_guide
       - name: Verify versioned public pages and anchors
-        run: python scripts/check_published_docs.py
+        run: python scripts/check_published_docs.py --verify-navigation --verify-stable
