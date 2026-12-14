@@ -333,10 +333,11 @@ def test_required_typed_dict_declarations_match_reusable_models():
     assert model_report.errors[0].path == ("order", "products", 1, "quantity")
 
 
-def test_optional_typed_dict_keys_are_rejected_before_input_consumption():
-    class Partial(TypedDict, total=False):
-        value: int
+class Partial(TypedDict, total=False):
+    value: int
 
+
+def test_optional_typed_dict_keys_are_rejected_before_input_consumption():
     class Record(ValidationModel):
         partial: Partial
 
@@ -421,32 +422,37 @@ def test_nested_one_of_scalar_parity(primitive, members, other, invalid):
                 model.compile()
 
 
+class RequiredParent(TypedDict, total=False):
+    y: Required[int]
+
+
+class RequiredChild(RequiredParent, total=False):
+    z: Annotated[Required[int | None], Ge(1)]
+
+
+class OptionalBase(TypedDict, total=False):
+    omitted: int
+
+
+class InheritedOptional(OptionalBase):
+    required: Required[int]
+
+
+class OptionalExplicit(TypedDict):
+    omitted: NotRequired[int]
+
+
 def test_required_typed_dict_wrappers():
-    class Parent(TypedDict, total=False):
-        y: Required[int]
-
-    class Child(Parent, total=False):
-        z: Annotated[Required[int | None], Ge(1)]
-
     Functional = TypedDict("Functional", {"text": Required[str]}, total=False)
 
     class Record(ValidationModel):
-        child: Child
+        child: RequiredChild
         functional: Functional
 
     schema = Record.compile()
     assert schema.validate_row({"child": {"y": 1, "z": None}, "functional": {"text": "ok"}}).valid
     issue, = schema.validate_row({"child": {"y": 1, "z": 0}, "functional": {"text": "ok"}}).errors
     assert (issue.code, issue.path) == ("lower_bound", ("child", "z"))
-
-    class OptionalBase(TypedDict, total=False):
-        omitted: int
-
-    class InheritedOptional(OptionalBase):
-        required: Required[int]
-
-    class OptionalExplicit(TypedDict):
-        omitted: NotRequired[int]
 
     for declaration in (InheritedOptional, OptionalExplicit):
         model = type("Invalid", (ValidationModel,), {"__annotations__": {"value": declaration}})
@@ -458,6 +464,47 @@ def test_required_typed_dict_wrappers():
 
     with pytest.raises(SchemaError, match="only to TypedDict"):
         Outside.compile()
+
+
+LocalMeasure = float
+
+
+def test_local_typed_dict_does_not_substitute_a_shadowed_module_type():
+    def make_declarations():
+        LocalMeasure = int
+
+        class Deferred(TypedDict):
+            values: list[LocalMeasure]
+
+        evaluated = TypedDict("Evaluated", {"values": list[LocalMeasure]})
+        return Deferred, evaluated
+
+    deferred, evaluated = make_declarations()
+
+    class DeferredRecord(ValidationModel):
+        entry: deferred
+
+    class EvaluatedRecord(ValidationModel):
+        entry: evaluated
+
+    with pytest.raises(SchemaError, match=r"TypedDict field 'values' has a deferred annotation"):
+        DeferredRecord.compile()
+    schema = EvaluatedRecord.compile()
+    assert schema.validate_row({"entry": {"values": [1]}}).valid
+    assert not schema.validate_row({"entry": {"values": [1.0]}}).valid
+
+
+def test_local_schema_metadata_does_not_collide_with_field_names():
+    def make_schema():
+        class Record(ValidationModel):
+            _licanius_declaration_scope: int
+
+        return Record.compile()
+
+    schema = make_schema()
+    name = "_licanius_declaration_scope"
+    assert schema.fields == (name,)
+    assert schema.validate_row({name: 1}).valid
 
 
 class ShadowedChild(ValidationModel):

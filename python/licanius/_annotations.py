@@ -5,9 +5,11 @@ from __future__ import annotations
 import sys
 import types
 import typing
-from typing import NamedTuple, get_type_hints
+import weakref
+from typing import Annotated, NamedTuple, get_args, get_origin, get_type_hints
 
 from . import SchemaError
+from ._schema_cache import _ModelRef
 
 
 def _class_in_namespace(namespace: typing.Mapping[str, object], class_path: list[str]) -> object:
@@ -20,12 +22,19 @@ def _class_in_namespace(namespace: typing.Mapping[str, object], class_path: list
 
 
 _FRAME_TOKEN = "<licanius declaration scope>"
-_SCOPE_ATTR = "_licanius_declaration_scope"
 
 
 class _DeclarationScope(NamedTuple):
     token: object
     names: frozenset[str]
+
+
+_DECLARATION_SCOPES: dict[_ModelRef, _DeclarationScope] = {}
+
+
+def _discard_declaration_scope(key: weakref.ref[type]) -> None:
+    if isinstance(key, _ModelRef):
+        _DECLARATION_SCOPES.pop(key, None)
 
 
 def _declaration_frames(model: type) -> typing.Iterator[types.FrameType]:
@@ -69,7 +78,30 @@ def _record_declaration_scope(model: type) -> None:
             # locals, or any other user objects on the class.
             token = frame.f_locals.setdefault(_FRAME_TOKEN, object())
     if token is not None:
-        setattr(model, _SCOPE_ATTR, _DeclarationScope(token, frozenset(names)))
+        key = _ModelRef(model, _discard_declaration_scope)
+        _DECLARATION_SCOPES[key] = _DeclarationScope(token, frozenset(names))
+
+
+def _has_deferred_type(annotation: object) -> bool:
+    if isinstance(annotation, (str, typing.ForwardRef)):
+        return True
+    args = get_args(annotation)
+    if get_origin(annotation) is Annotated:
+        args = args[:1]
+    return any(_has_deferred_type(arg) for arg in args)
+
+
+def _check_local_typed_dict_annotations(model: type, declared: dict[str, object]) -> None:
+    # A local TypedDict has no declaration hook. On Python versions that
+    # retain an unevaluated reference, resolving through module globals can
+    # silently substitute a different type for a shadowed function binding.
+    if ".<locals>." in model.__qualname__:
+        for name, annotation in declared.items():
+            if _has_deferred_type(annotation):
+                raise SchemaError(
+                    f"function-local TypedDict field {name!r} has a deferred annotation. "
+                    "Use the functional TypedDict form with evaluated types."
+                )
 
 
 def _unavailable_binding(name: str) -> typing.NoReturn:
@@ -88,14 +120,14 @@ def _resolved_type_hints(model: type) -> dict[str, object]:
     localns: dict[str, object] = {}
     namespace: typing.Mapping[str, object] = globalns
     if len(scopes) > 1:
-        registered = vars(model).get(_SCOPE_ATTR)
-        if isinstance(registered, _DeclarationScope):
+        registered = _DECLARATION_SCOPES.get(_ModelRef(model))
+        if registered is not None:
             unavailable.update(registered.names)
         namespace = {}
         declaring_scope = ".<locals>.".join(scopes[:-1])
         for frame in _declaration_frames(model):
             bindings = frame.f_locals
-            if isinstance(registered, _DeclarationScope) and bindings.get(_FRAME_TOKEN) is registered.token:
+            if registered is not None and bindings.get(_FRAME_TOKEN) is registered.token:
                 namespace = bindings
                 localns.update((name, value) for name, value in bindings.items() if name != _FRAME_TOKEN)
             elif frame.f_code.co_qualname != declaring_scope or registered is None:

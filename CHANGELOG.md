@@ -6,6 +6,7 @@
 - Add list length rules, per-level nullability, bounded typed field/index paths, active-cycle checks, and copy-on-write nested normalization.
 - Preflight nested Arrow schemas and raw child layouts before typed import; reject unsupported list layouts and nested encodings explicitly.
 - Preserve scalar validation, exact counts, and report prefixes while reserving schema and traversal workspace from fixed limits.
+- Add an opt-in larger string cache for nested JSON normalization and account for it in workspace estimates.
 
 [0.7.0 release notes](docs/releases/0.7.0.md)
 

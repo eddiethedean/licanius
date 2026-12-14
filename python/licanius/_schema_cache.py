@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Self
 if TYPE_CHECKING:
     from . import CompiledSchema, ValidationModel
 
-    _WeakModel = weakref.ref[type[ValidationModel]]
+    _WeakModel = weakref.ref[type]
 else:
     _WeakModel = weakref.ref
 
@@ -21,7 +21,7 @@ class _ModelRef(_WeakModel):
     _identity: int
 
     def __new__(
-        cls, model: type[ValidationModel], on_collect: Callable[[weakref.ref[type[ValidationModel]]], None] | None = None,
+        cls, model: type, on_collect: Callable[[weakref.ref[type]], None] | None = None,
     ) -> Self:
         ref = super().__new__(cls, model, on_collect)
         ref._identity = id(model)
@@ -45,7 +45,7 @@ _SCHEMA_CACHE_LOCK = threading.RLock()
 _SCHEMA_CACHE: dict[_ModelRef, CompiledSchema] = {}
 
 
-def _discard_schema(key: weakref.ref[type[ValidationModel]]) -> None:
+def _discard_schema(key: weakref.ref[type]) -> None:
     if isinstance(key, _ModelRef):
         _SCHEMA_CACHE.pop(key, None)
 
