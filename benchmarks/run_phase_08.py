@@ -6,8 +6,8 @@ from datetime import datetime, time, timedelta, timezone
 from dataclasses import fields, is_dataclass
 from decimal import Decimal
 import gc
-import hashlib
 from importlib.metadata import version
+from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
@@ -20,6 +20,8 @@ import tempfile
 import threading
 from time import perf_counter_ns
 from typing import Annotated
+
+from run_phase_03 import check_artifact, use_verified_installation
 
 CAP = 100
 MODES = ("domain", "bounds", "membership", "combined")
@@ -375,6 +377,7 @@ def main():
     parser.add_argument("--wheel", type=Path)
     parser.add_argument("--revision")
     parser.add_argument("--worker", choices=tuple(fixtures()))
+    parser.add_argument("--package-path", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--profile-ledger", type=int, choices=(100_000, 1_000_000, 5_000_000))
     args = parser.parse_args()
     if args.profile_ledger:
@@ -385,20 +388,26 @@ def main():
         print(json.dumps(ledger_case(f"ledger-{args.profile_ledger}", lc, pa, np, profile=True)))
         return
     if args.worker:
-        print(json.dumps(worker(args.worker, args.calls)))
+        if args.package_path is None:
+            parser.error("benchmark workers require a verified installation path")
+        if any(name == "licanius" or name.startswith("licanius.") for name in sys.modules):
+            parser.error("benchmark workers require a fresh Licanius import")
+        with use_verified_installation(args.package_path):
+            print(json.dumps(worker(args.worker, args.calls)))
         return
     if not (args.output and args.wheel and args.revision and args.processes >= 3 and args.calls >= 5):
         parser.error("provide the installed wheel, source revision, output, >=3 processes and >=5 calls")
-    import licanius
-    from zipfile import ZipFile
-
-    digest = hashlib.sha256(args.wheel.read_bytes()).hexdigest()
-    with ZipFile(args.wheel) as wheel:
-        native = Path(licanius._native.__file__)
-        require(wheel.read(f"licanius/{native.name}") == native.read_bytes(), "installed native artifact hash")
+    package = find_spec("licanius")
+    if package is None or package.origin is None:
+        parser.error("install the supplied Licanius wheel before benchmarking")
+    site = Path(package.origin).absolute().parent.parent
+    try:
+        artifact = check_artifact(site, args.wheel)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     record = {
         "protocol": "phase-0.8-v1", "fixture_seed": 8001, "revision": args.revision,
-        "wheel": args.wheel.name, "wheel_sha256": digest, "platform": platform.platform(),
+        "wheel": artifact["filename"], "wheel_sha256": artifact["sha256"], "platform": platform.platform(),
         "python": platform.python_version(), "cpu_count": os.cpu_count(),
         "rust": subprocess.check_output(["rustc", "--version"], text=True).strip(),
         "cases": {},
@@ -406,7 +415,10 @@ def main():
     for case in args.case or tuple(fixtures()):
         results = []
         for _ in range(args.processes):
-            command = [sys.executable, __file__, "--worker", case, "--calls", str(args.calls)]
+            command = [
+                sys.executable, __file__, "--worker", case, "--calls", str(args.calls),
+                "--package-path", str(site.resolve()),
+            ]
             results.append(json.loads(subprocess.check_output(command, text=True)))
         samples = [value for result in results for value in result["samples_ns"]]
         duration = statistics.median(samples)

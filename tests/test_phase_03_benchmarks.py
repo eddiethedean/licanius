@@ -31,6 +31,35 @@ def test_unknown_row_pattern_is_rejected_before_allocating_rows(benchmark, monke
         benchmark.rows_case(101, "misssing+iterable", 100, "candidate-1")
 
 
+def test_phase_08_rejects_modified_python_source(benchmark, monkeypatch, tmp_path, capsys):
+    pytest.importorskip("resource")
+    import run_phase_08
+
+    site = tmp_path / "installed"
+    package = site / "licanius"
+    package.mkdir(parents=True)
+    source = package / "__init__.py"
+    source.write_text("modified = True\n", encoding="utf-8")
+    native = package / benchmark.NATIVE_MODULE_FILES[0]
+    native.write_bytes(b"unchanged extension")
+    wheel = tmp_path / "candidate.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("licanius/__init__.py", "original = True\n")
+        archive.write(native, f"licanius/{native.name}")
+    output = tmp_path / "evidence.json"
+    monkeypatch.setattr(run_phase_08, "find_spec", lambda name: SimpleNamespace(origin=str(source)))
+    monkeypatch.setattr(sys, "argv", [
+        "run_phase_08.py", "--case", "compile-fresh", "--wheel", str(wheel),
+        "--revision", "test", "--output", str(output),
+    ])
+
+    with pytest.raises(SystemExit) as error:
+        run_phase_08.main()
+    assert error.value.code == 2
+    assert "differs from" in capsys.readouterr().err
+    assert not output.exists()
+
+
 def test_phase_05_records_runner_and_wheel_revisions_separately(benchmark, monkeypatch, tmp_path):
     import run_phase_05
 

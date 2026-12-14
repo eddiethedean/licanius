@@ -190,8 +190,16 @@ impl IntervalRules {
             prepared.push((index, physical[index], Ordered::parse(rule)?));
         }
         prepared.sort_unstable_by_key(|&(index, _, _)| index);
+        let equal = equal.map(tuple).transpose()?;
+        if let Some(value) = equal
+            && prepared
+                .iter()
+                .any(|(index, _, rule)| rule.check(value[*index]).is_some())
+        {
+            return Err("whole-interval Eq conflicts with a component constraint");
+        }
         Ok(Self {
-            equal: equal.map(tuple).transpose()?,
+            equal,
             forbidden: forbidden.map(tuple).transpose()?,
             members,
             components: prepared,

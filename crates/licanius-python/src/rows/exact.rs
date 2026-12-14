@@ -109,7 +109,9 @@ impl ExactRow {
                 let Ok(value) = value.cast_exact::<PyDate>() else {
                     return mismatch();
                 };
-                let days = calendar_days(value.as_any())?;
+                let Some(days) = calendar_days(value.as_any())? else {
+                    return out_of_range();
+                };
                 let ticks = if kind == ExactKind::Date64 {
                     days * 86_400_000
                 } else {
@@ -125,7 +127,10 @@ impl ExactRow {
                 if !value.getattr(intern!(py, "tzinfo"))?.is_none() || fold(value)? {
                     return mismatch();
                 }
-                check_micros(clock_micros(value)?, unit, rule)
+                let Some(micros) = clock_micros(value)? else {
+                    return out_of_range();
+                };
+                check_micros(micros, unit, rule)
             }
             (Self::Duration, ExactKind::Duration(unit)) => {
                 let Ok(value) = value.cast_exact::<PyDelta>() else {
@@ -150,8 +155,11 @@ impl ExactRow {
                 {
                     return mismatch();
                 }
-                let micros = i128::from(calendar_days(value)?) * DAY_US + clock_micros(value)?;
-                check_micros(micros, unit, rule)
+                let (Some(days), Some(micros)) = (calendar_days(value)?, clock_micros(value)?)
+                else {
+                    return out_of_range();
+                };
+                check_micros(i128::from(days) * DAY_US + micros, unit, rule)
             }
             (
                 Self::Decimal { class, quantum },
@@ -200,6 +208,10 @@ fn mismatch() -> PyResult<Option<Finding>> {
     Ok(Some(ErrorCode::TypeMismatch.into()))
 }
 
+fn out_of_range() -> PyResult<Option<Finding>> {
+    Ok(Some(ErrorCode::OutOfRange.into()))
+}
+
 fn attribute(value: &Bound<'_, PyAny>, name: &Bound<'_, pyo3::types::PyString>) -> PyResult<i64> {
     value.getattr(name)?.extract()
 }
@@ -208,34 +220,51 @@ fn fold(value: &Bound<'_, PyAny>) -> PyResult<bool> {
     Ok(attribute(value, intern!(value.py(), "fold"))? != 0)
 }
 
-// Only exact standard-library date/time objects reach these fixed attribute
-// accesses, which also work through CPython's minimum stable ABI.
-fn calendar_days(value: &Bound<'_, PyAny>) -> PyResult<i64> {
+// Serialized-state constructors can restore exact date/time objects with
+// out-of-range components. Check them before computing ticks through the stable ABI.
+fn calendar_days(value: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
     let py = value.py();
     let year = attribute(value, intern!(py, "year"))?;
-    let month = attribute(value, intern!(py, "month"))? as usize;
+    let month = attribute(value, intern!(py, "month"))?;
     let day = attribute(value, intern!(py, "day"))?;
+    if !(1..=9999).contains(&year) || !(1..=12).contains(&month) {
+        return Ok(None);
+    }
     let previous = year - 1;
     let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let month_start = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
-    Ok(365 * previous + previous / 4 - previous / 100
-        + previous / 400
-        + month_start[month - 1]
-        + i64::from(leap && month > 2)
-        + day
-        - 1
-        - 719_162)
+    let month_starts = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365];
+    let month_start = month_starts[month as usize - 1];
+    let days_in_month = month_starts[month as usize] - month_start + i64::from(leap && month == 2);
+    if !(1..=days_in_month).contains(&day) {
+        return Ok(None);
+    }
+    Ok(Some(
+        365 * previous + previous / 4 - previous / 100
+            + previous / 400
+            + month_start
+            + i64::from(leap && month > 2)
+            + day
+            - 1
+            - 719_162,
+    ))
 }
 
-fn clock_micros(value: &Bound<'_, PyAny>) -> PyResult<i128> {
+fn clock_micros(value: &Bound<'_, PyAny>) -> PyResult<Option<i128>> {
     let py = value.py();
     let hour = attribute(value, intern!(py, "hour"))?;
     let minute = attribute(value, intern!(py, "minute"))?;
     let second = attribute(value, intern!(py, "second"))?;
     let subsecond = attribute(value, intern!(py, "microsecond"))?;
-    Ok(i128::from(
+    if !(0..24).contains(&hour)
+        || !(0..60).contains(&minute)
+        || !(0..60).contains(&second)
+        || !(0..1_000_000).contains(&subsecond)
+    {
+        return Ok(None);
+    }
+    Ok(Some(i128::from(
         ((hour * 60 + minute) * 60 + second) * 1_000_000 + subsecond,
-    ))
+    )))
 }
 
 fn check_micros(micros: i128, unit: TimeUnit, rule: &ExactRules) -> Option<Finding> {

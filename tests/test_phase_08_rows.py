@@ -64,6 +64,12 @@ def test_declaration_parameters(base, marker, rule):
     Annotated[lc.DayTimeInterval, lc.Component("months", lc.Ge(0))],
     Annotated[lc.DayTimeInterval, lc.Component("days", lc.Ge(lc.Ticks(0)))],
     Annotated[lc.DayTimeInterval, lc.Eq(lc.DayTimeInterval(1 << 31, 0))],
+    Annotated[lc.YearMonthInterval, lc.Eq(lc.YearMonthInterval(5)),
+              lc.Component("months", lc.Eq(6))],
+    Annotated[lc.DayTimeInterval, lc.Component("milliseconds", lc.MultipleOf(2)),
+              lc.Eq(lc.DayTimeInterval(0, 3))],
+    Annotated[lc.MonthDayNanoInterval, lc.Eq(lc.MonthDayNanoInterval(0, 0, -1)),
+              lc.Component("nanoseconds", lc.OneOf(0, 1))],
     Annotated[int, lc.Component("months", lc.Ge(0))],
 ])
 def test_unsupported_rules_and_empty_lattice(annotation):
@@ -86,6 +92,32 @@ def test_date_calendar_and_representations():
             ]
     with pytest.raises(ValueError):
         date(1900, 2, 29)
+
+
+@pytest.mark.parametrize("annotation, constructor, state", [
+    (date, date, bytes.fromhex("00000101")),  # year zero
+    (lc.Date64, date, bytes.fromhex("27100101")),  # year 10000
+    (date, date, bytes.fromhex("07e80100")),  # day zero
+    (date, date, bytes.fromhex("076c021d")),  # 1900-02-29
+    (Annotated[datetime, lc.Timestamp("s")], datetime,
+     bytes.fromhex("07e8021e000000000000")),  # 2024-02-30
+    (Annotated[datetime, lc.Timestamp("s")], datetime,
+     bytes.fromhex("07e80101180000000000")),  # hour 24
+    (Annotated[time, lc.Time32("s")], time, bytes.fromhex("014600000000")),  # minute 70
+    (Annotated[time, lc.Time64("ns")], time, bytes.fromhex("00003c000000")),  # second 60
+    (Annotated[time, lc.Time32("s")], time, bytes.fromhex("0000000f4241")),  # 1000001 µs
+])
+def test_temporal_components_from_serialized_state(annotation, constructor, state):
+    try:
+        value = constructor(state)
+    except (TypeError, ValueError):
+        pytest.skip("interpreter rejects this malformed serialized state")
+    row = {"value": value}
+    schema = schema_for(annotation)
+    expected = [(0, "out_of_range", None)]
+    assert codes(schema.validate_row(row)) == expected
+    report, output = schema.coerce_rows([row])
+    assert codes(report) == expected and output is None
 
 
 class ExplodingZone(tzinfo):
@@ -189,8 +221,9 @@ def test_component_precedence_path_summary_and_pickle():
         assert restored == old and restored.component is None
 
     whole = schema_for(Annotated[
-        lc.DayTimeInterval, lc.Eq(lc.DayTimeInterval(0, 86_399_999)), lc.Component("days", lc.Lt(0)),
+        lc.DayTimeInterval, lc.Eq(lc.DayTimeInterval(0, 86_399_999)), lc.Component("days", lc.Le(0)),
     ])
+    assert whole.validate_row({"value": lc.DayTimeInterval(0, 86_399_999)}).valid
     assert codes(whole.validate_row({"value": lc.DayTimeInterval(1, -1)})) == [
         (0, "not_equal", None),
     ]
