@@ -1001,6 +1001,90 @@ The 500K sparse report took 288.906 / 288.247 ms against 284.028 / 286.383 ms an
 
 The installed wheel passed 1,138 Python tests with one skip, eight stress tests, the peer and canonical key order audits, 384,300 differential checks, Rust workspace tests, formatting, Clippy and mypy. The edited test file had five existing Ruff diagnostics and zero new ones. Managed workspace remained at 1,512,681 bytes on 100K, 1M and 5M compact reports. Phase 0.7 release gates remain pending. [Raw samples, verification and source patches](phase-0.7-json-dense-escape-implementation-macos-arm64.json.gz)
 
+### Unique strings with shared fingerprints
+
+**How much do collisions cost?** All 160,000 strings in the 10K-order fixture have the same first and last four bytes. An untimed build counted 96 cache fills, zero hits and 159,904 bypasses. The miss counter stops probing after 24 misses in each of four active buckets. With 100 repeated orders first, the counts were 110 fills, 1,586 hits and 158,304 bypasses. Repeated orders throughout produced 159,986 hits and 14 fills.
+
+Moving the varying bytes to the ends gave each unique string a distinct fingerprint while preserving its length and byte composition. Cache counts stayed identical. In two sessions the median within-process cost of shared fingerprints was −0.080 / +0.106 ms for Licanius and −0.012 / +0.147 ms for msgspec. After the repeated warm-up it was +0.007 / −0.015 ms for Licanius. Neither mixing middle bytes into the fingerprint nor moving cache probes out of the bypass path consistently reduced latency.
+
+**Where the time went.** These orders also contain 100,000 prices and 100,000 quantities. The existing ordered reader leaves its fast loop at the first numeric field. Matching the full quoted key, colon and a numeric starter, then calling the usual scalar reader, saved 0.81–0.87 ms in a three-process comparison. Checking the existing validated-number cache before building a diagnostic path saved 1.39–1.65 ms in total. Another version matched the key and cached number together. It helped repeated prices but lost the benefit when prices changed.
+
+The selected prototype (`resume` in the archive) reuses a number only for the same field index and an exact four-byte match including the previously validated delimiter. On a miss it constructs the child path and runs the usual scalar checks. It keeps both signal checkpoints, member and record limits, and the general reader for unfamiliar key spellings, nulls and other token kinds. The text cache is unchanged.
+
+**Installed-wheel confirmation.** Each pair gives session medians of four fresh-process medians on one macOS ARM64 host with CPython 3.11.14. The second session reversed execution order. Each process verified a warm-up and timed five calls for orders or eleven for strings and addresses. The baseline is `a4d3b03a`. The rerun uses that same wheel. The msgspec 0.20.0 comparisons verified identical dictionary values, types and key order on shared valid inputs. Licanius also returned a validation report. Duplicate-key handling, rejection and explicit coercion have different contracts outside this comparison.
+
+| Retained output, ms | Baseline | Baseline rerun | Prototype | msgspec |
+| --- | ---: | ---: | ---: | ---: |
+| All unique text, shared fingerprints | 24.790 / 24.607 | 24.524 / 24.503 | 22.826 / 22.617 | 22.994 / 23.077 |
+| Unique after 100 repeated orders | 24.598 / 24.848 | 24.638 / 24.707 | 22.727 / 22.931 | 23.127 / 23.112 |
+| Repeated order values | 22.164 / 22.252 | 22.287 / 22.583 | 20.580 / 20.681 | 24.488 / 24.573 |
+| Unique prices | 24.107 / 24.328 | 23.961 / 24.165 | 23.015 / 23.025 | 24.479 / 24.804 |
+| Unique product names | 24.271 / 24.049 | 24.131 / 23.914 | 22.147 / 22.257 | 24.317 / 24.427 |
+| Unique names with mixed lengths | 27.742 / 27.547 | 27.459 / 27.724 | 25.840 / 25.992 | 28.348 / 28.455 |
+| Unique addresses | 3.077 / 3.076 | 3.090 / 3.067 | 2.997 / 3.003 | 2.826 / 2.847 |
+| Repeated addresses | 2.252 / 2.250 | 2.265 / 2.271 | 2.241 / 2.265 | 2.879 / 2.880 |
+| Dense escaped quotes | 3.141 / 3.170 | 3.156 / 3.147 | 3.179 / 3.184 | 3.514 / 3.523 |
+| Reversed keys | 39.707 / 40.258 | 40.249 / 40.004 | 39.690 / 40.013 | — |
+
+The prototype cut latency by 7.9–8.1% on the all-unique fixture and 7.6–7.7% after warm-up. It finished within 0.46 ms of msgspec on both fixtures, ahead in both confirmation sessions. The margin is small relative to process variation. Unique addresses alone still trailed by 0.16–0.17 ms.
+
+**Changing the numbers.** A separate paired experiment changed only numeric digits in the 8,520,001-byte fixture. Prices cycled through 1.5 to 9.5 and quantities through 1 to 9. Each process rotated four inputs and timed each eight times. Compare within this table because the paired protocol interleaves inputs. The fingerprint experiment also used eight calls per input, alternating the two spellings. Both used four fresh processes per route per session.
+
+| Numeric fields varied, ms | Baseline | Prototype | msgspec |
+| --- | ---: | ---: | ---: |
+| Neither | 22.912 / 22.838 | 20.843 / 21.346 | 20.978 / 21.290 |
+| Prices only | 24.844 / 24.397 | 23.509 / 23.383 | 21.111 / 20.922 |
+| Quantities only | 23.154 / 23.174 | 21.969 / 22.188 | 20.909 / 21.204 |
+| Both | 25.252 / 24.708 | 23.867 / 23.974 | 20.837 / 20.886 |
+
+Untimed counters recorded 99,999 price hits and 80,000 quantity hits in the ordered loop on the original fixture. The four bytes for a one-digit quantity include bytes beyond its delimiter, which change at the end of each product list. Varying either column eliminated its hits. Varying both left a 3.03–3.09 ms gap to msgspec. The next useful measurement is the cost of short-decimal parsing, scalar checks and Python float allocation when prices change. These timings combine those costs.
+
+**Regression checks.** In a six-process repeat, dense output took 3.182 / 3.176 ms against 3.166 / 3.196 ms and a rerun of 3.169 / 3.160 ms. The small increase in the original comparison changed direction against the first baseline route. Repeated addresses took 2.248 / 2.224 ms against 2.240 / 2.246 ms. Reversed output took 39.767 / 39.903 ms against 39.763 / 39.480 ms and a rerun of 39.650 / 39.815 ms. Strict reversed reports took 22.622 / 22.560 ms against 22.694 / 22.049 ms. The largest difference was 0.51 ms in the second strict session.
+
+An alternative (`narrow`) separated the numeric opener check from the existing text and object branches. With four processes per route, all-unique orders took 22.603 / 22.932 ms against 24.326 / 24.870 ms for the baseline and 22.753 / 23.707 ms for msgspec. Reversed output took 40.026 / 40.224 ms against 40.246 / 40.230 ms. Strict reversed reports moved in opposite directions, by +0.100 / −0.076 ms.
+
+The final dense-escape repeat used twelve processes per route in each session. Output took 3.164 / 3.165 ms for `resume`, 3.186 / 3.163 ms for `narrow`, 3.149 / 3.165 ms for the baseline and 3.165 / 3.156 ms for its rerun. Strict reports took 2.520 / 2.525 ms for `resume` against 2.512 / 2.505 ms and 2.538 / 2.506 ms. The output change was comparable to same-wheel variation. A small strict-report slowdown remains possible. Prefer `resume` for a second-host check before adoption given its consistent savings on repeated orders and changing prices.
+
+The 500K sparse report took 280.238 / 280.704 ms against 291.193 / 286.220 ms and a baseline rerun of 285.234 / 286.876 ms. Every run returned all 500 findings with the same first 100 paths. The archive includes flat JSON, prepared Python and Arrow controls. Both wheels reserved 1,512,681 managed bytes for 100K, 1M and 5M compact reports. The retained 10K-order output used 1,516,449 managed bytes, measured separately from the input, Python dictionaries and sampled process RSS.
+
+**Verification.** Both `resume` and `narrow` passed 1,138 Python tests with one skip, eight stress tests, the peer and canonical key order audits, Rust workspace tests, formatting and Clippy with warnings denied. Each of the six timed prototypes passed 153 focused tests including the independent oracle and matched the baseline on 450,162 checks. The 65,862 new checks cover number boundaries, key mutations, field-index collisions, exact error paths and offsets, capped findings, atomic output, and exact-fit and one-byte-short budgets. The prototypes remain outside the production reader. Phase 0.7 release gates remain pending. [Raw samples, counters, incremental patches and reproduction scripts](phase-0.7-json-fingerprint-experiments-macos-arm64.json.gz)
+
+### Installed ordered numeric fields
+
+Nested JSON normalization keeps matching fields in declaration order when an exact quoted key and colon are immediately followed by a digit or minus sign. The scanner reuses a cached number only when the field index and four bytes, including the validated delimiter, match and the token fits the record limit. Otherwise it builds the field path and runs the scalar reader and rules. Both interruption checkpoints still run. Strict reports use the existing scanner.
+
+The installed extension and release wheel were rebuilt from the same source. The controls below use two counterbalanced sessions on one macOS ARM64 host. Each session runs six fresh processes per route with a verified warm-up and five timed calls per process for orders or eleven for string and address controls. The rerun is the same baseline wheel from `a4d3b03a`. Values are medians of process medians.
+
+| Regression control, ms | Baseline | Baseline rerun | Installed |
+| --- | ---: | ---: | ---: |
+| Dense escaped quotes, output | 2.978 / 3.111 | 2.979 / 3.098 | 2.998 / 3.123 |
+| Dense escaped quotes, strict report | 2.371 / 2.476 | 2.366 / 2.508 | 2.373 / 2.503 |
+| Reversed keys, output | 37.900 / 38.973 | 37.655 / 39.138 | 37.481 / 39.129 |
+| Reversed keys, strict report | 21.135 / 21.723 | 21.275 / 21.990 | 20.974 / 21.870 |
+| Repeated addresses | 2.171 / 2.238 | 2.164 / 2.235 | 2.140 / 2.225 |
+| Unique addresses | 2.988 / 3.016 | 2.988 / 2.999 | 2.877 / 2.955 |
+| Long ASCII | 1.501 / 1.550 | 1.504 / 1.545 | 1.497 / 1.550 |
+| Final escaped quote after multibyte text | 5.530 / 5.613 | 5.567 / 5.664 | 5.749 / 5.642 |
+
+The earlier reversed strict-report slowdown did not repeat outside the gap between the baseline routes. Dense strict reports differed from the slower baseline route by at most 0.005 ms. Dense output was up to 0.020 ms slower than the first baseline route and remained ahead of msgspec at 3.311 / 3.462 ms. The late multibyte fixture was 0.182 ms slower than the slower baseline in the first session and between both baselines in the second.
+
+The 500K sparse report used three fresh processes per route. It took 283.681 / 283.160 ms against 287.591 / 284.389 ms and a baseline rerun of 285.935 / 286.162 ms. Each run returned 500 findings with the same first 100 paths. The 100K flat JSON, prepared rows and Arrow controls are included in the archive.
+
+The official matched msgspec and unique-string suites rotated the first route between sessions. Each route used four fresh processes, one verified warm-up and five timed calls per process. The shared inputs produced the same dictionary values, exact types and key order. Licanius returned a report with its dictionaries. The acceptance and exact-report runs are also included in the archive. Rejection comparisons measure the time to each API's decision, since msgspec may exit early and Licanius checks the full document.
+
+| Retained dictionaries per 10,000 orders, ms | Baseline | Installed | msgspec 0.20.0 |
+| --- | ---: | ---: | ---: |
+| Repeated order values | 21.994 / 21.779 | 20.343 / 20.256 | 25.008 / 23.758 |
+| Unique product names | 23.704 / 23.461 | 22.163 / 21.718 | 24.221 / 24.032 |
+| Unique prices | 23.783 / 23.699 | 22.829 / 22.651 | 24.851 / 24.341 |
+| All unique text with shared fingerprints | 24.308 / 25.184 | 22.592 / 23.725 | 23.093 / 24.117 |
+| Unique text after 100 repeated orders | 24.610 / 24.363 | 22.538 / 23.116 | 23.052 / 23.624 |
+| Unique names with mixed lengths | 26.940 / 27.783 | 25.466 / 25.557 | 28.207 / 28.272 |
+
+The strict-report suite checked valid, sparse, dense and late findings at caps 0, 1 and 100, plus a cap above the total. A small slowdown on the sparse cap-zero case prompted a repeat with eight fresh processes per route. It took 5.636 / 5.653 ms against 5.679 / 5.825 ms and a baseline rerun of 5.722 / 5.783 ms. The strict dense, reversed and valid cap-100 cases also completed within or below the baseline medians in that repeat.
+
+Both the develop build and the installed wheel used the same native binary. The installed wheel passed 1,141 Python tests with one skip, eight stress tests, 450,162 differential checks against the previous wheel, the peer and key-order audits, Rust workspace tests, formatting, Clippy and mypy. The edited test file had five existing Ruff diagnostics and zero new ones. Fixed-shape reports reserved 1,512,681 managed bytes for 100K, 1M and 5M rows on both wheels. The samples cover one macOS ARM64 host. The Phase 0.7 release gates remain pending. [Raw samples, workspace measurements, patches and reproduction scripts](phase-0.7-json-ordered-number-implementation-macos-arm64.json.gz)
+
 ## Matched-result msgspec benchmarks
 
 Two serial sessions ran the forward-scanner wheel built from `78e6513fa56bb24939010e7287c1eb9e217399dd` and msgspec 0.20.0 on the same macOS ARM64 host with CPython 3.11.14. Each fixture contains 10,000 orders. The sessions rotated engine order and used three fresh processes per route with one warm-up and five timed calls. Each value below is the median of the three process medians for one session. Fixture loading, schema setup, and result checks were outside the timers. The runner checked the installed native module against the wheel before each session and verified the input hash in every worker. [Raw timing samples, artifact hashes, and semantic audit](phase-0.7-msgspec-matched-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#comparing-results-with-msgspec)

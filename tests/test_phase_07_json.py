@@ -165,6 +165,52 @@ def test_nested_short_decimals_keep_rules_and_scalar_kinds():
     ]
 
 
+@pytest.mark.parametrize("cap", [0, 1, 3])
+def test_ordered_numeric_fields_preserve_diagnostics_and_atomic_output(cap):
+    class Item(ValidationModel):
+        price: PositiveFloat
+        quantity: PositiveInt
+
+    class Batch(ValidationModel):
+        items: list[Item]
+
+    schema = Batch.compile()
+    valid = (
+        b'[{"items":[{"price":1.5,"quantity":1},{"price":1.5,"quantity":1},'
+        b'{"price":1.50,"quantity":10},{"quantity":2,"price":1.5}]}]'
+    )
+    report, rows = schema.coerce_json(valid, max_errors=cap)
+    assert report.valid
+    assert rows == json.loads(valid)
+    assert rows is not None
+    for item in rows[0]["items"]:
+        assert list(item) == ["price", "quantity"]
+        assert type(item["price"]) is float
+        assert type(item["quantity"]) is int
+
+    bad = valid.replace(b'"price":1.50,"quantity":10', b'"price":-1.5,"quantity":0')
+    assert schema.validate_json(bad, max_errors=cap).error_count == 2
+    report, rows = schema.coerce_json(bad, max_errors=cap)
+    assert rows is None
+    assert report.error_count == 2
+    assert report.truncated == (cap < 2)
+    assert [(issue.code, issue.path) for issue in report.errors] == [
+        ("lower_bound", ("items", 2, "price")),
+        ("lower_bound", ("items", 2, "quantity")),
+    ][:cap]
+
+    prefix = bad[:-3] + b',{"price":1.5'
+    with pytest.raises(JsonDocumentError) as error:
+        schema.coerce_json(prefix + b'e,"quantity":1}]}]', max_errors=cap)
+    assert (error.value.code, error.value.byte_offset) == ("invalid_json", len(prefix) + 1)
+
+    duplicate = br'"pr\u0069ce"'
+    start = bad[:-3] + b',{"price":1.5,"quantity":1,'
+    with pytest.raises(JsonDocumentError) as error:
+        schema.coerce_json(start + duplicate + b':1.0}]}]', max_errors=cap)
+    assert (error.value.code, error.value.byte_offset) == ("duplicate_key", len(start))
+
+
 @pytest.mark.parametrize("token,offset", [(b"01.2", 1), (b"1.", 2), (b"1.2e", 4), (b"1.2x", 3)])
 def test_nested_malformed_short_decimals_keep_document_error_offsets(token, offset):
     class Record(ValidationModel):

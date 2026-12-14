@@ -824,6 +824,23 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         {
             self.reader.checkpoint_field_and_value()?;
             let value = match prefix.kind {
+                JsonPrefixValue::Number { index } => {
+                    let slot = index % self.workspace.validated.len();
+                    if let Some(entry) = self.workspace.validated[slot]
+                        && entry.index == index
+                        && self.reader.number_prefix() == Some(entry.prefix)
+                        && self.reader.advance_valid_number(entry.width)
+                    {
+                        self.box_leaf(0, OutputValue::Scalar(entry.value))?
+                    } else {
+                        let child = self.descend(
+                            context.location,
+                            PathSegment::Field(field.name_id),
+                            Some(processed as u32),
+                        )?;
+                        self.scan_scalar_fallback(index, child, false, false)?
+                    }
+                }
                 JsonPrefixValue::Object => {
                     let child = self.descend(
                         context.location,

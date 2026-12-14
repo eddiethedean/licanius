@@ -63,6 +63,7 @@ pub(crate) struct JsonFieldPrefix {
 pub(crate) enum JsonPrefixValue {
     Object,
     Text { index: usize, nonempty: bool },
+    Number { index: usize },
 }
 
 impl JsonFieldPrefix {
@@ -85,6 +86,7 @@ impl JsonFieldPrefix {
                 },
                 b'"',
             ),
+            Node::Scalar { index, .. } => (JsonPrefixValue::Number { index: *index }, 0),
             Node::Struct { .. } => (JsonPrefixValue::Object, b'{'),
             _ => return None,
         };
@@ -95,7 +97,12 @@ impl JsonFieldPrefix {
         token[1 + name.len()..width - 1].copy_from_slice(b"\":");
         token[width - 1] = opener;
         let mut mask = [0; 16];
-        mask[..width].fill(255);
+        if matches!(kind, JsonPrefixValue::Number { .. }) {
+            // Match the number starter separately.
+            mask[..width - 1].fill(255);
+        } else {
+            mask[..width].fill(255);
+        }
         Some(Self {
             token,
             width: width as u8,

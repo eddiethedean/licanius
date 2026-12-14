@@ -956,8 +956,16 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         };
         let diff = u128::from_le_bytes(*chunk) ^ u128::from_le_bytes(prefix.token);
         let n = if diff & u128::from_le_bytes(prefix.mask) == 0 {
+            if matches!(
+                prefix.kind,
+                crate::rows::nested::JsonPrefixValue::Number { .. }
+            ) && !matches!(chunk[n - 1], b'-' | b'0'..=b'9')
+            {
+                return Ok(false);
+            }
             n
         } else if n < 16
+            && prefix.token[n - 1] != 0
             && chunk[n - 1] == b' '
             && chunk[n] == prefix.token[n - 1]
             && chunk[..n - 1] == prefix.token[..n - 1]
