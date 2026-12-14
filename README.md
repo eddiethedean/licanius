@@ -112,7 +112,7 @@ assert report.failure_summary[0].count == 1
 
 Declare units, timezone labels, decimal precision, and scale in your schema. Use `Ticks(0)` to express a timestamp floor and `Coefficient(5)` to express five-cent increments for a decimal with scale 2. The same schema can check exact, representable Python values. These fields require unencoded Arrow storage. JSON schemas cannot include them.
 
-A pre-release macOS ARM64 wheel checked the 1 million-row ledger in a median of 20.692 ms and reserved 56,800 managed bytes. [Benchmark method and raw evidence](https://licanius.readthedocs.io/en/v0.8.0/docs/releases/0.8.0/#installed-wheel-measurements)
+A pre-release macOS ARM64 wheel checked the 1 million-row ledger in a median of 4.731 ms and reserved 56,792 managed bytes. [Benchmark method and raw evidence](https://licanius.readthedocs.io/en/v0.8.0/docs/releases/0.8.0/#performance-qualification)
 
 ## <a name="quick-start"></a>Python records
 

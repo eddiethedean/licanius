@@ -65,3 +65,29 @@ def test_prototype_comparison_evidence():
     assert len(json_sparse) == 15
     assert len({row["input_sha256"] for row in json_sparse}) == 1
     assert {(row["verification"]["error_count"], row["verification"]["samples"]) for row in json_sparse} == {(500, 100)}
+
+
+def test_optimized_candidate_evidence_matches_report_and_replay():
+    release = Path(__file__).resolve().parents[1] / "docs/releases"
+    raw = (release / "0.8.0-performance-macos-arm64.json.gz").read_bytes()
+    assert hashlib.sha256(raw).hexdigest() in (release / "0.8.0.md").read_text(encoding="utf-8")
+    record = json.loads(gzip.decompress(raw))
+    candidate = record["candidate"]
+    replay = record["phase07_replay"]
+    comparison = record["datafusion"]
+    assert candidate["wheel_sha256"] == replay["artifacts"]["candidate"]["sha256"]
+    assert candidate["wheel_sha256"] == comparison["artifacts"]["licanius"]["sha256"]
+    assert replay["complete"] and len(replay["cases"]) == 134
+    assert all(case["managed_byte_change"] <= 0 for case in replay["cases"])
+    assert candidate["cases"]["ledger-1000000"]["median_ns"] < 5_000_000
+    report = comparison["expected_report"]
+    assert report["rows_examined"] == 1_000_000 and report["error_count"] == 2_000
+    assert [(issue[0], issue[1], issue[3]) for issue in report["errors"]] == [
+        (row, index, code)
+        for row in range(999, 50_000, 1_000)
+        for index, code in enumerate(("lower_bound", "not_multiple_of"))
+    ]
+    for round_data in comparison["timing_rounds"]:
+        assert {
+            result["verified_report_sha256"] for result in round_data["results"].values()
+        } == {comparison["expected_report_sha256"]}
