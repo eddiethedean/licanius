@@ -30,7 +30,8 @@ def test_readme_nested_json_benchmark_matches_candidate_evidence():
     root = Path(__file__).resolve().parents[1]
     readme = (root / "README.md").read_text(encoding="utf-8")
     section = readme.split("</a>Benchmarks\n", 1)[1].split("\n## ", 1)[0]
-    evidence_path = root / "docs/benchmark-results/phase-0.7-json-workspace-profiles-macos-arm64.json.gz"
+    config = tomllib.loads((root / "docs/site-benchmarks.toml").read_text(encoding="utf-8"))
+    evidence_path = root / config["0.7.0"]["record"]
     with gzip.open(evidence_path, "rt") as handle:
         evidence = json.load(handle)
     sessions = [evidence[f"peer-{index}"] for index in (0, 1)]
@@ -59,10 +60,41 @@ def test_readme_nested_json_benchmark_matches_candidate_evidence():
     reference = evidence["published_flat_reference"]["results"]["published"]["managed_bytes"]
     assert capacity <= reference
     default_output = {run["managed_bytes"] for case in repeated for run in case["runs"]["candidate/native_json"]}
-    expanded_output = {
-        run["managed_bytes"] for case in repeated for run in case["runs"]["previous_phase_0_7_candidate/native_json"]
-    }
+    cache_case, = evidence["cache-opt-in"]["cases"]
+    assert cache_case["fixture"] == repeated[0]["fixture"] == repeated[1]["fixture"]
+    assert evidence["cache-opt-in"]["candidate"] == sessions[0]["candidate"]
+    cache_runs = cache_case["runs"]["candidate/native_json"]
+    assert all(run["large_string_cache"] and run["output_rows"] == 10_000 for run in cache_runs)
+    expanded_output = {run["managed_bytes"] for run in cache_runs}
     assert max(default_output) <= reference < min(expanded_output)
+
+
+def test_candidate_evidence_matches_ci_manifest_and_primary_oracle():
+    import gzip
+    import hashlib
+    import json
+
+    releases = Path(__file__).resolve().parents[1] / "docs/releases"
+    raw = (releases / "0.7.0-macos-arm64.json.gz").read_bytes()
+    assert hashlib.sha256(raw).hexdigest() in (releases / "0.7.0.md").read_text(encoding="utf-8")
+    evidence = json.loads(gzip.decompress(raw))
+    manifest = json.loads((releases / "0.7.0-ci-manifest.json").read_bytes())
+    wheel = evidence["peer-1"]["candidate"]
+    assert manifest["version"] == "0.7.0" and len(manifest["files"]) == 9
+    assert manifest["commit"] == wheel["source_revision"]
+    assert manifest["files"][wheel["filename"]] == wheel["sha256"]
+    expected = [[row, ["products", 9, "quantity"], "lower_bound"] for row in range(999, 100_000, 1_000)]
+    for key in ("peer-0", "peer-1"):
+        session = evidence[key]
+        assert session["complete"]
+        primary, = (case for case in session["cases"]
+                    if case["workload"] == "json_scan" and case["rows"] == 500_000)
+        for route in ("candidate/native_json", "candidate/decoded_rows"):
+            runs = primary["runs"][route]
+            assert len(runs) == 3
+            for run in runs:
+                assert len(run["samples_ns"]) == 5
+                assert run["findings"] == 500 and run["retained_findings"] == expected
 
 
 def test_readme_badges_and_hosted_guide_links():

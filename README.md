@@ -227,11 +227,11 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 
 | Workload | Phase 0.7 candidate | Comparison |
 | --- | ---: | --- |
-| Report on 500K nested JSON orders | **292.276–294.781 ms** | Counts all 500 findings and retains the first 100 |
-| Normalize 10K valid nested JSON orders | **26.184–27.241 ms** | On the repeated-value fixture, msgspec 0.20.0 took 26.217–26.517 ms |
+| Report on 500K nested JSON orders | **289.563–289.894 ms** | Counts all 500 findings and retains the first 100 |
+| Normalize 10K valid nested JSON orders | **24.337–24.749 ms** | On the repeated-value fixture, msgspec 0.20.0 took 23.875–24.735 ms |
 | Nested JSON managed workspace | **1,496,297 bytes** | Same reservation at 100K, 1M, and 5M fixed-shape rows |
 
-The timings use the default build across two sessions on one macOS ARM64 host with CPython 3.11.14. Both normalization paths returned the same nested values, exact types, and key order on the shared valid fixture. Licanius also returned a validation report. Managed workspace excludes input buffers, returned dictionaries, and process overhead. [Phase 0.7 measurements and raw data](https://licanius.readthedocs.io/en/v0.7.0/docs/benchmark-results/phase-0.7-optimization/#json-workspace-baseline-and-optional-cache) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.7.0/benchmarks/#work-by-requested-output) · [0.6.0 flat JSON measurements](https://licanius.readthedocs.io/en/v0.7.0/docs/releases/0.6.0/#linux-x86-64-performance)
+The ranges show the medians for the local and CI wheels on one macOS ARM64 host with CPython 3.11.14 and the default cache. Both normalization paths returned the same nested values, exact types, and key order on the shared valid fixture. Licanius also returned a validation report. Managed workspace excludes input buffers, returned dictionaries, and process overhead. [Phase 0.7 measurements and raw data](https://licanius.readthedocs.io/en/v0.7.0/docs/releases/0.7.0/#installed-wheel-measurements) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.7.0/benchmarks/#phase-07-nested-competitor-benchmarks) · [0.6.0 flat JSON measurements](https://licanius.readthedocs.io/en/v0.7.0/docs/releases/0.6.0/#linux-x86-64-performance)
 
 ## <a name="why-licanius"></a>Reports and memory
 

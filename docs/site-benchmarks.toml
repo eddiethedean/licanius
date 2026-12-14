@@ -6,6 +6,6 @@ host = "Ubuntu 24.04 on a GitHub-hosted runner"
 
 ["0.7.0"]
 kind = "nested_json"
-record = "docs/benchmark-results/phase-0.7-json-workspace-profiles-macos-arm64.json.gz"
-release_section = "docs/benchmark-results/phase-0.7-optimization/#json-workspace-baseline-and-optional-cache"
+record = "docs/releases/0.7.0-macos-arm64.json.gz"
+release_section = "docs/releases/0.7.0/#installed-wheel-measurements"
 host = "one macOS ARM64 host"

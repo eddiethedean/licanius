@@ -22,8 +22,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     home = (destination / "README.md").read_text(encoding="utf-8")
     assert "[API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
-    assert "[Reproduction commands](benchmarks/README.md#work-by-requested-output)" in home
-    assert "[Phase 0.7 measurements and raw data](docs/benchmark-results/phase-0.7-optimization.md#json-workspace-baseline-and-optional-cache)" in home
+    assert "[Reproduction commands](benchmarks/README.md#phase-07-nested-competitor-benchmarks)" in home
+    assert "[Phase 0.7 measurements and raw data](docs/releases/0.7.0.md#installed-wheel-measurements)" in home
     assert "[Roadmap](ROADMAP.md)" in home
     assert "[Platform matrix](docs/guide/INSTALL.md#tested-compatibility)" in home
     assert "[Coercion guide](docs/guide/COERCION.md)" in home

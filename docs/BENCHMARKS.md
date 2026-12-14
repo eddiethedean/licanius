@@ -20,7 +20,7 @@ Start with the newest evidence that matches your input and output contract. The 
 
     Nested Python and Arrow validation, native nested JSON, and explicit normalization on a shared macOS ARM64 host.
 
-    [Nested JSON report, output, and workspace measurements](benchmark-results/phase-0.7-optimization.md#installed-ordered-numeric-fields) · [Matched-result msgspec benchmarks](benchmark-results/phase-0.7-optimization.md#matched-result-msgspec-benchmarks) · [Earlier competitor benchmarks](benchmark-results/phase-0.7-competitors-final.md) · [Optimization results](benchmark-results/phase-0.7-optimization.md)
+    [Installed 0.7.0 wheels, raw samples and comparisons](releases/0.7.0.md#installed-wheel-measurements) · [Matched-result msgspec benchmarks](benchmark-results/phase-0.7-optimization.md#matched-result-msgspec-benchmarks) · [Earlier competitor benchmarks](benchmark-results/phase-0.7-competitors-final.md) · [Optimization results](benchmark-results/phase-0.7-optimization.md)
 
 -   **Licanius 0.6.0**
 
