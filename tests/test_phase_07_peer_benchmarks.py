@@ -1,6 +1,7 @@
 import json
 import sys
 from io import StringIO
+from types import SimpleNamespace
 
 import pytest
 
@@ -32,6 +33,10 @@ def test_worker_records_the_effective_string_cache(tmp_path, monkeypatch, capsys
     case = bench.Case("json_output", 1)
     fixture = tmp_path / "orders.json"
     bench.write_payload(fixture, case)
+    # Exercise the worker protocol on Windows as well as Unix.
+    monkeypatch.setitem(sys.modules, "resource", SimpleNamespace(
+        RUSAGE_SELF=0, getrusage=lambda _who: SimpleNamespace(ru_maxrss=0),
+    ))
     reports = []
     for enabled in (False, True):
         args = ["benchmark", "--reps", "1", "--worker", json.dumps(case), "native_json", str(fixture)]
