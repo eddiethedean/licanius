@@ -198,9 +198,28 @@ impl IntervalRules {
         {
             return Err("whole-interval Eq conflicts with a component constraint");
         }
+        let forbidden = forbidden.map(tuple).transpose()?;
+        if let Some(value) = forbidden
+            && prepared.len() == physical.len()
+            && prepared.iter().all(|(index, component, rule)| {
+                let (minimum, maximum) = if *component == Component::Nanoseconds {
+                    (i64::MIN, i64::MAX)
+                } else {
+                    (i64::from(i32::MIN), i64::from(i32::MAX))
+                };
+                let excluded = value[*index];
+                rule.equal == Some(excluded)
+                    || (rule.lower.unwrap_or(minimum) == excluded
+                        && rule.upper.unwrap_or(maximum) == excluded)
+            })
+        {
+            return Err(
+                "whole-interval Ne excludes the only tuple allowed by component constraints",
+            );
+        }
         Ok(Self {
             equal,
-            forbidden: forbidden.map(tuple).transpose()?,
+            forbidden,
             members,
             components: prepared,
         })

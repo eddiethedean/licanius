@@ -1,4 +1,5 @@
 from argparse import Namespace
+from hashlib import sha256
 import importlib.metadata
 from importlib.util import cache_from_source
 from io import StringIO
@@ -58,6 +59,53 @@ def test_phase_08_rejects_modified_python_source(benchmark, monkeypatch, tmp_pat
     assert error.value.code == 2
     assert "differs from" in capsys.readouterr().err
     assert not output.exists()
+
+
+def test_phase_08_workers_use_verified_snapshot(benchmark, monkeypatch, tmp_path):
+    pytest.importorskip("resource")
+    import run_phase_08
+
+    site = tmp_path / "installed"
+    package = site / "licanius"
+    package.mkdir(parents=True)
+    source = package / "__init__.py"
+    original = "modified = False\n"
+    source.write_text(original, encoding="utf-8")
+    native = package / benchmark.NATIVE_MODULE_FILES[0]
+    native.write_bytes(b"extension")
+    wheel = tmp_path / "candidate.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.write(source, "licanius/__init__.py")
+        archive.write(native, f"licanius/{native.name}")
+    output = tmp_path / "evidence.json"
+    monkeypatch.setattr(run_phase_08, "find_spec", lambda name: SimpleNamespace(origin=str(source)))
+    monkeypatch.setattr(sys, "argv", [
+        "run_phase_08.py", "--case", "compile-fresh", "--wheel", str(wheel),
+        "--revision", "test", "--output", str(output),
+    ])
+    worker_sites = []
+    real_check_output = subprocess.check_output
+
+    def check_output(command, **kwargs):
+        if command == ["rustc", "--version"]:
+            return "rustc test"
+        if "--worker" not in command:
+            return real_check_output(command, **kwargs)
+        worker_site = Path(command[command.index("--package-path") + 1])
+        assert (worker_site / "licanius" / source.name).read_text(encoding="utf-8") == original
+        worker_sites.append(worker_site)
+        if len(worker_sites) == 1:
+            source.write_text("modified = True\n", encoding="utf-8")
+        return json.dumps({"samples_ns": [100] * 5, "logical_input_bytes": None, "expected": None})
+
+    monkeypatch.setattr(run_phase_08.subprocess, "check_output", check_output)
+    run_phase_08.main()
+
+    record = json.loads(output.read_text(encoding="utf-8"))
+    assert record["wheel_sha256"] == sha256(wheel.read_bytes()).hexdigest()
+    assert len(worker_sites) == 3
+    assert len(set(worker_sites)) == 1
+    assert not worker_sites[0].exists()
 
 
 def test_phase_05_records_runner_and_wheel_revisions_separately(benchmark, monkeypatch, tmp_path):
@@ -359,6 +407,7 @@ def test_optimized_worker_still_checks_reports_and_waits_for_start(benchmark):
 import io
 import sys
 from argparse import Namespace
+from hashlib import sha256
 from types import SimpleNamespace
 
 sys.path.insert(0, sys.argv[1])

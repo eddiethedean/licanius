@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import platform
 import resource
+from shutil import copytree
 import statistics
 import subprocess
 import sys
@@ -400,11 +401,22 @@ def main():
     package = find_spec("licanius")
     if package is None or package.origin is None:
         parser.error("install the supplied Licanius wheel before benchmarking")
-    site = Path(package.origin).absolute().parent.parent
-    try:
-        artifact = check_artifact(site, args.wheel)
-    except (OSError, ValueError) as error:
-        parser.error(str(error))
+    site = Path(package.origin).absolute().parent.parent.resolve()
+    with tempfile.TemporaryDirectory(prefix="licanius-phase-08-") as directory:
+        snapshot = Path(directory)
+        try:
+            artifact = check_artifact(site, args.wheel)
+            copytree(site / "licanius", snapshot / "licanius", symlinks=True)
+            for metadata in site.glob("licanius-*.dist-info"):
+                copytree(metadata, snapshot / metadata.name)
+            if check_artifact(snapshot, args.wheel) != artifact:
+                raise ValueError("the supplied wheel changed while preparing the benchmark")
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        run_cases(args, snapshot, artifact)
+
+
+def run_cases(args, snapshot, artifact):
     record = {
         "protocol": "phase-0.8-v1", "fixture_seed": 8001, "revision": args.revision,
         "wheel": artifact["filename"], "wheel_sha256": artifact["sha256"], "platform": platform.platform(),
@@ -417,7 +429,7 @@ def main():
         for _ in range(args.processes):
             command = [
                 sys.executable, __file__, "--worker", case, "--calls", str(args.calls),
-                "--package-path", str(site.resolve()),
+                "--package-path", str(snapshot),
             ]
             results.append(json.loads(subprocess.check_output(command, text=True)))
         samples = [value for result in results for value in result["samples_ns"]]

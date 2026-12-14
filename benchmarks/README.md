@@ -603,7 +603,7 @@ Run `--suite controls --case compact:100000:valid:1 --case compact:1000000:valid
 
 ## Phase 0.8 temporal and decimal benchmarks
 
-Install a release-profile wheel and the pinned dependencies in `requirements-benchmark.txt`. Run on a low-load host. The runner verifies the installed package files against the supplied wheel and checks each worker's imports. It checks each returned count and retained coordinate against an independent integer or inherited fixture oracle.
+Install a release-profile wheel and the pinned dependencies in `requirements-benchmark.txt`. Run on a low-load host. The runner verifies the installed package against the supplied wheel and runs every worker from a verified temporary copy. It checks each returned count and retained coordinate against an independent integer or inherited fixture oracle.
 
 ~~~bash
 python benchmarks/run_phase_08.py --wheel /path/to/licanius-wheel.whl \

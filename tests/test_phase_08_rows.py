@@ -77,6 +77,34 @@ def test_unsupported_rules_and_empty_lattice(annotation):
         schema_for(annotation)
 
 
+@pytest.mark.parametrize("kind, excluded, constraints", [
+    (lc.YearMonthInterval, lc.YearMonthInterval(5), (lc.Component("months", lc.Eq(5)),)),
+    (lc.DayTimeInterval, lc.DayTimeInterval(-1, 2), (
+        lc.Component("milliseconds", lc.Range(2, 2)),
+        lc.Component("days", lc.Eq(-1)),
+    )),
+    (lc.MonthDayNanoInterval, lc.MonthDayNanoInterval(-(1 << 31), 0, (1 << 63) - 1), (
+        lc.Component("months", lc.Le(-(1 << 31))),
+        lc.Component("days", lc.Eq(0)),
+        lc.Component("nanoseconds", lc.Ge((1 << 63) - 1)),
+    )),
+])
+def test_whole_interval_ne_excludes_fixed_components(kind, excluded, constraints):
+    assert schema_for(Annotated[kind, *constraints]).validate_row({"value": excluded}).valid
+    for metadata in ((*constraints, lc.Ne(excluded)), (lc.Ne(excluded), *constraints)):
+        with pytest.raises(lc.SchemaError, match="whole-interval Ne excludes the only tuple"):
+            schema_for(Annotated[kind, *metadata])
+
+
+def test_whole_interval_ne_with_unconstrained_component():
+    excluded = lc.DayTimeInterval(5, 0)
+    schema = schema_for(Annotated[
+        lc.DayTimeInterval, lc.Component("days", lc.Eq(5)), lc.Ne(excluded),
+    ])
+    report = schema.validate_rows([{"value": excluded}, {"value": lc.DayTimeInterval(5, 1)}])
+    assert codes(report) == [(0, "forbidden_value", None)]
+
+
 def test_date_calendar_and_representations():
     # Apply a one-value rule using the stdlib ordinal as an independent
     # check on the native Gregorian arithmetic.
