@@ -15,7 +15,10 @@ from licanius import (
     Int8,
     JsonDocumentError,
     LimitExceededError,
+    MaxLength,
     MemoryBudgetError,
+    MinLength,
+    NotBlank,
     OneOf,
     PositiveFloat,
     PositiveInt,
@@ -303,7 +306,10 @@ def test_nested_string_scan_preserves_utf8_and_escape_boundaries():
         names: list[str]
 
     schema = Record.compile()
-    widths = (0, 7, 8, 15, 16, 31, 32, 62, 63, 64, 65, 119, 124, 125, 126, 127, 128, 129)
+    widths = (
+        0, 7, 8, 15, 16, 31, 32, 62, 63, 64, 65, 119, 124, 125, 126, 127, 128, 129,
+        255, 256, 511, 512, 1023, 1024,
+    )
     suffixes = ("", "é", "é€🌍", '"\\\x1f')
     names = ["a" * width + suffix for width in widths for suffix in suffixes]
     for escaped in (False, True):
@@ -325,6 +331,157 @@ def test_nested_string_scan_preserves_utf8_and_escape_boundaries():
                 with pytest.raises(JsonDocumentError) as error:
                     validate(prefix + fragment + b'"]}]', max_errors=0)
                 assert (error.value.code, error.value.byte_offset) == (code, len(prefix))
+
+
+def test_nested_nonempty_text_uses_the_declared_rules_at_each_leaf():
+    class Item(ValidationModel):
+        text: Annotated[str, MinLength(1)] | None
+        brief: Annotated[str, MinLength(1), MaxLength(2)]
+        label: Annotated[str, MinLength(1), NotBlank()]
+
+    class Record(ValidationModel):
+        items: list[Item]
+
+    schema = Record.compile()
+    valid = (
+        br'[{"items":[{"text":"\u0000","brief":"\ud83d\ude80","label":"ok"},'
+        br'{"text":null,"brief":"ab","label":"ok"},{"text":" ","brief":"x","label":"ok"}]}]'
+    )
+    report, output = schema.coerce_json(valid)
+    assert report.valid and output == json.loads(valid)
+
+    invalid = (
+        br'[{"items":[{"label":" ","brief":"abc","text":""},'
+        br'{"text":"\ud800","brief":"","label":"ok"}]}]'
+    )
+    expected = [
+        ("min_length", ("items", 0, "text")),
+        ("max_length", ("items", 0, "brief")),
+        ("blank", ("items", 0, "label")),
+        ("invalid_unicode", ("items", 1, "text")),
+        ("min_length", ("items", 1, "brief")),
+    ]
+    for validate in json_routes(schema).values():
+        for cap in (0, 1, 100):
+            report = validate(invalid, max_errors=cap)
+            assert report.error_count == 5 and report.truncated == (cap < 5)
+            assert [(issue.code, issue.path) for issue in report.errors] == expected[:cap]
+    assert schema.coerce_json(invalid)[1] is None
+
+
+def test_nested_unconstrained_text_output_preserves_aliases_and_failures():
+    class Address(ValidationModel):
+        street: str
+        postcode: Annotated[str, Column("postalCode")]
+
+    class Record(ValidationModel):
+        addresses: list[Address]
+
+    schema = Record.compile()
+    addresses = [
+        {"street": "", "postalCode": "é"},
+        {"street": "a" * 127, "postalCode": "é" * 64},
+        {"street": "b" * 128, "postalCode": "b" * 129 + '"'},
+        {"street": "é" * 513 + '"', "postalCode": ""},
+    ]
+    payload = json.dumps([{"addresses": addresses}], ensure_ascii=False).encode()
+    report, output = schema.coerce_json(payload)
+    assert report.valid and output is not None
+    assert output == [{"addresses": addresses}]
+    assert [list(address) for address in output[0]["addresses"]] == [
+        ["street", "postalCode"]
+    ] * len(addresses)
+
+    invalid = br'[{"addresses":[{"street":"\ud800","postalCode":""}]}]'
+    report, output = schema.coerce_json(invalid)
+    assert output is None
+    assert [(issue.code, issue.path) for issue in report.errors] == [
+        ("invalid_unicode", ("addresses", 0, "street"))
+    ]
+    for width in (7, 127, 128, 1024):
+        prefix = b'[{"addresses":[{"street":"' + b"x" * width
+        for validate in json_routes(schema).values():
+            with pytest.raises(JsonDocumentError) as error:
+                validate(prefix + b'\xff\\n","postalCode":""}]}]', max_errors=0)
+            assert (error.value.code, error.value.byte_offset) == ("invalid_utf8", len(prefix))
+
+    # Collection validates even the plain string beneath an undeclared member.
+    prefix = b'[{"extra":{"text":"' + b"x" * 1024
+    for validate in json_routes(schema).values():
+        with pytest.raises(JsonDocumentError) as error:
+            validate(prefix + b'\xff"},"addresses":[]}]', max_errors=0)
+        assert (error.value.code, error.value.byte_offset) == ("invalid_utf8", len(prefix))
+
+
+@pytest.mark.parametrize("reversed_keys", [False, True])
+def test_nested_ordered_text_matches_replay(reversed_keys):
+    class Address(ValidationModel):
+        street: Annotated[str, MinLength(1)]
+        postal_code: Annotated[str | None, Column("postalCode")]
+
+    class Record(ValidationModel):
+        addresses: list[Address]
+
+    schema = Record.compile()
+
+    def payload(street, postcode):
+        fields = [b'"street":' + street, b'"postalCode":' + postcode]
+        if reversed_keys:
+            fields.reverse()
+        return b'[{"addresses":[{' + b",".join(fields) + b"}]}]"
+
+    text = "a" * 127 + "😀" + "界é" * 256
+    token = b'"' + text.encode() + b'"'
+    escaped = token[:-1] + br'\u0000\""'
+    report, rows = schema.coerce_json(payload(token, escaped))
+    assert report.valid and rows is not None
+    address, = rows[0]["addresses"]
+    assert list(address) == ["street", "postalCode"]
+    assert address == {"street": text, "postalCode": text + '\x00"'}
+    assert schema.coerce_json(payload(token, b"null"))[1] == [
+        {"addresses": [{"street": text, "postalCode": None}]},
+    ]
+
+    invalid = payload(br'""', br'"\ud800"')
+    assert schema.coerce_json(invalid)[1] is None
+    expected = [
+        ("min_length", ("addresses", 0, "street")),
+        ("invalid_unicode", ("addresses", 0, "postalCode")),
+    ]
+    for validate in json_routes(schema).values():
+        for cap in (0, 1, 2):
+            findings = validate(invalid, max_errors=cap)
+            assert findings.error_count == 2 and findings.truncated == (cap < 2)
+            assert [(issue.code, issue.path) for issue in findings.errors] == expected[:cap]
+        for malformed_token in (token[:-1] + b'\xf4\x90\x80\x80"', token[:-1] + b'\\n\xff"'):
+            raw = payload(br'""', malformed_token)
+            byte = b"\xf4" if b"\xf4" in raw else b"\xff"
+            with pytest.raises(JsonDocumentError) as error:
+                validate(raw, max_errors=0)
+            assert (error.value.code, error.value.byte_offset) == (
+                "invalid_utf8", raw.index(byte),
+            )
+
+
+def test_nested_long_borrowed_value_respects_token_and_record_limits():
+    class Record(ValidationModel):
+        names: list[Annotated[str, MinLength(1)]]
+
+    schema = Record.compile()
+    token_limit = 262_144
+    record_limit = 1_048_576
+    prefix = b'{"names":['
+    token = b'"' + b'a' * (token_limit - 2) + b'"'
+    record = prefix.ljust(record_limit - len(token) - 2, b" ") + token + b"]}"
+    for validate in json_routes(schema).values():
+        assert validate(b"[" + record + b"]").valid
+        for source, expected in (
+            (b"[" + prefix + token[:-1] + b'a"]}]', ("max_string_token_bytes", token_limit)),
+            (b"[" + prefix + b"  " + record[len(prefix):] + b"]", ("max_record_bytes", record_limit)),
+        ):
+            with pytest.raises(LimitExceededError) as error:
+                validate(source, max_errors=0)
+            assert (error.value.limit_name, error.value.limit) == expected
 
 
 def test_nested_compact_separator_preserves_key_checks_and_record_limit():

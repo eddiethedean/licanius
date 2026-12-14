@@ -15,7 +15,11 @@ const MAX_RECORD_BYTES: usize = 1_048_576;
 const MAX_STRING_TOKEN_BYTES: usize = 262_144;
 // Includes the closing quote. The opening quote also counts toward the token limit.
 const STRING_BORROW_LOOKAHEAD: usize = 128;
-const _: () = assert!(STRING_BORROW_LOOKAHEAD < MAX_STRING_TOKEN_BYTES);
+const _: () = assert!(
+    STRING_BORROW_LOOKAHEAD.is_multiple_of(8) && STRING_BORROW_LOOKAHEAD < MAX_STRING_TOKEN_BYTES
+);
+const BYTE_HIGH_BITS: u64 = 0x8080_8080_8080_8080;
+const BYTE_ONES: u64 = 0x0101_0101_0101_0101;
 const MAX_NUMBER_TOKEN_BYTES: usize = 1_024;
 const MAX_DEPTH: usize = 32;
 const MAX_RECORD_MEMBERS: usize = 4_096;
@@ -326,47 +330,97 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         Ok(byte)
     }
 
-    /// Borrow short unescaped strings without touching decoded-string scratch.
-    /// Accumulate the ASCII proof during the syntax scan and validate UTF-8 otherwise.
-    /// The general parser handles longer strings, escapes and boundary errors.
-    pub(super) fn try_borrow_string(&mut self) -> Option<&'a str> {
-        const BYTE_HIGH_BITS: u64 = 0x8080_8080_8080_8080;
-        const BYTE_ONES: u64 = 0x0101_0101_0101_0101;
-        const CONTROL_MASK: u64 = 0xe0e0_e0e0_e0e0_e0e0;
+    /// Decode a plain quoted value for output. The caller has checked the opening quote.
+    /// Bound speculative Python decode failures to the initial window.
+    #[inline]
+    pub(super) fn try_decode_plain<T, E>(
+        &mut self,
+        nonempty: bool,
+        decode: impl FnOnce(&[u8]) -> Result<Option<T>, E>,
+    ) -> Result<Option<T>, E> {
+        let tail = &self.source[self.cursor + 1..];
+        let lookahead = &tail[..tail.len().min(STRING_BORROW_LOOKAHEAD)];
+        let (start, seen) = plain_output_prefix(lookahead);
+        let bytes = if start == STRING_BORROW_LOOKAHEAD {
+            let Some(text) = self.borrow_long_string(tail, start, seen) else {
+                return Ok(None);
+            };
+            text.as_bytes()
+        } else {
+            let mut length = start;
+            for &byte in &lookahead[start..] {
+                match byte {
+                    b'"' => break,
+                    b'\\' | 0..=0x1f => return Ok(None),
+                    _ => length += 1,
+                }
+            }
+            if lookahead.get(length) != Some(&b'"')
+                || (nonempty && length == 0)
+                || !self.fits_record(length + 2)
+            {
+                return Ok(None);
+            }
+            &lookahead[..length]
+        };
+        let value = decode(bytes)?;
+        if value.is_some() {
+            self.cursor += bytes.len() + 2;
+        }
+        Ok(value)
+    }
 
+    /// Borrow unescaped strings without touching decoded-string scratch.
+    /// Accumulate the ASCII proof during the syntax scan and validate UTF-8 otherwise.
+    /// The general parser handles escapes and reports failures at their exact offsets.
+    pub(super) fn try_borrow_string(&mut self) -> Option<&'a str> {
         let tail = self.source.get(self.cursor + 1..)?;
         let lookahead = &tail[..tail.len().min(STRING_BORROW_LOOKAHEAD)];
-        let (chunks, _) = lookahead.as_chunks::<8>();
-        let mut start = 0;
-        let mut seen = 0u64;
-        for chunk in chunks {
-            // A zero byte flags a quote, escape, or byte below 0x20 after masking.
-            // The scalar scan then starts at the beginning of that chunk.
-            let has_zero_byte =
-                |word: u64| word.wrapping_sub(BYTE_ONES) & !word & BYTE_HIGH_BITS != 0;
-            let word = u64::from_ne_bytes(*chunk);
-            if has_zero_byte(word ^ u64::from_ne_bytes([b'"'; 8]))
-                || has_zero_byte(word ^ u64::from_ne_bytes([b'\\'; 8]))
-                || has_zero_byte(word & CONTROL_MASK)
-            {
-                break;
-            }
-            seen |= word;
-            start += chunk.len();
-        }
-        for (offset, &byte) in lookahead[start..].iter().enumerate() {
+        let (start, seen) = plain_string_blocks(lookahead);
+        let text = if start == STRING_BORROW_LOOKAHEAD {
+            self.borrow_long_string(tail, start, seen)
+        } else {
+            self.finish_borrowed_string(lookahead, start, seen)
+        }?;
+        self.cursor += text.len() + 2;
+        Some(text)
+    }
+
+    #[cold]
+    fn borrow_long_string(&self, tail: &'a [u8], start: usize, seen: u64) -> Option<&'a str> {
+        let record_start = self.record_start?;
+        let record_remaining = MAX_RECORD_BYTES.checked_sub(self.cursor - record_start)?;
+        // Exclude the opening quote from the scan and count both quotes in the limits.
+        let end = tail
+            .len()
+            .min(MAX_STRING_TOKEN_BYTES - 1)
+            .min(record_remaining.checked_sub(1)?);
+        let lookahead = tail.get(..end)?;
+        let (width, more_seen) = plain_string_blocks(lookahead.get(start..)?);
+        self.finish_borrowed_string(lookahead, start + width, seen | more_seen)
+    }
+
+    #[inline]
+    fn finish_borrowed_string(
+        &self,
+        lookahead: &'a [u8],
+        start: usize,
+        mut seen: u64,
+    ) -> Option<&'a str> {
+        for (offset, &byte) in lookahead[start..].iter().take(8).enumerate() {
             let length = start + offset;
             match byte {
                 b'"' if self.fits_record(length + 2) => {
-                    let bytes = &tail[..length];
+                    let bytes = &lookahead[..length];
                     let text = if seen & BYTE_HIGH_BITS == 0 {
                         // SAFETY: The OR includes every byte of this exact slice.
                         // No high bit is set, so each byte is ASCII and valid UTF-8.
                         unsafe { std::str::from_utf8_unchecked(bytes) }
+                    } else if bytes.len() >= STRING_BORROW_LOOKAHEAD {
+                        simdutf8::basic::from_utf8(bytes).ok()?
                     } else {
                         std::str::from_utf8(bytes).ok()?
                     };
-                    self.cursor += length + 2;
                     return Some(text);
                 }
                 0..=0x1f | b'\\' | b'"' => return None,
@@ -386,6 +440,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         let token_start = quote_offset;
         workspace.string_scratch.clear();
         let mut invalid_unicode = None;
+        let mut next_span = token_start + 24;
         loop {
             let Some(byte) = self.peek() else {
                 return Err(self.syntax_error());
@@ -460,6 +515,30 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
                     }
                 }
                 continue;
+            }
+            // Probe by distance so multi-byte sequences crossing the threshold qualify.
+            if self.cursor >= next_span
+                && let Some(start) = self.record_start
+            {
+                next_span = self.cursor + 24;
+                let token_end = token_start.saturating_add(MAX_STRING_TOKEN_BYTES);
+                let record_end = start.saturating_add(MAX_RECORD_BYTES);
+                let end = self.source.len().min(token_end).min(record_end);
+                let tail = &self.source[self.cursor..end];
+                let (width, seen) = plain_string_blocks(tail);
+                if width >= 16 {
+                    let count = if seen & BYTE_HIGH_BITS == 0 {
+                        width
+                    } else {
+                        simdutf8::compat::from_utf8(&tail[..width])
+                            .map_or_else(|e| e.valid_up_to(), |_| width)
+                    };
+                    if count > 0 {
+                        workspace.string_scratch.extend_from_slice(&tail[..count]);
+                        self.cursor += count;
+                        continue;
+                    }
+                }
             }
             if byte.is_ascii() {
                 self.consume_string_byte(token_start)?;
@@ -670,7 +749,10 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         self.checkpoint()?;
         match self.peek() {
             Some(b'"') => {
-                self.parse_string(workspace, false)?;
+                // A plain string needs no scratch when the caller discards the value.
+                if self.try_borrow_string().is_none() {
+                    self.parse_string(workspace, false)?;
+                }
                 Ok(())
             }
             Some(b'{') => self.parse_object(workspace, depth),
@@ -1142,6 +1224,51 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     }
 }
 
+#[inline]
+fn plain_output_prefix(bytes: &[u8]) -> (usize, u64) {
+    let mut seen = 0;
+    let mut width = 0;
+    for chunk in bytes.as_chunks::<8>().0 {
+        // Little-endian lanes let trailing_zeros locate the first special byte
+        // in source order. Subtraction borrows can mark later lanes only.
+        let word = u64::from_le_bytes(*chunk);
+        let marks = |word: u64| word.wrapping_sub(BYTE_ONES) & !word & BYTE_HIGH_BITS;
+        let mask = marks(word ^ u64::from_le_bytes([b'"'; 8]))
+            | marks(word ^ u64::from_le_bytes([b'\\'; 8]))
+            | marks(word & 0xe0e0_e0e0_e0e0_e0e0);
+        if mask != 0 {
+            // The ASCII proof is used only when the entire window is plain.
+            return (width + mask.trailing_zeros() as usize / 8, seen);
+        }
+        seen |= word;
+        width += 8;
+    }
+    (width, seen)
+}
+
+#[inline]
+fn plain_string_blocks(bytes: &[u8]) -> (usize, u64) {
+    const CONTROL_MASK: u64 = 0xe0e0_e0e0_e0e0_e0e0;
+
+    let (chunks, _) = bytes.as_chunks::<8>();
+    let mut width = 0;
+    let mut seen = 0;
+    for chunk in chunks {
+        // The scalar scan resumes at the first block with a quote, escape, or control byte.
+        let has_zero_byte = |word: u64| word.wrapping_sub(BYTE_ONES) & !word & BYTE_HIGH_BITS != 0;
+        let word = u64::from_ne_bytes(*chunk);
+        if has_zero_byte(word ^ u64::from_ne_bytes([b'"'; 8]))
+            || has_zero_byte(word ^ u64::from_ne_bytes([b'\\'; 8]))
+            || has_zero_byte(word & CONTROL_MASK)
+        {
+            break;
+        }
+        seen |= word;
+        width += chunk.len();
+    }
+    (width, seen)
+}
+
 fn utf8_width(first: u8) -> Option<usize> {
     match first {
         0xc2..=0xdf => Some(2),
@@ -1182,7 +1309,6 @@ mod tests {
                 let tail = &source[1..];
                 let end = tail
                     .iter()
-                    .take(STRING_BORROW_LOOKAHEAD)
                     .position(|&value| matches!(value, 0..=0x1f | b'\\' | b'"'));
                 let expected = end
                     .filter(|&end| tail[end] == b'"')
@@ -1194,6 +1320,16 @@ mod tests {
                     expected,
                     "prefix length {prefix_len}, byte {byte:#04x}"
                 );
+                assert_eq!(reader.cursor(), expected.map_or(0, |text| text.len() + 2));
+
+                let mut reader = JsonReader::new(&source);
+                reader.record_start = Some(0);
+                let decoded = reader.try_decode_plain(false, |bytes| {
+                    Ok::<_, std::convert::Infallible>(
+                        std::str::from_utf8(bytes).ok().map(str::to_owned),
+                    )
+                });
+                assert_eq!(decoded.as_ref().map(|text| text.as_deref()), Ok(expected));
                 assert_eq!(reader.cursor(), expected.map_or(0, |text| text.len() + 2));
             }
         }

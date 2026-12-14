@@ -65,6 +65,7 @@ Regenerate this inventory when `Cargo.lock` changes.
 | `regex-syntax` | `0.8.12` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](third_party/a60eea8175145316-LICENSE-APACHE), [`6485b8ed310d3f03-LICENSE-MIT`](third_party/6485b8ed310d3f03-LICENSE-MIT) |
 | `rustversion` | `1.0.23` | `MIT OR Apache-2.0` | `MIT` | [`62c7a1e35f564068-LICENSE-APACHE`](third_party/62c7a1e35f564068-LICENSE-APACHE), [`23f18e03dc49df91-LICENSE-MIT`](third_party/23f18e03dc49df91-LICENSE-MIT) |
 | `shlex` | `2.0.1` | `MIT OR Apache-2.0` | `MIT` | [`553fffcd9b1cb158-LICENSE-APACHE`](third_party/553fffcd9b1cb158-LICENSE-APACHE), [`4455bf75a9115410-LICENSE-MIT`](third_party/4455bf75a9115410-LICENSE-MIT) |
+| `simdutf8` | `0.1.5` | `MIT OR Apache-2.0` | `MIT` | [`0cec06e0e55fbc3d-LICENSE-Apache`](third_party/0cec06e0e55fbc3d-LICENSE-Apache), [`1847e0e0698142ed-LICENSE-MIT`](third_party/1847e0e0698142ed-LICENSE-MIT) |
 | `slab` | `0.4.12` | `MIT` | `MIT` | [`8ce0830173fdac60-LICENSE`](third_party/8ce0830173fdac60-LICENSE) |
 | `syn` | `2.0.119` | `MIT OR Apache-2.0` | `MIT` | [`62c7a1e35f564068-LICENSE-APACHE`](third_party/62c7a1e35f564068-LICENSE-APACHE), [`23f18e03dc49df91-LICENSE-MIT`](third_party/23f18e03dc49df91-LICENSE-MIT) |
 | `syn` | `3.0.10` | `MIT OR Apache-2.0` | `MIT` | [`62c7a1e35f564068-LICENSE-APACHE`](third_party/62c7a1e35f564068-LICENSE-APACHE), [`23f18e03dc49df91-LICENSE-MIT`](third_party/23f18e03dc49df91-LICENSE-MIT) |

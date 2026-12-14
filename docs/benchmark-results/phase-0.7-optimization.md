@@ -296,6 +296,299 @@ The new wheel closed 54–60% of the gap on unique short names and 46–50% on m
 
 The compact JSON report reserved 1,512,681 managed bytes at 100K, 1M and 5M orders, 320 bytes above the previous wheel. The nested output reservation increased by 352 bytes. The installed wheel passed 1,117 Python tests with one skip, all eight stress tests and 160 tests without PyArrow on each of CPython 3.11 and 3.14. It matched 125,837 differential outcomes and the peer audit. Cargo formatting, Clippy with warnings denied, Rust workspace tests and mypy passed. Ruff 0.16.3 reported the same 40 diagnostics on both revisions for the package and Phase 0.7 tests. Release gates remain pending. [Measurements, wheel hashes and verification](phase-0.7-json-field-reuse-implementation-macos-arm64.json.gz)
 
+### Python string creation and dictionary insertion
+
+With the field and number caches at `2f31c783`, the extra time to create unique product names accounts for part of Licanius’s slowdown relative to repeated names. The comparison with msgspec also depends on how many values each decoder creates. On 10,000 orders with unique short product names, Licanius created 100,007 Python strings because it could reuse address values. msgspec 0.20.0 created 160,000. Both inserted 420,000 dictionary entries.
+
+The following estimates are in milliseconds per 10,000 orders. Each pair gives the two session medians. Separate instrumented builds sampled roughly one operation in 64 and subtracted an empty timing interval. Creation covers the Python string constructor and any copy. Insertion includes releasing the temporary value reference and, for Licanius, retrieving the compiled key. The estimates use different timer implementations and include instrumentation effects. The repeated Licanius case had only 14 creations and one sample per call, too few to estimate reliably.
+
+| Input | Licanius creation | msgspec creation | Licanius insertion | msgspec insertion |
+| --- | ---: | ---: | ---: | ---: |
+| Repeated values | — | 0.83 / 1.19 | 3.49 / 3.51 | 3.08 / 3.09 |
+| Unique short names | 1.00 / 1.07 | 1.33 / 1.24 | 3.45 / 3.59 | 3.03 / 3.17 |
+| All strings unique, colliding fingerprints | 1.49 / 1.44 | 1.69 / 1.25 | 3.79 / 3.47 | 3.20 / 3.16 |
+| Mixed-length names | 3.06 / 3.05 | 3.64 / 3.63 | 3.18 / 3.23 | 3.11 / 3.09 |
+
+On short unique names the two measured operations together cost Licanius about 0.09 / 0.25 ms more than msgspec. On mixed lengths they cost about 0.51 / 0.44 ms less. These measurements leave most of the end-to-end gap unexplained. The insertion difference on short names also appeared on repeated names.
+
+A separate C extension timed each operation as a batch. It created 100,000 fresh Python strings from prepared product names, then inserted the names, prices and quantities into 100,000 preallocated empty dictionaries. The UTF-8 constructor took 1.44 / 1.07 ms for short unique names and the 300,000 insertions took 3.23 / 3.07 ms. Allocating and copying proven ASCII directly, as msgspec does, took 1.10 / 1.08 ms for creation. The advantage varied by session. Using the stable ABI Latin-1 decoder for proven ASCII took 1.40 / 1.34 ms. Both Licanius variants using this decoder also slowed unique names in full calls, including the variant that reused the reader’s ASCII check for character counts.
+
+**Full-call measurements.** Six prototypes ran as isolated release wheels. Two advanced to the first confirmation run. The first inlined scalar scanning, Python value creation, cache access and dictionary insertion. The second added a bit mask to locate the first quote, escape or control byte in each eight-byte block. Both retain the existing UTF-8, rule, record and document checks. The first five rows compare uninstrumented `coerce_json` and strict msgspec TypedDict decoding on shared valid inputs on macOS ARM64 with CPython 3.11.14. Licanius also returned its report. Each session rotated six fresh processes per route with one warm-up and five timed calls per process. The second session reversed case and route order. The verifier checked exact values, types and key order outside timing.
+
+| 10,000 orders, ms | Licanius 2f31c783 | Inlining | Inlining and bit mask | msgspec |
+| --- | ---: | ---: | ---: | ---: |
+| Repeated values | 24.91 / 24.86 | 24.60 / 24.14 | 24.29 / 24.25 | 24.89 / 25.15 |
+| Unique short names | 26.74 / 26.83 | 26.18 / 26.28 | 26.15 / 26.15 | 24.88 / 24.71 |
+| All strings unique with colliding fingerprints | 27.20 / 27.61 | 26.71 / 27.45 | 26.64 / 26.93 | 23.05 / 23.57 |
+| Repeated then unique colliding strings | 27.75 / 27.32 | 27.02 / 26.90 | 27.02 / 26.76 | 23.51 / 23.80 |
+| Mixed-length unique names | 32.04 / 32.01 | 31.30 / 31.12 | 31.07 / 31.24 | 28.63 / 28.77 |
+| Strict report, zero retained errors | 7.01 / 7.15 | 7.22 / 7.22 | 7.42 / 7.51 | — |
+
+The combination closed 32% of the short unique-name gap and 24–28% of the mixed-length gap. Repeated orders took 2.4–2.5% less time than the baseline. Repeating the baseline wheel under a second label produced differences of at most 1.4% across those fixtures. The combination also increased strict report time by 5.2–5.8%. The report, escaped and late-invalid controls used three fresh processes per route. Escaped orders and late failures both took less time in these sessions.
+
+**Inlining only the output helpers.** A follow-up limited inlining to dictionary insertion, scalar boxing and the string and float caches. It used six fresh processes for every case, including strict reports. Compare each result with its own baseline.
+
+| 10,000 orders, ms | Licanius 2f31c783 | Output helpers only | msgspec |
+| --- | ---: | ---: | ---: |
+| Repeated values | 24.92 / 24.56 | 24.39 / 24.43 | 25.00 / 24.92 |
+| Unique short names | 26.83 / 26.68 | 26.45 / 26.20 | 24.75 / 24.70 |
+| All strings unique with colliding fingerprints | 27.36 / 27.52 | 27.10 / 27.31 | 23.58 / 23.67 |
+| Repeated then unique colliding strings | 27.49 / 27.46 | 26.90 / 27.15 | 23.36 / 23.50 |
+| Mixed-length unique names | 31.79 / 31.89 | 31.15 / 31.20 | 28.33 / 28.93 |
+| Strict report, zero retained errors | 7.13 / 6.98 | 6.84 / 6.94 | — |
+
+Inlining only the output helpers closed 18–24% of the short unique-name gap and 18–23% of the mixed-length gap. Time fell by 1.4–1.8% and 2.0–2.1% respectively, compared with at most 0.34% variation between identical wheels on these fixtures. Repeated orders and reports were faster in both runs, with second-session differences inside same-wheel variation. This is the smallest candidate with repeatable unique-name gains and no observed repeated-value or report regression. The bit mask would merit another trial if it can be restricted to output construction.
+
+Each of the six prototypes matched 123,725 differential outcomes and passed 132 focused installed-wheel tests. The three confirmation builds also matched 2,112 numeric checks and 10,184 checks for strings around the borrowing limit. Each passed 1,117 Python tests with one skip, Rust workspace tests, formatting and Clippy with warnings denied. Compact reports reserved 1,512,681 managed bytes at 100K, 1M and 5M orders on all three builds and the baseline. The results describe one host. Phase 0.7 release gates remain pending. [Timing samples, instrumentation, candidate diffs and checks](phase-0.7-json-string-creation-macos-arm64.json.gz)
+
+### Nested JSON output inlining
+
+The production change adds inlining to dictionary insertion, scalar boxing and the string and float cache helpers. The installed release wheel was compared with `2f31c783` and msgspec 0.20.0 on macOS ARM64 and CPython 3.11.14. Each session used six fresh processes per route, with one warm-up and five measured calls per process. The runner checked dictionary values, exact types and key order outside timing. Licanius also produced a validation report.
+
+| 10,000 orders, ms | Licanius 2f31c783 | Inlined output | msgspec TypedDict |
+| --- | ---: | ---: | ---: |
+| Repeated values | 24.01 / 24.51 | 23.61 / 23.89 | 23.93 / 24.55 |
+| Unique short names | 25.79 / 26.21 | 25.41 / 25.78 | 23.71 / 24.20 |
+| Mixed-length unique names | 30.89 / 31.17 | 30.09 / 30.49 | 27.98 / 27.91 |
+| All strings unique with colliding fingerprints | 26.77 / 26.89 | 26.40 / 26.36 | 22.71 / 22.98 |
+| Repeated then unique colliding strings | 26.72 / 26.93 | 26.15 / 26.38 | 22.85 / 22.85 |
+| Strict report, zero retained errors | 6.88 / 7.09 | 6.92 / 6.81 | — |
+
+The new wheel reduced elapsed time by 1.6–2.5% for repeated values, 1.5–1.7% for short unique names and 2.2–2.6% for mixed-length names. Same-wheel differences on those fixtures were at most 0.6%. In the two sessions, the short unique-name gap narrowed by 18% and 22%, leaving 1.70 ms and 1.58 ms to msgspec. Strict report time rose 0.6% in one session and fell 4.0% in the other. The same-wheel report varied by up to 3.4%.
+
+The installed wheel matched 136,021 differential outcomes, including string and number boundaries, plus the peer audit. It passed 1,117 Python tests with one skip, eight stress tests, and 160 tests without PyArrow on each of CPython 3.11 and 3.14. Cargo formatting, Clippy with warnings denied, Rust workspace tests, and mypy passed. Ruff reported the same 40 diagnostics as the baseline. Compact reports reserved 1,512,681 managed bytes at 100K, 1M and 5M orders on both builds. These measurements cover one host. Phase 0.7 release gates remain pending. [Raw timings, wheel hashes and verification](phase-0.7-json-output-inlining-macos-arm64.json.gz)
+
+### Remaining JSON string costs after output inlining
+
+The largest repeatable saving on the standard unique-name cases came from specializing one text rule. The current nested reader counts every Unicode scalar and evaluates the general text rules for each product name. An isolated wheel recognized fields whose only constraint was `MinLength(1)` at schema compilation. After the existing Unicode checks, an empty slice fails with `min_length` and every other valid UTF-8 slice passes. Combined rules still use the full evaluator.
+
+**Full orders.** The baseline was the inlined wheel above. Both Licanius builds returned the ordered dictionaries and a validation report. The strict msgspec 0.20.0 TypedDict decoder returned the same dictionaries on these valid inputs. Two sessions on macOS ARM64 and CPython 3.11.14 each used six fresh processes per route, one warm-up and five timed calls per process. Session two reversed case and route order. The runner checked values, exact types and key order outside timing.
+
+| 10,000 orders, ms | Inlined baseline | Nonempty check | msgspec |
+| --- | ---: | ---: | ---: |
+| Repeated values | 24.85 / 24.23 | 23.46 / 23.62 | 24.60 / 25.20 |
+| Unique short names | 26.05 / 26.36 | 25.62 / 25.89 | 24.25 / 24.86 |
+| Mixed-length unique names | 31.32 / 31.10 | 30.07 / 30.34 | 28.44 / 28.72 |
+| Unique names and addresses with shared ends | 27.07 / 26.97 | 26.88 / 26.60 | 23.53 / 23.57 |
+
+The prototype closed 24–31% of the short-name gap, 32–43% of the mixed-length gap and 5–11% of the gap with unique addresses and names. For short and mixed names the identical baseline wheel varied by at most 0.69%. Repeated orders improved by 2.51–5.58%, with same-wheel variation of up to 3.11%. In the initial three-process trials, strict reports with zero retained errors improved by 5.70–7.60%.
+
+**Where the time goes.** Separate diagnostics used three fresh processes per route in each session. With 100,000 unique 18-byte names in lists across 5,000 containers, Licanius took 4.42 / 4.48 ms, the prototype 3.90 / 3.91 ms and msgspec 2.60 / 2.63 ms. This leaves about 1.3 ms even without a dictionary per name. At 64 bytes, switching the suffix from ASCII to multibyte text raised the prototype’s gap from 0.73–0.82 ms to 2.41–2.58 ms. The reader validates UTF-8 and Python decodes the string for output. These measurements do not separate those costs.
+
+**A separate length boundary.** Moving from 127 to 128 ASCII bytes per name increased baseline time from 6.92–6.99 ms to 17.33–17.52 ms. Coercibility reports alone rose from 3.06–3.10 ms to 13.66–14.60 ms. The closing quote falls outside the 128-byte window, so the general decoder scans the string again and copies it into scratch. The standard mixed-length fixture stops at 120 bytes. A follow-up should try continuing the checked scan for long unescaped spans while preserving record, token, escape and UTF-8 checks.
+
+**Cache behavior.** Among 64 sets of 16 repeated strings, the current cache retained exactly 16 live Python strings in 14 sets. Probing up to four adjacent slots raised that to 63 sets. One repeated fixture fell from 40,012 live strings to 16. On equal-size inputs with all 160,000 names and address values unique, the baseline took 26.89 / 26.94 ms with varied fingerprints and 26.63 / 26.82 ms with shared ends. Extra probes helped particular repeated sets and added 0.35–1.00% on these all-unique fixtures. Prefer the current cache. Locating the first marked byte with a bit mask saved about 1% on short unique names, close to same-wheel variation. Combining key and colon parsing or checking cached numbers earlier gave no consistent improvement.
+
+**Checks and decision.** The rule prototype matched 133,909 differential outcomes, 2,112 additional numeric checks and 1,323 targeted text checks covering empty, invalid, escaped, multibyte and combined-rule inputs at error caps of 0, 1 and 100. It passed 1,117 installed-wheel tests with one skip, Rust workspace tests, formatting and Clippy with warnings denied. Compact reports reserved 1,512,681 managed bytes at 100K, 1M and 5M orders on both builds.
+
+On a follow-up using six fresh processes per route and nine calls per process, flat Python row validation slowed by 2.46–2.90% versus 0.83–0.95% variation between identical wheels. Flat JSON improved by 2.31–2.55%. Arrow varied from −0.31% to +1.52%. The flat schema has two integer fields, so the row slowdown needs a separate explanation. Keep the specialization experimental and test storing the decision in the nested JSON plan before adopting it. These are single-host results. Phase 0.7 release gates remain pending. [Raw samples, prototype diffs and checks](phase-0.7-json-string-distribution-macos-arm64.json.gz)
+
+### Compiled nonempty rule and long string borrowing
+
+The compiled nested JSON plan recognizes text leaves whose only predicate is `MinLength(1)`. Once the reader has validated Unicode, these fields only need an emptiness check. The general evaluator still handles combined rules. A plain 128-byte prefix now leads to a continuation scan up to the existing token and record bounds. The reader borrows a valid unescaped slice directly from the input. Escapes, invalid UTF-8 and limit failures fall back to the general decoder, which preserves error precedence and offsets.
+
+Two serial sessions used the installed output-inlining baseline, a wheel with the compiled rule alone, a wheel with both changes and msgspec 0.20.0 on macOS ARM64 and CPython 3.11.14. Each session used six fresh processes per route and five measured calls after warming up. The comparison verifies all dictionary values, exact types and key order. Each Licanius result also includes a validation report.
+
+| 10,000 orders, ms | Inlined baseline | Compiled rule | Both changes | msgspec |
+| --- | ---: | ---: | ---: | ---: |
+| Repeated values | 23.83 / 24.46 | 23.05 / 23.48 | 23.25 / 23.79 | 24.62 / 24.95 |
+| Unique short names | 25.67 / 26.40 | 25.15 / 25.81 | 25.33 / 25.75 | 24.18 / 24.73 |
+| Mixed-length unique names | 30.77 / 31.26 | 29.57 / 29.96 | 29.97 / 30.11 | 28.64 / 28.63 |
+| Unique names and addresses with shared ends | 26.81 / 27.01 | 26.16 / 26.36 | 26.58 / 26.30 | 23.41 / 23.37 |
+| Repeated then unique strings with shared ends | 27.06 / 26.84 | 26.05 / 26.28 | 26.22 / 26.60 | 23.20 / 23.55 |
+| Strict report, zero retained errors | 7.02 / 6.87 | 6.19 / 6.17 | 6.48 / 6.48 | — |
+
+The combined build was 2.43–2.75% faster on repeated orders and 2.62–3.66% faster on mixed-length names. The short-name gap was 1.02–1.15 ms. The short-name improvement was within same-wheel variation in the first session and exceeded it in the second. The rule-only build ran faster on repeated and mixed-length orders in both sessions. The continuation adds its main benefit on names longer than the initial window. Escaped, reordered, coercing and late-invalid order timings are in the archive.
+
+| 100,000 distinct names in lists, ms | Inlined baseline | Both changes | msgspec |
+| --- | ---: | ---: | ---: |
+| 64-byte ASCII | 5.61 / 5.54 | 4.52 / 4.54 | 3.79 / 3.79 |
+| 64-byte UTF-8 with multibyte suffix | 11.01 / 10.70 | 9.80 / 9.69 | 7.56 / 7.53 |
+| 127-byte ASCII | 6.75 / 6.83 | 5.67 / 5.62 | 5.31 / 5.25 |
+| 128-byte ASCII | 17.33 / 17.15 | 6.16 / 5.87 | 5.62 / 5.41 |
+| 1,024-byte ASCII | 100.15 / 96.19 | 21.67 / 21.81 | 27.47 / 27.71 |
+| 1,024-byte UTF-8 with multibyte suffix | 365.62 / 358.33 | 85.59 / 83.54 | 63.75 / 65.22 |
+| 1,024-byte ASCII with an escaped quote | 99.25 / 95.86 | 106.88 / 106.63 | 28.58 / 28.48 |
+
+The continuation removes the sharp rise at 128 bytes in the two measured sessions. Names with a final escape took 7.68–11.23% longer in the 1,024-byte fixture because the borrow attempt scans their prefix before the general decoder restarts. The standard escaped-order control improved by 2.47–3.87%. For the 64-byte names, changing the suffix from ASCII to multibyte text increased the combined wheel's report-only time from 1.34 / 1.36 ms to 3.20 / 3.28 ms. This places part of the cost before Python string creation. Python still decodes UTF-8 to build its owned Unicode representation. Switching between PyO3's string constructors would still call the same CPython UTF-8 API.
+
+Flat JSON took 1.50–2.23% less time, and flat Arrow took 0.36–5.53% more, on calls lasting about 0.11 ms. Flat Python rows took 1.03–2.14% longer in the first pair. With twelve fresh processes per session, the difference narrowed to 0.47–0.59%, compared with up to 0.51% variation when timing the same wheel twice. Compact JSON retained exactly 1,512,681 managed bytes for 100K, 1M and 5M orders on both wheels. The installed suite passed 1,119 tests with one skip. Differential checks, the peer audit, Rust tests and Clippy also passed. The phase lint selection and mypy passed. Full phase Ruff reported the same 40 findings as the baseline. Phase 0.7 release gates remain pending. [Raw timing samples, source patches and verification](phase-0.7-json-long-string-plan-macos-arm64.json.gz)
+
+### Escaped strings and UTF-8 decoding experiments
+
+Seven isolated release wheels used the compiled rule and long-string reader above as their baseline. The experiments ran on one macOS ARM64 host with CPython 3.11.14 and msgspec 0.20.0. Paired times show medians from two serial sessions with reversed case and route order. Each order session used six fresh processes per route for the final comparison. The initial screens and name arrays used three. Each process warmed up once and timed five calls. Output checks covered nested values, exact types and key order. Licanius also returned its validation report.
+
+**Where an escape occurs matters.** When borrowing fails at a backslash, the general decoder restarts at the opening quote and copies plain text one character at a time. These arrays hold distinct 1,024-byte names. Moving a single escaped quote changes its position while keeping the encoded length constant.
+
+| 10,000 names, ms | Current | Reuse prefix | Copy runs | msgspec |
+| --- | ---: | ---: | ---: | ---: |
+| Quote after 18 bytes | 9.45 / 9.46 | 9.47 / 9.46 | 2.33 / 2.34 | 2.45 / 2.45 |
+| Quote halfway through | 9.90 / 9.88 | 5.91 / 5.95 | 2.99 / 3.04 | 2.36 / 2.37 |
+| Quote at the end | 10.23 / 10.25 | 2.27 / 2.24 | 3.10 / 3.11 | 2.44 / 2.46 |
+| 32 quotes | 9.67 / 9.66 | 9.71 / 9.69 | 7.93 / 7.81 | 3.53 / 3.53 |
+| Multibyte suffix and final quote | 36.42 / 35.86 | 11.22 / 11.55 | 37.61 / 37.67 | 5.96 / 6.19 |
+
+Reusing the validated prefix saved the most time on a late quote. An early quote left nearly the entire string to decode. Copying validated runs inside the general decoder helped both cases. Its first implementation checked for a run only at exact multiples of 32 bytes. Two-byte characters could step over every probe position. The combined prototype tests the distance traveled since the previous probe, so it also handles that alignment.
+
+**Unique names.** A separate wheel moved plain `MinLength(1)` output ahead of general field lookup. It took 25.94 / 25.43 ms on short unique orders against 25.62 / 26.05 ms for the baseline. Checking syntax and using Python's strict UTF-8 decoder to create uncached strings reduced mixed-length orders to 28.72 / 29.06 ms, but added roughly 3% on repeated orders.
+
+The combined prototype checks full byte equality against cached text first. For an uncached, unescaped, nonempty string with that sole rule, one strict Python decode both validates UTF-8 and creates the result. Any decoding failure returns to the reader for the canonical diagnostic. Reports, discarded output and other rule sets still use Rust validation. Escapes use the revised block copy.
+
+| 10,000 orders, ms | Current | Prototype | Current rerun | msgspec |
+| --- | ---: | ---: | ---: | ---: |
+| Repeated values | 23.70 / 23.67 | 23.25 / 23.27 | 23.64 / 23.79 | 24.84 / 24.93 |
+| Unique short names | 25.66 / 25.65 | 25.24 / 25.19 | 25.72 / 25.82 | 24.89 / 24.71 |
+| Mixed-length unique names | 30.04 / 30.22 | 28.60 / 29.14 | 30.18 / 30.11 | 28.70 / 28.83 |
+| Unique addresses and names with shared ends | 26.55 / 26.59 | 26.18 / 26.06 | 26.39 / 26.49 | 23.55 / 23.80 |
+| Escaped orders | 15.23 / 15.18 | 14.99 / 15.05 | 15.23 / 15.23 | — |
+| Strict report with cap zero | 6.63 / 6.47 | 6.37 / 6.35 | 6.34 / 6.51 | — |
+| Late invalid value | 28.22 / 28.21 | 27.34 / 27.50 | 28.22 / 28.23 | — |
+
+On 10,000 orders this closed 49–54% of the short-name gap. The remaining difference was 0.35 / 0.48 ms. For mixed lengths the prototype led by 0.10 ms in one session and trailed by 0.31 ms in the other. Repeated values improved by 1.7–1.9%. Unique addresses and names still trailed msgspec by 2.26–2.63 ms. The decoder optimization only applies to the product names in that schema.
+
+| 100,000 names, ms | Current | Prototype | msgspec | Current report | Prototype report |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,024-byte ASCII with final escaped quote | 107.20 / 106.91 | 34.68 / 34.75 | 28.63 / 28.69 | 96.67 / 97.96 | 22.63 / 22.59 |
+| 1,024 bytes with multibyte suffix | 87.13 / 87.68 | 59.56 / 53.59 | 65.51 / 64.61 | 40.25 / 47.41 | 47.86 / 53.07 |
+| 128-byte ASCII | 6.00 / 5.94 | 5.51 / 5.53 | 5.52 / 5.54 | 2.11 / 2.00 | 2.19 / 2.11 |
+
+On the original 100,000-name fixture, the late-quote case improved by about 68% with retained output and about 77% in the coercibility report. Report-only calls still use Rust validation. The first long multibyte report pair ran 12–19% slower. A repeat gave +21.7% and −4.1%, while the same wheel varied by up to 10.9%. The 128-byte ASCII report repeated a smaller slowdown of 3.1–4.4% (about 0.1 ms).
+
+The 10,000-name diagnostic still showed a short-ASCII gap of about 0.10 ms in lists with no per-name dictionaries. In the same diagnostic, 32 escaped quotes per name took 8.12 / 7.93 ms versus 3.55 / 3.53 ms for msgspec. Each escape ends a plain run and returns control to scalar decoding.
+
+**Malformed input.** With the source allocated before tracing, a single 262,142-byte name ending in an invalid byte raised median peak Python allocations from 1,109 to 524,679 bytes when Python decoded first. These are seven-call `tracemalloc` measurements, separate from managed scratch and process RSS. A sixth build prevalidated plain strings longer than 128 bytes in Rust before calling Python. It restored the measured peak to 1,109 bytes. On long ASCII names this cost 16–18% because the reader had already established that the bytes were ASCII.
+
+The seventh build reused the reader's ASCII check. It only prevalidated longer strings in Rust when the scan found a high bit. At 1,024 bytes this reduced the ASCII penalty to 3.1–3.7%. The measured invalid-token peak remained 1,109 bytes. A late escaped quote took 3.04 / 3.03 ms versus 10.23 / 10.32 ms on 10,000 names. Long unescaped multibyte names returned to baseline speed.
+
+The following order comparison uses this last build and three fresh processes per route in each session.
+
+| 10,000 orders, ms | Current | 128-byte cutoff with ASCII check | Current rerun | msgspec |
+| --- | ---: | ---: | ---: | ---: |
+| Repeated values | 25.06 / 24.94 | 23.85 / 23.40 | 24.40 / 24.01 | 25.65 / 25.74 |
+| Unique short names | 26.47 / 26.03 | 25.57 / 25.57 | 26.28 / 26.09 | 25.13 / 24.89 |
+| Mixed-length unique names | 30.13 / 30.16 | 28.87 / 28.83 | 30.28 / 30.28 | 28.66 / 28.78 |
+| Unique addresses and names with shared ends | 26.76 / 26.79 | 26.33 / 26.32 | 26.75 / 26.45 | 23.35 / 23.64 |
+| Escaped orders | 15.36 / 15.09 | 15.18 / 15.22 | 15.17 / 15.18 | — |
+| Strict report with cap zero | 6.57 / 6.59 | 6.33 / 6.44 | 6.75 / 6.44 | — |
+
+The last build is the strongest candidate for mixed-length orders. It reduced the gap to 0.05–0.20 ms, while short unique names still trailed by 0.44–0.68 ms. Repeated orders improved by 4.8–6.2%, with same-wheel variation up to 3.7%. Escaped orders varied in direction. Before adoption, preserve the existing long ASCII path and repeat the report controls. The remaining 2.68–2.97 ms gap when every address and name is unique merits a separate test on unconstrained address fields.
+
+In the combined prototype, flat Python row times changed by +0.29% and −0.28% in the two sessions, within the variation between identical wheels. Flat JSON improved by 0.42–0.45%, and Arrow ranged from 2.50% faster to 2.38% slower. These controls used nine calls per process. Compact reports reserved 1,512,681 managed bytes on both wheels at 100K, 1M and 5M orders.
+
+All seven wheels matched 133,909 earlier differential outcomes and 82,926 additional checks for octets, escapes, surrogate pairs, malformed UTF-8, cache bypass, capped findings and input limits. Each passed 134 focused installed tests. The three combined builds passed 1,119 Python tests with one skip, Rust workspace tests, formatting and Clippy with warnings denied. Phase 0.7 release gates remain pending. [Raw timings, source diffs and checks](phase-0.7-json-escape-and-utf8-macos-arm64.json.gz)
+
+### Bounded JSON output decoding and escaped spans
+
+The nested JSON plan classifies unconstrained text separately from text whose only constraint is `MinLength(1)`. For either eligible field, the output builder can check its cache against the original bytes and decode a cache miss with Python's strict UTF-8 decoder. An invalid byte sequence goes through the reader for the original document error and byte offset. The speculative decode is limited to 127 bytes of content. Long strings use the existing checked borrowing scan, including its ASCII proof, before Python creates the result. Other predicates, report-only validation and discarded output still use Rust validation.
+
+The general decoder copies validated runs into its existing scratch buffer. It checks record and token bounds before copying and resumes the scalar decoder at escapes, control bytes or the first invalid UTF-8 sequence. This removes repeated per-character work even when a string has an early escape. No additional parser buffer is reserved.
+
+The first build increased reordered-order time by 2.1–4.2%. The follow-up used the same borrow check for plain strings encountered during collection. The reordered-order change was -1.2% and -0.8% across its two sessions. That pass still checks syntax, UTF-8 and record and token limits.
+
+The installed release wheel was compared with the earlier long-string build and msgspec 0.20.0 on macOS ARM64 and CPython 3.11.14. Each pair gives session medians from fresh processes with five measured calls after warm-up. The first order experiment used six processes for the shared valid cases and three for the remaining controls. The follow-up used six for reordered keys and three elsewhere. The second session reversed case and engine order, and a second label timed the identical baseline wheel. The harness verified exact values, Python types and key order outside timing. Licanius also returned its report.
+
+| 10,000 orders, ms | Long-string baseline | Installed candidate | Baseline rerun | msgspec |
+| --- | ---: | ---: | ---: | ---: |
+| Repeated values | 23.37 / 23.49 | 22.70 / 23.00 | 23.46 / 23.51 | 24.69 / 24.52 |
+| Unique short names | 25.35 / 25.62 | 24.88 / 25.04 | 25.43 / 25.44 | 24.24 / 24.71 |
+| Mixed-length unique names | 29.78 / 29.76 | 28.09 / 28.34 | 29.92 / 30.10 | 28.49 / 28.61 |
+| Unique names and addresses with shared ends | 26.04 / 26.37 | 25.50 / 25.55 | 26.41 / 26.32 | 23.22 / 23.30 |
+| Reordered keys | 47.82 / 47.87 | 47.27 / 47.49 | 47.72 / 47.91 | — |
+| Escaped orders | 14.98 / 15.07 | 14.83 / 14.95 | 15.00 / 15.03 | — |
+| Strict report with cap zero | 6.36 / 6.34 | 6.37 / 6.76 | 6.58 / 6.43 | — |
+
+An address-only control isolated unconstrained output from the rest of the order schema. The two address fields each contained a street, city and aliased postal code.
+
+| 10,000 address-only rows, ms | Long-string baseline | Installed candidate | Baseline rerun | msgspec |
+| --- | ---: | ---: | ---: | ---: |
+| Repeated values | 2.96 / 2.97 | 2.68 / 2.65 | 2.95 / 2.95 | 2.87 / 2.87 |
+| Unique addresses | 3.88 / 3.92 | 3.63 / 3.68 | 3.86 / 3.89 | 2.82 / 2.87 |
+
+The name arrays used three fresh processes per route per session. Keeping long ASCII on the borrowing path removed the previous 3–4% slowdown on this fixture. Unescaped 1,024-byte names with multibyte suffixes took 8–11% longer than the first baseline pass. The identical baseline wheel varied by up to 8%, and this route still validates in Rust before decoding in Python. Dense escapes leave less plain text for the block copy. The initial build took 7.96–8.41 ms on the 32-escape fixture versus 3.38–3.41 ms for msgspec.
+
+| 10,000 distinct names, ms | Long-string baseline | Installed candidate | Baseline rerun | msgspec |
+| --- | ---: | ---: | ---: | ---: |
+| 1,024-byte ASCII with a final escaped quote | 10.21 / 10.19 | 3.00 / 3.01 | 10.23 / 10.22 | 2.46 / 2.45 |
+| 1,024 bytes with a multibyte suffix and final escaped quote | 36.93 / 37.54 | 14.38 / 14.59 | 36.87 / 36.45 | 6.70 / 5.99 |
+| 1,024-byte ASCII | 1.75 / 1.74 | 1.72 / 1.72 | 1.67 / 1.74 | 2.33 / 2.33 |
+| 1,024 bytes with a multibyte suffix | 8.82 / 8.18 | 9.77 / 8.84 | 8.30 / 8.82 | 5.90 / 5.93 |
+| 64 bytes with a multibyte suffix | 0.88 / 0.89 | 0.66 / 0.65 | 0.89 / 0.88 | 0.63 / 0.64 |
+
+At a malformed 262,142-byte name, the measured Python allocation peak was 1,109 bytes on both builds. This is a seven-call `tracemalloc` probe with the input allocated before tracing. It is separate from sampled RSS and managed scratch. Compact reports reserved 1,512,681 managed bytes at 100K, 1M and 5M rows. The flat Python row control improved by about 1%. The 1,024-byte multibyte report rerun varied substantially between identical baseline wheels. The archive includes those controls, the original 100,000-name fixtures and separate report-only timings.
+
+The installed wheel passed 1,120 tests with one skip, eight stress tests, 299,761 differential outcomes, the peer audit, Rust workspace tests, formatting and Clippy with warnings denied. The no-PyArrow selection passed 163 tests each on CPython 3.11 and 3.14. The phase lint selection and mypy passed. Full phase Ruff reported 40 pre-existing findings. Phase 0.7 release gates remain pending. [Raw timings, source patches and verification](phase-0.7-json-bounded-decoding-macos-arm64.json.gz)
+
+### Long multibyte strings and unique addresses
+
+Five isolated release wheels tested where nested JSON normalization still spends time. The baseline was the installed bounded-decoding wheel above. The last prototype used `simdutf8` 0.1.5 for long non-ASCII spans and decoded scratch, located the first special byte in short output blocks with a bit mask, and handled eligible ordered text fields directly. It retained both interruption checkpoints, path and limit checks, full cache equality, and the standard fallback for escapes and malformed input. The 127-byte speculative decode limit stayed in place. The production dependency list is unchanged.
+
+The two sessions on macOS ARM64 used CPython 3.11.14 and msgspec 0.20.0. Each number is the median of three fresh-process medians, with a checked warm-up and five timed calls per process. The second session reversed workload and engine order. A second label ran the identical baseline wheel. On shared valid inputs, each warm-up checked all nested values, types and key order. Licanius also returned its report. Only Licanius ran the diagnostic controls.
+
+| 10,000 names, address pairs or orders, ms | Baseline | Prototype | Baseline rerun | msgspec TypedDict |
+| --- | ---: | ---: | ---: | ---: |
+| 1,024-byte names with a long two-byte UTF-8 suffix | 9.31 / 9.31 | 5.62 / 5.85 | 8.96 / 9.08 | 6.23 / 6.38 |
+| 1,024-byte plain ASCII names | 1.70 / 1.72 | 1.66 / 1.69 | 1.71 / 1.72 | 2.33 / 2.33 |
+| Unique addresses | 3.64 / 3.61 | 3.42 / 3.44 | 3.73 / 3.63 | 2.83 / 2.88 |
+| Repeated addresses | 2.74 / 2.71 | 2.43 / 2.48 | 2.68 / 2.70 | 2.80 / 2.88 |
+| Repeated orders | 22.94 / 23.05 | 22.33 / 22.52 | 22.95 / 22.98 | 24.71 / 24.68 |
+| Orders with unique short product names | 24.72 / 24.94 | 24.49 / 24.36 | 24.68 / 24.88 | 24.56 / 24.65 |
+| Orders with mixed-length unique names | 28.16 / 28.43 | 27.92 / 27.72 | 28.07 / 28.34 | 28.39 / 28.36 |
+| Orders with unique names and addresses sharing their first and last bytes | 25.51 / 25.72 | 25.38 / 25.44 | 25.48 / 25.64 | 22.92 / 23.26 |
+| Unique addresses, strict report | 1.35 / 1.37 | 1.01 / 0.99 | 1.38 / 1.35 | — |
+| Repeated addresses, strict report | 1.32 / 1.34 | 1.00 / 1.01 | 1.34 / 1.31 | — |
+| Orders, strict report at cap zero | 6.55 / 6.47 | 6.07 / 6.08 | 6.42 / 6.34 | — |
+
+**What changed.** In the initial two-process screen, vectorizing UTF-8 validation alone reduced the long multibyte case from 8.67 to 5.53 ms. Direct ordered output alone helped the address cases but raised long ASCII time from 1.77 to 1.91 ms. In the combined trials, adding the bit mask reduced unique address latency from 3.49 / 3.48 to 3.40 / 3.42 ms. That build slowed repeated address reports by 3–4%. The last prototype inlined plain output and extended ordered field handling to report-only and discarded values. It recovered the report regression and preserved long ASCII performance.
+
+**Long strings.** On 10,000 unescaped names ending in 503 copies of `é`, report time fell from 4.82 / 5.27 to 1.51 / 1.51 ms. The same baseline varied by about 10% on this control. Most of the saving was visible before constructing Python output. A varied two-byte suffix, mixed scripts and emoji also beat msgspec in both sessions. Results split for the three-byte Chinese character fixture, at 5.68 / 5.17 ms against 5.56 / 5.55 ms. Adding a final escaped quote to the long multibyte fixture still required a second scan and scratch copy. Time fell from 14.20 / 14.41 to 7.88 / 8.22 ms, behind msgspec at 6.08 / 6.15 ms.
+
+**Unique addresses.** The prototype closed 23–27% of the gap on the original address-only case. The remaining 0.56–0.59 ms over 60,000 values amounts to roughly 9–10 ns per field across the whole call. That average includes traversal and dictionary insertion as well as string creation. Four additional cases held each field at 19 ASCII bytes and each input at 2,170,001 bytes. A separate pass counted live Python string identities while retaining the entire result.
+
+| 10,000 address pairs | Distinct values | Live Licanius strings | Prototype, ms | msgspec, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Repeated, six cache slots | 6 | 6 | 2.48 / 2.51 | 2.78 / 2.75 |
+| Unique, six cache slots | 60,000 | 60,000 | 3.31 / 3.37 | 2.80 / 2.83 |
+| Repeated, one shared slot | 6 | 60,000 | 3.31 / 3.32 | 2.77 / 2.78 |
+| Unique, one shared slot | 60,000 | 60,000 | 3.31 / 3.28 | 2.80 / 2.79 |
+
+msgspec retained 60,000 strings on all four inputs. Collisions eliminated reuse on the repeated fixture. Changing the slot distribution made little difference when every value was unique. The 10,000 full orders with unique names and addresses still trailed by 2.19–2.46 ms. For that workload, investigate the cost of creating and inserting fresh strings together with field traversal. A larger reuse cache offers little benefit for values that occur once.
+
+**Checks and decision.** All five wheels passed 135 focused installed tests. The last wheel matched 337,981 differential outcomes, including malformed sequences crossing block boundaries, empty and nullable fields, aliases, duplicates, limits and capped paths. The peak traced Python allocation on a malformed 262,142-byte string with a final invalid byte remained 1,109 bytes. Managed bytes matched within each workload across Licanius builds. The last wheel passed 1,120 Python tests with one skip, eight stress tests, the peer audit, Rust workspace tests, formatting and Clippy with warnings denied.
+
+Reversing the field order on otherwise repeated orders raised latency by 0.14% and 0.75%. A six-process recheck measured 47.64 / 47.75 ms against 47.49 / 47.51 ms, a 0.32–0.51% increase. Baseline reruns took 47.33 / 47.61 ms. Keep these changes experimental until the reordered path is checked independently and the additional dependency is reviewed on supported targets. These single-host results leave release gates pending. [Raw samples, checks, harnesses and prototype patches](phase-0.7-json-multibyte-addresses-macos-arm64.json.gz)
+
+### SIMD UTF-8 and direct text-field implementation
+
+The production reader uses the pinned `simdutf8` crate for long non-ASCII borrowed spans and for validating decoded scratch. The compatibility API finds the valid prefix of an unescaped run so the existing scalar decoder can report the exact failure offset. The initial output scan locates the first quote, escape or control byte with a bit mask. Short strings still use the existing 127-byte bound on speculative Python decoding. Long ASCII still takes the path that proves ASCII during the syntax scan.
+
+The original prototype specialized text fields during the first traversal of ordered objects. The implementation uses the same direct handler for eligible quoted fields during replay. Replay still starts only after collection has checked syntax, limits and duplicates. The handler uses the same checkpoints for the nullability wrapper and the leaf and leaves general rules and non-string tokens to the regular traversal. Two alternative builds were screened against the prior wheel. Sharing the direct handler improved reversed-key output in both sessions. Changing the general dispatch instead reproduced a small slowdown in the first reversed-key session and was slower on the unique address fixture.
+
+**Platform review.** The pinned crate has no transitive dependencies and uses the standard-library feature. On x86-64 it selects AVX2 or SSE4.2 at runtime when available. On AArch64 it uses NEON when the compiler target provides it. The standard-library validator is the fallback. The eight dependency builds used the default CPU settings for the Linux glibc and musl, macOS and Windows x86-64 and ARM64 targets. The full extension also passed `cargo check` with the stable ABI on all eight targets. A standalone comparison with Rust's standard library passed on native macOS ARM64 and under Rosetta on x86-64. The installed wheel and performance tests ran on macOS ARM64. The wheel includes the upstream MIT and Apache-2.0 license files, with MIT selected in the project notice inventory. [Pinned crate documentation](https://docs.rs/simdutf8/0.1.5/simdutf8/) · [Notice inventory](../../LICENSES/THIRD-PARTY-NOTICES.md)
+
+The installed release wheels were compared on CPython 3.11.14 and macOS ARM64 with msgspec 0.20.0. Each pair lists two session medians from fresh processes with one warm-up and five measured calls. The second session reversed order, and the baseline rerun used the identical wheel. On matched peer workloads, the harness checked every nested value, type and key order during warm-up. Licanius also returned its validation report. The reversed-key and long ASCII confirmation runs used six processes per route per session. The other retained-output cases used three.
+
+| 10,000 names, address pairs or orders, ms | Previous | Installed | Baseline rerun | msgspec TypedDict |
+| --- | ---: | ---: | ---: | ---: |
+| Reversed-key orders | 47.47 / 47.85 | 46.92 / 47.31 | 47.64 / 48.19 | — |
+| 1,024-byte names with a long multibyte suffix | 9.24 / 9.26 | 5.60 / 5.95 | 8.84 / 8.96 | 5.85 / 6.52 |
+| 1,024-byte plain ASCII names | 1.71 / 1.71 | 1.71 / 1.70 | 1.72 / 1.71 | 2.35 / 2.33 |
+| Unique addresses | 3.57 / 3.81 | 3.38 / 3.49 | 3.58 / 3.60 | 2.78 / 2.84 |
+| Repeated addresses | 2.69 / 2.66 | 2.43 / 2.46 | 2.63 / 2.74 | 2.82 / 2.84 |
+| Repeated orders | 23.27 / 23.48 | 22.61 / 22.95 | 23.70 / 23.60 | 25.68 / 25.13 |
+| Orders with unique short product names | 26.75 / 25.50 | 25.09 / 25.00 | 25.91 / 25.51 | 25.34 / 25.25 |
+| Orders with mixed-length unique names | 28.29 / 29.14 | 27.63 / 28.44 | 28.30 / 28.77 | 28.40 / 29.59 |
+| Orders with unique names and addresses | 26.23 / 26.18 | 25.89 / 25.70 | 26.00 / 26.71 | 23.84 / 23.57 |
+| Unique addresses, strict report | 1.34 / 1.37 | 0.99 / 0.99 | 1.39 / 1.35 | — |
+| Orders, strict report at cap zero | 6.32 / 6.57 | 6.08 / 5.84 | 6.52 / 6.55 | — |
+
+The reversed-key follow-up improved by 1.1–1.2% across both sessions. The long ASCII control was within 0.6% of the previous wheel in both sessions. Long multibyte output was 36–39% faster than before and ahead of msgspec in both sessions on the two-byte suffix, Chinese character and emoji fixtures. A final escaped quote still left a 1.43–1.91 ms gap to msgspec. Unique address output still trailed by 0.60–0.65 ms, and orders with unique names and addresses by 2.05–2.14 ms. The flat Python, Arrow and JSON controls varied in direction between sessions.
+
+The installed wheel passed 1,122 Python tests with one skip, eight stress tests, 337,981 differential outcomes, and 165 tests each on CPython 3.11 and 3.14 without PyArrow. Rust workspace tests, formatting, Clippy with warnings denied, mypy, and the phase Ruff selection passed. The full phase Ruff count stayed at 40. Compact reports reserved 1,512,681 managed bytes at 100K, 1M and 5M rows on both wheels. The peak traced Python allocation for a malformed 262,142-byte string ending in an invalid byte stayed at 1,109 bytes.
+
+The 500,000-order sparse report retained the same first 100 of 500 findings. The previous wheel took 313.55 / 312.08 ms, the installed wheel took 298.92 / 295.41 ms, and the baseline rerun took 317.41 / 314.65 ms. The archive records managed workspace and sampled RSS separately.
+
+The platform checks and benchmarks are Phase 0.7 implementation evidence. Release gates remain pending. [Raw results, wheel hashes, harnesses and source diffs](phase-0.7-json-simd-implementation-macos-arm64.json.gz)
+
 ## Matched-result msgspec benchmarks
 
 Two serial sessions ran the forward-scanner wheel built from `78e6513fa56bb24939010e7287c1eb9e217399dd` and msgspec 0.20.0 on the same macOS ARM64 host with CPython 3.11.14. Each fixture contains 10,000 orders. The sessions rotated engine order and used three fresh processes per route with one warm-up and five timed calls. Each value below is the median of the three process medians for one session. Fixture loading, schema setup, and result checks were outside the timers. The runner checked the installed native module against the wheel before each session and verified the input hash in every worker. [Raw timing samples, artifact hashes, and semantic audit](phase-0.7-msgspec-matched-macos-arm64.json.gz) · [Reproduction commands](../../benchmarks/README.md#comparing-results-with-msgspec)

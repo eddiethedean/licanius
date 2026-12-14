@@ -701,7 +701,9 @@ impl BatchScan<'_> {
                     self.scan_node(item, value.values().as_ref(), child_index, depth + 1)?;
                 }
             }
-            Node::Scalar(field_index) => {
+            Node::Scalar {
+                index: field_index, ..
+            } => {
                 if let Some(code) = scan_scalar(
                     self.schema,
                     *field_index,

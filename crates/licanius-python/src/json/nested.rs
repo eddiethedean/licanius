@@ -14,7 +14,7 @@ use crate::errors::{
     NativeCountOverflowError, NativeJsonDocumentError, NativeLimitExceededError,
     NativeMemoryBudgetError, NativeUnsupportedInputError, map_core_error, memory_budget_error,
 };
-use crate::rows::nested::{Field, NestedSchema, Node};
+use crate::rows::nested::{Field, JsonTextRule, NestedSchema, Node};
 use crate::scalar_conversion::{parse_json_number, parse_text_value};
 
 use super::output::{NestedOutputCache, OutputValue, box_scalar};
@@ -388,6 +388,14 @@ trait Output {
         value: Self::Value,
     ) -> Result<(), Self::Error>;
     fn leaf(&self, index: usize, leaf: OutputValue<'_>) -> Result<Self::Value, Self::Error>;
+    fn plain_text<F: FnMut() -> bool>(
+        &self,
+        _index: usize,
+        _reader: &mut JsonReader<'_, F>,
+        _nonempty: bool,
+    ) -> Result<Option<Self::Value>, Self::Error> {
+        Ok(None)
+    }
     fn discard(&self);
 }
 
@@ -419,19 +427,41 @@ impl<'py> Output for PythonOutput<'py, '_> {
         list.append(value)
     }
 
+    #[inline(always)]
     fn set(&self, object: &Self::Object, name_id: u32, value: Self::Value) -> PyResult<()> {
         object.set_item(self.1.python_name(name_id).bind(self.0), value)
     }
 
+    #[inline(always)]
     fn leaf(&self, index: usize, leaf: OutputValue<'_>) -> PyResult<Self::Value> {
         match leaf {
             OutputValue::Null => Ok(self.0.None().into_bound(self.0)),
-            OutputValue::Text(text) => self.2.text(self.0, index, text),
+            OutputValue::Text(text) => self.2.text(self.0, index, text.as_bytes()),
             OutputValue::Scalar(ScalarValue::Float(value)) => self.2.float(self.0, value),
             OutputValue::Scalar(value) => {
                 box_scalar(self.0, value).map(|value| value.into_bound(self.0))
             }
         }
+    }
+
+    #[inline(always)]
+    fn plain_text<F: FnMut() -> bool>(
+        &self,
+        index: usize,
+        reader: &mut JsonReader<'_, F>,
+        nonempty: bool,
+    ) -> PyResult<Option<Self::Value>> {
+        // Full cache hits equal previously validated bytes. Misses require a strict
+        // UTF-8 decode. On malformed input, defer to the scalar error path for offsets.
+        reader.try_decode_plain(nonempty, |bytes| match self.2.text(self.0, index, bytes) {
+            Ok(value) => Ok(Some(value)),
+            Err(error)
+                if error.is_instance_of::<pyo3::exceptions::PyUnicodeDecodeError>(self.0) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        })
     }
 
     fn discard(&self) {
@@ -669,7 +699,10 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 }
                 Ok(output_list.map(|value| self.builder.list_value(value)))
             }
-            Node::Scalar(index) => self.scan_scalar(*index, location),
+            Node::Scalar {
+                index,
+                json_text_rule,
+            } => self.scan_scalar(*index, *json_text_rule, location),
             Node::Nullable { .. } => unreachable!(),
         }
     }
@@ -725,7 +758,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     PathSegment::Field(field.name_id),
                     Some(processed as u32),
                 )?;
-                let value = self.scan_node(&field.node, child)?;
+                let value = self.scan_field(&field.node, child)?;
                 if let (Some(object), Some(value)) = (&output_object, value) {
                     self.builder
                         .set(object, field.name_id, value)
@@ -839,7 +872,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 continue;
             };
             let replay = self.reader.begin_replay(member.start.get());
-            let value = self.scan_node(&field.node, child)?;
+            let value = self.scan_field(&field.node, child)?;
             if self.reader.cursor() != member.end {
                 return Err(ScanError::Reader(self.reader.syntax_error()));
             }
@@ -889,11 +922,72 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         Ok(())
     }
 
+    #[inline(always)]
+    fn scan_field(
+        &mut self,
+        node: &Node,
+        location: Location,
+    ) -> Result<Option<O::Value>, ScanError<O::Error>> {
+        if self.reader.peek() == Some(b'"')
+            && let Node::Nullable { inner, .. } = node
+            && let Node::Scalar {
+                index,
+                json_text_rule,
+            } = inner.as_ref()
+            && *json_text_rule != JsonTextRule::General
+        {
+            // Preserve the checkpoints for both the nullability wrapper and its leaf.
+            self.reader.checkpoint()?;
+            self.reader.checkpoint()?;
+            let nonempty = *json_text_rule == JsonTextRule::NonEmpty;
+            if self.output.is_some() {
+                if let Some(value) = self
+                    .builder
+                    .plain_text(*index, &mut self.reader, nonempty)
+                    .map_err(ScanError::Output)?
+                {
+                    return Ok(Some(value));
+                }
+            } else if let Some(text) = self.reader.try_borrow_string() {
+                if nonempty && text.is_empty() {
+                    self.record(location, ErrorCode::MinLength)?;
+                }
+                return Ok(None);
+            }
+            return self.scan_scalar_fallback(*index, location, nonempty, true);
+        }
+        self.scan_node(node, location)
+    }
+
     fn scan_scalar(
         &mut self,
         index: usize,
+        json_text_rule: JsonTextRule,
         location: Location,
     ) -> Result<Option<O::Value>, ScanError<O::Error>> {
+        let token = self.reader.peek();
+        let plain_output =
+            json_text_rule != JsonTextRule::General && self.output.is_some() && token == Some(b'"');
+        let nonempty = json_text_rule == JsonTextRule::NonEmpty;
+        if plain_output
+            && let Some(text) = self
+                .builder
+                .plain_text(index, &mut self.reader, nonempty)
+                .map_err(ScanError::Output)?
+        {
+            return Ok(Some(text));
+        }
+        self.scan_scalar_fallback(index, location, nonempty, plain_output)
+    }
+
+    fn scan_scalar_fallback(
+        &mut self,
+        index: usize,
+        location: Location,
+        nonempty: bool,
+        tried_plain_string: bool,
+    ) -> Result<Option<O::Value>, ScanError<O::Error>> {
+        let token = self.reader.peek();
         let field = self
             .schema
             .field(index)
@@ -901,32 +995,41 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 "invalid nested JSON scalar reference",
             )))?;
         let primitive = field.spec().primitive;
-        match self.reader.peek() {
+        match token {
             Some(b'"') => {
-                let (text, invalid_unicode) = if let Some(text) = self.reader.try_borrow_string() {
+                let (text, invalid_unicode) = if !tried_plain_string
+                    && let Some(text) = self.reader.try_borrow_string()
+                {
                     (text, false)
                 } else {
                     let parsed = self
                         .reader
                         .parse_string(&mut self.workspace.reader, false)?;
-                    let text = std::str::from_utf8(&self.workspace.reader.string_scratch).map_err(
-                        |_| {
+                    let text = simdutf8::basic::from_utf8(&self.workspace.reader.string_scratch)
+                        .map_err(|_| {
                             ScanError::Core(CoreError::Execution(
                                 "invalid JSON reader text scratch",
                             ))
-                        },
-                    )?;
+                        })?;
                     (text, parsed.invalid_unicode.is_some())
                 };
-                match parse_string_leaf(
-                    field,
-                    text,
-                    invalid_unicode,
-                    self.coerce,
-                    &mut self.workspace.pattern,
-                )
-                .map_err(ScanError::Core)?
-                {
+                let leaf = if nonempty && !invalid_unicode {
+                    if text.is_empty() {
+                        Err(ErrorCode::MinLength)
+                    } else {
+                        Ok(OutputValue::Text(text))
+                    }
+                } else {
+                    parse_string_leaf(
+                        field,
+                        text,
+                        invalid_unicode,
+                        self.coerce,
+                        &mut self.workspace.pattern,
+                    )
+                    .map_err(ScanError::Core)?
+                };
+                match leaf {
                     Ok(leaf) => self.box_leaf(index, leaf),
                     Err(code) => {
                         self.record(location, code)?;

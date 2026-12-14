@@ -96,13 +96,13 @@ impl NestedOutputCache {
         }
     }
 
+    #[inline(always)]
     pub(super) fn text<'py>(
         &self,
         py: Python<'py>,
         index: usize,
-        text: &str,
+        bytes: &[u8],
     ) -> PyResult<Bound<'py, PyAny>> {
-        let bytes = text.as_bytes();
         let misses = &self.misses[index % self.misses.len()];
         let streak = misses.get();
         if bytes.len() > CACHED_TEXT_BYTES || streak >= TEXT_MISS_LIMIT {
@@ -147,6 +147,7 @@ impl NestedOutputCache {
         Ok(value)
     }
 
+    #[inline(always)]
     pub(super) fn float<'py>(&self, py: Python<'py>, value: f64) -> PyResult<Bound<'py, PyAny>> {
         let misses = self.float_misses.get();
         if misses >= FLOAT_MISS_LIMIT {

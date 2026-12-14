@@ -22,6 +22,13 @@ const MAX_SCHEMA_NODES: usize = 4096;
 const MAX_DESCRIPTOR_DEPTH: usize = MAX_SCHEMA_DEPTH * 2 + 1;
 const PATH_CAPACITY: usize = MAX_SCHEMA_DEPTH;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum JsonTextRule {
+    General,
+    Unconstrained,
+    NonEmpty,
+}
+
 #[derive(Clone)]
 pub(crate) enum Node {
     Struct {
@@ -34,7 +41,10 @@ pub(crate) enum Node {
         maximum: Option<usize>,
         item: Arc<Node>,
     },
-    Scalar(usize),
+    Scalar {
+        index: usize,
+        json_text_rule: JsonTextRule,
+    },
     Nullable {
         nullable: bool,
         inner: Arc<Node>,
@@ -120,7 +130,7 @@ impl ArrowDefinitions<'_> {
                     .into(),
             ),
             Node::List { item, .. } => ArrowDataType::List(self.field("item", item)),
-            Node::Scalar(index) => self
+            Node::Scalar { index, .. } => self
                 .compiled
                 .arrow_schema()
                 .field(*index)
@@ -657,7 +667,7 @@ impl NestedSchema {
             );
         }
         match node {
-            Node::Scalar(index) => {
+            Node::Scalar { index, .. } => {
                 let field = schema.field(*index).expect("compiled scalar leaf");
                 let rule = config.row_rules[*index];
                 let (code, replacement) = if let Some(code) = rule.check_prepared::<COERCE>(value) {
@@ -1233,12 +1243,22 @@ impl DescriptorParser<'_> {
                     .get_item(1)?
                     .extract::<usize>()
                     .map_err(|_| schema_error("invalid nested scalar index"))?;
-                if index >= self.schema.fields().len() {
-                    return Err(schema_error(
-                        "nested scalar references an unknown compiled field",
-                    ));
-                }
-                Ok(Node::Scalar(index))
+                let field = self.schema.field(index).ok_or_else(|| {
+                    schema_error("nested scalar references an unknown compiled field")
+                })?;
+                let json_text_rule = if !field.spec().primitive.is_text() {
+                    JsonTextRule::General
+                } else {
+                    match field.scalar_rules() {
+                        None => JsonTextRule::Unconstrained,
+                        Some(rules) if rules.is_only_minimum_one_char() => JsonTextRule::NonEmpty,
+                        Some(_) => JsonTextRule::General,
+                    }
+                };
+                Ok(Node::Scalar {
+                    index,
+                    json_text_rule,
+                })
             }
             _ => Err(schema_error("unknown or malformed nested schema node")),
         }
@@ -1302,7 +1322,7 @@ fn definition_bounds(
             (depth + 1, slots)
         }
         Node::Nullable { inner, .. } => definition_bounds(inner, memo, child_depth)?,
-        Node::Scalar(_) => (0, 0),
+        Node::Scalar { .. } => (0, 0),
     };
     check_depth(bounds.0)?;
     memo.insert(address, bounds);

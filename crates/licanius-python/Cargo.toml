@@ -22,3 +22,4 @@ arrow-data = { version = "=60.1.0", default-features = false }
 arrow-schema = { version = "=60.1.0", default-features = false }
 licanius-core = { path = "../licanius-core", version = "=0.6.0" }
 pyo3 = "=0.29.0"
+simdutf8 = "=0.1.5"
