@@ -235,6 +235,8 @@ The [proposed 0.8 support table](phases/0.8.md#2-declarations-and-exact-domains)
 
 The [proposed rules and failures](phases/0.8.md#3-rule-semantics-and-diagnostics) distinguish metadata mismatch, malformed storage and reachable invalid values. Apply the same logical checks to unencoded leaves under the released struct and list layouts. Keep new leaves strict even on row paths that explicitly convert other fields. Text conversion is a separate 0.9 deliverable.
 
+For a failed interval component rule, the proposed `ValidationIssue.component` names the first failing component in physical order. It is `None` for other issues. Keep the interval path and existing summary groups. The [ingestion gates](phases/0.8.md#4-ingestion-and-fixture-handoff) require independent C Array and C Stream coverage. Licanius checks the declared layout and span arithmetic. Producers guarantee sufficient backing storage.
+
 ### 0.9 explicit Arrow text conversion
 
 - Report-only coercibility checks use explicitly declared UTF-8 or Large UTF-8 source representations, supported scalar target rules, borrowed offsets, values and validity data, and checked worker reservations. Strict `validate_many` retains exact physical matching.
