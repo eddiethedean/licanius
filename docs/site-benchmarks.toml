@@ -9,3 +9,9 @@ kind = "nested_json"
 record = "docs/releases/0.7.0-macos-arm64.json.gz"
 release_section = "docs/releases/0.7.0/#installed-wheel-measurements"
 host = "one macOS ARM64 host"
+
+["0.8.0"]
+kind = "exact_ledger"
+record = "docs/releases/0.8.0-macos-arm64.json.gz"
+release_section = "docs/releases/0.8.0/#installed-wheel-measurements"
+host = "macOS ARM64"

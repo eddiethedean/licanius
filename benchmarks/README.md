@@ -600,3 +600,16 @@ done
 ```
 
 Run `--suite controls --case compact:100000:valid:1 --case compact:1000000:valid:1 --case compact:5000000:valid:1 --rounds 1 --reps 1` with the same wheels to verify capacity across fixed shapes. [Results and raw evidence](../docs/benchmark-results/phase-0.7-optimization.md#work-by-requested-output)
+
+## Phase 0.8 temporal and decimal benchmarks
+
+Use a release-profile wheel and the pinned dependencies in `requirements-benchmark.txt`. Run on a low-load host. The runner checks each returned count and retained coordinate against an independent integer or inherited fixture oracle.
+
+~~~bash
+python benchmarks/run_phase_08.py --wheel /path/to/licanius-wheel.whl \
+  --revision "$(git rev-parse HEAD)" --output phase-0.8.json
+~~~
+
+Use `--case` to repeat one workload or select the four inherited controls on published 0.7.0. The default runs three fresh processes and five timed calls per case. Preparation and the oracle run outside the timer. First-call RSS is sampled at 1 ms and reported separately from the native reservation. Use `--profile-ledger 1000000` for a separate exporter address and retained schema and report profile. The comparison using PyArrow compute reports a timestamp-only count and uses a different workload from the complete ledger.
+
+Run `python benchmarks/probe_phase_08_producers.py` in the candidate environment with pandas 3.0.0 and Polars 1.39.3 to reproduce the exported type and buffer-address observations. See the [candidate release record](../docs/releases/0.8.0.md#installed-wheel-measurements).

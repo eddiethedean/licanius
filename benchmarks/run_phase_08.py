@@ -3,6 +3,7 @@
 
 import argparse
 from datetime import datetime, time, timedelta, timezone
+from dataclasses import fields, is_dataclass
 from decimal import Decimal
 import gc
 import hashlib
@@ -107,7 +108,7 @@ def case_control(name):
     return lambda: schema.validate_json(data, max_errors=CAP), expected, len(data)
 
 
-def ledger_case(name, lc, pa, np):
+def ledger_case(name, lc, pa, np, *, profile=False):
     class Entry(lc.ValidationModel):
         posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))]
         amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
@@ -183,7 +184,46 @@ def ledger_case(name, lc, pa, np):
         entries = pa.ListArray.from_arrays(pa.array(np.arange(rows + 1, dtype=np.int32)), data.to_struct_array())
         data = pa.record_batch([entries], names=["entries"])
         schema = Journal.compile()
+    if profile:
+        return memory_profile(pa, schema, data, expected)
     return lambda: schema.validate_many(data, workers=1, max_errors=CAP), expected, data.nbytes
+
+
+def memory_profile(pa, schema, batch, expected):
+    def addresses(value):
+        return tuple(column.buffers()[1].address for column in value.columns)
+
+    original = addresses(batch)
+    array = pa.RecordBatch._import_from_c_capsule(*batch.__arrow_c_array__())
+    stream = pa.RecordBatchReader.from_stream(batch).read_next_batch()
+    require(addresses(array) == addresses(stream) == original, "ledger exporter value buffers")
+    report, rss = rss_sample(lambda: schema.validate_many(batch, workers=1, max_errors=CAP))
+    require(public_result(report) == expected, "profiled ledger")
+
+    visited = set()
+
+    def reachable_size(obj):
+        if id(obj) in visited:
+            return 0
+        visited.add(id(obj))
+        if is_dataclass(obj):
+            descendants = (getattr(obj, f.name) for f in fields(obj))
+        elif isinstance(obj, tuple):
+            descendants = obj
+        else:
+            descendants = ()
+        return sys.getsizeof(obj) + sum(map(reachable_size, descendants))
+
+    return {
+        "rows": batch.num_rows,
+        "managed_bytes": report.managed_bytes,
+        "producer_array_values_shared": addresses(array) == original,
+        "producer_stream_values_shared": addresses(stream) == original,
+        "logical_value_bytes": batch.nbytes,
+        "retained_prepared_rule_bytes": schema._native_schema.prepared_scalar_bytes,
+        "reachable_python_report_bytes": reachable_size(report),
+        "rss": rss,
+    }
 
 
 def scalar_cases(name, lc, pa, np):
@@ -335,7 +375,15 @@ def main():
     parser.add_argument("--wheel", type=Path)
     parser.add_argument("--revision")
     parser.add_argument("--worker", choices=tuple(fixtures()))
+    parser.add_argument("--profile-ledger", type=int, choices=(100_000, 1_000_000, 5_000_000))
     args = parser.parse_args()
+    if args.profile_ledger:
+        import licanius as lc
+        import numpy as np
+        import pyarrow as pa
+
+        print(json.dumps(ledger_case(f"ledger-{args.profile_ledger}", lc, pa, np, profile=True)))
+        return
     if args.worker:
         print(json.dumps(worker(args.worker, args.calls)))
         return

@@ -1,6 +1,6 @@
 # Choose a validation route
 
-Licanius 0.7.0 checks flat and nested batches against a compiled schema. Reports give exact issue counts and a bounded sample. The schema describes the input fields. Your application decides how to read, prepare, accept, or quarantine the data.
+Licanius checks flat and nested batches against a compiled schema. Reports give exact issue counts and a bounded sample. The schema describes the input fields. Your application decides how to read, prepare, accept, or quarantine the data.
 
 | What you have | What to call | What you get |
 |---|---|---|
@@ -9,6 +9,8 @@ Licanius 0.7.0 checks flat and nested batches against a compiled schema. Reports
 | One UTF-8 JSON array as exact `bytes` | `validate_json` | A report across element positions, or a document exception for bad framing or syntax. |
 | Python dictionaries or JSON that need scalar conversion | `validate_rows(..., coerce=True)` or `validate_json(..., coerce=True)` | Report on coercibility. Use `coerce_rows` or `coerce_json` when you need normalized rows. |
 | CSV or Parquet files | [CSV tutorial](CSV_RECORDS.md) or [Parquet tutorial](PARQUET.md) | Read through the producer, then validate dictionaries or an Arrow reader. |
+
+The 0.8 candidate adds strict temporal, calendar interval, and decimal leaves for CPU Arrow and Python records. See the [candidate route and representation matrix](../phases/0.8.md#2-declarations-and-exact-domains).
 
 ## Supported inputs and types
 

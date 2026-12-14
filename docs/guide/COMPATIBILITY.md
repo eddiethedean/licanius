@@ -1,6 +1,6 @@
 # Compatibility and support
 
-This page describes the Licanius 0.7.0 interfaces and links to publication evidence by version. Use the documentation for the version you install.
+This page describes the Licanius 0.8.0 candidate interfaces and links to publication evidence by version. Use the documentation for the version you install.
 
 | Area | Interface and evidence |
 |---|---|
@@ -14,7 +14,7 @@ The project currently provides public issue triage and a [security reporting rou
 
 ## Verify release artifacts
 
-See the [0.7.0 publication status](../releases/0.7.0.md#publication) for the nested validation candidate.
+See the [0.8.0 publication status](../releases/0.8.0.md#publication) for temporal and decimal validation and the [0.7.0 publication record](../releases/0.7.0.md#publication) for the released nested validation wheel.
 
 For 0.6.0, the [publication record](../releases/0.6.0.md#publication) links the tagged CI bundle, independent PyPI manifest, public smoke test, and crate checksums. Compare the downloaded file's SHA-256 with the manifest entry for that exact filename. Then [install from a verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse) or run the [source build](INSTALL.md#build-from-source) for the release archive.
 

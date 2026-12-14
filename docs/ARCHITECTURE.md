@@ -2,6 +2,8 @@
 
 This document describes the Licanius 0.7.0 implementation. See the [API reference](API.md) for public behavior, the [0.7.0 release notes](releases/0.7.0.md) for the supported layouts, and the [refactor comparison](refactor-baseline/README.md) for historical evidence.
 
+For Phase 0.8 exact fixed-width leaves, the Python compiler supplies canonical rules and the binding compares the original Arrow C format before import. The Rust core scans a borrowed byte layout with the declared stride and uses checked signed predicates for ticks, coefficients and intervals. The import descriptor carries the exact scale and timezone independently of Arrow Rust's numeric type parameters. Flat execution reuses the native partition and prefix paths. Nested execution reuses the serial traversal.
+
 ## Layer boundaries
 
 ```text

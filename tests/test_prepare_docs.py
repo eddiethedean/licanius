@@ -62,9 +62,9 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "native Windows ARM64" in install
     assert "[Python records quickstart](docs/guide/QUICKSTART.md#python-records)" in install
     assert [card["label"] for card in frontmatter["licanius_benchmark"]["cards"]] == [
-        "Report on 500K nested JSON orders",
-        "Normalize 10K valid nested JSON orders",
-        "Nested JSON managed workspace",
+        "Validate 1M ledger rows",
+        "Failed cells",
+        "Managed workspace",
     ]
     assert (destination / "docs/assets/licanius.css").is_file()
     assert (destination / "docs/assets/licanius-mark.svg").is_file()

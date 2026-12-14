@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers Licanius 0.7.0, including nested Python records, CPU Arrow data, and JSON. Use the version tabs where older signatures differ. PyArrow is optional and is only needed when you use it as an Arrow producer.
+This reference covers the Licanius 0.8.0 candidate, including CPU Arrow data, Python records, and JSON. Use the version tabs where older signatures differ. PyArrow is optional and is only needed when you use it as an Arrow producer.
 
 | Task | Method |
 |---|---|

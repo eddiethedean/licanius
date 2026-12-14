@@ -1,6 +1,6 @@
 # Releases and publication
 
-[0.8.0 candidate and verification](0.8.0.md)
+[0.8.0 candidate and publication status](0.8.0.md#publication)
 
 | Release | Release record | Published artifacts |
 |---|---|---|

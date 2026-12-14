@@ -1,4 +1,4 @@
-# Start with Licanius 0.7.0
+# Start with Licanius 0.8.0
 
 Compile one schema and reuse it to check batches. Choose the route that matches your existing data. Save your chosen example as `validate_readings.py` and run `python validate_readings.py` in the environment where you installed Licanius.
 
@@ -108,7 +108,7 @@ A completed scan can report bad values. A malformed document raises `JsonDocumen
 
 ## Nested records
 
-Install the [Licanius 0.7.0 wheel](INSTALL.md#python-records) to run this example.
+Install the [Licanius wheel](INSTALL.md#python-records) to run this example.
 
 Declare each product once, then reuse it as the item type of the order's list. This example checks matching Python and JSON records and locates a failure in the second product.
 

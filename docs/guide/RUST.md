@@ -6,11 +6,11 @@
 
 ## Validate one Arrow batch
 
-Use Rust 1.96 or newer. In a new Cargo project, add these dependencies to `Cargo.toml`. The example pins matching Arrow versions so the batch types are shared with the core crate.
+Use Rust 1.96 or newer. To exercise the 0.8.0 candidate, run the example from this checkout. Once the crate is available from the registry, add these dependencies in a new Cargo project to `Cargo.toml`. The example pins matching Arrow versions so the batch types are shared with the core crate.
 
 ```toml
 [dependencies]
-licanius-core = "=0.7.0"
+licanius-core = "=0.8.0"
 arrow-array = "=60.1.0"
 arrow-schema = "=60.1.0"
 ```
