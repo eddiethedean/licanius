@@ -357,12 +357,12 @@ def test_local_forward_annotations_and_functional_typed_dicts_compile():
         ("lower_bound", ("child", "value")),
     ]
 
-    Dynamic = TypedDict("Dynamic", {"values": list[PositiveInt]}, total=True)
+    Dynamic = TypedDict("Dynamic", {"values": list[Child]}, total=True)
 
     class DictWrapper(ValidationModel):
         item: Dynamic
 
-    assert DictWrapper.compile().validate_row({"item": {"values": [1, 2]}}).valid
+    assert DictWrapper.compile().validate_row({"item": {"values": [{"value": 1}]}}).valid
 
 
 def test_native_nested_descriptor_rejects_repeated_nullable_wrappers():
@@ -481,6 +481,108 @@ def test_local_forward_reference_shadows_module_declaration():
     schema = Wrapper.compile()
     assert schema is Wrapper.compile()
     assert schema.validate_row({"child": {"y": 1}}).valid
+
+
+def test_recursive_factory_resolves_forward_reference_in_declaration_frame():
+    def factory(prior=None):
+        class Wrapper(ValidationModel):
+            child: ShadowedChild
+
+        class ShadowedChild(ValidationModel):
+            y: int
+
+        if prior is None:
+            return factory(Wrapper)
+        return prior.compile()
+
+    schema = factory()
+    assert schema.validate_row({"child": {"y": 1}}).valid
+    assert not schema.validate_row({"child": {"x": "unrelated"}}).valid
+
+
+def test_forward_reference_rejects_other_invocation_after_declaration_scope_exits():
+    def factory(Wrapper=None):
+        class ShadowedChild(ValidationModel):
+            y: int
+
+        if Wrapper is None:
+            class Wrapper(ValidationModel):
+                children: list[ShadowedChild]
+
+            return Wrapper
+        return Wrapper.compile()
+
+    wrapper = factory()
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        factory(wrapper)
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        wrapper.compile()
+
+
+def test_local_flat_model_compiles_after_factory_returns():
+    def factory():
+        class Record(ValidationModel):
+            value: Annotated[int, Ge(1)]
+
+        return Record
+
+    schema = factory().compile()
+    assert schema.validate_row({"value": 1}).valid
+    assert not schema.validate_row({"value": 0}).valid
+
+
+def test_outer_factory_reentry_does_not_fall_back_to_module_declaration():
+    def outer(reenter=True):
+        class ShadowedChild(ValidationModel):
+            y: int
+
+        def inner():
+            class Wrapper(ValidationModel):
+                child: ShadowedChild
+
+            return Wrapper.compile()
+
+        return outer(False) if reenter else inner()
+
+    with pytest.raises(SchemaError, match="ShadowedChild.*unique live declaration scope"):
+        outer()
+
+
+def test_local_forward_reference_resolves_explicit_closure_binding():
+    def outer():
+        class ShadowedChild(ValidationModel):
+            y: int
+
+        def inner():
+            child_type = ShadowedChild
+
+            class Wrapper(ValidationModel):
+                child: child_type
+
+            return Wrapper.compile()
+
+        return inner()
+
+    assert outer().validate_row({"child": {"y": 1}}).valid
+
+
+def test_expired_local_binding_does_not_keep_factory_objects_alive():
+    import weakref
+
+    class Data:
+        pass
+
+    def factory():
+        local_data = Data()
+
+        class Record(ValidationModel):
+            value: int
+
+        return Record, weakref.ref(local_data)
+
+    record, reference = factory()
+    assert reference() is None
+    assert record.compile().validate_row({"value": 1}).valid
 
 
 def test_unrelated_caller_cannot_resolve_annotation():
@@ -634,3 +736,20 @@ def test_nested_producer_limit_and_late_cleanup():
     report, output = schema.coerce_rows(rows)
     assert report.error_count == 1 and output is None
     assert rows == [{"items": ["1"]}, {"items": [2]}, {"items": ["no"]}]
+
+
+@pytest.mark.parametrize("max_rows", (None, 2))
+@pytest.mark.parametrize("coerce", (False, True))
+def test_nested_iterator_releases_field_references_before_each_pull(max_rows, coerce):
+    class Record(ValidationModel):
+        items: list[int]
+
+    def rows():
+        for item in range(2):
+            values = [str(item) if coerce else item]
+            references = sys.getrefcount(values)
+            yield {"items": values}
+            assert sys.getrefcount(values) == references
+
+    report = Record.compile().validate_rows(rows(), max_rows=max_rows, coerce=coerce)
+    assert report.valid and report.rows_examined == 2

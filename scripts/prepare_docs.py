@@ -19,6 +19,12 @@ DEST = ROOT / ".docs-source"
 MARKER = ".licanius-docs-source"
 
 
+def readme_docs_version(text: str) -> str | None:
+    """Read the version targeted by the README's documentation link."""
+    link = re.search(r"\[Documentation\]\(https://licanius\.readthedocs\.io/en/v(\d+\.\d+\.\d+)/\)", text)
+    return link[1] if link else None
+
+
 def homepage_metadata(text: str, release_version: str) -> str:
     """Reuse the measured metrics table in the README for the visual homepage."""
     match = re.search(
@@ -81,13 +87,8 @@ def prepare(root: Path = ROOT, destination: Path = DEST) -> None:
         (directory / "index.md").write_text("\n".join(rows) + "\n", encoding="utf-8")
 
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    # Publication-ready README links can name the next release before the
-    # package version is stamped. Stage the version selected by the README.
     readme = (destination / "README.md").read_text(encoding="utf-8")
-    version_link = re.search(
-        r"\[Documentation\]\(https://licanius\.readthedocs\.io/en/(v[0-9]+(?:\.[0-9]+)+)/\)", readme,
-    )
-    release_version = version_link[1][1:] if version_link else project["version"]
+    release_version = readme_docs_version(readme) or project["version"]
     version_path = re.escape(f"v{release_version}")
     for path in destination.rglob("*.md"):
         text = path.read_text(encoding="utf-8")

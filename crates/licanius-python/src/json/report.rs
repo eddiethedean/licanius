@@ -6,8 +6,12 @@ use licanius_core::{BoundedText, CompiledSchema, ErrorCode};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
-use super::{JsonIssue, JsonWorkspace, PendingExtra};
-use crate::reports::set_validation_report_summary;
+use super::nested::Workspace;
+use crate::errors::NativeMemoryBudgetError;
+use licanius_core::nested::{MAX_SCHEMA_DEPTH as MAX_PATH, NestedIssue, NestedSchema, Segment};
+
+use super::validation::{JsonIssue, JsonWorkspace, PendingExtra};
+use crate::reports::{render_nested_issues, set_validation_report_summary};
 
 pub(super) fn render(
     workspace: &JsonWorkspace,
@@ -39,16 +43,14 @@ pub(super) fn render(
         + workspace.extra_names.capacity() * size_of::<BoundedText<256>>();
     let field_view_bytes = workspace.field_codes.capacity() * size_of::<Option<ErrorCode>>()
         + workspace.seen_fields.capacity() * size_of::<bool>();
-    let conversion_bytes = if workspace.output {
-        workspace.output_values.capacity() * size_of::<Option<Py<PyAny>>>()
-    } else {
-        0
-    };
+    let conversion_bytes = workspace.output_bytes;
     let string_scratch_bytes = workspace.reader.string_scratch.capacity();
     let duplicate_key_bytes = workspace.reader.key_bytes();
     let parser_state_bytes = workspace.reader.frame_bytes();
     let text_scratch_bytes = workspace.pattern.bytes();
-    let managed_bytes = workspace.managed_bytes();
+    let managed_bytes = workspace
+        .checked_managed_bytes()
+        .ok_or_else(|| NativeMemoryBudgetError::new_err("managed JSON workspace size overflow"))?;
     set_validation_report_summary(
         &report,
         workspace.rows_examined,
@@ -72,6 +74,54 @@ pub(super) fn render(
     report.set_item(
         "effective_workers",
         usize::from(workspace.rows_examined != 0),
+    )?;
+    Ok(report.into())
+}
+pub(super) fn render_nested(
+    py: Python<'_>,
+    nested: &NestedSchema,
+    workspace: &Workspace,
+) -> PyResult<Py<PyDict>> {
+    let report = PyDict::new(py);
+    set_validation_report_summary(
+        &report,
+        workspace.rows_examined,
+        workspace.error_count,
+        workspace.issues.len(),
+    )?;
+    report.set_item("managed_bytes", workspace.managed_bytes)?;
+    report.set_item("report_bytes", size_of::<Workspace>())?;
+    let full_sample_bytes = workspace.issues.capacity() * size_of::<NestedIssue>();
+    let path_bytes = workspace.issues.capacity() * size_of::<[Segment; MAX_PATH]>();
+    report.set_item("sample_bytes", full_sample_bytes - path_bytes)?;
+    report.set_item(
+        "nested_path_bytes",
+        path_bytes + workspace.path.capacity() * size_of::<Segment>(),
+    )?;
+    let member_span_bytes = workspace
+        .member_span_bytes()
+        .ok_or_else(|| NativeMemoryBudgetError::new_err("managed JSON workspace size overflow"))?;
+    report.set_item("json_member_span_bytes", member_span_bytes)?;
+    report.set_item("field_view_bytes", 0)?;
+    report.set_item("extra_sample_bytes", 0)?;
+    report.set_item("conversion_bytes", workspace.output_scratch)?;
+    report.set_item("schema_bytes", 0)?;
+    report.set_item("text_scratch_bytes", workspace.pattern.bytes())?;
+    report.set_item(
+        "json_string_scratch_bytes",
+        workspace.reader.string_scratch.capacity(),
+    )?;
+    report.set_item("json_duplicate_key_bytes", workspace.reader.key_bytes())?;
+    report.set_item("json_parser_state_bytes", workspace.reader.frame_bytes())?;
+    report.set_item("row_mode", true)?;
+    report.set_item("json_mode", true)?;
+    report.set_item(
+        "effective_workers",
+        usize::from(workspace.rows_examined != 0),
+    )?;
+    report.set_item(
+        "errors",
+        render_nested_issues(py, nested, &workspace.issues)?,
     )?;
     Ok(report.into())
 }

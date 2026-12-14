@@ -7,7 +7,7 @@ use pyo3::exceptions::{PyMemoryError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyString};
 
-use crate::{arrow, rows, scalar_declarations};
+use crate::{arrow, nested_schema::NestedDeclaration, rows, scalar_declarations};
 
 type BoundDeclaration = Option<(String, bool)>;
 type NativeRuleDeclaration = (String, String);
@@ -24,7 +24,7 @@ pub(super) type NativeFieldDeclaration = (
 #[pyclass(module = "licanius._native", frozen)]
 pub(crate) struct NativeSchema {
     pub(super) schema: CompiledSchema,
-    pub(super) nested: Option<rows::nested::NestedSchema>,
+    pub(super) nested: Option<NestedDeclaration>,
     pub(super) arrow: arrow::ArrowSchemaState,
     pub(super) python_keys: PythonFieldKeys,
     pub(super) row_schema: rows::PreparedSchema,
@@ -89,7 +89,7 @@ impl NativeSchema {
     ) -> PyResult<Self> {
         let (schema, field_keys) = compile_declarations(py, fields, storage, scalar_rules)?;
         let nested = nested_tree
-            .map(|tree| rows::nested::NestedSchema::from_python(tree, &schema))
+            .map(|tree| NestedDeclaration::from_python(tree, &schema))
             .transpose()?;
         let row_schema = rows::PreparedSchema::new(&schema, &field_keys)?;
         let python_keys = PythonFieldKeys::new(py, &schema, field_keys)?;

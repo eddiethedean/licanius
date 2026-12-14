@@ -23,7 +23,7 @@ assert report.errors[0].code == "lower_bound"
 
 Nested object fields accept exact built-in dictionaries. Declared lists accept exact built-in lists. Licanius visits declared object fields in schema order and list items in index order. A missing, null, or wrong-shaped container stops traversal below that container. A list length failure is reported before any item failures.
 
-If traversal encounters a dictionary or list already on the current path, the call raises `UnsupportedInputError`, even at `max_errors=0`. The exception aborts the call before it can return a report or normalized rows. Shared containers without a cycle are checked at each occurrence.
+Cycle detection runs when entering a declared dictionary or list. Reentering the same object on the current path raises `UnsupportedInputError` even at `max_errors=0`. A self-referencing list checked against `list[list[int]]` raises when validation enters the inner list. Against `list[int]` it produces a `type_mismatch` at item zero. Shared containers without a cycle are checked at each occurrence.
 
 A nested issue's `path` contains external keys and zero-based list indices. For example, `("lineItems", 1, "quantity")` renders as `lineItems[1].quantity`. When summaries are enabled, declared descendant issues are grouped by their top-level field. Extra keys and invalid keys are grouped under `None` by code at every depth.
 

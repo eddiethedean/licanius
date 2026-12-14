@@ -3,28 +3,28 @@
 use std::mem::size_of;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use arrow_array::{
-    Array, BinaryArray, BooleanArray, LargeBinaryArray, ListArray, RecordBatch, StructArray,
-};
+use arrow_array::RecordBatch;
 use arrow_schema::Schema;
 use licanius_core::{
-    BoundedText, CompiledSchema, ErrorCode, PatternScratch, ScalarValue, SchemaBudget,
-    SchemaFields, SchemaIssue, SchemaPlan, SchemaReport, checked_count_add, compare_field_layouts,
-    reserve_schema_issues,
+    BoundedText, CompiledSchema, CoreError, SchemaBudget, SchemaFields, SchemaIssue, SchemaPlan,
+    SchemaReport, compare_field_layouts, reserve_schema_issues,
 };
 use pyo3::exceptions::PyMemoryError;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList};
 
-use crate::diagnostic_path::{Segment, path_to_tuple};
+use crate::diagnostic_path::path_to_tuple;
 use crate::errors::{
-    InputLimit, NativeCountOverflowError, NativeProducerError, NativeUnsupportedInputError,
-    invalid_option, map_core_error, map_schema_error, memory_budget_error,
+    InputLimit, NativeCountOverflowError, NativeInvalidOptionError, NativeProducerError,
+    NativeUnsupportedInputError, invalid_option, map_core_error, map_schema_error,
+    memory_budget_error,
 };
 use crate::protocol::optional_protocol;
-use crate::reports::{schema_mismatch, schema_report_to_dict, set_validation_report_summary};
-use crate::rows::nested::{NestedSchema, Node};
+use crate::reports::{
+    render_failure_summary, schema_mismatch, schema_report_to_dict, set_validation_report_summary,
+};
 use crate::validate_count;
+use licanius_core::nested::NestedSchema;
 
 use super::array::import_batch;
 use super::capsule::{
@@ -34,107 +34,29 @@ use super::metadata::{NESTED_SCHEMA_DEPTH, RecordSchema, SchemaView, describe_ex
 use super::stream::RecordStream;
 use super::{ArrowRequest, ArrowSchemaState, SchemaRequest};
 
-const PATH_CAPACITY: usize = 16;
+pub(super) use licanius_core::nested_arrow::WorkspaceEstimate;
+use licanius_core::nested_arrow::{self, ScanError, Workspace};
+
+const SCHEMA_SCRATCH: usize = size_of::<[usize; NESTED_SCHEMA_DEPTH]>();
 
 fn invalid_option_message(message: &'static str) -> PyErr {
     invalid_option(licanius_core::CoreError::InvalidOption(message))
 }
 
-#[derive(Clone)]
-struct Issue {
-    row: u64,
-    field_index: u32,
-    code: ErrorCode,
-    path: [Segment; PATH_CAPACITY],
-    path_len: u8,
-}
-
-struct Workspace {
-    issues: Vec<Issue>,
-    counts: Vec<u64>,
-    pattern: PatternScratch,
-    rows_examined: u64,
-    error_count: u64,
-    max_errors: usize,
-    root_fields: usize,
-    summarize: bool,
-    capacity: WorkspaceEstimate,
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct WorkspaceEstimate {
-    pub(super) required_bytes: usize,
-    pub(super) report_bytes: usize,
-    pub(super) sample_bytes: usize,
-    pub(super) path_bytes: usize,
-    pub(super) summary_bytes: usize,
-    pub(super) schema_bytes: usize,
-    pub(super) text_bytes: usize,
-}
-
-pub(super) fn estimate_workspace(
+pub(crate) fn estimate_workspace(
     schema: &CompiledSchema,
     nested: &NestedSchema,
     cap: usize,
     summarize: bool,
 ) -> PyResult<WorkspaceEstimate> {
-    let summary = if summarize {
-        (nested.root_field_count() + 1)
-            .checked_mul(ErrorCode::COUNT)
-            .ok_or_else(|| invalid_option_message("nested Arrow summary workspace size overflow"))?
-    } else {
-        0
-    };
-    let text = PatternScratch::required_bytes(schema.max_pattern_states())
-        .ok_or_else(|| invalid_option_message("nested Arrow text workspace size overflow"))?;
-    WorkspaceEstimate::for_capacities(cap, cap, summary, text)
-}
-
-impl WorkspaceEstimate {
-    fn for_capacities(
-        issue_capacity: usize,
-        schema_capacity: usize,
-        summary_capacity: usize,
-        text_bytes: usize,
-    ) -> PyResult<Self> {
-        let overflow = || invalid_option_message("nested Arrow workspace size overflow");
-        let report_bytes = size_of::<Workspace>();
-        let samples = issue_capacity
-            .checked_mul(size_of::<Issue>())
-            .ok_or_else(overflow)?;
-        let path_unit = size_of::<[Segment; PATH_CAPACITY]>();
-        let sampled_paths = issue_capacity.checked_mul(path_unit).ok_or_else(overflow)?;
-        let path_bytes = sampled_paths.checked_add(path_unit).ok_or_else(overflow)?;
-        let sample_bytes = samples.checked_sub(sampled_paths).ok_or_else(overflow)?;
-        let summary_bytes = summary_capacity
-            .checked_mul(size_of::<u64>())
-            .ok_or_else(overflow)?;
-        let schema_bytes = SchemaPlan::for_cap(schema_capacity)
-            .map_err(invalid_option)?
-            .required_bytes
-            .checked_add(size_of::<[usize; NESTED_SCHEMA_DEPTH]>())
-            .ok_or_else(overflow)?;
-        let required_bytes = [
-            report_bytes,
-            sample_bytes,
-            path_bytes,
-            summary_bytes,
-            schema_bytes,
-            text_bytes,
-        ]
-        .into_iter()
-        .try_fold(0usize, usize::checked_add)
-        .ok_or_else(overflow)?;
-        Ok(Self {
-            required_bytes,
-            report_bytes,
-            sample_bytes,
-            path_bytes,
-            summary_bytes,
-            schema_bytes,
-            text_bytes,
-        })
-    }
+    nested_arrow::estimate_workspace(
+        schema,
+        nested.root_field_count(),
+        SCHEMA_SCRATCH,
+        cap,
+        summarize,
+    )
+    .map_err(invalid_option)
 }
 
 pub(super) fn check_schema(
@@ -194,12 +116,15 @@ pub(super) fn validate_many(
     let schema_issues = reserve_schema_issues(request.metadata.max_errors)
         .map_err(|_| memory_budget_error(py, required, budget))?;
     let mut workspace = Workspace::new(
-        py,
         compiled,
         nested.root_field_count(),
-        &request,
+        request.metadata.max_errors,
+        request.summarize,
+        budget,
         schema_issues.capacity(),
-    )?;
+        SCHEMA_SCRATCH,
+    )
+    .map_err(|error| map_scan_error(py, error, None, budget))?;
     let work = AssertUnwindSafe(|| {
         if let Some(method) = optional_protocol(source, pyo3::intern!(py, "__arrow_c_stream__"))? {
             let capsule = method.call0()?;
@@ -283,7 +208,7 @@ fn validate_array(
         workspace,
         request.metadata.memory_budget,
     )?;
-    render_report(py, compiled, nested, workspace, request.workers)
+    render_report(py, nested, workspace, request.workers)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -343,7 +268,7 @@ fn validate_stream(
             .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
     }
     py.check_signals()?;
-    render_report(py, compiled, nested, workspace, request.workers)
+    render_report(py, nested, workspace, request.workers)
 }
 
 fn require_schema_match(
@@ -452,102 +377,6 @@ impl<'schema> SchemaFields<'schema> for NestedFields<'_, 'schema> {
     }
 }
 
-impl Workspace {
-    fn new(
-        py: Python<'_>,
-        schema: &CompiledSchema,
-        root_fields: usize,
-        request: &ArrowRequest,
-        schema_capacity: usize,
-    ) -> PyResult<Self> {
-        let cap = request.metadata.max_errors;
-        let summarize = request.summarize;
-        let memory_budget = request.metadata.memory_budget;
-        let mut issues = Vec::new();
-        issues
-            .try_reserve_exact(cap)
-            .map_err(|_| PyMemoryError::new_err("could not reserve nested Arrow issue samples"))?;
-        let mut counts = Vec::new();
-        if summarize {
-            let count = (root_fields + 1)
-                .checked_mul(ErrorCode::COUNT)
-                .ok_or_else(|| {
-                    invalid_option_message("nested Arrow summary workspace size overflow")
-                })?;
-            counts.try_reserve_exact(count).map_err(|_| {
-                PyMemoryError::new_err("could not reserve nested Arrow summary counters")
-            })?;
-            counts.resize(count, 0);
-        }
-        let pattern = PatternScratch::try_new(schema.max_pattern_states())
-            .map_err(|error| map_core_error(py, error, memory_budget))?;
-        let capacity = WorkspaceEstimate::for_capacities(
-            issues.capacity(),
-            schema_capacity,
-            counts.capacity(),
-            pattern.bytes(),
-        )?;
-        if capacity.required_bytes > memory_budget {
-            return Err(memory_budget_error(
-                py,
-                capacity.required_bytes,
-                memory_budget,
-            ));
-        }
-        Ok(Self {
-            issues,
-            counts,
-            pattern,
-            rows_examined: 0,
-            error_count: 0,
-            max_errors: cap,
-            root_fields,
-            summarize,
-            capacity,
-        })
-    }
-
-    fn record(
-        &mut self,
-        row: u64,
-        field_index: u32,
-        code: ErrorCode,
-        path: &[Segment; PATH_CAPACITY],
-        path_len: usize,
-    ) -> Result<(), ScanError> {
-        self.error_count = checked_count_add(self.error_count, 1).ok_or(ScanError::Count(
-            "nested Arrow validation error count overflow",
-        ))?;
-        if self.issues.len() < self.max_errors {
-            self.issues.push(Issue {
-                row,
-                field_index,
-                code,
-                path: *path,
-                path_len: u8::try_from(path_len)
-                    .map_err(|_| ScanError::Count("nested Arrow path depth overflow"))?,
-            });
-        }
-        if self.summarize {
-            let slot = (field_index as usize)
-                .checked_mul(ErrorCode::COUNT)
-                .and_then(|value| value.checked_add(code as usize - 1))
-                .ok_or(ScanError::Count("nested Arrow summary index overflow"))?;
-            self.counts[slot] = self.counts[slot]
-                .checked_add(1)
-                .ok_or(ScanError::Count("nested Arrow summary count overflow"))?;
-        }
-        Ok(())
-    }
-}
-
-enum ScanError {
-    Storage(&'static str),
-    Count(&'static str),
-    Core(licanius_core::CoreError),
-    Interrupted,
-}
-
 fn scan_batch(
     py: Python<'_>,
     batch: &RecordBatch,
@@ -562,334 +391,29 @@ fn scan_batch(
     // signals periodically even when the batch contains one very long list.
     let result = py.detach(|| {
         let mut check_signals = || crate::check_scan_signals(&mut signal);
-        let mut context = BatchScan {
-            schema,
-            workspace,
-            check_signals: &mut check_signals,
-            visits: 0,
-            row: 0,
-            root_field: 0,
-            path: [Segment::Empty; PATH_CAPACITY],
-        };
-        context.scan(batch, nested.root())
+        nested_arrow::scan_batch(batch, schema, nested.root(), workspace, &mut check_signals)
     });
     match result {
         Ok(()) => py.check_signals(),
-        Err(ScanError::Interrupted) => Err(crate::scan_signal_error(signal)),
-        Err(ScanError::Storage(message)) => Err(NativeUnsupportedInputError::new_err(message)),
-        Err(ScanError::Count(message)) => Err(NativeCountOverflowError::new_err(message)),
-        Err(ScanError::Core(error)) => Err(map_core_error(py, error, memory_budget)),
+        Err(error) => Err(map_scan_error(py, error, signal, memory_budget)),
     }
 }
 
-struct BatchScan<'a> {
-    schema: &'a CompiledSchema,
-    workspace: &'a mut Workspace,
-    check_signals: &'a mut dyn FnMut() -> bool,
-    visits: usize,
-    row: u64,
-    root_field: u32,
-    path: [Segment; PATH_CAPACITY],
-}
-
-impl BatchScan<'_> {
-    fn scan(&mut self, batch: &RecordBatch, root: &Node) -> Result<(), ScanError> {
-        let Node::Struct { fields, .. } = root else {
-            return Err(ScanError::Storage("invalid compiled Arrow record root"));
-        };
-        if fields.len() != batch.num_columns() {
-            return Err(ScanError::Storage(
-                "imported Arrow batch does not match its checked nested schema",
-            ));
+fn map_scan_error(py: Python<'_>, error: ScanError, signal: Option<PyErr>, budget: usize) -> PyErr {
+    match error {
+        ScanError::Interrupted => crate::scan_signal_error(signal),
+        ScanError::Storage(message) => NativeUnsupportedInputError::new_err(message),
+        ScanError::Count(message) => NativeCountOverflowError::new_err(message),
+        ScanError::Allocation(message) => PyMemoryError::new_err(message),
+        ScanError::Core(CoreError::InvalidOption(message)) => {
+            NativeInvalidOptionError::new_err(message)
         }
-        for index in 0..batch.num_rows() {
-            self.row = self.workspace.rows_examined;
-            for (field_index, field) in fields.iter().enumerate() {
-                self.root_field = field_index as u32;
-                self.path[0] = Segment::Field(field.name_id);
-                self.scan_node(&field.node, batch.column(field_index).as_ref(), index, 1)?;
-            }
-            self.workspace.rows_examined = self
-                .row
-                .checked_add(1)
-                .ok_or(ScanError::Count("nested Arrow row count overflow"))?;
-        }
-        Ok(())
+        ScanError::Core(error) => map_core_error(py, error, budget),
     }
-
-    fn record(&mut self, code: ErrorCode, depth: usize) -> Result<(), ScanError> {
-        self.workspace
-            .record(self.row, self.root_field, code, &self.path, depth)
-    }
-
-    fn scan_node(
-        &mut self,
-        node: &Node,
-        array: &dyn Array,
-        index: usize,
-        depth: usize,
-    ) -> Result<(), ScanError> {
-        self.visits += 1;
-        if self.visits == 4096 {
-            self.visits = 0;
-            if !(self.check_signals)() {
-                return Err(ScanError::Interrupted);
-            }
-        }
-        if index >= array.len() {
-            return Err(ScanError::Storage(
-                "nested Arrow child does not cover a reachable parent value",
-            ));
-        }
-        let node = if let Node::Nullable { nullable, inner } = node {
-            if array.is_null(index) {
-                return if *nullable {
-                    Ok(())
-                } else {
-                    self.record(ErrorCode::NullNotAllowed, depth)
-                };
-            }
-            inner
-        } else {
-            node
-        };
-        match node {
-            Node::Struct { fields, .. } => {
-                let value = array
-                    .as_any()
-                    .downcast_ref::<StructArray>()
-                    .ok_or(ScanError::Storage("nested Arrow struct downcast failed"))?;
-                for (field_index, field) in fields.iter().enumerate() {
-                    self.set_segment(depth, Segment::Field(field.name_id))?;
-                    self.scan_node(
-                        &field.node,
-                        value.column(field_index).as_ref(),
-                        index,
-                        depth + 1,
-                    )?;
-                }
-            }
-            Node::List {
-                minimum,
-                maximum,
-                item,
-            } => {
-                let value =
-                    array
-                        .as_any()
-                        .downcast_ref::<ListArray>()
-                        .ok_or(ScanError::Storage(
-                            "nested Arrow list must use the standard 32-bit List layout",
-                        ))?;
-                let offsets = value.value_offsets();
-                let checked = |offset| {
-                    usize::try_from(offset)
-                        .map_err(|_| ScanError::Storage("negative nested Arrow list offset"))
-                };
-                let start = checked(offsets[index])?;
-                let end = checked(offsets[index + 1])?;
-                let length = end.checked_sub(start).ok_or(ScanError::Storage(
-                    "nested Arrow list offsets are decreasing",
-                ))?;
-                if minimum.is_some_and(|limit| length < limit) {
-                    self.record(ErrorCode::MinLength, depth)?;
-                } else if maximum.is_some_and(|limit| length > limit) {
-                    self.record(ErrorCode::MaxLength, depth)?;
-                }
-                for (item_index, child_index) in (start..end).enumerate() {
-                    self.set_segment(depth, Segment::Index(item_index))?;
-                    self.scan_node(item, value.values().as_ref(), child_index, depth + 1)?;
-                }
-            }
-            Node::Scalar {
-                index: field_index, ..
-            } => {
-                if let Some(code) = scan_scalar(
-                    self.schema,
-                    *field_index,
-                    array,
-                    index,
-                    &mut self.workspace.pattern,
-                )? {
-                    self.record(code, depth)?;
-                }
-            }
-            Node::Nullable { .. } => {
-                return Err(ScanError::Storage("invalid compiled Arrow nullability"));
-            }
-        }
-        Ok(())
-    }
-
-    fn set_segment(&mut self, depth: usize, segment: Segment) -> Result<(), ScanError> {
-        let slot = self.path.get_mut(depth).ok_or(ScanError::Storage(
-            "nested Arrow path exceeds the compiled depth limit",
-        ))?;
-        *slot = segment;
-        Ok(())
-    }
-}
-
-fn scan_scalar(
-    schema: &CompiledSchema,
-    field_index: usize,
-    array: &dyn Array,
-    index: usize,
-    pattern: &mut PatternScratch,
-) -> Result<Option<ErrorCode>, ScanError> {
-    let field = schema.field(field_index).ok_or(ScanError::Storage(
-        "nested scalar points to an invalid compiled leaf",
-    ))?;
-    let primitive = field.spec().primitive;
-    if primitive.is_text() {
-        let bytes: &[u8] = match primitive {
-            licanius_core::PrimitiveType::Utf8 => array
-                .as_any()
-                .downcast_ref::<BinaryArray>()
-                .ok_or(ScanError::Storage("Arrow text storage downcast failed"))?
-                .value(index),
-            licanius_core::PrimitiveType::LargeUtf8 => array
-                .as_any()
-                .downcast_ref::<LargeBinaryArray>()
-                .ok_or(ScanError::Storage("Arrow text storage downcast failed"))?
-                .value(index),
-            _ => unreachable!(),
-        };
-        let text = std::str::from_utf8(bytes)
-            .map_err(|_| ScanError::Storage("invalid UTF-8 in Arrow string"))?;
-        if let Some(rules) = field.scalar_rules() {
-            let char_count = text.chars().count();
-            if let Some(code) = rules.check_text_prefix(text.chars(), char_count, text.len() as u64)
-            {
-                return Ok(Some(code));
-            }
-            if let Some(code) = rules
-                .check_text_tail(text, pattern)
-                .map_err(ScanError::Core)?
-            {
-                return Ok(Some(code));
-            }
-        }
-        return Ok(None);
-    }
-    if matches!(
-        primitive,
-        licanius_core::PrimitiveType::Binary | licanius_core::PrimitiveType::LargeBinary
-    ) {
-        let bytes: &[u8] = if primitive == licanius_core::PrimitiveType::Binary {
-            array
-                .as_any()
-                .downcast_ref::<BinaryArray>()
-                .ok_or(ScanError::Storage("Arrow binary storage downcast failed"))?
-                .value(index)
-        } else {
-            array
-                .as_any()
-                .downcast_ref::<LargeBinaryArray>()
-                .ok_or(ScanError::Storage("Arrow binary storage downcast failed"))?
-                .value(index)
-        };
-        if let Some(code) = field
-            .scalar_rules()
-            .and_then(|rules| rules.check_binary(bytes))
-        {
-            return Ok(Some(code));
-        }
-        return Ok(None);
-    }
-    let scalar = match primitive {
-        licanius_core::PrimitiveType::UInt8 => ScalarValue::Unsigned(primitive_value::<
-            arrow_array::types::UInt8Type,
-            _,
-        >(
-            array, index, |v| v as u64
-        )?),
-        licanius_core::PrimitiveType::UInt16 => {
-            ScalarValue::Unsigned(primitive_value::<arrow_array::types::UInt16Type, _>(
-                array,
-                index,
-                |v| v as u64,
-            )?)
-        }
-        licanius_core::PrimitiveType::UInt32 => {
-            ScalarValue::Unsigned(primitive_value::<arrow_array::types::UInt32Type, _>(
-                array,
-                index,
-                |v| v as u64,
-            )?)
-        }
-        licanius_core::PrimitiveType::UInt64 => ScalarValue::Unsigned(primitive_value::<
-            arrow_array::types::UInt64Type,
-            _,
-        >(
-            array, index, |v| v
-        )?),
-        licanius_core::PrimitiveType::Int8 => ScalarValue::Signed(primitive_value::<
-            arrow_array::types::Int8Type,
-            _,
-        >(array, index, |v| {
-            v as i64
-        })?),
-        licanius_core::PrimitiveType::Int16 => ScalarValue::Signed(primitive_value::<
-            arrow_array::types::Int16Type,
-            _,
-        >(array, index, |v| {
-            v as i64
-        })?),
-        licanius_core::PrimitiveType::Int32 => ScalarValue::Signed(primitive_value::<
-            arrow_array::types::Int32Type,
-            _,
-        >(array, index, |v| {
-            v as i64
-        })?),
-        licanius_core::PrimitiveType::Int64 => ScalarValue::Signed(primitive_value::<
-            arrow_array::types::Int64Type,
-            _,
-        >(array, index, |v| v)?),
-        licanius_core::PrimitiveType::Float32 => ScalarValue::Float(primitive_value::<
-            arrow_array::types::Float32Type,
-            _,
-        >(
-            array, index, |v| v as f64
-        )?),
-        licanius_core::PrimitiveType::Float64 => ScalarValue::Float(primitive_value::<
-            arrow_array::types::Float64Type,
-            _,
-        >(array, index, |v| v)?),
-        licanius_core::PrimitiveType::Bool => {
-            let values = array
-                .as_any()
-                .downcast_ref::<BooleanArray>()
-                .ok_or(ScanError::Storage("Arrow Boolean array downcast failed"))?;
-            ScalarValue::Boolean(values.value(index))
-        }
-        _ => {
-            return Err(ScanError::Storage("unsupported nested Arrow scalar"));
-        }
-    };
-    Ok(field.check_scalar(scalar))
-}
-
-fn primitive_value<A, T>(
-    array: &dyn Array,
-    index: usize,
-    convert: impl FnOnce(A::Native) -> T,
-) -> Result<T, ScanError>
-where
-    A: arrow_array::types::ArrowPrimitiveType,
-{
-    let values = array
-        .as_any()
-        .downcast_ref::<arrow_array::PrimitiveArray<A>>()
-        .ok_or(ScanError::Storage(
-            "nested Arrow primitive array downcast failed",
-        ))?;
-    Ok(convert(values.value(index)))
 }
 
 fn render_report(
     py: Python<'_>,
-    compiled: &CompiledSchema,
     nested: &NestedSchema,
     workspace: &Workspace,
     requested_workers: usize,
@@ -917,44 +441,22 @@ fn render_report(
         "effective_workers",
         usize::from(workspace.rows_examined != 0),
     )?;
-    if workspace.summarize {
+    if let Some(summary) = &workspace.counts {
         report.set_item("summary_bytes", capacity.summary_bytes)?;
-        let summary = PyList::empty(py);
-        for field in 0..workspace.root_fields {
-            for code_index in 0..ErrorCode::COUNT {
-                let count = workspace.counts[field * ErrorCode::COUNT + code_index];
-                if count == 0 {
-                    continue;
-                }
-                let code = error_from_index(code_index + 1).expect("valid summary code index");
-                let root = match nested.root() {
-                    Node::Struct { fields, .. } => fields[field].name_id,
-                    _ => unreachable!(),
-                };
-                let name = BoundedText::<256>::new(nested.name(root));
-                summary.append((
-                    Some(field as u32),
-                    Some(name.as_str()),
-                    code.as_str(),
-                    count,
-                ))?;
-            }
-        }
-        report.set_item("failure_summary", summary)?;
+        report.set_item(
+            "failure_summary",
+            render_failure_summary(py, summary, |index| nested.root_field_name(index))?,
+        )?;
     }
     let errors = PyList::empty(py);
     for issue in &workspace.issues {
-        let root = match nested.root() {
-            Node::Struct { fields, .. } => fields[issue.field_index as usize].name_id,
-            _ => unreachable!(),
-        };
-        let field = BoundedText::<256>::new(nested.name(root));
-        let (path, path_truncated) = path_to_tuple(
-            py,
-            &issue.path[..issue.path_len as usize],
-            |id| nested.name(id),
-            None,
-        )?;
+        let name = nested
+            .root_field_name(issue.field_index as usize)
+            .ok_or_else(|| {
+                NativeProducerError::new_err("nested Arrow issue references an invalid field")
+            })?;
+        let field = BoundedText::<256>::new(name);
+        let (path, path_truncated) = path_to_tuple(py, issue.path(), |id| nested.name(id), None)?;
         errors.append((
             issue.row,
             issue.field_index,
@@ -965,43 +467,5 @@ fn render_report(
         ))?;
     }
     report.set_item("errors", errors)?;
-    let _ = compiled;
     Ok(report.into())
-}
-
-fn error_from_index(index: usize) -> Option<ErrorCode> {
-    use ErrorCode::*;
-    Some(match index {
-        1 => NullNotAllowed,
-        2 => NonFinite,
-        3 => LowerBound,
-        4 => UpperBound,
-        5 => NotEqual,
-        6 => ForbiddenValue,
-        7 => NotMultipleOf,
-        8 => TypeMismatch,
-        9 => OutOfRange,
-        10 => InvalidToken,
-        11 => PrecisionLoss,
-        12 => MissingField,
-        13 => InvalidRow,
-        14 => ExtraField,
-        15 => InvalidKey,
-        16 => InvalidUnicode,
-        17 => MinLength,
-        18 => MaxLength,
-        19 => MinByteLength,
-        20 => MaxByteLength,
-        21 => Blank,
-        22 => PrefixMismatch,
-        23 => SuffixMismatch,
-        24 => SubstringMissing,
-        25 => NotInSet,
-        26 => PatternInputTooLong,
-        27 => PatternMismatch,
-        28 => InvalidEmail,
-        29 => InvalidUrl,
-        30 => InvalidUuid,
-        _ => return None,
-    })
 }

@@ -1,0 +1,565 @@
+//! Serial nested Arrow validation over imported, borrowed batches.
+use std::mem::size_of;
+
+use arrow_array::{
+    Array, BinaryArray, BooleanArray, LargeBinaryArray, ListArray, RecordBatch, StructArray,
+};
+
+use crate::nested::{MAX_SCHEMA_DEPTH as PATH_CAPACITY, Node, Segment};
+use crate::{
+    CompiledSchema, CoreError, ErrorCode, FailureCounts, PatternScratch, PrimitiveType,
+    ScalarValue, SchemaPlan, checked_count_add,
+};
+
+#[derive(Clone)]
+pub struct Issue {
+    pub row: u64,
+    pub field_index: u32,
+    pub code: ErrorCode,
+    path: [Segment; PATH_CAPACITY],
+    path_len: u8,
+}
+
+pub struct Workspace {
+    pub issues: Vec<Issue>,
+    pub counts: Option<FailureCounts>,
+    pattern: PatternScratch,
+    pub rows_examined: u64,
+    pub error_count: u64,
+    max_errors: usize,
+    pub capacity: WorkspaceEstimate,
+}
+
+#[derive(Clone, Copy)]
+pub struct WorkspaceEstimate {
+    pub required_bytes: usize,
+    pub report_bytes: usize,
+    pub sample_bytes: usize,
+    pub path_bytes: usize,
+    pub summary_bytes: usize,
+    pub schema_bytes: usize,
+    pub text_bytes: usize,
+}
+
+pub fn estimate_workspace(
+    schema: &CompiledSchema,
+    root_fields: usize,
+    schema_scratch: usize,
+    cap: usize,
+    summarize: bool,
+) -> Result<WorkspaceEstimate, CoreError> {
+    let summary = if summarize {
+        FailureCounts::required_bytes(root_fields, true)?
+    } else {
+        0
+    };
+    let text = PatternScratch::required_bytes(schema.max_pattern_states()).ok_or(
+        CoreError::InvalidOption("nested Arrow text workspace size overflow"),
+    )?;
+    WorkspaceEstimate::for_capacities(cap, cap, schema_scratch, summary, text)
+}
+
+impl WorkspaceEstimate {
+    fn for_capacities(
+        issue_capacity: usize,
+        schema_capacity: usize,
+        schema_scratch: usize,
+        summary_bytes: usize,
+        text_bytes: usize,
+    ) -> Result<Self, CoreError> {
+        let overflow = || CoreError::InvalidOption("nested Arrow workspace size overflow");
+        let report_bytes = size_of::<Workspace>();
+        let samples = issue_capacity
+            .checked_mul(size_of::<Issue>())
+            .ok_or_else(overflow)?;
+        let path_unit = size_of::<[Segment; PATH_CAPACITY]>();
+        let sampled_paths = issue_capacity.checked_mul(path_unit).ok_or_else(overflow)?;
+        let path_bytes = sampled_paths.checked_add(path_unit).ok_or_else(overflow)?;
+        let sample_bytes = samples.checked_sub(sampled_paths).ok_or_else(overflow)?;
+        let schema_bytes = SchemaPlan::for_cap(schema_capacity)?
+            .required_bytes
+            .checked_add(schema_scratch)
+            .ok_or_else(overflow)?;
+        let required_bytes = [
+            report_bytes,
+            sample_bytes,
+            path_bytes,
+            summary_bytes,
+            schema_bytes,
+            text_bytes,
+        ]
+        .into_iter()
+        .try_fold(0usize, usize::checked_add)
+        .ok_or_else(overflow)?;
+        Ok(Self {
+            required_bytes,
+            report_bytes,
+            sample_bytes,
+            path_bytes,
+            summary_bytes,
+            schema_bytes,
+            text_bytes,
+        })
+    }
+}
+
+impl Issue {
+    pub fn path(&self) -> &[Segment] {
+        &self.path[..usize::from(self.path_len)]
+    }
+}
+
+impl Workspace {
+    pub fn new(
+        schema: &CompiledSchema,
+        root_fields: usize,
+        cap: usize,
+        summarize: bool,
+        memory_budget: usize,
+        schema_capacity: usize,
+        schema_scratch: usize,
+    ) -> Result<Self, ScanError> {
+        let mut issues = Vec::new();
+        issues
+            .try_reserve_exact(cap)
+            .map_err(|_| ScanError::Allocation("could not reserve nested Arrow issue samples"))?;
+        let counts = summarize
+            .then(|| FailureCounts::try_new(root_fields, true))
+            .transpose()
+            .map_err(|error| match error {
+                CoreError::Reservation(_) => {
+                    ScanError::Allocation("could not reserve nested Arrow summary counters")
+                }
+                other => ScanError::Core(other),
+            })?;
+        let pattern =
+            PatternScratch::try_new(schema.max_pattern_states()).map_err(ScanError::Core)?;
+        let capacity = WorkspaceEstimate::for_capacities(
+            issues.capacity(),
+            schema_capacity,
+            schema_scratch,
+            counts.as_ref().map_or(0, FailureCounts::bytes),
+            pattern.bytes(),
+        )
+        .map_err(ScanError::Core)?;
+        if capacity.required_bytes > memory_budget {
+            return Err(ScanError::Core(CoreError::MemoryBudget {
+                required_bytes: capacity.required_bytes,
+                budget_bytes: memory_budget,
+            }));
+        }
+        Ok(Self {
+            issues,
+            counts,
+            pattern,
+            rows_examined: 0,
+            error_count: 0,
+            max_errors: cap,
+            capacity,
+        })
+    }
+
+    fn record(
+        &mut self,
+        row: u64,
+        field_index: u32,
+        code: ErrorCode,
+        path: &[Segment; PATH_CAPACITY],
+        path_len: usize,
+    ) -> Result<(), ScanError> {
+        self.error_count = checked_count_add(self.error_count, 1).ok_or(ScanError::Count(
+            "nested Arrow validation error count overflow",
+        ))?;
+        if self.issues.len() < self.max_errors {
+            self.issues.push(Issue {
+                row,
+                field_index,
+                code,
+                path: *path,
+                path_len: u8::try_from(path_len)
+                    .map_err(|_| ScanError::Count("nested Arrow path depth overflow"))?,
+            });
+        }
+        if let Some(counts) = &mut self.counts {
+            counts
+                .add(Some(field_index as usize), code, 1)
+                .map_err(ScanError::Core)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub enum ScanError {
+    Allocation(&'static str),
+    Storage(&'static str),
+    Count(&'static str),
+    Core(CoreError),
+    Interrupted,
+}
+
+pub fn scan_batch(
+    batch: &RecordBatch,
+    schema: &CompiledSchema,
+    root: &Node,
+    workspace: &mut Workspace,
+    check_signals: &mut dyn FnMut() -> bool,
+) -> Result<(), ScanError> {
+    BatchScan {
+        schema,
+        workspace,
+        check_signals,
+        visits: 0,
+        row: 0,
+        root_field: 0,
+        path: [Segment::Empty; PATH_CAPACITY],
+    }
+    .scan(batch, root)
+}
+
+struct BatchScan<'a> {
+    schema: &'a CompiledSchema,
+    workspace: &'a mut Workspace,
+    check_signals: &'a mut dyn FnMut() -> bool,
+    visits: usize,
+    row: u64,
+    root_field: u32,
+    path: [Segment; PATH_CAPACITY],
+}
+
+impl BatchScan<'_> {
+    fn scan(&mut self, batch: &RecordBatch, root: &Node) -> Result<(), ScanError> {
+        let Node::Struct { fields, .. } = root else {
+            return Err(ScanError::Storage("invalid compiled Arrow record root"));
+        };
+        if fields.len() != batch.num_columns() {
+            return Err(ScanError::Storage(
+                "imported Arrow batch does not match its checked nested schema",
+            ));
+        }
+        for index in 0..batch.num_rows() {
+            self.row = self.workspace.rows_examined;
+            for (field_index, field) in fields.iter().enumerate() {
+                self.root_field = field_index as u32;
+                self.path[0] = Segment::Field(field.name_id);
+                self.scan_node(&field.node, batch.column(field_index).as_ref(), index, 1)?;
+            }
+            self.workspace.rows_examined = self
+                .row
+                .checked_add(1)
+                .ok_or(ScanError::Count("nested Arrow row count overflow"))?;
+        }
+        Ok(())
+    }
+
+    fn record(&mut self, code: ErrorCode, depth: usize) -> Result<(), ScanError> {
+        self.workspace
+            .record(self.row, self.root_field, code, &self.path, depth)
+    }
+
+    fn scan_node(
+        &mut self,
+        node: &Node,
+        array: &dyn Array,
+        index: usize,
+        depth: usize,
+    ) -> Result<(), ScanError> {
+        self.visits += 1;
+        if self.visits == 4096 {
+            self.visits = 0;
+            if !(self.check_signals)() {
+                return Err(ScanError::Interrupted);
+            }
+        }
+        if index >= array.len() {
+            return Err(ScanError::Storage(
+                "nested Arrow child does not cover a reachable parent value",
+            ));
+        }
+        let node = if let Node::Nullable { nullable, inner } = node {
+            if array.is_null(index) {
+                return if *nullable {
+                    Ok(())
+                } else {
+                    self.record(ErrorCode::NullNotAllowed, depth)
+                };
+            }
+            inner
+        } else {
+            node
+        };
+        match node {
+            Node::Struct { fields, .. } => {
+                let value = array
+                    .as_any()
+                    .downcast_ref::<StructArray>()
+                    .ok_or(ScanError::Storage("nested Arrow struct downcast failed"))?;
+                for (field_index, field) in fields.iter().enumerate() {
+                    self.set_segment(depth, Segment::Field(field.name_id))?;
+                    self.scan_node(
+                        &field.node,
+                        value
+                            .columns()
+                            .get(field_index)
+                            .ok_or(ScanError::Storage(
+                                "nested Arrow struct does not match the compiled fields",
+                            ))?
+                            .as_ref(),
+                        index,
+                        depth + 1,
+                    )?;
+                }
+            }
+            Node::List {
+                minimum,
+                maximum,
+                item,
+            } => {
+                let value =
+                    array
+                        .as_any()
+                        .downcast_ref::<ListArray>()
+                        .ok_or(ScanError::Storage(
+                            "nested Arrow list must use the standard 32-bit List layout",
+                        ))?;
+                let offsets = value.value_offsets();
+                let checked = |offset| {
+                    usize::try_from(offset)
+                        .map_err(|_| ScanError::Storage("negative nested Arrow list offset"))
+                };
+                let start = checked(offsets[index])?;
+                let end = checked(offsets[index + 1])?;
+                let length = end.checked_sub(start).ok_or(ScanError::Storage(
+                    "nested Arrow list offsets are decreasing",
+                ))?;
+                if minimum.is_some_and(|limit| length < limit) {
+                    self.record(ErrorCode::MinLength, depth)?;
+                } else if maximum.is_some_and(|limit| length > limit) {
+                    self.record(ErrorCode::MaxLength, depth)?;
+                }
+                for (item_index, child_index) in (start..end).enumerate() {
+                    self.set_segment(depth, Segment::Index(item_index))?;
+                    self.scan_node(item, value.values().as_ref(), child_index, depth + 1)?;
+                }
+            }
+            Node::Scalar {
+                index: field_index, ..
+            } => {
+                if let Some(code) = scan_scalar(
+                    self.schema,
+                    *field_index,
+                    array,
+                    index,
+                    &mut self.workspace.pattern,
+                )? {
+                    self.record(code, depth)?;
+                }
+            }
+            Node::Nullable { .. } => {
+                return Err(ScanError::Storage("invalid compiled Arrow nullability"));
+            }
+        }
+        Ok(())
+    }
+
+    fn set_segment(&mut self, depth: usize, segment: Segment) -> Result<(), ScanError> {
+        let slot = self.path.get_mut(depth).ok_or(ScanError::Storage(
+            "nested Arrow path exceeds the compiled depth limit",
+        ))?;
+        *slot = segment;
+        Ok(())
+    }
+}
+
+fn scan_scalar(
+    schema: &CompiledSchema,
+    field_index: usize,
+    array: &dyn Array,
+    index: usize,
+    pattern: &mut PatternScratch,
+) -> Result<Option<ErrorCode>, ScanError> {
+    let field = schema.field(field_index).ok_or(ScanError::Storage(
+        "nested scalar points to an invalid compiled leaf",
+    ))?;
+    let primitive = field.spec().primitive;
+    if primitive.is_text() {
+        let bytes: &[u8] = match primitive {
+            PrimitiveType::Utf8 => array
+                .as_any()
+                .downcast_ref::<BinaryArray>()
+                .ok_or(ScanError::Storage("Arrow text storage downcast failed"))?
+                .value(index),
+            PrimitiveType::LargeUtf8 => array
+                .as_any()
+                .downcast_ref::<LargeBinaryArray>()
+                .ok_or(ScanError::Storage("Arrow text storage downcast failed"))?
+                .value(index),
+            _ => return Err(ScanError::Storage("unsupported Arrow text storage")),
+        };
+        let text = std::str::from_utf8(bytes)
+            .map_err(|_| ScanError::Storage("invalid UTF-8 in Arrow string"))?;
+        if let Some(rules) = field.scalar_rules() {
+            let char_count = text.chars().count();
+            if let Some(code) = rules.check_text_prefix(text.chars(), char_count, text.len() as u64)
+            {
+                return Ok(Some(code));
+            }
+            if let Some(code) = rules
+                .check_text_tail(text, pattern)
+                .map_err(ScanError::Core)?
+            {
+                return Ok(Some(code));
+            }
+        }
+        return Ok(None);
+    }
+    if matches!(
+        primitive,
+        PrimitiveType::Binary | PrimitiveType::LargeBinary
+    ) {
+        let bytes: &[u8] = if primitive == PrimitiveType::Binary {
+            array
+                .as_any()
+                .downcast_ref::<BinaryArray>()
+                .ok_or(ScanError::Storage("Arrow binary storage downcast failed"))?
+                .value(index)
+        } else {
+            array
+                .as_any()
+                .downcast_ref::<LargeBinaryArray>()
+                .ok_or(ScanError::Storage("Arrow binary storage downcast failed"))?
+                .value(index)
+        };
+        if let Some(code) = field
+            .scalar_rules()
+            .and_then(|rules| rules.check_binary(bytes))
+        {
+            return Ok(Some(code));
+        }
+        return Ok(None);
+    }
+    let scalar = match primitive {
+        PrimitiveType::UInt8 => ScalarValue::Unsigned(primitive_value::<
+            arrow_array::types::UInt8Type,
+            _,
+        >(array, index, |v| v as u64)?),
+        PrimitiveType::UInt16 => ScalarValue::Unsigned(primitive_value::<
+            arrow_array::types::UInt16Type,
+            _,
+        >(array, index, |v| v as u64)?),
+        PrimitiveType::UInt32 => ScalarValue::Unsigned(primitive_value::<
+            arrow_array::types::UInt32Type,
+            _,
+        >(array, index, |v| v as u64)?),
+        PrimitiveType::UInt64 => ScalarValue::Unsigned(primitive_value::<
+            arrow_array::types::UInt64Type,
+            _,
+        >(array, index, |v| v)?),
+        PrimitiveType::Int8 => ScalarValue::Signed(primitive_value::<
+            arrow_array::types::Int8Type,
+            _,
+        >(array, index, |v| v as i64)?),
+        PrimitiveType::Int16 => ScalarValue::Signed(primitive_value::<
+            arrow_array::types::Int16Type,
+            _,
+        >(array, index, |v| v as i64)?),
+        PrimitiveType::Int32 => ScalarValue::Signed(primitive_value::<
+            arrow_array::types::Int32Type,
+            _,
+        >(array, index, |v| v as i64)?),
+        PrimitiveType::Int64 => ScalarValue::Signed(primitive_value::<
+            arrow_array::types::Int64Type,
+            _,
+        >(array, index, |v| v)?),
+        PrimitiveType::Float32 => ScalarValue::Float(primitive_value::<
+            arrow_array::types::Float32Type,
+            _,
+        >(array, index, |v| v as f64)?),
+        PrimitiveType::Float64 => ScalarValue::Float(primitive_value::<
+            arrow_array::types::Float64Type,
+            _,
+        >(array, index, |v| v)?),
+        PrimitiveType::Bool => {
+            let values = array
+                .as_any()
+                .downcast_ref::<BooleanArray>()
+                .ok_or(ScanError::Storage("Arrow Boolean array downcast failed"))?;
+            ScalarValue::Boolean(values.value(index))
+        }
+        _ => {
+            return Err(ScanError::Storage("unsupported nested Arrow scalar"));
+        }
+    };
+    Ok(field.check_scalar(scalar))
+}
+
+fn primitive_value<A, T>(
+    array: &dyn Array,
+    index: usize,
+    convert: impl FnOnce(A::Native) -> T,
+) -> Result<T, ScanError>
+where
+    A: arrow_array::types::ArrowPrimitiveType,
+{
+    let values = array
+        .as_any()
+        .downcast_ref::<arrow_array::PrimitiveArray<A>>()
+        .ok_or(ScanError::Storage(
+            "nested Arrow primitive array downcast failed",
+        ))?;
+    Ok(convert(values.value(index)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nested::{Field, NestedSchema};
+    use crate::{FieldRules, FieldSpec};
+    use arrow_array::Int64Array;
+    use std::{collections::HashMap, sync::Arc};
+
+    #[test]
+    fn borrowed_batches_keep_global_rows_and_cap_the_detail_prefix()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let schema = CompiledSchema::new(vec![FieldSpec {
+            name: "value".into(),
+            primitive: PrimitiveType::Int64,
+            nullable: false,
+            lower: None,
+            upper: None,
+            rules: FieldRules::default(),
+        }])?;
+        let root = Arc::new(Node::Struct {
+            fields: vec![Field {
+                name_id: 0,
+                node: Arc::new(Node::Nullable {
+                    nullable: false,
+                    inner: Arc::new(Node::Scalar { index: 0 }),
+                }),
+            }],
+            lookup: HashMap::from([("value".into(), 0)]),
+            max_key_chars: 5,
+        });
+        let nested = NestedSchema::new(root, vec!["value".into()], &schema)?;
+        assert_eq!(nested.max_active_slots(), 1);
+        // The source declares nullable storage. Logical validation still
+        // reports nulls under the non-nullable field.
+        let batch = RecordBatch::try_from_iter([(
+            "value",
+            Arc::new(Int64Array::from(vec![Some(1), None])) as Arc<dyn Array>,
+        )])?;
+        let estimate = estimate_workspace(&schema, 1, 0, 1, true)?;
+        let mut work = Workspace::new(&schema, 1, 1, true, estimate.required_bytes, 1, 0).unwrap();
+        scan_batch(&batch, &schema, nested.root(), &mut work, &mut || true).unwrap();
+        scan_batch(&batch, &schema, nested.root(), &mut work, &mut || true).unwrap();
+        assert_eq!((work.rows_examined, work.error_count), (4, 2));
+        assert_eq!(work.issues.len(), 1);
+        assert_eq!(work.issues[0].row, 1);
+        assert!(matches!(work.issues[0].path(), [Segment::Field(0)]));
+        assert_eq!(
+            work.counts.as_ref().unwrap().entries().collect::<Vec<_>>(),
+            [(Some(0), ErrorCode::NullNotAllowed, 2)],
+        );
+        Ok(())
+    }
+}

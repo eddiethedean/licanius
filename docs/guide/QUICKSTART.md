@@ -1,4 +1,4 @@
-# Start with Licanius 0.7.0
+# Start with Licanius
 
 Compile one schema and reuse it to check existing data. Choose [Arrow tables](#arrow-tables) for columnar input, [Python records](#python-records) for dictionaries, or the [JSON guide](JSON.md) for UTF-8 bytes. The [nested order example](#nested-records) shows how the same declaration checks lists of records. [Install and compatibility](INSTALL.md) · [Supported types](SCHEMAS.md#supported-types)
 
@@ -76,6 +76,8 @@ The second label contains three code points and six UTF-8 bytes. Use `MaxLength`
 
 
 ## Nested records
+
+Install the [Licanius 0.7.0 wheel](INSTALL.md#python-records) to run this example.
 
 Declare each product once, then reuse it as the item type of the order's list. This example checks matching Python and JSON records and locates a failure in the second product.
 

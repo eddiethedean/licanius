@@ -1,5 +1,8 @@
 import re
+import tomllib
 from pathlib import Path
+
+from scripts.prepare_docs import readme_docs_version
 
 
 def test_readme_python_examples(capsys):
@@ -20,33 +23,41 @@ def test_readme_python_examples(capsys):
         assert ("pa" in namespace) == uses_arrow
 
 
-def test_readme_json_benchmark_matches_release_evidence():
+def test_readme_nested_json_benchmark_matches_candidate_evidence():
     import gzip
     import json
 
     root = Path(__file__).resolve().parents[1]
     readme = (root / "README.md").read_text(encoding="utf-8")
     section = readme.split("</a>Benchmarks\n", 1)[1].split("\n## ", 1)[0]
-    with gzip.open(root / "docs/releases/0.6.0-optimized-linux-x86_64.json.gz", "rt") as handle:
+    evidence_path = root / "docs/benchmark-results/phase-0.7-json-ordered-number-implementation-macos-arm64.json.gz"
+    with gzip.open(evidence_path, "rt") as handle:
         evidence = json.load(handle)
-    assert evidence["distribution_manifest"]["version"] == "0.6.0"
-    runs = evidence["runs"]
-    primary = runs["primary"]
-    assert primary["rows"] == 1_000_000 and primary["mode"] == "strict"
-    for engine in ("native", "python_json_rows"):
-        median_ms = primary["medians"][engine]["median_ns"] / 1_000_000
-        assert f"**{median_ms:.3f} ms**" in section
-    assert {(run["error_count"], run["retained_errors"]) for run in primary["runs"]} == {(1000, 100)}
-    capacity, = set(evidence["summary"]["managed_bytes_at_100k_1m_5m"])
+    medians = evidence["medians_ms"]
+    primary = medians["selected_primary"]["primary"]["adopted"]
+    repeated = medians["msgspec"]["json_output:10000:valid:100"]
+    for samples in (primary, repeated["candidate/native_json"], repeated["candidate/msgspec_typed_dict"]):
+        assert f"{min(samples):.3f}–{max(samples):.3f} ms" in section
+    runs = evidence["controls"]["selected_primary"]["runs"]
+    assert {(run["findings"], len(run["retained_findings"])) for run in runs} == {(500, 100)}
+    cases = evidence["workspace"]["cases"]
+    compact = [case for case in cases if case["workload"] == "compact"]
+    assert {case["rows"] for case in compact} == {100_000, 1_000_000, 5_000_000}
+    capacity, = {run["managed_bytes"] for case in compact for run in case["runs"]["candidate/native_json"]}
     assert f"**{capacity:,} bytes**" in section
 
 
 def test_readme_badges_and_hosted_guide_links():
     root = Path(__file__).resolve().parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     readme = (root / "README.md").read_text(encoding="utf-8")
-    # Release copy can be staged before the package metadata is stamped.
-    version, = set(re.findall(r'"licanius==([0-9]+(?:\.[0-9]+)+)"', readme))
-    docs_url = f"https://licanius.readthedocs.io/en/v{version}/"
+    docs_version = readme_docs_version(readme)
+    assert docs_version is not None
+    docs_url = f"https://licanius.readthedocs.io/en/v{docs_version}/"
+    package_docs_url = f"https://licanius.readthedocs.io/en/v{project['version']}/"
+    assert project["urls"]["Documentation"] == package_docs_url
+    assert project["urls"]["Changelog"] == package_docs_url + "CHANGELOG/"
+    assert (root / f"docs/releases/{docs_version}.md").is_file()
     intro = readme.partition("\n## ")[0]
     badges = re.findall(r"\[!\[([^\]]+)\]\((https://[^)]+)\)\]\((https://[^)]+)\)", intro)
     assert {name for name, _, _ in badges} == {
@@ -58,6 +69,18 @@ def test_readme_badges_and_hosted_guide_links():
         assert docs_url + path in readme
     for link in re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", readme):
         assert link.startswith(docs_url)
+    assert not re.search(r"\]\((?:\./)?docs/", readme)
+
+
+def test_install_pins_match_documentation_version():
+    root = Path(__file__).resolve().parents[1]
+    docs_version = readme_docs_version((root / "README.md").read_text(encoding="utf-8"))
+    assert docs_version is not None
+    for path in ("README.md", "docs/guide/INSTALL.md"):
+        content = (root / path).read_text(encoding="utf-8")
+        assert set(re.findall(r'"licanius==([0-9]+(?:\.[0-9]+)+)"', content)) == {docs_version}
+    rust = (root / "docs/guide/RUST.md").read_text(encoding="utf-8")
+    assert f'licanius-core = "={docs_version}"' in rust
 
 
 def test_readme_benchmark_claims_match_versioned_evidence():

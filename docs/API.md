@@ -306,7 +306,7 @@ assert report.valid and normalized == [{"value": 2}]
     ) -> ValidationReport
     ~~~
 
-**Inputs** Exact built-in `bytes` containing one UTF-8 JSON array. Fields may use flat or supported nested declarations with numeric, Boolean, or text leaves. The source is borrowed for the call. `coerce=True` checks scalar conversions and returns a report. Strings, byte subclasses, mutable buffers, memory views, paths, and file-like objects are unsupported.
+**Inputs** Exact built-in `bytes` containing one UTF-8 JSON array. Version 0.6.0 supports flat schemas and 0.7.0 also supports nested declarations. Both versions accept numeric, Boolean, or text leaves. The source is borrowed for the call. `coerce=True` checks scalar conversions and returns a report. Strings, byte subclasses, mutable buffers, memory views, paths, and file-like objects are unsupported.
 
 **Returns** A `ValidationReport` with zero-based array row indices, exact counts, and the deterministic capped prefix. Non-object array elements produce one `invalid_row` finding. Missing keys, nullability, declared value rules and unexpected keys follow the compiled schema. Strict mode is the default.
 
@@ -453,10 +453,10 @@ else:
 | `field: str \| None` | Bounded external source name, if available |
 | `code: str` | Stable primary diagnostic code |
 | `path: tuple[str \| int, ...]` | Typed external field names and zero-based list indices. Flat-schema and root-shape issues have an empty path. |
-| `path_truncated: bool` | True when the path contains a shortened prefix |
+| `path_truncated: bool` | True when the retained tuple omits trailing segments or shortens a field name to fit the diagnostic budget |
 | `render_path() -> str` | Render external names and indices as `products[1].quantity`. Escaped names use quoted brackets, as in `["a.b"]`. The UTF-8 result fits in 256 bytes, including the ellipsis when shortened. |
 
-For a declared field with a `Column` mapping, `schema.fields[issue.field_index]` gives the top-level Python declaration name when `field_index` is present. In nested diagnostics, use `path` to locate the descendant by external names and indices.
+For a declared field with a `Column` mapping, `schema.fields[issue.field_index]` gives the top-level Python declaration name when `field_index` is present. Check `code` and `path_truncated` before following a nested path into the input. Even a complete path can describe an absent or invalid key. For `missing_field`, the final segment is the absent key. For `invalid_key`, the path identifies the containing dictionary. [Working with a report](guide/RESOURCES.md#working-with-a-report)
 
 | `SchemaReport` field | Meaning |
 |---|---|
@@ -548,7 +548,9 @@ Coercion validates token grammar before interpreting numeric value, then finite/
 | `field_order` | Relative ordering of unique common fields differs |
 | `physical_type` | Source child's physical type differs or is unsupported |
 
-Metadata issues appear in the table's order: duplicates by source index, missing fields by declaration index, extras by source index, then order and type mismatches by declaration index. Reports may contain independent issues for the same field.
+The table's name and order codes apply to top-level fields. Below a top-level field, a missing, extra, duplicate, or reordered struct child produces one `physical_type` issue for the enclosing field, as does a mismatched child type. Inspect `expected_type` and `actual_type` for the nested layouts. [Nested schema troubleshooting](guide/TROUBLESHOOTING.md#schemamismatcherror-or-an-invalid-schemareport)
+
+Metadata issues appear in the table's order. Duplicates and extras follow source order. Missing fields, order mismatches, and type mismatches follow declaration order within each code. Reports may contain independent issues for the same field.
 
 ## Exceptions
 

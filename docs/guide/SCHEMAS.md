@@ -40,6 +40,8 @@ Unsigned values range from 0 to `2**width - 1`; signed values from `-2**(width-1
 
 Use a `ValidationModel` or a required-key `TypedDict` as a field or list-item annotation. Nested declarations can share definitions and use acyclic forward references. A `TypedDict` can inherit required keys or mark keys explicitly with `Required[T]`. Every effective key must be required.
 
+If a deferred annotation refers to a function-local type, bind that type in the function that declares your `ValidationModel` and compile the model while that invocation is active. You can return and reuse the compiled schema. Annotations that only need class, module, or builtin names can also compile after the function returns. For a function-local `TypedDict` that uses local types, pass the actual types through the functional `TypedDict` form.
+
 ```python
 from typing import Annotated, TypedDict
 

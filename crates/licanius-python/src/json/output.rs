@@ -6,11 +6,9 @@ use licanius_core::ScalarValue;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyString};
 
-pub(super) enum OutputValue<'a> {
-    Null,
-    Text(&'a str),
-    Scalar(ScalarValue),
-}
+use super::nested::Output;
+use super::reader::JsonReader;
+use super::schema::OutputValue;
 
 const CACHED_TEXT_BYTES: usize = 32;
 
@@ -173,47 +171,73 @@ impl NestedOutputCache {
 }
 
 pub(super) struct JsonOutputBuilder<'py> {
-    rows: Bound<'py, PyList>,
+    py: Python<'py>,
+    rows: Option<Bound<'py, PyList>>,
+    values: Vec<Option<Py<PyAny>>>,
+    cache: OutputTextCache,
 }
 
 impl<'py> JsonOutputBuilder<'py> {
-    pub(super) fn new(py: Python<'py>) -> Self {
-        Self {
-            rows: PyList::empty(py),
-        }
+    pub(super) fn planned_bytes(fields: usize) -> Option<usize> {
+        size_of::<OutputTextCache>()
+            .checked_add(fields.checked_mul(size_of::<Option<Py<PyAny>>>())?)
     }
 
-    pub(super) fn stage(
-        &self,
-        slot: &mut Option<Py<PyAny>>,
-        cache: &mut OutputTextCache,
-        value: OutputValue<'_>,
-    ) -> PyResult<()> {
-        let py = self.rows.py();
+    pub(super) fn scratch_bytes(&self) -> usize {
+        size_of::<OutputTextCache>() + self.values.capacity() * size_of::<Option<Py<PyAny>>>()
+    }
+
+    pub(super) fn new(
+        py: Python<'py>,
+        fields: usize,
+    ) -> Result<Self, std::collections::TryReserveError> {
+        let mut values = Vec::new();
+        values.try_reserve_exact(fields)?;
+        values.resize_with(fields, || None);
+        Ok(Self {
+            py,
+            rows: Some(PyList::empty(py)),
+            values,
+            cache: OutputTextCache::default(),
+        })
+    }
+
+    pub(super) fn stage(&mut self, index: usize, value: OutputValue<'_>) -> PyResult<()> {
+        let slot = self
+            .values
+            .get_mut(index)
+            .ok_or_else(|| crate::errors::internal_error("invalid JSON output field"))?;
         *slot = Some(match value {
-            OutputValue::Null => py.None(),
-            OutputValue::Text(text) => cache.box_text(py, text)?,
-            OutputValue::Scalar(value) => box_scalar(py, value)?,
+            OutputValue::Null => self.py.None(),
+            OutputValue::Text(text) => self.cache.box_text(self.py, text)?,
+            OutputValue::Scalar(value) => box_scalar(self.py, value)?,
         });
         Ok(())
     }
 
-    pub(super) fn append_row(
-        &self,
-        field_keys: &[Py<PyString>],
-        values: &mut [Option<Py<PyAny>>],
-    ) -> PyResult<()> {
-        let py = self.rows.py();
-        let dictionary = PyDict::new(py);
-        for (key, value) in field_keys.iter().zip(values) {
-            let value = value.take().expect("valid JSON row has every schema field");
-            dictionary.set_item(key.bind(py), value.bind(py))?;
+    pub(super) fn append_row(&mut self, field_keys: &[Py<PyString>]) -> PyResult<()> {
+        let rows = self
+            .rows
+            .as_ref()
+            .ok_or_else(|| crate::errors::internal_error("JSON output was discarded"))?;
+        let dictionary = PyDict::new(self.py);
+        for (key, value) in field_keys.iter().zip(&mut self.values) {
+            let value = value.take().ok_or_else(|| {
+                crate::errors::internal_error("valid JSON row is missing an output field")
+            })?;
+            dictionary.set_item(key.bind(self.py), value.bind(self.py))?;
         }
-        self.rows.append(dictionary)
+        rows.append(dictionary)
     }
 
-    pub(super) fn into_rows(self) -> Py<PyList> {
-        self.rows.unbind()
+    pub(super) fn discard(&mut self) {
+        self.rows = None;
+        self.values.fill_with(|| None);
+        self.cache = OutputTextCache::default();
+    }
+
+    pub(super) fn into_rows(self) -> Option<Py<PyList>> {
+        self.rows.map(Bound::unbind)
     }
 }
 
@@ -238,5 +262,84 @@ pub(super) fn box_scalar(py: Python<'_>, value: ScalarValue) -> PyResult<Py<PyAn
             .to_owned()
             .into_any()
             .unbind()),
+    }
+}
+pub(super) struct PythonOutput<'py, 'schema>(
+    pub(super) Python<'py>,
+    pub(super) &'schema [Py<PyString>],
+    pub(super) NestedOutputCache,
+);
+
+impl<'py> Output for PythonOutput<'py, '_> {
+    const MATCH_ORDERED_PREFIXES: bool = true;
+    type Value = Bound<'py, PyAny>;
+    type Object = Bound<'py, PyDict>;
+    type List = Bound<'py, PyList>;
+    type Error = PyErr;
+
+    fn object(&self) -> Self::Object {
+        PyDict::new(self.0)
+    }
+
+    fn list(&self) -> Self::List {
+        PyList::empty(self.0)
+    }
+
+    fn object_value(&self, object: Self::Object) -> Self::Value {
+        object.into_any()
+    }
+
+    fn list_value(&self, list: Self::List) -> Self::Value {
+        list.into_any()
+    }
+
+    fn append(&self, list: &Self::List, value: Self::Value) -> PyResult<()> {
+        list.append(value)
+    }
+
+    #[inline(always)]
+    fn set(&self, object: &Self::Object, name_id: u32, value: Self::Value) -> PyResult<()> {
+        object.set_item(self.1[name_id as usize].bind(self.0), value)
+    }
+
+    #[inline(always)]
+    fn leaf(&self, index: usize, leaf: OutputValue<'_>) -> PyResult<Self::Value> {
+        match leaf {
+            OutputValue::Null => Ok(self.0.None().into_bound(self.0)),
+            OutputValue::Text(text) => self.2.text(self.0, index, text.as_bytes()),
+            OutputValue::Scalar(ScalarValue::Float(value)) => self.2.float(self.0, value),
+            OutputValue::Scalar(value) => {
+                box_scalar(self.0, value).map(|value| value.into_bound(self.0))
+            }
+        }
+    }
+
+    #[cold]
+    fn decoded_text(&self, index: usize, bytes: &[u8]) -> PyResult<Option<Self::Value>> {
+        self.2.text(self.0, index, bytes).map(Some)
+    }
+
+    #[inline(always)]
+    fn plain_text<F: FnMut() -> bool>(
+        &self,
+        index: usize,
+        reader: &mut JsonReader<'_, F>,
+        nonempty: bool,
+    ) -> PyResult<Option<Self::Value>> {
+        // Full cache hits equal previously validated bytes. Misses require a strict
+        // UTF-8 decode. On malformed input, defer to the scalar error path for offsets.
+        reader.try_decode_plain(nonempty, |bytes| match self.2.text(self.0, index, bytes) {
+            Ok(value) => Ok(Some(value)),
+            Err(error)
+                if error.is_instance_of::<pyo3::exceptions::PyUnicodeDecodeError>(self.0) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        })
+    }
+
+    fn discard(&self) {
+        self.2.discard();
     }
 }

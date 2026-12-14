@@ -383,3 +383,40 @@ def test_arrow_report_and_estimate_stay_on_the_public_baseline():
     assert report.managed_bytes == estimate.required_bytes
     assert report.capacities == estimate.categories
     assert sum(size for _, size in estimate.categories) == estimate.required_bytes
+
+
+@pytest.mark.parametrize("route", ["rows", "arrow"])
+def test_nested_summary_groups_codes_in_lexicographic_order(route):
+    class Nested(licanius.ValidationModel):
+        values: list[licanius.PositiveInt]
+
+    schema = Nested.compile()
+    if route == "arrow":
+        pa = pytest.importorskip("pyarrow")
+        source = pa.record_batch({"values": [[None, 0]]})
+        report = schema.validate_many(source, max_errors=1, summarize=True)
+    else:
+        report = schema.validate_rows([{"values": [None, 0]}], max_errors=1, summarize=True)
+
+    assert report.error_count == 2
+    assert [(issue.path, issue.code) for issue in report.errors] == [
+        (("values", 0), "null_not_allowed")
+    ]
+    assert [(item.field_index, item.code, item.count) for item in report.failure_summary] == [
+        (0, "lower_bound", 1),
+        (0, "null_not_allowed", 1),
+    ]
+
+
+@pytest.mark.parametrize("method", [name for name in PUBLIC_METHODS["CompiledSchema"] if name != "estimate_workspace"])
+def test_native_memory_budget_default_is_visible(method):
+    native = Model.compile()._native_schema
+    assert signature(getattr(native, method)).parameters["memory_budget"].default == 67_108_864
+
+
+@pytest.mark.parametrize("mode", ["json", "json_coerce", "json_output"])
+def test_native_json_workspace_rejects_summary(mode):
+    from licanius import _native
+
+    with pytest.raises(_native.NativeInvalidOptionError, match="summarize is unavailable"):
+        Model.compile()._native_schema.estimate_workspace(mode=mode, summarize=True)

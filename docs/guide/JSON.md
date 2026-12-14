@@ -52,6 +52,8 @@ Each object is checked against its declared schema. Keys remain required when th
 
 ## Validate nested order items
 
+Install the [Licanius 0.7.0 wheel](INSTALL.md#python-records) to run this example.
+
 Use a nested object or homogeneous list in the same top-level array. JSON supports numeric, Boolean, and text leaves. Use the [schema guide](SCHEMAS.md#nested-models-and-lists) for list rules and nullability.
 
 ~~~python

@@ -1,6 +1,6 @@
-# Install Licanius 0.7.0
+# Install Licanius
 
-Use CPython 3.11 or newer. Licanius wheels include the Rust extension. Flat and nested Python records and JSON need only Licanius. The Arrow quickstart also uses PyArrow as its CPU Arrow producer.
+Use CPython 3.11 or newer. Published Licanius wheels include the Rust extension and support flat and nested Python records and JSON without additional dependencies. The Arrow quickstart also uses PyArrow as its CPU Arrow producer.
 
 ## Install in a virtual environment
 
@@ -20,7 +20,7 @@ python -m pip install --only-binary=:all: "licanius==0.7.0"
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ```
 
-The check prints `0.7.0`. This is the path for native Windows ARM64. [Validate your first Python records](QUICKSTART.md#python-records) · [Validate JSON](JSON.md)
+The check prints `0.7.0`. This is the path for native Windows ARM64. [Python records quickstart](QUICKSTART.md#python-records) · [Nested quickstart](QUICKSTART.md#nested-records) · [JSON guide](JSON.md)
 
 ### Arrow tables, batches, and streams
 
@@ -31,7 +31,7 @@ python -m pip install --only-binary=:all: "licanius==0.7.0" "pyarrow==23.0.1"
 python -c "from importlib.metadata import version; import licanius, pyarrow; print(version('licanius'), pyarrow.__version__)"
 ```
 
-The check prints `0.7.0 23.0.1`. Other producers can provide compatible Arrow C Data or C Stream exports. [Validate your first Arrow table](QUICKSTART.md#arrow-tables)
+The check prints `0.7.0 23.0.1`. Other producers can provide compatible Arrow C Data or C Stream exports. [Arrow quickstart](QUICKSTART.md#arrow-tables)
 
 ## Tested compatibility
 

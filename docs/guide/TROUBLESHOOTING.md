@@ -16,6 +16,8 @@ Compare the source names, order, and physical types with the declaration. Inspec
 
 A common case is an inferred Arrow `Int64` column against a Licanius `UInt64` declaration. If the signed representation is correct, use `Int64`. If the pipeline requires unsigned values, convert the producer data explicitly with range checks before validating it. For text and binary columns, compare the 32- or 64-bit offset width. For encoded columns, match dictionary index or run-end width. For nested columns, check struct child order and types and use standard 32-bit-offset lists. [Worked Parquet example](PARQUET.md) · [Nested Arrow layouts](ARROW.md#nested-structs-and-lists) · [Encoded declarations](ARROW.md#encoded-columns)
 
+If your schema expects `Struct<city: Utf8, postalCode: Utf8>` for `shipping_address` and your Arrow source reverses the two children, the report shows one `physical_type` issue for `shipping_address`. Compare `issue.expected_type` with `issue.actual_type` for the child order. The `field_order` code applies to reordered top-level fields.
+
 ## UnsupportedInputError or invalid_row
 
 Use an Arrow table, batch, or stream with a compatible CPU Arrow export and a supported physical layout. Text and binary leaves require supported offset-based layouts. Malformed offsets and invalid UTF-8 in reachable Arrow strings are structural errors. Unsupported Arrow layouts can require explicit projection or conversion before validation. See the [Arrow input contract](ARROW.md#input-and-ownership) and [supported types](SCHEMAS.md#supported-types).

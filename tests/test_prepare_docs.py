@@ -6,10 +6,11 @@ import re
 import sys
 import weakref
 from io import StringIO
+from types import ModuleType
 
 import pytest
 
-from scripts.prepare_docs import MARKER, ROOT, homepage_metadata, prepare
+from scripts.prepare_docs import MARKER, ROOT, homepage_metadata, prepare, readme_docs_version
 
 
 def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
@@ -21,8 +22,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     home = (destination / "README.md").read_text(encoding="utf-8")
     assert "[API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
-    assert "[Reproduction commands](benchmarks/README.md#phase-06-native-flat-json)" in home
-    assert "[Method, memory measurements, and raw samples](docs/releases/0.6.0.md#linux-x86-64-performance)" in home
+    assert "[Reproduction commands](benchmarks/README.md#work-by-requested-output)" in home
+    assert "[Phase 0.7 measurements and raw data](docs/benchmark-results/phase-0.7-optimization.md#installed-ordered-numeric-fields)" in home
     assert "[Roadmap](ROADMAP.md)" in home
     assert "[Platform matrix](docs/guide/INSTALL.md#tested-compatibility)" in home
     assert "[Coercion guide](docs/guide/COERCION.md)" in home
@@ -32,7 +33,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Arrow validation](docs/guide/ARROW.md)" in home
     assert "[Memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
     assert "[Documentation](README.md)" in home
-    assert "https://licanius.readthedocs.io/en/v0.6.0/" not in home
+    assert "https://licanius.readthedocs.io/en/" not in home
     assert "[What's new in 0.5.0](docs/releases/0.5.0.md)" in home
     assert "[What's new in 0.6.0](docs/releases/0.6.0.md)" in home
     assert "[What's new in 0.7.0](docs/releases/0.7.0.md)" in home
@@ -42,7 +43,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Text and binary rules](docs/guide/SCHEMAS.md#text-binary-and-membership)" in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
-    assert frontmatter["licanius_release"] == "0.7.0"
+    assert frontmatter["licanius_release"] == readme_docs_version(original_readme.decode("utf-8"))
     assert (destination / f"docs/releases/{frontmatter['licanius_release']}.md").is_file()
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
     for heading, previous_slug in (
@@ -61,9 +62,9 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "native Windows ARM64" in install
     assert "[Python records quickstart](docs/guide/QUICKSTART.md#python-records)" in install
     assert [card["label"] for card in frontmatter["licanius_cards"]] == [
-        "Native JSON validation",
-        "Python decode and row validation",
-        "Native JSON managed workspace",
+        "Report on 500K nested JSON orders",
+        "Normalize 10K valid nested JSON orders",
+        "Nested JSON managed workspace",
     ]
     assert (destination / "docs/assets/licanius.css").is_file()
     assert (destination / "docs/assets/licanius-mark.svg").is_file()
@@ -157,7 +158,7 @@ def test_homepage_code_example_is_executable(capsys):
     assert example is not None
     code = html.unescape(re.sub(r"<[^>]+>", "", example.group(1)))
     exec(compile(code, "documentation homepage example", "exec"), {})
-    assert capsys.readouterr().out == "1\n"
+    assert capsys.readouterr().out == "products[1].quantity\n"
 
 
 @pytest.mark.parametrize("path", [
@@ -171,8 +172,9 @@ def test_homepage_code_example_is_executable(capsys):
     "docs/guide/ROWS.md",
     "docs/guide/COERCION.md",
     "docs/guide/RESOURCES.md",
+    "docs/releases/0.7.0.md",
 ])
-def test_user_guide_examples_work_in_isolation(path, capsys):
+def test_user_guide_examples_work_in_isolation(path, capsys, monkeypatch):
     markdown = (ROOT / path).read_text(encoding="utf-8")
     examples = re.findall(
         r"```python\n(.*?)\n```(?:\n\nExpected output:?\n\n```text\n(.*?)\n```)?",
@@ -181,7 +183,10 @@ def test_user_guide_examples_work_in_isolation(path, capsys):
     )
     assert examples
     for index, (example, expected) in enumerate(examples, start=1):
-        exec(compile(example, f"{path} example {index}", "exec"), {"__name__": "__main__"})
+        module = ModuleType(f"_licanius_docs_example_{index}")
+        with monkeypatch.context() as context:
+            context.setitem(sys.modules, module.__name__, module)
+            exec(compile(example, f"{path} example {index}", "exec"), vars(module))
         actual = capsys.readouterr().out.strip()
         if expected:
             assert actual == expected.strip()

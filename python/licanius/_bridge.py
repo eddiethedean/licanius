@@ -28,7 +28,7 @@ def _summary_option(summarize: object) -> None:
 
 
 def _capacities(
-    data: dict[str, typing.Any], *, rows: bool, json_mode: bool = False,
+    data: _native._CapacityData, *, rows: bool, json_mode: bool = False,
 ) -> tuple[tuple[str, int], ...]:
     capacities = [
         ("report", data["report_bytes"]),
@@ -41,8 +41,8 @@ def _capacities(
         ("sample_records", data["sample_bytes"]),
     ]
     if rows:
-        capacities.append(("extra_key_samples", data["extra_sample_bytes"]))
-        if data["conversion_bytes"]:
+        capacities.append(("extra_key_samples", data.get("extra_sample_bytes", 0)))
+        if data.get("conversion_bytes"):
             capacities.append(("conversion_values", data["conversion_bytes"]))
     capacities.append(("schema_compatibility", data["schema_bytes"]))
     if data.get("partition_bytes"):
@@ -70,7 +70,7 @@ def _capacities(
     return tuple(capacities)
 
 
-def _workspace_estimate_from_native(data: dict[str, typing.Any], mode: str, workers: int) -> _api.WorkspaceEstimate:
+def _workspace_estimate_from_native(data: _native._WorkspaceData, mode: str, workers: int) -> _api.WorkspaceEstimate:
     bound = data["effective_workers_upper_bound"]
     assumptions: tuple[str, ...]
     if mode.startswith("json"):
@@ -129,7 +129,7 @@ def _issue_factory() -> typing.Callable[..., _api.ValidationIssue]:
     return from_native
 
 
-def _report_from_native(data: dict[str, typing.Any]) -> _api.ValidationReport:
+def _report_from_native(data: _native._ValidationData) -> _api.ValidationReport:
     summary = data.get("failure_summary")
     return _api.ValidationReport(
         rows_examined=data["rows_examined"],
@@ -151,7 +151,7 @@ def _report_from_native(data: dict[str, typing.Any]) -> _api.ValidationReport:
 
 
 def _schema_issue_from_native(
-    item: dict[str, typing.Any], annotation_aliases: tuple[str | None, ...],
+    item: _native._SchemaIssueData, annotation_aliases: tuple[str | None, ...],
 ) -> _api.SchemaIssue:
     index = item["declaration_index"]
     alias = None
@@ -161,7 +161,7 @@ def _schema_issue_from_native(
 
 
 def _schema_report_from_native(
-    data: dict[str, typing.Any], annotation_aliases: tuple[str | None, ...],
+    data: _native._SchemaReportData, annotation_aliases: tuple[str | None, ...],
 ) -> _api.SchemaReport:
     capacities: tuple[tuple[str, int], ...] = (
         ("schema_report", data["report_bytes"]),

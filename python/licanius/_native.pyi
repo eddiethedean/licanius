@@ -1,25 +1,95 @@
 from collections.abc import Sequence
-from typing import Any, Final, TypeVar
+from typing import Final, Required, TypedDict, TypeVar, final
 
 from ._scalar_compiler import _ScalarRules
+
+__all__ = [
+    "NativeSchema", "render_issue_path", "NativeInvalidOptionError",
+    "NativeMemoryBudgetError", "NativeUnsupportedInputError",
+    "NativeSchemaMismatchError", "NativeProducerError", "NativeCountOverflowError",
+    "NativeLimitExceededError", "NativeSchemaError", "NativeJsonDocumentError",
+    "SAMPLE_BYTES", "REPORT_FIXED_BYTES", "FIELD_VIEW_BYTES",
+]
 
 _BoundDeclaration = tuple[str, bool] | None
 _StorageDeclaration = tuple[str, str] | None
 _FieldDeclaration = tuple[
     str, str, bool, _BoundDeclaration, _BoundDeclaration, Sequence[tuple[str, str]],
 ]
-_ReportData = dict[str, Any]
 _NormalizedRows = list[dict[str, object]] | None
 _Row = TypeVar("_Row")
 
+_Path = tuple[str | int, ...]
+_FlatIssue = tuple[int, int | None, str | None, str]
+_NestedIssue = tuple[int, int | None, str | None, str, _Path, bool]
+_FailureCount = tuple[int | None, str | None, str, int]
+
+class _CapacityData(TypedDict, total=False):
+    report_bytes: Required[int]
+    field_view_bytes: Required[int]
+    sample_bytes: Required[int]
+    schema_bytes: Required[int]
+    extra_sample_bytes: int
+    conversion_bytes: int
+    partition_bytes: int
+    scheduler_bytes: int
+    summary_bytes: int
+    text_scratch_bytes: int
+    json_string_scratch_bytes: int
+    json_duplicate_key_bytes: int
+    json_parser_state_bytes: int
+    dictionary_cache_bytes: int
+    report_fill_bytes: int
+    nested_path_bytes: int
+    json_member_span_bytes: int
+
+class _ValidationData(_CapacityData, total=False):
+    rows_examined: Required[int]
+    error_count: Required[int]
+    errors: Required[list[_FlatIssue | _NestedIssue]]
+    valid: Required[bool]
+    truncated: Required[bool]
+    managed_bytes: Required[int]
+    effective_workers: Required[int]
+    row_mode: bool
+    json_mode: bool
+    requested_workers: int
+    simd_backends: tuple[str, ...]
+    failure_summary: list[_FailureCount]
+
+class _WorkspaceData(_CapacityData):
+    required_bytes: int
+    estimate: str
+    effective_workers_upper_bound: int
+    mode: str
+
+class _SchemaIssueData(TypedDict):
+    code: str
+    name: str
+    declaration_index: int | None
+    source_index: int | None
+    expected_type: str | None
+    actual_type: str | None
+
+class _SchemaReportData(TypedDict, total=False):
+    issue_count: Required[int]
+    issues: Required[list[_SchemaIssueData]]
+    valid: Required[bool]
+    truncated: Required[bool]
+    managed_bytes: Required[int]
+    report_bytes: Required[int]
+    sample_bytes: Required[int]
+    schema_name_lookup_bytes: int
+
+@final
 class NativeSchema:
-    def __init__(
-        self,
+    def __new__(
+        cls,
         fields: Sequence[_FieldDeclaration],
         storage: Sequence[_StorageDeclaration] | None = None,
         scalar_rules: list[_ScalarRules | None] | None = None,
         nested_tree: object = None,
-    ) -> None: ...
+    ) -> NativeSchema: ...
     @property
     def prepared_scalar_bytes(self) -> int: ...
     def estimate_workspace(
@@ -28,14 +98,14 @@ class NativeSchema:
         mode: str = "arrow",
         workers: int = 1,
         summarize: bool = False,
-    ) -> _ReportData: ...
+    ) -> _WorkspaceData: ...
     def check_schema(
         self,
         metadata: object,
         *,
         max_errors: int = 100,
         memory_budget: int = 67_108_864,
-    ) -> _ReportData: ...
+    ) -> _SchemaReportData: ...
     def validate_many(
         self,
         source: object,
@@ -45,7 +115,7 @@ class NativeSchema:
         max_batches: int | None = None,
         workers: int = 1,
         summarize: bool = False,
-    ) -> _ReportData: ...
+    ) -> _ValidationData: ...
     def validate_rows(
         self,
         rows: object,
@@ -55,7 +125,7 @@ class NativeSchema:
         max_rows: int | None = None,
         coerce: bool = False,
         summarize: bool = False,
-    ) -> _ReportData: ...
+    ) -> _ValidationData: ...
     def validate_row(
         self,
         row: object,
@@ -64,7 +134,7 @@ class NativeSchema:
         memory_budget: int = 67_108_864,
         coerce: bool = False,
         summarize: bool = False,
-    ) -> _ReportData: ...
+    ) -> _ValidationData: ...
     def coerce_rows(
         self,
         rows: list[_Row],
@@ -73,7 +143,7 @@ class NativeSchema:
         memory_budget: int = 67_108_864,
         max_rows: int | None = None,
         summarize: bool = False,
-    ) -> tuple[_ReportData, _NormalizedRows]: ...
+    ) -> tuple[_ValidationData, _NormalizedRows]: ...
     def validate_json(
         self,
         source: object,
@@ -82,7 +152,7 @@ class NativeSchema:
         memory_budget: int = 67_108_864,
         max_rows: int | None = None,
         coerce: bool = False,
-    ) -> _ReportData: ...
+    ) -> _ValidationData: ...
     def coerce_json(
         self,
         source: object,
@@ -90,7 +160,7 @@ class NativeSchema:
         max_errors: int = 100,
         memory_budget: int = 67_108_864,
         max_rows: int | None = None,
-    ) -> tuple[_ReportData, _NormalizedRows]: ...
+    ) -> tuple[_ValidationData, _NormalizedRows]: ...
 
 class NativeInvalidOptionError(ValueError): ...
 class NativeMemoryBudgetError(Exception): ...

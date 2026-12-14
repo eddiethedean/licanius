@@ -2,50 +2,11 @@
 
 use std::fmt::Write as _;
 
-use licanius_core::BoundedText;
 use pyo3::prelude::*;
 use pyo3::types::{PyInt, PyString, PyTuple};
 
-pub(crate) const PATH_BYTES: usize = 256;
+use licanius_core::nested::{CapturedName, PATH_BYTES, Segment};
 const MARKER: &str = "…";
-
-#[derive(Clone, Copy, Default)]
-pub(crate) enum Segment {
-    #[default]
-    Empty,
-    Field(u32),
-    Index(usize),
-    Extra,
-}
-
-#[derive(Clone)]
-pub(crate) struct CapturedName {
-    text: BoundedText<PATH_BYTES>,
-    truncated: bool,
-}
-
-impl CapturedName {
-    pub(crate) fn new(text: &str) -> Self {
-        Self {
-            text: BoundedText::new(text),
-            truncated: text.len() > PATH_BYTES,
-        }
-    }
-
-    pub(crate) fn display(&self) -> &str {
-        self.text.as_str()
-    }
-
-    fn part(&self) -> Part<'_> {
-        let text = self.display();
-        let prefix = if self.truncated {
-            &text[..text.len() - MARKER.len()]
-        } else {
-            text
-        };
-        Part::Name(prefix, self.truncated)
-    }
-}
 
 #[derive(Clone, Copy)]
 enum Part<'a> {
@@ -140,7 +101,16 @@ pub(crate) fn path_to_tuple<'a, 'py>(
     let parts = segments.iter().filter_map(|segment| match *segment {
         Segment::Field(id) => Some(Part::Name(field_name(id), false)),
         Segment::Index(index) => Some(Part::Index(index)),
-        Segment::Extra => extra.map(CapturedName::part),
+        Segment::Extra => extra.map(|name| {
+            let text = name.display();
+            let truncated = name.truncated();
+            let prefix = if truncated {
+                &text[..text.len() - MARKER.len()]
+            } else {
+                text
+            };
+            Part::Name(prefix, truncated)
+        }),
         Segment::Empty => None,
     });
     let missing_extra =

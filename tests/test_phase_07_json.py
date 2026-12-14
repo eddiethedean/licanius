@@ -758,6 +758,34 @@ def test_nested_json_short_keys_in_unordered_tail_preserve_diagnostics(alias_wid
         assert (error.value.code, error.value.byte_offset) == ("invalid_utf8", len(prefix) + 2)
 
 
+@pytest.mark.parametrize(
+    ("before", "after"),
+    ((b"", b',"middle":2,"last":4'), (b'"last":4,', b',"middle":2')),
+)
+def test_nested_json_requires_escaping_control_bytes_in_declared_keys(before, after):
+    class Item(ValidationModel):
+        alias: Annotated[int, Column("a\x01b")]
+        middle: int
+        last: int
+
+    class Record(ValidationModel):
+        item: Item
+
+    schema = Record.compile()
+    payload = b'[{"item":{' + before + br'"a\u0001b":1' + after + b"}}]"
+    report, rows = schema.coerce_json(payload)
+    assert report.valid
+    assert rows == [{"item": {"a\x01b": 1, "middle": 2, "last": 4}}]
+    malformed = payload.replace(br"\u0001", b"\x01")
+    for validate in json_routes(schema).values():
+        with pytest.raises(JsonDocumentError) as error:
+            validate(malformed, max_errors=0)
+        assert (error.value.code, error.value.byte_offset) == (
+            "invalid_json",
+            malformed.index(b"\x01"),
+        )
+
+
 def test_nested_json_member_whitespace_and_invalid_value_offsets():
     schema = JsonItems.compile()
     for validate in json_routes(schema).values():

@@ -46,7 +46,11 @@ Nested Arrow calls reserve for one serial scan at any requested worker ceiling. 
 
 ## Working with a report
 
-Ordinary invalid records or values return `ValidationReport` rather than throwing. Check `valid`, `rows_examined`, `error_count`, `errors`, `truncated`, and `managed_bytes`. Error rows are global zero-based indices; field indices refer to declaration order. The retained prefix is deterministic. For nested issues, `path` contains typed field names and list indices. `render_path()` escapes field names and bounds the displayed path to 256 UTF-8 bytes. `report.raise_for_errors()` raises `ValidationError` with the same report, without rescanning.
+Ordinary invalid records or values return `ValidationReport`. Check `valid`, `rows_examined`, `error_count`, `errors`, `truncated`, and `managed_bytes`. Error rows are global zero-based indices and field indices refer to declaration order. The retained prefix is deterministic. `report.raise_for_errors()` raises `ValidationError` with the same report, without rescanning.
+
+For nested issues, `path` contains typed field names and zero-based list indices. `render_path()` escapes field names and fits the display in 256 UTF-8 bytes, including the ellipsis for shortened paths. If `issue.path_truncated` is true, the tuple may also contain a shortened field name or omit trailing segments. For example, an unexpected key made up of 300 ASCII letters can appear in the tuple as a shorter string. Treat that path as diagnostic context and skip direct lookup in the input. `report.truncated` separately indicates that the report omitted some findings.
+
+Check `issue.code` even when `issue.path_truncated` is false. A `missing_field` at `("shipping_address", "postalCode")` means `postalCode` is absent. An `invalid_key` at `("shipping_address",)` identifies the dictionary containing an invalid key. For a nested shape issue, an untruncated empty path identifies the root.
 
 Arrow schema incompatibility, unsupported inputs, invalid arguments, resource exhaustion and producer errors are exceptions, not ordinary invalid-data reports. The [API reference](../API.md) lists all fields, codes and exceptions.
 

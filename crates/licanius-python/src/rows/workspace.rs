@@ -8,8 +8,8 @@ use pyo3::types::{PyDict, PyList, PyString};
 use std::mem::size_of;
 
 use super::text::TextScratch;
-use crate::diagnostic_path::CapturedName;
 use crate::reports::{render_failure_summary, set_validation_report_summary};
+use licanius_core::nested::CapturedName;
 
 #[derive(Clone, Copy)]
 pub(crate) enum RowWorkspaceMode {
@@ -346,7 +346,9 @@ pub(super) fn row_report_to_dict(
         output.set_item("summary_bytes", summary.bytes())?;
         output.set_item(
             "failure_summary",
-            render_failure_summary(py, summary, schema.fields())?,
+            render_failure_summary(py, summary, |index| {
+                schema.fields().get(index).map(|field| field.name.as_str())
+            })?,
         )?;
     }
     Ok(output.into())

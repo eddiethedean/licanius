@@ -9,10 +9,12 @@ use std::hash::BuildHasher;
 use std::mem::size_of;
 use std::num::NonZeroU16;
 
-use crate::scalar_conversion::JsonNumberKind;
+use licanius_core::scalar_conversion::JsonNumberKind;
 
 const MAX_RECORD_BYTES: usize = 1_048_576;
 const MAX_STRING_TOKEN_BYTES: usize = 262_144;
+// The quotes count toward the string token limit.
+pub(super) const MAX_UNESCAPED_KEY_BYTES: usize = MAX_STRING_TOKEN_BYTES - 2;
 // Includes the closing quote. The opening quote also counts toward the token limit.
 const STRING_BORROW_LOOKAHEAD: usize = 128;
 const _: () = assert!(
@@ -26,6 +28,36 @@ const MAX_RECORD_MEMBERS: usize = 4_096;
 const FRAME_CAPACITY: usize = MAX_DEPTH + 1;
 const LINEAR_KEYS: usize = 16;
 const KEY_BUCKETS: usize = MAX_RECORD_MEMBERS * 2;
+
+/// A short key, colon, and value opener. Zero marks any number starter.
+#[derive(Clone, Copy)]
+pub(super) struct FieldPrefix {
+    token: [u8; 16],
+    mask: [u8; 16],
+    width: u8,
+}
+
+impl FieldPrefix {
+    pub(super) fn new(name: &str, opener: u8) -> Option<Self> {
+        // Two quotes, the colon and the first byte of the value require four bytes.
+        if name.len() > 12 {
+            return None;
+        }
+        let width = name.len() + 4;
+        let mut token = [0; 16];
+        token[0] = b'"';
+        token[1..1 + name.len()].copy_from_slice(name.as_bytes());
+        token[1 + name.len()..width - 1].copy_from_slice(b"\":");
+        token[width - 1] = opener;
+        let mut mask = [0; 16];
+        mask[..width - usize::from(opener == 0)].fill(255);
+        Some(Self {
+            token,
+            mask,
+            width: width as u8,
+        })
+    }
+}
 
 #[derive(Debug)]
 pub(super) enum ReadError {
@@ -599,10 +631,11 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
                             Some(first as u32)
                         };
                         if let Some(scalar) = scalar {
-                            Self::append_scalar(
-                                workspace,
-                                char::from_u32(scalar).expect("valid JSON scalar"),
-                            );
+                            if let Some(ch) = char::from_u32(scalar) {
+                                Self::append_scalar(workspace, ch);
+                            } else {
+                                invalid_unicode.get_or_insert(escape_offset);
+                            }
                         }
                     }
                     _ => {
@@ -783,7 +816,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         let start = self.cursor;
         let kind = self.parse_number()?;
         let lexeme = std::str::from_utf8(&self.source[start..self.cursor])
-            .expect("JSON numbers contain only ASCII");
+            .map_err(|_| self.syntax_error_at(start))?;
         Ok((lexeme, kind))
     }
 
@@ -946,21 +979,14 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     /// Match a complete key, colon and value opener. Leave the opener for
     /// its value reader. A miss changes neither the cursor nor the member count.
     #[inline(always)]
-    pub(super) fn match_field_prefix(
-        &mut self,
-        prefix: &crate::rows::nested::JsonFieldPrefix,
-    ) -> Result<bool, ReadError> {
+    pub(super) fn match_field_prefix(&mut self, prefix: &FieldPrefix) -> Result<bool, ReadError> {
         let n = usize::from(prefix.width);
         let Some(chunk) = self.source[self.cursor..].first_chunk::<16>() else {
             return Ok(false);
         };
         let diff = u128::from_le_bytes(*chunk) ^ u128::from_le_bytes(prefix.token);
         let n = if diff & u128::from_le_bytes(prefix.mask) == 0 {
-            if matches!(
-                prefix.kind,
-                crate::rows::nested::JsonPrefixValue::Number { .. }
-            ) && !matches!(chunk[n - 1], b'-' | b'0'..=b'9')
-            {
+            if prefix.token[n - 1] == 0 && !matches!(chunk[n - 1], b'-' | b'0'..=b'9') {
                 return Ok(false);
             }
             n
@@ -1003,7 +1029,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
     pub(super) fn match_key(&mut self, name: &str) -> Result<Option<usize>, ReadError> {
         let start = self.cursor;
         let width = name.len() + 2;
-        if width > MAX_STRING_TOKEN_BYTES || !self.fits_record(width) {
+        if name.len() > MAX_UNESCAPED_KEY_BYTES || !self.fits_record(width) {
             return Ok(None);
         }
         let Some(token) = self.source.get(start..start + width) else {

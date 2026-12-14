@@ -7,10 +7,10 @@ mod dispatch;
 mod errors;
 mod json;
 mod native_schema;
+mod nested_schema;
 mod protocol;
 mod reports;
 mod rows;
-mod scalar_conversion;
 mod scalar_declarations;
 
 use errors::{

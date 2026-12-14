@@ -12,10 +12,16 @@ mod encoded;
 mod error;
 mod execution;
 mod formats;
+#[doc(hidden)]
+pub mod nested;
+#[doc(hidden)]
+pub mod nested_arrow;
 mod numeric;
 mod pattern;
 mod report;
 mod report_prefix;
+#[doc(hidden)]
+pub mod scalar_conversion;
 mod scalar_rules;
 mod schema;
 mod schema_match;

@@ -48,7 +48,7 @@ The canonical descriptor names for later types are finalized in their introducti
 
 `Annotated[float, Range(0, 100)]` and `Annotated[Float64, Range(0, 100)]` use the same validation rules; supported `T | None` / `Optional[T]` or `Nullable()` preserves required-field nullability. Compiler tests must verify equivalent descriptors, report/count/managed-budget behavior, and rejection for each alias and its explicit counterpart. Unsupported aliases fail explicitly before consuming input.
 
-Illustrative future schema (requires 0.7):
+Example schema for 0.7
 
 ```python
 class Employee(ValidationModel):
@@ -87,7 +87,7 @@ Version 0.5.0 adds the string, binary and membership rules below. Later names ar
 - Membership and enum rules compare exact canonical values under the existing null/type rules. Format checks validate syntax according to documented version/variant policies; they do not perform DNS, HTTP requests, email delivery checks, normalization or parsing to a different type. Extents such as accepted URL schemes/UUID spellings/email syntax are documented before release. Unsupported representations fail explicitly.
 - Reusable aliases compose canonical types with constraints exactly like `Annotated`, preserve the physical width and user-specified additional constraints, and incur no per-row alias dispatch. Alias normalization and all applicable constraints have identical acceptance and diagnostics to the explicit schema.
 
-Illustrative future schema (requires 0.7):
+Example schema for 0.7
 
 ```python
 class Employee(ValidationModel):
@@ -172,7 +172,7 @@ Host-language mappings and discriminated unions require dedicated decisions and 
 
 ### Planned Arrow collections and encodings (0.15–0.16)
 
-- Extend the planned 0.7 traversal to each reachable logical occurrence. A shared physical slot can contribute one primary failure at each reachable logical path. Keep global row and declared field order, then traverse list positions and map entries in their stored logical order. Within a map entry, visit the key before the value. A union visits its active variant. Dictionary indices, physical child offsets and run indices are storage coordinates. Render diagnostics using the logical position and typed path segments.
+- Extend the 0.7 traversal to each reachable logical occurrence. A shared physical slot can contribute one primary failure at each reachable logical path. Keep global row and declared field order, then traverse list positions and map entries in their stored logical order. Within a map entry, visit the key before the value. A union visits its active variant. Dictionary indices, physical child offsets and run indices are storage coordinates. Render diagnostics using the logical position and typed path segments.
 - Check structural metadata required for safe traversal under the producer trust contract before using it. An invalid live reference, inconsistent child layout or overflowing coordinate is a structural failure at any cap. User rules visit values reachable through present parents and active variants. A null parent follows its own nullability rule and suppresses descendant rule failures. Define layout-specific checks on unused storage in the phase plan so structural conformance is independent of which user rules are present.
 - Count every reachable failure with checked arithmetic and retain the same capped prefix across batches, slices and supported workers. Reserve bounded traversal state and diagnostics. Treat any separately budgeted rule state and producer or normalized output allocations according to their own contracts. Measure reuse and amplification from overlapping views, repeated dictionary references and clipped runs without materializing their logical expansion.
 
@@ -225,7 +225,7 @@ Float-target decimal strings use correctly rounded float-text parsing per the de
 ### 0.6 native flat JSON
 
 - Accept exact built-in UTF-8 `bytes` containing one top-level array for a flat text, Boolean or numeric record schema, including an empty array. Match decoded external field names exactly. Distinguish a missing required key from explicit null. A valid non-object element contributes one `invalid_row`. Each undeclared key contributes one `extra_field` in source order after declared-field findings. A syntactically valid unpaired surrogate escape in a declared text field contributes `invalid_unicode`.
-- The candidate `validate_json` method checks integer tokens for integer targets and fraction or exponent tokens for floating-point targets, preserving full integer magnitude. Cross-kind numeric inputs give `type_mismatch` in strict mode. Use `coerce=True` for explicit coercibility checks. The candidate `coerce_json` method returns canonical Python rows with external keys in schema order after full success.
+- The `validate_json` method checks integer tokens for integer targets and fraction or exponent tokens for floating-point targets, preserving full integer magnitude. Cross-kind numeric inputs give `type_mismatch` in strict mode. Use `coerce=True` for explicit coercibility checks. The candidate `coerce_json` method returns canonical Python rows with external keys in schema order after full success.
 - Check syntax, duplicate keys and parser limits even inside ignored values. Document errors carry a stable code and byte offset. Report-only validation avoids intermediate Python row trees. In both modes, `max_rows` counts all array elements. At exact capacity, validate the closing delimiter and trailing input. An extra element starter raises `LimitExceededError` before scanning that element. Reserve managed scratch separately from caller bytes and Python output. See the [0.6 API, errors and limits](phases/0.6.md#1-input-and-output).
 
 ### 0.8 strict Arrow temporal and decimal validation

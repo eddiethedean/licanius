@@ -139,8 +139,8 @@ impl TextScratch {
                 pyo3::exceptions::PyOverflowError::new_err("UTF-8 length overflow")
             })?;
         }
-        let chars =
-            (0..count).map(|index| char::from_u32(read(index)).expect("verified Unicode scalar"));
+        // The first pass verified every code point in this exact immutable string.
+        let chars = (0..count).filter_map(|index| char::from_u32(read(index)));
         let code = rules
             .check_text_prefix(chars.clone(), count, bytes)
             .or_else(|| rules.check_text_size(bytes));
@@ -154,7 +154,8 @@ impl TextScratch {
             self.staging
                 .extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
         }
-        let value = std::str::from_utf8(&self.staging).expect("only encoded Unicode scalars");
+        let value = std::str::from_utf8(&self.staging)
+            .map_err(|error| pyo3::exceptions::PyUnicodeError::new_err(error.to_string()))?;
         rules
             .check_text_tail(value, &mut self.regex)
             .map_err(invalid_option)

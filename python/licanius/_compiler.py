@@ -3,11 +3,11 @@ from __future__ import annotations
 import inspect
 import math
 import struct
-import sys
 import types
 import typing
-from typing import Annotated, ClassVar, TypeGuard, get_args, get_origin, get_type_hints
+from typing import Annotated, ClassVar, TypeGuard, get_args, get_origin
 
+from ._annotations import _resolved_type_hints
 from ._scalar_compiler import BUDGET, VARIABLE, _ScalarRules, is_scalar_rule, lower_scalar_rules
 
 from . import (
@@ -95,66 +95,6 @@ def _bound_items(
         ):
             raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
     return annotation, nullable, metadata
-
-
-def _class_in_namespace(namespace: dict[str, object], class_path: list[str]) -> object:
-    declaration = namespace.get(class_path[0])
-    for name in class_path[1:]:
-        if not isinstance(declaration, type):
-            return None
-        declaration = vars(declaration).get(name)
-    return declaration
-
-
-def _resolved_type_hints(model: type) -> dict[str, object]:
-    """Resolve only module, class, and live lexical declaration bindings."""
-    module = sys.modules.get(model.__module__)
-    globalns = vars(module) if module is not None else {}
-    scopes = model.__qualname__.split(".<locals>.")
-    class_path = scopes[-1].split(".")
-    lexical_names = {
-        ".<locals>.".join(scopes[:depth])
-        for depth in range(1, len(scopes))
-    }
-
-    localns: dict[str, object] = {}
-    if lexical_names:
-        declaring_scope = ".<locals>.".join(scopes[:-1])
-        frames: dict[str, list[dict[str, object]]] = {}
-        frame = inspect.currentframe()
-        try:
-            while frame is not None:
-                name = frame.f_code.co_qualname
-                if frame.f_globals is globalns and name in lexical_names:
-                    frames.setdefault(name, []).append(frame.f_locals)
-                frame = frame.f_back
-        finally:
-            del frame
-
-        for name in sorted(frames, key=len):
-            candidates = frames[name]
-            if name == declaring_scope:
-                # Another invocation of the same function can be on the
-                # stack. Use the invocation that actually holds this class.
-                owners = [
-                    namespace for namespace in candidates
-                    if any(value is model for value in namespace.values())
-                    or _class_in_namespace(namespace, class_path) is model
-                ]
-                if len(owners) == 1:
-                    localns.update(owners[0])
-            elif len(candidates) == 1:
-                localns.update(candidates[0])
-
-    namespace: typing.Mapping[str, object] = localns if lexical_names else globalns
-    for name in class_path[:-1]:
-        enclosing = namespace.get(name)
-        if not isinstance(enclosing, type):
-            break
-        namespace = vars(enclosing)
-        localns.update(namespace)
-    localns.update(vars(model))
-    return get_type_hints(model, globalns=globalns, localns=localns, include_extras=True)
 
 
 def _arrow_storage(name: str, metadata: list[object]) -> tuple[str, str] | None:

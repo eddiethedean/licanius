@@ -1,43 +1,41 @@
 //! Flat-record schema validation over scalar tokens from the byte reader.
 
+use licanius_core::scalar_conversion::{parse_json_number, parse_text_value};
 use licanius_core::{
-    BoundedText, CompiledField, CompiledSchema, ErrorCode, PrimitiveType, ScalarValue,
-    checked_count_add,
-};
-use pyo3::prelude::*;
-use pyo3::types::{PyList, PyString};
-
-use crate::errors::map_core_error;
-use crate::scalar_conversion::{parse_json_number, parse_text_value};
-
-use super::output::{JsonOutputBuilder, OutputValue};
-use super::reader::{JsonReader, ReadError, RecordKind};
-use super::{
-    JsonError, JsonOptions, JsonWorkspace, KEY_LOOKUP_SLOTS, NO_KEY, PRESENCE_MASK_FIELDS,
+    BoundedText, CompiledField, CompiledSchema, CoreError, ErrorCode, PatternScratch,
+    PrimitiveType, ScalarValue, checked_count_add, prefix_has_room,
 };
 
-pub(super) struct JsonScanner<'a, 'py> {
+use super::is_numeric_or_bool;
+use super::reader::{JsonReader, ReadError, ReaderWorkspace, RecordKind};
+use super::schema::{OutputValue, unescaped_name};
+use super::{JsonComponents, JsonError, JsonOptions};
+use std::mem::size_of;
+
+pub(super) enum FlatOutput<'a> {
+    Value(usize, OutputValue<'a>),
+    Row,
+    Discard,
+}
+
+pub(super) struct JsonScanner<'a, F> {
     reader: JsonReader<'a>,
     key_byte: Option<usize>,
     tried_key_lookup: bool,
     schema: &'a CompiledSchema,
-    field_keys: &'a [Py<PyString>],
     workspace: &'a mut JsonWorkspace,
-    py: Python<'py>,
     coerce: bool,
     max_rows: Option<usize>,
-    output: Option<JsonOutputBuilder<'py>>,
-    memory_budget: usize,
+    output: Option<&'a mut F>,
 }
 
-impl<'a, 'py> JsonScanner<'a, 'py> {
+impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
     pub(super) fn new(
         source: &'a [u8],
         schema: &'a CompiledSchema,
-        field_keys: &'a [Py<PyString>],
         workspace: &'a mut JsonWorkspace,
-        py: Python<'py>,
         options: JsonOptions,
+        output: Option<&'a mut F>,
     ) -> Self {
         for (index, (predictions, field)) in workspace
             .key_predictions
@@ -54,17 +52,14 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
             key_byte: None,
             tried_key_lookup: false,
             schema,
-            field_keys,
             workspace,
-            py,
             coerce: options.coerce,
             max_rows: options.max_rows,
-            output: options.output.then(|| JsonOutputBuilder::new(py)),
-            memory_budget: options.memory_budget,
+            output,
         }
     }
 
-    pub(super) fn scan(&mut self) -> Result<(), JsonError> {
+    pub(super) fn scan(&mut self) -> Result<(), JsonError<E>> {
         if !self.reader.begin_document()? {
             return Ok(());
         }
@@ -89,11 +84,9 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
             row = row.checked_add(1).ok_or(JsonError::CountOverflow)?;
 
             if self.workspace.error_count != 0 {
-                self.discard_output();
-            } else if let Some(output) = &self.output {
-                output
-                    .append_row(self.field_keys, &mut self.workspace.output_values)
-                    .map_err(JsonError::Python)?;
+                self.discard_output()?;
+            } else if let Some(output) = &mut self.output {
+                output(FlatOutput::Row).map_err(JsonError::Output)?;
             }
             if !self.reader.finish_record()? {
                 return Ok(());
@@ -101,18 +94,14 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
         }
     }
 
-    pub(super) fn take_output_rows(&mut self) -> Option<Py<PyList>> {
-        self.output.take().map(JsonOutputBuilder::into_rows)
-    }
-
-    fn discard_output(&mut self) {
-        if self.output.take().is_some() {
-            self.workspace.output_values.fill_with(|| None);
-            self.workspace.output_text_cache = Default::default();
+    fn discard_output(&mut self) -> Result<(), JsonError<E>> {
+        if let Some(output) = self.output.take() {
+            output(FlatOutput::Discard).map_err(JsonError::Output)?;
         }
+        Ok(())
     }
 
-    fn parse_record_object(&mut self, row: u64) -> Result<(), JsonError> {
+    fn parse_record_object(&mut self, row: u64) -> Result<(), JsonError<E>> {
         let narrow = self.schema.fields().len() <= PRESENCE_MASK_FIELDS;
         let mut seen = 0u64;
         let (keys, empty) = self.reader.begin_object(&mut self.workspace.reader, 1)?;
@@ -130,8 +119,13 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 (Some(index), offset)
             } else {
                 let offset = self.reader.decode_object_key(&mut self.workspace.reader)?;
-                let key = std::str::from_utf8(&self.workspace.reader.string_scratch)
-                    .expect("decoded JSON keys contain UTF-8");
+                let key =
+                    std::str::from_utf8(&self.workspace.reader.string_scratch).map_err(|_| {
+                        ReadError::Document {
+                            code: "invalid_utf8",
+                            offset,
+                        }
+                    })?;
                 (self.schema.field_index(key), offset)
             };
             if let Some(index) = field_index {
@@ -158,18 +152,23 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                 self.workspace.field_codes[index] = code;
                 if code.is_some() {
                     valid = false;
-                    self.discard_output();
+                    self.discard_output()?;
                 }
             } else {
                 self.reader
                     .track_decoded_key(&mut self.workspace.reader, keys, offset)?;
-                let key = std::str::from_utf8(&self.workspace.reader.string_scratch)
-                    .expect("decoded JSON keys contain UTF-8");
+                let key =
+                    std::str::from_utf8(&self.workspace.reader.string_scratch).map_err(|_| {
+                        ReadError::Document {
+                            code: "invalid_utf8",
+                            offset,
+                        }
+                    })?;
                 let name = BoundedText::<256>::new(key);
                 self.reader.require_colon()?;
                 self.workspace.push_extra(name)?;
                 valid = false;
-                self.discard_output();
+                self.discard_output()?;
                 self.reader.skip_value(&mut self.workspace.reader, 2)?;
             }
             position += 1;
@@ -238,24 +237,21 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
         &mut self,
         index: usize,
         depth: usize,
-    ) -> Result<Option<ErrorCode>, JsonError> {
+    ) -> Result<Option<ErrorCode>, JsonError<E>> {
         let field = self
             .schema
             .field(index)
-            .expect("schema field index is valid");
+            .ok_or(JsonError::Core(CoreError::Execution(
+                "invalid compiled JSON field index",
+            )))?;
         let primitive = field.spec().primitive;
         match self.reader.peek() {
             Some(b'n') => {
                 self.reader.parse_literal(b"null")?;
                 if field.spec().nullable {
-                    if let Some(output) = &self.output {
-                        output
-                            .stage(
-                                &mut self.workspace.output_values[index],
-                                &mut self.workspace.output_text_cache,
-                                OutputValue::Null,
-                            )
-                            .map_err(JsonError::Python)?;
+                    if let Some(output) = &mut self.output {
+                        output(FlatOutput::Value(index, OutputValue::Null))
+                            .map_err(JsonError::Output)?;
                     }
                     Ok(None)
                 } else {
@@ -270,7 +266,7 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                             .reader
                             .parse_string(&mut self.workspace.reader, false)?;
                         let text = std::str::from_utf8(&self.workspace.reader.string_scratch)
-                            .expect("decoded JSON string contains UTF-8");
+                            .map_err(|_| self.reader.syntax_error())?;
                         (text, parsed.invalid_unicode.is_some())
                     }
                 };
@@ -294,26 +290,16 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
                         {
                             return Ok(Some(code));
                         }
-                        if let Some(code) =
-                            rules.check_text_tail(text, pattern).map_err(|error| {
-                                JsonError::Python(map_core_error(
-                                    self.py,
-                                    error,
-                                    self.memory_budget,
-                                ))
-                            })?
+                        if let Some(code) = rules
+                            .check_text_tail(text, pattern)
+                            .map_err(JsonError::Core)?
                         {
                             return Ok(Some(code));
                         }
                     }
-                    if let Some(output) = &self.output {
-                        output
-                            .stage(
-                                &mut self.workspace.output_values[index],
-                                &mut self.workspace.output_text_cache,
-                                OutputValue::Text(text),
-                            )
-                            .map_err(JsonError::Python)?;
+                    if let Some(output) = &mut self.output {
+                        output(FlatOutput::Value(index, OutputValue::Text(text)))
+                            .map_err(JsonError::Output)?;
                     }
                     return Ok(None);
                 }
@@ -370,44 +356,16 @@ impl<'a, 'py> JsonScanner<'a, 'py> {
         index: usize,
         field: CompiledField<'_>,
         scalar: ScalarValue,
-    ) -> Result<Option<ErrorCode>, JsonError> {
+    ) -> Result<Option<ErrorCode>, JsonError<E>> {
         if let Some(code) = field.check_scalar(scalar) {
             return Ok(Some(code));
         }
-        if let Some(output) = &self.output {
-            output
-                .stage(
-                    &mut self.workspace.output_values[index],
-                    &mut self.workspace.output_text_cache,
-                    OutputValue::Scalar(scalar),
-                )
-                .map_err(JsonError::Python)?;
+        if let Some(output) = &mut self.output {
+            output(FlatOutput::Value(index, OutputValue::Scalar(scalar)))
+                .map_err(JsonError::Output)?;
         }
         Ok(None)
     }
-}
-
-fn is_numeric_or_bool(primitive: PrimitiveType) -> bool {
-    matches!(
-        primitive,
-        PrimitiveType::UInt8
-            | PrimitiveType::UInt16
-            | PrimitiveType::UInt32
-            | PrimitiveType::UInt64
-            | PrimitiveType::Int8
-            | PrimitiveType::Int16
-            | PrimitiveType::Int32
-            | PrimitiveType::Int64
-            | PrimitiveType::Float32
-            | PrimitiveType::Float64
-            | PrimitiveType::Bool
-    )
-}
-
-fn unescaped_name(name: &str) -> bool {
-    !name
-        .bytes()
-        .any(|byte| byte < 0x20 || matches!(byte, b'"' | b'\\'))
 }
 
 fn key_slot(byte: u8) -> usize {
@@ -437,4 +395,225 @@ fn prepare_key_lookup(
         }
         true
     })
+}
+
+pub(super) struct PendingExtra {
+    name: BoundedText<256>,
+}
+
+pub(super) struct JsonIssue {
+    pub(super) row: u64,
+    pub(super) field_index: Option<u32>,
+    pub(super) extra_name: Option<u32>,
+    pub(super) code: ErrorCode,
+}
+
+const PREDICTED_POSITIONS: usize = 8;
+const PRESENCE_MASK_FIELDS: usize = u64::BITS as usize;
+const KEY_LOOKUP_SLOTS: usize = 128;
+const NO_KEY: u8 = u8::MAX;
+
+pub(super) struct JsonWorkspace {
+    key_lookup: [u8; KEY_LOOKUP_SLOTS],
+    key_predictions: [[Option<u32>; 2]; PREDICTED_POSITIONS],
+    pub(super) samples: Vec<JsonIssue>,
+    pub(super) pending_extras: Vec<PendingExtra>,
+    pub(super) extra_names: Vec<BoundedText<256>>,
+    pub(super) field_codes: Vec<Option<ErrorCode>>,
+    pub(super) seen_fields: Vec<bool>,
+    pub(super) reader: ReaderWorkspace,
+    pub(super) pattern: PatternScratch,
+    pending_extra_count: u64,
+    pub(super) rows_examined: u64,
+    pub(super) error_count: u64,
+    max_errors: usize,
+    pub(super) output_bytes: usize,
+}
+
+impl JsonWorkspace {
+    pub(super) fn components(
+        schema: &CompiledSchema,
+        max_errors: usize,
+        output_bytes: usize,
+    ) -> Option<JsonComponents> {
+        let fields = schema.fields().len();
+        let seen_capacity = if fields <= PRESENCE_MASK_FIELDS {
+            0
+        } else {
+            fields
+        };
+        let (json_string, json_keys, json_state) = ReaderWorkspace::planned_bytes()?;
+        Some(JsonComponents {
+            max_errors,
+            field_capacity: fields,
+            seen_capacity,
+            output_capacity: if output_bytes != 0 { fields } else { 0 },
+            sample_capacity: max_errors,
+            extra_capacity: max_errors,
+            report: size_of::<Self>(),
+            sample: max_errors.checked_mul(size_of::<JsonIssue>())?,
+            extra_samples: max_errors
+                .checked_mul(size_of::<PendingExtra>())?
+                .checked_add(max_errors.checked_mul(size_of::<BoundedText<256>>())?)?,
+            field_view: fields
+                .checked_mul(size_of::<Option<ErrorCode>>())?
+                .checked_add(seen_capacity.checked_mul(size_of::<bool>())?)?,
+            conversion: output_bytes,
+            json_string,
+            json_keys,
+            json_state,
+            nested_path_bytes: 0,
+            member_span_bytes: 0,
+            text_scratch: PatternScratch::required_bytes(schema.max_pattern_states())?,
+        })
+    }
+
+    pub(super) fn try_new(
+        schema: &CompiledSchema,
+        plan: JsonComponents,
+        memory_budget: usize,
+        output_bytes: usize,
+    ) -> Result<Self, CoreError> {
+        let required = plan.total().ok_or(CoreError::WorkspaceOverflow)?;
+        let budget_failure = |required_bytes| CoreError::MemoryBudget {
+            required_bytes,
+            budget_bytes: memory_budget,
+        };
+
+        let mut workspace = Self {
+            key_lookup: [NO_KEY; KEY_LOOKUP_SLOTS],
+            key_predictions: [[None; 2]; PREDICTED_POSITIONS],
+            samples: Vec::new(),
+            pending_extras: Vec::new(),
+            extra_names: Vec::new(),
+            field_codes: Vec::new(),
+            seen_fields: Vec::new(),
+            reader: ReaderWorkspace::try_new().map_err(|_| budget_failure(required))?,
+            pattern: PatternScratch::try_new(schema.max_pattern_states())?,
+            pending_extra_count: 0,
+            rows_examined: 0,
+            error_count: 0,
+            max_errors: plan.max_errors,
+            output_bytes,
+        };
+        workspace
+            .samples
+            .try_reserve_exact(plan.sample_capacity)
+            .map_err(|_| budget_failure(required))?;
+        workspace
+            .pending_extras
+            .try_reserve_exact(plan.extra_capacity)
+            .map_err(|_| budget_failure(required))?;
+        workspace
+            .extra_names
+            .try_reserve_exact(plan.extra_capacity)
+            .map_err(|_| budget_failure(required))?;
+        workspace
+            .field_codes
+            .try_reserve_exact(plan.field_capacity)
+            .map_err(|_| budget_failure(required))?;
+        workspace.field_codes.resize(plan.field_capacity, None);
+        workspace
+            .seen_fields
+            .try_reserve_exact(plan.seen_capacity)
+            .map_err(|_| budget_failure(required))?;
+        workspace.seen_fields.resize(plan.seen_capacity, false);
+        let actual = workspace
+            .checked_managed_bytes()
+            .ok_or(CoreError::WorkspaceOverflow)?;
+        if actual > memory_budget {
+            return Err(budget_failure(actual));
+        }
+        Ok(workspace)
+    }
+
+    pub(super) fn checked_managed_bytes(&self) -> Option<usize> {
+        [
+            size_of::<Self>(),
+            self.samples
+                .capacity()
+                .checked_mul(size_of::<JsonIssue>())?,
+            self.pending_extras
+                .capacity()
+                .checked_mul(size_of::<PendingExtra>())?,
+            self.extra_names
+                .capacity()
+                .checked_mul(size_of::<BoundedText<256>>())?,
+            self.field_codes
+                .capacity()
+                .checked_mul(size_of::<Option<ErrorCode>>())?,
+            self.seen_fields.capacity().checked_mul(size_of::<bool>())?,
+            self.output_bytes,
+            self.reader.managed_bytes(),
+            self.pattern.bytes(),
+        ]
+        .into_iter()
+        .try_fold(0usize, usize::checked_add)
+    }
+
+    fn begin_row(&mut self) {
+        self.pending_extras.clear();
+        self.pending_extra_count = 0;
+        self.seen_fields.fill(false);
+    }
+
+    fn record(&mut self, row: u64, field_index: Option<u32>, code: ErrorCode) -> Result<(), ()> {
+        self.error_count = checked_count_add(self.error_count, 1).ok_or(())?;
+        if prefix_has_room(self.samples.len(), self.max_errors) {
+            self.samples.push(JsonIssue {
+                row,
+                field_index,
+                extra_name: None,
+                code,
+            });
+        }
+        Ok(())
+    }
+
+    fn finish_object_row(&mut self, row: u64, presence: Option<u64>) -> Result<(), ()> {
+        for index in 0..self.field_codes.len() {
+            let seen = match presence {
+                Some(mask) => mask & (1 << index) != 0,
+                None => self.seen_fields[index],
+            };
+            // Every seen field has written its code for this row.
+            let code = if seen {
+                self.field_codes[index]
+            } else {
+                Some(ErrorCode::MissingField)
+            };
+            if let Some(code) = code {
+                self.record(row, Some(index as u32), code)?;
+            }
+        }
+        self.error_count =
+            checked_count_add(self.error_count, self.pending_extra_count).ok_or(())?;
+        for pending in self.pending_extras.drain(..) {
+            if !prefix_has_room(self.samples.len(), self.max_errors) {
+                break;
+            }
+            let name_index = self.extra_names.len() as u32;
+            self.extra_names.push(pending.name);
+            self.samples.push(JsonIssue {
+                row,
+                field_index: None,
+                extra_name: Some(name_index),
+                code: ErrorCode::ExtraField,
+            });
+        }
+        Ok(())
+    }
+
+    fn record_invalid_row(&mut self, row: u64) -> Result<(), ()> {
+        self.record(row, None, ErrorCode::InvalidRow)
+    }
+
+    fn push_extra<E>(&mut self, name: BoundedText<256>) -> Result<(), JsonError<E>> {
+        self.pending_extra_count =
+            checked_count_add(self.pending_extra_count, 1).ok_or(JsonError::CountOverflow)?;
+        if prefix_has_room(self.pending_extras.len(), self.max_errors) {
+            self.pending_extras.push(PendingExtra { name });
+        }
+        Ok(())
+    }
 }

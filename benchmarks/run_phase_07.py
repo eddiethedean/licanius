@@ -7,7 +7,6 @@ import itertools
 import json
 import os
 import platform
-import resource
 import selectors
 import statistics
 import subprocess
@@ -19,7 +18,6 @@ from random import Random
 from types import SimpleNamespace
 from typing import Annotated, NamedTuple
 
-import psutil
 from licanius import (
     Column,
     Ge,
@@ -960,6 +958,8 @@ def preflight():
 
 
 def worker(args):
+    import resource
+
     case = Case(*json.loads(args.worker[0]))
     engine = args.worker[1]
     path = Path(args.worker[2]) if args.worker[2] else None
@@ -1008,6 +1008,8 @@ def worker(args):
 
 
 def run_worker(case, engine, path, python, reps):
+    import psutil
+
     command = [
         str(python),
         str(Path(__file__).resolve()),
@@ -1278,6 +1280,8 @@ def main():
         parser.error("--previous-revision is required with --previous-wheel")
     if args.previous_engine and not args.previous_wheel:
         parser.error("--previous-engine requires --previous-wheel")
+    import psutil
+
     repo = Path(__file__).resolve().parents[1]
     source_revision = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=repo, text=True

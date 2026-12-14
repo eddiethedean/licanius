@@ -17,7 +17,7 @@ Licanius 0.7.0 adds reusable nested models, required-key TypedDicts, homogeneous
 
 ## Install
 
-Install Licanius 0.7.0 from PyPI.
+Install the Licanius 0.7.0 wheel from PyPI.
 
 ```bash
 python -m pip install --only-binary=:all: "licanius==0.7.0"
@@ -32,6 +32,8 @@ python -m pip install --only-binary=:all: "pyarrow==23.0.1"
 [Python records quickstart](https://licanius.readthedocs.io/en/v0.7.0/docs/guide/QUICKSTART/#python-records)
 
 ## Nested validation
+
+Install Licanius 0.7.0 and PyArrow to run all three checks. The [nested quickstart](https://licanius.readthedocs.io/en/v0.7.0/docs/guide/QUICKSTART/#nested-records) uses only Licanius for Python and JSON.
 
 Use another `ValidationModel` or a required-key `TypedDict` for a fixed object shape. Use `list[T]` for a homogeneous list, including lists of structs, lists of lists, and nullable items. The same compiled schema checks all three inputs below.
 
@@ -133,7 +135,7 @@ print(first.row, first.field, first.code)    # 1 reading lower_bound
 assert report.failure_summary[0].count == 2
 ```
 
-Validation is strict by default. Use `validate_rows(..., coerce=True)` to check whether values such as numeric strings can be converted in a finite iterable of dictionaries. To get normalized records, pass an exact `list` of dictionaries to `coerce_rows(...)`. It returns `(report, normalized_rows)`. If any record is invalid, `normalized_rows` is `None`. Both calls preserve the original records. For nested records, normalization reuses unchanged subtrees and copies only the containers on paths to converted values. [Python records](https://licanius.readthedocs.io/en/v0.7.0/docs/guide/ROWS/) · [Coercion guide](https://licanius.readthedocs.io/en/v0.7.0/docs/guide/COERCION/)
+Validation is strict by default. Use `validate_rows(..., coerce=True)` to check whether values such as numeric strings can be converted in a finite iterable of dictionaries. To get normalized records, pass an exact `list` of dictionaries to `coerce_rows(...)`. It returns `(report, normalized_rows)`. If any record is invalid, `normalized_rows` is `None`. Both calls preserve the original records. Nested normalization reuses unchanged subtrees and copies only the containers on paths to converted values. [Python records](https://licanius.readthedocs.io/en/v0.7.0/docs/guide/ROWS/) · [Coercion guide](https://licanius.readthedocs.io/en/v0.7.0/docs/guide/COERCION/)
 
 ## <a name="flat-json"></a>JSON records
 
@@ -223,13 +225,13 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-| Workload | Measured with 0.6.0 | Comparison |
+| Workload | Phase 0.7 candidate | Comparison |
 | --- | ---: | --- |
-| Native JSON validation | **86.992 ms** | 1M flat orders from UTF-8 bytes |
-| Python decode and row validation | **552.791 ms** | Same 1M-order payload |
-| Native JSON managed workspace | **1,497,292 bytes** | Same reservation at 100K, 1M, and 5M rows |
+| Report on 500K nested JSON orders | **283.160–283.681 ms** | Counts all 500 findings and retains the first 100 |
+| Normalize 10K valid nested JSON orders | **20.256–20.343 ms** | On the repeated-value fixture, msgspec 0.20.0 took 23.758–25.008 ms |
+| Nested JSON managed workspace | **1,512,681 bytes** | Same reservation at 100K, 1M, and 5M fixed-shape rows |
 
-The benchmark used an installed Licanius 0.6.0 wheel on Ubuntu 24.04 x86-64. Both validation paths counted all 1,000 findings and kept the first 100. [Method, memory measurements, and raw samples](https://licanius.readthedocs.io/en/v0.7.0/docs/releases/0.6.0/#linux-x86-64-performance) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.7.0/benchmarks/#phase-06-native-flat-json)
+The timings span two sessions on one macOS ARM64 host with CPython 3.11.14. Both normalization paths returned the same nested values, exact types, and key order on the shared valid fixture. Licanius also returned a validation report. Managed workspace excludes input buffers, returned dictionaries, and process overhead. [Phase 0.7 measurements and raw data](https://licanius.readthedocs.io/en/v0.7.0/docs/benchmark-results/phase-0.7-optimization/#installed-ordered-numeric-fields) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.7.0/benchmarks/#work-by-requested-output) · [0.6.0 flat JSON measurements](https://licanius.readthedocs.io/en/v0.7.0/docs/releases/0.6.0/#linux-x86-64-performance)
 
 ## <a name="why-licanius"></a>Reports and memory
 

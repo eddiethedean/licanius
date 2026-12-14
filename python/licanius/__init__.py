@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import MISSING, dataclass, field, fields
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated, cast
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 from . import _native as _native
 from . import _schema_cache
@@ -38,7 +41,7 @@ class LimitExceededError(LicaniusError):
         self.limit = limit
         super().__init__(f"{limit_name} exceeded ({limit})")
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type[object], tuple[object, ...], dict[str, object]]:
         state = {**self.__dict__, "args": self.args}
         return type(self), (self.limit_name, self.limit), state
 
@@ -51,7 +54,7 @@ class JsonDocumentError(LicaniusError, ValueError):
         self.byte_offset = byte_offset
         super().__init__(f"{code} at byte {byte_offset}")
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type[object], tuple[object, ...], dict[str, object]]:
         state = {**self.__dict__, "args": self.args}
         return type(self), (self.code, self.byte_offset), state
 
@@ -91,7 +94,7 @@ class SchemaMismatchError(UnsupportedInputError):
         self.report = report
         super().__init__(f"Arrow schema has {report.issue_count} compatibility issue(s)")
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type[object], tuple[object, ...], dict[str, object]]:
         state = {**self.__dict__, "args": self.args}
         return type(self), (self.report,), state
 
@@ -105,7 +108,7 @@ class MemoryBudgetError(LicaniusError, MemoryError):
         detail = "unknown" if required_bytes is None else str(required_bytes)
         super().__init__(f"managed workspace requires {detail} bytes; budget is {budget_bytes} bytes")
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type[object], tuple[object, ...], dict[str, object]]:
         state = {**self.__dict__, "args": self.args}
         return type(self), (self.required_bytes, self.budget_bytes), state
 
@@ -125,7 +128,7 @@ class ValidationError(LicaniusError):
         self.report = report
         super().__init__(f"validation found {report.error_count} issue(s)")
 
-    def __reduce__(self):
+    def __reduce__(self) -> tuple[type[object], tuple[object, ...], dict[str, object]]:
         state = {**self.__dict__, "args": self.args}
         return type(self), (self.report,), state
 
@@ -261,9 +264,9 @@ class Bool:
 class _NumericConstraint:
     __slots__ = ()
 
-    def _key(self):
+    def _key(self) -> tuple[tuple[type[object], object], ...]:
         # Annotated interning must not conflate bool, int and float endpoints.
-        values = (getattr(self, field.name) for field in fields(self))
+        values = (getattr(self, field.name) for field in fields(cast("DataclassInstance", self)))
         return tuple((type(value), value) for value in values)
 
     def __eq__(self, other: object) -> bool:
@@ -493,8 +496,12 @@ class CompiledSchema:
     __slots__ = ("_native_schema", "fields", "model_name", "_annotation_aliases")
 
     _native_schema: _native.NativeSchema
-    fields: tuple[str, ...]
-    model_name: str
+    if TYPE_CHECKING:
+        @property
+        def fields(self) -> tuple[str, ...]: ...
+        @property
+        def model_name(self) -> str: ...
+
     _annotation_aliases: tuple[str | None, ...]
 
     def __init__(
@@ -708,6 +715,13 @@ class CompiledSchema:
 
 class ValidationModel:
     """Base for ordered declarative schemas. Instances are not data models."""
+
+    def __init_subclass__(cls) -> None:
+        super().__init_subclass__()
+        if ".<locals>." in cls.__qualname__:
+            from ._annotations import _record_declaration_scope
+
+            _record_declaration_scope(cls)
 
     def __init__(self, *_: object, **__: object) -> None:
         raise TypeError("ValidationModel classes declare schemas and cannot be instantiated")

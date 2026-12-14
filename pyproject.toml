@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "licanius"
 version = "0.6.0"
-description = "Native validation for Arrow data, Python records, and flat JSON"
+description = "Native validation for flat and nested Arrow data, Python records, and JSON"
 requires-python = ">=3.11"
 readme = "README.md"
 license = "MIT"

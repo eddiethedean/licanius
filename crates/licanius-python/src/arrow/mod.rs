@@ -39,7 +39,7 @@ impl ArrowSchemaState {
     fn import_schema(
         &self,
         schema: &CompiledSchema,
-        nested: Option<&crate::rows::nested::NestedSchema>,
+        nested: Option<&licanius_core::nested::NestedSchema>,
     ) -> &ImportSchema {
         self.import_schema.get_or_init(|| {
             let logical =
@@ -62,33 +62,7 @@ pub(super) struct ArrowRequest {
     pub(super) summarize: bool,
 }
 
-pub(super) struct NestedWorkspaceEstimate {
-    pub(super) required_bytes: usize,
-    pub(super) report_bytes: usize,
-    pub(super) sample_bytes: usize,
-    pub(super) path_bytes: usize,
-    pub(super) summary_bytes: usize,
-    pub(super) schema_bytes: usize,
-    pub(super) text_bytes: usize,
-}
-
-pub(super) fn estimate_nested_workspace(
-    schema: &CompiledSchema,
-    nested_schema: &crate::rows::nested::NestedSchema,
-    cap: usize,
-    summarize: bool,
-) -> PyResult<NestedWorkspaceEstimate> {
-    let estimate = nested::estimate_workspace(schema, nested_schema, cap, summarize)?;
-    Ok(NestedWorkspaceEstimate {
-        required_bytes: estimate.required_bytes,
-        report_bytes: estimate.report_bytes,
-        sample_bytes: estimate.sample_bytes,
-        path_bytes: estimate.path_bytes,
-        summary_bytes: estimate.summary_bytes,
-        schema_bytes: estimate.schema_bytes,
-        text_bytes: estimate.text_bytes,
-    })
-}
+pub(super) use nested::estimate_workspace as estimate_nested_workspace;
 
 /// Workspace held before accessing a producer's metadata.
 struct SchemaReservation {
@@ -194,7 +168,7 @@ struct ArrowCall<'a> {
 
 pub(super) fn validate_many(
     schema: &CompiledSchema,
-    nested: Option<&crate::rows::nested::NestedSchema>,
+    nested: Option<&licanius_core::nested::NestedSchema>,
     arrow_schema: &ArrowSchemaState,
     report_names: &[Py<PyString>],
     source: &Bound<'_, PyAny>,
@@ -251,7 +225,7 @@ pub(super) fn validate_many(
 
 pub(super) fn check_schema(
     schema: &CompiledSchema,
-    nested: Option<&crate::rows::nested::NestedSchema>,
+    nested: Option<&licanius_core::nested::NestedSchema>,
     metadata: &Bound<'_, PyAny>,
     request: SchemaRequest,
 ) -> PyResult<Py<PyDict>> {

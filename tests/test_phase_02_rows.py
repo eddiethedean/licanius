@@ -635,12 +635,12 @@ def test_compilation_cache_is_serialized_and_snapshot_is_immutable(monkeypatch):
     import concurrent.futures
     import threading
 
-    from licanius import _compiler
+    from licanius import _annotations
 
     class Row(ValidationModel):
         value: UInt8
 
-    original = _compiler.get_type_hints
+    original = _annotations.get_type_hints
     entered = threading.Event()
     release = threading.Event()
     calls = []
@@ -651,7 +651,7 @@ def test_compilation_cache_is_serialized_and_snapshot_is_immutable(monkeypatch):
         assert release.wait(timeout=5)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(_compiler, "get_type_hints", delayed)
+    monkeypatch.setattr(_annotations, "get_type_hints", delayed)
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
         first = executor.submit(Row.compile)
         assert entered.wait(timeout=5)
