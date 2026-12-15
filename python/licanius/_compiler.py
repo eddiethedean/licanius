@@ -301,12 +301,16 @@ def compile_model(
     # annotations from a base class.
     try:
         declared = inspect.get_annotations(model, eval_str=False)
+    except RecursionError as error:
+        raise SchemaError("schema annotations exceed Python's recursion limit") from error
     except (AttributeError, NameError, TypeError, SyntaxError) as error:
         raise SchemaError(f"could not inspect schema annotations: {error}") from error
     if not declared:
         raise SchemaError("a ValidationModel must declare at least one field")
     try:
         resolved = _resolved_type_hints(model)
+    except RecursionError as error:
+        raise SchemaError("schema annotations exceed Python's recursion limit") from error
     except (AttributeError, NameError, TypeError, SyntaxError) as error:
         raise SchemaError(f"could not resolve schema annotations: {error}") from error
     nested = False
@@ -422,6 +426,8 @@ class _NestedCompiler:
             if is_typed_dict:
                 _check_typed_dict_annotations(model, declared)
             resolved = _resolved_type_hints(model)
+        except RecursionError as error:
+            raise SchemaError("schema annotations exceed Python's recursion limit") from error
         except (AttributeError, NameError, TypeError, SyntaxError) as error:
             raise SchemaError(f"could not resolve nested schema annotations: {error}") from error
         return declared, resolved, is_typed_dict

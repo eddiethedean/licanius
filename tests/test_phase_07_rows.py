@@ -195,6 +195,28 @@ def test_nested_extra_key_with_surrogate_omits_lossy_path(unexpected, nested, co
     assert item == {replacement: [1], unexpected: 2}
 
 
+@pytest.mark.parametrize("route", ["root", "nested-model", "nested-typeddict"])
+def test_deep_annotations_raise_schema_error(route):
+    annotation = int
+    for _ in range(600):
+        annotation = list[annotation]
+
+    if route == "nested-model":
+        annotation = type("Child", (ValidationModel,), {"__annotations__": {"value": annotation}})
+    elif route == "nested-typeddict":
+        annotation = TypedDict("ChildDict", {"value": annotation})
+    model = type("TooDeep", (ValidationModel,), {"__annotations__": {"data": annotation}})
+
+    with pytest.raises(SchemaError, match="recursion limit|depth limit") as caught:
+        model.compile()
+    assert len(str(caught.value).encode("utf-8")) <= 1024
+
+    class Valid(ValidationModel):
+        data: list[int]
+
+    assert Valid.compile().validate_row({"data": [1]}).valid
+
+
 def test_nested_depth_limit_and_workspace_are_checked_before_iteration():
     class Leaf(ValidationModel):
         value: int
