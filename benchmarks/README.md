@@ -517,7 +517,7 @@ Use `run_phase_06_controls.py --inherited-only` with the same two wheels and sit
 
 ## Phase 0.7 nested competitor benchmarks
 
-Run from the Phase 0.7 candidate checkout with CPython 3.11. Install the candidate and its Phase 0.7 predecessor in separate environments. Install the published 0.6.0 wheel in a third environment for inherited flat controls. The runner verifies each installed native module against its wheel and checks the published wheel against the repository manifest. It records wheel and native-module hashes, source revisions, build flags, and fixture hashes.
+Run from the Phase 0.7 candidate checkout with CPython 3.11. Install the candidate and its Phase 0.7 predecessor in separate environments. Install the published 0.6.0 wheel in a third environment for inherited flat controls. The runner verifies each installed package against its wheel, checks the published wheel against the repository manifest, and launches workers from temporary verified copies. It records wheel and native-module hashes, source revisions, build flags, and fixture hashes.
 
 ```bash
 python3.11 -m venv "$benchmark_run/candidate"
@@ -637,7 +637,7 @@ PYTHONPATH="$candidate_site:$datafusion_site" TOKIO_WORKER_THREADS=1 \
   --output "$benchmark_run/phase-0.8-datafusion.json"
 ~~~
 
-Both engines return the same 2,000 errors and the same first 100 ordered diagnostics. The DataFusion full call includes Arrow import, query planning, execution, and Python report construction. The prepared query case moves binding and logical planning outside the timer. The runner samples first-call RSS separately from warm timing and records Licanius's managed reservation.
+Both engines return the same 2,000 errors and the same first 100 ordered diagnostics. The DataFusion full call includes Arrow import, query planning, execution, and Python report construction. The prepared query case moves binding and logical planning outside the timer. The runner samples first-call RSS separately from warm timing and records Licanius's managed reservation. If a worker stalls or memory sampling fails, the runner ends that run and cleans up the worker.
 
 ### Compare Phase 0.8 with the archived Python prototype
 

@@ -1,9 +1,12 @@
 import json
+from pathlib import Path
 import sys
 from io import StringIO
 from types import SimpleNamespace
 
 import pytest
+
+import licanius
 
 from benchmarks import run_phase_07 as bench
 
@@ -39,7 +42,10 @@ def test_worker_records_the_effective_string_cache(tmp_path, monkeypatch, capsys
     ))
     reports = []
     for enabled in (False, True):
-        args = ["benchmark", "--reps", "1", "--worker", json.dumps(case), "native_json", str(fixture)]
+        args = [
+            "benchmark", "--reps", "1", "--worker", json.dumps(case), "native_json", str(fixture),
+            "--package-path", str(Path(licanius.__file__).resolve().parent.parent),
+        ]
         if enabled:
             args.append("--large-string-cache")
         monkeypatch.setattr(sys, "argv", args)

@@ -18,18 +18,12 @@ from random import Random
 from types import SimpleNamespace
 from typing import Annotated, NamedTuple
 
-from licanius import (
-    Column,
-    Ge,
-    JsonDocumentError,
-    LimitExceededError,
-    MaxLength,
-    MinLength,
-    PositiveFloat,
-    PositiveInt,
-    UInt64,
-    ValidationModel,
-)
+from zipfile import BadZipFile
+
+if __package__:
+    from .benchmark_wheels import require_loaded_package, snapshot_environment, snapshot_licanius
+else:
+    from benchmark_wheels import require_loaded_package, snapshot_environment, snapshot_licanius
 
 CAP = 100
 FIRST_ID = 9007199254740993
@@ -80,56 +74,6 @@ ENGINE_CHOICES = (
     "polars",
     *PEER_ENGINES,
 )
-
-
-class Address(ValidationModel):
-    street: str
-    city: str
-    postal_code: Annotated[str, Column("postalCode")]
-
-
-class Product(ValidationModel):
-    name: Annotated[str, MinLength(1)]
-    price: PositiveFloat
-    quantity: PositiveInt
-
-
-class Order(ValidationModel):
-    id: UInt64
-    shipping_address: Address
-    billing_address: Address | None
-    products: Annotated[list[Product], MinLength(1)]
-    tags: list[str]
-    quantities: list[list[Annotated[int, Ge(0)]]]
-
-
-class Quantity(ValidationModel):
-    quantity: PositiveInt
-
-
-class QuantityOrder(ValidationModel):
-    products: Annotated[list[Quantity], MinLength(1)]
-
-
-class Compact(ValidationModel):
-    items: list[PositiveInt]
-
-
-class JsonSiblingItem(ValidationModel):
-    label: str
-
-
-class JsonSiblingOrder(ValidationModel):
-    items: list[JsonSiblingItem]
-
-
-class JsonBadLists(ValidationModel):
-    items: Annotated[list[Annotated[list[PositiveInt], MaxLength(1)]], MaxLength(1)]
-
-
-class Flat(ValidationModel):
-    id: UInt64
-    quantity: PositiveInt
 
 
 class Case(NamedTuple):
@@ -738,15 +682,6 @@ def check_result(case, engine, result, to_row, full):
     return checked
 
 
-def compact_schema(depth):
-    annotation = PositiveInt
-    for _ in range(depth):
-        annotation = list[annotation]
-    return type(
-        "CompactDepth", (ValidationModel,), {"__annotations__": {"items": annotation}}
-    )
-
-
 def prepare(case, engine, path, *, large_string_cache=False):
     payload = path.read_bytes() if path else None
     input_bytes = len(payload) if payload is not None else None
@@ -827,20 +762,25 @@ def prepare(case, engine, path, *, large_string_cache=False):
             def call():
                 return json_call(source, strict)
     else:
+        if __package__:
+            from . import phase_07_models as models
+        else:
+            import phase_07_models as models
+
         model = {
-            "arrow_predicate": QuantityOrder,
-            "compact": Compact if case.depth == 1 else None,
-            "flat": Flat,
-            "json_siblings": JsonSiblingOrder,
-            "json_bad_lists": JsonBadLists,
-        }.get(case.workload, Order)
+            "arrow_predicate": models.QuantityOrder,
+            "compact": models.Compact if case.depth == 1 else None,
+            "flat": models.Flat,
+            "json_siblings": models.JsonSiblingOrder,
+            "json_bad_lists": models.JsonBadLists,
+        }.get(case.workload, models.Order)
         if case.workload == "json_wide":
-            model = Compact if case.variant == "unknown" else type(
+            model = models.Compact if case.variant == "unknown" else type(
                 "WideRecord",
-                (ValidationModel,),
+                (models.ValidationModel,),
                 {"__annotations__": {f"field_{i}": int for i in range(case.width)} | {"items": list[int]}},
             )
-        schema = (model or compact_schema(case.depth)).compile()
+        schema = (model or models.compact_schema(case.depth)).compile()
         if engine == "native_arrow":
 
             def call():
@@ -902,6 +842,13 @@ def prepare(case, engine, path, *, large_string_cache=False):
 
 
 def preflight():
+    from licanius import JsonDocumentError, LimitExceededError
+
+    if __package__:
+        from .phase_07_models import Order
+    else:
+        from phase_07_models import Order
+
     schema = Order.compile()
     valid = encode_order(0, "valid")
     for payload, error, options in (
@@ -961,12 +908,6 @@ def preflight():
 def worker(args, parser):
     import resource
 
-    if args.package_path is not None:
-        import licanius
-        from run_phase_03 import require_loaded_package
-
-        require_loaded_package(licanius, licanius._native, args.package_path)
-
     case = Case(*json.loads(args.worker[0]))
     engine = args.worker[1]
     if args.large_string_cache and not uses_nested_json_output(case, engine):
@@ -1017,7 +958,7 @@ def worker(args, parser):
     )
 
 
-def run_worker(case, engine, path, python, reps, *, large_string_cache=False, env=None, package_path=None):
+def run_worker(case, engine, path, python, reps, *, env, package_path, large_string_cache=False):
     import psutil
 
     command = [
@@ -1032,8 +973,7 @@ def run_worker(case, engine, path, python, reps, *, large_string_cache=False, en
     ]
     if large_string_cache:
         command.append("--large-string-cache")
-    if package_path is not None:
-        command.extend(("--package-path", str(package_path)))
+    command.extend(("--package-path", str(package_path)))
     with subprocess.Popen(
         command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env
     ) as child:
@@ -1233,31 +1173,6 @@ def digest_arrow(batch):
     return digest_.hexdigest()
 
 
-def verify_install(python, wheel, *, env=None):
-    import zipfile
-
-    command = [
-        str(python),
-        "-c",
-        "import json, licanius; print(json.dumps([licanius.__file__, licanius._native.__file__]))",
-    ]
-    installed_files = json.loads(subprocess.check_output(command, text=True, env=env))
-    with zipfile.ZipFile(wheel) as contents:
-        for name in installed_files:
-            path = Path(name)
-            with contents.open(f"licanius/{path.name}") as archived:
-                require(
-                    hashlib.file_digest(archived, "sha256").hexdigest() == digest(path),
-                    f"{path.name} differs from {wheel.name}",
-                )
-    native_module = Path(installed_files[1])
-    return {
-        "filename": wheel.name,
-        "sha256": digest(wheel),
-        "native_module_sha256": digest(native_module),
-    }
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -1306,10 +1221,19 @@ def main():
     )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--worker", nargs=3, help=argparse.SUPPRESS)
+    parser.add_argument("--preflight", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--package-path", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.worker:
-        worker(args, parser)
+    if args.worker or args.preflight:
+        if args.package_path is None:
+            parser.error("benchmark workers require a verified installation path")
+        import licanius
+
+        require_loaded_package(licanius, licanius._native, args.package_path)
+        if args.preflight:
+            preflight()
+        else:
+            worker(args, parser)
         return
     if (
         not args.output
@@ -1334,6 +1258,11 @@ def main():
         parser.error("--large-string-cache requires a selected native nested JSON output case")
     if not selected:
         parser.error("no benchmark cases match the selected suite, rows, cases, and engines")
+    with tempfile.TemporaryDirectory(prefix="licanius-phase-07-wheels-") as directory:
+        run_cases(args, parser, selected, Path(directory))
+
+
+def run_cases(args, parser, selected, directory):
     import psutil
 
     repo = Path(__file__).resolve().parents[1]
@@ -1353,8 +1282,22 @@ def main():
         ],
         cwd=repo,
     )
+    installations = {}
+    for label, python, wheel in (
+        ("candidate", sys.executable, args.wheel),
+        ("previous_phase_0_7_candidate", args.previous_python, args.previous_wheel),
+        ("published_0_6_0", args.baseline_python, args.baseline_wheel),
+    ):
+        if wheel is not None:
+            snapshot = directory / label / "site"
+            try:
+                artifact = snapshot_licanius(python, wheel, snapshot)
+            except (OSError, ValueError, BadZipFile, subprocess.CalledProcessError) as error:
+                parser.error(str(error))
+            installations[label] = (snapshot, snapshot_environment(snapshot), artifact)
+
     candidate = {
-        **verify_install(sys.executable, args.wheel),
+        **installations["candidate"][2],
         "source_revision": args.wheel_source_revision or source_revision,
         "source_patch_sha256": args.wheel_source_patch_sha256
         or hashlib.sha256(source_patch).hexdigest(),
@@ -1363,7 +1306,7 @@ def main():
     previous = None
     if args.previous_wheel:
         previous = {
-            **verify_install(args.previous_python, args.previous_wheel),
+            **installations["previous_phase_0_7_candidate"][2],
             "source_revision": args.previous_revision,
             "source_patch_sha256": args.previous_source_patch_sha256
             or hashlib.sha256(b"").hexdigest(),
@@ -1371,7 +1314,7 @@ def main():
         }
     baseline = None
     if args.baseline_wheel:
-        baseline = verify_install(args.baseline_python, args.baseline_wheel)
+        baseline = installations["published_0_6_0"][2]
         manifest = json.loads(
             (repo / "docs/releases/0.6.0-pypi-manifest.json").read_text()
         )
@@ -1379,7 +1322,11 @@ def main():
             baseline["sha256"] == manifest["files"][baseline["filename"]],
             "published wheel hash",
         )
-    preflight()
+    snapshot, env, _ = installations["candidate"]
+    subprocess.run(
+        [sys.executable, __file__, "--preflight", "--package-path", str(snapshot)],
+        env=env, check=True,
+    )
     evidence = {
         "complete": False,
         "suite": args.suite,
@@ -1482,8 +1429,9 @@ def main():
                 for label, python, engine in tasks[shift:] + tasks[:shift]:
                     key = f"{label}/{engine}"
                     runs = entry["runs"].setdefault(key, [])
+                    snapshot, env, _ = installations[label]
                     run = run_worker(
-                        case, engine, path, python, args.reps,
+                        case, engine, path, python, args.reps, env=env, package_path=snapshot,
                         large_string_cache=(
                             args.large_string_cache and label == "candidate"
                             and uses_nested_json_output(case, engine)

@@ -6,7 +6,8 @@ from pathlib import Path
 
 from msgspec.json import decode
 
-from run_phase_07 import Order, encode_order, typed_peer
+from phase_07_models import Order
+from run_phase_07 import encode_order, typed_peer
 
 
 def outcome(call):

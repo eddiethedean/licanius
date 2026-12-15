@@ -324,7 +324,7 @@ fn compare_schema(
     py: Python<'_>,
     budget: SchemaBudget,
 ) -> PyResult<SchemaReport> {
-    let expected = nested.arrow_schema();
+    let expected = nested.arrow_import_schema();
     let expected = expected.as_ref();
     actual
         .preflight_nested()

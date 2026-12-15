@@ -14,6 +14,12 @@ use arrow_array::RecordBatch;
 use policy::{Executor, active_partitions, partition};
 use std::thread;
 
+#[derive(Clone, Copy)]
+pub(crate) enum BatchLayout {
+    Native,
+    Imported,
+}
+
 /// A single Arrow validation run with a fixed schema and workspace reservation.
 pub struct ArrowExecution<'schema> {
     schema: &'schema CompiledSchema,
@@ -170,24 +176,30 @@ impl<'schema> ArrowExecution<'schema> {
 
     /// Scans a matching batch. An error ends the run.
     pub fn add_batch(&mut self, batch: &RecordBatch) -> Result<(), CoreError> {
-        self.add_batch_with_layout(batch, false)
+        self.add_batch_with_layout(batch, BatchLayout::Native)
     }
 
-    /// Scan imported Arrow UTF-8 columns held in their equivalent binary layout.
-    /// Every present string is checked for UTF-8, including fields with no rules.
+    /// Scan a C Data batch after its external schema and buffers have been checked.
+    /// Text uses borrowed binary buffers and exact scalars use fixed-width byte views.
+    #[doc(hidden)]
+    pub fn add_imported_batch(&mut self, batch: &RecordBatch) -> Result<(), CoreError> {
+        self.add_batch_with_layout(batch, BatchLayout::Imported)
+    }
+
+    /// Compatibility entry point for bindings that import UTF-8 as binary.
     #[doc(hidden)]
     pub fn add_batch_with_binary_text(&mut self, batch: &RecordBatch) -> Result<(), CoreError> {
-        self.add_batch_with_layout(batch, true)
+        self.add_imported_batch(batch)
     }
 
     fn add_batch_with_layout(
         &mut self,
         batch: &RecordBatch,
-        binary_text: bool,
+        layout: BatchLayout,
     ) -> Result<(), CoreError> {
         self.check_active()?;
         self.failed = true;
-        self.scan_batch(batch, binary_text)?;
+        self.scan_batch(batch, layout)?;
         self.failed = false;
         Ok(())
     }
@@ -199,14 +211,19 @@ impl<'schema> ArrowExecution<'schema> {
         Ok(())
     }
 
-    fn scan_batch(&mut self, batch: &RecordBatch, binary_text: bool) -> Result<(), CoreError> {
+    fn scan_batch(&mut self, batch: &RecordBatch, layout: BatchLayout) -> Result<(), CoreError> {
         let schema = self.schema;
-        let final_rows = self.total.preflight_batch(schema, batch, binary_text)?;
+        let final_rows = self.total.preflight_batch(schema, batch, layout)?;
         let rows = batch.num_rows();
         if rows == 0 {
             return Ok(());
         }
-        let active = active_partitions(schema, batch, usize::from(self.max_workers))?;
+        let active = active_partitions(
+            schema,
+            batch,
+            usize::from(self.max_workers),
+            self.total.summary.is_some(),
+        )?;
         let cap = self.total.sample_limit;
         let quota_fill = cap > PARALLEL_SAMPLE_CAP;
         let remaining = cap - self.total.samples.len();
@@ -284,6 +301,71 @@ mod tests {
                 .collect(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn imported_ticks_use_the_same_work_policy_as_the_scan() {
+        use crate::exact::ExactRules;
+        use arrow_array::FixedSizeBinaryArray;
+
+        let primitive = CompiledSchema::new(vec![FieldSpec {
+            name: "time".into(),
+            primitive: PrimitiveType::Int32,
+            nullable: false,
+            lower: None,
+            upper: None,
+            rules: FieldRules::default(),
+        }])
+        .unwrap();
+        assert_eq!(primitive.arrow_schema(), primitive.arrow_import_schema());
+
+        let rows = 1_100_000;
+        for lower in [None, Some("0".to_owned())] {
+            let unrestricted = lower.is_none();
+            let rules = ExactRules::new(
+                "tsn:UTC".to_owned(),
+                Some((lower, None, None, None, None, Vec::new())),
+                None,
+            )
+            .unwrap();
+            let schema = primitive
+                .clone()
+                .with_exact_rules(vec![Some(Box::new(rules))])
+                .unwrap();
+            let values = FixedSizeBinaryArray::try_from_iter(std::iter::repeat_n(
+                (-1i64).to_ne_bytes(),
+                rows,
+            ))
+            .unwrap();
+            let batch =
+                RecordBatch::try_new(schema.arrow_import_schema(), vec![Arc::new(values)]).unwrap();
+            let (mut native, _) = ArrowExecution::try_new(&schema, 0, 1, false, 1 << 20).unwrap();
+            assert!(matches!(
+                native.add_batch(&batch),
+                Err(CoreError::BatchSchema(_))
+            ));
+
+            for summarize in [false, true] {
+                let (mut execution, _) =
+                    ArrowExecution::try_new(&schema, 1, 8, summarize, 1 << 20).unwrap();
+                // Exercise the partition policy even on runners with a single CPU.
+                execution.max_workers = 8;
+                execution.add_imported_batch(&batch).unwrap();
+                let report = execution.finish().unwrap();
+                assert_eq!(report.rows_examined, rows as u64);
+                assert_eq!(
+                    report.effective_workers,
+                    if unrestricted && !summarize { 1 } else { 2 }
+                );
+                if unrestricted {
+                    assert_eq!(report.error_count, 0);
+                    assert!(report.samples.is_empty());
+                } else {
+                    assert_eq!(report.error_count, rows as u64);
+                    assert_eq!(report.samples[0].code, ErrorCode::LowerBound);
+                }
+            }
+        }
     }
 
     #[test]

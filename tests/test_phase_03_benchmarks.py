@@ -1,6 +1,7 @@
 from argparse import Namespace
 from hashlib import sha256
 import importlib.metadata
+from importlib.machinery import EXTENSION_SUFFIXES
 from importlib.util import cache_from_source
 from io import StringIO
 import json
@@ -134,7 +135,7 @@ def benchmark_install(site, name, module):
 
 def test_benchmark_snapshot_uses_wheel_source_even_with_stale_bytecode(benchmark, tmp_path):
     pytest.importorskip("resource")
-    from run_phase_08 import snapshot_environment, snapshot_package
+    from benchmark_wheels import snapshot_environment, snapshot_package
 
     site = tmp_path / "installed"
     wheel = benchmark_install(site, "licanius", "_native")
@@ -191,7 +192,7 @@ def test_datafusion_comparison_rejects_shadow_extension(
     site = tmp_path / "installed"
     licanius_wheel = benchmark_install(site, "licanius", "_native")
     datafusion_wheel = benchmark_install(site, "datafusion", "_internal")
-    extension_suffix = next(suffix for suffix in benchmark.EXTENSION_SUFFIXES if suffix != ".abi3.so")
+    extension_suffix = next(suffix for suffix in EXTENSION_SUFFIXES if suffix != ".abi3.so")
     shadow = site / package / (module + extension_suffix)
     shadow.write_bytes(b"extension from a different wheel")
     monkeypatch.setattr(comparison, "find_spec", lambda name: SimpleNamespace(origin=site / name / "__init__.py"))
@@ -208,6 +209,95 @@ def test_datafusion_comparison_rejects_shadow_extension(
     message = capsys.readouterr().err
     assert "contains a package path absent from" in message and shadow.name in message
     assert not output.exists()
+
+
+def test_original_phase_07_rejects_modified_bridge(benchmark, tmp_path, monkeypatch, capsys):
+    import run_phase_07
+
+    site = tmp_path / "installed"
+    wheel = benchmark_install(site, "licanius", "_native")
+    (site / "licanius/_bridge.py").write_text("modified = True\n", encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(site))
+    output = tmp_path / "evidence.json"
+    monkeypatch.setattr(sys, "argv", [
+        "run_phase_07.py", "--wheel", str(wheel), "--output", str(output),
+        "--suite", "flat", "--max-rows", "100",
+    ])
+    pytest.importorskip("psutil")
+    with pytest.raises(SystemExit) as error:
+        run_phase_07.main()
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert "differs from" in message and "licanius/_bridge.py" in message
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(("pause_at", "stage"), [
+    (0, "READY"),
+    (1, "MEASURED"),
+    (2, "verified report"),
+    (3, None),
+])
+def test_datafusion_rss_worker_times_out_and_reaps_child(benchmark, monkeypatch, tmp_path, pause_at, stage):
+    pytest.importorskip("resource")
+    pytest.importorskip("pyarrow")
+    psutil = pytest.importorskip("psutil")
+    import compare_phase_08_datafusion as comparison
+
+    script = """
+import os, sys, time
+from pathlib import Path
+pid_file, pause_at = Path(sys.argv[1]), int(sys.argv[2])
+pid_file.write_text(str(os.getpid()))
+for index, (request, response) in enumerate((
+    (None, "READY"), ("START", "MEASURED"), ("VERIFY", "{}"),
+)):
+    if request is not None:
+        assert input() == request
+    if pause_at == index:
+        print(response[:1], end="", flush=True)
+        time.sleep(10)
+    print(response, flush=True)
+if pause_at == 3:
+    time.sleep(10)
+"""
+    pid_file = tmp_path / "worker.pid"
+    monkeypatch.setattr(comparison, "RSS_STAGE_TIMEOUT", 0.5)
+    command = [sys.executable, "-c", script, str(pid_file), str(pause_at)]
+    if stage is None:
+        with pytest.raises(subprocess.TimeoutExpired):
+            comparison.run_rss_worker(command, "test", None)
+    else:
+        with pytest.raises(TimeoutError, match=f"timed out waiting for {stage}"):
+            comparison.run_rss_worker(command, "test", None)
+    assert not psutil.pid_exists(int(pid_file.read_text()))
+
+
+def test_datafusion_rss_propagates_sampling_failure(benchmark, monkeypatch):
+    pytest.importorskip("resource")
+    pytest.importorskip("pyarrow")
+    psutil = pytest.importorskip("psutil")
+    import compare_phase_08_datafusion as comparison
+
+    processes = []
+
+    class BrokenSampler:
+        def __init__(self, pid):
+            processes.append(pid)
+            self.sampled_baseline = False
+
+        def memory_info(self):
+            if self.sampled_baseline:
+                raise OSError("RSS sampling failed")
+            self.sampled_baseline = True
+            return SimpleNamespace(rss=0)
+
+    monkeypatch.setattr(comparison.psutil, "Process", BrokenSampler)
+    script = "import time; print('READY', flush=True); input(); time.sleep(10)"
+    with pytest.raises(OSError, match="RSS sampling failed"):
+        comparison.run_rss_worker([sys.executable, "-c", script], "test", None)
+    assert len(processes) == 1
+    assert not psutil.pid_exists(processes[0])
 
 
 def test_phase_05_records_runner_and_wheel_revisions_separately(benchmark, monkeypatch, tmp_path):

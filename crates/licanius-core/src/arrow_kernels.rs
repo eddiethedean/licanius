@@ -8,7 +8,8 @@ use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
 use std::ops::Range;
 
 use crate::CoreError;
-use crate::exact::ExactArrowView;
+use crate::exact::{ExactArrowView, TickScan};
+use crate::execution::BatchLayout;
 use crate::numeric::{PreparedRule, check_float, check_integer, check_signed};
 use crate::report::Accumulator;
 use crate::report_prefix::PartitionFailures;
@@ -23,7 +24,7 @@ impl Accumulator {
         schema: &CompiledSchema,
         batch: &RecordBatch,
     ) -> Result<(), CoreError> {
-        let final_rows = self.preflight_batch(schema, batch, false)?;
+        let final_rows = self.preflight_batch(schema, batch, BatchLayout::Native)?;
         self.scan_batch(schema, batch, 0..batch.num_rows(), None)?;
         self.rows_examined = final_rows;
         Ok(())
@@ -33,7 +34,7 @@ impl Accumulator {
         &self,
         schema: &CompiledSchema,
         batch: &RecordBatch,
-        binary_text: bool,
+        layout: BatchLayout,
     ) -> Result<u64, CoreError> {
         let actual = batch.schema_ref();
         check_record_root(actual.metadata().contains_key(EXTENSION_TYPE_NAME_KEY))?;
@@ -48,15 +49,8 @@ impl Accumulator {
                 ));
             }
             let matches = schema.exact_rules(index).map_or_else(
-                || {
-                    matches_physical_type(
-                        expected,
-                        schema.arrow_storage(index),
-                        actual,
-                        binary_text,
-                    )
-                },
-                |rule| binary_text && rule.matches_import(actual),
+                || matches_physical_type(expected, schema.arrow_storage(index), actual, layout),
+                |rule| matches!(layout, BatchLayout::Imported) && rule.matches_import(actual),
             );
             if !matches {
                 return Err(CoreError::BatchSchema(
@@ -130,27 +124,26 @@ impl Accumulator {
         rows: Range<usize>,
     ) -> Result<(), CoreError> {
         let view = ExactArrowView::new(array, exact, nullable)?;
-        if self.summary.is_none()
-            && let Some((values, lo, hi)) = view.simple_ticks()
-        {
-            if lo != i64::MIN || hi != i64::MAX {
+        match view.simple_ticks(self.summary.is_some()) {
+            Some(TickScan::Skip) => {}
+            Some(TickScan::Bounds { lower, upper }) => {
                 self.scan_values(
-                    &values[rows.clone()],
+                    &view.tick_values()[rows.clone()],
                     rows.start,
                     field_index,
                     |block| {
                         let mut counts = 0usize;
                         for &bytes in block {
                             let ticks = i64::from_ne_bytes(bytes);
-                            counts += usize::from(ticks < lo || ticks > hi);
+                            counts += usize::from(ticks < lower || ticks > upper);
                         }
                         counts
                     },
                     |bytes| {
                         let ticks = i64::from_ne_bytes(bytes);
-                        if ticks < lo {
+                        if ticks < lower {
                             Some(ErrorCode::LowerBound)
-                        } else if ticks > hi {
+                        } else if ticks > upper {
                             Some(ErrorCode::UpperBound)
                         } else {
                             None
@@ -158,11 +151,12 @@ impl Accumulator {
                     },
                 )?;
             }
-        } else {
-            for row in rows.clone() {
-                if let Some(finding) = view.check(row) {
-                    self.add_group(field_index, finding.code, 1)?;
-                    self.sample_finding(self.rows_examined + row as u64, field_index, finding);
+            None => {
+                for row in rows.clone() {
+                    if let Some(finding) = view.check(row) {
+                        self.add_group(field_index, finding.code, 1)?;
+                        self.sample_finding(self.rows_examined + row as u64, field_index, finding);
+                    }
                 }
             }
         }

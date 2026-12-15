@@ -443,6 +443,32 @@ impl ExactRules {
         })
     }
 
+    pub(crate) fn simple_tick_scan(&self, null_count: usize, summarize: bool) -> Option<TickScan> {
+        if summarize
+            || null_count != 0
+            || !matches!(self.kind, ExactKind::Timestamp(_) | ExactKind::Duration(_))
+        {
+            return None;
+        }
+        let Predicate::Ticks(rules) = &self.predicate else {
+            return None;
+        };
+        if rules.equal.is_some()
+            || rules.forbidden.is_some()
+            || rules.divisor.is_some()
+            || !rules.members.is_empty()
+        {
+            return None;
+        }
+        let lower = rules.lower.unwrap_or(i64::MIN);
+        let upper = rules.upper.unwrap_or(i64::MAX);
+        Some(if lower == i64::MIN && upper == i64::MAX {
+            TickScan::Skip
+        } else {
+            TickScan::Bounds { lower, upper }
+        })
+    }
+
     pub fn layout(&self) -> ExactLayout<'_> {
         ExactLayout {
             kind: self.kind,
@@ -597,6 +623,11 @@ fn decimal<T: Copy + Default + Ord + Rem<Output = T> + FromStr + std::ops::Neg<O
     }
 }
 
+pub(crate) enum TickScan {
+    Skip,
+    Bounds { lower: i64, upper: i64 },
+}
+
 pub(crate) struct ExactArrowView<'a> {
     values: &'a FixedSizeBinaryArray,
     rule: &'a ExactRules,
@@ -623,30 +654,13 @@ impl<'a> ExactArrowView<'a> {
         })
     }
 
-    pub(crate) fn simple_ticks(&self) -> Option<(&'a [[u8; 8]], i64, i64)> {
-        if !matches!(
-            self.rule.kind,
-            ExactKind::Timestamp(_) | ExactKind::Duration(_)
-        ) || self.values.null_count() != 0
-        {
-            return None;
-        }
-        let Predicate::Ticks(rules) = &self.rule.predicate else {
-            return None;
-        };
-        if rules.equal.is_some()
-            || rules.forbidden.is_some()
-            || rules.divisor.is_some()
-            || !rules.members.is_empty()
-        {
-            return None;
-        }
-        let (data, _) = self.values.value_data().as_chunks::<8>();
-        Some((
-            data,
-            rules.lower.unwrap_or(i64::MIN),
-            rules.upper.unwrap_or(i64::MAX),
-        ))
+    pub(crate) fn simple_ticks(&self, summarize: bool) -> Option<TickScan> {
+        self.rule
+            .simple_tick_scan(self.values.null_count(), summarize)
+    }
+
+    pub(crate) fn tick_values(&self) -> &'a [[u8; 8]] {
+        self.values.value_data().as_chunks::<8>().0
     }
 
     #[inline]

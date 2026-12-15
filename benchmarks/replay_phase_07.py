@@ -6,15 +6,15 @@ import json
 import os
 import platform
 import statistics
+import subprocess
 import sys
 import tempfile
 from importlib.metadata import version
 from pathlib import Path
 from zipfile import BadZipFile
 
-from run_phase_03 import NATIVE_MODULE_FILES
+from benchmark_wheels import snapshot_environment, snapshot_licanius
 from run_phase_07 import Case, digest, require, run_worker, work_items, write_payload
-from run_phase_08 import snapshot_environment, snapshot_package
 
 REPO = Path(__file__).resolve().parent.parent
 ARCHIVE = REPO / "docs/releases/0.7.0-macos-arm64.json.gz"
@@ -80,14 +80,9 @@ def run_replay(args, parser, builds, cases, dependencies, directory):
     for name, (wheel, site) in builds.items():
         snapshot = directory / name / "site"
         try:
-            artifact = snapshot_package(Path(site), Path(wheel), snapshot)
-        except (OSError, ValueError, BadZipFile) as error:
+            artifacts[name] = snapshot_licanius(sys.executable, Path(wheel), snapshot, site=Path(site))
+        except (OSError, ValueError, BadZipFile, subprocess.CalledProcessError) as error:
             parser.error(str(error))
-        native = next((snapshot / "licanius" / filename for filename in NATIVE_MODULE_FILES
-                       if (snapshot / "licanius" / filename).is_file()), None)
-        if native is None:
-            parser.error(f"{wheel} has no Licanius extension for this interpreter")
-        artifacts[name] = {**artifact, "native_module_sha256": digest(native)}
         environments[name] = snapshot_environment(snapshot)
         snapshots[name] = snapshot
     reference = artifacts["reference"]

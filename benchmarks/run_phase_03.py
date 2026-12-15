@@ -6,11 +6,8 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 import gc
-from importlib.machinery import EXTENSION_SUFFIXES
 from importlib.metadata import version
-from importlib.util import source_from_cache
 import json
 import os
 from pathlib import Path
@@ -18,12 +15,14 @@ import platform
 import random
 import statistics
 import sys
-from tempfile import TemporaryDirectory
 import time
-from zipfile import ZipFile, ZipInfo
+
+from benchmark_wheels import NATIVE_MODULE_FILES as NATIVE_MODULE_FILES
+from benchmark_wheels import check_artifact as check_artifact
+from benchmark_wheels import use_verified_installation as use_verified_installation
 
 from run_phase_02 import (
-    build_licanius_model, command_version, cpu_model, file_sha256, make_rows,
+    build_licanius_model, command_version, cpu_model, make_rows,
     parent_run, polars_count, pyarrow_count,
 )
 
@@ -37,7 +36,6 @@ ARROW_PATTERNS = (
     "valid", "full-domain", "dense", "sparse", "late", "interleaved",
     "nullable", "nonfinite", "clustered", "alternating", "all-null",
 )
-NATIVE_MODULE_FILES = tuple(f"_native{suffix}" for suffix in EXTENSION_SUFFIXES)
 
 
 def require(condition, message):
@@ -523,43 +521,6 @@ def worker(args, prepare_case=None, *, verify_every_call=False):
         return _run_worker(args, prepare_case, verify_every_call)
 
 
-@contextmanager
-def use_verified_installation(site: Path):
-    """Select a wheel-checked installation before importing its Python and native modules."""
-    expected = site.resolve() / "licanius"
-    # Measure the verified sources even if a reused installation has stale bytecode.
-    with TemporaryDirectory(prefix="licanius-benchmark-") as cache:
-        previous_cache = sys.pycache_prefix
-        previous_write = sys.dont_write_bytecode
-        sys.pycache_prefix = cache
-        sys.dont_write_bytecode = True
-        sys.path.insert(0, str(expected.parent))
-        try:
-            import licanius
-            from licanius import _native
-
-            require_loaded_package(licanius, _native, site)
-            yield
-        finally:
-            sys.path.remove(str(expected.parent))
-            sys.pycache_prefix = previous_cache
-            sys.dont_write_bytecode = previous_write
-
-
-def require_loaded_package(package, native, site: Path):
-    """Check that imports came from the wheel snapshot before measuring."""
-    expected = site.resolve() / package.__name__
-    native_name = native.__name__.rsplit(".", 1)[-1]
-    native_files = tuple(f"{native_name}{suffix}" for suffix in EXTENSION_SUFFIXES)
-    # Startup hooks can import another installation before the worker sets its path.
-    for module, names in ((package, ("__init__.py",)), (native, native_files)):
-        loaded_from = getattr(module, "__file__", None)
-        if loaded_from is None or Path(loaded_from).resolve() not in {expected / name for name in names}:
-            raise RuntimeError(
-                f"expected {module.__name__} in {expected}, loaded from {loaded_from}"
-            )
-
-
 def _rss_hwm():
     import psutil
 
@@ -624,80 +585,6 @@ def _run_worker(args, prepare_case, verify_every_call):
     finally:
         if executor is not None:
             executor.shutdown()
-
-
-def _matches_wheel_member(archive: ZipFile, member: ZipInfo, path: Path) -> bool:
-    if not path.is_file():
-        return False
-    with path.open("rb") as installed, archive.open(member) as packaged:
-        if os.fstat(installed.fileno()).st_size != member.file_size:
-            return False
-        while chunk := packaged.read(64 * 1024):
-            if installed.read(len(chunk)) != chunk:
-                return False
-        return not installed.read(1)
-
-
-def _check_package_paths(site_root: Path, wheel: Path, files: set[str], package: str) -> None:
-    package_root = site_root / package
-    if package_root.is_symlink():
-        raise ValueError(f"{package_root} must be a package directory inside the installation")
-    directories = [package_root]
-    while directories:
-        for path in directories.pop().iterdir():
-            relative = path.relative_to(site_root)
-            if path.is_dir() and not path.is_symlink():
-                directories.append(path)
-                continue
-            if relative.as_posix() in files:
-                continue
-            # Pip creates bytecode caches for Python sources during installation.
-            if path.suffix == ".pyc" and path.is_file() and not path.is_symlink():
-                try:
-                    source = source_from_cache(str(relative))
-                except ValueError:
-                    pass
-                else:
-                    if Path(source).as_posix() in files:
-                        continue
-            raise ValueError(f"{site_root} contains a package path absent from {wheel}: {relative.as_posix()!r}")
-
-
-def check_artifact(site, wheel, *, package="licanius"):
-    site_root = site.resolve()
-    files = set()
-    with ZipFile(wheel) as archive:
-        for member in archive.infolist():
-            if member.is_dir():
-                continue
-            name = member.orig_filename
-            parts = name.split("/")
-            if any(part in ("", ".", "..") for part in parts) or any(c in name for c in "\\:\0"):
-                raise ValueError(f"invalid wheel member path: {name!r}")
-            scheme = None
-            if parts[0].endswith(".data"):
-                if len(parts) < 3:
-                    raise ValueError(f"invalid wheel relocation path: {name!r}")
-                scheme = parts[1]
-                parts = parts[2:]
-            if len(parts) < 2 or parts[0] != package:
-                continue
-            # The supplied site covers the wheel root and both library schemes.
-            if scheme not in (None, "purelib", "platlib"):
-                raise ValueError(f"wheel member uses an installation scheme outside the supplied site: {name!r}")
-            destination = "/".join(parts)
-            if destination in files:
-                raise ValueError(f"duplicate installed wheel member path: {destination!r}")
-            installed = site_root.joinpath(*parts).resolve()
-            if not installed.is_relative_to(site_root):
-                raise ValueError(f"wheel member resolves outside the installation: {name!r}")
-            if not _matches_wheel_member(archive, member, installed):
-                raise ValueError(f"{site} differs from {wheel}: {name!r}")
-            files.add(destination)
-        if not files:
-            raise ValueError(f"{site} differs from {wheel}")
-    _check_package_paths(site_root, wheel, files, package)
-    return {"filename": wheel.name, "sha256": file_sha256(wheel)}
 
 
 def main():

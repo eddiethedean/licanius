@@ -86,7 +86,7 @@ pub struct NestedSchema {
     names: Vec<String>,
     max_active_slots: usize,
     root_fields: usize,
-    arrow_schema: Arc<ArrowSchema>,
+    arrow_import_schema: Arc<ArrowSchema>,
 }
 
 impl NestedSchema {
@@ -117,7 +117,7 @@ impl NestedSchema {
             names,
             max_active_slots,
             root_fields,
-            arrow_schema: Arc::new(ArrowSchema::new(fields)),
+            arrow_import_schema: Arc::new(ArrowSchema::new(fields)),
         })
     }
 
@@ -136,8 +136,8 @@ impl NestedSchema {
     pub fn max_active_slots(&self) -> usize {
         self.max_active_slots
     }
-    pub fn arrow_schema(&self) -> Arc<ArrowSchema> {
-        Arc::clone(&self.arrow_schema)
+    pub fn arrow_import_schema(&self) -> Arc<ArrowSchema> {
+        Arc::clone(&self.arrow_import_schema)
     }
     pub fn root_field_name(&self, index: usize) -> Option<&str> {
         let Node::Struct { fields, .. } = self.root() else {
@@ -222,7 +222,9 @@ impl ArrowDefinitions<'_> {
             _ => (node, false),
         };
         if let Node::Scalar { index } = inner.as_ref() {
-            return Ok(Arc::new(self.compiled.arrow_field(*index, name, nullable)));
+            return Ok(Arc::new(
+                self.compiled.arrow_import_field(*index, name, nullable),
+            ));
         }
         Ok(Arc::new(ArrowField::new(
             name,

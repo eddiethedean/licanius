@@ -43,8 +43,10 @@ impl ArrowSchemaState {
         nested: Option<&licanius_core::nested::NestedSchema>,
     ) -> &ImportSchema {
         self.import_schema.get_or_init(|| {
-            let logical =
-                nested.map_or_else(|| schema.arrow_schema(), |nested| nested.arrow_schema());
+            let logical = nested.map_or_else(
+                || schema.arrow_import_schema(),
+                |nested| nested.arrow_import_schema(),
+            );
             ImportSchema::new(logical)
         })
     }
@@ -387,7 +389,7 @@ fn scan_arrow_batch(
     // The scoped native operation borrows the imported batch. All tasks
     // complete before detach returns and before the attached owner can drop.
     py.check_signals()?;
-    py.detach(|| execution.add_batch_with_binary_text(batch))
+    py.detach(|| execution.add_imported_batch(batch))
         .map_err(|error| map_core_error(py, error, memory_budget))?;
     py.check_signals()
 }

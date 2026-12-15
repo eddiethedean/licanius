@@ -427,27 +427,53 @@ impl CompiledSchema {
         !self.exact_rules.is_empty()
     }
 
-    #[doc(hidden)]
-    pub fn arrow_field(&self, index: usize, name: &str, nullable: bool) -> arrow_schema::Field {
+    fn primitive_arrow_field(
+        &self,
+        index: usize,
+        name: &str,
+        nullable: bool,
+    ) -> arrow_schema::Field {
+        arrow_schema::Field::new(
+            name,
+            self.arrow_storage(index)
+                .data_type(self.fields[index].primitive),
+            nullable,
+        )
+    }
+
+    pub(crate) fn arrow_import_field(
+        &self,
+        index: usize,
+        name: &str,
+        nullable: bool,
+    ) -> arrow_schema::Field {
         self.exact_rules(index).map_or_else(
-            || {
-                arrow_schema::Field::new(
-                    name,
-                    self.arrow_storage(index)
-                        .data_type(self.fields[index].primitive),
-                    nullable,
-                )
-            },
+            || self.primitive_arrow_field(index, name, nullable),
             |rule| rule.import_field(name, nullable),
         )
     }
 
+    /// Arrow schema for the public primitive field declarations.
     pub fn arrow_schema(&self) -> Arc<Schema> {
         Arc::new(Schema::new(
             self.fields
                 .iter()
                 .enumerate()
-                .map(|(index, field)| self.arrow_field(index, &field.name, field.nullable))
+                .map(|(index, field)| {
+                    self.primitive_arrow_field(index, &field.name, field.nullable)
+                })
+                .collect::<Vec<_>>(),
+        ))
+    }
+
+    /// Layout for the C Data adapter, including the metadata on exact byte views.
+    #[doc(hidden)]
+    pub fn arrow_import_schema(&self) -> Arc<Schema> {
+        Arc::new(Schema::new(
+            self.fields
+                .iter()
+                .enumerate()
+                .map(|(index, field)| self.arrow_import_field(index, &field.name, field.nullable))
                 .collect::<Vec<_>>(),
         ))
     }

@@ -13,13 +13,13 @@ import os
 from pathlib import Path
 import platform
 import random
+import selectors
 import resource
 import statistics
 import subprocess
 import sys
 import tempfile
-import threading
-from time import perf_counter_ns
+from time import monotonic, perf_counter_ns
 from typing import Annotated, NamedTuple
 from zipfile import BadZipFile
 
@@ -27,8 +27,7 @@ import numpy as np
 import psutil
 import pyarrow as pa
 
-from run_phase_03 import require_loaded_package
-from run_phase_08 import snapshot_environment, snapshot_package
+from benchmark_wheels import require_loaded_package, snapshot_environment, snapshot_package
 
 ROWS = 1_000_000
 CAP = 100
@@ -36,6 +35,8 @@ WARMUPS = 3
 CALLS = 9
 ROUNDS = 7
 RSS_ROUNDS = 3
+RSS_STAGE_TIMEOUT = 120
+RSS_INTERVAL = 0.001
 SEED = 8001
 ENGINE_NAMES = ("licanius", "datafusion", "datafusion_prepared")
 SCHEMA = pa.schema([("posted", pa.timestamp("ns", "UTC")), ("amount", pa.decimal256(76, 2))])
@@ -250,36 +251,66 @@ def run_worker(engine, snapshot, env, *, rss=False):
     command = [sys.executable, __file__, "--worker", engine, "--package-path", str(snapshot)]
     if not rss:
         return json.loads(subprocess.check_output(command, text=True, timeout=120, env=env))
-    with subprocess.Popen(
-        command + ["--rss"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env,
-    ) as child:
-        if child.stdout.readline().strip() != "READY":
-            raise RuntimeError(f"{engine} did not prepare the workload")
-        process = psutil.Process(child.pid)
-        baseline = process.memory_info().rss
-        samples = [baseline]
-        done = threading.Event()
+    return run_rss_worker(command + ["--rss"], engine, env)
 
-        def sample():
-            while not done.wait(0.001):
+
+def run_rss_worker(command, engine, env):
+    with subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env,
+    ) as child, selectors.DefaultSelector() as selector:
+        selector.register(child.stdout, selectors.EVENT_READ)
+        pending = bytearray()
+
+        def read_message(stage, sample=None):
+            deadline = monotonic() + RSS_STAGE_TIMEOUT
+            while (newline := pending.find(b"\n")) < 0:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(f"{engine} timed out waiting for {stage}")
+                interval = remaining if sample is None else min(remaining, RSS_INTERVAL)
+                if selector.select(interval):
+                    # Read only the available pipe bytes. A partial line must not
+                    # extend the deadline, including a partial JSON report.
+                    chunk = os.read(child.stdout.fileno(), 4096)
+                    if not chunk:
+                        raise RuntimeError(f"{engine} exited before {stage}")
+                    pending.extend(chunk)
+                elif sample is not None:
+                    sample()
+            message = bytes(pending[:newline]).strip()
+            del pending[:newline + 1]
+            return message
+
+        def expect(token, sample=None):
+            stage = token.decode("ascii")
+            if read_message(stage, sample) != token:
+                raise RuntimeError(f"{engine} sent an unexpected message while waiting for {stage}")
+
+        def send(token):
+            child.stdin.write(token + b"\n")
+            child.stdin.flush()
+
+        try:
+            expect(b"READY")
+            process = psutil.Process(child.pid)
+            baseline = process.memory_info().rss
+            samples = [baseline]
+
+            def sample():
                 samples.append(process.memory_info().rss)
 
-        thread = threading.Thread(target=sample)
-        thread.start()
-        try:
-            child.stdin.write("START\n")
-            child.stdin.flush()
-            if child.stdout.readline().strip() != "MEASURED":
-                raise RuntimeError(f"{engine} did not finish measurement")
-            samples.append(process.memory_info().rss)
+            send(b"START")
+            expect(b"MEASURED", sample)
+            sample()
+            send(b"VERIFY")
+            result = json.loads(read_message("verified report"))
+            if child.wait(timeout=RSS_STAGE_TIMEOUT) != 0:
+                raise RuntimeError(f"{engine} child failed")
         finally:
-            done.set()
-            thread.join()
-        child.stdin.write("VERIFY\n")
-        child.stdin.flush()
-        result = json.loads(child.stdout.readline())
-        if child.wait(timeout=30) != 0:
-            raise RuntimeError(f"{engine} child failed")
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+
         result.update(baseline_bytes=baseline, sampled_peak_bytes=max(samples),
                       sampled_delta_bytes=max(samples) - baseline, rss_samples=len(samples))
         return result
@@ -342,7 +373,7 @@ def run_comparison(args, snapshot, artifacts):
         "report_fields": Report._fields,
         "expected_report": oracle()._asdict(), "expected_report_sha256": report_digest(oracle()),
         "tokio_worker_threads": os.environ.get("TOKIO_WORKER_THREADS"),
-        "rss_interval_ms": 1,
+        "rss_interval_ms": RSS_INTERVAL * 1000,
         "seed": SEED, "warmups": WARMUPS, "calls_per_process": CALLS,
         "timing_rounds": [], "memory_rounds": [],
     }

@@ -5,7 +5,6 @@ import argparse
 from datetime import datetime, time, timedelta, timezone
 from dataclasses import fields, is_dataclass
 from decimal import Decimal
-from email.parser import BytesHeaderParser
 import gc
 from importlib.metadata import version
 from importlib.util import find_spec
@@ -14,7 +13,6 @@ import os
 from pathlib import Path
 import platform
 import resource
-from shutil import copyfile, copytree, ignore_patterns
 import statistics
 import subprocess
 import sys
@@ -22,9 +20,9 @@ import tempfile
 import threading
 from time import perf_counter_ns
 from typing import Annotated
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile
 
-from run_phase_03 import check_artifact, use_verified_installation
+from benchmark_wheels import snapshot_package, use_verified_installation
 
 CAP = 100
 MODES = ("domain", "bounds", "membership", "combined")
@@ -93,7 +91,8 @@ def case_control(name):
         ])
         return lambda: schema.validate_many(data, workers=1, max_errors=CAP), expected, data.nbytes
 
-    from run_phase_07 import Case, Order, arrow_input, expected_findings, write_payload
+    from phase_07_models import Order
+    from run_phase_07 import Case, arrow_input, expected_findings, write_payload
 
     arrow = name == "nested-arrow-100K"
     case = Case("arrow_full" if arrow else "json_scan", 100_000 if arrow else 500_000, "sparse")
@@ -368,51 +367,6 @@ def worker(name, calls):
         "capacity_bytes": dict(getattr(rss_report, "capacities", ())),
         "effective_workers": getattr(rss_report, "effective_workers", None),
         "versions": {package: version(package) for package in ("licanius", "pyarrow", "numpy", "psutil")},
-    }
-
-
-def copy_wheel_metadata(wheel: Path, snapshot: Path, package: str = "licanius") -> None:
-    with ZipFile(wheel) as archive:
-        paths = [
-            path for path in archive.namelist()
-            if path.startswith(f"{package}-") and path.endswith(".dist-info/METADATA")
-            and path.count("/") == 1
-        ]
-        if len(paths) != 1:
-            raise ValueError(f"the {package} wheel must contain exactly one METADATA file")
-        path = paths[0]
-        contents = archive.read(path)
-    metadata = BytesHeaderParser().parsebytes(contents)
-    versions = metadata.get_all("Version", [])
-    if metadata.get_all("Name") != [package] or len(versions) != 1 or not versions[0].strip():
-        raise ValueError(f"the wheel must declare {package} distribution metadata with a version")
-    target = snapshot / path
-    target.parent.mkdir()
-    target.write_bytes(contents)
-
-
-def snapshot_package(site: Path, wheel: Path, snapshot: Path, *, package="licanius"):
-    """Copy an installed package after checking it against a private copy of its wheel."""
-    wheel_dir = snapshot.parent / f"{package}-wheel"
-    wheel_dir.mkdir(parents=True)
-    copied_wheel = wheel_dir / wheel.name
-    copyfile(wheel, copied_wheel)
-    check_artifact(site, copied_wheel, package=package)
-    copytree(site / package, snapshot / package, symlinks=True,
-             ignore=ignore_patterns("__pycache__"))
-    artifact = check_artifact(snapshot, copied_wheel, package=package)
-    copy_wheel_metadata(copied_wheel, snapshot, package)
-    return artifact
-
-
-def snapshot_environment(snapshot: Path) -> dict[str, str]:
-    """Run workers from a verified snapshot and a fresh bytecode cache path."""
-    dependencies = os.environ.get("PYTHONPATH")
-    return {
-        **os.environ,
-        "PYTHONPATH": os.pathsep.join((str(snapshot), dependencies)) if dependencies else str(snapshot),
-        "PYTHONPYCACHEPREFIX": str(snapshot.parent / "bytecode"),
-        "PYTHONDONTWRITEBYTECODE": "1",
     }
 
 

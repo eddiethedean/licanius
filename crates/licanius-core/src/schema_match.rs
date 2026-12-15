@@ -1,5 +1,6 @@
 //! Compare producer metadata to the declared schema using bounded diagnostics.
 use crate::exact::{ExactKind, ExactLayout};
+use crate::execution::BatchLayout;
 use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
 use arrow_schema::{DataType, Field, Schema};
 use std::mem::size_of;
@@ -126,11 +127,11 @@ pub(crate) fn matches_physical_type(
     expected: &FieldSpec,
     storage: ArrowStorage,
     actual: &Field,
-    binary_text: bool,
+    layout: BatchLayout,
 ) -> bool {
-    let primitive = match (binary_text, expected.primitive) {
-        (true, PrimitiveType::Utf8) => PrimitiveType::Binary,
-        (true, PrimitiveType::LargeUtf8) => PrimitiveType::LargeBinary,
+    let primitive = match (layout, expected.primitive) {
+        (BatchLayout::Imported, PrimitiveType::Utf8) => PrimitiveType::Binary,
+        (BatchLayout::Imported, PrimitiveType::LargeUtf8) => PrimitiveType::LargeBinary,
         (_, primitive) => primitive,
     };
     SourceField::from(actual).matches(primitive, storage)

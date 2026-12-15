@@ -3,8 +3,8 @@ mod layout;
 mod rules;
 
 pub use layout::{ExactKind, ExactLayout, FORMAT_METADATA, IntervalKind, TimeUnit};
-pub(crate) use rules::ExactArrowView;
 pub use rules::{Component, ExactRules, Finding, IntervalDeclaration, OrderedDeclaration};
+pub(crate) use rules::{ExactArrowView, TickScan};
 
 /// Fixed allowance for exact coefficients, operands and the pinned
 /// four-limb remainder routine's local arrays. No arithmetic heap scratch.

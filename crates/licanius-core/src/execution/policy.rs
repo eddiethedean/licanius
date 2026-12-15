@@ -7,6 +7,7 @@ use std::ops::Range;
 use std::thread::{self, JoinHandle};
 
 use crate::arrow_layout;
+use crate::exact::TickScan;
 use crate::{ArrowStorage, CompiledSchema, CoreError, PrimitiveType};
 
 const MIN_PARTITION_BYTES: usize = 4 * 1024 * 1024;
@@ -80,14 +81,17 @@ pub(super) fn active_partitions(
     schema: &CompiledSchema,
     batch: &RecordBatch,
     max_workers: usize,
+    summarize: bool,
 ) -> Result<usize, CoreError> {
     let rows = batch.num_rows();
     if max_workers == 1 {
         return Ok(1);
     }
-    Ok((estimated_work(schema, batch)? / MIN_PARTITION_BYTES)
-        .clamp(1, max_workers)
-        .min(rows))
+    Ok(
+        (estimated_work(schema, batch, summarize)? / MIN_PARTITION_BYTES)
+            .clamp(1, max_workers)
+            .min(rows),
+    )
 }
 
 pub(super) fn partition(rows: usize, active: usize, index: usize) -> Range<usize> {
@@ -108,6 +112,7 @@ pub(super) fn available_details(remaining: usize, count: u64) -> usize {
 pub(super) fn estimated_work(
     schema: &CompiledSchema,
     batch: &RecordBatch,
+    summarize: bool,
 ) -> Result<usize, CoreError> {
     let rows = batch.num_rows();
     schema
@@ -127,7 +132,14 @@ pub(super) fn estimated_work(
             }
             let nulls = array.null_count();
             let value_work = if let Some(rule) = schema.exact_rules(index) {
-                (rows - nulls).saturating_mul(rule.layout().kind.stride())
+                if matches!(
+                    rule.simple_tick_scan(nulls, summarize),
+                    Some(TickScan::Skip)
+                ) {
+                    0
+                } else {
+                    (rows - nulls).saturating_mul(rule.layout().kind.stride())
+                }
             } else if field.primitive.is_variable() {
                 let bytes_per_offset = match field.primitive {
                     PrimitiveType::LargeUtf8 | PrimitiveType::LargeBinary => 8,
