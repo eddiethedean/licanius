@@ -162,7 +162,7 @@ impl RowWorkspace {
             return Ok(());
         }
         let extra_name = if let Some(key) = key {
-            let name = bounded_extra_name(key.cast_exact::<PyString>()?)?;
+            let (name, _) = bounded_extra_name(key.cast_exact::<PyString>()?)?;
             let index = self.extra_names.len() as u32;
             self.extra_names.push(BoundedText::new(name.display()));
             Some(index)
@@ -262,17 +262,22 @@ impl RowWorkspaceLayout {
     }
 }
 
-pub(super) fn bounded_extra_name(key: &Bound<'_, PyString>) -> PyResult<CapturedName> {
+/// Capture a bounded name and report whether Unicode replacement was needed.
+pub(super) fn bounded_extra_name(key: &Bound<'_, PyString>) -> PyResult<(CapturedName, bool)> {
     let length = key.as_any().len()?;
     let mut bytes = [0; 260];
     let mut written = 0;
+    let mut lossy = false;
     for index in 0..length {
         // SAFETY: this is a live exact str and the index is within its length.
         let point = unsafe { pyo3::ffi::PyUnicode_ReadChar(key.as_ptr(), index as isize) };
         if point == u32::MAX {
             return Err(PyErr::fetch(key.py()));
         }
-        let character = char::from_u32(point).unwrap_or(char::REPLACEMENT_CHARACTER);
+        let character = char::from_u32(point).unwrap_or_else(|| {
+            lossy = true;
+            char::REPLACEMENT_CHARACTER
+        });
         written += character.encode_utf8(&mut bytes[written..]).len();
         if written > 256 {
             break;
@@ -280,7 +285,7 @@ pub(super) fn bounded_extra_name(key: &Bound<'_, PyString>) -> PyResult<Captured
     }
     let text = std::str::from_utf8(&bytes[..written])
         .map_err(|_| pyo3::exceptions::PyValueError::new_err("invalid encoded diagnostic key"))?;
-    Ok(CapturedName::new(text))
+    Ok((CapturedName::new(text), lossy))
 }
 
 pub(super) fn row_report_to_dict(

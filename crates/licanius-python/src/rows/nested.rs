@@ -729,8 +729,11 @@ impl Workspace {
             let issue = match &self.pending[index] {
                 PendingExtra::Name(name) => {
                     let mut issue = self.issue(field, ErrorCode::ExtraField, depth);
-                    issue.extra_name = Some(bounded_extra_name(name.bind(py))?);
-                    if depth < PATH_CAPACITY {
+                    let (name, lossy) = bounded_extra_name(name.bind(py))?;
+                    issue.extra_name = Some(name);
+                    // An extra name without a path segment marks an incomplete path.
+                    // A lossy spelling could point to a different key in the input.
+                    if !lossy && depth < PATH_CAPACITY {
                         issue.path[depth] = Segment::Extra;
                         issue.path_len += 1;
                     }
