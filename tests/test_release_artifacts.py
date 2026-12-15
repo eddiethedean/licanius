@@ -274,6 +274,46 @@ def test_packaged_license_matches_source(
         assert str(exc.value).endswith(relative)
 
 
+@pytest.mark.parametrize(
+    ("duplicate_path", "duplicate_version", "before_original"),
+    [
+        ("{path}", "0.1.0", False),
+        ("{path}", "0.0.9", False),
+        ("{path}", "0.0.9", True),
+        ("{path}", None, False),
+        ("./{path}", "0.0.9", False),
+        ("{prefix}/./PKG-INFO", "0.0.9", False),
+        ("{prefix}//PKG-INFO", "0.0.9", False),
+    ],
+    ids=[
+        "identical", "stale-last", "stale-first", "nonregular-duplicate",
+        "leading-dot", "internal-dot", "repeated-slash",
+    ],
+)
+def test_sdist_rejects_duplicate_pkg_info(tmp_path, duplicate_path, duplicate_version, before_original):
+    project = _license_tree(tmp_path / "project")
+    prefix = "licanius-0.1.0"
+    sdist = tmp_path / f"{prefix}.tar.gz"
+    _write_sdist(sdist, "0.1.0", project)
+
+    with tarfile.open(sdist, "r:gz") as source:
+        entries = [(member, source.extractfile(member).read()) for member in source]
+    duplicate = tarfile.TarInfo(duplicate_path.format(prefix=prefix, path=f"{prefix}/PKG-INFO"))
+    if duplicate_version is None:
+        duplicate.type = tarfile.DIRTYPE
+        contents = b""
+    else:
+        contents = _metadata(project, duplicate_version).encode("utf-8")
+        duplicate.size = len(contents)
+    entries.insert(0 if before_original else len(entries), (duplicate, contents))
+    with tarfile.open(sdist, "w:gz") as archive:
+        for member, data in entries:
+            archive.addfile(member, BytesIO(data))
+
+    with pytest.raises(ValueError, match="Source archive must contain exactly one PKG-INFO"):
+        check_sdist(sdist, "0.1.0", project)
+
+
 def test_sdist_carries_license_and_all_third_party_notices(tmp_path):
     project = _license_tree(tmp_path / "project")
     sdist = tmp_path / "licanius-0.1.0.tar.gz"

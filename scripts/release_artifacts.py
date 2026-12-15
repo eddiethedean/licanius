@@ -4,6 +4,7 @@ from email.parser import Parser
 import hashlib
 import json
 from pathlib import Path
+from posixpath import normpath
 import re
 import shutil
 import subprocess
@@ -130,13 +131,20 @@ def check_sdist(path, version, project_root=Path.cwd()):
     prefix = f"licanius-{version}/"
     with tarfile.open(path, "r:gz") as archive:
         members = archive.getmembers()
-        pkg_info = next(
-            (member for member in members if member.name == prefix + "PKG-INFO" and member.isfile()),
-            None,
-        )
-        if pkg_info is None:
+        metadata_path = prefix + "PKG-INFO"
+        # Tar readers can unpack different spellings to the same file.
+        metadata_entries = [
+            member for member in members if normpath(member.name.lstrip("/")) == metadata_path
+        ]
+        if not metadata_entries:
             raise ValueError("Source archive is missing PKG-INFO")
-        metadata = archive.extractfile(pkg_info).read().decode("utf-8")
+        if len(metadata_entries) != 1:
+            raise ValueError("Source archive must contain exactly one PKG-INFO regular file")
+        (metadata_entry,) = metadata_entries
+        if metadata_entry.name != metadata_path or not metadata_entry.isfile():
+            raise ValueError("Source archive PKG-INFO must be a regular file at the expected path")
+        with archive.extractfile(metadata_entry) as contents:
+            metadata = contents.read().decode("utf-8")
         _check_metadata(metadata, expected, project_root, version)
         readme = archive.extractfile(prefix + "README.md")
         if readme is None or readme.read().decode("utf-8").replace("\r\n", "\n") != (Path(project_root) / "README.md").read_text(encoding="utf-8"):
