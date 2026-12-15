@@ -274,6 +274,40 @@ def test_packaged_license_matches_source(
         assert str(exc.value).endswith(relative)
 
 
+@pytest.mark.parametrize(
+    ("duplicate_version", "before_original"),
+    [
+        ("0.1.0", False),
+        ("0.0.9", False),
+        ("0.0.9", True),
+        (None, False),
+    ],
+    ids=["identical", "stale-last", "stale-first", "nonregular-duplicate"],
+)
+def test_sdist_rejects_duplicate_pkg_info(tmp_path, duplicate_version, before_original):
+    project = _license_tree(tmp_path / "project")
+    sdist = tmp_path / "licanius-0.1.0.tar.gz"
+    _write_sdist(sdist, "0.1.0", project)
+    metadata_path = "licanius-0.1.0/PKG-INFO"
+
+    with tarfile.open(sdist, "r:gz") as source:
+        entries = [(member, source.extractfile(member).read()) for member in source]
+    duplicate = tarfile.TarInfo(metadata_path)
+    if duplicate_version is None:
+        duplicate.type = tarfile.DIRTYPE
+        contents = b""
+    else:
+        contents = _metadata(project, duplicate_version).encode("utf-8")
+        duplicate.size = len(contents)
+    entries.insert(0 if before_original else len(entries), (duplicate, contents))
+    with tarfile.open(sdist, "w:gz") as archive:
+        for member, data in entries:
+            archive.addfile(member, BytesIO(data))
+
+    with pytest.raises(ValueError, match="Source archive must contain exactly one PKG-INFO"):
+        check_sdist(sdist, "0.1.0", project)
+
+
 def test_sdist_carries_license_and_all_third_party_notices(tmp_path):
     project = _license_tree(tmp_path / "project")
     sdist = tmp_path / "licanius-0.1.0.tar.gz"

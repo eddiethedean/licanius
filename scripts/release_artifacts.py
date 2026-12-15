@@ -130,13 +130,13 @@ def check_sdist(path, version, project_root=Path.cwd()):
     prefix = f"licanius-{version}/"
     with tarfile.open(path, "r:gz") as archive:
         members = archive.getmembers()
-        pkg_info = next(
-            (member for member in members if member.name == prefix + "PKG-INFO" and member.isfile()),
-            None,
-        )
-        if pkg_info is None:
+        metadata_entries = [member for member in members if member.name == prefix + "PKG-INFO"]
+        if not metadata_entries:
             raise ValueError("Source archive is missing PKG-INFO")
-        metadata = archive.extractfile(pkg_info).read().decode("utf-8")
+        if len(metadata_entries) != 1 or not metadata_entries[0].isfile():
+            raise ValueError("Source archive must contain exactly one PKG-INFO regular file")
+        with archive.extractfile(metadata_entries[0]) as contents:
+            metadata = contents.read().decode("utf-8")
         _check_metadata(metadata, expected, project_root, version)
         readme = archive.extractfile(prefix + "README.md")
         if readme is None or readme.read().decode("utf-8").replace("\r\n", "\n") != (Path(project_root) / "README.md").read_text(encoding="utf-8"):
