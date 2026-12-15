@@ -31,10 +31,12 @@ class _EnclosingClassScope:
 
     def __init__(self) -> None:
         self.owner: weakref.ReferenceType[type] | None = None
+        self.names: frozenset[str] = frozenset()
 
     def __set_name__(self, owner: type, name: str) -> None:
         if self.owner is None and name == _CLASS_SCOPE:
             self.owner = weakref.ref(owner)
+            self.names = frozenset(vars(owner))
 
 
 class _DeclarationScope(NamedTuple):
@@ -111,7 +113,7 @@ def _record_declaration_scope(model: type) -> None:
 
 def _verified_enclosing_bindings(
     model: type, globalns: dict[str, object], class_path: list[str],
-) -> dict[str, object] | None:
+) -> tuple[dict[str, object], set[str]] | None:
     scopes = _ENCLOSING_SCOPES.get(_ModelRef(model), {})
     live: dict[str, dict[str, object]] = {}
     if any(scope.owner is None for scope in scopes.values()):
@@ -123,6 +125,8 @@ def _verified_enclosing_bindings(
 
     namespace: typing.Mapping[str, object] = globalns
     bindings: dict[str, object] = {}
+    unavailable: set[str] = set()
+    copied_scope = False
     for depth, name in enumerate(class_path[:-1], start=1):
         qualified = ".".join(class_path[:depth])
         frame_bindings = live.get(qualified)
@@ -131,13 +135,28 @@ def _verified_enclosing_bindings(
         else:
             enclosing = namespace.get(name)
             scope = scopes.get(qualified)
-            if not isinstance(enclosing, type):
-                return None
-            if scope is None or scope.owner is None or scope.owner() is not enclosing:
+            if not isinstance(enclosing, type) or scope is None or scope.owner is None:
                 return None
             namespace = vars(enclosing)
+            owner = scope.owner()
+            if owner is not enclosing:
+                # A class decorator can copy the namespace (for example,
+                # dataclass(slots=True)). The copy may identify the declaration
+                # scope, but it cannot supply values for names in that scope.
+                if namespace.get(_CLASS_SCOPE) is not scope:
+                    return None
+                copied_scope = True
+                if owner is not None:
+                    unavailable.update(vars(owner))
+            unavailable.update(scope.names)
+        unavailable.update(namespace)
         bindings.update((key, value) for key, value in namespace.items() if key != _CLASS_SCOPE)
-    return bindings if namespace.get(class_path[-1]) is model else None
+    if namespace.get(class_path[-1]) is not model:
+        return None
+    if copied_scope:
+        unavailable.update(class_path[:-1])
+        return {}, unavailable
+    return bindings, set()
 
 
 def _has_deferred_type(annotation: object) -> bool:
@@ -230,20 +249,18 @@ def _resolved_type_hints(model: type) -> dict[str, object]:
         if _class_in_namespace(namespace, class_path) is not model:
             namespace = {}
     elif len(class_path) > 1:
-        enclosing_bindings: dict[str, object] | None
-        if typing.is_typeddict(model):
-            # TypedDict does not have ValidationModel's declaration hook.
-            if _class_in_namespace(namespace, class_path) is not model:
-                namespace = {}
-            enclosing_bindings = {} if namespace else None
-        else:
-            enclosing_bindings = _verified_enclosing_bindings(model, globalns, class_path)
-            namespace = {}
-        if enclosing_bindings is None:
+        # TypedDict has no declaration hook that can verify enclosing owners.
+        enclosing_scope = (
+            None if typing.is_typeddict(model)
+            else _verified_enclosing_bindings(model, globalns, class_path)
+        )
+        namespace = {}
+        if enclosing_scope is None:
             declared = inspect.get_annotations(model, eval_str=False)
             if any(_has_deferred_type(annotation) for annotation in declared.values()):
                 raise SchemaError("cannot resolve nested annotations without a unique live declaration scope")
         else:
+            enclosing_bindings, unavailable = enclosing_scope
             localns.update(enclosing_bindings)
     for name in class_path[:-1]:
         enclosing = namespace.get(name)

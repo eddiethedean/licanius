@@ -707,6 +707,77 @@ Group = type("Group", (), namespace)
         module.entry.compile()
 
 
+def test_slotted_dataclass_can_enclose_model_with_independent_annotations(monkeypatch):
+    module = ModuleType("_licanius_slotted_class_schema")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        """from __future__ import annotations
+from dataclasses import dataclass
+from licanius import ValidationModel
+
+Amount = str
+
+@dataclass(slots=True)
+class Group:
+    flag: bool
+    Amount = int
+
+    class Independent(ValidationModel):
+        amount: int
+
+    class Dependent(ValidationModel):
+        amount: Amount
+""",
+        vars(module),
+    )
+
+    schema = module.Group.Independent.compile()
+    assert schema.validate_row({"amount": 1}).valid
+    assert not schema.validate_row({"amount": "1"}).valid
+    with pytest.raises(SchemaError, match="Amount.*unique live declaration scope"):
+        module.Group.Dependent.compile()
+
+
+def test_nested_typeddict_requires_evaluated_annotations(monkeypatch):
+    module = ModuleType("_licanius_nested_typeddict_scope")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        """from __future__ import annotations
+from typing import TypedDict
+from licanius import ValidationModel
+
+class Group:
+    Amount = int
+
+    class Deferred(TypedDict):
+        amount: Amount
+
+    class Evaluated(TypedDict):
+        __annotations__ = {"amount": int}
+
+original = Group
+
+class Group:
+    Amount = str
+    Deferred = original.Deferred
+    Evaluated = original.Evaluated
+
+class DeferredRecord(ValidationModel):
+    entry: Group.Deferred
+
+class EvaluatedRecord(ValidationModel):
+    entry: Group.Evaluated
+""",
+        vars(module),
+    )
+
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        module.DeferredRecord.compile()
+    schema = module.EvaluatedRecord.compile()
+    assert schema.validate_row({"entry": {"amount": 1}}).valid
+    assert not schema.validate_row({"entry": {"amount": "1"}}).valid
+
+
 def test_nested_model_compiles_before_module_binds_enclosing_class(monkeypatch):
     module = ModuleType("_licanius_live_class_schema")
     monkeypatch.setitem(sys.modules, module.__name__, module)
