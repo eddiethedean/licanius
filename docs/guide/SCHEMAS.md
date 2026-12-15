@@ -42,7 +42,11 @@ Unsigned values range from 0 to `2**width - 1`; signed values from `-2**(width-1
 
 Use a `ValidationModel` or a required-key `TypedDict` as a field or list-item annotation. Nested declarations can share definitions and use acyclic forward references. A `TypedDict` can inherit required keys or mark keys explicitly with `Required[T]`. Every effective key must be required.
 
-If a deferred annotation refers to a function-local type, bind that type in the function that declares your `ValidationModel` and compile the model while that invocation is active. You can return and reuse the compiled schema. Annotations that only need class, module, or builtin names can also compile after the function returns. Declare class-based `TypedDict` schemas with deferred annotations at module scope. Use evaluated field types if Python leaves the original bases unavailable, as can happen for inherited declarations on CPython 3.11. The functional form always requires evaluated field types, including list items and inherited fields. Use `TypedDict("Entry", {"values": list[LocalType]})`. A string reference such as `list["LocalType"]` raises `SchemaError` because the constructor does not retain the declaration scope.
+If a deferred annotation refers to a function-local type, bind that type in the function that declares your `ValidationModel` and compile the model while that invocation is active. You can return and reuse the compiled schema. Annotations that only need class, module, or builtin names can also compile after the function returns.
+
+For a class nested inside a module-level class, compile deferred annotations while the original model is still reachable through its qualified class name. If that path is missing or points to another class, compilation raises `SchemaError`. To compile after rebinding the enclosing class, use evaluated field types or reuse a schema compiled before rebinding.
+
+Declare class-based `TypedDict` schemas with deferred annotations at module scope. Use evaluated field types if Python leaves the original bases unavailable, as can happen for inherited declarations on CPython 3.11. The functional form always requires evaluated field types, including list items and inherited fields. Use `TypedDict("Entry", {"values": list[LocalType]})`. A string reference such as `list["LocalType"]` raises `SchemaError` because the constructor does not retain the declaration scope.
 
 ```python
 from typing import Annotated, TypedDict

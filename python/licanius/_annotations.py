@@ -172,6 +172,13 @@ def _resolved_type_hints(model: type) -> dict[str, object]:
                 unavailable.update(_frame_names(frame))
         if _class_in_namespace(namespace, class_path) is not model:
             namespace = {}
+    elif len(class_path) > 1 and _class_in_namespace(namespace, class_path) is not model:
+        # A rebound enclosing class can have the same qualified path. Falling
+        # back to globals can also silently replace a shadowed class binding.
+        declared = inspect.get_annotations(model, eval_str=False)
+        if any(_has_deferred_type(annotation) for annotation in declared.values()):
+            raise SchemaError("cannot resolve nested annotations without a unique live declaration scope")
+        namespace = {}
     for name in class_path[:-1]:
         enclosing = namespace.get(name)
         if not isinstance(enclosing, type):

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from types import ModuleType
 from typing import Annotated, NotRequired, Required, TypedDict
 
 import pytest
@@ -594,6 +595,77 @@ UnresolvedModel = type("UnresolvedModel", (ValidationModel,), {
     "__module__": __name__,
     "__annotations__": {"child": "CallerOnlyChild"},
 })
+
+
+@pytest.mark.parametrize("replacement_first", [False, True])
+def test_rebound_module_class_cannot_supply_enclosing_annotation_scope(monkeypatch, replacement_first):
+    import pyarrow as pa
+
+    module = ModuleType("_licanius_rebound_schema")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        """from __future__ import annotations
+from licanius import ValidationModel
+
+Amount = str
+
+class Group:
+    Amount = int
+
+    class Entry(ValidationModel):
+        amount: Amount
+
+    class Evaluated(ValidationModel):
+        __annotations__ = {"amount": int}
+
+original = Group
+
+class Group:
+    Amount = str
+
+    class Entry(ValidationModel):
+        amount: Amount
+
+class Wrapper(ValidationModel):
+    entries: list[original.Entry]
+""",
+        vars(module),
+    )
+
+    def check_replacement():
+        schema = module.Group.Entry.compile()
+        assert schema.validate_row({"amount": "3"}).valid
+        assert schema.check_schema(pa.schema([("amount", pa.string())])).valid
+
+    previous = module.original.Entry
+    if replacement_first:
+        check_replacement()
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        previous.compile()
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        module.Wrapper.compile()
+    if not replacement_first:
+        check_replacement()
+
+    # Evaluated annotations do not need the original enclosing class bindings.
+    assert module.original.Evaluated.compile().validate_row({"amount": 3}).valid
+
+    replacement = module.Group
+    module.Group = module.original
+    schema = previous.compile()
+    assert schema.validate_row({"amount": 3}).valid
+    assert not schema.validate_row({"amount": "3"}).valid
+    assert schema.check_schema(pa.schema([("amount", pa.int64())])).valid
+    assert not schema.check_schema(pa.schema([("amount", pa.string())])).valid
+
+    module.Group = replacement
+    assert previous.compile() is schema
+    previous.clear_schema_cache()
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        previous.compile()
+    del module.Group
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        previous.compile()
 
 
 def test_local_forward_reference_shadows_module_declaration():
