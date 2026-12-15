@@ -13,15 +13,6 @@ from . import SchemaError
 from ._schema_cache import _ModelRef
 
 
-def _class_in_namespace(namespace: typing.Mapping[str, object], class_path: list[str]) -> object:
-    declaration = namespace.get(class_path[0])
-    for name in class_path[1:]:
-        if not isinstance(declaration, type):
-            return None
-        declaration = vars(declaration).get(name)
-    return declaration
-
-
 _FRAME_TOKEN = "<licanius declaration scope>"
 _CLASS_SCOPE = "<licanius enclosing class scope>"
 
@@ -101,34 +92,50 @@ def _frame_names(frame: types.FrameType) -> set[str]:
 
 
 def _record_declaration_scope(model: type) -> None:
-    if ".<locals>." not in model.__qualname__:
-        scopes: dict[str, _EnclosingClassScope] = {}
-        for frame in _declaration_frames(model):
-            name = frame.f_code.co_qualname
-            if name not in scopes:
-                scope = frame.f_locals.setdefault(_CLASS_SCOPE, _EnclosingClassScope())
-                if isinstance(scope, _EnclosingClassScope):
-                    scopes[name] = scope
-        if scopes:
-            _ENCLOSING_SCOPES[_ModelRef(model, _discard_declaration_scope)] = scopes
-        return
-
-    declaring_scope = model.__qualname__.rsplit(".<locals>.", 1)[0]
+    declaring_scope, _, _ = model.__qualname__.rpartition(".<locals>.")
+    scopes: dict[str, _EnclosingClassScope] = {}
     token = None
     names: set[str] = set()
     for frame in _declaration_frames(model):
-        names.update(_frame_names(frame))
-        if token is None and frame.f_code.co_qualname == declaring_scope:
-            # Keep an identity for this invocation without retaining its frame,
-            # locals, or any other user objects on the class.
+        name = frame.f_code.co_qualname
+        if declaring_scope:
+            names.update(_frame_names(frame))
+        if name == declaring_scope and token is None:
+            # Identify the invocation without retaining its frame or locals.
             token = frame.f_locals.setdefault(_FRAME_TOKEN, object())
+        elif name not in scopes and (
+            not declaring_scope or name.startswith(declaring_scope + ".<locals>.")
+        ):
+            scope = frame.f_locals.setdefault(_CLASS_SCOPE, _EnclosingClassScope())
+            if isinstance(scope, _EnclosingClassScope):
+                scopes[name] = scope
+    if not scopes and token is None:
+        return
+    key = _ModelRef(model, _discard_declaration_scope)
+    if scopes:
+        _ENCLOSING_SCOPES[key] = scopes
     if token is not None:
-        key = _ModelRef(model, _discard_declaration_scope)
         _DECLARATION_SCOPES[key] = _DeclarationScope(token, frozenset(names))
 
 
+def _in_subclass_hook(owner: type) -> bool:
+    # __set_name__ has recorded the actual class, but Python calls
+    # __init_subclass__ before assigning that class to its declaration name.
+    frame: types.FrameType | None = sys._getframe(1)
+    try:
+        while frame is not None:
+            code = frame.f_code
+            if code.co_name == "__init_subclass__" and code.co_argcount:
+                if frame.f_locals.get(code.co_varnames[0]) is owner:
+                    return True
+            frame = frame.f_back
+        return False
+    finally:
+        del frame
+
+
 def _verified_enclosing_bindings(
-    model: type, globalns: dict[str, object], class_path: list[str],
+    model: type, root_namespace: typing.Mapping[str, object], class_path: list[str],
 ) -> tuple[dict[str, object], set[str]] | None:
     scopes = _ENCLOSING_SCOPES.get(_ModelRef(model), {})
     live: dict[str, dict[str, object]] = {}
@@ -139,22 +146,29 @@ def _verified_enclosing_bindings(
             if scope is not None and scope.owner is None and frame.f_locals.get(_CLASS_SCOPE) is scope:
                 live[name] = frame.f_locals
 
-    namespace: typing.Mapping[str, object] = globalns
+    namespace = root_namespace
+    declaring_scope, separator, _ = model.__qualname__.rpartition(".<locals>.")
+    scope_prefix = declaring_scope + separator
     bindings: dict[str, object] = {}
     unavailable: set[str] = set()
     copied_scope = False
     for depth, name in enumerate(class_path[:-1], start=1):
-        qualified = ".".join(class_path[:depth])
+        qualified = scope_prefix + ".".join(class_path[:depth])
         frame_bindings = live.get(qualified)
         if frame_bindings is not None:
             namespace = frame_bindings
         else:
             enclosing = namespace.get(name)
             scope = scopes.get(qualified)
-            if not isinstance(enclosing, type) or scope is None or scope.owner is None:
+            if scope is None or scope.owner is None:
+                return None
+            owner = scope.owner()
+            if owner is not None and owner is not enclosing and _in_subclass_hook(owner):
+                enclosing = owner
+            if not isinstance(enclosing, type):
                 return None
             namespace = vars(enclosing)
-            if scope.owner() is not enclosing:
+            if owner is not enclosing:
                 copy_names = scope.copies.get(_ModelRef(enclosing))
                 if namespace.get(_CLASS_SCOPE) is not scope or copy_names is None:
                     return None
@@ -218,28 +232,55 @@ def _has_class_body(declaration: type) -> bool:
     return next(iter(namespace), None) == "__module__"
 
 
+def _own_typed_dict_fields(declaration: type) -> frozenset[str] | None:
+    if sys.version_info < (3, 14):
+        return None
+    annotate = getattr(declaration, "__annotate__", None)
+    # CPython's TypedDict exposes a merged annotation function. Read its
+    # already-computed local field names without re-evaluating annotations.
+    # Unrecognized implementations still use the conservative shape check.
+    if (
+        not isinstance(annotate, types.FunctionType)
+        or annotate.__globals__ is not vars(typing)
+        or annotate.__qualname__ != "_TypedDictMeta.__new__.<locals>.__annotate__"
+    ):
+        return None
+    captured = inspect.getclosurevars(annotate).nonlocals
+    own_fields = captured.get("own_checked_annotations")
+    if captured.get("tp_dict") is declaration and type(own_fields) is dict:
+        return frozenset(own_fields)
+    return None
+
+
 def _check_typed_dict_annotations(model: type, declared: dict[str, object]) -> None:
     effective = {name: value for name, value in declared.items() if _has_deferred_type(value)}
-    pending = [(model, declared)]
-    seen: set[int] = set()
+    pending = [(model, declared, set(effective))]
+    seen: dict[int, set[str]] = {}
     while pending:
-        declaration, fields = pending.pop()
+        declaration, fields, reachable = pending.pop()
         identity = id(declaration)
-        if identity in seen:
-            continue
-        seen.add(identity)
+        previous = seen.get(identity)
+        if previous is not None:
+            reachable = reachable - previous
+            if not reachable:
+                continue
+            previous.update(reachable)
+        else:
+            seen[identity] = reachable.copy()
         # CPython 3.11 can drop __orig_bases__ on indirect subclasses, but
         # retains Generic in their MRO.
         if any(base is typing.Generic for base in declaration.__mro__):
             raise SchemaError("generic nested TypedDict declarations are not supported")
         bases = vars(declaration).get("__orig_bases__")
+        own_fields = _own_typed_dict_fields(declaration) if reachable else None
         # Python 3.14 may rebuild an inherited annotation while evaluating
         # base and derived annotations. Retain identity matching on older
         # interpreters, where TypedDict copies the actual annotation objects.
         deferred = next((
             name for name, value in fields.items()
-            if name in effective and (
-                effective[name] is value
+            if name in reachable and (
+                own_fields is not None
+                or effective[name] is value
                 or (sys.version_info >= (3, 14) and _same_annotation(effective[name], value))
             )
         ), None)
@@ -268,12 +309,18 @@ def _check_typed_dict_annotations(model: type, declared: dict[str, object]) -> N
                 )
         if bases is None:
             continue
-        for base in bases:
+        inherited = reachable - own_fields if own_fields is not None else reachable
+        for base in reversed(bases):
             origin = get_origin(base)
             if isinstance(origin, type) and typing.is_typeddict(origin):
                 raise SchemaError("generic nested TypedDict declarations are not supported")
             if isinstance(base, type) and typing.is_typeddict(base):
-                pending.append((base, inspect.get_annotations(base, eval_str=False)))
+                base_fields = inspect.get_annotations(base, eval_str=False)
+                base_reachable = inherited.intersection(base_fields)
+                pending.append((base, base_fields, base_reachable))
+                if own_fields is not None:
+                    # The last base wins in CPython's TypedDict merge.
+                    inherited.difference_update(base_fields)
 
 
 def _unavailable_binding(name: str) -> typing.NoReturn:
@@ -290,31 +337,37 @@ def _resolved_type_hints(model: type) -> dict[str, object]:
     class_path = scopes[-1].split(".")
     unavailable: set[str] = set()
     localns: dict[str, object] = {}
-    namespace: typing.Mapping[str, object] = globalns
     if len(scopes) > 1:
         registered = _DECLARATION_SCOPES.get(_ModelRef(model))
         if registered is not None:
             unavailable.update(registered.names)
-        namespace = {}
+        function_namespace: typing.Mapping[str, object] | None = None
         declaring_scope = ".<locals>.".join(scopes[:-1])
         for frame in _declaration_frames(model):
             bindings = frame.f_locals
             if registered is not None and bindings.get(_FRAME_TOKEN) is registered.token:
-                namespace = bindings
+                function_namespace = bindings
                 localns.update((name, value) for name, value in bindings.items() if name != _FRAME_TOKEN)
             elif frame.f_code.co_qualname != declaring_scope or registered is None:
                 # Enclosing frames may belong to a different closure. Their
                 # names can warn of shadowing but cannot supply the values.
                 unavailable.update(_frame_names(frame))
-        if _class_in_namespace(namespace, class_path) is not model:
-            namespace = {}
+        if function_namespace is not None and len(class_path) > 1:
+            enclosing_scope = _verified_enclosing_bindings(model, function_namespace, class_path)
+            if enclosing_scope is None:
+                declared = inspect.get_annotations(model, eval_str=False)
+                if any(_has_deferred_type(annotation) for annotation in declared.values()):
+                    raise SchemaError("cannot resolve nested annotations without a unique live declaration scope")
+            else:
+                enclosing_bindings, unavailable_names = enclosing_scope
+                localns.update(enclosing_bindings)
+                unavailable.update(unavailable_names)
     elif len(class_path) > 1:
         # TypedDict has no declaration hook that can verify enclosing owners.
         enclosing_scope = (
             None if typing.is_typeddict(model)
             else _verified_enclosing_bindings(model, globalns, class_path)
         )
-        namespace = {}
         if enclosing_scope is None:
             declared = inspect.get_annotations(model, eval_str=False)
             if any(_has_deferred_type(annotation) for annotation in declared.values()):
@@ -322,12 +375,6 @@ def _resolved_type_hints(model: type) -> dict[str, object]:
         else:
             enclosing_bindings, unavailable = enclosing_scope
             localns.update(enclosing_bindings)
-    for name in class_path[:-1]:
-        enclosing = namespace.get(name)
-        if not isinstance(enclosing, type):
-            break
-        namespace = vars(enclosing)
-        localns.update(namespace)
     localns.update(vars(model))
     blocked = unavailable - localns.keys()
     if blocked:

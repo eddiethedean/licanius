@@ -875,6 +875,9 @@ class DeferredWins(Safe, Group.Base):
 class SafeWins(Group.Base, Safe):
     pass
 
+class ExplicitOverride(Group.Base):
+    amount: {annotation}
+
 class InheritedRecord(ValidationModel):
     entry: Inherited
 
@@ -883,6 +886,9 @@ class DeferredRecord(ValidationModel):
 
 class SafeRecord(ValidationModel):
     entry: SafeWins
+
+class OverrideRecord(ValidationModel):
+    entry: ExplicitOverride
 """
     # Exercise Python 3.14's lazy annotations without the test module's future import.
     exec(compile(source, "<rebuilt TypedDict>", "exec", dont_inherit=True), vars(module))
@@ -892,6 +898,10 @@ class SafeRecord(ValidationModel):
     schema = module.SafeRecord.compile()
     assert schema.validate_row({"entry": {"amount": [1]}}).valid
     assert not schema.validate_row({"entry": {"amount": ["1"]}}).valid
+    if hasattr(module.ExplicitOverride, "__orig_bases__"):
+        override = module.OverrideRecord.compile()
+        assert override.validate_row({"entry": {"amount": ["1"]}}).valid
+        assert not override.validate_row({"entry": {"amount": [1]}}).valid
 
 
 @pytest.mark.parametrize("annotation", ["'Amount'", "int"])
@@ -962,6 +972,51 @@ class Group:
     entry = module.Group.Subgroup.Entry
     entry.clear_schema_cache()
     check(entry.compile())
+
+
+def test_enclosing_subclass_hook_can_compile_nested_model(monkeypatch):
+    module = ModuleType("_licanius_class_hook_schema")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        """from __future__ import annotations
+from licanius import ValidationModel
+
+class Hook:
+    def __init_subclass__(cls):
+        cls.schema = cls.Entry.compile()
+
+class Group(Hook):
+    class Entry(ValidationModel):
+        amount: int
+""",
+        vars(module),
+    )
+    assert module.Group.schema.validate_row({"amount": 1}).valid
+    assert module.Group.schema is module.Group.Entry.compile()
+
+
+def test_factory_reexport_cannot_change_nested_model_field_type():
+    def factory():
+        class Group:
+            Amount = int
+
+            class Entry(ValidationModel):
+                amount: Amount
+
+        original = Group
+        schema = original.Entry.compile()
+        assert schema.validate_row({"amount": 1}).valid
+        original.Entry.clear_schema_cache()
+
+        class Group:
+            Amount = str
+            Entry = original.Entry
+
+        assert Group.Entry is original.Entry
+        with pytest.raises(SchemaError, match="unique live declaration scope"):
+            original.Entry.compile()
+
+    factory()
 
 
 def test_local_forward_reference_shadows_module_declaration():
