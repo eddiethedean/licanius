@@ -707,6 +707,52 @@ Group = type("Group", (), namespace)
         module.entry.compile()
 
 
+def test_class_copy_keeps_late_shadowed_names_after_owner_collection(monkeypatch):
+    module = ModuleType("_licanius_late_copy_scope")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        """from __future__ import annotations
+import weakref
+from licanius import ValidationModel
+
+Amount = str
+
+class Group:
+    class Entry(ValidationModel):
+        amount: Amount
+
+    class Independent(ValidationModel):
+        amount: int
+
+original = Group
+original_ref = weakref.ref(Group)
+Group.Amount = int
+namespace = {name: value for name, value in vars(Group).items()
+             if name not in ("__dict__", "__weakref__", "Amount")}
+Group = type("Group", (), namespace)
+""",
+        vars(module),
+    )
+
+    def check():
+        with pytest.raises(SchemaError, match="Amount.*unique live declaration scope"):
+            module.Group.Entry.compile()
+        schema = module.Group.Independent.compile()
+        assert schema.validate_row({"amount": 1}).valid
+        module.Group.Independent.clear_schema_cache()
+
+    check()
+    del module.original
+    gc.collect()
+    assert module.original_ref() is None
+    check()
+
+    # The same marker copied after the original died cannot verify a new copy.
+    module.Group = type("Group", (), module.namespace)
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        module.Group.Independent.compile()
+
+
 def test_slotted_dataclass_can_enclose_model_with_independent_annotations(monkeypatch):
     module = ModuleType("_licanius_slotted_class_schema")
     monkeypatch.setitem(sys.modules, module.__name__, module)
@@ -746,6 +792,8 @@ def test_nested_typeddict_requires_evaluated_annotations(monkeypatch):
 from typing import TypedDict
 from licanius import ValidationModel
 
+Amount = str
+
 class Group:
     Amount = int
 
@@ -762,20 +810,32 @@ class Group:
     Deferred = original.Deferred
     Evaluated = original.Evaluated
 
+class DeferredDerived(Group.Deferred):
+    label: str
+
+class EvaluatedDerived(Group.Evaluated):
+    __annotations__ = {"label": str}
+
 class DeferredRecord(ValidationModel):
     entry: Group.Deferred
 
+class InheritedRecord(ValidationModel):
+    entry: DeferredDerived
+
 class EvaluatedRecord(ValidationModel):
-    entry: Group.Evaluated
+    entry: EvaluatedDerived
 """,
         vars(module),
     )
 
     with pytest.raises(SchemaError, match="unique live declaration scope"):
         module.DeferredRecord.compile()
+    # CPython 3.11 may reject deferred inheritance before reaching the base.
+    with pytest.raises(SchemaError, match="nested TypedDict|without its declaration bases"):
+        module.InheritedRecord.compile()
     schema = module.EvaluatedRecord.compile()
-    assert schema.validate_row({"entry": {"amount": 1}}).valid
-    assert not schema.validate_row({"entry": {"amount": "1"}}).valid
+    assert schema.validate_row({"entry": {"amount": 1, "label": "ok"}}).valid
+    assert not schema.validate_row({"entry": {"amount": "1", "label": "ok"}}).valid
 
 
 def test_nested_model_compiles_before_module_binds_enclosing_class(monkeypatch):

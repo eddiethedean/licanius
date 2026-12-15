@@ -32,11 +32,27 @@ class _EnclosingClassScope:
     def __init__(self) -> None:
         self.owner: weakref.ReferenceType[type] | None = None
         self.names: frozenset[str] = frozenset()
+        self.copies: dict[_ModelRef, frozenset[str]] = {}
 
     def __set_name__(self, owner: type, name: str) -> None:
-        if self.owner is None and name == _CLASS_SCOPE:
+        if name != _CLASS_SCOPE:
+            return
+        if self.owner is None:
             self.owner = weakref.ref(owner)
             self.names = frozenset(vars(owner))
+            return
+        original = self.owner()
+        if original is not None and original is not owner:
+            # Class decorators such as dataclass(slots=True) copy the marker.
+            # Record names while the original is still available so collecting
+            # it cannot make a previously shadowed name resolve from globals.
+            self.copies.setdefault(
+                _ModelRef(owner, self._discard_copy), self.names.union(vars(original)),
+            )
+
+    def _discard_copy(self, key: weakref.ref[type]) -> None:
+        if isinstance(key, _ModelRef):
+            self.copies.pop(key, None)
 
 
 class _DeclarationScope(NamedTuple):
@@ -138,16 +154,12 @@ def _verified_enclosing_bindings(
             if not isinstance(enclosing, type) or scope is None or scope.owner is None:
                 return None
             namespace = vars(enclosing)
-            owner = scope.owner()
-            if owner is not enclosing:
-                # A class decorator can copy the namespace (for example,
-                # dataclass(slots=True)). The copy may identify the declaration
-                # scope, but it cannot supply values for names in that scope.
-                if namespace.get(_CLASS_SCOPE) is not scope:
+            if scope.owner() is not enclosing:
+                copy_names = scope.copies.get(_ModelRef(enclosing))
+                if namespace.get(_CLASS_SCOPE) is not scope or copy_names is None:
                     return None
                 copied_scope = True
-                if owner is not None:
-                    unavailable.update(vars(owner))
+                unavailable.update(copy_names)
             unavailable.update(scope.names)
         unavailable.update(namespace)
         bindings.update((key, value) for key, value in namespace.items() if key != _CLASS_SCOPE)
@@ -198,6 +210,11 @@ def _check_typed_dict_annotations(model: type, declared: dict[str, object]) -> N
         if ".<locals>." in declaration.__qualname__:
             raise SchemaError(
                 f"cannot resolve deferred TypedDict field {deferred!r} from a function-local class. "
+                "Use evaluated field types."
+            )
+        if "." in declaration.__qualname__:
+            raise SchemaError(
+                f"cannot resolve nested TypedDict field {deferred!r} without a unique live declaration scope. "
                 "Use evaluated field types."
             )
         if not _has_class_body(declaration):
