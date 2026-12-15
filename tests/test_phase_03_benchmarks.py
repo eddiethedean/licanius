@@ -7,6 +7,7 @@ from io import StringIO
 import json
 from pathlib import Path
 import py_compile
+import signal
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -271,6 +272,37 @@ if pause_at == 3:
         with pytest.raises(TimeoutError, match=f"timed out waiting for {stage}"):
             comparison.run_rss_worker(command, "test", None)
     assert not psutil.pid_exists(int(pid_file.read_text()))
+
+
+@pytest.mark.parametrize("fail_at", ["construction", "registration"])
+def test_datafusion_rss_reaps_child_if_selector_setup_fails(benchmark, monkeypatch, fail_at):
+    pytest.importorskip("resource")
+    pytest.importorskip("pyarrow")
+    pytest.importorskip("psutil")
+    import compare_phase_08_datafusion as comparison
+
+    processes = []
+    popen = subprocess.Popen
+
+    def spawn(*args, **kwargs):
+        child = popen(*args, **kwargs)
+        processes.append(child)
+        return child
+
+    def fail(*args, **kwargs):
+        raise OSError("selector setup failed")
+
+    if fail_at == "construction":
+        monkeypatch.setattr(comparison.selectors, "DefaultSelector", fail)
+    else:
+        monkeypatch.setattr(comparison.selectors.DefaultSelector, "register", fail)
+    monkeypatch.setattr(comparison.subprocess, "Popen", spawn)
+
+    command = [sys.executable, "-c", "import time; time.sleep(1)"]
+    with pytest.raises(OSError, match="selector setup failed"):
+        comparison.run_rss_worker(command, "test", None)
+    assert len(processes) == 1
+    assert processes[0].returncode == -signal.SIGKILL
 
 
 def test_datafusion_rss_propagates_sampling_failure(benchmark, monkeypatch):

@@ -257,7 +257,17 @@ def run_worker(engine, snapshot, env, *, rss=False):
 def run_rss_worker(command, engine, env):
     with subprocess.Popen(
         command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env,
-    ) as child, selectors.DefaultSelector() as selector:
+    ) as child:
+        try:
+            return collect_rss(child, engine)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+
+
+def collect_rss(child, engine):
+    with selectors.DefaultSelector() as selector:
         selector.register(child.stdout, selectors.EVENT_READ)
         pending = bytearray()
 
@@ -290,26 +300,21 @@ def run_rss_worker(command, engine, env):
             child.stdin.write(token + b"\n")
             child.stdin.flush()
 
-        try:
-            expect(b"READY")
-            process = psutil.Process(child.pid)
-            baseline = process.memory_info().rss
-            samples = [baseline]
+        expect(b"READY")
+        process = psutil.Process(child.pid)
+        baseline = process.memory_info().rss
+        samples = [baseline]
 
-            def sample():
-                samples.append(process.memory_info().rss)
+        def sample():
+            samples.append(process.memory_info().rss)
 
-            send(b"START")
-            expect(b"MEASURED", sample)
-            sample()
-            send(b"VERIFY")
-            result = json.loads(read_message("verified report"))
-            if child.wait(timeout=RSS_STAGE_TIMEOUT) != 0:
-                raise RuntimeError(f"{engine} child failed")
-        finally:
-            if child.poll() is None:
-                child.kill()
-                child.wait()
+        send(b"START")
+        expect(b"MEASURED", sample)
+        sample()
+        send(b"VERIFY")
+        result = json.loads(read_message("verified report"))
+        if child.wait(timeout=RSS_STAGE_TIMEOUT) != 0:
+            raise RuntimeError(f"{engine} child failed")
 
         result.update(baseline_bytes=baseline, sampled_peak_bytes=max(samples),
                       sampled_delta_bytes=max(samples) - baseline, rss_samples=len(samples))

@@ -136,6 +136,10 @@ impl NestedSchema {
     pub fn max_active_slots(&self) -> usize {
         self.max_active_slots
     }
+    /// Compatibility accessor for the nested Arrow schema.
+    pub fn arrow_schema(&self) -> Arc<ArrowSchema> {
+        self.arrow_import_schema()
+    }
     pub fn arrow_import_schema(&self) -> Arc<ArrowSchema> {
         Arc::clone(&self.arrow_import_schema)
     }
