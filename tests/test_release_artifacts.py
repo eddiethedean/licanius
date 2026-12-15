@@ -172,10 +172,11 @@ def _license_tree(project):
     return project
 
 
-def _metadata(project, version, *, extra_headers=()):
+def _metadata(project, version, *, leading_headers=(), extra_headers=()):
     files = sorted(expected_license_files(project))
     headers = [
         "Metadata-Version: 2.4",
+        *leading_headers,
         "Name: licanius",
         f"Version: {version}",
         "License-Expression: MIT",
@@ -187,19 +188,21 @@ def _metadata(project, version, *, extra_headers=()):
     return "\n".join(headers) + "\n" + (project / "README.md").read_text()
 
 
-def _write_wheel(path, version, project, omit=None, *, extra_headers=()):
+def _write_wheel(path, version, project, omit=None, *, leading_headers=(), extra_headers=()):
     dist_info = f"licanius-{version}.dist-info"
+    metadata = _metadata(project, version, leading_headers=leading_headers, extra_headers=extra_headers)
     with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr(f"{dist_info}/METADATA", _metadata(project, version, extra_headers=extra_headers))
+        archive.writestr(f"{dist_info}/METADATA", metadata)
         for relative in expected_license_files(project) - ({omit} if omit else set()):
             archive.write(project / relative, f"{dist_info}/licenses/{relative}")
 
 
-def _write_sdist(path, version, project, omit=None, *, extra_headers=()):
+def _write_sdist(path, version, project, omit=None, *, leading_headers=(), extra_headers=()):
     prefix = f"licanius-{version}/"
+    metadata = _metadata(project, version, leading_headers=leading_headers, extra_headers=extra_headers)
     with tarfile.open(path, "w:gz") as archive:
         pkg_info = project / "PKG-INFO"
-        pkg_info.write_text(_metadata(project, version, extra_headers=extra_headers))
+        pkg_info.write_text(metadata)
         archive.add(pkg_info, arcname=prefix + "PKG-INFO")
         archive.add(project / "README.md", arcname=prefix + "README.md")
         for relative in expected_license_files(project) - ({omit} if omit else set()):
@@ -274,6 +277,46 @@ def test_packaged_license_matches_source(
         assert str(exc.value).endswith(relative)
 
 
+@pytest.mark.parametrize(
+    ("duplicate_path", "duplicate_version", "before_original"),
+    [
+        ("{path}", "0.1.0", False),
+        ("{path}", "0.0.9", False),
+        ("{path}", "0.0.9", True),
+        ("{path}", None, False),
+        ("./{path}", "0.0.9", False),
+        ("{prefix}/./PKG-INFO", "0.0.9", False),
+        ("{prefix}//PKG-INFO", "0.0.9", False),
+    ],
+    ids=[
+        "identical", "stale-last", "stale-first", "nonregular-duplicate",
+        "leading-dot", "internal-dot", "repeated-slash",
+    ],
+)
+def test_sdist_rejects_duplicate_pkg_info(tmp_path, duplicate_path, duplicate_version, before_original):
+    project = _license_tree(tmp_path / "project")
+    prefix = "licanius-0.1.0"
+    sdist = tmp_path / f"{prefix}.tar.gz"
+    _write_sdist(sdist, "0.1.0", project)
+
+    with tarfile.open(sdist, "r:gz") as source:
+        entries = [(member, source.extractfile(member).read()) for member in source]
+    duplicate = tarfile.TarInfo(duplicate_path.format(prefix=prefix, path=f"{prefix}/PKG-INFO"))
+    if duplicate_version is None:
+        duplicate.type = tarfile.DIRTYPE
+        contents = b""
+    else:
+        contents = _metadata(project, duplicate_version).encode("utf-8")
+        duplicate.size = len(contents)
+    entries.insert(0 if before_original else len(entries), (duplicate, contents))
+    with tarfile.open(sdist, "w:gz") as archive:
+        for member, data in entries:
+            archive.addfile(member, BytesIO(data))
+
+    with pytest.raises(ValueError, match="Source archive must contain exactly one PKG-INFO"):
+        check_sdist(sdist, "0.1.0", project)
+
+
 def test_sdist_carries_license_and_all_third_party_notices(tmp_path):
     project = _license_tree(tmp_path / "project")
     sdist = tmp_path / "licanius-0.1.0.tar.gz"
@@ -345,6 +388,34 @@ def test_wheel_rejects_stale_readme(tmp_path):
     (project / "README.md").write_text("# Changed\n")
     with pytest.raises(ValueError, match="root README"):
         check_wheel(directory, "0.2.0", "windows-x86_64", project)
+
+
+@pytest.mark.parametrize(
+    "write_artifact, check_artifact, filename",
+    [
+        (_write_wheel, check_wheel_license_bundle, "licanius-0.1.0-cp311-abi3-win_amd64.whl"),
+        (_write_sdist, check_sdist, "licanius-0.1.0.tar.gz"),
+    ],
+    ids=["wheel", "sdist"],
+)
+@pytest.mark.parametrize("field, expected, conflict", [
+    ("Name", "licanius", "other"),
+    ("Version", "0.1.0", "0.0.9"),
+    ("Description-Content-Type", "text/markdown; charset=UTF-8", "text/html"),
+])
+@pytest.mark.parametrize("variant", ["identical", "conflict-first", "conflict-last"])
+def test_distribution_rejects_duplicate_metadata_headers(
+    tmp_path, write_artifact, check_artifact, filename, field, expected, conflict, variant,
+):
+    project = _license_tree(tmp_path / "project")
+    artifact = tmp_path / filename
+    value = expected if variant == "identical" else conflict
+    headers = (f"{field.lower()}: {value}",)
+    placement = "leading_headers" if variant == "conflict-first" else "extra_headers"
+    write_artifact(artifact, "0.1.0", project, **{placement: headers})
+
+    with pytest.raises(ValueError, match=f"exactly one {field} header"):
+        check_artifact(artifact, version="0.1.0", project_root=project)
 
 
 def test_sdist_rejects_stale_readme(tmp_path):

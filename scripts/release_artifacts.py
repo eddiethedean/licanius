@@ -4,6 +4,7 @@ from email.parser import Parser
 import hashlib
 import json
 from pathlib import Path
+from posixpath import normpath
 import re
 import shutil
 import subprocess
@@ -87,10 +88,16 @@ def _check_metadata(metadata, expected, project_root, version):
 
     if version is None:
         return
-    if parsed.get("Name") != "licanius" or parsed.get("Version") != version:
+    required_headers = {}
+    for field in ("Name", "Version", "Description-Content-Type"):
+        values = parsed.get_all(field, [])
+        if len(values) != 1:
+            raise ValueError(f"Distribution metadata must contain exactly one {field} header")
+        required_headers[field] = values[0]
+    if required_headers["Name"] != "licanius" or required_headers["Version"] != version:
         raise ValueError("Distribution name or version differs from the project")
     readme = (Path(project_root) / "README.md").read_text(encoding="utf-8")
-    content_type = parsed.get("Description-Content-Type", "").split(";")[0].strip()
+    content_type = required_headers["Description-Content-Type"].split(";", 1)[0].strip()
     if content_type != "text/markdown" or not separator or description.strip() != readme.strip():
         raise ValueError("Distribution description must be the root README in Markdown")
 
@@ -130,13 +137,20 @@ def check_sdist(path, version, project_root=Path.cwd()):
     prefix = f"licanius-{version}/"
     with tarfile.open(path, "r:gz") as archive:
         members = archive.getmembers()
-        pkg_info = next(
-            (member for member in members if member.name == prefix + "PKG-INFO" and member.isfile()),
-            None,
-        )
-        if pkg_info is None:
+        metadata_path = prefix + "PKG-INFO"
+        # Tar readers can unpack different spellings to the same file.
+        metadata_entries = [
+            member for member in members if normpath(member.name.lstrip("/")) == metadata_path
+        ]
+        if not metadata_entries:
             raise ValueError("Source archive is missing PKG-INFO")
-        metadata = archive.extractfile(pkg_info).read().decode("utf-8")
+        if len(metadata_entries) != 1:
+            raise ValueError("Source archive must contain exactly one PKG-INFO regular file")
+        (metadata_entry,) = metadata_entries
+        if metadata_entry.name != metadata_path or not metadata_entry.isfile():
+            raise ValueError("Source archive PKG-INFO must be a regular file at the expected path")
+        with archive.extractfile(metadata_entry) as contents:
+            metadata = contents.read().decode("utf-8")
         _check_metadata(metadata, expected, project_root, version)
         readme = archive.extractfile(prefix + "README.md")
         if readme is None or readme.read().decode("utf-8").replace("\r\n", "\n") != (Path(project_root) / "README.md").read_text(encoding="utf-8"):

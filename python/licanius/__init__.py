@@ -745,7 +745,7 @@ class ValidationModel:
 
     def __init_subclass__(cls) -> None:
         super().__init_subclass__()
-        if ".<locals>." in cls.__qualname__:
+        if "." in cls.__qualname__:
             from ._annotations import _record_declaration_scope
 
             _record_declaration_scope(cls)
