@@ -616,7 +616,7 @@ Run `python benchmarks/probe_phase_08_producers.py` in the candidate environment
 
 ### Verify 0.8 performance
 
-Install the candidate, the original 0.8 build, and the published 0.7.0 wheel in three separate target directories. Use a shared interpreter and the release benchmark dependencies. The replay checks against the 0.7.0 manifest, regenerates the release fixtures, and checks the full reports and normalized output with the original benchmark worker.
+Install the candidate, the original 0.8 build, and the published 0.7.0 wheel in three separate target directories. Use a shared interpreter and the release benchmark dependencies. The replay checks the published wheel against the 0.7.0 manifest, regenerates the release fixtures, and checks the full reports and normalized output with the original benchmark worker. Both runners check installed package files against their wheels and run from temporary verified copies with fresh bytecode cache paths.
 
 ~~~bash
 PYTHONPATH="$candidate_site" python benchmarks/replay_phase_07.py \

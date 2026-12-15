@@ -538,18 +538,26 @@ def use_verified_installation(site: Path):
             import licanius
             from licanius import _native
 
-            # Startup hooks can import a different wheel before sys.path changes.
-            for module, names in ((licanius, ("__init__.py",)), (_native, NATIVE_MODULE_FILES)):
-                loaded_from = getattr(module, "__file__", None)
-                if loaded_from is None or Path(loaded_from).resolve() not in {expected / name for name in names}:
-                    raise RuntimeError(
-                        f"expected {module.__name__} in {expected}, loaded from {loaded_from}"
-                    )
+            require_loaded_package(licanius, _native, site)
             yield
         finally:
             sys.path.remove(str(expected.parent))
             sys.pycache_prefix = previous_cache
             sys.dont_write_bytecode = previous_write
+
+
+def require_loaded_package(package, native, site: Path):
+    """Check that imports came from the wheel snapshot before measuring."""
+    expected = site.resolve() / package.__name__
+    native_name = native.__name__.rsplit(".", 1)[-1]
+    native_files = tuple(f"{native_name}{suffix}" for suffix in EXTENSION_SUFFIXES)
+    # Startup hooks can import another installation before the worker sets its path.
+    for module, names in ((package, ("__init__.py",)), (native, native_files)):
+        loaded_from = getattr(module, "__file__", None)
+        if loaded_from is None or Path(loaded_from).resolve() not in {expected / name for name in names}:
+            raise RuntimeError(
+                f"expected {module.__name__} in {expected}, loaded from {loaded_from}"
+            )
 
 
 def _rss_hwm():
@@ -630,11 +638,11 @@ def _matches_wheel_member(archive: ZipFile, member: ZipInfo, path: Path) -> bool
         return not installed.read(1)
 
 
-def _check_package_paths(site_root: Path, wheel: Path, files: set[str]) -> None:
-    package = site_root / "licanius"
-    if package.is_symlink():
-        raise ValueError(f"{package} must be a package directory inside the installation")
-    directories = [package]
+def _check_package_paths(site_root: Path, wheel: Path, files: set[str], package: str) -> None:
+    package_root = site_root / package
+    if package_root.is_symlink():
+        raise ValueError(f"{package_root} must be a package directory inside the installation")
+    directories = [package_root]
     while directories:
         for path in directories.pop().iterdir():
             relative = path.relative_to(site_root)
@@ -655,7 +663,7 @@ def _check_package_paths(site_root: Path, wheel: Path, files: set[str]) -> None:
             raise ValueError(f"{site_root} contains a package path absent from {wheel}: {relative.as_posix()!r}")
 
 
-def check_artifact(site, wheel):
+def check_artifact(site, wheel, *, package="licanius"):
     site_root = site.resolve()
     files = set()
     with ZipFile(wheel) as archive:
@@ -672,7 +680,7 @@ def check_artifact(site, wheel):
                     raise ValueError(f"invalid wheel relocation path: {name!r}")
                 scheme = parts[1]
                 parts = parts[2:]
-            if len(parts) < 2 or parts[0] != "licanius":
+            if len(parts) < 2 or parts[0] != package:
                 continue
             # The supplied site covers the wheel root and both library schemes.
             if scheme not in (None, "purelib", "platlib"):
@@ -688,7 +696,7 @@ def check_artifact(site, wheel):
             files.add(destination)
         if not files:
             raise ValueError(f"{site} differs from {wheel}")
-    _check_package_paths(site_root, wheel, files)
+    _check_package_paths(site_root, wheel, files, package)
     return {"filename": wheel.name, "sha256": file_sha256(wheel)}
 
 

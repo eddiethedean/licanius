@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 import platform
 import resource
-from shutil import copyfile, copytree
+from shutil import copyfile, copytree, ignore_patterns
 import statistics
 import subprocess
 import sys
@@ -371,24 +371,49 @@ def worker(name, calls):
     }
 
 
-def copy_wheel_metadata(wheel: Path, snapshot: Path) -> None:
+def copy_wheel_metadata(wheel: Path, snapshot: Path, package: str = "licanius") -> None:
     with ZipFile(wheel) as archive:
         paths = [
             path for path in archive.namelist()
-            if path.startswith("licanius-") and path.endswith(".dist-info/METADATA")
+            if path.startswith(f"{package}-") and path.endswith(".dist-info/METADATA")
             and path.count("/") == 1
         ]
         if len(paths) != 1:
-            raise ValueError("the Licanius wheel must contain exactly one METADATA file")
+            raise ValueError(f"the {package} wheel must contain exactly one METADATA file")
         path = paths[0]
         contents = archive.read(path)
     metadata = BytesHeaderParser().parsebytes(contents)
     versions = metadata.get_all("Version", [])
-    if metadata.get_all("Name") != ["licanius"] or len(versions) != 1 or not versions[0].strip():
-        raise ValueError("the wheel must declare Licanius distribution metadata with a version")
+    if metadata.get_all("Name") != [package] or len(versions) != 1 or not versions[0].strip():
+        raise ValueError(f"the wheel must declare {package} distribution metadata with a version")
     target = snapshot / path
     target.parent.mkdir()
     target.write_bytes(contents)
+
+
+def snapshot_package(site: Path, wheel: Path, snapshot: Path, *, package="licanius"):
+    """Copy an installed package after checking it against a private copy of its wheel."""
+    wheel_dir = snapshot.parent / f"{package}-wheel"
+    wheel_dir.mkdir(parents=True)
+    copied_wheel = wheel_dir / wheel.name
+    copyfile(wheel, copied_wheel)
+    check_artifact(site, copied_wheel, package=package)
+    copytree(site / package, snapshot / package, symlinks=True,
+             ignore=ignore_patterns("__pycache__"))
+    artifact = check_artifact(snapshot, copied_wheel, package=package)
+    copy_wheel_metadata(copied_wheel, snapshot, package)
+    return artifact
+
+
+def snapshot_environment(snapshot: Path) -> dict[str, str]:
+    """Run workers from a verified snapshot and a fresh bytecode cache path."""
+    dependencies = os.environ.get("PYTHONPATH")
+    return {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join((str(snapshot), dependencies)) if dependencies else str(snapshot),
+        "PYTHONPYCACHEPREFIX": str(snapshot.parent / "bytecode"),
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
 
 
 def main():
@@ -426,13 +451,8 @@ def main():
     site = Path(package.origin).absolute().parent.parent.resolve()
     with tempfile.TemporaryDirectory(prefix="licanius-phase-08-") as directory:
         snapshot = Path(directory) / "site"
-        wheel = Path(directory) / args.wheel.name
         try:
-            copyfile(args.wheel, wheel)
-            artifact = check_artifact(site, wheel)
-            copytree(site / "licanius", snapshot / "licanius", symlinks=True)
-            check_artifact(snapshot, wheel)
-            copy_wheel_metadata(wheel, snapshot)
+            artifact = snapshot_package(site, args.wheel, snapshot)
         except (OSError, ValueError, BadZipFile) as error:
             parser.error(str(error))
         run_cases(args, snapshot, artifact)

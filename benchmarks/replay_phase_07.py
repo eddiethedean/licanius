@@ -10,8 +10,11 @@ import sys
 import tempfile
 from importlib.metadata import version
 from pathlib import Path
+from zipfile import BadZipFile
 
-from run_phase_07 import Case, digest, require, run_worker, verify_install, work_items, write_payload
+from run_phase_03 import NATIVE_MODULE_FILES
+from run_phase_07 import Case, digest, require, run_worker, work_items, write_payload
+from run_phase_08 import snapshot_environment, snapshot_package
 
 REPO = Path(__file__).resolve().parent.parent
 ARCHIVE = REPO / "docs/releases/0.7.0-macos-arm64.json.gz"
@@ -68,10 +71,25 @@ def main():
     builds = {"reference": args.reference, "candidate": args.candidate}
     if args.baseline:
         builds["baseline"] = args.baseline
-    artifacts, environments = {}, {}
+    with tempfile.TemporaryDirectory(prefix="licanius-phase07-replay-") as directory:
+        run_replay(args, parser, builds, cases, dependencies, Path(directory))
+
+
+def run_replay(args, parser, builds, cases, dependencies, directory):
+    artifacts, snapshots, environments = {}, {}, {}
     for name, (wheel, site) in builds.items():
-        environments[name] = {**os.environ, "PYTHONPATH": str(Path(site).resolve())}
-        artifacts[name] = verify_install(sys.executable, Path(wheel), env=environments[name])
+        snapshot = directory / name / "site"
+        try:
+            artifact = snapshot_package(Path(site), Path(wheel), snapshot)
+        except (OSError, ValueError, BadZipFile) as error:
+            parser.error(str(error))
+        native = next((snapshot / "licanius" / filename for filename in NATIVE_MODULE_FILES
+                       if (snapshot / "licanius" / filename).is_file()), None)
+        if native is None:
+            parser.error(f"{wheel} has no Licanius extension for this interpreter")
+        artifacts[name] = {**artifact, "native_module_sha256": digest(native)}
+        environments[name] = snapshot_environment(snapshot)
+        snapshots[name] = snapshot
     reference = artifacts["reference"]
     manifest = json.loads(MANIFEST.read_text())["files"]
     require(manifest.get(reference["filename"]) == reference["sha256"], "published 0.7.0 wheel")
@@ -101,39 +119,39 @@ def main():
         pending.replace(target)
 
     order = list(builds)
-    with tempfile.TemporaryDirectory(prefix="licanius-phase07-replay-") as directory:
-        for index, ((case, engine, cache), expected_hash) in enumerate(cases.items()):
-            if args.case and index not in args.case:
-                continue
-            path = None
-            if case.workload.startswith(("python_", "json_")):
-                path = Path(directory) / "fixture.json"
-                write_payload(path, case)
-            runs = {name: [] for name in builds}
-            for round_index in range(args.rounds):
-                start = (args.offset + index + round_index) % len(order)
-                for name in order[start:] + order[:start]:
-                    sample = run_worker(case, engine, path, sys.executable, args.reps,
-                                        large_string_cache=cache, env=environments[name])
-                    if expected_hash is not None:
-                        require(sample["fixture_sha256"] == expected_hash, "archived fixture hash")
-                    runs[name].append(sample)
-            expected = runs["reference"][0]
-            for samples in runs.values():
-                for sample in samples:
-                    for field in ("fixture_sha256", "source_buffer_bytes", "findings",
-                                  "retained_findings", "output_rows"):
-                        require(sample.get(field) == expected.get(field), f"{case} {field}")
-            latency_change = paired_change(runs["reference"], runs["candidate"])
-            capacity_change = runs["candidate"][0]["managed_bytes"] - expected["managed_bytes"]
-            evidence["cases"].append({
-                "id": index, **case._asdict(), "engine": engine, "large_string_cache": cache,
-                "paired_latency_change": latency_change, "managed_byte_change": capacity_change,
-                "runs": runs,
-            })
-            save()
-            print(f"{index:03d} {case.workload} {engine} {latency_change:+.1%} {capacity_change:+d} bytes",
-                  flush=True)
+    for index, ((case, engine, cache), expected_hash) in enumerate(cases.items()):
+        if args.case and index not in args.case:
+            continue
+        path = None
+        if case.workload.startswith(("python_", "json_")):
+            path = directory / "fixture.json"
+            write_payload(path, case)
+        runs = {name: [] for name in builds}
+        for round_index in range(args.rounds):
+            start = (args.offset + index + round_index) % len(order)
+            for name in order[start:] + order[:start]:
+                sample = run_worker(case, engine, path, sys.executable, args.reps,
+                                    large_string_cache=cache, env=environments[name],
+                                    package_path=snapshots[name])
+                if expected_hash is not None:
+                    require(sample["fixture_sha256"] == expected_hash, "archived fixture hash")
+                runs[name].append(sample)
+        expected = runs["reference"][0]
+        for samples in runs.values():
+            for sample in samples:
+                for field in ("fixture_sha256", "source_buffer_bytes", "findings",
+                              "retained_findings", "output_rows"):
+                    require(sample.get(field) == expected.get(field), f"{case} {field}")
+        latency_change = paired_change(runs["reference"], runs["candidate"])
+        capacity_change = runs["candidate"][0]["managed_bytes"] - expected["managed_bytes"]
+        evidence["cases"].append({
+            "id": index, **case._asdict(), "engine": engine, "large_string_cache": cache,
+            "paired_latency_change": latency_change, "managed_byte_change": capacity_change,
+            "runs": runs,
+        })
+        save()
+        print(f"{index:03d} {case.workload} {engine} {latency_change:+.1%} {capacity_change:+d} bytes",
+              flush=True)
     evidence["load_end"] = os.getloadavg()
     evidence["complete"] = True
     save()

@@ -5,6 +5,7 @@ from importlib.util import cache_from_source
 from io import StringIO
 import json
 from pathlib import Path
+import py_compile
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -112,6 +113,101 @@ def test_phase_08_workers_use_verified_snapshot(benchmark, monkeypatch, tmp_path
     assert len(worker_sites) == 3
     assert len(set(worker_sites)) == 1
     assert not worker_sites[0].exists()
+
+
+def benchmark_install(site, name, module):
+    package = site / name
+    package.mkdir(parents=True)
+    wheel = site.parent / f"{name}-{site.name}.whl"
+    members = {
+        "__init__.py": "pass\n",
+        "_bridge.py": "original = True\n",
+        f"{module}.abi3.so": "original extension",
+    }
+    with ZipFile(wheel, "w") as archive:
+        for filename, content in members.items():
+            (package / filename).write_text(content, encoding="utf-8")
+            archive.writestr(f"{name}/{filename}", content)
+        archive.writestr(f"{name}-0.8.0.dist-info/METADATA", f"Name: {name}\nVersion: 0.8.0\n")
+    return wheel
+
+
+def test_benchmark_snapshot_uses_wheel_source_even_with_stale_bytecode(benchmark, tmp_path):
+    pytest.importorskip("resource")
+    from run_phase_08 import snapshot_environment, snapshot_package
+
+    site = tmp_path / "installed"
+    wheel = benchmark_install(site, "licanius", "_native")
+    module = site / "licanius/_bridge.py"
+    original = module.read_text(encoding="utf-8")
+    module.write_text("original = False\n", encoding="utf-8")
+    py_compile.compile(str(module), invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+    module.write_text(original, encoding="utf-8")
+
+    snapshot = tmp_path / "verified" / "site"
+    snapshot_package(site, wheel, snapshot)
+    module.write_text("original = False\n", encoding="utf-8")
+    assert not (snapshot / "licanius/__pycache__").exists()
+    output = subprocess.check_output(
+        [sys.executable, "-c", "from licanius._bridge import original; print(original)"],
+        cwd=tmp_path, env=snapshot_environment(snapshot), text=True,
+    )
+    assert output.strip() == "True"
+
+
+def test_phase_07_replay_rejects_modified_bridge(benchmark, monkeypatch, tmp_path, capsys):
+    pytest.importorskip("resource")
+    import replay_phase_07
+
+    reference = tmp_path / "reference"
+    candidate = tmp_path / "candidate"
+    reference_wheel = benchmark_install(reference, "licanius", "_native")
+    candidate_wheel = benchmark_install(candidate, "licanius", "_native")
+    (candidate / "licanius/_bridge.py").write_text("original = False\n", encoding="utf-8")
+    output = tmp_path / "evidence.json"
+    monkeypatch.setattr(sys, "argv", [
+        "replay_phase_07.py", "--reference", str(reference_wheel), str(reference),
+        "--candidate", str(candidate_wheel), str(candidate), "--output", str(output),
+        "--revision", "test",
+    ])
+
+    with pytest.raises(SystemExit) as error:
+        replay_phase_07.main()
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert "differs from" in message and "licanius/_bridge.py" in message
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("package,module", [("licanius", "_native"), ("datafusion", "_internal")])
+def test_datafusion_comparison_rejects_shadow_extension(
+    benchmark, monkeypatch, tmp_path, capsys, package, module,
+):
+    pytest.importorskip("resource")
+    pytest.importorskip("pyarrow")
+    pytest.importorskip("psutil")
+    import compare_phase_08_datafusion as comparison
+
+    site = tmp_path / "installed"
+    licanius_wheel = benchmark_install(site, "licanius", "_native")
+    datafusion_wheel = benchmark_install(site, "datafusion", "_internal")
+    extension_suffix = next(suffix for suffix in benchmark.EXTENSION_SUFFIXES if suffix != ".abi3.so")
+    shadow = site / package / (module + extension_suffix)
+    shadow.write_bytes(b"extension from a different wheel")
+    monkeypatch.setattr(comparison, "find_spec", lambda name: SimpleNamespace(origin=site / name / "__init__.py"))
+    output = tmp_path / "evidence.json"
+    monkeypatch.setattr(sys, "argv", [
+        "compare_phase_08_datafusion.py", "--licanius-wheel", str(licanius_wheel),
+        "--datafusion-wheel", str(datafusion_wheel), "--output", str(output),
+        "--revision", "test", "--cpu-model", "test",
+    ])
+
+    with pytest.raises(SystemExit) as error:
+        comparison.main()
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert "contains a package path absent from" in message and shadow.name in message
+    assert not output.exists()
 
 
 def test_phase_05_records_runner_and_wheel_revisions_separately(benchmark, monkeypatch, tmp_path):

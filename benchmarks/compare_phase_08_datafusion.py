@@ -6,7 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 import gc
 import hashlib
-from importlib.metadata import version
+from importlib.metadata import distributions, version
 from importlib.util import find_spec
 import json
 import os
@@ -17,14 +17,18 @@ import resource
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 from time import perf_counter_ns
 from typing import Annotated, NamedTuple
-from zipfile import ZipFile
+from zipfile import BadZipFile
 
 import numpy as np
 import psutil
 import pyarrow as pa
+
+from run_phase_03 import require_loaded_package
+from run_phase_08 import snapshot_environment, snapshot_package
 
 ROWS = 1_000_000
 CAP = 100
@@ -189,7 +193,17 @@ def report_digest(report):
     return hashlib.sha256(json.dumps(report._asdict(), separators=(",", ":")).encode()).hexdigest()
 
 
-def worker(engine, rss):
+def worker(engine, rss, package_path):
+    if engine == "licanius":
+        import licanius
+
+        require_loaded_package(licanius, licanius._native, package_path)
+    else:
+        import datafusion
+        from datafusion import _internal
+
+        require_loaded_package(datafusion, _internal, package_path)
+
     pa.set_cpu_count(1)
     pa.set_io_thread_count(1)
     batch, expected = fixture(), oracle()
@@ -232,11 +246,13 @@ def worker(engine, rss):
                       "verified_report_sha256": report_digest(expected)}))
 
 
-def run_worker(engine, rss=False):
-    command = [sys.executable, __file__, "--worker", engine]
+def run_worker(engine, snapshot, env, *, rss=False):
+    command = [sys.executable, __file__, "--worker", engine, "--package-path", str(snapshot)]
     if not rss:
-        return json.loads(subprocess.check_output(command, text=True, timeout=120))
-    with subprocess.Popen(command + ["--rss"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
+        return json.loads(subprocess.check_output(command, text=True, timeout=120, env=env))
+    with subprocess.Popen(
+        command + ["--rss"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env,
+    ) as child:
         if child.stdout.readline().strip() != "READY":
             raise RuntimeError(f"{engine} did not prepare the workload")
         process = psutil.Process(child.pid)
@@ -273,6 +289,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker", choices=ENGINE_NAMES)
     parser.add_argument("--rss", action="store_true")
+    parser.add_argument("--package-path", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--licanius-wheel", type=Path)
     parser.add_argument("--datafusion-wheel", type=Path)
@@ -280,34 +297,44 @@ def main():
     parser.add_argument("--cpu-model")
     args = parser.parse_args()
     if args.worker:
-        worker(args.worker, args.rss)
+        if args.package_path is None:
+            parser.error("benchmark workers require a verified installation path")
+        worker(args.worker, args.rss, args.package_path)
         return
     if not (args.output and args.licanius_wheel and args.datafusion_wheel and args.revision and args.cpu_model):
         parser.error("provide the output, both wheels, the Licanius revision, and the CPU model")
 
-    def artifact(package, path):
-        spec = find_spec(package)
-        site = Path(spec.origin).parent.parent
-        verified = 0
-        with ZipFile(path) as archive:
-            for member in archive.infolist():
-                if member.filename.startswith(package + "/") and not member.is_dir():
-                    with archive.open(member) as packed, (site / member.filename).open("rb") as installed:
-                        if hashlib.file_digest(packed, "sha256").digest() != hashlib.file_digest(installed, "sha256").digest():
-                            raise ValueError(f"Installed file differs from the supplied wheel: {member.filename}")
-                    verified += 1
-        if not verified:
-            raise ValueError(f"Wheel has no files for {package}")
-        with path.open("rb") as stream:
-            return {"name": path.name, "sha256": hashlib.file_digest(stream, "sha256").hexdigest(),
-                    "verified_package_files": verified}
+    with tempfile.TemporaryDirectory(prefix="licanius-datafusion-ledger-") as directory:
+        snapshot = Path(directory) / "site"
+        artifacts = {}
+        for package, wheel in (("licanius", args.licanius_wheel), ("datafusion", args.datafusion_wheel)):
+            spec = find_spec(package)
+            if spec is None or spec.origin is None:
+                parser.error(f"install the supplied {package} wheel before benchmarking")
+            try:
+                artifact = snapshot_package(Path(spec.origin).parent.parent, wheel, snapshot, package=package)
+            except (OSError, ValueError, BadZipFile) as error:
+                parser.error(str(error))
+            artifacts[package] = {
+                "name": artifact["filename"],
+                "sha256": artifact["sha256"],
+                "verified_package_files": sum(path.is_file() for path in (snapshot / package).rglob("*")),
+            }
+        run_comparison(args, snapshot, artifacts)
 
+
+def run_comparison(args, snapshot, artifacts):
+    env = snapshot_environment(snapshot)
+    versions = {name: version(name) for name in ("pyarrow", "numpy", "psutil")}
+    versions.update({
+        dist.metadata["Name"]: dist.version
+        for dist in distributions(path=[str(snapshot)])
+    })
     evidence = {
         "protocol": "phase-0.8-datafusion-ledger-v1",
         "revision": args.revision,
-        "artifacts": {"licanius": artifact("licanius", args.licanius_wheel),
-                      "datafusion": artifact("datafusion", args.datafusion_wheel)},
-        "versions": {name: version(name) for name in ("licanius", "datafusion", "pyarrow", "numpy", "psutil")},
+        "artifacts": artifacts,
+        "versions": versions,
         "platform": platform.platform(), "cpu_model": args.cpu_model, "logical_cpus": os.cpu_count(),
         "python": platform.python_version(), "ram_bytes": psutil.virtual_memory().total,
         "load_start": os.getloadavg(),
@@ -326,7 +353,7 @@ def main():
             rng.shuffle(order)
             results = {}
             for engine in order:
-                results[engine] = run_worker(engine, rss=sample_rss)
+                results[engine] = run_worker(engine, snapshot, env, rss=sample_rss)
             evidence[name].append({"order": order, "results": results})
             print(f"Completed {name} {index + 1}/{rounds}: {', '.join(order)}", flush=True)
     evidence["load_end"] = os.getloadavg()

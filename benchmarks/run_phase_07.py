@@ -961,6 +961,12 @@ def preflight():
 def worker(args, parser):
     import resource
 
+    if args.package_path is not None:
+        import licanius
+        from run_phase_03 import require_loaded_package
+
+        require_loaded_package(licanius, licanius._native, args.package_path)
+
     case = Case(*json.loads(args.worker[0]))
     engine = args.worker[1]
     if args.large_string_cache and not uses_nested_json_output(case, engine):
@@ -1011,7 +1017,7 @@ def worker(args, parser):
     )
 
 
-def run_worker(case, engine, path, python, reps, *, large_string_cache=False, env=None):
+def run_worker(case, engine, path, python, reps, *, large_string_cache=False, env=None, package_path=None):
     import psutil
 
     command = [
@@ -1026,6 +1032,8 @@ def run_worker(case, engine, path, python, reps, *, large_string_cache=False, en
     ]
     if large_string_cache:
         command.append("--large-string-cache")
+    if package_path is not None:
+        command.extend(("--package-path", str(package_path)))
     with subprocess.Popen(
         command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env
     ) as child:
@@ -1298,6 +1306,7 @@ def main():
     )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--worker", nargs=3, help=argparse.SUPPRESS)
+    parser.add_argument("--package-path", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.worker:
         worker(args, parser)

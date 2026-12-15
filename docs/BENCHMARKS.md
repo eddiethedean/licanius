@@ -4,7 +4,7 @@ Compare validation calls on Arrow data, Python records, and JSON. Each table ide
 
 ## Phase 0.8 candidate ledger
 
-The installed macOS ARM64 candidate validated the 1 million-row Timestamp and Decimal256 ledger in a median of 20.692 ms. The exact report counted 2,000 findings. Managed workspace was 56,800 bytes at 100K, 1M, and 5M rows. [Method, controls, and raw measurements](releases/0.8.0.md#installed-wheel-measurements)
+The installed macOS ARM64 candidate validated the 1 million-row Timestamp and Decimal256 ledger in a median of 4.731 ms. The exact report counted 2,000 findings. Managed workspace was 56,792 bytes at 100K, 1M, and 5M rows. [Performance qualification, DataFusion comparison, and raw measurements](releases/0.8.0.md#performance-qualification)
 
 
 ## Choose a comparison

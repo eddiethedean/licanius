@@ -79,7 +79,12 @@ def test_optimized_candidate_evidence_matches_report_and_replay():
     assert candidate["wheel_sha256"] == comparison["artifacts"]["licanius"]["sha256"]
     assert replay["complete"] and len(replay["cases"]) == 134
     assert all(case["managed_byte_change"] <= 0 for case in replay["cases"])
-    assert candidate["cases"]["ledger-1000000"]["median_ns"] < 5_000_000
+    primary = candidate["cases"]["ledger-1000000"]
+    assert primary["median_ns"] < 5_000_000
+    landing_page = (release.parent / "BENCHMARKS.md").read_text(encoding="utf-8")
+    assert f"{primary['median_ns'] / 1e6:.3f} ms" in landing_page
+    assert f"{primary['runs'][0]['managed_bytes']:,} bytes" in landing_page
+    assert "(releases/0.8.0.md#performance-qualification)" in landing_page
     report = comparison["expected_report"]
     assert report["rows_examined"] == 1_000_000 and report["error_count"] == 2_000
     assert [(issue[0], issue[1], issue[3]) for issue in report["errors"]] == [
