@@ -177,6 +177,7 @@ impl ExactRow {
                     return mismatch();
                 }
                 let mut parts = [0; 3];
+                let mut overflowed = false;
                 for (index, component) in kind.components().iter().enumerate() {
                     let part = value.getattr(component.as_str())?;
                     if !part.is_exact_instance_of::<PyInt>() {
@@ -187,10 +188,14 @@ impl ExactRow {
                     } else {
                         part.extract::<i32>().map(i64::from)
                     };
-                    let Ok(number) = number else {
-                        return Ok(Some(ErrorCode::OutOfRange.into()));
-                    };
-                    parts[index] = number;
+                    match number {
+                        Ok(number) => parts[index] = number,
+                        // Check the types of later components before reporting overflow.
+                        Err(_) => overflowed = true,
+                    }
+                }
+                if overflowed {
+                    return out_of_range();
                 }
                 rule.check_interval(parts)
             }
