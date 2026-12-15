@@ -86,7 +86,7 @@ The build may fetch the pinned maturin backend and Rust crates. The first comman
 
 ## Install from a verified wheelhouse
 
-Download the wheel for the destination's interpreter, operating system, and architecture from the [PyPI release files](https://pypi.org/project/licanius/0.8.0/#files). Compare its SHA-256 with the tagged release manifest entry for that exact filename. The [0.8.0 publication record](../releases/0.8.0.md#publication) tracks the final manifest and its verification. Replace the placeholder below with the verified digest for your file before installing.
+Download the wheel for the destination's interpreter, operating system, and architecture from the [PyPI release files](https://pypi.org/project/licanius/0.8.0/#files). Compare its SHA-256 with the tagged release manifest entry for that exact filename. Follow the [tagged checksum instructions](../releases/0.8.0.md#tagged-checksums) to find the manifest for the published build. Replace the placeholder below with the verified digest for your file before installing.
 
 ~~~text
 licanius==0.8.0 --hash=sha256:<digest-from-release-manifest>

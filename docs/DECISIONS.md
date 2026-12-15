@@ -56,9 +56,9 @@ The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI
 
 - **Context.** Host datetime precision and the pinned Rust Arrow reader's decimal scale representation are narrower than the metadata and values that Arrow producers can supply.
 - **Options.** Limit schemas to a shared host subset, convert during import, or preserve the declared layout and validate in its storage units.
-- **Proposal.** Preserve the native domain. Use tagged integer rule literals, exact timezone labels, independent calendar components and signed decimal coefficients. Check host representability separately on Python rows. Keep text conversion in 0.9.
+- **Decision.** Preserve the native domain. Use tagged integer rule literals, exact timezone labels, independent calendar components and signed decimal coefficients. Check host representability separately on Python rows. Keep text conversion in 0.9.
 - **Consequences.** Compare the original C format with the compiled logical descriptor before constructing a borrowed fixed-width byte view. Preflight checks the exact layout, stride and alignment. The view preserves the producer's values, bitmap, offsets and owner. Retain temporal and decimal rules in exact signed integer representations. Calendar component tags occupy one reserved byte in retained flat Arrow samples and a fixed field in nested and Python samples. Workspace includes fixed arithmetic and schema preflight allowances. The [0.8 plan](phases/0.8.md) records the producer probe and boundary fixtures.
-- **Owner and evidence.** Maintainer review pending. The producer probe only establishes representability. Gates 8A, 8B and U1–U9 remain open.
+- **Evidence.** The [0.8.0 release record](releases/0.8.0.md#acceptance-status) documents conformance and performance on the installed candidates. The [release procedure](RELEASING.md) governs approval and publication of the exact tagged build.
 
 ### ADR-036 — 2026-12-06 — Flat JSON API and parser boundaries
 
