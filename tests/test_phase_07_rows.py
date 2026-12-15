@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import gc
 import subprocess
 import sys
+from types import ModuleType
 from typing import Annotated, NotRequired, Required, TypedDict
 
 import pytest
@@ -594,6 +596,430 @@ UnresolvedModel = type("UnresolvedModel", (ValidationModel,), {
     "__module__": __name__,
     "__annotations__": {"child": "CallerOnlyChild"},
 })
+
+
+@pytest.mark.parametrize("replacement_first", [False, True])
+@pytest.mark.parametrize("check_arrow", [False, True], ids=["rows", "arrow"])
+def test_rebound_module_class_cannot_supply_enclosing_annotation_scope(monkeypatch, replacement_first, check_arrow):
+    pa = pytest.importorskip("pyarrow") if check_arrow else None
+
+    module = ModuleType("_licanius_rebound_schema")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        """from __future__ import annotations
+from licanius import ValidationModel
+
+Amount = str
+
+class Group:
+    Amount = int
+
+    class Entry(ValidationModel):
+        amount: Amount
+
+    class Evaluated(ValidationModel):
+        __annotations__ = {"amount": int}
+
+original = Group
+
+class Group:
+    Amount = str
+
+    class Entry(ValidationModel):
+        amount: Amount
+
+class Wrapper(ValidationModel):
+    entries: list[original.Entry]
+""",
+        vars(module),
+    )
+
+    def check_replacement():
+        schema = module.Group.Entry.compile()
+        assert schema.validate_row({"amount": "3"}).valid
+        if pa is not None:
+            assert schema.check_schema(pa.schema([("amount", pa.string())])).valid
+
+    previous = module.original.Entry
+    if replacement_first:
+        check_replacement()
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        previous.compile()
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        module.Wrapper.compile()
+    if not replacement_first:
+        check_replacement()
+
+    # Evaluated annotations do not need the original enclosing class bindings.
+    assert module.original.Evaluated.compile().validate_row({"amount": 3}).valid
+
+    replacement = module.Group
+    module.Group = module.original
+    schema = previous.compile()
+    assert schema.validate_row({"amount": 3}).valid
+    assert not schema.validate_row({"amount": "3"}).valid
+    if pa is not None:
+        assert schema.check_schema(pa.schema([("amount", pa.int64())])).valid
+        assert not schema.check_schema(pa.schema([("amount", pa.string())])).valid
+
+    module.Group = replacement
+    assert previous.compile() is schema
+    previous.clear_schema_cache()
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        previous.compile()
+    del module.Group
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        previous.compile()
+
+
+def test_reexported_model_cannot_resolve_against_replacement_owner(monkeypatch):
+    module = ModuleType("_licanius_reexported_schema")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        """from __future__ import annotations
+import weakref
+from licanius import ValidationModel
+
+class Group:
+    Amount = int
+
+    class Entry(ValidationModel):
+        amount: Amount
+
+original = Group
+original_ref = weakref.ref(Group)
+entry = Group.Entry
+
+# A replacement can even copy the original class dictionary.
+namespace = {key: value for key, value in vars(Group).items()
+             if key not in ("__dict__", "__weakref__")}
+namespace["Amount"] = str
+Group = type("Group", (), namespace)
+""",
+        vars(module),
+    )
+
+    assert module.Group.Entry is module.entry
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        module.entry.compile()
+
+    del module.original
+    gc.collect()
+    assert module.original_ref() is None
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        module.entry.compile()
+
+
+def test_class_copy_keeps_late_shadowed_names_after_owner_collection(monkeypatch):
+    module = ModuleType("_licanius_late_copy_scope")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        """from __future__ import annotations
+import weakref
+from licanius import ValidationModel
+
+Amount = str
+
+class Group:
+    class Entry(ValidationModel):
+        amount: Amount
+
+    class Independent(ValidationModel):
+        amount: int
+
+original = Group
+original_ref = weakref.ref(Group)
+Group.Amount = int
+namespace = {name: value for name, value in vars(Group).items()
+             if name not in ("__dict__", "__weakref__", "Amount")}
+Group = type("Group", (), namespace)
+""",
+        vars(module),
+    )
+
+    def check():
+        with pytest.raises(SchemaError, match="Amount.*unique live declaration scope"):
+            module.Group.Entry.compile()
+        schema = module.Group.Independent.compile()
+        assert schema.validate_row({"amount": 1}).valid
+        module.Group.Independent.clear_schema_cache()
+
+    check()
+    del module.original
+    gc.collect()
+    assert module.original_ref() is None
+    check()
+
+    # The same marker copied after the original died cannot verify a new copy.
+    module.Group = type("Group", (), module.namespace)
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        module.Group.Independent.compile()
+
+
+def test_slotted_dataclass_can_enclose_model_with_independent_annotations(monkeypatch):
+    module = ModuleType("_licanius_slotted_class_schema")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        """from __future__ import annotations
+from dataclasses import dataclass
+from licanius import ValidationModel
+
+Amount = str
+
+@dataclass(slots=True)
+class Group:
+    flag: bool
+    Amount = int
+
+    class Independent(ValidationModel):
+        amount: int
+
+    class Dependent(ValidationModel):
+        amount: Amount
+""",
+        vars(module),
+    )
+
+    schema = module.Group.Independent.compile()
+    assert schema.validate_row({"amount": 1}).valid
+    assert not schema.validate_row({"amount": "1"}).valid
+    with pytest.raises(SchemaError, match="Amount.*unique live declaration scope"):
+        module.Group.Dependent.compile()
+
+
+def test_nested_typeddict_requires_evaluated_annotations(monkeypatch):
+    module = ModuleType("_licanius_nested_typeddict_scope")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        """from __future__ import annotations
+from typing import TypedDict
+from licanius import ValidationModel
+
+Amount = str
+
+class Group:
+    Amount = int
+
+    class Deferred(TypedDict):
+        amount: Amount
+
+    class Evaluated(TypedDict):
+        __annotations__ = {"amount": int}
+
+original = Group
+
+class Group:
+    Amount = str
+    Deferred = original.Deferred
+    Evaluated = original.Evaluated
+
+class DeferredDerived(Group.Deferred):
+    label: str
+
+class EvaluatedDerived(Group.Evaluated):
+    __annotations__ = {"label": str}
+
+class OverrideDerived(Group.Deferred):
+    __annotations__ = {"amount": int, "label": "str"}
+
+class DeferredRecord(ValidationModel):
+    entry: Group.Deferred
+
+class InheritedRecord(ValidationModel):
+    entry: DeferredDerived
+
+class EvaluatedRecord(ValidationModel):
+    entry: EvaluatedDerived
+
+class OverrideRecord(ValidationModel):
+    entry: OverrideDerived
+""",
+        vars(module),
+    )
+
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        module.DeferredRecord.compile()
+    # CPython 3.11 may reject deferred inheritance before reaching the base.
+    with pytest.raises(SchemaError, match="nested TypedDict|without its declaration bases"):
+        module.InheritedRecord.compile()
+    schema = module.EvaluatedRecord.compile()
+    assert schema.validate_row({"entry": {"amount": 1, "label": "ok"}}).valid
+    assert not schema.validate_row({"entry": {"amount": "1", "label": "ok"}}).valid
+    if hasattr(module.OverrideDerived, "__orig_bases__"):
+        override = module.OverrideRecord.compile()
+        assert override.validate_row({"entry": {"amount": 1, "label": "ok"}}).valid
+        assert not override.validate_row({"entry": {"amount": "1", "label": "ok"}}).valid
+
+
+@pytest.mark.parametrize("annotation", ["list['Amount']", "Annotated[list['Amount'], MinLength(1)]"])
+def test_inherited_rebuilt_typeddict_annotation_preserves_scope(monkeypatch, annotation):
+    module = ModuleType("_licanius_rebuilt_typeddict_annotation")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    source = f"""from typing import Annotated, TypedDict
+from licanius import MinLength, ValidationModel
+
+Amount = str
+
+class Group:
+    Amount = int
+
+    class Base(TypedDict):
+        amount: {annotation}
+
+class Safe(TypedDict):
+    amount: list[int]
+
+class Inherited(Group.Base):
+    pass
+
+class DeferredWins(Safe, Group.Base):
+    pass
+
+class SafeWins(Group.Base, Safe):
+    pass
+
+class ExplicitOverride(Group.Base):
+    amount: {annotation}
+
+class InheritedRecord(ValidationModel):
+    entry: Inherited
+
+class DeferredRecord(ValidationModel):
+    entry: DeferredWins
+
+class SafeRecord(ValidationModel):
+    entry: SafeWins
+
+class OverrideRecord(ValidationModel):
+    entry: ExplicitOverride
+"""
+    # Exercise Python 3.14's lazy annotations without the test module's future import.
+    exec(compile(source, "<rebuilt TypedDict>", "exec", dont_inherit=True), vars(module))
+    for model in (module.InheritedRecord, module.DeferredRecord):
+        with pytest.raises(SchemaError, match="nested TypedDict|without its declaration bases"):
+            model.compile()
+    schema = module.SafeRecord.compile()
+    assert schema.validate_row({"entry": {"amount": [1]}}).valid
+    assert not schema.validate_row({"entry": {"amount": ["1"]}}).valid
+    if hasattr(module.ExplicitOverride, "__orig_bases__"):
+        override = module.OverrideRecord.compile()
+        assert override.validate_row({"entry": {"amount": ["1"]}}).valid
+        assert not override.validate_row({"entry": {"amount": [1]}}).valid
+
+
+@pytest.mark.parametrize("annotation", ["'Amount'", "int"])
+def test_parameterized_typeddict_base_is_rejected(monkeypatch, annotation):
+    module = ModuleType("_licanius_parameterized_typeddict")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        f"""from typing import Generic, TypedDict, TypeVar
+from licanius import ValidationModel
+
+T = TypeVar("T")
+Amount = str
+
+class Group:
+    Amount = int
+
+    class GenericBase(TypedDict, Generic[T]):
+        __annotations__ = {{"amount": {annotation}}}
+
+class Derived(Group.GenericBase[int]):
+    __annotations__ = {{"label": str}}
+
+class Indirect(Derived):
+    pass
+
+class Record(ValidationModel):
+    entry: Derived
+
+class IndirectRecord(ValidationModel):
+    entry: Indirect
+""",
+        vars(module),
+    )
+
+    for model in (module.Record, module.IndirectRecord):
+        with pytest.raises(SchemaError, match="generic nested TypedDict"):
+            model.compile()
+
+
+def test_nested_model_compiles_before_module_binds_enclosing_class(monkeypatch):
+    module = ModuleType("_licanius_live_class_schema")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        """from __future__ import annotations
+from licanius import ValidationModel
+
+class Group:
+    Amount = int
+
+    class Subgroup:
+        class Entry(ValidationModel):
+            amount: Amount
+            count: int
+
+        live_schema = Entry.compile()
+
+    parent_schema = Subgroup.Entry.compile()
+""",
+        vars(module),
+    )
+
+    def check(schema):
+        assert schema.validate_row({"amount": 1, "count": 2}).valid
+        assert not schema.validate_row({"amount": "1", "count": 2}).valid
+
+    check(module.Group.Subgroup.live_schema)
+    check(module.Group.parent_schema)
+    entry = module.Group.Subgroup.Entry
+    entry.clear_schema_cache()
+    check(entry.compile())
+
+
+def test_enclosing_subclass_hook_can_compile_nested_model(monkeypatch):
+    module = ModuleType("_licanius_class_hook_schema")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        """from __future__ import annotations
+from licanius import ValidationModel
+
+class Hook:
+    def __init_subclass__(cls):
+        cls.schema = cls.Entry.compile()
+
+class Group(Hook):
+    class Entry(ValidationModel):
+        amount: int
+""",
+        vars(module),
+    )
+    assert module.Group.schema.validate_row({"amount": 1}).valid
+    assert module.Group.schema is module.Group.Entry.compile()
+
+
+def test_factory_reexport_cannot_change_nested_model_field_type():
+    def factory():
+        class Group:
+            Amount = int
+
+            class Entry(ValidationModel):
+                amount: Amount
+
+        original = Group
+        schema = original.Entry.compile()
+        assert schema.validate_row({"amount": 1}).valid
+        original.Entry.clear_schema_cache()
+
+        class Group:
+            Amount = str
+            Entry = original.Entry
+
+        assert Group.Entry is original.Entry
+        with pytest.raises(SchemaError, match="unique live declaration scope"):
+            original.Entry.compile()
+
+    factory()
 
 
 def test_local_forward_reference_shadows_module_declaration():
