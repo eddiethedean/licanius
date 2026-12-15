@@ -7,7 +7,7 @@ search:
 
 # Licanius release roadmap
 
-This roadmap accompanies [Licanius 0.7.0](docs/releases/0.7.0.md). See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. The [remaining phase plans](#planning-and-evidence-for-remaining-phases) specify workflows, evidence to hand off, and primary benchmark cases.
+The [Licanius 0.8.0 release notes](docs/releases/0.8.0.md) describe the implementation and its release evidence. See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. The [remaining phase plans](#planning-and-evidence-for-remaining-phases) specify workflows, evidence to hand off, and primary benchmark cases.
 
 Track unscheduled proposals in [GitHub enhancement issues](https://github.com/eddiethedean/licanius/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement). [ADR-032](docs/DECISIONS.md#adr-032--2026-12-06--narrow-the-feature-release-roadmap) records which proposals moved out of the release plan. [ADR-033](docs/DECISIONS.md#adr-033--2026-12-06--ship-complete-feature-sets) records how related work is grouped. [ADR-034](docs/DECISIONS.md#adr-034--2026-12-06--assign-matching-enhancements-to-existing-phases) records additions from the enhancement backlog. The [full Arrow qualification milestone](#full-arrow-type-coverage-before-10) governs eligibility for 1.0.
 
@@ -203,7 +203,7 @@ Build on released scalar schemas and the 0.6 JSON reader. Validate supported nes
 
 > **User story** As a financial data engineer, I want to check Arrow temporal and decimal columns against their declared units, timezones, precision and scale so I can enforce ledger rules on exact amounts and timestamps.
 
-The [proposed 0.8 plan](docs/phases/0.8.md) pairs a timestamp and Decimal256 ledger workflow with the native and Python support tables, error policy, work packages and acceptance evidence. Implementation and release approval remain pending.
+The [0.8 plan](docs/phases/0.8.md) pairs a timestamp and Decimal256 ledger workflow with the native and Python support tables, error policy, and acceptance gates. The [0.8.0 release record](docs/releases/0.8.0.md) tracks installed-artifact verification and release evidence.
 
 Review date, time, timestamp and duration metadata and value domains first, then calendar intervals and their component rules, then decimal widths and exact rules. Assemble the published support table and rerun the full type family on the installed wheels in 8B.
 
@@ -363,4 +363,4 @@ Deferred topics include GPU, persistent validation attestations or trusted stati
 
 ## Next work
 
-Review the [0.8.0 plan](docs/phases/0.8.md), especially the exact Python representations, rule literals and full-width decimal scale handling, before implementing [strict Arrow temporal and decimal validation](#080--strict-arrow-temporal-and-decimal-validation).
+See the [0.8.0 release record](docs/releases/0.8.0.md) for its acceptance and publication evidence. The next planned feature phase is [0.9.0 explicit Arrow text conversion](#090--explicit-arrow-text-conversion).

@@ -20,7 +20,7 @@ assert not schema.validate_row({"Employee ID": 1, "age": 30, "active": True}).va
 
 ## Supported types
 
-See the [released input matrix](INPUTS.md#supported-inputs-and-types) for JSON tokens, source framing, and unsupported layouts.
+See the [input matrix](INPUTS.md#supported-inputs-and-types) for JSON tokens, source framing, and unsupported layouts. The [exact representation table](../phases/0.8.md#2-declarations-and-exact-domains) covers dates, times, timestamps, durations, calendar intervals, and fixed-scale decimals.
 
 | Annotation | Arrow physical representation | Strict Python value |
 |---|---|---|
@@ -77,7 +77,7 @@ assert issue.code == "lower_bound"
 
 ## Arrow storage
 
-Scalar fields use flat Arrow storage by default. Text and binary support flat offset-based layouts. Add `Dictionary(index_type)` or `RunEndEncoded(run_end_type)` inside `Annotated` to require an encoded column. These markers apply to fixed-width scalar fields in flat schemas. The declaration fixes the encoding, integer key or run-end width, and scalar value type. Python record methods validate the declared scalar values. [Encoded Arrow examples](ARROW.md#encoded-columns)
+Scalar fields use flat Arrow storage by default. Text and binary support flat offset-based layouts. Add `Dictionary(index_type)` or `RunEndEncoded(run_end_type)` inside `Annotated` to require an encoded column. These markers apply to flat integer, float, and Boolean fields. Temporal, calendar interval, and decimal fields require unencoded Arrow storage. The declaration fixes the encoding, integer key or run-end width, and scalar value type. Python record methods validate the declared scalar values. [Encoded Arrow examples](ARROW.md#encoded-columns)
 
 ## Constraints
 

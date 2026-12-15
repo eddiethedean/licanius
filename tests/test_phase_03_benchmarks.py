@@ -1,9 +1,13 @@
 from argparse import Namespace
+from hashlib import sha256
 import importlib.metadata
+from importlib.machinery import EXTENSION_SUFFIXES
 from importlib.util import cache_from_source
 from io import StringIO
 import json
 from pathlib import Path
+import py_compile
+import signal
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -29,6 +33,330 @@ def test_unknown_row_pattern_is_rejected_before_allocating_rows(benchmark, monke
     monkeypatch.setattr(benchmark, "make_rows", unexpected_input)
     with pytest.raises(ValueError, match="unknown Python record pattern: misssing"):
         benchmark.rows_case(101, "misssing+iterable", 100, "candidate-1")
+
+
+@pytest.mark.parametrize("mode", [("--case", "compile-fresh"), ("--profile-ledger", "100000")])
+def test_phase_08_rejects_modified_python_source(benchmark, monkeypatch, tmp_path, capsys, mode):
+    pytest.importorskip("resource")
+    import run_phase_08
+
+    site = tmp_path / "installed"
+    package = site / "licanius"
+    package.mkdir(parents=True)
+    source = package / "__init__.py"
+    source.write_text("modified = True\n", encoding="utf-8")
+    native = package / benchmark.NATIVE_MODULE_FILES[0]
+    native.write_bytes(b"unchanged extension")
+    wheel = tmp_path / "candidate.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("licanius/__init__.py", "original = True\n")
+        archive.write(native, f"licanius/{native.name}")
+    output = tmp_path / "evidence.json"
+    monkeypatch.setattr(run_phase_08, "find_spec", lambda name: SimpleNamespace(origin=str(source)))
+    monkeypatch.setattr(sys, "argv", [
+        "run_phase_08.py", *mode, "--wheel", str(wheel),
+        "--revision", "test", "--output", str(output),
+    ])
+
+    with pytest.raises(SystemExit) as error:
+        run_phase_08.main()
+    assert error.value.code == 2
+    assert "differs from" in capsys.readouterr().err
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("missing_path", [False, True])
+def test_phase_08_profile_requires_wheel(benchmark, monkeypatch, tmp_path, capsys, missing_path):
+    pytest.importorskip("resource")
+    import run_phase_08
+
+    args = ["run_phase_08.py", "--profile-ledger", "100000"]
+    if missing_path:
+        args.extend(["--wheel", str(tmp_path / "missing.whl")])
+    monkeypatch.setattr(sys, "argv", args)
+    with pytest.raises(SystemExit) as error:
+        run_phase_08.main()
+    assert error.value.code == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert ("missing.whl" if missing_path else "--wheel") in captured.err
+
+
+@pytest.mark.parametrize("profile", [False, True])
+def test_phase_08_workers_use_verified_snapshot(benchmark, monkeypatch, tmp_path, profile):
+    pytest.importorskip("resource")
+    import run_phase_08
+
+    site = tmp_path / "installed"
+    package = site / "licanius"
+    package.mkdir(parents=True)
+    source = package / "__init__.py"
+    original = "modified = False\n"
+    source.write_text(original, encoding="utf-8")
+    native = package / benchmark.NATIVE_MODULE_FILES[0]
+    native.write_bytes(b"extension")
+    metadata = site / "licanius-0.7.0.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text("Name: licanius\nVersion: 0.7.0\n", encoding="utf-8")
+    wheel = tmp_path / "candidate.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.write(source, "licanius/__init__.py")
+        archive.write(native, f"licanius/{native.name}")
+        archive.writestr("licanius-0.8.0.dist-info/METADATA", "Name: licanius\nVersion: 0.8.0\n")
+    output = tmp_path / "evidence.json"
+    monkeypatch.setattr(run_phase_08, "find_spec", lambda name: SimpleNamespace(origin=str(source)))
+    mode = ["--profile-ledger", "100000"] if profile else ["--case", "compile-fresh"]
+    monkeypatch.setattr(sys, "argv", [
+        "run_phase_08.py", *mode, "--wheel", str(wheel),
+        "--revision", "test", "--output", str(output),
+    ])
+    worker_sites = []
+    real_check_output = subprocess.check_output
+
+    def check_output(command, **kwargs):
+        if command == ["rustc", "--version"]:
+            return "rustc test"
+        if "--worker" not in command:
+            return real_check_output(command, **kwargs)
+        worker_site = Path(command[command.index("--package-path") + 1])
+        assert (worker_site / "licanius" / source.name).read_text(encoding="utf-8") == original
+        distributions = importlib.metadata.distributions(name="licanius", path=[str(worker_site)])
+        assert [dist.version for dist in distributions] == ["0.8.0"]
+        worker_sites.append(worker_site)
+        if len(worker_sites) == 1:
+            source.write_text("modified = True\n", encoding="utf-8")
+        if profile:
+            assert command[command.index("--profile-ledger") + 1] == "100000"
+            return json.dumps({"rows": 100000, "managed_bytes": 56792})
+        return json.dumps({"samples_ns": [100] * 5, "logical_input_bytes": None, "expected": None})
+
+    monkeypatch.setattr(run_phase_08.subprocess, "check_output", check_output)
+    run_phase_08.main()
+
+    record = json.loads(output.read_text(encoding="utf-8"))
+    assert record["wheel_sha256"] == sha256(wheel.read_bytes()).hexdigest()
+    assert record["wheel"] == wheel.name
+    assert record["revision"] == "test"
+    if profile:
+        assert record["rows"] == 100000 and record["managed_bytes"] == 56792
+    assert len(worker_sites) == (1 if profile else 3)
+    assert len(set(worker_sites)) == 1
+    assert not worker_sites[0].exists()
+
+
+def benchmark_install(site, name, module):
+    package = site / name
+    package.mkdir(parents=True)
+    wheel = site.parent / f"{name}-{site.name}.whl"
+    members = {
+        "__init__.py": "pass\n",
+        "_bridge.py": "original = True\n",
+        f"{module}.abi3.so": "original extension",
+    }
+    with ZipFile(wheel, "w") as archive:
+        for filename, content in members.items():
+            (package / filename).write_text(content, encoding="utf-8")
+            archive.writestr(f"{name}/{filename}", content)
+        archive.writestr(f"{name}-0.8.0.dist-info/METADATA", f"Name: {name}\nVersion: 0.8.0\n")
+    return wheel
+
+
+def test_benchmark_snapshot_uses_wheel_source_even_with_stale_bytecode(benchmark, tmp_path):
+    pytest.importorskip("resource")
+    from benchmark_wheels import snapshot_environment, snapshot_package
+
+    site = tmp_path / "installed"
+    wheel = benchmark_install(site, "licanius", "_native")
+    module = site / "licanius/_bridge.py"
+    original = module.read_text(encoding="utf-8")
+    module.write_text("original = False\n", encoding="utf-8")
+    py_compile.compile(str(module), invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+    module.write_text(original, encoding="utf-8")
+
+    snapshot = tmp_path / "verified" / "site"
+    snapshot_package(site, wheel, snapshot)
+    module.write_text("original = False\n", encoding="utf-8")
+    assert not (snapshot / "licanius/__pycache__").exists()
+    output = subprocess.check_output(
+        [sys.executable, "-c", "from licanius._bridge import original; print(original)"],
+        cwd=tmp_path, env=snapshot_environment(snapshot), text=True,
+    )
+    assert output.strip() == "True"
+
+
+def test_phase_07_replay_rejects_modified_bridge(benchmark, monkeypatch, tmp_path, capsys):
+    pytest.importorskip("resource")
+    import replay_phase_07
+
+    reference = tmp_path / "reference"
+    candidate = tmp_path / "candidate"
+    reference_wheel = benchmark_install(reference, "licanius", "_native")
+    candidate_wheel = benchmark_install(candidate, "licanius", "_native")
+    (candidate / "licanius/_bridge.py").write_text("original = False\n", encoding="utf-8")
+    output = tmp_path / "evidence.json"
+    monkeypatch.setattr(sys, "argv", [
+        "replay_phase_07.py", "--reference", str(reference_wheel), str(reference),
+        "--candidate", str(candidate_wheel), str(candidate), "--output", str(output),
+        "--revision", "test",
+    ])
+
+    with pytest.raises(SystemExit) as error:
+        replay_phase_07.main()
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert "differs from" in message and "licanius/_bridge.py" in message
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("package,module", [("licanius", "_native"), ("datafusion", "_internal")])
+def test_datafusion_comparison_rejects_shadow_extension(
+    benchmark, monkeypatch, tmp_path, capsys, package, module,
+):
+    pytest.importorskip("resource")
+    pytest.importorskip("pyarrow")
+    pytest.importorskip("psutil")
+    import compare_phase_08_datafusion as comparison
+
+    site = tmp_path / "installed"
+    licanius_wheel = benchmark_install(site, "licanius", "_native")
+    datafusion_wheel = benchmark_install(site, "datafusion", "_internal")
+    extension_suffix = next(suffix for suffix in EXTENSION_SUFFIXES if suffix != ".abi3.so")
+    shadow = site / package / (module + extension_suffix)
+    shadow.write_bytes(b"extension from a different wheel")
+    monkeypatch.setattr(comparison, "find_spec", lambda name: SimpleNamespace(origin=site / name / "__init__.py"))
+    output = tmp_path / "evidence.json"
+    monkeypatch.setattr(sys, "argv", [
+        "compare_phase_08_datafusion.py", "--licanius-wheel", str(licanius_wheel),
+        "--datafusion-wheel", str(datafusion_wheel), "--output", str(output),
+        "--revision", "test", "--cpu-model", "test",
+    ])
+
+    with pytest.raises(SystemExit) as error:
+        comparison.main()
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert "contains a package path absent from" in message and shadow.name in message
+    assert not output.exists()
+
+
+def test_original_phase_07_rejects_modified_bridge(benchmark, tmp_path, monkeypatch, capsys):
+    import run_phase_07
+
+    site = tmp_path / "installed"
+    wheel = benchmark_install(site, "licanius", "_native")
+    (site / "licanius/_bridge.py").write_text("modified = True\n", encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(site))
+    output = tmp_path / "evidence.json"
+    monkeypatch.setattr(sys, "argv", [
+        "run_phase_07.py", "--wheel", str(wheel), "--output", str(output),
+        "--suite", "flat", "--max-rows", "100",
+    ])
+    pytest.importorskip("psutil")
+    with pytest.raises(SystemExit) as error:
+        run_phase_07.main()
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert "differs from" in message and "licanius/_bridge.py" in message
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(("pause_at", "stage"), [
+    (0, "READY"),
+    (1, "MEASURED"),
+    (2, "verified report"),
+    (3, None),
+])
+def test_datafusion_rss_worker_times_out_and_reaps_child(benchmark, monkeypatch, tmp_path, pause_at, stage):
+    pytest.importorskip("resource")
+    pytest.importorskip("pyarrow")
+    psutil = pytest.importorskip("psutil")
+    import compare_phase_08_datafusion as comparison
+
+    script = """
+import os, sys, time
+from pathlib import Path
+pid_file, pause_at = Path(sys.argv[1]), int(sys.argv[2])
+pid_file.write_text(str(os.getpid()))
+for index, (request, response) in enumerate((
+    (None, "READY"), ("START", "MEASURED"), ("VERIFY", "{}"),
+)):
+    if request is not None:
+        assert input() == request
+    if pause_at == index:
+        print(response[:1], end="", flush=True)
+        time.sleep(10)
+    print(response, flush=True)
+if pause_at == 3:
+    time.sleep(10)
+"""
+    pid_file = tmp_path / "worker.pid"
+    monkeypatch.setattr(comparison, "RSS_STAGE_TIMEOUT", 0.5)
+    command = [sys.executable, "-c", script, str(pid_file), str(pause_at)]
+    if stage is None:
+        with pytest.raises(subprocess.TimeoutExpired):
+            comparison.run_rss_worker(command, "test", None)
+    else:
+        with pytest.raises(TimeoutError, match=f"timed out waiting for {stage}"):
+            comparison.run_rss_worker(command, "test", None)
+    assert not psutil.pid_exists(int(pid_file.read_text()))
+
+
+@pytest.mark.parametrize("fail_at", ["construction", "registration"])
+def test_datafusion_rss_reaps_child_if_selector_setup_fails(benchmark, monkeypatch, fail_at):
+    pytest.importorskip("resource")
+    pytest.importorskip("pyarrow")
+    pytest.importorskip("psutil")
+    import compare_phase_08_datafusion as comparison
+
+    processes = []
+    popen = subprocess.Popen
+
+    def spawn(*args, **kwargs):
+        child = popen(*args, **kwargs)
+        processes.append(child)
+        return child
+
+    def fail(*args, **kwargs):
+        raise OSError("selector setup failed")
+
+    if fail_at == "construction":
+        monkeypatch.setattr(comparison.selectors, "DefaultSelector", fail)
+    else:
+        monkeypatch.setattr(comparison.selectors.DefaultSelector, "register", fail)
+    monkeypatch.setattr(comparison.subprocess, "Popen", spawn)
+
+    command = [sys.executable, "-c", "import time; time.sleep(1)"]
+    with pytest.raises(OSError, match="selector setup failed"):
+        comparison.run_rss_worker(command, "test", None)
+    assert len(processes) == 1
+    assert processes[0].returncode == -signal.SIGKILL
+
+
+def test_datafusion_rss_propagates_sampling_failure(benchmark, monkeypatch):
+    pytest.importorskip("resource")
+    pytest.importorskip("pyarrow")
+    psutil = pytest.importorskip("psutil")
+    import compare_phase_08_datafusion as comparison
+
+    processes = []
+
+    class BrokenSampler:
+        def __init__(self, pid):
+            processes.append(pid)
+            self.sampled_baseline = False
+
+        def memory_info(self):
+            if self.sampled_baseline:
+                raise OSError("RSS sampling failed")
+            self.sampled_baseline = True
+            return SimpleNamespace(rss=0)
+
+    monkeypatch.setattr(comparison.psutil, "Process", BrokenSampler)
+    script = "import time; print('READY', flush=True); input(); time.sleep(10)"
+    with pytest.raises(OSError, match="RSS sampling failed"):
+        comparison.run_rss_worker([sys.executable, "-c", script], "test", None)
+    assert len(processes) == 1
+    assert not psutil.pid_exists(processes[0])
 
 
 def test_phase_05_records_runner_and_wheel_revisions_separately(benchmark, monkeypatch, tmp_path):
@@ -330,6 +658,7 @@ def test_optimized_worker_still_checks_reports_and_waits_for_start(benchmark):
 import io
 import sys
 from argparse import Namespace
+from hashlib import sha256
 from types import SimpleNamespace
 
 sys.path.insert(0, sys.argv[1])

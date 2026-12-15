@@ -517,7 +517,7 @@ Use `run_phase_06_controls.py --inherited-only` with the same two wheels and sit
 
 ## Phase 0.7 nested competitor benchmarks
 
-Run from the Phase 0.7 candidate checkout with CPython 3.11. Install the candidate and its Phase 0.7 predecessor in separate environments. Install the published 0.6.0 wheel in a third environment for inherited flat controls. The runner verifies each installed native module against its wheel and checks the published wheel against the repository manifest. It records wheel and native-module hashes, source revisions, build flags, and fixture hashes.
+Run from the Phase 0.7 candidate checkout with CPython 3.11. Install the candidate and its Phase 0.7 predecessor in separate environments. Install the published 0.6.0 wheel in a third environment for inherited flat controls. The runner verifies each installed package against its wheel, checks the published wheel against the repository manifest, and launches workers from temporary verified copies. It records wheel and native-module hashes, source revisions, build flags, and fixture hashes.
 
 ```bash
 python3.11 -m venv "$benchmark_run/candidate"
@@ -600,3 +600,70 @@ done
 ```
 
 Run `--suite controls --case compact:100000:valid:1 --case compact:1000000:valid:1 --case compact:5000000:valid:1 --rounds 1 --reps 1` with the same wheels to verify capacity across fixed shapes. [Results and raw evidence](../docs/benchmark-results/phase-0.7-optimization.md#work-by-requested-output)
+
+## Phase 0.8 temporal and decimal benchmarks
+
+Install a release-profile wheel and the pinned dependencies in `requirements-benchmark.txt`. Run on a low-load host. The runner verifies the installed package against the supplied wheel and runs every worker from a verified temporary copy. It reads the reported Licanius version from that wheel's metadata. It checks each returned count and retained coordinate against an independent integer or inherited fixture oracle.
+
+~~~bash
+python benchmarks/run_phase_08.py --wheel /path/to/licanius-wheel.whl \
+  --revision "$(git rev-parse HEAD)" --output phase-0.8.json
+~~~
+
+Use `--case` to repeat one workload or select the four inherited controls on published 0.7.0. The default runs three fresh processes and five timed calls per case. Preparation and the oracle run outside the timer. First-call RSS is sampled at 1 ms and reported separately from the native reservation. The comparison using PyArrow compute reports a timestamp-only count and uses a different workload from the complete ledger.
+
+To check exporter buffer addresses and measure retained schema and report sizes, run a separate ledger profile. The profiler requires `--wheel`, runs from the verified copy, and prints JSON with the wheel filename and SHA-256. Use `--output` to save the same JSON to a file.
+
+~~~bash
+python benchmarks/run_phase_08.py --profile-ledger 1000000 --wheel /path/to/licanius-wheel.whl \
+  --revision "$(git rev-parse HEAD)" --output phase-0.8-profile.json
+~~~
+
+Run `python benchmarks/probe_phase_08_producers.py` in the candidate environment with pandas 3.0.0 and Polars 1.39.3 to reproduce the exported type and buffer-address observations. See the [candidate release record](../docs/releases/0.8.0.md#installed-wheel-measurements).
+
+### Verify 0.8 performance
+
+Install the candidate, the original 0.8 build, and the published 0.7.0 wheel in three separate target directories. Use a shared interpreter and the release benchmark dependencies. The replay checks the published wheel against the 0.7.0 manifest, regenerates the release fixtures, and checks the full reports and normalized output with the original benchmark worker. Both runners check installed package files against their wheels and run from temporary verified copies with fresh bytecode cache paths.
+
+~~~bash
+PYTHONPATH="$candidate_site" python benchmarks/replay_phase_07.py \
+  --reference "$published_wheel" "$published_site" \
+  --candidate "$candidate_wheel" "$candidate_site" \
+  --revision "$(git rev-parse HEAD)" --output "$benchmark_run/phase-0.7-replay.json"
+~~~
+
+Use `--baseline "$original_wheel" "$original_site"` and repeat `--case ID` for a focused comparison with the original 0.8 build. Increase `--rounds` and `--reps` for short calls. The results include rosters of fresh processes, paired timing changes, managed reservations, and sampled RSS.
+
+For the 1M-row ledger, install the pinned DataFusion 55.0.0 wheel in a separate target directory. Use PyArrow 23.0.1 and the shared benchmark dependencies.
+
+~~~bash
+PYTHONPATH="$candidate_site:$datafusion_site" TOKIO_WORKER_THREADS=1 \
+  python benchmarks/compare_phase_08_datafusion.py \
+  --licanius-wheel "$candidate_wheel" --datafusion-wheel "$datafusion_wheel" \
+  --cpu-model "Apple M4 Pro" --revision "$(git rev-parse HEAD)" \
+  --output "$benchmark_run/phase-0.8-datafusion.json"
+~~~
+
+Both engines return the same 2,000 errors and the same first 100 ordered diagnostics. The DataFusion full call includes Arrow import, query planning, execution, and Python report construction. The prepared query case moves binding and logical planning outside the timer. The runner samples first-call RSS separately from warm timing and records Licanius's managed reservation. If a worker stalls or memory sampling fails, the runner ends that run and cleans up the worker.
+
+### Compare Phase 0.8 with the archived Python prototype
+
+Use the Phase 0.8 wheel, the original CPython 3.11 prototype from the v0.6 research archive, and a stable-ABI rebuild of that prototype. For the stable-ABI build, copy the archived source to a separate directory and use Rust 1.96.0 and maturin 1.14.1.
+
+~~~bash
+maturin build --release --locked --features pyo3/abi3-py311 \
+  --interpreter python --out poc-dist
+~~~
+
+Install each wheel into its own directory. The runner checks the installed package files against the supplied wheel.
+
+~~~bash
+python benchmarks/compare_phase04_prototype.py --group phase08 \
+  --candidate-site "$candidate_site" --candidate-wheel "$candidate_wheel" \
+  --poc-site "$poc_site" --poc-wheel "$poc_abi3_wheel" \
+  --poc_original-site "$poc_original_site" --poc_original-wheel "$poc_original_wheel" \
+  --processes 5 --warmups 3 --repetitions 9 \
+  --output "$benchmark_run/phase-0.8-poc.json"
+~~~
+
+The group uses adjacent fresh processes for the same workload in seeded shuffled order. The fixtures cover shared flat and encoded Arrow, Python dictionaries, and flat JSON report calls. Exact summaries, the prototype’s persistent thread pool, and its explicit coercion cache are disabled. Each engine’s equivalent report codes, exact counts and ordered prefix are checked outside timing. A separate first-call process samples RSS before verification. Use `--case` with an exact scenario such as `rows:500000:valid:100` for a focused repeat. See the [Phase 0.8 prototype comparison and raw record](../docs/releases/0.8.0.md#comparison-with-the-archived-prototype).

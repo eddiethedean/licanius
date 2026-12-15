@@ -3,11 +3,13 @@ from __future__ import annotations
 import ctypes as c
 import struct
 from concurrent.futures import ThreadPoolExecutor
+from typing import Annotated
 
 import pytest
 
 from licanius import (
-    MemoryBudgetError, PositiveInt, SchemaMismatchError, UInt8, UnsupportedInputError, ValidationModel,
+    Gt, Lt, MemoryBudgetError, OneOf, PositiveInt, SchemaMismatchError, UInt8,
+    UnsupportedInputError, ValidationModel,
 )
 from test_phase_07_rows import Address, Order, VALID
 
@@ -482,3 +484,31 @@ def test_nested_metadata_rejects_cyclic_and_deep_storage():
         too_deep = pa.list_(too_deep)
     with pytest.raises(UnsupportedInputError, match="excessively deep"):
         schema.check_schema(pa.schema([("items", too_deep)]), max_errors=0)
+
+
+def test_nested_integer_prepared_bounds_and_membership_preserve_diagnostics():
+    class Entry(ValidationModel):
+        interval: Annotated[int, Gt(-2), Lt(2)]
+        permitted: Annotated[int, Gt(-2), Lt(2), OneOf(-1, 1)]
+
+    class Batch(ValidationModel):
+        entries: list[Entry | None]
+
+    values = [-2, -1, 0, 1, 2]
+    rows = [
+        {"entries": [{"interval": value, "permitted": value} for value in values] + [None]},
+    ]
+    entry = pa.struct([("interval", pa.int64()), ("permitted", pa.int64())])
+    arrow_schema = pa.schema([("entries", pa.list_(entry))])
+    batch = pa.RecordBatch.from_pylist(rows, schema=arrow_schema)
+    schema = Batch.compile()
+    expected = [
+        (("entries", 0, "interval"), "lower_bound"),
+        (("entries", 0, "permitted"), "lower_bound"),
+        (("entries", 2, "permitted"), "not_in_set"),
+        (("entries", 4, "interval"), "upper_bound"),
+        (("entries", 4, "permitted"), "upper_bound"),
+    ]
+    for report in (schema.validate_many(batch), schema.validate_rows(rows)):
+        assert report.error_count == len(expected)
+        assert [(issue.path, issue.code) for issue in report.errors] == expected

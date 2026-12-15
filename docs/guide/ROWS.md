@@ -37,7 +37,7 @@ Within each object, declared fields are checked in schema order and unexpected k
 
 A finite iterator is consumed one item at a time; Licanius does not close the caller's iterator, retain rows, or reconstruct records. Keep the input unchanged during the call. If `max_rows` is set, at most that many records are validated; a generic iterable can yield one extra item to distinguish exhaustion from excess. That extra item is not validated, and excess raises `LimitExceededError` without a partial report. Exact lists can be checked by length first. No limit bounds time spent inside a producer pull.
 
-On the main thread of the main interpreter, Licanius handles Python signals between groups of records and before building the final report. A producer pull or the current record must finish before the next check. `KeyboardInterrupt` exits without returning a partial report or normalized output. A scan on a worker thread can finish before the main thread handles a pending signal.
+On the main thread of the main interpreter, Licanius checks for Python signals between groups of records. Flat scans also check before building the final report. Nested scans can build the report before Python handles a signal pending at the end of the scan. A producer pull or the current record must finish before the next check. `KeyboardInterrupt` exits without returning a partial report or normalized output. A scan on a worker thread can finish before the main thread handles a pending signal.
 
 Text and binary fields require exact `str` and `bytes` values. Python strings containing surrogate code points yield `invalid_unicode`. The two Arrow offset widths share the same Python-record rules. [Text and binary constraints](SCHEMAS.md#text-binary-and-membership)
 

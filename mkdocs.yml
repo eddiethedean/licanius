@@ -104,6 +104,7 @@ nav:
       - Third-party notices: LICENSES/THIRD-PARTY-NOTICES.md
   - Project:
       - Releases and publication: docs/releases/index.md
+      - 0.8.0 release notes: docs/releases/0.8.0.md
       - 0.7.0 release notes: docs/releases/0.7.0.md
       - 0.6.0 release notes: docs/releases/0.6.0.md
       - Changelog: CHANGELOG.md
@@ -120,7 +121,7 @@ nav:
           - Documentation: docs/DOCUMENTATION.md
       - Roadmap and engineering proposals:
           - Roadmap: ROADMAP.md
-          - Phase 0.8 proposal: docs/phases/0.8.md
+          - Phase 0.8 plan and ledger example: docs/phases/0.8.md
           - Engineering contract and proposals: docs/CONTRACT.md
       - Archive:
           - Release records:

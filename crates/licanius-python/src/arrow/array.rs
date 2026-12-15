@@ -5,7 +5,8 @@ use arrow_buffer::{
     ArrowNativeType, Buffer, bit_chunk_iterator::UnalignedBitChunk, bit_iterator::BitSliceIterator,
 };
 use arrow_data::ArrayData;
-use arrow_schema::{DataType, Schema};
+use arrow_schema::{DataType, Field, Schema};
+use licanius_core::exact::{ExactLayout, FORMAT_METADATA};
 use pyo3::PyResult;
 use std::collections::HashMap;
 use std::mem::{MaybeUninit, align_of, size_of};
@@ -179,7 +180,11 @@ impl<'a> ArrayView<'a> {
 
     fn check_slot<T>(&self, table: *const T, count: i64, index: usize) -> Check<()> {
         let count = usize::try_from(count).map_err(|_| "invalid Arrow pointer table size")?;
-        if table.is_null() || index >= count || count > isize::MAX as usize / size_of::<T>() {
+        if table.is_null()
+            || index >= count
+            || count > isize::MAX as usize / size_of::<T>()
+            || table.addr().checked_add(count * size_of::<T>()).is_none()
+        {
             return Err("invalid Arrow pointer table or index");
         }
         Ok(())
@@ -254,6 +259,9 @@ impl<'a> ArrayView<'a> {
         if bytes != 0 && buffer.is_null() {
             return Err("missing Arrow value buffer");
         }
+        if bytes > isize::MAX as usize || buffer.addr().checked_add(bytes).is_none() {
+            return Err("Arrow value buffer address span overflow");
+        }
         if bytes != 0 && !(buffer as usize).is_multiple_of(alignment) {
             return Err("misaligned Arrow value buffer");
         }
@@ -314,13 +322,24 @@ fn check_record(array: &FFI_ArrowArray, schema: &Schema) -> Check<bool> {
         if column.len < root.end {
             return Err("Arrow child does not cover the record span");
         }
-        canonicalize_empty |= check_array(&column, field.data_type())?;
+        canonicalize_empty |= check_array(&column, field)?;
     }
     Ok(canonicalize_empty)
 }
 
-fn check_array(array: &ArrayView<'_>, ty: &DataType) -> Check<bool> {
-    match ty {
+fn check_array(array: &ArrayView<'_>, field: &Field) -> Check<bool> {
+    if let Some(format) = field.metadata().get(FORMAT_METADATA) {
+        let layout = ExactLayout::parse(format)?.ok_or("missing compiled exact layout")?;
+        array.shape(2, 0, false)?;
+        array.checked_value_pointer(
+            array.fixed_width_bytes(layout.kind.stride())?,
+            layout.kind.alignment(),
+        )?;
+        let validity = array.validity()?;
+        array.check_known_nulls(validity.map_or(0, |bits| bits.null_count(array.len)))?;
+        return Ok(false);
+    }
+    match field.data_type() {
         DataType::Struct(fields) => {
             array.shape(1, fields.len(), false)?;
             let validity = array.validity()?;
@@ -331,7 +350,7 @@ fn check_array(array: &ArrayView<'_>, ty: &DataType) -> Check<bool> {
                 if child.len < array.end {
                     return Err("Arrow struct child does not cover its parent span");
                 }
-                canonicalize_empty |= check_array(&child, field.data_type())?;
+                canonicalize_empty |= check_array(&child, field)?;
             }
             Ok(canonicalize_empty)
         }
@@ -354,7 +373,7 @@ fn check_array(array: &ArrayView<'_>, ty: &DataType) -> Check<bool> {
             if previous > values.len {
                 return Err("Arrow list offset exceeds the child array length");
             }
-            Ok(check_array(&values, field.data_type())? || offsets.is_none())
+            Ok(check_array(&values, field)? || offsets.is_none())
         }
         DataType::Dictionary(key, value) => {
             check_dictionary(*array, key, value)?;
@@ -518,6 +537,9 @@ fn import_with_empty_offsets(
 fn primitive_bytes(view: &ArrayView<'_>, ty: &DataType) -> Check<usize> {
     if *ty == DataType::Boolean {
         return Ok(view.end.div_ceil(8));
+    }
+    if let DataType::FixedSizeBinary(width) = ty {
+        return view.fixed_width_bytes(usize::try_from(*width).map_err(|_| "negative byte width")?);
     }
     view.fixed_width_bytes(
         ty.primitive_width()
@@ -685,6 +707,46 @@ mod tests {
     use arrow_array::types::{Int16Type, Int32Type};
     use arrow_array::{Array, DictionaryArray, Int16Array, Int32Array, RunArray, UInt8Array};
     use std::sync::Arc;
+
+    #[test]
+    fn exact_fixed_width_import_borrows_sliced_values_and_validity() {
+        use arrow_array::FixedSizeBinaryArray;
+        use licanius_core::exact::ExactRules;
+
+        // Arrow Rust cannot represent this scale. Build the storage that
+        // arrives after external metadata comparison and check both buffers.
+        let leaf = Arc::new(
+            FixedSizeBinaryArray::try_from_sparse_iter_with_size(
+                [Some([1u8; 32]), None, Some([2; 32]), Some([3; 32])].into_iter(),
+                32,
+            )
+            .unwrap(),
+        );
+        let rule = ExactRules::new(
+            "d:76,2147483647,256".to_string(),
+            Some((None, None, None, None, None, Vec::new())),
+            None,
+        )
+        .unwrap();
+        let schema = Arc::new(Schema::new(vec![rule.import_field("amount", true)]));
+        let original = RecordBatch::try_new(Arc::clone(&schema), vec![leaf])
+            .unwrap()
+            .slice(1, 2);
+        let (ffi, _) = to_ffi(&StructArray::from(original).to_data()).unwrap();
+        let value_address = ffi.child(0).buffer(1).addr();
+        let validity = validity_address(ffi.child(0));
+        let offset = ffi.child(0).offset();
+        let imported = import_batch(ffi, &ImportSchema::new(schema)).unwrap();
+        let scalar = imported
+            .column(0)
+            .as_any()
+            .downcast_ref::<FixedSizeBinaryArray>()
+            .unwrap();
+        assert_eq!(scalar.values().as_ptr().addr(), value_address + offset * 32);
+        assert_same_validity(validity, scalar);
+        assert!(scalar.is_null(0));
+        assert_eq!(scalar.value(1), [2; 32]);
+    }
 
     #[test]
     fn variable_capsule_import_preserves_exported_offsets_values_and_validity() {

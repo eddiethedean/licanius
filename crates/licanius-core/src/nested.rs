@@ -51,6 +51,7 @@ pub struct NestedIssue {
     pub path: [Segment; MAX_SCHEMA_DEPTH],
     pub path_len: u8,
     pub extra_name: Option<CapturedName>,
+    pub component: Option<crate::exact::Component>,
 }
 
 #[derive(Clone)]
@@ -85,7 +86,7 @@ pub struct NestedSchema {
     names: Vec<String>,
     max_active_slots: usize,
     root_fields: usize,
-    arrow_schema: Arc<ArrowSchema>,
+    arrow_import_schema: Arc<ArrowSchema>,
 }
 
 impl NestedSchema {
@@ -116,7 +117,7 @@ impl NestedSchema {
             names,
             max_active_slots,
             root_fields,
-            arrow_schema: Arc::new(ArrowSchema::new(fields)),
+            arrow_import_schema: Arc::new(ArrowSchema::new(fields)),
         })
     }
 
@@ -135,8 +136,12 @@ impl NestedSchema {
     pub fn max_active_slots(&self) -> usize {
         self.max_active_slots
     }
+    /// Compatibility accessor for the nested Arrow schema.
     pub fn arrow_schema(&self) -> Arc<ArrowSchema> {
-        Arc::clone(&self.arrow_schema)
+        self.arrow_import_schema()
+    }
+    pub fn arrow_import_schema(&self) -> Arc<ArrowSchema> {
+        Arc::clone(&self.arrow_import_schema)
     }
     pub fn root_field_name(&self, index: usize) -> Option<&str> {
         let Node::Struct { fields, .. } = self.root() else {
@@ -220,6 +225,16 @@ impl ArrowDefinitions<'_> {
             Node::Nullable { nullable, inner } => (inner, *nullable),
             _ => (node, false),
         };
+        if let Node::Scalar { index } = inner.as_ref() {
+            if self.compiled.field(*index).is_none() {
+                return Err(CoreError::InvalidOption(
+                    "nested scalar references an unknown compiled field",
+                ));
+            }
+            return Ok(Arc::new(
+                self.compiled.arrow_import_field(*index, name, nullable),
+            ));
+        }
         Ok(Arc::new(ArrowField::new(
             name,
             self.data_type(inner)?,

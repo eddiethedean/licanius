@@ -10,6 +10,8 @@ mod diagnostics;
 mod dictionary_cache;
 mod encoded;
 mod error;
+#[doc(hidden)]
+pub mod exact;
 mod execution;
 mod formats;
 #[doc(hidden)]

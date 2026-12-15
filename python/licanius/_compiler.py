@@ -4,9 +4,11 @@ import inspect
 import math
 import struct
 import types
+from datetime import date
 import typing
 from typing import Annotated, ClassVar, TypeGuard, get_args, get_origin
 
+from ._exact_compiler import ExactDeclaration, is_marker, lower_exact
 from ._annotations import _check_typed_dict_annotations, _resolved_type_hints
 from ._scalar_compiler import BUDGET, VARIABLE, _ScalarRules, is_scalar_rule, lower_scalar_rules
 
@@ -14,6 +16,7 @@ from . import (
     Binary,
     Bool,
     Column,
+    Component,
     Dictionary,
     Eq,
     Float32,
@@ -90,7 +93,7 @@ def _bound_items(
     for item in metadata:
         if isinstance(item, Nullable):
             nullable = True
-        elif type(item) is not Column and not _is_arrow_storage(item) and not is_scalar_rule(item) and not isinstance(
+        elif type(item) not in (Column, Component) and not is_marker(item) and not _is_arrow_storage(item) and not is_scalar_rule(item) and not isinstance(
             item, (Gt, Ge, Lt, Le, Range, Min, Max, Eq, Ne, MultipleOf)
         ):
             raise SchemaError(f"unsupported field metadata: {type(item).__name__}")
@@ -285,6 +288,8 @@ def _compile_field(
 
 
 def _scalar_alias(primitive: object) -> str | None:
+    if primitive is date:
+        return "date"
     return next((alias.__name__ for alias, _ in _PYTHON_TYPE_ALIASES if primitive is alias), None)
 
 
@@ -336,6 +341,7 @@ def compile_model(
                 compiler.leaf_storage,
                 compiler.leaf_rules if any(compiler.leaf_rules) else None,
                 tree,
+                compiler.leaf_exact if any(compiler.leaf_exact) else None,
             )
         except MemoryError:
             raise
@@ -343,9 +349,10 @@ def compile_model(
             raise SchemaError(str(error)) from error
         names = tuple(name for name, annotation in resolved.items() if get_origin(annotation) is not ClassVar)
         return native, names, aliases
-    fields = []
-    storage = []
-    scalar_rules = []
+    fields: list[_native._FieldDeclaration] = []
+    storage: list[tuple[str, str] | None] = []
+    scalar_rules: list[_ScalarRules | None] = []
+    exact_rules: list[ExactDeclaration | None] = []
     remaining = BUDGET
     declared_names = []
     annotation_aliases = []
@@ -358,7 +365,7 @@ def compile_model(
         if name in model.__dict__:
             raise SchemaError(f"defaults are not supported for validation field {name!r}")
         primitive, nullable, metadata = _bound_items(annotation)
-        alias = None
+        alias = _scalar_alias(primitive)
         for python_type, descriptor in _PYTHON_TYPE_ALIASES:
             if primitive is python_type:
                 primitive = descriptor
@@ -375,16 +382,30 @@ def compile_model(
         external = mapped[0]
         if any(item != external for item in mapped[1:]):
             raise SchemaError(f"field {name!r} has conflicting Column mappings")
-        fields.append((external, *_compile_field(name, primitive, nullable, metadata)))
-        storage.append(_arrow_storage(name, metadata))
-        rules, remaining = lower_scalar_rules(fields[-1][1], metadata, remaining)
-        scalar_rules.append(rules)
+        exact, remaining = lower_exact(primitive, metadata, remaining)
+        layout = _arrow_storage(name, metadata)
+        if exact is not None:
+            if layout is not None:
+                raise SchemaError("temporal and decimal leaves require unencoded Arrow storage")
+            fields.append((external, "Int32", nullable, None, None, ()))
+            scalar_rules.append(None)
+        else:
+            if any(type(rule) is Component for rule in metadata):
+                raise SchemaError("Component rules require a calendar interval")
+            fields.append((external, *_compile_field(name, primitive, nullable, metadata)))
+            rules, remaining = lower_scalar_rules(fields[-1][1], metadata, remaining)
+            scalar_rules.append(rules)
+        storage.append(layout)
+        exact_rules.append(exact)
         declared_names.append(name)
         annotation_aliases.append(alias)
     if not fields:
         raise SchemaError("a ValidationModel must declare at least one supported field")
     try:
-        native = _native.NativeSchema(fields, storage, scalar_rules if any(scalar_rules) else None)
+        native = _native.NativeSchema(
+            fields, storage, scalar_rules if any(scalar_rules) else None,
+            exact_rules=exact_rules if any(exact_rules) else None,
+        )
     except MemoryError:
         raise
     except Exception as error:
@@ -409,6 +430,7 @@ class _NestedCompiler:
         self.leaf_fields: list[_native._FieldDeclaration] = []
         self.leaf_storage: list[None] = []
         self.leaf_rules: list[_ScalarRules | None] = []
+        self.leaf_exact: list[ExactDeclaration | None] = []
         self.remaining = BUDGET
 
     def _charge_node(self, depth: int, count: int = 1) -> None:
@@ -518,8 +540,16 @@ class _NestedCompiler:
                 break
         leaf_index = len(self.leaf_fields)
         leaf_name = f"__licanius_leaf_{leaf_index}"
-        declaration = (leaf_name, *_compile_field(leaf_name, primitive, False, metadata))
-        rules, self.remaining = lower_scalar_rules(declaration[1], metadata, self.remaining)
+        exact, self.remaining = lower_exact(primitive, metadata, self.remaining)
+        if exact is not None:
+            declaration: _native._FieldDeclaration = (leaf_name, "Int32", False, None, None, ())
+            rules = None
+        else:
+            if any(type(rule) is Component for rule in metadata):
+                raise SchemaError("Component rules require a calendar interval")
+            declaration = (leaf_name, *_compile_field(leaf_name, primitive, False, metadata))
+            rules, self.remaining = lower_scalar_rules(declaration[1], metadata, self.remaining)
+        self.leaf_exact.append(exact)
         self.leaf_fields.append(declaration)
         self.leaf_storage.append(None)
         self.leaf_rules.append(rules)

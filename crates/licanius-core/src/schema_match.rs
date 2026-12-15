@@ -1,4 +1,6 @@
 //! Compare producer metadata to the declared schema using bounded diagnostics.
+use crate::exact::{ExactKind, ExactLayout};
+use crate::execution::BatchLayout;
 use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
 use arrow_schema::{DataType, Field, Schema};
 use std::mem::size_of;
@@ -125,11 +127,11 @@ pub(crate) fn matches_physical_type(
     expected: &FieldSpec,
     storage: ArrowStorage,
     actual: &Field,
-    binary_text: bool,
+    layout: BatchLayout,
 ) -> bool {
-    let primitive = match (binary_text, expected.primitive) {
-        (true, PrimitiveType::Utf8) => PrimitiveType::Binary,
-        (true, PrimitiveType::LargeUtf8) => PrimitiveType::LargeBinary,
+    let primitive = match (layout, expected.primitive) {
+        (BatchLayout::Imported, PrimitiveType::Utf8) => PrimitiveType::Binary,
+        (BatchLayout::Imported, PrimitiveType::LargeUtf8) => PrimitiveType::LargeBinary,
         (_, primitive) => primitive,
     };
     SourceField::from(actual).matches(primitive, storage)
@@ -138,22 +140,36 @@ pub(crate) fn matches_physical_type(
 /// A supported scalar or the diagnostic name of an unsupported physical type.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[doc(hidden)]
-pub enum SourceType {
+pub enum SourceType<'a> {
+    Exact(ExactLayout<'a>),
     Scalar(PrimitiveType),
     Unsupported(&'static str),
 }
 
-impl SourceType {
+impl SourceType<'_> {
     pub fn name(self) -> &'static str {
         match self {
             Self::Scalar(primitive) => data_type_name(&primitive.arrow_type()),
             Self::Unsupported(name) => name,
+            Self::Exact(layout) => match layout.kind {
+                ExactKind::Date32 => "Date32",
+                ExactKind::Date64 => "Date64",
+                ExactKind::Time32(_) => "Time32",
+                ExactKind::Time64(_) => "Time64",
+                ExactKind::Timestamp(_) => "Timestamp",
+                ExactKind::Duration(_) => "Duration",
+                ExactKind::Interval(_) => "Interval",
+                ExactKind::Decimal { width: 4, .. } => "Decimal32",
+                ExactKind::Decimal { width: 8, .. } => "Decimal64",
+                ExactKind::Decimal { width: 16, .. } => "Decimal128",
+                ExactKind::Decimal { .. } => "Decimal256",
+            },
         }
     }
 }
 
-impl From<&DataType> for SourceType {
-    fn from(data_type: &DataType) -> Self {
+impl<'a> From<&'a DataType> for SourceType<'a> {
+    fn from(data_type: &'a DataType) -> Self {
         use PrimitiveType::*;
         Self::Scalar(match data_type {
             DataType::UInt8 => UInt8,
@@ -178,18 +194,18 @@ impl From<&DataType> for SourceType {
 
 #[derive(Clone, Copy)]
 #[doc(hidden)]
-pub enum SourceLayout {
-    Flat(SourceType),
-    Dictionary(SourceType, SourceType),
+pub enum SourceLayout<'a> {
+    Flat(SourceType<'a>),
+    Dictionary(SourceType<'a>, SourceType<'a>),
     RunEndEncoded {
-        ends: SourceType,
-        values: SourceType,
+        ends: SourceType<'a>,
+        values: SourceType<'a>,
         standard_names: bool,
     },
 }
 
-impl SourceLayout {
-    pub fn as_child_type(self) -> SourceType {
+impl<'a> SourceLayout<'a> {
+    pub fn as_child_type(self) -> SourceType<'a> {
         match self {
             Self::Flat(scalar) => scalar,
             Self::Dictionary(..) => SourceType::Unsupported("Dictionary"),
@@ -203,7 +219,7 @@ impl SourceLayout {
 #[doc(hidden)]
 pub struct SourceField<'a> {
     pub name: &'a str,
-    pub layout: SourceLayout,
+    pub layout: SourceLayout<'a>,
     pub extension: bool,
 }
 
@@ -251,9 +267,12 @@ impl SourceField<'_> {
         }
     }
 
-    fn describe_type(self) -> BoundedText<128> {
+    fn describe_type(self, details: bool) -> BoundedText<128> {
         let suffix = if self.extension { " (extension)" } else { "" };
         match self.layout {
+            SourceLayout::Flat(SourceType::Exact(layout)) if details => {
+                BoundedText::from_display(format_args!("{layout}{suffix}"))
+            }
             SourceLayout::Flat(value) if self.extension => {
                 BoundedText::new(&format!("{}{suffix}", value.name()))
             }
@@ -371,6 +390,12 @@ impl<'a, F: Fn(usize) -> Result<SourceField<'a>, CoreError>> SchemaFields<'a>
     }
 
     fn matches(&self, index: usize, field: Self::Source) -> Result<bool, CoreError> {
+        if let Some(rule) = self.expected.exact_rules(index) {
+            return Ok(!field.extension
+                && matches!(
+                    field.layout, SourceLayout::Flat(SourceType::Exact(layout)) if layout == rule.layout()
+                ));
+        }
         Ok(field.matches(
             self.expected.fields()[index].primitive,
             self.expected.arrow_storage(index),
@@ -378,6 +403,9 @@ impl<'a, F: Fn(usize) -> Result<SourceField<'a>, CoreError>> SchemaFields<'a>
     }
 
     fn describe_expected(&self, index: usize) -> BoundedText<128> {
+        if let Some(rule) = self.expected.exact_rules(index) {
+            return BoundedText::from_display(rule.layout());
+        }
         describe_storage(
             self.expected.arrow_storage(index),
             self.expected.fields()[index].primitive,
@@ -385,7 +413,7 @@ impl<'a, F: Fn(usize) -> Result<SourceField<'a>, CoreError>> SchemaFields<'a>
     }
 
     fn describe_source(&self, field: Self::Source) -> BoundedText<128> {
-        field.describe_type()
+        field.describe_type(self.expected.has_exact_rules())
     }
 }
 

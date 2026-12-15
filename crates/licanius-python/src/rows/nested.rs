@@ -14,6 +14,7 @@ use crate::errors::{
     NativeCountOverflowError, NativeUnsupportedInputError, internal_error, memory_budget_error,
 };
 use crate::reports::{render_nested_issues, set_validation_report_summary};
+use licanius_core::exact::Finding;
 
 const PATH_CAPACITY: usize = MAX_SCHEMA_DEPTH;
 
@@ -48,6 +49,7 @@ pub(crate) struct WorkspaceLayout {
     pub(crate) extra_sample_bytes: usize,
     pub(crate) summary_bytes: usize,
     pub(crate) text_scratch_bytes: usize,
+    pub(crate) exact_arithmetic_bytes: usize,
     sample_capacity: usize,
     path_capacity: usize,
     extra_capacity: usize,
@@ -113,10 +115,19 @@ impl NestedRows<'_> {
         };
         let text = TextScratch::required_bytes(compiled)
             .ok_or_else(|| schema_error("nested text workspace size overflow"))?;
-        let required = [report, samples, extras, field_slots, summary, text]
-            .into_iter()
-            .try_fold(0usize, usize::checked_add)
-            .ok_or_else(|| schema_error("nested workspace size overflow"))?;
+        let exact_arithmetic = licanius_core::exact::arithmetic_bytes(compiled);
+        let required = [
+            report,
+            samples,
+            extras,
+            field_slots,
+            summary,
+            text,
+            exact_arithmetic,
+        ]
+        .into_iter()
+        .try_fold(0usize, usize::checked_add)
+        .ok_or_else(|| schema_error("nested workspace size overflow"))?;
         Ok(WorkspaceLayout {
             required_bytes: required,
             report_bytes: report,
@@ -125,6 +136,7 @@ impl NestedRows<'_> {
             extra_sample_bytes: extras,
             summary_bytes: summary,
             text_scratch_bytes: text,
+            exact_arithmetic_bytes: exact_arithmetic,
             sample_capacity: cap,
             path_capacity,
             extra_capacity,
@@ -243,7 +255,11 @@ impl NestedRows<'_> {
                 .checked_add(1)
                 .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
         }
-        let report = self.report(py, &workspace)?;
+        let report = self.report(
+            py,
+            &workspace,
+            licanius_core::exact::arithmetic_bytes(config.schema),
+        )?;
         let output_rows = if workspace.error_count == 0 {
             staged.or_else(|| output_source.cloned()).map(Bound::unbind)
         } else {
@@ -426,6 +442,17 @@ impl NestedRows<'_> {
                     .schema
                     .field(*index)
                     .ok_or_else(|| internal_error("invalid compiled nested scalar index"))?;
+                if let Some(Some(exact)) = config.exact_rows.get(*index) {
+                    let rules = config
+                        .schema
+                        .exact_rules(*index)
+                        .ok_or_else(|| internal_error("missing prepared exact rules"))?;
+                    if let Some(finding) = exact.check(value, rules)? {
+                        workspace.record_finding(root_field, finding, path_len)?;
+                        return Ok((false, None));
+                    }
+                    return Ok((true, None));
+                }
                 let rule = config.row_rules[*index];
                 let (code, replacement) = if let Some(code) = rule.check_prepared::<COERCE>(value) {
                     (code, None)
@@ -523,7 +550,12 @@ impl NestedRows<'_> {
         }
     }
 
-    fn report(&self, py: Python<'_>, workspace: &Workspace) -> PyResult<Py<PyDict>> {
+    fn report(
+        &self,
+        py: Python<'_>,
+        workspace: &Workspace,
+        exact_arithmetic_bytes: usize,
+    ) -> PyResult<Py<PyDict>> {
         let report = PyDict::new(py);
         set_validation_report_summary(
             &report,
@@ -548,6 +580,9 @@ impl NestedRows<'_> {
         )?;
         report.set_item("conversion_bytes", 0)?;
         report.set_item("schema_bytes", 0)?;
+        if exact_arithmetic_bytes != 0 {
+            report.set_item("exact_arithmetic_bytes", exact_arithmetic_bytes)?;
+        }
         report.set_item("text_scratch_bytes", workspace.text.bytes())?;
         report.set_item("row_mode", true)?;
         report.set_item(
@@ -630,7 +665,7 @@ impl Workspace {
             managed_bytes: 0,
         };
         workspace.managed_bytes = workspace
-            .checked_bytes()
+            .checked_bytes(plan.exact_arithmetic_bytes)
             .ok_or_else(|| schema_error("nested workspace size overflow"))?;
         if workspace.managed_bytes > config.memory_budget {
             return Err(memory_budget_error(
@@ -642,7 +677,7 @@ impl Workspace {
         Ok(workspace)
     }
 
-    fn checked_bytes(&self) -> Option<usize> {
+    fn checked_bytes(&self, exact_arithmetic_bytes: usize) -> Option<usize> {
         size_of::<Self>()
             .checked_add(
                 self.issues
@@ -661,7 +696,8 @@ impl Workspace {
                     .checked_mul(size_of::<Option<DictEntry>>())?,
             )?
             .checked_add(self.counts.as_ref().map_or(0, FailureCounts::bytes))?
-            .checked_add(self.text.bytes())
+            .checked_add(self.text.bytes())?
+            .checked_add(exact_arithmetic_bytes)
     }
 
     fn count(&mut self, field: Option<u32>, code: ErrorCode) -> PyResult<()> {
@@ -703,13 +739,24 @@ impl Workspace {
             path,
             path_len: depth as u8,
             extra_name: None,
+            component: None,
         }
     }
 
     fn record(&mut self, field: Option<u32>, code: ErrorCode, depth: usize) -> PyResult<()> {
-        self.count(field, code)?;
+        self.record_finding(field, code.into(), depth)
+    }
+
+    fn record_finding(
+        &mut self,
+        field: Option<u32>,
+        finding: Finding,
+        depth: usize,
+    ) -> PyResult<()> {
+        self.count(field, finding.code)?;
         if self.can_retain() {
-            let issue = self.issue(field, code, depth);
+            let mut issue = self.issue(field, finding.code, depth);
+            issue.component = finding.component;
             self.issues.push(issue);
         }
         Ok(())

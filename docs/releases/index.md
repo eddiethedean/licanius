@@ -1,7 +1,8 @@
 # Releases and publication
 
-| Release | Release record | Published artifacts |
+| Release | Release record | Publication and artifacts |
 |---|---|---|
+| 0.8.0 | [Exact temporal and decimal validation](0.8.0.md) | [Publication and verification](0.8.0.md#publication) |
 | 0.7.0 | [Nested validation](0.7.0.md) | [GitHub release](https://github.com/eddiethedean/licanius/releases/tag/v0.7.0) · [PyPI files](https://pypi.org/project/licanius/0.7.0/#files) · [Publication and manifests](0.7.0.md#publication) |
 | 0.6.0 | [Flat JSON and release verification](0.6.0.md) | [GitHub release](https://github.com/eddiethedean/licanius/releases/tag/v0.6.0) · [PyPI files](https://pypi.org/project/licanius/0.6.0/#files) · [Publication and manifests](0.6.0.md#publication) |
 | 0.5.1 | [Faster text validation for Python records](0.5.1.md) | [GitHub release](https://github.com/eddiethedean/licanius/releases/tag/v0.5.1) · [PyPI files](https://pypi.org/project/licanius/0.5.1/#files) |

@@ -10,6 +10,13 @@ if TYPE_CHECKING:
 
 from . import _native as _native
 from . import _schema_cache
+from ._exact import (
+    Date32, Date64, Time32, Time64, Timestamp, Duration, YearMonthInterval, DayTimeInterval,
+    MonthDayNanoInterval, Decimal32, Decimal64, Decimal128, Decimal256, Ticks, Coefficient, Component,
+)
+
+_OrderedOperand = int | float | Ticks | Coefficient
+_EqualityOperand = _OrderedOperand | YearMonthInterval | DayTimeInterval | MonthDayNanoInterval
 from ._bridge import (
     _option_int,
     _report_from_native,
@@ -153,6 +160,11 @@ class ValidationIssue:
         """Whether the retained nested path was shortened for diagnostics."""
         return False
 
+    @property
+    def component(self) -> str | None:
+        """Name of the first failing interval component, when applicable."""
+        return None
+
     def render_path(self) -> str:
         """Render the typed path with escaping and a 256-byte UTF-8 limit."""
         return _native.render_issue_path(self.path, self.path_truncated)
@@ -162,6 +174,11 @@ class ValidationIssue:
 class _NestedValidationIssue(ValidationIssue):
     path: tuple[str | int, ...] = ()
     path_truncated: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _ComponentValidationIssue(_NestedValidationIssue):
+    component: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -280,53 +297,53 @@ class _NumericConstraint:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Gt(_NumericConstraint):
-    value: int | float
+    value: _OrderedOperand
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Ge(_NumericConstraint):
-    value: int | float
+    value: _OrderedOperand
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Lt(_NumericConstraint):
-    value: int | float
+    value: _OrderedOperand
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Le(_NumericConstraint):
-    value: int | float
+    value: _OrderedOperand
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Range(_NumericConstraint):
-    lower: int | float
-    upper: int | float
+    lower: _OrderedOperand
+    upper: _OrderedOperand
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Min(_NumericConstraint):
-    value: int | float
+    value: _OrderedOperand
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Max(_NumericConstraint):
-    value: int | float
+    value: _OrderedOperand
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Eq(_NumericConstraint):
-    value: int | float | bool
+    value: _EqualityOperand
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Ne(_NumericConstraint):
-    value: int | float | bool
+    value: _EqualityOperand
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class MultipleOf(_NumericConstraint):
-    value: int | float
+    value: _OrderedOperand
 
 
 @dataclass(frozen=True, slots=True)
@@ -767,6 +784,9 @@ def _restore_report_state(
 
 
 __all__ = [
+    "Date32", "Date64", "Time32", "Time64", "Timestamp", "Duration", "YearMonthInterval",
+    "DayTimeInterval", "MonthDayNanoInterval", "Decimal32", "Decimal64", "Decimal128",
+    "Decimal256", "Ticks", "Coefficient", "Component",
     "CompiledSchema", "ValidationModel", "UInt8", "UInt16", "UInt32", "UInt64", "Int8", "Int16", "Int32", "Int64", "Float32", "Float64", "Bool", "Gt", "Ge",
     "Lt", "Le", "Range", "Min", "Max", "Eq", "Ne", "MultipleOf", "Nullable", "Column", "PositiveFloat",
     "Dictionary", "RunEndEncoded", "Utf8", "LargeUtf8", "Binary", "LargeBinary",

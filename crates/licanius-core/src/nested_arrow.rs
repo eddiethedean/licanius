@@ -5,7 +5,9 @@ use arrow_array::{
     Array, BinaryArray, BooleanArray, LargeBinaryArray, ListArray, RecordBatch, StructArray,
 };
 
+use crate::exact::{Component, ExactArrowView, Finding};
 use crate::nested::{MAX_SCHEMA_DEPTH as PATH_CAPACITY, Node, Segment};
+use crate::numeric::PreparedRule;
 use crate::{
     CompiledSchema, CoreError, ErrorCode, FailureCounts, PatternScratch, PrimitiveType,
     ScalarValue, SchemaPlan, checked_count_add,
@@ -16,6 +18,7 @@ pub struct Issue {
     pub row: u64,
     pub field_index: u32,
     pub code: ErrorCode,
+    pub component: Option<Component>,
     path: [Segment; PATH_CAPACITY],
     path_len: u8,
 }
@@ -56,7 +59,14 @@ pub fn estimate_workspace(
     let text = PatternScratch::required_bytes(schema.max_pattern_states()).ok_or(
         CoreError::InvalidOption("nested Arrow text workspace size overflow"),
     )?;
-    WorkspaceEstimate::for_capacities(cap, cap, schema_scratch, summary, text)
+    WorkspaceEstimate::for_capacities(
+        cap,
+        cap,
+        schema_scratch,
+        summary,
+        text,
+        crate::exact::arithmetic_bytes(schema),
+    )
 }
 
 impl WorkspaceEstimate {
@@ -66,6 +76,7 @@ impl WorkspaceEstimate {
         schema_scratch: usize,
         summary_bytes: usize,
         text_bytes: usize,
+        exact_arithmetic_bytes: usize,
     ) -> Result<Self, CoreError> {
         let overflow = || CoreError::InvalidOption("nested Arrow workspace size overflow");
         let report_bytes = size_of::<Workspace>();
@@ -87,6 +98,7 @@ impl WorkspaceEstimate {
             summary_bytes,
             schema_bytes,
             text_bytes,
+            exact_arithmetic_bytes,
         ]
         .into_iter()
         .try_fold(0usize, usize::checked_add)
@@ -140,6 +152,7 @@ impl Workspace {
             schema_scratch,
             counts.as_ref().map_or(0, FailureCounts::bytes),
             pattern.bytes(),
+            crate::exact::arithmetic_bytes(schema),
         )
         .map_err(ScanError::Core)?;
         if capacity.required_bytes > memory_budget {
@@ -163,7 +176,7 @@ impl Workspace {
         &mut self,
         row: u64,
         field_index: u32,
-        code: ErrorCode,
+        finding: Finding,
         path: &[Segment; PATH_CAPACITY],
         path_len: usize,
     ) -> Result<(), ScanError> {
@@ -174,7 +187,8 @@ impl Workspace {
             self.issues.push(Issue {
                 row,
                 field_index,
-                code,
+                code: finding.code,
+                component: finding.component,
                 path: *path,
                 path_len: u8::try_from(path_len)
                     .map_err(|_| ScanError::Count("nested Arrow path depth overflow"))?,
@@ -182,7 +196,7 @@ impl Workspace {
         }
         if let Some(counts) = &mut self.counts {
             counts
-                .add(Some(field_index as usize), code, 1)
+                .add(Some(field_index as usize), finding.code, 1)
                 .map_err(ScanError::Core)?;
         }
         Ok(())
@@ -205,7 +219,7 @@ pub fn scan_batch(
     workspace: &mut Workspace,
     check_signals: &mut dyn FnMut() -> bool,
 ) -> Result<(), ScanError> {
-    BatchScan {
+    let mut scan = BatchScan {
         schema,
         workspace,
         check_signals,
@@ -213,8 +227,12 @@ pub fn scan_batch(
         row: 0,
         root_field: 0,
         path: [Segment::Empty; PATH_CAPACITY],
+    };
+    if schema.has_exact_rules() {
+        scan.scan::<true>(batch, root)
+    } else {
+        scan.scan::<false>(batch, root)
     }
-    .scan(batch, root)
 }
 
 struct BatchScan<'a> {
@@ -228,7 +246,11 @@ struct BatchScan<'a> {
 }
 
 impl BatchScan<'_> {
-    fn scan(&mut self, batch: &RecordBatch, root: &Node) -> Result<(), ScanError> {
+    fn scan<const EXACT: bool>(
+        &mut self,
+        batch: &RecordBatch,
+        root: &Node,
+    ) -> Result<(), ScanError> {
         let Node::Struct { fields, .. } = root else {
             return Err(ScanError::Storage("invalid compiled Arrow record root"));
         };
@@ -242,7 +264,7 @@ impl BatchScan<'_> {
             for (field_index, field) in fields.iter().enumerate() {
                 self.root_field = field_index as u32;
                 self.path[0] = Segment::Field(field.name_id);
-                self.scan_node(&field.node, batch.column(field_index).as_ref(), index, 1)?;
+                self.scan_node::<EXACT>(&field.node, batch.column(field_index).as_ref(), index, 1)?;
             }
             self.workspace.rows_examined = self
                 .row
@@ -254,10 +276,10 @@ impl BatchScan<'_> {
 
     fn record(&mut self, code: ErrorCode, depth: usize) -> Result<(), ScanError> {
         self.workspace
-            .record(self.row, self.root_field, code, &self.path, depth)
+            .record(self.row, self.root_field, code.into(), &self.path, depth)
     }
 
-    fn scan_node(
+    fn scan_node<const EXACT: bool>(
         &mut self,
         node: &Node,
         array: &dyn Array,
@@ -296,7 +318,7 @@ impl BatchScan<'_> {
                     .ok_or(ScanError::Storage("nested Arrow struct downcast failed"))?;
                 for (field_index, field) in fields.iter().enumerate() {
                     self.set_segment(depth, Segment::Field(field.name_id))?;
-                    self.scan_node(
+                    self.scan_node::<EXACT>(
                         &field.node,
                         value
                             .columns()
@@ -339,13 +361,24 @@ impl BatchScan<'_> {
                 }
                 for (item_index, child_index) in (start..end).enumerate() {
                     self.set_segment(depth, Segment::Index(item_index))?;
-                    self.scan_node(item, value.values().as_ref(), child_index, depth + 1)?;
+                    self.scan_node::<EXACT>(item, value.values().as_ref(), child_index, depth + 1)?;
                 }
             }
             Node::Scalar {
                 index: field_index, ..
             } => {
-                if let Some(code) = scan_scalar(
+                if EXACT && let Some(exact) = self.schema.exact_rules(*field_index) {
+                    let view = ExactArrowView::new(array, exact, false).map_err(ScanError::Core)?;
+                    if let Some(finding) = view.check(index) {
+                        self.workspace.record(
+                            self.row,
+                            self.root_field,
+                            finding,
+                            &self.path,
+                            depth,
+                        )?;
+                    }
+                } else if let Some(code) = scan_scalar(
                     self.schema,
                     *field_index,
                     array,
@@ -382,6 +415,23 @@ fn scan_scalar(
         "nested scalar points to an invalid compiled leaf",
     ))?;
     let primitive = field.spec().primitive;
+    // Most nested integer leaves only need their prepared inclusive range.
+    // An additional scalar rule, such as membership, uses the shared checker.
+    if primitive == PrimitiveType::Int64
+        && field.scalar_rules().is_none()
+        && let Some(PreparedRule::Int64(Some((lower, upper)))) =
+            schema.prepared_rules().get(field_index)
+    {
+        let value =
+            primitive_value::<arrow_array::types::Int64Type, _>(array, index, |value| value)?;
+        return Ok(if value < *lower {
+            Some(ErrorCode::LowerBound)
+        } else if value > *upper {
+            Some(ErrorCode::UpperBound)
+        } else {
+            None
+        });
+    }
     if primitive.is_text() {
         let bytes: &[u8] = match primitive {
             PrimitiveType::Utf8 => array

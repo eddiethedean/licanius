@@ -37,6 +37,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[What's new in 0.5.0](docs/releases/0.5.0.md)" in home
     assert "[What's new in 0.6.0](docs/releases/0.6.0.md)" in home
     assert "[What's new in 0.7.0](docs/releases/0.7.0.md)" in home
+    assert "[What's new in 0.8.0](docs/releases/0.8.0.md)" in home
+    assert "[Timestamp and Decimal256 ledger example](docs/phases/0.8.md#1-installed-ledger-workflow)" in home
     assert "[Nested validation](#nested-validation)" in home
     assert "[Nested models and lists](docs/API.md#nested-models-and-lists-phase-07)" in home
     assert "[JSON guide and limits](docs/guide/JSON.md)" in home
@@ -62,9 +64,9 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "native Windows ARM64" in install
     assert "[Python records quickstart](docs/guide/QUICKSTART.md#python-records)" in install
     assert [card["label"] for card in frontmatter["licanius_benchmark"]["cards"]] == [
-        "Report on 500K nested JSON orders",
-        "Normalize 10K valid nested JSON orders",
-        "Nested JSON managed workspace",
+        "Validate 1M ledger rows",
+        "Failed cells",
+        "Managed workspace",
     ]
     assert (destination / "docs/assets/licanius.css").is_file()
     assert (destination / "docs/assets/licanius-mark.svg").is_file()
@@ -327,20 +329,20 @@ def test_reference_documents_all_public_names_and_report_fields():
         if name == "check_schema":
             assert len(blocks) == 1
         elif name == "validate_json":
-            assert tabs == ["0.7.0 / 0.6.0"]
+            assert tabs == ["0.8.0 / 0.7.0 / 0.6.0"]
             assert len(blocks) == 1
         elif name == "coerce_json":
-            assert tabs == ["0.7.0", "0.6.0"]
+            assert tabs == ["0.8.0 / 0.7.0", "0.6.0"]
             assert len(blocks) == 2
             assert "large_string_cache" not in blocks[1]
         elif name == "estimate_workspace":
-            assert tabs == ["0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
+            assert tabs == ["0.8.0 / 0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
             assert len(blocks) == 3
             assert all("large_string_cache" not in block for block in blocks[1:])
             assert "workers=" not in blocks[2]
             assert "summarize=" not in blocks[2]
         else:
-            assert tabs == ["0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
+            assert tabs == ["0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
             assert len(blocks) == 2
             assert "workers=" not in blocks[1]
             assert "summarize=" not in blocks[1]

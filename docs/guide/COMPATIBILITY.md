@@ -1,6 +1,6 @@
 # Compatibility and support
 
-This page describes the Licanius 0.7.0 interfaces and links to publication evidence by version. Use the documentation for the version you install.
+This page describes the Licanius 0.8.0 interfaces and links to publication evidence by version. Use the documentation for the version you install.
 
 | Area | Interface and evidence |
 |---|---|
@@ -10,12 +10,12 @@ This page describes the Licanius 0.7.0 interfaces and links to publication evide
 | Diagnostics | Use documented codes and fields when automating handling. Human-readable exception messages can include producer text. Match the report or exception contract of your pinned release. |
 | Changes before 1.0 | Review the changelog and [migration notes](MIGRATIONS.md), pin a version, and test upgrades on representative inputs. The roadmap defines the project's [conditions for considering 1.0](../../ROADMAP.md#full-arrow-type-coverage-before-10). |
 
-The project currently provides public issue triage and a [security reporting route](../../SECURITY.md). There is no published long-term support window, security backport schedule, or response-time commitment. For an affected version, monitor the repository's [security advisories](https://github.com/eddiethedean/licanius/security/advisories) and the [publication record](../releases/0.6.0.md#publication). [Where to get help](../../SUPPORT.md)
+The project currently provides public issue triage and a [security reporting route](../../SECURITY.md). There is no published long-term support window, security backport schedule, or response-time commitment. For an affected version, monitor the repository's [security advisories](https://github.com/eddiethedean/licanius/security/advisories) and the [release index](../releases/index.md). [Where to get help](../../SUPPORT.md)
 
 ## Verify release artifacts
 
-See the [0.7.0 publication status](../releases/0.7.0.md#publication) for the nested validation candidate.
+Use the publication record for the version you install. The [0.8.0 publication record](../releases/0.8.0.md#publication) explains where to find the tagged release manifest and subsequent verification records. Compare the downloaded file's SHA-256 with the tagged manifest entry for that exact filename before installing from a [verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse).
 
-For 0.6.0, the [publication record](../releases/0.6.0.md#publication) links the tagged CI bundle, independent PyPI manifest, public smoke test, and crate checksums. Compare the downloaded file's SHA-256 with the manifest entry for that exact filename. Then [install from a verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse) or run the [source build](INSTALL.md#build-from-source) for the release archive.
+Earlier verification records include the [0.7.0 publication record](../releases/0.7.0.md#publication) and the [0.6.0 publication record](../releases/0.6.0.md#publication).
 
 Use your own integrity and deployment controls for dependency mirrors or air-gapped installations. Licanius's workspace budget and producer trust assumptions apply equally when installed from a mirror. [Production boundaries](PRODUCTION.md) · [Dependency notices](../../LICENSES/THIRD-PARTY-NOTICES.md)

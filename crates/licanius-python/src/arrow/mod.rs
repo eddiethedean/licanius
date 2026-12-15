@@ -1,6 +1,7 @@
 //! Arrow protocol selection, metadata preflight, and batch-scoped execution.
 pub(super) use array::ImportSchema;
 use arrow_array::{Array, RecordBatch, StructArray};
+use licanius_core::exact::SCHEMA_PREFLIGHT_BYTES;
 use licanius_core::{
     ArrowExecution, CompiledSchema, SchemaBudget, SchemaIssue, SchemaPlan, SchemaReport,
     WorkspacePlan, compare_schema_fields, reserve_schema_issues,
@@ -42,8 +43,10 @@ impl ArrowSchemaState {
         nested: Option<&licanius_core::nested::NestedSchema>,
     ) -> &ImportSchema {
         self.import_schema.get_or_init(|| {
-            let logical =
-                nested.map_or_else(|| schema.arrow_schema(), |nested| nested.arrow_schema());
+            let logical = nested.map_or_else(
+                || schema.arrow_import_schema(),
+                |nested| nested.arrow_import_schema(),
+            );
             ImportSchema::new(logical)
         })
     }
@@ -87,15 +90,31 @@ impl SchemaReservation {
         actual: &RecordSchema<'_>,
         budget: SchemaBudget,
     ) -> PyResult<SchemaReport> {
-        compare_schema_fields(
+        let scratch = exact_schema_scratch(expected);
+        let other_bytes = budget
+            .other_bytes
+            .checked_add(scratch)
+            .ok_or_else(|| invalid_option(licanius_core::CoreError::WorkspaceOverflow))?;
+        if expected.has_exact_rules() {
+            actual
+                .preflight_nested()
+                .map_err(|error| map_core_error(py, error, budget.limit))?;
+        }
+        let mut report = compare_schema_fields(
             expected,
             actual.len(),
             |index| actual.field(index),
             self.max_errors,
             self.issues,
-            budget,
+            SchemaBudget {
+                other_bytes,
+                limit: budget.limit,
+            },
         )
-        .map_err(|error| map_schema_error(py, error, budget.limit))
+        .map_err(|error| map_schema_error(py, error, budget.limit))?;
+        report.report_bytes += scratch;
+        report.managed_bytes += scratch;
+        Ok(report)
     }
 
     fn require_match(
@@ -223,6 +242,14 @@ pub(super) fn validate_many(
     }
 }
 
+fn exact_schema_scratch(schema: &CompiledSchema) -> usize {
+    if schema.has_exact_rules() {
+        SCHEMA_PREFLIGHT_BYTES
+    } else {
+        0
+    }
+}
+
 pub(super) fn check_schema(
     schema: &CompiledSchema,
     nested: Option<&licanius_core::nested::NestedSchema>,
@@ -238,14 +265,18 @@ pub(super) fn check_schema(
         memory_budget,
     } = request;
     validate_count(max_errors)?;
-    let plan = SchemaPlan::for_cap(max_errors).map_err(invalid_option)?;
-    if plan.required_bytes > memory_budget {
-        return Err(memory_budget_error(py, plan.required_bytes, memory_budget));
+    let required_for = |cap| {
+        SchemaPlan::for_cap(cap)?
+            .required_bytes
+            .checked_add(exact_schema_scratch(schema))
+            .ok_or(licanius_core::CoreError::WorkspaceOverflow)
+    };
+    let required = required_for(max_errors).map_err(invalid_option)?;
+    if required > memory_budget {
+        return Err(memory_budget_error(py, required, memory_budget));
     }
-    let reservation = SchemaReservation::reserve(py, request, plan.required_bytes)?;
-    let reserved_bytes = SchemaPlan::for_cap(reservation.issues.capacity())
-        .map_err(invalid_option)?
-        .required_bytes;
+    let reservation = SchemaReservation::reserve(py, request, required)?;
+    let reserved_bytes = required_for(reservation.issues.capacity()).map_err(invalid_option)?;
     if reserved_bytes > memory_budget {
         return Err(memory_budget_error(py, reserved_bytes, memory_budget));
     }
@@ -358,7 +389,7 @@ fn scan_arrow_batch(
     // The scoped native operation borrows the imported batch. All tasks
     // complete before detach returns and before the attached owner can drop.
     py.check_signals()?;
-    py.detach(|| execution.add_batch_with_binary_text(batch))
+    py.detach(|| execution.add_imported_batch(batch))
         .map_err(|error| map_core_error(py, error, memory_budget))?;
     py.check_signals()
 }

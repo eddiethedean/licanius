@@ -1,4 +1,4 @@
-# Start with Licanius 0.7.0
+# Start with Licanius 0.8.0
 
 Compile one schema and reuse it to check batches. Choose the route that matches your existing data. Save your chosen example as `validate_readings.py` and run `python validate_readings.py` in the environment where you installed Licanius.
 
@@ -8,7 +8,7 @@ Compile one schema and reuse it to check batches. Choose the route that matches 
 | Arrow table, batch, or stream | [Arrow tables](#arrow-tables) | Licanius and PyArrow for this example |
 | UTF-8 bytes containing one array of flat objects | [Flat JSON](#flat-json) | Licanius |
 
-[Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md) · [Nested order example](#nested-records)
+[Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md) · [Nested order example](#nested-records) · [Timestamp and Decimal256 ledger](../phases/0.8.md#1-installed-ledger-workflow)
 
 ## Python records
 
@@ -108,7 +108,7 @@ A completed scan can report bad values. A malformed document raises `JsonDocumen
 
 ## Nested records
 
-Install the [Licanius 0.7.0 wheel](INSTALL.md#python-records) to run this example.
+Install the [Licanius wheel](INSTALL.md#python-records) to run this example.
 
 Declare each product once, then reuse it as the item type of the order's list. This example checks matching Python and JSON records and locates a failure in the second product.
 

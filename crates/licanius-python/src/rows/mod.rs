@@ -11,12 +11,14 @@ use crate::errors::{
 };
 use crate::protocol::row_iterator;
 
+mod exact;
 pub(crate) mod nested;
 mod output;
 pub(crate) mod scalar;
 mod text;
 mod workspace;
 
+use exact::ExactRow;
 use output::{NormalizedRows, changed_dictionary};
 pub(super) use scalar::RowRule;
 use workspace::{RowIssue, RowWorkspace, row_report_to_dict};
@@ -47,6 +49,7 @@ pub(super) struct RowValidationConfig<'a> {
     pub(super) field_key_index: &'a Option<HashMap<usize, usize>>,
     pub(super) max_field_name_chars: usize,
     pub(super) row_rules: &'a [RowRule],
+    exact_rows: &'a [Option<ExactRow>],
     pub(super) max_errors: usize,
     pub(super) memory_budget: usize,
     pub(super) summarize: bool,
@@ -59,10 +62,15 @@ pub(super) struct PreparedSchema {
     field_key_index: Option<HashMap<usize, usize>>,
     max_field_name_chars: usize,
     row_rules: Vec<RowRule>,
+    exact_rows: Vec<Option<ExactRow>>,
 }
 
 impl PreparedSchema {
-    pub(super) fn new(schema: &CompiledSchema, field_keys: &[Py<PyString>]) -> PyResult<Self> {
+    pub(super) fn new(
+        py: Python<'_>,
+        schema: &CompiledSchema,
+        field_keys: &[Py<PyString>],
+    ) -> PyResult<Self> {
         let mut row_rules = Vec::new();
         row_rules
             .try_reserve_exact(schema.fields().len())
@@ -104,7 +112,12 @@ impl PreparedSchema {
             field_key_index,
             max_field_name_chars,
             row_rules,
+            exact_rows: ExactRow::prepare(py, schema)?,
         })
+    }
+
+    pub(super) fn require_supported_rows(&self) -> PyResult<()> {
+        ExactRow::require_supported(&self.exact_rows)
     }
 
     pub(super) fn validation_config<'a>(
@@ -121,6 +134,7 @@ impl PreparedSchema {
             field_key_index: &self.field_key_index,
             max_field_name_chars: self.max_field_name_chars,
             row_rules: &self.row_rules,
+            exact_rows: &self.exact_rows,
             max_errors,
             memory_budget,
             summarize,
@@ -152,12 +166,15 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     workspace.clear_row(OUTPUT && build_output);
     let Ok(dictionary) = row.cast_exact::<PyDict>() else {
         workspace
-            .record(RowIssue {
-                row: row_number,
-                field_index: None,
-                extra_name: None,
-                code: ErrorCode::InvalidRow,
-            })
+            .record(
+                config.max_errors,
+                RowIssue {
+                    row: row_number,
+                    field_index: None,
+                    extra_name: None,
+                    finding: ErrorCode::InvalidRow.into(),
+                },
+            )
             .map_err(|error| map_core_error(py, error, config.memory_budget))?;
         if SUMMARY {
             workspace
@@ -239,31 +256,43 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         if let Some(index) = index {
             schema_order &= position == index;
             let rule = config.row_rules[index];
-            let (code, replacement) = if value.is_none() {
+            let (finding, replacement) = if value.is_none() {
                 (
-                    (!config.schema.fields()[index].nullable).then_some(ErrorCode::NullNotAllowed),
+                    (!config.schema.fields()[index].nullable)
+                        .then_some(ErrorCode::NullNotAllowed.into()),
                     None,
                 )
+            } else if let Some(Some(exact)) = config.exact_rows.get(index) {
+                let rules = config
+                    .schema
+                    .exact_rules(index)
+                    .ok_or_else(|| internal_error("missing prepared exact rules"))?;
+                (exact.check(&value, rules)?, None)
             } else if let Some(code) = rule.check_prepared::<COERCE>(&value) {
-                (code, None)
+                (code.map(Into::into), None)
             } else {
                 let field = config
                     .schema
                     .field(index)
                     .ok_or_else(|| internal_error("invalid compiled row field index"))?;
                 if matches!(rule, RowRule::Variable) {
-                    (workspace.text.validate(&value, field)?, None)
+                    (
+                        workspace.text.validate(&value, field)?.map(Into::into),
+                        None,
+                    )
                 } else {
-                    rule.validate_fallback::<COERCE>(&value, field.spec().primitive, || field)
+                    let (code, replacement) =
+                        rule.validate_fallback::<COERCE>(&value, field.spec().primitive, || field);
+                    (code.map(Into::into), replacement)
                 }
             };
-            if OUTPUT && build_output && code.is_none() {
+            if OUTPUT && build_output && finding.is_none() {
                 workspace.conversions[index] = replacement;
                 changed_count += usize::from(replacement.is_some());
             }
-            workspace.codes[index] = code;
+            workspace.codes[index] = workspace::FieldFinding::new(finding);
             missing -= 1; // exact string keys in a dict are unique
-            invalid += usize::from(code.is_some());
+            invalid += usize::from(finding.is_some());
         } else {
             let string_key = key.is_exact_instance_of::<PyString>();
             if SUMMARY {
@@ -279,7 +308,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                     .add(None, code, 1)
                     .map_err(|error| map_core_error(py, error, config.memory_budget))?;
             }
-            workspace.extra_sample(row_number, string_key.then_some(&key), py)?;
+            workspace.extra_sample(config.max_errors, row_number, string_key.then_some(&key))?;
             extra_count = checked_count_add(extra_count, 1)
                 .ok_or_else(|| NativeCountOverflowError::new_err("row issue count overflow"))?;
         }
@@ -304,31 +333,31 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             .summary
             .as_mut()
             .ok_or_else(|| internal_error("row summary was not reserved"))?;
-        for (index, code) in workspace.codes.iter().enumerate() {
-            if let Some(code) = code {
+        for (index, finding) in workspace.codes.iter().enumerate() {
+            if let Some(finding) = finding.get() {
                 summary
-                    .add(Some(index), *code, 1)
+                    .add(Some(index), finding.code, 1)
                     .map_err(|error| map_core_error(py, error, config.memory_budget))?;
             }
         }
     }
-    if field_errors != 0 && prefix_has_room(workspace.samples.len(), workspace.max_errors) {
-        for (index, code) in workspace.codes.iter().enumerate() {
-            if !prefix_has_room(workspace.samples.len(), workspace.max_errors) {
+    if field_errors != 0 && prefix_has_room(workspace.samples.len(), config.max_errors) {
+        for (index, finding) in workspace.codes.iter().enumerate() {
+            if !prefix_has_room(workspace.samples.len(), config.max_errors) {
                 break;
             }
-            if let Some(code) = code {
+            if let Some(finding) = finding.get() {
                 workspace.samples.push(RowIssue {
                     row: row_number,
                     field_index: Some(index as u32),
                     extra_name: None,
-                    code: *code,
+                    finding,
                 });
             }
         }
     }
     for issue in workspace.extras.drain(..) {
-        if !prefix_has_room(workspace.samples.len(), workspace.max_errors) {
+        if !prefix_has_room(workspace.samples.len(), config.max_errors) {
             break;
         }
         workspace.samples.push(issue);

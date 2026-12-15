@@ -3,7 +3,7 @@ use crate::ErrorCode;
 use std::mem::size_of;
 
 // Presentation order is independent of the discriminants used for indexing.
-const CODES: [ErrorCode; ErrorCode::COUNT] = [
+pub(crate) const CODES: [ErrorCode; ErrorCode::COUNT] = [
     ErrorCode::Blank,
     ErrorCode::ExtraField,
     ErrorCode::ForbiddenValue,

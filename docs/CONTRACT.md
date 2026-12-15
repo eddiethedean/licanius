@@ -31,7 +31,7 @@ The [0.1 implementation plan](phases/0.1.md#2-definition-of-the-public-api) spec
 
 ## Python annotation mappings
 
-Users may mix familiar Python types and explicit Licanius descriptors within a `ValidationModel`. In 0.2.0, `float` maps to `Float64`, `int` to `Int64`, and `bool` to `Bool`. Version 0.5.0 adds strings and binary. Collection and date annotations remain planned for the listed phases. The compiler normalizes supported aliases into the same canonical descriptor as the explicit annotation before applying rules. The mapping is deterministic, independent of the input, platform, value range or producer. Later mappings remain plans until their underlying type ships.
+Users may mix familiar Python types and explicit Licanius descriptors within a `ValidationModel`. In 0.2.0, `float` maps to `Float64`, `int` to `Int64`, and `bool` to `Bool`. Version 0.5.0 adds strings and binary. Phase 0.7 adds the supported nested structs and lists. Version 0.8.0 adds the date alias and explicit temporal and decimal storage declarations. The compiler normalizes supported aliases into the same canonical descriptor as the explicit annotation before applying rules. The mapping is deterministic, independent of the input, platform, value range or producer. Later mappings remain plans until their underlying type ships.
 
 | Python annotation | Canonical Licanius type / Arrow physical type | Phase |
 |---|---|---|
@@ -231,11 +231,11 @@ Float-target decimal strings use correctly rounded float-text parsing per the de
 
 ### 0.8 strict Arrow temporal and decimal validation
 
-The [proposed 0.8 support table](phases/0.8.md#2-declarations-and-exact-domains) defines the Arrow and Python domains for dates, times, timestamps, durations, all three interval layouts and all four decimal widths. Check the declared unit, timezone label, precision and scale exactly. Preserve native ticks and signed coefficients even outside the Python host range. Compare calendar intervals by their independent components.
+The [0.8 support table](phases/0.8.md#2-declarations-and-exact-domains) defines the Arrow and Python domains for dates, times, timestamps, durations, all three interval layouts and all four decimal widths. Check the declared unit, timezone label, precision and scale exactly. Preserve native ticks and signed coefficients even outside the Python host range. Compare calendar intervals by their independent components.
 
-The [proposed rules and failures](phases/0.8.md#3-rule-semantics-and-diagnostics) distinguish metadata mismatch, malformed storage and reachable invalid values. Apply the same logical checks to unencoded leaves under the released struct and list layouts. Keep new leaves strict even on row paths that explicitly convert other fields. Text conversion is a separate 0.9 deliverable.
+The [rules and failures](phases/0.8.md#3-rule-semantics-and-diagnostics) distinguish metadata mismatch, malformed storage and reachable invalid values. Apply the same logical checks to unencoded leaves under the released struct and list layouts. Keep new leaves strict even on row paths that explicitly convert other fields. Text conversion is a separate 0.9 deliverable.
 
-For a failed interval component rule, the proposed `ValidationIssue.component` names the first failing component in physical order. It is `None` for other issues. Keep the interval path and existing summary groups. The [ingestion gates](phases/0.8.md#4-ingestion-and-fixture-handoff) require independent C Array and C Stream coverage. Licanius checks the declared layout and span arithmetic. Producers guarantee sufficient backing storage.
+For a failed interval component rule, `ValidationIssue.component` names the first failing component in physical order. It is `None` for other issues. Keep the interval path and existing summary groups. The [ingestion gates](phases/0.8.md#4-ingestion-and-fixture-handoff) require independent C Array and C Stream coverage. Licanius checks the declared layout and span arithmetic. Producers guarantee sufficient backing storage.
 
 ### 0.9 explicit Arrow text conversion
 

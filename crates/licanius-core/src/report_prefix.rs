@@ -7,6 +7,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use crate::arrow_layout::{DictionaryView, Runs, ScalarView};
+use crate::exact::{Component, ExactArrowView};
 use crate::report::Accumulator;
 use crate::simd::PORTABLE;
 use crate::{
@@ -21,6 +22,7 @@ pub(crate) struct FailureCursor {
     end: usize,
     run: Option<usize>,
     code: Option<ErrorCode>,
+    component: Option<Component>,
 }
 
 type Head = Reverse<(usize, usize)>;
@@ -134,6 +136,7 @@ impl PrefixFill {
                 schema.arrow_storage(index) == ArrowStorage::Flat
                     && !schema.fields()[index].primitive.is_variable()
                     && schema.scalar_rules(index).is_none()
+                    && schema.exact_rules(index).is_none()
             })
         {
             let mut views: [Option<(usize, &FieldSpec, ScalarView<'_>)>; DENSE_FIELDS] =
@@ -205,7 +208,11 @@ impl PrefixFill {
                 row: row_base + row as u64,
                 field_index: index as u32,
                 code: cursor.code.expect("queued failing cell"),
-                reserved: [0; 3],
+                reserved: [
+                    cursor.component.map_or(0, |component| component as u8),
+                    0,
+                    0,
+                ],
             });
             if slot + 1 < quota {
                 cursor.row += 1;
@@ -238,6 +245,7 @@ impl FailureCursor {
             return Ok(0);
         }
         self.code = None;
+        self.component = None;
         if self.row == limit {
             return Ok(0);
         }
@@ -246,6 +254,17 @@ impl FailureCursor {
         let field = compiled.spec();
         let row = self.row;
         match schema.arrow_storage(index) {
+            ArrowStorage::Flat if let Some(exact) = schema.exact_rules(index) => {
+                let view = ExactArrowView::new(array, exact, field.nullable)?;
+                for position in row..limit {
+                    if let Some(finding) = view.check(position) {
+                        self.row = position;
+                        self.code = Some(finding.code);
+                        self.component = finding.component;
+                        break;
+                    }
+                }
+            }
             ArrowStorage::Flat
                 if field.primitive.is_variable() || compiled.scalar_rules().is_some() =>
             {

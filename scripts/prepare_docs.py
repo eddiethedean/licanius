@@ -44,6 +44,8 @@ def homepage_benchmark(root: Path, release_version: str) -> dict | None:
         evidence = json.load(handle)
     if selection["kind"] == "nested_json":
         return nested_json_benchmark(release_version, selection, evidence)
+    if selection["kind"] == "exact_ledger":
+        return exact_ledger_benchmark(release_version, selection, evidence)
     if selection["kind"] != "flat_json":
         raise ValueError(f"Unknown homepage benchmark kind: {selection['kind']}")
     if evidence["distribution_manifest"]["version"] != release_version:
@@ -114,6 +116,29 @@ def nested_json_benchmark(release_version: str, selection: dict, evidence: dict)
         "context": (
             f"Measured with an installed candidate on {selection['host']}. "
             "Timings span two sessions. Managed workspace excludes input, returned dictionaries, and process overhead."
+        ),
+        "evidence": selection["release_section"],
+    }
+
+
+def exact_ledger_benchmark(release_version: str, selection: dict, evidence: dict) -> dict:
+    candidate = evidence["candidate"]
+    primary = candidate["cases"]["ledger-1000000"]
+    if not candidate["wheel"].startswith(f"licanius-{release_version}-"):
+        raise ValueError("Homepage benchmark wheel differs from the docs version")
+    counts = {(run["expected"][1], len(run["expected"][2])) for run in primary["runs"]}
+    (findings, retained), = counts
+    capacity, = {profile["managed_bytes"] for profile in evidence["memory_profile"]}
+    return {
+        "title": f"{release_version} Arrow ledger benchmark",
+        "cards": [
+            {"label": "Validate 1M ledger rows", "value": f"{primary['median_ns'] / 1e6:.3f} ms"},
+            {"label": "Failed cells", "value": f"{findings:,}"},
+            {"label": "Managed workspace", "value": f"{capacity:,} bytes"},
+        ],
+        "context": (
+            f"Installed candidate on {selection['host']}. One worker scanned a prepared "
+            f"Timestamp and Decimal256 batch and retained {retained:,} details."
         ),
         "evidence": selection["release_section"],
     }

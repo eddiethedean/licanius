@@ -8,6 +8,8 @@ use arrow_schema::extension::EXTENSION_TYPE_NAME_KEY;
 use std::ops::Range;
 
 use crate::CoreError;
+use crate::exact::{ExactArrowView, TickScan};
+use crate::execution::BatchLayout;
 use crate::numeric::{PreparedRule, check_float, check_integer, check_signed};
 use crate::report::Accumulator;
 use crate::report_prefix::PartitionFailures;
@@ -22,7 +24,7 @@ impl Accumulator {
         schema: &CompiledSchema,
         batch: &RecordBatch,
     ) -> Result<(), CoreError> {
-        let final_rows = self.preflight_batch(schema, batch, false)?;
+        let final_rows = self.preflight_batch(schema, batch, BatchLayout::Native)?;
         self.scan_batch(schema, batch, 0..batch.num_rows(), None)?;
         self.rows_examined = final_rows;
         Ok(())
@@ -32,7 +34,7 @@ impl Accumulator {
         &self,
         schema: &CompiledSchema,
         batch: &RecordBatch,
-        binary_text: bool,
+        layout: BatchLayout,
     ) -> Result<u64, CoreError> {
         let actual = batch.schema_ref();
         check_record_root(actual.metadata().contains_key(EXTENSION_TYPE_NAME_KEY))?;
@@ -46,7 +48,11 @@ impl Accumulator {
                     "record batch field name or order mismatch",
                 ));
             }
-            if !matches_physical_type(expected, schema.arrow_storage(index), actual, binary_text) {
+            let matches = schema.exact_rules(index).map_or_else(
+                || matches_physical_type(expected, schema.arrow_storage(index), actual, layout),
+                |rule| matches!(layout, BatchLayout::Imported) && rule.matches_import(actual),
+            );
+            if !matches {
                 return Err(CoreError::BatchSchema(
                     "record batch physical type mismatch",
                 ));
@@ -77,6 +83,10 @@ impl Accumulator {
             let storage = schema.arrow_storage(field_index);
             let previous = self.error_count;
             let first_possible = match storage {
+                ArrowStorage::Flat if let Some(exact) = schema.exact_rules(field_index) => {
+                    self.scan_exact(array, exact, field.nullable, field_index, rows.clone())?;
+                    rows.start
+                }
                 ArrowStorage::Flat
                     if field.primitive.is_variable() || compiled.scalar_rules().is_some() =>
                 {
@@ -101,6 +111,56 @@ impl Accumulator {
                 failures.mark(field_index, first_possible);
             }
         }
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn scan_exact(
+        &mut self,
+        array: &dyn Array,
+        exact: &crate::exact::ExactRules,
+        nullable: bool,
+        field_index: usize,
+        rows: Range<usize>,
+    ) -> Result<(), CoreError> {
+        let view = ExactArrowView::new(array, exact, nullable)?;
+        match view.simple_ticks(self.summary.is_some()) {
+            Some(TickScan::Skip) => {}
+            Some(TickScan::Bounds { lower, upper }) => {
+                self.scan_values(
+                    &view.tick_values()[rows.clone()],
+                    rows.start,
+                    field_index,
+                    |block| {
+                        let mut counts = 0usize;
+                        for &bytes in block {
+                            let ticks = i64::from_ne_bytes(bytes);
+                            counts += usize::from(ticks < lower || ticks > upper);
+                        }
+                        counts
+                    },
+                    |bytes| {
+                        let ticks = i64::from_ne_bytes(bytes);
+                        if ticks < lower {
+                            Some(ErrorCode::LowerBound)
+                        } else if ticks > upper {
+                            Some(ErrorCode::UpperBound)
+                        } else {
+                            None
+                        }
+                    },
+                )?;
+            }
+            None => {
+                for row in rows.clone() {
+                    if let Some(finding) = view.check(row) {
+                        self.add_group(field_index, finding.code, 1)?;
+                        self.sample_finding(self.rows_examined + row as u64, field_index, finding);
+                    }
+                }
+            }
+        }
+        self.backends |= PORTABLE;
         Ok(())
     }
 
