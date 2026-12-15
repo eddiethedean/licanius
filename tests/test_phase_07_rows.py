@@ -599,8 +599,9 @@ UnresolvedModel = type("UnresolvedModel", (ValidationModel,), {
 
 
 @pytest.mark.parametrize("replacement_first", [False, True])
-def test_rebound_module_class_cannot_supply_enclosing_annotation_scope(monkeypatch, replacement_first):
-    import pyarrow as pa
+@pytest.mark.parametrize("check_arrow", [False, True], ids=["rows", "arrow"])
+def test_rebound_module_class_cannot_supply_enclosing_annotation_scope(monkeypatch, replacement_first, check_arrow):
+    pa = pytest.importorskip("pyarrow") if check_arrow else None
 
     module = ModuleType("_licanius_rebound_schema")
     monkeypatch.setitem(sys.modules, module.__name__, module)
@@ -636,7 +637,8 @@ class Wrapper(ValidationModel):
     def check_replacement():
         schema = module.Group.Entry.compile()
         assert schema.validate_row({"amount": "3"}).valid
-        assert schema.check_schema(pa.schema([("amount", pa.string())])).valid
+        if pa is not None:
+            assert schema.check_schema(pa.schema([("amount", pa.string())])).valid
 
     previous = module.original.Entry
     if replacement_first:
@@ -656,8 +658,9 @@ class Wrapper(ValidationModel):
     schema = previous.compile()
     assert schema.validate_row({"amount": 3}).valid
     assert not schema.validate_row({"amount": "3"}).valid
-    assert schema.check_schema(pa.schema([("amount", pa.int64())])).valid
-    assert not schema.check_schema(pa.schema([("amount", pa.string())])).valid
+    if pa is not None:
+        assert schema.check_schema(pa.schema([("amount", pa.int64())])).valid
+        assert not schema.check_schema(pa.schema([("amount", pa.string())])).valid
 
     module.Group = replacement
     assert previous.compile() is schema
