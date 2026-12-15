@@ -44,7 +44,7 @@ Use a `ValidationModel` or a required-key `TypedDict` as a field or list-item an
 
 If a deferred annotation refers to a function-local type, bind that type in the function that declares your `ValidationModel` and compile the model while that invocation is active. You can return and reuse the compiled schema. Annotations that only need class, module, or builtin names can also compile after the function returns.
 
-For a class nested inside a module-level class, compile deferred annotations while the original model is still reachable through its qualified class name. If that path is missing or points to another class, compilation raises `SchemaError`. To compile after rebinding the enclosing class, use evaluated field types or reuse a schema compiled before rebinding.
+For a `ValidationModel` nested inside a module-level class, you can compile deferred annotations while the enclosing class body is running or while the original classes are still bound under their declaration names. After rebinding an enclosing class, use evaluated field types or reuse a compiled schema. Deferred annotations raise `SchemaError` if the declaration scope cannot be verified.
 
 Declare class-based `TypedDict` schemas with deferred annotations at module scope. Use evaluated field types if Python leaves the original bases unavailable, as can happen for inherited declarations on CPython 3.11. The functional form always requires evaluated field types, including list items and inherited fields. Use `TypedDict("Entry", {"values": list[LocalType]})`. A string reference such as `list["LocalType"]` raises `SchemaError` because the constructor does not retain the declaration scope.
 

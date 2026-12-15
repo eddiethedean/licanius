@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import subprocess
 import sys
 from types import ModuleType
@@ -666,6 +667,77 @@ class Wrapper(ValidationModel):
     del module.Group
     with pytest.raises(SchemaError, match="unique live declaration scope"):
         previous.compile()
+
+
+def test_reexported_model_cannot_resolve_against_replacement_owner(monkeypatch):
+    module = ModuleType("_licanius_reexported_schema")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        """from __future__ import annotations
+import weakref
+from licanius import ValidationModel
+
+class Group:
+    Amount = int
+
+    class Entry(ValidationModel):
+        amount: Amount
+
+original = Group
+original_ref = weakref.ref(Group)
+entry = Group.Entry
+
+# A replacement can even copy the original class dictionary.
+namespace = {key: value for key, value in vars(Group).items()
+             if key not in ("__dict__", "__weakref__")}
+namespace["Amount"] = str
+Group = type("Group", (), namespace)
+""",
+        vars(module),
+    )
+
+    assert module.Group.Entry is module.entry
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        module.entry.compile()
+
+    del module.original
+    gc.collect()
+    assert module.original_ref() is None
+    with pytest.raises(SchemaError, match="unique live declaration scope"):
+        module.entry.compile()
+
+
+def test_nested_model_compiles_before_module_binds_enclosing_class(monkeypatch):
+    module = ModuleType("_licanius_live_class_schema")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        """from __future__ import annotations
+from licanius import ValidationModel
+
+class Group:
+    Amount = int
+
+    class Subgroup:
+        class Entry(ValidationModel):
+            amount: Amount
+            count: int
+
+        live_schema = Entry.compile()
+
+    parent_schema = Subgroup.Entry.compile()
+""",
+        vars(module),
+    )
+
+    def check(schema):
+        assert schema.validate_row({"amount": 1, "count": 2}).valid
+        assert not schema.validate_row({"amount": "1", "count": 2}).valid
+
+    check(module.Group.Subgroup.live_schema)
+    check(module.Group.parent_schema)
+    entry = module.Group.Subgroup.Entry
+    entry.clear_schema_cache()
+    check(entry.compile())
 
 
 def test_local_forward_reference_shadows_module_declaration():

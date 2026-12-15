@@ -23,6 +23,18 @@ def _class_in_namespace(namespace: typing.Mapping[str, object], class_path: list
 
 
 _FRAME_TOKEN = "<licanius declaration scope>"
+_CLASS_SCOPE = "<licanius enclosing class scope>"
+
+
+class _EnclosingClassScope:
+    """Track the owner without keeping its class or executing frame alive."""
+
+    def __init__(self) -> None:
+        self.owner: weakref.ReferenceType[type] | None = None
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        if self.owner is None and name == _CLASS_SCOPE:
+            self.owner = weakref.ref(owner)
 
 
 class _DeclarationScope(NamedTuple):
@@ -31,11 +43,13 @@ class _DeclarationScope(NamedTuple):
 
 
 _DECLARATION_SCOPES: dict[_ModelRef, _DeclarationScope] = {}
+_ENCLOSING_SCOPES: dict[_ModelRef, dict[str, _EnclosingClassScope]] = {}
 
 
 def _discard_declaration_scope(key: weakref.ref[type]) -> None:
     if isinstance(key, _ModelRef):
         _DECLARATION_SCOPES.pop(key, None)
+        _ENCLOSING_SCOPES.pop(key, None)
 
 
 def _declaration_frames(model: type) -> typing.Iterator[types.FrameType]:
@@ -69,6 +83,18 @@ def _frame_names(frame: types.FrameType) -> set[str]:
 
 
 def _record_declaration_scope(model: type) -> None:
+    if ".<locals>." not in model.__qualname__:
+        scopes: dict[str, _EnclosingClassScope] = {}
+        for frame in _declaration_frames(model):
+            name = frame.f_code.co_qualname
+            if name not in scopes:
+                scope = frame.f_locals.setdefault(_CLASS_SCOPE, _EnclosingClassScope())
+                if isinstance(scope, _EnclosingClassScope):
+                    scopes[name] = scope
+        if scopes:
+            _ENCLOSING_SCOPES[_ModelRef(model, _discard_declaration_scope)] = scopes
+        return
+
     declaring_scope = model.__qualname__.rsplit(".<locals>.", 1)[0]
     token = None
     names: set[str] = set()
@@ -81,6 +107,37 @@ def _record_declaration_scope(model: type) -> None:
     if token is not None:
         key = _ModelRef(model, _discard_declaration_scope)
         _DECLARATION_SCOPES[key] = _DeclarationScope(token, frozenset(names))
+
+
+def _verified_enclosing_bindings(
+    model: type, globalns: dict[str, object], class_path: list[str],
+) -> dict[str, object] | None:
+    scopes = _ENCLOSING_SCOPES.get(_ModelRef(model), {})
+    live: dict[str, dict[str, object]] = {}
+    if any(scope.owner is None for scope in scopes.values()):
+        for frame in _declaration_frames(model):
+            name = frame.f_code.co_qualname
+            scope = scopes.get(name)
+            if scope is not None and scope.owner is None and frame.f_locals.get(_CLASS_SCOPE) is scope:
+                live[name] = frame.f_locals
+
+    namespace: typing.Mapping[str, object] = globalns
+    bindings: dict[str, object] = {}
+    for depth, name in enumerate(class_path[:-1], start=1):
+        qualified = ".".join(class_path[:depth])
+        frame_bindings = live.get(qualified)
+        if frame_bindings is not None:
+            namespace = frame_bindings
+        else:
+            enclosing = namespace.get(name)
+            scope = scopes.get(qualified)
+            if not isinstance(enclosing, type):
+                return None
+            if scope is None or scope.owner is None or scope.owner() is not enclosing:
+                return None
+            namespace = vars(enclosing)
+        bindings.update((key, value) for key, value in namespace.items() if key != _CLASS_SCOPE)
+    return bindings if namespace.get(class_path[-1]) is model else None
 
 
 def _has_deferred_type(annotation: object) -> bool:
@@ -172,13 +229,22 @@ def _resolved_type_hints(model: type) -> dict[str, object]:
                 unavailable.update(_frame_names(frame))
         if _class_in_namespace(namespace, class_path) is not model:
             namespace = {}
-    elif len(class_path) > 1 and _class_in_namespace(namespace, class_path) is not model:
-        # A rebound enclosing class can have the same qualified path. Falling
-        # back to globals can also silently replace a shadowed class binding.
-        declared = inspect.get_annotations(model, eval_str=False)
-        if any(_has_deferred_type(annotation) for annotation in declared.values()):
-            raise SchemaError("cannot resolve nested annotations without a unique live declaration scope")
-        namespace = {}
+    elif len(class_path) > 1:
+        enclosing_bindings: dict[str, object] | None
+        if typing.is_typeddict(model):
+            # TypedDict does not have ValidationModel's declaration hook.
+            if _class_in_namespace(namespace, class_path) is not model:
+                namespace = {}
+            enclosing_bindings = {} if namespace else None
+        else:
+            enclosing_bindings = _verified_enclosing_bindings(model, globalns, class_path)
+            namespace = {}
+        if enclosing_bindings is None:
+            declared = inspect.get_annotations(model, eval_str=False)
+            if any(_has_deferred_type(annotation) for annotation in declared.values()):
+                raise SchemaError("cannot resolve nested annotations without a unique live declaration scope")
+        else:
+            localns.update(enclosing_bindings)
     for name in class_path[:-1]:
         enclosing = namespace.get(name)
         if not isinstance(enclosing, type):
