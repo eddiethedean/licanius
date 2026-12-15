@@ -105,13 +105,16 @@ def _ordered(
         raise SchemaError("Eq conflicts with the declared bounds")
     if only is not None and (only == ne or (divisor is not None and only % divisor != 0)):
         raise SchemaError("constraints admit no representable value")
+    members = sets.get("OneOf", ())
+    if only is not None and members and only not in members:
+        raise SchemaError("the only value admitted by Eq or bounds conflicts with OneOf")
 
     def encode(value: int | None) -> str | None:
         return None if value is None else str(value)
 
     return (
         encode(low if low != minimum else None), encode(high if high != maximum else None),
-        encode(eq), encode(ne), encode(divisor), tuple(map(str, sets.get("OneOf", ()))),
+        encode(eq), encode(ne), encode(divisor), tuple(map(str, members)),
     )
 
 
@@ -149,6 +152,9 @@ def _interval(
     eq, ne = equalities.get("Eq"), equalities.get("Ne")
     if eq is not None and eq == ne:
         raise SchemaError("Eq conflicts with Ne")
+    members = sets.get("OneOf", ())
+    if eq is not None and members and eq not in members:
+        raise SchemaError("whole-interval Eq conflicts with OneOf")
     prepared = []
     for name, bits in components:
         constraints = component_rules[name]
@@ -156,7 +162,7 @@ def _interval(
             domain = _signed(bits)
             ordered = _ordered(constraints, lambda v: _integer(v, *domain), domain, 1, True, admit)
             prepared.append((name, ordered))
-    return eq, ne, sets.get("OneOf", ()), tuple(prepared)
+    return eq, ne, members, tuple(prepared)
 
 
 def lower_exact(

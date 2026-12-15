@@ -93,7 +93,7 @@ class NativeSchema:
         storage: Sequence[_StorageDeclaration] | None = None,
         scalar_rules: list[_ScalarRules | None] | None = None,
         nested_tree: object = None,
-        exact_rules: Sequence[ExactDeclaration | None] | None = None,
+        exact_rules: list[ExactDeclaration | None] | None = None,
     ) -> NativeSchema: ...
     @property
     def prepared_scalar_bytes(self) -> int: ...

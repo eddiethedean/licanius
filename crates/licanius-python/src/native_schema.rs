@@ -1,20 +1,15 @@
 //! Compile the native schema and prepare source-specific schema views.
-use licanius_core::exact::{ExactRules, IntervalDeclaration, OrderedDeclaration};
 use licanius_core::{
     ArrowStorage, Bound as NumericBound, BoundValue, CompiledSchema, FieldRules, FieldSpec,
     PrimitiveType, ScalarRuleDeclaration,
 };
 use pyo3::exceptions::{PyMemoryError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyString};
+use pyo3::types::{PyAny, PyList, PyString};
 
-use crate::{arrow, nested_schema::NestedDeclaration, rows, scalar_declarations};
-
-pub(super) type ExactDeclaration = (
-    String,
-    Option<OrderedDeclaration>,
-    Option<IntervalDeclaration>,
-);
+use crate::{
+    arrow, exact_declarations, nested_schema::NestedDeclaration, rows, scalar_declarations,
+};
 
 type BoundDeclaration = Option<(String, bool)>;
 type NativeRuleDeclaration = (String, String);
@@ -93,23 +88,14 @@ impl NativeSchema {
         storage: Option<Vec<NativeStorageDeclaration>>,
         scalar_rules: Option<&Bound<'_, pyo3::types::PyList>>,
         nested_tree: Option<&Bound<'_, PyAny>>,
-        exact_rules: Option<Vec<Option<ExactDeclaration>>>,
+        exact_rules: Option<&Bound<'_, PyList>>,
     ) -> PyResult<Self> {
-        let (mut schema, field_keys) = compile_declarations(py, fields, storage, scalar_rules)?;
+        let mut budget = scalar_declarations::InputBudget::new();
+        let (mut schema, field_keys) =
+            compile_declarations(py, fields, storage, scalar_rules, &mut budget)?;
         if let Some(exact_rules) = exact_rules {
-            let mut prepared = Vec::new();
-            prepared
-                .try_reserve_exact(exact_rules.len())
-                .map_err(|_| PyMemoryError::new_err("could not reserve exact scalar rules"))?;
-            for rule in exact_rules {
-                prepared.push(
-                    rule.map(|(format, ordered, interval)| {
-                        ExactRules::new(format, ordered, interval).map(Box::new)
-                    })
-                    .transpose()
-                    .map_err(PyValueError::new_err)?,
-                );
-            }
+            let prepared =
+                exact_declarations::compile(exact_rules, schema.fields().len(), &mut budget)?;
             schema = schema
                 .with_exact_rules(prepared)
                 .map_err(PyValueError::new_err)?;
@@ -133,7 +119,8 @@ fn compile_declarations(
     py: Python<'_>,
     fields: Vec<NativeFieldDeclaration>,
     storage: Option<Vec<NativeStorageDeclaration>>,
-    scalar_rules: Option<&Bound<'_, pyo3::types::PyList>>,
+    scalar_rules: Option<&Bound<'_, PyList>>,
+    budget: &mut scalar_declarations::InputBudget,
 ) -> PyResult<(CompiledSchema, Vec<Py<PyString>>)> {
     let mut compiled = Vec::new();
     compiled
@@ -202,7 +189,6 @@ fn compile_declarations(
                 "scalar rule count must match declared fields",
             ));
         }
-        let mut budget = scalar_declarations::InputBudget::new();
         budget.charge(ScalarRuleDeclaration::table_bytes(scalar_rules.len()))?;
         rules
             .try_reserve_exact(scalar_rules.len())
@@ -217,7 +203,7 @@ fn compile_declarations(
                 Some(scalar_declarations::parse(
                     rule.cast_exact::<pyo3::types::PyDict>()?,
                     field.primitive,
-                    &mut budget,
+                    budget,
                 )?)
             };
             rules.push(declaration);

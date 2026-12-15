@@ -32,16 +32,24 @@ fn nested_arrow_schema_accessor_remains_compatible() {
         rules: FieldRules::default(),
     }])
     .unwrap();
-    let root = Arc::new(Node::Struct {
-        fields: vec![Field {
-            name_id: 0,
-            node: Arc::new(Node::Scalar { index: 0 }),
-        }],
-        lookup: [("value".into(), 0)].into(),
-        max_key_chars: 5,
-    });
-    let nested = NestedSchema::new(root, vec!["value".into()], &compiled).unwrap();
+    let root = |index| {
+        Arc::new(Node::Struct {
+            fields: vec![Field {
+                name_id: 0,
+                node: Arc::new(Node::Scalar { index }),
+            }],
+            lookup: [("value".into(), 0)].into(),
+            max_key_chars: 5,
+        })
+    };
+    let nested = NestedSchema::new(root(0), vec!["value".into()], &compiled).unwrap();
     let legacy = nested.arrow_schema();
     assert_eq!(legacy, compiled.arrow_schema());
     assert!(Arc::ptr_eq(&legacy, &nested.arrow_import_schema()));
+    assert!(matches!(
+        NestedSchema::new(root(1), vec!["value".into()], &compiled),
+        Err(CoreError::InvalidOption(
+            "nested scalar references an unknown compiled field"
+        ))
+    ));
 }

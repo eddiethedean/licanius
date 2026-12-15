@@ -29,7 +29,7 @@ fn invalid_member() -> PyErr {
     PyValueError::new_err("OneOf requires exact values of the declared scalar type")
 }
 
-fn literal(value: &Bound<'_, PyAny>, budget: &mut InputBudget) -> PyResult<String> {
+pub(super) fn literal(value: &Bound<'_, PyAny>, budget: &mut InputBudget) -> PyResult<String> {
     let value = value
         .cast_exact::<PyString>()
         .map_err(|_| invalid_member())?;

@@ -5,9 +5,7 @@ use pyo3::types::{PyAny, PyDict, PyList};
 use crate::errors::{
     NativeInvalidOptionError, NativeMemoryBudgetError, NativeUnsupportedInputError, invalid_option,
 };
-use crate::native_schema::{
-    ExactDeclaration, NativeFieldDeclaration, NativeSchema, NativeStorageDeclaration,
-};
+use crate::native_schema::{NativeFieldDeclaration, NativeSchema, NativeStorageDeclaration};
 use crate::rows::{self, RowInput, RowValidationConfig, RowWorkspaceLayout, RowWorkspaceMode};
 use crate::{arrow, json, validate_count};
 
@@ -125,7 +123,7 @@ impl NativeSchema {
         storage: Option<Vec<NativeStorageDeclaration>>,
         scalar_rules: Option<&Bound<'_, PyList>>,
         nested_tree: Option<&Bound<'_, PyAny>>,
-        exact_rules: Option<Vec<Option<ExactDeclaration>>>,
+        exact_rules: Option<&Bound<'_, PyList>>,
     ) -> PyResult<Self> {
         Self::from_declarations(py, fields, storage, scalar_rules, nested_tree, exact_rules)
     }

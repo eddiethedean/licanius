@@ -199,23 +199,35 @@ impl IntervalRules {
             return Err("whole-interval Eq conflicts with a component constraint");
         }
         let forbidden = forbidden.map(tuple).transpose()?;
-        if let Some(value) = forbidden
+        if (forbidden.is_some() || !members.is_empty())
             && prepared.len() == physical.len()
-            && prepared.iter().all(|(index, component, rule)| {
-                let (minimum, maximum) = if *component == Component::Nanoseconds {
-                    (i64::MIN, i64::MAX)
-                } else {
-                    (i64::from(i32::MIN), i64::from(i32::MAX))
-                };
-                let excluded = value[*index];
-                rule.equal == Some(excluded)
-                    || (rule.lower.unwrap_or(minimum) == excluded
-                        && rule.upper.unwrap_or(maximum) == excluded)
-            })
+            && let Some(singleton) =
+                prepared
+                    .iter()
+                    .try_fold([0; 3], |mut tuple, (index, component, rule)| {
+                        tuple[*index] = rule.equal.or_else(|| {
+                            let (minimum, maximum) = if *component == Component::Nanoseconds {
+                                (i64::MIN, i64::MAX)
+                            } else {
+                                (i64::from(i32::MIN), i64::from(i32::MAX))
+                            };
+                            let lower = rule.lower.unwrap_or(minimum);
+                            let upper = rule.upper.unwrap_or(maximum);
+                            (lower == upper).then_some(lower)
+                        })?;
+                        Some(tuple)
+                    })
         {
-            return Err(
-                "whole-interval Ne excludes the only tuple allowed by component constraints",
-            );
+            if forbidden == Some(singleton) {
+                return Err(
+                    "whole-interval Ne excludes the only tuple allowed by component constraints",
+                );
+            }
+            if !members.is_empty() && members.binary_search(&singleton).is_err() {
+                return Err(
+                    "whole-interval OneOf excludes the only tuple allowed by component constraints",
+                );
+            }
         }
         Ok(Self {
             equal,

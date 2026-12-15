@@ -35,7 +35,8 @@ def test_unknown_row_pattern_is_rejected_before_allocating_rows(benchmark, monke
         benchmark.rows_case(101, "misssing+iterable", 100, "candidate-1")
 
 
-def test_phase_08_rejects_modified_python_source(benchmark, monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("mode", [("--case", "compile-fresh"), ("--profile-ledger", "100000")])
+def test_phase_08_rejects_modified_python_source(benchmark, monkeypatch, tmp_path, capsys, mode):
     pytest.importorskip("resource")
     import run_phase_08
 
@@ -53,7 +54,7 @@ def test_phase_08_rejects_modified_python_source(benchmark, monkeypatch, tmp_pat
     output = tmp_path / "evidence.json"
     monkeypatch.setattr(run_phase_08, "find_spec", lambda name: SimpleNamespace(origin=str(source)))
     monkeypatch.setattr(sys, "argv", [
-        "run_phase_08.py", "--case", "compile-fresh", "--wheel", str(wheel),
+        "run_phase_08.py", *mode, "--wheel", str(wheel),
         "--revision", "test", "--output", str(output),
     ])
 
@@ -64,7 +65,25 @@ def test_phase_08_rejects_modified_python_source(benchmark, monkeypatch, tmp_pat
     assert not output.exists()
 
 
-def test_phase_08_workers_use_verified_snapshot(benchmark, monkeypatch, tmp_path):
+@pytest.mark.parametrize("missing_path", [False, True])
+def test_phase_08_profile_requires_wheel(benchmark, monkeypatch, tmp_path, capsys, missing_path):
+    pytest.importorskip("resource")
+    import run_phase_08
+
+    args = ["run_phase_08.py", "--profile-ledger", "100000"]
+    if missing_path:
+        args.extend(["--wheel", str(tmp_path / "missing.whl")])
+    monkeypatch.setattr(sys, "argv", args)
+    with pytest.raises(SystemExit) as error:
+        run_phase_08.main()
+    assert error.value.code == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert ("missing.whl" if missing_path else "--wheel") in captured.err
+
+
+@pytest.mark.parametrize("profile", [False, True])
+def test_phase_08_workers_use_verified_snapshot(benchmark, monkeypatch, tmp_path, profile):
     pytest.importorskip("resource")
     import run_phase_08
 
@@ -86,8 +105,9 @@ def test_phase_08_workers_use_verified_snapshot(benchmark, monkeypatch, tmp_path
         archive.writestr("licanius-0.8.0.dist-info/METADATA", "Name: licanius\nVersion: 0.8.0\n")
     output = tmp_path / "evidence.json"
     monkeypatch.setattr(run_phase_08, "find_spec", lambda name: SimpleNamespace(origin=str(source)))
+    mode = ["--profile-ledger", "100000"] if profile else ["--case", "compile-fresh"]
     monkeypatch.setattr(sys, "argv", [
-        "run_phase_08.py", "--case", "compile-fresh", "--wheel", str(wheel),
+        "run_phase_08.py", *mode, "--wheel", str(wheel),
         "--revision", "test", "--output", str(output),
     ])
     worker_sites = []
@@ -105,6 +125,9 @@ def test_phase_08_workers_use_verified_snapshot(benchmark, monkeypatch, tmp_path
         worker_sites.append(worker_site)
         if len(worker_sites) == 1:
             source.write_text("modified = True\n", encoding="utf-8")
+        if profile:
+            assert command[command.index("--profile-ledger") + 1] == "100000"
+            return json.dumps({"rows": 100000, "managed_bytes": 56792})
         return json.dumps({"samples_ns": [100] * 5, "logical_input_bytes": None, "expected": None})
 
     monkeypatch.setattr(run_phase_08.subprocess, "check_output", check_output)
@@ -112,7 +135,11 @@ def test_phase_08_workers_use_verified_snapshot(benchmark, monkeypatch, tmp_path
 
     record = json.loads(output.read_text(encoding="utf-8"))
     assert record["wheel_sha256"] == sha256(wheel.read_bytes()).hexdigest()
-    assert len(worker_sites) == 3
+    assert record["wheel"] == wheel.name
+    assert record["revision"] == "test"
+    if profile:
+        assert record["rows"] == 100000 and record["managed_bytes"] == 56792
+    assert len(worker_sites) == (1 if profile else 3)
     assert len(set(worker_sites)) == 1
     assert not worker_sites[0].exists()
 

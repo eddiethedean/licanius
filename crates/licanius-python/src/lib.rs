@@ -5,6 +5,7 @@ mod arrow;
 mod diagnostic_path;
 mod dispatch;
 mod errors;
+mod exact_declarations;
 mod json;
 mod native_schema;
 mod nested_schema;

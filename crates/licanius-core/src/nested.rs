@@ -226,6 +226,11 @@ impl ArrowDefinitions<'_> {
             _ => (node, false),
         };
         if let Node::Scalar { index } = inner.as_ref() {
+            if self.compiled.field(*index).is_none() {
+                return Err(CoreError::InvalidOption(
+                    "nested scalar references an unknown compiled field",
+                ));
+            }
             return Ok(Arc::new(
                 self.compiled.arrow_import_field(*index, name, nullable),
             ));

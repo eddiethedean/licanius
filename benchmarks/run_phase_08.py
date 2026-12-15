@@ -316,13 +316,15 @@ def rss_sample(call):
     }
 
 
-def worker(name, calls):
+def worker(name, calls, *, profile=False):
     import licanius as lc
     import numpy as np
     import pyarrow as pa
 
     pa.set_cpu_count(1)
     pa.set_io_thread_count(1)
+    if profile:
+        return ledger_case(name, lc, pa, np, profile=True)
     if name in ("P-5M-valid", "P-1M-invalid", "nested-arrow-100K", "nested-json-500K"):
         call, expected, input_bytes = case_control(name)
     elif name.startswith(("ledger-", "compile-")):
@@ -372,7 +374,9 @@ def worker(name, calls):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", action="append", choices=tuple(fixtures()))
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--case", action="append", choices=tuple(fixtures()))
+    selection.add_argument("--profile-ledger", type=int, choices=(100_000, 1_000_000, 5_000_000))
     parser.add_argument("--processes", type=int, default=3)
     parser.add_argument("--calls", type=int, default=5)
     parser.add_argument("--output", type=Path)
@@ -380,25 +384,21 @@ def main():
     parser.add_argument("--revision")
     parser.add_argument("--worker", choices=tuple(fixtures()))
     parser.add_argument("--package-path", type=Path, help=argparse.SUPPRESS)
-    parser.add_argument("--profile-ledger", type=int, choices=(100_000, 1_000_000, 5_000_000))
     args = parser.parse_args()
-    if args.profile_ledger:
-        import licanius as lc
-        import numpy as np
-        import pyarrow as pa
-
-        print(json.dumps(ledger_case(f"ledger-{args.profile_ledger}", lc, pa, np, profile=True)))
-        return
     if args.worker:
         if args.package_path is None:
             parser.error("benchmark workers require a verified installation path")
+        if args.profile_ledger and args.worker != f"ledger-{args.profile_ledger}":
+            parser.error("ledger profile size must match the worker case")
         if any(name == "licanius" or name.startswith("licanius.") for name in sys.modules):
             parser.error("benchmark workers require a fresh Licanius import")
         with use_verified_installation(args.package_path):
-            print(json.dumps(worker(args.worker, args.calls)))
+            print(json.dumps(worker(args.worker, args.calls, profile=args.profile_ledger is not None)))
         return
-    if not (args.output and args.wheel and args.revision and args.processes >= 3 and args.calls >= 5):
-        parser.error("provide the installed wheel, source revision, output, >=3 processes and >=5 calls")
+    if not args.wheel:
+        parser.error("provide the installed wheel with --wheel")
+    if not args.profile_ledger and not (args.output and args.revision and args.processes >= 3 and args.calls >= 5):
+        parser.error("provide the source revision, output, >=3 processes and >=5 calls")
     package = find_spec("licanius")
     if package is None or package.origin is None:
         parser.error("install the supplied Licanius wheel before benchmarking")
@@ -409,7 +409,20 @@ def main():
             artifact = snapshot_package(site, args.wheel, snapshot)
         except (OSError, ValueError, BadZipFile) as error:
             parser.error(str(error))
-        run_cases(args, snapshot, artifact)
+        if args.profile_ledger:
+            profile = run_worker(snapshot, f"ledger-{args.profile_ledger}", "--profile-ledger", str(args.profile_ledger))
+            profile.update(wheel=artifact["filename"], wheel_sha256=artifact["sha256"], revision=args.revision)
+            result = json.dumps(profile)
+            if args.output:
+                args.output.write_text(result + "\n", encoding="utf-8")
+            print(result)
+        else:
+            run_cases(args, snapshot, artifact)
+
+
+def run_worker(snapshot, case, *options):
+    command = [sys.executable, __file__, "--worker", case, "--package-path", str(snapshot), *options]
+    return json.loads(subprocess.check_output(command, text=True))
 
 
 def run_cases(args, snapshot, artifact):
@@ -421,13 +434,7 @@ def run_cases(args, snapshot, artifact):
         "cases": {},
     }
     for case in args.case or tuple(fixtures()):
-        results = []
-        for _ in range(args.processes):
-            command = [
-                sys.executable, __file__, "--worker", case, "--calls", str(args.calls),
-                "--package-path", str(snapshot),
-            ]
-            results.append(json.loads(subprocess.check_output(command, text=True)))
+        results = [run_worker(snapshot, case, "--calls", str(args.calls)) for _ in range(args.processes)]
         samples = [value for result in results for value in result["samples_ns"]]
         duration = statistics.median(samples)
         logical = results[0]["logical_input_bytes"]

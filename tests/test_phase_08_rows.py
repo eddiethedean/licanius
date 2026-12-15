@@ -19,6 +19,38 @@ def codes(report):
     return [(issue.row, issue.code, issue.component) for issue in report.errors]
 
 
+def test_exact_rule_inputs_share_the_native_schema_budget():
+    # Include unruled slots in both declaration tables. With 20,000 fields
+    # each table fits separately, but the two together exceed 8 MiB.
+    def wide(count, exact, legacy=int):
+        annotations = {f"field_{i}": int for i in range(count - 2)}
+        annotations.update(exact=exact, legacy=legacy)
+        return type("Wide", (lc.ValidationModel,), {"__annotations__": annotations})
+
+    legacy = Annotated[int, lc.OneOf(1)]
+    wide(20_000, date).compile()
+    wide(20_000, int, legacy).compile()
+    with pytest.raises(lc.SchemaError, match="declarations exceed the schema size limit"):
+        wide(20_000, date, legacy).compile()
+    with pytest.raises(lc.SchemaError, match="declarations exceed the schema size limit"):
+        wide(60_001, Annotated[date, lc.OneOf(lc.Ticks(1))]).compile()
+
+
+def test_exact_declaration_budget_includes_member_strings():
+    # On the supported 64-bit targets the table leaves about 200 KiB.
+    # The 4,096 String slots fit, while their 76-digit operands do not.
+    annotations = {f"field_{i}": int for i in range(31_000)}
+
+    def compile_with_members(start):
+        members = lc.OneOf(*(lc.Coefficient(start + i) for i in range(4096)))
+        fields = dict(annotations, amount=Annotated[Decimal, lc.Decimal256(76, 0), members])
+        return type("Wide", (lc.ValidationModel,), {"__annotations__": fields}).compile()
+
+    compile_with_members(0)
+    with pytest.raises(lc.SchemaError, match="declarations exceed the schema size limit"):
+        compile_with_members(10**75)
+
+
 @pytest.mark.parametrize(
     "base, marker, rule",
     [
@@ -77,23 +109,48 @@ def test_unsupported_rules_and_empty_lattice(annotation):
         schema_for(annotation)
 
 
-@pytest.mark.parametrize("kind, excluded, constraints", [
-    (lc.YearMonthInterval, lc.YearMonthInterval(5), (lc.Component("months", lc.Eq(5)),)),
-    (lc.DayTimeInterval, lc.DayTimeInterval(-1, 2), (
+@pytest.mark.parametrize("base, constraint, member_rule, other, admitted, value", [
+    (Annotated[Decimal, lc.Decimal128(8, 2)], lc.Eq(lc.Coefficient(120)), lc.OneOf,
+     lc.Coefficient(121), lc.Coefficient(120), Decimal("1.20")),
+    (date, lc.Range(lc.Ticks(0), lc.Ticks(0)), lc.OneOf,
+     lc.Ticks(1), lc.Ticks(0), date(1970, 1, 1)),
+    (lc.DayTimeInterval, lc.Eq(lc.DayTimeInterval(0, 0)), lc.OneOf,
+     lc.DayTimeInterval(1, 0), lc.DayTimeInterval(0, 0), lc.DayTimeInterval(0, 0)),
+    (lc.DayTimeInterval, lc.Component("days", lc.Eq(0)),
+     lambda *members: lc.Component("days", lc.OneOf(*members)),
+     1, 0, lc.DayTimeInterval(0, 0)),
+])
+def test_exact_singleton_must_be_in_one_of(base, constraint, member_rule, other, admitted, value):
+    accepted = schema_for(Annotated[base, constraint, member_rule(other, admitted)])
+    assert accepted.validate_row({"value": value}).valid
+    excludes = member_rule(other)
+    for metadata in ((constraint, excludes), (excludes, constraint)):
+        with pytest.raises(lc.SchemaError, match="conflicts with OneOf"):
+            schema_for(Annotated[base, *metadata])
+
+
+@pytest.mark.parametrize("kind, singleton, other, constraints", [
+    (lc.YearMonthInterval, lc.YearMonthInterval(5), lc.YearMonthInterval(6), (
+        lc.Component("months", lc.Eq(5)),
+    )),
+    (lc.DayTimeInterval, lc.DayTimeInterval(-1, 2), lc.DayTimeInterval(-1, 3), (
         lc.Component("milliseconds", lc.Range(2, 2)),
         lc.Component("days", lc.Eq(-1)),
     )),
-    (lc.MonthDayNanoInterval, lc.MonthDayNanoInterval(-(1 << 31), 0, (1 << 63) - 1), (
+    (lc.MonthDayNanoInterval, lc.MonthDayNanoInterval(-(1 << 31), 0, (1 << 63) - 1),
+     lc.MonthDayNanoInterval(-(1 << 31), 1, (1 << 63) - 1), (
         lc.Component("months", lc.Le(-(1 << 31))),
         lc.Component("days", lc.Eq(0)),
         lc.Component("nanoseconds", lc.Ge((1 << 63) - 1)),
     )),
 ])
-def test_whole_interval_ne_excludes_fixed_components(kind, excluded, constraints):
-    assert schema_for(Annotated[kind, *constraints]).validate_row({"value": excluded}).valid
-    for metadata in ((*constraints, lc.Ne(excluded)), (lc.Ne(excluded), *constraints)):
-        with pytest.raises(lc.SchemaError, match="whole-interval Ne excludes the only tuple"):
-            schema_for(Annotated[kind, *metadata])
+def test_whole_interval_rules_exclude_fixed_components(kind, singleton, other, constraints):
+    schema = schema_for(Annotated[kind, *constraints, lc.OneOf(other, singleton)])
+    assert schema.validate_row({"value": singleton}).valid
+    for rule, label in ((lc.Ne(singleton), "Ne"), (lc.OneOf(other), "OneOf")):
+        for metadata in ((*constraints, rule), (rule, *constraints)):
+            with pytest.raises(lc.SchemaError, match=f"whole-interval {label} excludes the only tuple"):
+                schema_for(Annotated[kind, *metadata])
 
 
 def test_whole_interval_ne_with_unconstrained_component():
@@ -103,6 +160,14 @@ def test_whole_interval_ne_with_unconstrained_component():
     ])
     report = schema.validate_rows([{"value": excluded}, {"value": lc.DayTimeInterval(5, 1)}])
     assert codes(report) == [(0, "forbidden_value", None)]
+
+
+def test_whole_interval_one_of_with_unconstrained_component():
+    schema = schema_for(Annotated[
+        lc.DayTimeInterval, lc.Component("days", lc.Eq(5)), lc.OneOf(lc.DayTimeInterval(5, 1)),
+    ])
+    report = schema.validate_rows([{"value": lc.DayTimeInterval(5, 0)}, {"value": lc.DayTimeInterval(5, 1)}])
+    assert codes(report) == [(0, "not_in_set", None)]
 
 
 def test_date_calendar_and_representations():
