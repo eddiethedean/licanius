@@ -153,6 +153,43 @@ def test_whole_interval_rules_exclude_fixed_components(kind, singleton, other, c
                 schema_for(Annotated[kind, *metadata])
 
 
+@pytest.mark.parametrize(("interval", "components"), [
+    (lc.DayTimeInterval, [(0, True), (2**31, 0), (2**31, True), (True, 2**31)]),
+    (lc.MonthDayNanoInterval, [(0, 0, "x"), (0, 0, 2**63), (2**31, 0, "x"), (False, 0, 2**63)]),
+])
+def test_interval_component_types_take_precedence_over_overflow(interval, components):
+    class Flat(lc.ValidationModel):
+        value: interval
+
+    class Nested(lc.ValidationModel):
+        values: list[Flat]
+
+    rows = [{"value": interval(*parts)} for parts in components]
+    expected = ["type_mismatch", "out_of_range", "type_mismatch", "type_mismatch"]
+
+    for model, batch in ((Flat, rows), (Nested, [{"values": rows}])):
+        schema = model.compile()
+
+        def check(report, cap):
+            assert report.error_count == 4
+            assert [issue.code for issue in report.errors] == expected[:cap]
+            assert all(issue.component is None for issue in report.errors)
+            assert [(entry.code, entry.count) for entry in report.failure_summary] == [
+                ("out_of_range", 1),
+                ("type_mismatch", 3),
+            ]
+            if model is Nested:
+                assert [issue.path for issue in report.errors] == [
+                    ("values", index, "value") for index in range(min(cap, len(rows)))
+                ]
+
+        for cap in (0, 1, 10):
+            check(schema.validate_rows(batch, max_errors=cap, summarize=True), cap)
+            report, output = schema.coerce_rows(batch, max_errors=cap, summarize=True)
+            check(report, cap)
+            assert output is None
+
+
 def test_whole_interval_ne_with_unconstrained_component():
     excluded = lc.DayTimeInterval(5, 0)
     schema = schema_for(Annotated[
