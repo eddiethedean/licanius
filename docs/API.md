@@ -480,10 +480,10 @@ else:
 | `field: str \| None` | Bounded external source name, if available |
 | `code: str` | Stable primary diagnostic code |
 | `path: tuple[str \| int, ...]` | Typed external field names and zero-based list indices. Flat-schema and root-shape issues have an empty path. |
-| `path_truncated: bool` | True when the retained tuple omits trailing segments or shortens a field name to fit the diagnostic budget |
+| `path_truncated: bool` | True when the retained tuple omits trailing segments or shortens a field name |
 | `render_path() -> str` | Render external names and indices as `products[1].quantity`. Escaped names use quoted brackets, as in `["a.b"]`. The UTF-8 result fits in 256 bytes, including the ellipsis when shortened. |
 
-For a declared field with a `Column` mapping, `schema.fields[issue.field_index]` gives the top-level Python declaration name when `field_index` is present. Check `code` and `path_truncated` before following a nested path into the input. Even a complete path can describe an absent or invalid key. For `missing_field`, the final segment is the absent key. For `invalid_key`, the path identifies the containing dictionary. [Working with a report](guide/RESOURCES.md#working-with-a-report)
+For a declared field with a `Column` mapping, `schema.fields[issue.field_index]` gives the top-level Python declaration name when `field_index` is present. Check `code` and `path_truncated` before following a nested path into the input. Even a complete path can describe an absent or invalid key. For `missing_field`, the final segment is the absent key. For `invalid_key`, the path identifies the containing dictionary. If the diagnostic encounters an unpaired surrogate while capturing an unexpected Python string key, `extra_field` omits that key from the path and sets `path_truncated=True`. [Working with a report](guide/RESOURCES.md#working-with-a-report)
 
 | `SchemaReport` field | Meaning |
 |---|---|

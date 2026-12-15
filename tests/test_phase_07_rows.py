@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gc
+import pickle
 import subprocess
 import sys
 from types import ModuleType
@@ -101,8 +102,6 @@ def test_nested_text_bulk_unicode_boundaries_and_precedence():
 
 
 def test_nested_rows_keep_declared_order_and_typed_paths():
-    import pickle
-
     schema = Order.compile()
     assert schema.validate_row(VALID).valid
 
@@ -145,6 +144,55 @@ def test_nested_paths_preserve_punctuation_and_bound_long_segments():
     assert issue.path_truncated
     assert issue.render_path().endswith("…")
     assert len(issue.path[0].encode("utf-8")) <= 256
+
+
+@pytest.mark.parametrize("unexpected", ["\ud800", "\udfff"])
+@pytest.mark.parametrize("nested", [False, True], ids=["root", "child"])
+@pytest.mark.parametrize("coerce", [False, True], ids=["strict", "coerce"])
+def test_nested_extra_key_with_surrogate_omits_lossy_path(unexpected, nested, coerce):
+    replacement = "\ufffd"
+
+    class Item(ValidationModel):
+        items: Annotated[list[int], Column(replacement)]
+
+    class Record(ValidationModel):
+        child: Item
+
+    # The replacement character belongs to a declared field, so replacing the
+    # surrogate in the path would point callers to the wrong input key.
+    item = {replacement: [1], unexpected: 2}
+    row = {"child": item} if nested else item
+    schema = (Record if nested else Item).compile()
+
+    def check(row, cap):
+        if coerce:
+            report, output = schema.coerce_rows([row], max_errors=cap, summarize=True)
+            assert output is None
+            return report
+        return schema.validate_rows([row], max_errors=cap, summarize=True)
+
+    parent = ("child",) if nested else ()
+    for cap in (0, 1):
+        report = check(row, cap)
+        assert report.error_count == 1
+        assert [(count.field_index, count.code, count.count) for count in report.failure_summary] == [
+            (None, "extra_field", 1),
+        ]
+        assert len(report.errors) == cap
+        if cap:
+            issue, = report.errors
+            assert issue.code == "extra_field"
+            assert issue.path == parent
+            assert issue.path_truncated
+            assert issue.render_path() == ("child…" if nested else "…")
+            assert pickle.loads(pickle.dumps(issue)) == issue
+
+    valid_extra = replacement + "x"
+    control = {replacement: [1], valid_extra: 2}
+    issue, = check({"child": control} if nested else control, 1).errors
+    assert issue.path == (*parent, valid_extra)
+    assert not issue.path_truncated
+    assert item == {replacement: [1], unexpected: 2}
 
 
 def test_nested_depth_limit_and_workspace_are_checked_before_iteration():
