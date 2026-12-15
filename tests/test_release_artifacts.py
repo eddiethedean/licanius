@@ -275,24 +275,30 @@ def test_packaged_license_matches_source(
 
 
 @pytest.mark.parametrize(
-    ("duplicate_version", "before_original"),
+    ("duplicate_path", "duplicate_version", "before_original"),
     [
-        ("0.1.0", False),
-        ("0.0.9", False),
-        ("0.0.9", True),
-        (None, False),
+        ("{path}", "0.1.0", False),
+        ("{path}", "0.0.9", False),
+        ("{path}", "0.0.9", True),
+        ("{path}", None, False),
+        ("./{path}", "0.0.9", False),
+        ("{prefix}/./PKG-INFO", "0.0.9", False),
+        ("{prefix}//PKG-INFO", "0.0.9", False),
     ],
-    ids=["identical", "stale-last", "stale-first", "nonregular-duplicate"],
+    ids=[
+        "identical", "stale-last", "stale-first", "nonregular-duplicate",
+        "leading-dot", "internal-dot", "repeated-slash",
+    ],
 )
-def test_sdist_rejects_duplicate_pkg_info(tmp_path, duplicate_version, before_original):
+def test_sdist_rejects_duplicate_pkg_info(tmp_path, duplicate_path, duplicate_version, before_original):
     project = _license_tree(tmp_path / "project")
-    sdist = tmp_path / "licanius-0.1.0.tar.gz"
+    prefix = "licanius-0.1.0"
+    sdist = tmp_path / f"{prefix}.tar.gz"
     _write_sdist(sdist, "0.1.0", project)
-    metadata_path = "licanius-0.1.0/PKG-INFO"
 
     with tarfile.open(sdist, "r:gz") as source:
         entries = [(member, source.extractfile(member).read()) for member in source]
-    duplicate = tarfile.TarInfo(metadata_path)
+    duplicate = tarfile.TarInfo(duplicate_path.format(prefix=prefix, path=f"{prefix}/PKG-INFO"))
     if duplicate_version is None:
         duplicate.type = tarfile.DIRTYPE
         contents = b""
