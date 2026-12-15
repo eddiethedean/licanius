@@ -816,6 +816,9 @@ class DeferredDerived(Group.Deferred):
 class EvaluatedDerived(Group.Evaluated):
     __annotations__ = {"label": str}
 
+class OverrideDerived(Group.Deferred):
+    __annotations__ = {"amount": int, "label": "str"}
+
 class DeferredRecord(ValidationModel):
     entry: Group.Deferred
 
@@ -824,6 +827,9 @@ class InheritedRecord(ValidationModel):
 
 class EvaluatedRecord(ValidationModel):
     entry: EvaluatedDerived
+
+class OverrideRecord(ValidationModel):
+    entry: OverrideDerived
 """,
         vars(module),
     )
@@ -836,6 +842,47 @@ class EvaluatedRecord(ValidationModel):
     schema = module.EvaluatedRecord.compile()
     assert schema.validate_row({"entry": {"amount": 1, "label": "ok"}}).valid
     assert not schema.validate_row({"entry": {"amount": "1", "label": "ok"}}).valid
+    if hasattr(module.OverrideDerived, "__orig_bases__"):
+        override = module.OverrideRecord.compile()
+        assert override.validate_row({"entry": {"amount": 1, "label": "ok"}}).valid
+        assert not override.validate_row({"entry": {"amount": "1", "label": "ok"}}).valid
+
+
+@pytest.mark.parametrize("annotation", ["'Amount'", "int"])
+def test_parameterized_typeddict_base_is_rejected(monkeypatch, annotation):
+    module = ModuleType("_licanius_parameterized_typeddict")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    exec(
+        f"""from typing import Generic, TypedDict, TypeVar
+from licanius import ValidationModel
+
+T = TypeVar("T")
+Amount = str
+
+class Group:
+    Amount = int
+
+    class GenericBase(TypedDict, Generic[T]):
+        __annotations__ = {{"amount": {annotation}}}
+
+class Derived(Group.GenericBase[int]):
+    __annotations__ = {{"label": str}}
+
+class Indirect(Derived):
+    pass
+
+class Record(ValidationModel):
+    entry: Derived
+
+class IndirectRecord(ValidationModel):
+    entry: Indirect
+""",
+        vars(module),
+    )
+
+    for model in (module.Record, module.IndirectRecord):
+        with pytest.raises(SchemaError, match="generic nested TypedDict"):
+            model.compile()
 
 
 def test_nested_model_compiles_before_module_binds_enclosing_class(monkeypatch):

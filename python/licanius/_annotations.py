@@ -193,6 +193,7 @@ def _has_class_body(declaration: type) -> bool:
 
 
 def _check_typed_dict_annotations(model: type, declared: dict[str, object]) -> None:
+    effective = {name: value for name, value in declared.items() if _has_deferred_type(value)}
     pending = [(model, declared)]
     seen: set[int] = set()
     while pending:
@@ -201,34 +202,43 @@ def _check_typed_dict_annotations(model: type, declared: dict[str, object]) -> N
         if identity in seen:
             continue
         seen.add(identity)
-        deferred = next((name for name, value in fields.items() if _has_deferred_type(value)), None)
-        if deferred is None:
-            continue
-        # A TypedDict can carry a reference copied from a local base even
-        # when the subclass itself is global. Python 3.11 can discard the
-        # original bases, leaving no way to verify where the name was bound.
-        if ".<locals>." in declaration.__qualname__:
-            raise SchemaError(
-                f"cannot resolve deferred TypedDict field {deferred!r} from a function-local class. "
-                "Use evaluated field types."
-            )
-        if "." in declaration.__qualname__:
-            raise SchemaError(
-                f"cannot resolve nested TypedDict field {deferred!r} without a unique live declaration scope. "
-                "Use evaluated field types."
-            )
-        if not _has_class_body(declaration):
-            raise SchemaError(
-                f"cannot resolve deferred TypedDict field {deferred!r} in a functional declaration. "
-                "Use evaluated field types."
-            )
+        # CPython 3.11 can drop __orig_bases__ on indirect subclasses, but
+        # retains Generic in their MRO.
+        if any(base is typing.Generic for base in declaration.__mro__):
+            raise SchemaError("generic nested TypedDict declarations are not supported")
         bases = vars(declaration).get("__orig_bases__")
+        # TypedDict copies inherited annotations into the subclass. Compare by
+        # identity to distinguish a copied annotation from a field it replaced.
+        deferred = next((name for name, value in fields.items() if name in effective and effective[name] is value), None)
+        if deferred is not None:
+            if ".<locals>." in declaration.__qualname__:
+                raise SchemaError(
+                    f"cannot resolve deferred TypedDict field {deferred!r} from a function-local class. "
+                    "Use evaluated field types."
+                )
+            if "." in declaration.__qualname__:
+                raise SchemaError(
+                    f"cannot resolve nested TypedDict field {deferred!r} without a unique live declaration scope. "
+                    "Use evaluated field types."
+                )
+            if not _has_class_body(declaration):
+                raise SchemaError(
+                    f"cannot resolve deferred TypedDict field {deferred!r} in a functional declaration. "
+                    "Use evaluated field types."
+                )
+            # CPython 3.11 can discard the original bases, leaving no way to
+            # establish the declaration scope of an inherited forward ref.
+            if bases is None:
+                raise SchemaError(
+                    f"cannot resolve deferred TypedDict field {deferred!r} without its declaration bases. "
+                    "Use evaluated field types."
+                )
         if bases is None:
-            raise SchemaError(
-                f"cannot resolve deferred TypedDict field {deferred!r} without its declaration bases. "
-                "Use evaluated field types."
-            )
+            continue
         for base in bases:
+            origin = get_origin(base)
+            if isinstance(origin, type) and typing.is_typeddict(origin):
+                raise SchemaError("generic nested TypedDict declarations are not supported")
             if isinstance(base, type) and typing.is_typeddict(base):
                 pending.append((base, inspect.get_annotations(base, eval_str=False)))
 
