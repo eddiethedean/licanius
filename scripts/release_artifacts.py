@@ -88,10 +88,16 @@ def _check_metadata(metadata, expected, project_root, version):
 
     if version is None:
         return
-    if parsed.get("Name") != "licanius" or parsed.get("Version") != version:
+    required_headers = {}
+    for field in ("Name", "Version", "Description-Content-Type"):
+        values = parsed.get_all(field, [])
+        if len(values) != 1:
+            raise ValueError(f"Distribution metadata must contain exactly one {field} header")
+        required_headers[field] = values[0]
+    if required_headers["Name"] != "licanius" or required_headers["Version"] != version:
         raise ValueError("Distribution name or version differs from the project")
     readme = (Path(project_root) / "README.md").read_text(encoding="utf-8")
-    content_type = parsed.get("Description-Content-Type", "").split(";")[0].strip()
+    content_type = required_headers["Description-Content-Type"].split(";", 1)[0].strip()
     if content_type != "text/markdown" or not separator or description.strip() != readme.strip():
         raise ValueError("Distribution description must be the root README in Markdown")
 
