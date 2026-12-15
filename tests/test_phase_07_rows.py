@@ -848,6 +848,52 @@ class OverrideRecord(ValidationModel):
         assert not override.validate_row({"entry": {"amount": "1", "label": "ok"}}).valid
 
 
+@pytest.mark.parametrize("annotation", ["list['Amount']", "Annotated[list['Amount'], MinLength(1)]"])
+def test_inherited_rebuilt_typeddict_annotation_preserves_scope(monkeypatch, annotation):
+    module = ModuleType("_licanius_rebuilt_typeddict_annotation")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    source = f"""from typing import Annotated, TypedDict
+from licanius import MinLength, ValidationModel
+
+Amount = str
+
+class Group:
+    Amount = int
+
+    class Base(TypedDict):
+        amount: {annotation}
+
+class Safe(TypedDict):
+    amount: list[int]
+
+class Inherited(Group.Base):
+    pass
+
+class DeferredWins(Safe, Group.Base):
+    pass
+
+class SafeWins(Group.Base, Safe):
+    pass
+
+class InheritedRecord(ValidationModel):
+    entry: Inherited
+
+class DeferredRecord(ValidationModel):
+    entry: DeferredWins
+
+class SafeRecord(ValidationModel):
+    entry: SafeWins
+"""
+    # Exercise Python 3.14's lazy annotations without the test module's future import.
+    exec(compile(source, "<rebuilt TypedDict>", "exec", dont_inherit=True), vars(module))
+    for model in (module.InheritedRecord, module.DeferredRecord):
+        with pytest.raises(SchemaError, match="nested TypedDict|without its declaration bases"):
+            model.compile()
+    schema = module.SafeRecord.compile()
+    assert schema.validate_row({"entry": {"amount": [1]}}).valid
+    assert not schema.validate_row({"entry": {"amount": ["1"]}}).valid
+
+
 @pytest.mark.parametrize("annotation", ["'Amount'", "int"])
 def test_parameterized_typeddict_base_is_rejected(monkeypatch, annotation):
     module = ModuleType("_licanius_parameterized_typeddict")

@@ -180,6 +180,32 @@ def _has_deferred_type(annotation: object) -> bool:
     return any(_has_deferred_type(arg) for arg in args)
 
 
+def _same_annotation(left: object, right: object) -> bool:
+    if left is right:
+        return True
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, str) and isinstance(right, str):
+        return str.__eq__(left, right) is True
+    if isinstance(left, typing.ForwardRef) and isinstance(right, typing.ForwardRef):
+        # Python 3.14 can rebuild a forward reference as well as its wrapper.
+        return (
+            getattr(left, "__owner__", None) is getattr(right, "__owner__", None)
+            and left.__forward_module__ == right.__forward_module__
+            and left.__forward_arg__ == right.__forward_arg__
+        )
+    origin = get_origin(left)
+    if origin is None or origin is not get_origin(right):
+        return False
+    left_args, right_args = get_args(left), get_args(right)
+    if origin is Annotated:
+        # Scope verification concerns the deferred type, not user metadata.
+        left_args, right_args = left_args[:1], right_args[:1]
+    return len(left_args) == len(right_args) and all(
+        _same_annotation(a, b) for a, b in zip(left_args, right_args)
+    )
+
+
 def _has_class_body(declaration: type) -> bool:
     # The functional TypedDict constructor drops the factory's qualname.
     # CPython 3.13+ records the class statement's line on the class itself.
@@ -207,9 +233,16 @@ def _check_typed_dict_annotations(model: type, declared: dict[str, object]) -> N
         if any(base is typing.Generic for base in declaration.__mro__):
             raise SchemaError("generic nested TypedDict declarations are not supported")
         bases = vars(declaration).get("__orig_bases__")
-        # TypedDict copies inherited annotations into the subclass. Compare by
-        # identity to distinguish a copied annotation from a field it replaced.
-        deferred = next((name for name, value in fields.items() if name in effective and effective[name] is value), None)
+        # Python 3.14 may rebuild an inherited annotation while evaluating
+        # base and derived annotations. Retain identity matching on older
+        # interpreters, where TypedDict copies the actual annotation objects.
+        deferred = next((
+            name for name, value in fields.items()
+            if name in effective and (
+                effective[name] is value
+                or (sys.version_info >= (3, 14) and _same_annotation(effective[name], value))
+            )
+        ), None)
         if deferred is not None:
             if ".<locals>." in declaration.__qualname__:
                 raise SchemaError(
