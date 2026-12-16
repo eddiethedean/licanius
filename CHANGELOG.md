@@ -8,6 +8,8 @@
 
 ## 0.9.0
 
+Published on December 16, 2026 to PyPI, crates.io, and GitHub. All eight PyPI distributions and the public installation and documentation smoke test were verified. [Publication and verified artifacts](docs/releases/0.9.0.md#publication)
+
 - Add explicit Arrow text validation and typed table output over UTF-8 and Large UTF-8 sources.
 - Add exact Date32, timestamp and fixed-scale decimal text conversion to supported Arrow, Python record and JSON paths.
 - See the [release notes and distribution verification](docs/releases/0.9.0.md).
