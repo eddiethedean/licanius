@@ -1022,7 +1022,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     if invalid_unicode {
                         Err(ErrorCode::InvalidToken)
                     } else {
-                        licanius_core::text_conversion::parse_rich(text, exact, true)
+                        licanius_core::text_conversion::parse_host(text, exact)
                             .map(OutputValue::Rich)
                     }
                 } else if nonempty && !invalid_unicode {

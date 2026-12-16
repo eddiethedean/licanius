@@ -148,7 +148,7 @@ pub(super) enum OutputValue<'a> {
     Null,
     Text(&'a str),
     Scalar(ScalarValue),
-    Rich(licanius_core::text_conversion::RichValue),
+    Rich(licanius_core::text_conversion::HostValue),
 }
 
 pub(super) fn unescaped_name(name: &str) -> bool {

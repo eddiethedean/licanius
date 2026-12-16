@@ -507,6 +507,12 @@ def test_rich_host_modes_at_exact_workspace_budget(mode):
      "1970-01-01T00:00:00Z", None, None, "invalid_token", "invalid_token"),
     (Annotated[datetime, lc.Timestamp("s", timezone="UTC")],
      "0001-01-01T00:00:00+01:00", -62135600400, None, None, "out_of_range"),
+    (Annotated[datetime, lc.Timestamp("s")],
+     "1969-12-31T23:59:59.000000001", None, None, "precision_loss", "precision_loss"),
+    (Annotated[datetime, lc.Timestamp("us")],
+     "9999-12-31T23:59:59.999999001", None, None, "precision_loss", "out_of_range"),
+    (Annotated[datetime, lc.Timestamp("ms")],
+     "1969-12-31T23:59:59.999000000", -1, datetime(1969, 12, 31, 23, 59, 59, 999000), None, None),
     (Annotated[datetime, lc.Timestamp("ms")],
      "1970-01-01T00:00:00.001000", 1, datetime(1970, 1, 1, microsecond=1000), None, None),
     (Annotated[datetime, lc.Timestamp("ms")],
@@ -589,6 +595,36 @@ def test_signed_decimal_precision_at_every_width(marker, digits, stride):
         raw = output.column(0).chunk(0).buffers()[1].to_pybytes()
         assert [int.from_bytes(raw[i:i+stride], sys.byteorder, signed=True)
                 for i in range(0, len(raw), stride)] == [limit - 1, 1 - limit, limit - 2]
+
+
+@pytest.mark.parametrize("layout", [lc.Decimal32, lc.Decimal64, lc.Decimal128, lc.Decimal256])
+def test_host_decimal_rules_use_scaled_digits_and_preserve_precedence(layout):
+    class Model(lc.ValidationModel):
+        integral: Annotated[Decimal, layout(5, 0), lc.MultipleOf(lc.Coefficient(5))]
+        amount: Annotated[Decimal, layout(5, 2), lc.MultipleOf(lc.Coefficient(5))]
+        positive: Annotated[Decimal, layout(5, 2), lc.Ge(lc.Coefficient(0))]
+        bounded: Annotated[Decimal, layout(5, 2), lc.Ge(lc.Coefficient(10)),
+                           lc.MultipleOf(lc.Coefficient(5))]
+
+    schema = Model.compile()
+    good = [{"integral": "-000.00", "amount": "-01.2", "positive": "-0.000", "bounded": "+00.100"},
+            {"integral": "-105", "amount": "000.0500", "positive": "+00001", "bounded": "999.95"}]
+    expected = [("0", "-1.20", "0.00", "0.10"), ("-105", "0.05", "1.00", "999.95")]
+    bad = [dict(good[0], integral="103", amount="-0.0100", positive="-0.01", bounded="0.09"),
+           dict(good[1], integral="99999.1", amount="0.011", positive="-1000x", bounded="0.11")]
+    errors = ["not_multiple_of", "not_multiple_of", "lower_bound", "lower_bound",
+              "out_of_range", "precision_loss", "invalid_token", "not_multiple_of"]
+    for validate, normalize, encode in [
+        (schema.validate_rows, schema.coerce_rows, lambda rows: rows),
+        (schema.validate_json, schema.coerce_json, json_bytes),
+    ]:
+        report, rows = normalize(encode(good))
+        assert report.valid and schema.validate_rows(rows).valid
+        for row, want in zip(rows, expected, strict=True):
+            assert [row[k].as_tuple() for k in good[0]] == [Decimal(v).as_tuple() for v in want]
+        report, rows = normalize(encode(good + bad))
+        assert rows is None
+        assert codes(report) == codes(validate(encode(good + bad), coerce=True)) == errors
 
 
 def test_wide_decimal_normalization_keeps_exact_quantum_at_maximum_scale():

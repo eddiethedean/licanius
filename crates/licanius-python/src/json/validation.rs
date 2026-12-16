@@ -275,7 +275,7 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
                     let value = if invalid_unicode {
                         Err(ErrorCode::InvalidToken)
                     } else {
-                        licanius_core::text_conversion::parse_rich(text, exact, true)
+                        licanius_core::text_conversion::parse_host(text, exact)
                     };
                     return match value {
                         Err(code) => Ok(Some(code)),

@@ -223,10 +223,10 @@ pub(super) fn check_or_convert<const COERCE: bool>(
     rules: &ExactRules,
 ) -> PyResult<(
     Option<Finding>,
-    Option<licanius_core::text_conversion::RichValue>,
+    Option<licanius_core::text_conversion::HostValue>,
 )> {
     if COERCE && let Ok(text) = value.cast_exact::<pyo3::types::PyString>() {
-        use licanius_core::text_conversion::{parse_rich, supports_rich};
+        use licanius_core::text_conversion::{parse_host, supports_rich};
         if supports_rich(rules.layout()) {
             if text.as_any().len()? > 128 {
                 return Ok((Some(ErrorCode::InvalidToken.into()), None));
@@ -240,7 +240,7 @@ pub(super) fn check_or_convert<const COERCE: bool>(
                 }
                 Err(err) => return Err(err),
             };
-            return Ok(match parse_rich(token, rules, true) {
+            return Ok(match parse_host(token, rules) {
                 Ok(output) => (None, Some(output)),
                 Err(code) => (Some(code.into()), None),
             });

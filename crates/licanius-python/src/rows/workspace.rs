@@ -11,6 +11,7 @@ use super::text::TextScratch;
 use crate::reports::{render_failure_summary, set_validation_report_summary};
 use licanius_core::exact::{Component, Finding};
 use licanius_core::nested::CapturedName;
+use licanius_core::text_conversion::HostConverted;
 
 #[derive(Clone, Copy)]
 pub(crate) enum RowWorkspaceMode {
@@ -65,7 +66,7 @@ pub(super) struct RowWorkspace {
     pub(super) extras: Vec<RowIssue>,
     pub(super) codes: Vec<FieldFinding>,
     pub(super) extra_names: Vec<BoundedText<256>>,
-    pub(super) conversions: Vec<Option<licanius_core::text_conversion::Converted>>,
+    pub(super) conversions: Vec<Option<HostConverted>>,
     pub(super) managed_bytes: usize,
     pub(super) wide_key_reuse: bool,
 }
@@ -129,9 +130,9 @@ impl RowWorkspace {
             })
             .and_then(|value| {
                 value.checked_add(
-                    conversions.capacity().checked_mul(size_of::<
-                        Option<licanius_core::text_conversion::Converted>,
-                    >())?,
+                    conversions
+                        .capacity()
+                        .checked_mul(size_of::<Option<HostConverted>>())?,
                 )
             })
             .and_then(|n| n.checked_add(summary.as_ref().map_or(0, FailureCounts::bytes)))
@@ -247,7 +248,7 @@ impl RowWorkspaceLayout {
             .ok_or(CoreError::WorkspaceOverflow)?;
         let conversion_bytes = if matches!(mode, RowWorkspaceMode::Normalize) {
             field_count
-                .checked_mul(size_of::<Option<licanius_core::text_conversion::Converted>>())
+                .checked_mul(size_of::<Option<HostConverted>>())
                 .ok_or(CoreError::WorkspaceOverflow)?
         } else {
             0
@@ -380,8 +381,7 @@ pub(super) fn row_report_to_dict(
     )?;
     output.set_item(
         "conversion_bytes",
-        workspace.conversions.capacity()
-            * size_of::<Option<licanius_core::text_conversion::Converted>>(),
+        workspace.conversions.capacity() * size_of::<Option<HostConverted>>(),
     )?;
     output.set_item("schema_bytes", 0)?;
     if schema.has_exact_rules() {

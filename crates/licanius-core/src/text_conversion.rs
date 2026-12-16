@@ -4,11 +4,17 @@ use arrow_buffer::i256;
 use crate::exact::{ExactKind, ExactLayout, ExactRules, TimeUnit};
 use crate::{CompiledField, ErrorCode, ScalarValue, scalar_conversion::parse_text_value};
 
+mod decimal;
+pub use decimal::HostDecimal;
+
+pub type HostValue = RichValue<HostDecimal>;
+pub type HostConverted = Converted<HostDecimal>;
+
 const NS: i128 = 1_000_000_000;
 const DAY_SECONDS: i64 = 86_400;
 
 #[derive(Clone, Copy)]
-pub enum RichValue {
+pub enum RichValue<D = i256> {
     Date(i32),
     Timestamp {
         ticks: i64,
@@ -16,15 +22,15 @@ pub enum RichValue {
         utc: bool,
     },
     Decimal {
-        coefficient: i256,
+        coefficient: D,
         scale: i32,
     },
 }
 
 #[derive(Clone, Copy)]
-pub enum Converted {
+pub enum Converted<D = i256> {
     Scalar(ScalarValue),
-    Rich(RichValue),
+    Rich(RichValue<D>),
 }
 
 pub fn supports_rich(layout: ExactLayout<'_>) -> bool {
@@ -54,6 +60,20 @@ pub fn convert_text(
 }
 
 pub fn parse_rich(text: &str, rules: &ExactRules, host: bool) -> Result<RichValue, ErrorCode> {
+    parse_with_decimal(text, rules, host, decimal::checked_coefficient)
+}
+
+/// Validate in the host domain and retain scaled decimal digits for Python output.
+pub fn parse_host(text: &str, rules: &ExactRules) -> Result<HostValue, ErrorCode> {
+    parse_with_decimal(text, rules, true, HostDecimal::checked)
+}
+
+fn parse_with_decimal<D>(
+    text: &str,
+    rules: &ExactRules,
+    host: bool,
+    check: impl FnOnce(bool, &[u8], &ExactRules) -> Result<D, ErrorCode>,
+) -> Result<RichValue<D>, ErrorCode> {
     let layout = rules.layout();
     if !supports_rich(layout) {
         return Err(ErrorCode::TypeMismatch);
@@ -78,11 +98,11 @@ pub fn parse_rich(text: &str, rules: &ExactRules, host: bool) -> Result<RichValu
         ExactKind::Decimal {
             precision, scale, ..
         } => {
-            let coefficient = parse_decimal(bytes, precision, scale as usize)?;
-            (
-                RichValue::Decimal { coefficient, scale },
-                rules.check_decimal(coefficient),
-            )
+            let mut storage = [b'0'; 76];
+            let (negative, digits) =
+                decimal::decimal_digits(bytes, precision, scale as usize, &mut storage)?;
+            let coefficient = check(negative, digits, rules)?;
+            return Ok(RichValue::Decimal { coefficient, scale });
         }
         _ => return Err(ErrorCode::TypeMismatch),
     };
@@ -195,106 +215,29 @@ fn parse_timestamp(bytes: &[u8], unit: TimeUnit, utc: bool, host: bool) -> Resul
         }
         _ => return Err(ErrorCode::InvalidToken),
     };
-    let instant = i128::from(days * DAY_SECONDS + hours * 3600 + minutes * 60 + seconds - offset)
-        * NS
-        + i128::from(fractional);
-    let stride = NS / i128::from(unit.ticks_per_second());
-    let native = i128::from(i64::MIN) * stride..=i128::from(i64::MAX) * stride;
+    let seconds = days * DAY_SECONDS + hours * 3600 + minutes * 60 + seconds - offset;
+    // Even with a zone offset, only nanosecond ticks can exceed i64
+    // in this four-digit year domain. Compare exact instants before
+    // rejecting fractional precision, including at the host endpoints.
+    let instant = i128::from(seconds) * NS + i128::from(fractional);
     let host_range = -62_135_596_800 * NS..=253_402_300_800 * NS - 1000;
-    if !native.contains(&instant) || (host && !host_range.contains(&instant)) {
+    if host && !host_range.contains(&instant) {
         return Err(ErrorCode::OutOfRange);
     }
-    if instant % stride != 0 || (host && instant % 1000 != 0) {
+    let (ticks, remainder) = match unit {
+        TimeUnit::Second => (seconds, fractional),
+        TimeUnit::Millisecond => (
+            seconds * 1_000 + fractional / 1_000_000,
+            fractional % 1_000_000,
+        ),
+        TimeUnit::Microsecond => (seconds * 1_000_000 + fractional / 1_000, fractional % 1_000),
+        TimeUnit::Nanosecond => (
+            i64::try_from(instant).map_err(|_| ErrorCode::OutOfRange)?,
+            if host { fractional % 1_000 } else { 0 },
+        ),
+    };
+    if remainder != 0 {
         return Err(ErrorCode::PrecisionLoss);
     }
-    Ok((instant / stride) as i64)
-}
-
-fn parse_decimal(bytes: &[u8], precision: u8, scale: usize) -> Result<i256, ErrorCode> {
-    const CHUNK_DIGITS: u32 = 19;
-    const CHUNK_BASE: i256 = i256::from_i128(10_i128.pow(CHUNK_DIGITS));
-    let (negative, bytes) = match bytes {
-        [b'-', rest @ ..] => (true, rest),
-        [b'+', rest @ ..] => (false, rest),
-        bytes => (false, bytes),
-    };
-    let point = bytes
-        .iter()
-        .position(|&byte| byte == b'.')
-        .unwrap_or(bytes.len());
-    let whole = &bytes[..point];
-    let fraction = bytes.get(point.saturating_add(1)..).unwrap_or_default();
-    if whole.is_empty()
-        || (point != bytes.len() && fraction.is_empty())
-        || !whole.iter().chain(fraction).all(u8::is_ascii_digit)
-    {
-        return Err(ErrorCode::InvalidToken);
-    }
-    let kept = fraction.len().min(scale);
-    let extra = fraction[kept..].iter().any(|&digit| digit != b'0');
-    let digits = whole
-        .iter()
-        .chain(&fraction[..kept])
-        .copied()
-        .chain(std::iter::repeat_n(b'0', scale - kept))
-        .skip_while(|&digit| digit == b'0');
-    let mut coefficient = i256::ZERO;
-    let mut chunk = 0_u64;
-    let mut chunk_digits = 0;
-    let mut count = 0;
-    let mut all_nines = true;
-    for byte in digits {
-        count += 1;
-        if count > precision {
-            return Err(ErrorCode::OutOfRange);
-        }
-        all_nines &= byte == b'9';
-        // Each 19-digit group fits in u64. Only the assembled coefficient
-        // needs wide arithmetic, and 76 digits fit in a signed i256.
-        chunk = chunk * 10 + u64::from(byte - b'0');
-        chunk_digits += 1;
-        if chunk_digits == CHUNK_DIGITS {
-            coefficient = coefficient * CHUNK_BASE + i256::from_i128(i128::from(chunk));
-            chunk = 0;
-            chunk_digits = 0;
-        }
-    }
-    if extra {
-        return Err(if count == precision && all_nines {
-            ErrorCode::OutOfRange
-        } else {
-            ErrorCode::PrecisionLoss
-        });
-    }
-    if chunk_digits != 0 {
-        coefficient = coefficient * i256::from_i128(10_i128.pow(chunk_digits))
-            + i256::from_i128(i128::from(chunk));
-    }
-    Ok(if negative { -coefficient } else { coefficient })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn decimal_chunks_keep_exact_digits_at_every_group_boundary() {
-        for precision in [1, 18, 19, 20, 37, 38, 39, 56, 57, 58, 75, 76] {
-            let coefficient: String = (0..precision).map(|i| char::from(b'1' + i % 9)).collect();
-            for scale in [0, precision / 2, precision] {
-                let (whole, fraction) = coefficient.split_at(usize::from(precision - scale));
-                let text = match (whole, fraction) {
-                    (_, "") => format!("-000{whole}"),
-                    _ => format!("-000{whole}.{fraction}00"),
-                };
-                let expected = format!("-{coefficient}").parse::<i256>().unwrap();
-                assert_eq!(
-                    parse_decimal(text.as_bytes(), precision, usize::from(scale)),
-                    Ok(expected)
-                );
-            }
-        }
-        assert_eq!(parse_decimal(b"0.991", 2, 2), Err(ErrorCode::OutOfRange));
-        assert_eq!(parse_decimal(b"0.989", 2, 2), Err(ErrorCode::PrecisionLoss));
-    }
+    Ok(ticks)
 }
