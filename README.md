@@ -19,7 +19,7 @@ Licanius 0.8.0 adds exact validation for dates, times, timestamps, durations, ca
 
 ## Install
 
-Install the platform wheel from PyPI once 0.8.1 is available. [Publication status](https://licanius.readthedocs.io/en/v0.8.1/docs/releases/0.8.1/#publication)
+Install the platform wheel from PyPI. [Publication and verified artifacts](https://licanius.readthedocs.io/en/v0.8.1/docs/releases/0.8.1/#publication)
 
 ```bash
 python -m pip install --only-binary=:all: "licanius==0.8.1"

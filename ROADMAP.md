@@ -7,7 +7,7 @@ search:
 
 # Licanius release roadmap
 
-The [Licanius 0.8.0 release notes](docs/releases/0.8.0.md) describe the implementation and its release evidence. See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. The [remaining phase plans](#planning-and-evidence-for-remaining-phases) specify workflows, evidence to hand off, and primary benchmark cases.
+The [Licanius 0.8.1 release notes](docs/releases/0.8.1.md) describe the latest patch and its publication evidence. See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. The [remaining phase plans](#planning-and-evidence-for-remaining-phases) specify workflows, evidence to hand off, and primary benchmark cases.
 
 Track unscheduled proposals in [GitHub enhancement issues](https://github.com/eddiethedean/licanius/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement). [ADR-032](docs/DECISIONS.md#adr-032--2026-12-06--narrow-the-feature-release-roadmap) records which proposals moved out of the release plan. [ADR-033](docs/DECISIONS.md#adr-033--2026-12-06--ship-complete-feature-sets) records how related work is grouped. [ADR-034](docs/DECISIONS.md#adr-034--2026-12-06--assign-matching-enhancements-to-existing-phases) records additions from the enhancement backlog. The [full Arrow qualification milestone](#full-arrow-type-coverage-before-10) governs eligibility for 1.0.
 
@@ -212,7 +212,7 @@ Review date, time, timestamp and duration metadata and value domains first, then
 - **8A — correctness.** Verify all temporal units and widths, date and leap boundaries, whole-day Date64 values, time-of-day bounds, negative epochs, interval components and timezone metadata. Use a lossless oracle for decimal precision, scale, sign, extrema and rules through Decimal256. Cover nulls, checked overflow and deterministic primary findings. Reject unsupported rules or representations explicitly.
 - **8B — release evidence.** Verify strict native ingestion and rule coverage on installed Python wheels. Run the [1M-row ledger benchmark and controls](docs/phases/0.8.md#5-primary-benchmark-and-controls). Measure full-call and rule costs by width and unit, mixed-invalid inputs, compilation, managed workspace and RSS. Apply U1–U9. Carry the same layout fixtures forward to Node acceptance in 13E.
 
-**0.8.1 candidate.** The patch targets exact Python decimals with a domain-only field, a standalone nonnegative bound or a step of five coefficient units. Read the [candidate evidence](docs/releases/0.8.1.md) and [qualification gates](docs/phases/0.8.1.md#acceptance-gates).
+**0.8.1 patch.** The release speeds up exact Python decimal validation for domain-only fields, standalone nonnegative bounds and steps of five coefficient units. See the [release evidence](docs/releases/0.8.1.md) and [qualification gates](docs/phases/0.8.1.md#acceptance-gates).
 
 ## 0.9.0 — explicit Arrow text conversion
 
