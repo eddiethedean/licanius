@@ -79,6 +79,7 @@ pub(super) struct Workspace {
     pub(super) error_count: u64,
     max_errors: usize,
     pub(super) managed_bytes: usize,
+    pub(super) exact_bytes: usize,
     pub(super) output_scratch: usize,
 }
 
@@ -131,7 +132,9 @@ pub(super) fn estimate_workspace(
         conversion,
         json_string,
         json_keys,
-        json_state,
+        json_state: json_state
+            .checked_add(licanius_core::exact::arithmetic_bytes(schema))
+            .ok_or("nested JSON arithmetic workspace size overflow")?,
         nested_path_bytes,
         member_span_bytes,
         text_scratch,
@@ -183,6 +186,7 @@ impl Workspace {
             error_count: 0,
             max_errors: plan.max_errors,
             managed_bytes: 0,
+            exact_bytes: licanius_core::exact::arithmetic_bytes(schema),
             output_scratch: plan.conversion,
         };
         let mut workspace = workspace;
@@ -204,6 +208,7 @@ impl Workspace {
             self.path.capacity().checked_mul(size_of::<PathSegment>())?,
             self.member_span_bytes()?,
             self.reader.managed_bytes(),
+            self.exact_bytes,
             self.pattern.bytes(),
             self.output_scratch,
         ]
@@ -976,6 +981,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 "invalid nested JSON scalar reference",
             )))?;
         let primitive = field.spec().primitive;
+        let exact = self.schema.exact_rules(index);
         match token {
             Some(b'"') => {
                 let (text, invalid_unicode) = if !tried_plain_string
@@ -1012,7 +1018,14 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                         })?;
                     (text, parsed.invalid_unicode.is_some())
                 };
-                let leaf = if nonempty && !invalid_unicode {
+                let leaf = if let Some(exact) = exact {
+                    if invalid_unicode {
+                        Err(ErrorCode::InvalidToken)
+                    } else {
+                        licanius_core::text_conversion::parse_rich(text, exact, true)
+                            .map(OutputValue::Rich)
+                    }
+                } else if nonempty && !invalid_unicode {
                     if text.is_empty() {
                         Err(ErrorCode::MinLength)
                     } else {
@@ -1040,7 +1053,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 let value = self.reader.peek() == Some(b't');
                 self.reader
                     .parse_literal(if value { b"true" } else { b"false" })?;
-                if primitive != PrimitiveType::Bool {
+                if exact.is_some() || primitive != PrimitiveType::Bool {
                     self.record(location, ErrorCode::TypeMismatch)?;
                     return Ok(None);
                 }
@@ -1057,7 +1070,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     return self.box_leaf(0, OutputValue::Scalar(cached.value));
                 }
                 let start = self.reader.cursor();
-                if !is_numeric_or_bool(primitive) {
+                if exact.is_some() || !is_numeric_or_bool(primitive) {
                     self.reader.parse_number()?;
                     self.record(location, ErrorCode::TypeMismatch)?;
                     return Ok(None);

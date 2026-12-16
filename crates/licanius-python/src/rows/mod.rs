@@ -18,7 +18,8 @@ pub(crate) mod scalar;
 mod text;
 mod workspace;
 
-use exact::ExactRow;
+use exact::{ExactRow, check_or_convert};
+use licanius_core::text_conversion::Converted;
 use output::{NormalizedRows, changed_dictionary};
 pub(super) use scalar::RowRule;
 use workspace::{RowIssue, RowWorkspace, row_report_to_dict};
@@ -267,7 +268,8 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                     .schema
                     .exact_rules(index)
                     .ok_or_else(|| internal_error("missing prepared exact rules"))?;
-                (exact.check(&value, rules)?, None)
+                let (finding, replacement) = check_or_convert::<COERCE>(exact, &value, rules)?;
+                (finding, replacement.map(Converted::Rich))
             } else if let Some(code) = rule.check_prepared::<COERCE>(&value) {
                 (code.map(Into::into), None)
             } else {
@@ -283,7 +285,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                 } else {
                     let (code, replacement) =
                         rule.validate_fallback::<COERCE>(&value, field.spec().primitive, || field);
-                    (code.map(Into::into), replacement)
+                    (code.map(Into::into), replacement.map(Converted::Scalar))
                 }
             };
             if OUTPUT && build_output && finding.is_none() {

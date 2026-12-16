@@ -96,7 +96,7 @@ Gates 6A–6B build on shipped scalar conversion. Evaluate bounded, schema-aware
 
 ## 0.9 — explicit Arrow text conversion
 
-Gates 9A–9B apply the same scalar grammar to borrowed Arrow offsets, values and validity buffers. Verify worker and budget parity. Measure report-only checks and explicit typed output separately on prepared inputs. Record input or output copies and attribute normalization buffers separately from managed scratch.
+Gates 9A–9C apply the shared scalar grammars to borrowed Arrow offsets, values and validity buffers. Verify worker and budget parity. Measure report-only checks and explicit typed output separately on prepared inputs. Record input or output copies and attribute normalization buffers separately from managed scratch. [Phase 0.9 benchmark protocol](phases/0.9.md#6-primary-benchmark-and-controls)
 
 ## Research beyond the prototype
 

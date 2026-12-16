@@ -21,3 +21,9 @@ kind = "python_ledger"
 record = "docs/releases/0.8.1-macos-arm64.json.gz"
 release_section = "docs/releases/0.8.1/#performance-qualification"
 host = "macOS ARM64"
+
+["0.9.0"]
+kind = "arrow_text"
+record = "docs/releases/0.9.0-macos-arm64.json.gz"
+release_section = "docs/releases/0.9.0/#local-benchmark-evidence"
+host = "macOS ARM64"

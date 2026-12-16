@@ -4,7 +4,7 @@ use arrow_array::{Array, RecordBatch, StructArray};
 use licanius_core::exact::SCHEMA_PREFLIGHT_BYTES;
 use licanius_core::{
     ArrowExecution, CompiledSchema, SchemaBudget, SchemaIssue, SchemaPlan, SchemaReport,
-    WorkspacePlan, compare_schema_fields, reserve_schema_issues,
+    WorkspacePlan, compare_text_schema_fields, reserve_schema_issues,
 };
 use pyo3::intern;
 use pyo3::prelude::*;
@@ -25,6 +25,7 @@ mod capsule;
 mod metadata;
 mod nested;
 mod stream;
+pub(super) mod text;
 
 use capsule::{take_array_capsule, take_schema_capsule, take_stream_capsule, unpack_capsule_pair};
 use metadata::RecordSchema;
@@ -89,6 +90,7 @@ impl SchemaReservation {
         expected: &CompiledSchema,
         actual: &RecordSchema<'_>,
         budget: SchemaBudget,
+        text: &[Option<licanius_core::PrimitiveType>],
     ) -> PyResult<SchemaReport> {
         let scratch = exact_schema_scratch(expected);
         let other_bytes = budget
@@ -100,7 +102,7 @@ impl SchemaReservation {
                 .preflight_nested()
                 .map_err(|error| map_core_error(py, error, budget.limit))?;
         }
-        let mut report = compare_schema_fields(
+        let mut report = compare_text_schema_fields(
             expected,
             actual.len(),
             |index| actual.field(index),
@@ -110,6 +112,7 @@ impl SchemaReservation {
                 other_bytes,
                 limit: budget.limit,
             },
+            text,
         )
         .map_err(|error| map_schema_error(py, error, budget.limit))?;
         report.report_bytes += scratch;
@@ -124,6 +127,7 @@ impl SchemaReservation {
         actual: &RecordSchema<'_>,
         plan: WorkspacePlan,
         memory_budget: usize,
+        text: &[Option<licanius_core::PrimitiveType>],
     ) -> PyResult<()> {
         let max_errors = self.max_errors;
         let budget = SchemaBudget {
@@ -135,7 +139,7 @@ impl SchemaReservation {
             max_errors: cap,
             issues: self.issues,
         }
-        .compare(py, expected, actual, budget)?;
+        .compare(py, expected, actual, budget, text)?;
         if report.issue_count == 0 {
             return Ok(());
         }
@@ -171,7 +175,7 @@ impl SchemaReservation {
         )?;
         Err(schema_mismatch(
             py,
-            reservation.compare(py, expected, actual, budget)?,
+            reservation.compare(py, expected, actual, budget, text)?,
         ))
     }
 }
@@ -296,6 +300,7 @@ pub(super) fn check_schema(
             other_bytes: 0,
             limit: memory_budget,
         },
+        &[],
     )?;
     schema_report_to_dict(py, report)
 }
@@ -318,7 +323,7 @@ fn validate_array(
     let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
     let actual =
         RecordSchema::new(&ffi_schema).map_err(|error| map_core_error(py, error, memory_budget))?;
-    reservation.require_match(py, schema, &actual, execution.plan(), memory_budget)?;
+    reservation.require_match(py, schema, &actual, execution.plan(), memory_budget, &[])?;
     drop(ffi_schema);
     if max_batches == Some(0) {
         return Err(InputLimit::Batches.exceeded(py, 0));
@@ -352,7 +357,7 @@ fn validate_stream(
     let ffi_schema = reader.read_schema()?;
     let actual =
         RecordSchema::new(&ffi_schema).map_err(|error| map_core_error(py, error, memory_budget))?;
-    reservation.require_match(py, schema, &actual, execution.plan(), memory_budget)?;
+    reservation.require_match(py, schema, &actual, execution.plan(), memory_budget, &[])?;
     drop(ffi_schema);
     let import_schema = arrow_schema.import_schema(schema, None);
 

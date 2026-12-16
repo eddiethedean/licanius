@@ -245,6 +245,7 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
                 "invalid compiled JSON field index",
             )))?;
         let primitive = field.spec().primitive;
+        let exact = self.schema.exact_rules(index);
         match self.reader.peek() {
             Some(b'n') => {
                 self.reader.parse_literal(b"null")?;
@@ -270,6 +271,23 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
                         (text, parsed.invalid_unicode.is_some())
                     }
                 };
+                if let Some(exact) = exact {
+                    let value = if invalid_unicode {
+                        Err(ErrorCode::InvalidToken)
+                    } else {
+                        licanius_core::text_conversion::parse_rich(text, exact, true)
+                    };
+                    return match value {
+                        Err(code) => Ok(Some(code)),
+                        Ok(value) => {
+                            if let Some(output) = &mut self.output {
+                                output(FlatOutput::Value(index, OutputValue::Rich(value)))
+                                    .map_err(JsonError::Output)?;
+                            }
+                            Ok(None)
+                        }
+                    };
+                }
                 if invalid_unicode {
                     let code = if primitive.is_text() {
                         ErrorCode::InvalidUnicode
@@ -316,13 +334,13 @@ impl<'a, E, F: FnMut(FlatOutput<'_>) -> Result<(), E>> JsonScanner<'a, F> {
                 let value = self.reader.peek() == Some(b't');
                 self.reader
                     .parse_literal(if value { b"true" } else { b"false" })?;
-                if primitive != PrimitiveType::Bool {
+                if exact.is_some() || primitive != PrimitiveType::Bool {
                     return Ok(Some(ErrorCode::TypeMismatch));
                 }
                 self.store_scalar(index, field, ScalarValue::Boolean(value))
             }
             Some(b'-' | b'0'..=b'9') => {
-                if !is_numeric_or_bool(primitive) {
+                if exact.is_some() || !is_numeric_or_bool(primitive) {
                     self.reader.parse_number()?;
                     return Ok(Some(ErrorCode::TypeMismatch));
                 }
@@ -428,6 +446,7 @@ pub(super) struct JsonWorkspace {
     pub(super) error_count: u64,
     max_errors: usize,
     pub(super) output_bytes: usize,
+    pub(super) exact_bytes: usize,
 }
 
 impl JsonWorkspace {
@@ -461,7 +480,7 @@ impl JsonWorkspace {
             conversion: output_bytes,
             json_string,
             json_keys,
-            json_state,
+            json_state: json_state.checked_add(licanius_core::exact::arithmetic_bytes(schema))?,
             nested_path_bytes: 0,
             member_span_bytes: 0,
             text_scratch: PatternScratch::required_bytes(schema.max_pattern_states())?,
@@ -495,6 +514,7 @@ impl JsonWorkspace {
             error_count: 0,
             max_errors: plan.max_errors,
             output_bytes,
+            exact_bytes: licanius_core::exact::arithmetic_bytes(schema),
         };
         workspace
             .samples
@@ -545,6 +565,7 @@ impl JsonWorkspace {
             self.seen_fields.capacity().checked_mul(size_of::<bool>())?,
             self.output_bytes,
             self.reader.managed_bytes(),
+            self.exact_bytes,
             self.pattern.bytes(),
         ]
         .into_iter()

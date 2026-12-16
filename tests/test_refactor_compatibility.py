@@ -109,9 +109,11 @@ SUMMARY = ("summarize", False)
     [
         ("compile", None, ()),
         ("clear_schema_cache", None, ()),
-        ("estimate_workspace", None, (("max_errors", 100), ("mode", "arrow"), ("workers", 1), SUMMARY, ("large_string_cache", False))),
+        ("estimate_workspace", None, (("max_errors", 100), ("mode", "arrow"), ("workers", 1), SUMMARY, ("large_string_cache", False), ("text_sources", None))),
         ("check_schema", "metadata", BASE_OPTIONS),
         ("validate_many", "source", (*BASE_OPTIONS, ("max_batches", None), ("workers", 1), SUMMARY)),
+        ("validate_arrow_text", "source", (("text_sources", Parameter.empty), *BASE_OPTIONS, ("max_batches", None), ("workers", 1), SUMMARY)),
+        ("coerce_arrow_text", "source", (("text_sources", Parameter.empty), ("max_output_bytes", Parameter.empty), ("max_batches", Parameter.empty), *BASE_OPTIONS, ("workers", 1), SUMMARY)),
         ("validate_row", "row", (*BASE_OPTIONS, ("coerce", False), SUMMARY)),
         ("validate_rows", "rows", (*BASE_OPTIONS, ("max_rows", None), ("coerce", False), SUMMARY)),
         ("coerce_rows", "rows", (*BASE_OPTIONS, ("max_rows", None), SUMMARY)),

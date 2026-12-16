@@ -1,17 +1,18 @@
 # API reference
 
-This reference covers Licanius 0.8.0, including CPU Arrow data, Python records, and JSON. Use the version tabs where older signatures differ. PyArrow is optional and is only needed when you use it as an Arrow producer.
+This reference covers Licanius 0.9.0, including CPU Arrow data, Python records, and JSON. PyArrow is optional and is required for typed Arrow output.
 
 | Task | Method |
 |---|---|
 | Validate a CPU Arrow table, batch, or stream | [validate_many](#validate_many) |
+| Check Arrow UTF-8 columns and optionally return typed data | [validate_arrow_text and coerce_arrow_text](#validate_arrow_text-and-coerce_arrow_text) |
 | Validate one Python record or an iterable | [validate_row](#validate_row) or [validate_rows](#validate_rows) |
 | Return normalized Python records | [coerce_rows](#coerce_rows) |
 | Validate or normalize a JSON array of records | [validate_json](#validate_json), [coerce_json](#coerce_json) |
 | Check Arrow metadata without scanning values | [check_schema](#check_schema) |
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.8.0 release notes](releases/0.8.0.md) for the changes in this version.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.9.0 candidate record](releases/0.9.0.md) for changes and verification status.
 
 ## Models and descriptors
 
@@ -45,7 +46,7 @@ Use `Ticks(n)` with temporal constraints and `Coefficient(n)` with decimal const
 
 `YearMonthInterval(months)`, `DayTimeInterval(days, milliseconds)`, and `MonthDayNanoInterval(months, days, nanoseconds)` represent independent signed components. `Eq`, `Ne`, and `OneOf` use the component tuple. Apply integer rules with `Component(name, rule)`, for example `Component("days", Ge(0))`. A read-only `ValidationIssue.component` identifies the first failing component in physical order. Other findings have `component=None`. Component findings retain the interval's path and the summary group for its existing error code.
 
-`validate_many` and `check_schema` support these unencoded leaves in flat schemas and in supported nested structs and lists. `validate_row`, `validate_rows`, and `coerce_rows` require exact Python values for these leaves, including when coercion is enabled on older fields. `validate_json` and `coerce_json` raise `SchemaError` for schemas containing these types. See the [ledger example](phases/0.8.md#1-installed-ledger-workflow) and the [exact domain table](phases/0.8.md#2-declarations-and-exact-domains).
+`validate_many` and `check_schema` support these unencoded leaves in flat schemas and in supported nested structs and lists. Strict Python validation requires exact host values. Explicit Python and JSON coercion accept text for [the supported Date32, timestamp and decimal subset](phases/0.9.md#python-and-json-entry-points). Strict JSON raises `SchemaError` for schemas containing temporal and decimal fields. See the [ledger example](phases/0.8.md#1-installed-ledger-workflow) and the [exact domain table](phases/0.8.md#2-declarations-and-exact-domains).
 
 ## Example setup
 
@@ -168,6 +169,14 @@ table = pa.table({"value": pa.array([2, 0], type=pa.uint64())})
 report = schema.validate_many(table, max_errors=0, summarize=True)
 assert report.error_count == 1 and report.errors == ()
 ```
+
+### validate_arrow_text and coerce_arrow_text
+
+`validate_arrow_text(source, *, text_sources, max_errors=100, memory_budget=64 * 1024**2, max_batches=None, workers=1, summarize=False)` returns a report. Map external field names to the `Utf8` or `LargeUtf8` descriptor. The chosen offset width must match the source. Unmapped fields use their strict declarations.
+
+`coerce_arrow_text(source, *, text_sources, max_output_bytes, max_batches, max_errors=100, memory_budget=64 * 1024**2, workers=1, summarize=False)` returns `(report, table)`. A report with findings carries `None` in place of the table. Both required ceilings count across the entire call. The byte ceiling covers converted value buffers and the declared nullable bitmap charge. Shared unmapped buffers keep their source owners alive through the last output view. [Installed order example and support matrix](phases/0.9.md#1-installed-order-workflow) · [Ownership and limits](phases/0.9.md#4-ownership-diagnostics-and-limits)
+
+Both methods retain the existing Arrow exception taxonomy, batch limit probe, capped order and summaries. An unavailable PyArrow dependency raises `ImportError` on the output path before export. Use `estimate_workspace(mode="arrow_text", text_sources=...)` or `mode="arrow_text_output"` with the same cap, worker and summary options.
 
 ### validate_row
 
@@ -389,6 +398,20 @@ assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
 
 ### estimate_workspace
 
+=== "0.9.0"
+
+    ```text
+    estimate_workspace(
+        *,
+        max_errors=100,
+        mode="arrow",
+        workers=1,
+        summarize=False,
+        large_string_cache=False,
+        text_sources=None,
+    ) -> WorkspaceEstimate
+    ```
+
 === "0.8.0 / 0.7.0"
 
     ```text
@@ -424,7 +447,7 @@ assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
     ) -> WorkspaceEstimate
     ```
 
-**Inputs** Modes `arrow`, `rows`, `rows_coerce`, `rows_output`, `json`, `json_coerce`, `json_output`. Pass the same cap as the intended call. Non-Arrow modes use `workers=1`. JSON modes reserve parser scratch. Flat `json_output` also reserves native scalar slots. Nested JSON modes reserve object member spans and path storage. Returned Python rows are accounted separately.
+**Inputs** Modes `arrow`, `arrow_text`, `arrow_text_output`, `rows`, `rows_coerce`, `rows_output`, `json`, `json_coerce`, `json_output`. Pass the same cap as the intended call. Non-Arrow modes use `workers=1`. JSON modes reserve parser scratch. Flat `json_output` also reserves native scalar slots. Nested JSON modes reserve object member spans and path storage. Returned Python rows are accounted separately.
 
 Use `large_string_cache=True` only with `mode="json_output"` on a nested schema. Use the same value when calling `coerce_json`.
 

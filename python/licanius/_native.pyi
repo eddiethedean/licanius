@@ -113,6 +113,15 @@ class NativeSchema:
         max_errors: int = 100,
         memory_budget: int = 67_108_864,
     ) -> _SchemaReportData: ...
+    def estimate_arrow_text(
+        self, text_sources: dict[str, str], mode: str, max_errors: int,
+        workers: int, summarize: bool,
+    ) -> _WorkspaceData: ...
+    def arrow_text(
+        self, source: object, text_sources: dict[str, str], max_errors: int,
+        memory_budget: int, max_batches: int | None, workers: int,
+        summarize: bool, max_output_bytes: int | None,
+    ) -> tuple[_ValidationData, object | None]: ...
     def validate_many(
         self,
         source: object,

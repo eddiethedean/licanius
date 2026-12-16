@@ -30,6 +30,7 @@ pub(crate) fn memory_budget_error(py: Python<'_>, required: usize, budget: usize
 #[derive(Clone, Copy)]
 pub(crate) enum InputLimit {
     Batches,
+    OutputBytes,
     Rows,
 }
 
@@ -37,6 +38,7 @@ impl InputLimit {
     pub(crate) fn exceeded(self, py: Python<'_>, limit: usize) -> PyErr {
         let name = match self {
             Self::Batches => "max_batches",
+            Self::OutputBytes => "max_output_bytes",
             Self::Rows => "max_rows",
         };
         let error = NativeLimitExceededError::new_err(format!("{name} exceeded ({limit})"));

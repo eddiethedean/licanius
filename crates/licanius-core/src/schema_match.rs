@@ -332,10 +332,32 @@ pub fn compare_schema_fields<'a>(
     issues: Vec<SchemaIssue>,
     budget: SchemaBudget,
 ) -> Result<SchemaReport, SchemaComparisonError> {
+    compare_text_schema_fields(
+        expected,
+        source_len,
+        source_field,
+        max_errors,
+        issues,
+        budget,
+        &[],
+    )
+}
+
+#[doc(hidden)]
+pub fn compare_text_schema_fields<'a>(
+    expected: &CompiledSchema,
+    source_len: usize,
+    source_field: impl Fn(usize) -> Result<SourceField<'a>, CoreError>,
+    max_errors: usize,
+    issues: Vec<SchemaIssue>,
+    budget: SchemaBudget,
+    text: &[Option<PrimitiveType>],
+) -> Result<SchemaReport, SchemaComparisonError> {
     compare_field_layouts(
         &FlatFields {
             expected,
             source_field,
+            text,
         },
         source_len,
         max_errors,
@@ -362,6 +384,7 @@ pub trait SchemaFields<'a> {
 struct FlatFields<'a, F> {
     expected: &'a CompiledSchema,
     source_field: F,
+    text: &'a [Option<PrimitiveType>],
 }
 
 impl<'a, F: Fn(usize) -> Result<SourceField<'a>, CoreError>> SchemaFields<'a>
@@ -390,6 +413,9 @@ impl<'a, F: Fn(usize) -> Result<SourceField<'a>, CoreError>> SchemaFields<'a>
     }
 
     fn matches(&self, index: usize, field: Self::Source) -> Result<bool, CoreError> {
+        if let Some(Some(text)) = self.text.get(index) {
+            return Ok(field.matches(*text, ArrowStorage::Flat));
+        }
         if let Some(rule) = self.expected.exact_rules(index) {
             return Ok(!field.extension
                 && matches!(
@@ -403,6 +429,9 @@ impl<'a, F: Fn(usize) -> Result<SourceField<'a>, CoreError>> SchemaFields<'a>
     }
 
     fn describe_expected(&self, index: usize) -> BoundedText<128> {
+        if let Some(Some(text)) = self.text.get(index) {
+            return describe_storage(ArrowStorage::Flat, *text);
+        }
         if let Some(rule) = self.expected.exact_rules(index) {
             return BoundedText::from_display(rule.layout());
         }

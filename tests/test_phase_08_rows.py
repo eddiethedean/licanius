@@ -287,7 +287,8 @@ def test_temporal_strict_unit_zone_and_overflow_policy():
             report = schema.validate_row({"value": value}, coerce=True)
             assert codes(report) == ([] if expected is None else [(0, expected, None)])
             assert codes(schema.validate_rows([{"value": "0"}, {"value": 0}], coerce=True)) == [
-                (0, "type_mismatch", None), (1, "type_mismatch", None),
+                (0, "invalid_token" if representation is datetime else "type_mismatch", None),
+                (1, "type_mismatch", None),
             ]
     duration = schema_for(Annotated[timedelta, lc.Duration("us"), lc.MultipleOf(lc.Ticks(5))])
     assert duration.validate_rows([{"value": timedelta(microseconds=i)} for i in (-5, 0, 5)]).valid
@@ -379,9 +380,10 @@ def test_routes_preflight_and_normalization_is_atomic():
         with pytest.raises(lc.SchemaError):
             exact.validate_json(b"[]")
         with pytest.raises(lc.SchemaError):
-            exact.coerce_json(b"[]")
-        with pytest.raises(lc.SchemaError):
             exact.estimate_workspace(mode="json")
+    with pytest.raises(lc.SchemaError):
+        ArrowOnly.compile().coerce_json(b"[]")
+    assert schema.coerce_json(b"[]")[1] == []
     with pytest.raises(lc.SchemaError):
         ArrowOnly.compile().validate_rows(Untouched())
     with pytest.raises(lc.SchemaError):

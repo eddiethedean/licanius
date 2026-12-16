@@ -712,3 +712,14 @@ managed workspace, input object size samples, compiled scalar storage and
 report size are recorded independently.
 
 Render the ledger comparison from the [archived results](../docs/releases/0.8.1-macos-arm64.json.gz) with `python benchmarks/plot_phase_081.py EVIDENCE OUTPUT`.
+
+## Phase 0.9 Arrow text conversion
+
+Run from an environment containing the installed wheel, pinned PyArrow, NumPy and psutil. The benchmark checks the full capped prefix and compares retained Arrow data to its generator. Run the controls once with the published 0.8.1 wheel and once with the candidate wheel on the same host. [Benchmark gates](../docs/phases/0.9.md#6-primary-benchmark-and-controls)
+
+```sh
+python benchmarks/run_phase_09.py --suite qualification --output phase-0.9.json
+python benchmarks/run_phase_09.py --suite controls --output phase-0.9-controls.json
+```
+
+Use `--wheel-sha256` to record the exact tested wheel. The count-only PyArrow fixture uses a restricted seven-digit grammar. The retained-output peer measures the matching valid cast. Record their result contracts separately.

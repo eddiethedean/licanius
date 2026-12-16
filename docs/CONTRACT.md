@@ -239,13 +239,12 @@ For a failed interval component rule, `ValidationIssue.component` names the firs
 
 ### 0.9 explicit Arrow text conversion
 
-- Report-only coercibility checks use explicitly declared UTF-8 or Large UTF-8 source representations, supported scalar target rules, borrowed offsets, values and validity data, and checked worker reservations. Strict `validate_many` retains exact physical matching.
-- A separate explicit normalization request produces typed Arrow arrays or batches within documented output limits. Apply the same scalar grammar and failure precedence as report-only checks. Reject invalid tokens without null substitution or partial output. Account for output buffers separately from managed scratch and verify ownership after input release.
-
-- For the supported date, timestamp and fixed-scale decimal text targets, use documented locale-independent grammars with exact units, timezone handling, precision and scale. Apply the same rules to text in explicit Python record, raw JSON and Arrow conversion modes. Keep strict token and physical-type matching.
+- The [Phase 0.9 plan](phases/0.9.md#2-public-routes-and-support) specifies signatures, layouts, exceptions and exact output domains. Report-only coercibility checks use explicitly declared UTF-8 or Large UTF-8 source representations, supported scalar target rules, borrowed offsets, values and validity data, and checked worker reservations. Strict `validate_many` retains exact physical matching.
+- A separate explicit normalization request returns a typed Arrow table within batch and converted-buffer byte limits. Apply the same scalar grammar and failure precedence as report-only checks. Reject invalid tokens without null substitution or partial output. Converted buffers are independent. Shared unmapped buffers require stable backing through the last output view. Account for pinned source allocations, converted output and managed scratch separately. [Ownership and limits](phases/0.9.md#4-ownership-diagnostics-and-limits)
+- For Date32, naive or UTC timestamps and supported fixed-scale decimals, use the same locale-independent grammars on explicit Python record, raw JSON and Arrow conversion routes. Strict JSON retains the 0.8.1 schema rejection for temporal and decimal leaves. Explicit JSON conversion admits only the supported subset of these leaves. [Host entry points](phases/0.9.md#python-and-json-entry-points)
 - Compare acceptance and normalized values across routes for values in their shared exact input and output domain. Each report-only check uses the exact range and precision of its corresponding normalized output. A sub-microsecond timestamp supported by a nanosecond Arrow target retains its full precision. A Python record or raw JSON route returning `datetime` rejects that value explicitly and returns no partial output.
 
-The 0.8 and 0.9 phase plans expand these boundary cases into a complete support table for their declared routes. Record the expected finding or error in the phase plan for each rejected case.
+Phase 0.8 defines strict native and host domains. The [0.9 boundary fixtures](phases/0.9.md#3-exact-rich-text-grammar) specify the expected finding or exact output for the conversion routes.
 
 | Source representation | Target and mode | Boundary behavior |
 |---|---|---|

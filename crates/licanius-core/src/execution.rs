@@ -1,5 +1,6 @@
 mod policy;
 mod reduction;
+pub(crate) mod text;
 
 use crate::CoreError;
 use crate::dictionary_cache::DictionaryCache;
@@ -255,6 +256,81 @@ impl<'schema> ArrowExecution<'schema> {
         self.effective_workers = self
             .effective_workers
             .max(u8::try_from(active).map_err(|_| CoreError::Execution("invalid worker count"))?);
+        Ok(())
+    }
+
+    /// Scan a batch imported through the checked text source layout.
+    #[doc(hidden)]
+    pub fn add_text_batch(
+        &mut self,
+        batch: &RecordBatch,
+        mapped: &[Option<crate::PrimitiveType>],
+    ) -> Result<(), CoreError> {
+        self.check_active()?;
+        self.failed = true;
+        let rows = batch.num_rows();
+        let base = self.total.rows_examined;
+        let final_rows = base
+            .checked_add(rows as u64)
+            .ok_or(CoreError::CountOverflow("row count overflow"))?;
+        if mapped.len() != self.schema.fields().len() || mapped.len() != batch.num_columns() {
+            return Err(CoreError::BatchSchema("text source column count mismatch"));
+        }
+        if rows != 0 {
+            let cap = self.total.sample_limit;
+            let remaining = cap - self.total.samples.len();
+            // Large reports use the total reserved prefix directly. Smaller
+            // reports can reduce the bounded prefixes of contiguous workers.
+            let active = if cap > PARALLEL_SAMPLE_CAP {
+                1
+            } else {
+                policy::text_partitions(
+                    self.schema,
+                    batch,
+                    mapped,
+                    usize::from(self.max_workers),
+                    self.total.summary.is_some(),
+                )?
+            };
+            if active == 1 {
+                text::scan(self.schema, batch, mapped, 0..rows, &mut self.total)?;
+            } else {
+                let partitions = &mut self.partitions[..active];
+                let schema = self.schema;
+                self.executor
+                    .for_each_partition(active, partitions, |index, local| {
+                        local.reset(base, remaining);
+                        text::scan(schema, batch, mapped, partition(rows, active, index), local)
+                    })?;
+                for local in partitions {
+                    self.total.merge(local)?;
+                }
+            }
+            self.effective_workers = self.effective_workers.max(active as u8);
+        }
+        self.total.rows_examined = final_rows;
+        self.failed = false;
+        Ok(())
+    }
+
+    #[doc(hidden)]
+    pub fn has_findings(&self) -> bool {
+        self.total.error_count != 0
+    }
+
+    #[doc(hidden)]
+    pub fn account_text_workspace(&mut self, bytes: usize, budget: usize) -> Result<(), CoreError> {
+        self.plan.field_view_bytes = self
+            .plan
+            .field_view_bytes
+            .checked_add(bytes)
+            .ok_or(CoreError::WorkspaceOverflow)?;
+        self.plan.required_bytes = self
+            .plan
+            .required_bytes
+            .checked_add(bytes)
+            .ok_or(CoreError::WorkspaceOverflow)?;
+        self.plan.check_budget(budget)?;
         Ok(())
     }
 

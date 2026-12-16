@@ -1,7 +1,7 @@
 //! Checked reservation and bounded diagnostics for a Python row call.
 use licanius_core::{
-    BoundedText, CompiledSchema, CoreError, ErrorCode, FailureCounts, ScalarValue,
-    checked_count_add, prefix_has_room,
+    BoundedText, CompiledSchema, CoreError, ErrorCode, FailureCounts, checked_count_add,
+    prefix_has_room,
 };
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString};
@@ -65,7 +65,7 @@ pub(super) struct RowWorkspace {
     pub(super) extras: Vec<RowIssue>,
     pub(super) codes: Vec<FieldFinding>,
     pub(super) extra_names: Vec<BoundedText<256>>,
-    pub(super) conversions: Vec<Option<ScalarValue>>,
+    pub(super) conversions: Vec<Option<licanius_core::text_conversion::Converted>>,
     pub(super) managed_bytes: usize,
     pub(super) wide_key_reuse: bool,
 }
@@ -129,9 +129,9 @@ impl RowWorkspace {
             })
             .and_then(|value| {
                 value.checked_add(
-                    conversions
-                        .capacity()
-                        .checked_mul(size_of::<Option<ScalarValue>>())?,
+                    conversions.capacity().checked_mul(size_of::<
+                        Option<licanius_core::text_conversion::Converted>,
+                    >())?,
                 )
             })
             .and_then(|n| n.checked_add(summary.as_ref().map_or(0, FailureCounts::bytes)))
@@ -247,7 +247,7 @@ impl RowWorkspaceLayout {
             .ok_or(CoreError::WorkspaceOverflow)?;
         let conversion_bytes = if matches!(mode, RowWorkspaceMode::Normalize) {
             field_count
-                .checked_mul(size_of::<Option<ScalarValue>>())
+                .checked_mul(size_of::<Option<licanius_core::text_conversion::Converted>>())
                 .ok_or(CoreError::WorkspaceOverflow)?
         } else {
             0
@@ -380,7 +380,8 @@ pub(super) fn row_report_to_dict(
     )?;
     output.set_item(
         "conversion_bytes",
-        workspace.conversions.capacity() * size_of::<Option<ScalarValue>>(),
+        workspace.conversions.capacity()
+            * size_of::<Option<licanius_core::text_conversion::Converted>>(),
     )?;
     output.set_item("schema_bytes", 0)?;
     if schema.has_exact_rules() {

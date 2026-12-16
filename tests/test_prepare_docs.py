@@ -64,7 +64,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "native Windows ARM64" in install
     assert "[Python records quickstart](docs/guide/QUICKSTART.md#python-records)" in install
     assert [card["label"] for card in frontmatter["licanius_benchmark"]["cards"]] == [
-        "Validate 1M ledger rows",
+        "Check 1M Arrow text rows",
         "Failed cells",
         "Managed workspace",
     ]
@@ -336,11 +336,12 @@ def test_reference_documents_all_public_names_and_report_fields():
             assert len(blocks) == 2
             assert "large_string_cache" not in blocks[1]
         elif name == "estimate_workspace":
-            assert tabs == ["0.8.0 / 0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
-            assert len(blocks) == 3
-            assert all("large_string_cache" not in block for block in blocks[1:])
-            assert "workers=" not in blocks[2]
-            assert "summarize=" not in blocks[2]
+            assert tabs == ["0.9.0", "0.8.0 / 0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
+            assert len(blocks) == 4
+            assert all("text_sources" not in block for block in blocks[1:])
+            assert all("large_string_cache" not in block for block in blocks[2:])
+            assert "workers=" not in blocks[3]
+            assert "summarize=" not in blocks[3]
         else:
             assert tabs == ["0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
             assert len(blocks) == 2

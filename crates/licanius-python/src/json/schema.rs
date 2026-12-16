@@ -27,7 +27,12 @@ pub(crate) enum JsonPrefixValue {
 }
 
 impl JsonFieldPrefix {
-    fn compile(name: &str, node: &Node, rules: &[JsonTextRule]) -> Option<Self> {
+    fn compile(
+        name: &str,
+        node: &Node,
+        rules: &[JsonTextRule],
+        compiled: &CompiledSchema,
+    ) -> Option<Self> {
         let Node::Nullable { inner, .. } = node else {
             return None;
         };
@@ -39,7 +44,9 @@ impl JsonFieldPrefix {
                 },
                 b'"',
             ),
-            Node::Scalar { index, .. } => (JsonPrefixValue::Number { index: *index }, 0),
+            Node::Scalar { index, .. } if compiled.exact_rules(*index).is_none() => {
+                (JsonPrefixValue::Number { index: *index }, 0)
+            }
             Node::Struct { .. } => (JsonPrefixValue::Object, b'{'),
             _ => return None,
         };
@@ -80,11 +87,16 @@ impl NestedJsonFields {
             });
         }
         let mut prepared = Self { fields, text_rules };
-        prepared.prepare(nested, nested.root())?;
+        prepared.prepare(nested, nested.root(), compiled)?;
         Ok(prepared)
     }
 
-    fn prepare(&mut self, nested: &NestedSchema, node: &Node) -> Result<(), TryReserveError> {
+    fn prepare(
+        &mut self,
+        nested: &NestedSchema,
+        node: &Node,
+        compiled: &CompiledSchema,
+    ) -> Result<(), TryReserveError> {
         match node {
             Node::Struct { fields, .. } => {
                 for field in fields {
@@ -98,19 +110,23 @@ impl NestedJsonFields {
                                 let mut plain_name = String::new();
                                 plain_name.try_reserve_exact(name.len())?;
                                 plain_name.push_str(name);
-                                let prefix =
-                                    JsonFieldPrefix::compile(name, &field.node, &self.text_rules);
+                                let prefix = JsonFieldPrefix::compile(
+                                    name,
+                                    &field.node,
+                                    &self.text_rules,
+                                    compiled,
+                                );
                                 (Some(plain_name), prefix)
                             } else {
                                 (None, None)
                             };
                         *slot = Some(JsonField { plain_name, prefix });
-                        self.prepare(nested, &field.node)?;
+                        self.prepare(nested, &field.node, compiled)?;
                     }
                 }
             }
-            Node::List { item, .. } => self.prepare(nested, item)?,
-            Node::Nullable { inner, .. } => self.prepare(nested, inner)?,
+            Node::List { item, .. } => self.prepare(nested, item, compiled)?,
+            Node::Nullable { inner, .. } => self.prepare(nested, inner, compiled)?,
             Node::Scalar { .. } => {}
         }
         Ok(())
@@ -132,6 +148,7 @@ pub(super) enum OutputValue<'a> {
     Null,
     Text(&'a str),
     Scalar(ScalarValue),
+    Rich(licanius_core::text_conversion::RichValue),
 }
 
 pub(super) fn unescaped_name(name: &str) -> bool {

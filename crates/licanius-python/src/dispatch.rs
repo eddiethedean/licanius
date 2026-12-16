@@ -152,7 +152,7 @@ impl NativeSchema {
         }
         let fields = match request {
             WorkspaceRequest::Json { output } => {
-                self.require_json_schema()?;
+                self.require_json_schema(output || mode == "json_coerce")?;
                 let plan = json::estimate_workspace(
                     &self.schema,
                     nested,
@@ -291,6 +291,77 @@ impl NativeSchema {
         Python::attach(|py| workspace_estimate_to_dict(py, mode, fields))
     }
 
+    fn estimate_arrow_text(
+        &self,
+        text_sources: &Bound<'_, PyAny>,
+        mode: &str,
+        max_errors: usize,
+        workers: usize,
+        summarize: bool,
+    ) -> PyResult<Py<PyDict>> {
+        validate_count(max_errors)?;
+        let selection =
+            arrow::text::Selection::new(&self.schema, self.nested.is_some(), text_sources)?;
+        let plan = selection.plan(&self.schema, max_errors, workers, summarize)?;
+        workspace_estimate_to_dict(
+            text_sources.py(),
+            mode,
+            EstimateFields {
+                required_bytes: plan.required_bytes,
+                report_bytes: plan.report_bytes,
+                field_view_bytes: plan.field_view_bytes,
+                sample_bytes: plan.sample_bytes,
+                schema_bytes: plan.schema_bytes,
+                summary_bytes: plan.summary_bytes,
+                text_scratch_bytes: plan.pattern_bytes,
+                exact_arithmetic_bytes: plan.exact_arithmetic_bytes,
+                effective_workers_upper_bound: plan.effective_workers_upper_bound,
+                estimate: "exact_for_matching_declared_schemas",
+                route_fields: [
+                    Some(("report_fill_bytes", plan.report_fill_bytes)),
+                    Some(("partition_bytes", plan.partition_bytes)),
+                    Some(("scheduler_bytes", plan.scheduler_bytes)),
+                    None,
+                    None,
+                ],
+                ..EstimateFields::serial()
+            },
+        )
+    }
+
+    #[pyo3(signature = (source, text_sources, max_errors, memory_budget, max_batches, workers, summarize, max_output_bytes))]
+    #[allow(clippy::too_many_arguments)]
+    fn arrow_text(
+        &self,
+        source: &Bound<'_, PyAny>,
+        text_sources: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        max_batches: Option<usize>,
+        workers: usize,
+        summarize: bool,
+        max_output_bytes: Option<usize>,
+    ) -> PyResult<(Py<PyDict>, Option<Py<PyAny>>)> {
+        let selection =
+            arrow::text::Selection::new(&self.schema, self.nested.is_some(), text_sources)?;
+        arrow::text::run(
+            &self.schema,
+            selection,
+            self.python_keys.report_names(),
+            source,
+            arrow::ArrowRequest {
+                metadata: arrow::SchemaRequest {
+                    max_errors,
+                    memory_budget,
+                },
+                max_batches,
+                workers,
+                summarize,
+            },
+            max_output_bytes,
+        )
+    }
+
     #[pyo3(signature = (source, *, max_errors=100, memory_budget=67_108_864, max_batches=None, workers=1, summarize=false))]
     fn validate_many(
         &self,
@@ -402,7 +473,7 @@ impl NativeSchema {
         max_rows: Option<usize>,
         coerce: bool,
     ) -> PyResult<Py<PyDict>> {
-        self.require_json_schema()?;
+        self.require_json_schema(coerce)?;
         validate_count(max_errors)?;
         json::validate(
             &self.schema,
@@ -430,7 +501,7 @@ impl NativeSchema {
         max_rows: Option<usize>,
         large_string_cache: bool,
     ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
-        self.require_json_schema()?;
+        self.require_json_schema(true)?;
         validate_count(max_errors)?;
         json::validate(
             &self.schema,
@@ -468,10 +539,15 @@ impl NativeSchema {
 }
 
 impl NativeSchema {
-    fn require_json_schema(&self) -> PyResult<()> {
-        if self.schema.has_exact_rules() {
+    fn require_json_schema(&self, coerce: bool) -> PyResult<()> {
+        if self.schema.has_exact_rules()
+            && (!coerce
+                || (0..self.schema.fields().len())
+                    .filter_map(|index| self.schema.exact_rules(index))
+                    .any(|rules| !licanius_core::text_conversion::supports_rich(rules.layout())))
+        {
             return Err(crate::errors::NativeSchemaError::new_err(
-                "JSON validation is unavailable for temporal and decimal schemas",
+                "these temporal or decimal fields require supported explicit JSON text conversion",
             ));
         }
         Ok(())

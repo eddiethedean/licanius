@@ -77,7 +77,7 @@ def _workspace_estimate_from_native(data: _native._WorkspaceData, mode: str, wor
     assumptions: tuple[str, ...]
     if mode.startswith("json"):
         assumptions = ("Native JSON scanning is serial",)
-    elif mode != "arrow":
+    elif not mode.startswith("arrow"):
         assumptions = ("Python record traversal is serial",)
     elif data["estimate"] == "exact_for_nested_serial_traversal":
         assumptions = ("Nested Arrow traversal is serial for every requested worker count",)
@@ -90,7 +90,7 @@ def _workspace_estimate_from_native(data: _native._WorkspaceData, mode: str, wor
         )
     return _api.WorkspaceEstimate(
         data["required_bytes"],
-        _capacities(data, rows=mode != "arrow", json_mode=mode.startswith("json")),
+        _capacities(data, rows=not mode.startswith("arrow"), json_mode=mode.startswith("json")),
         data["estimate"], workers, bound, assumptions,
     )
 
