@@ -1,5 +1,5 @@
 site_name: Licanius
-site_description: Batch validation for Arrow, Python dictionaries, and flat JSON.
+site_description: Batch validation for Arrow, Python dictionaries, and JSON, with optional text conversion.
 site_url: !ENV READTHEDOCS_CANONICAL_URL
 repo_url: https://github.com/eddiethedean/licanius
 repo_name: eddiethedean/licanius
@@ -82,7 +82,7 @@ nav:
       - Choose a validation route: docs/guide/INPUTS.md
       - Python records: docs/guide/ROWS.md
       - Arrow validation: docs/guide/ARROW.md
-      - Flat JSON: docs/guide/JSON.md
+      - JSON validation: docs/guide/JSON.md
   - Guides:
       - Define schemas and constraints: docs/guide/SCHEMAS.md
       - Validate CSV records: docs/guide/CSV_RECORDS.md
@@ -104,7 +104,7 @@ nav:
       - Third-party notices: LICENSES/THIRD-PARTY-NOTICES.md
   - Project:
       - Releases and publication: docs/releases/index.md
-      - 0.9.0 candidate: docs/releases/0.9.0.md
+      - 0.9.0 release notes: docs/releases/0.9.0.md
       - 0.8.1 release notes: docs/releases/0.8.1.md
       - 0.8.0 release notes: docs/releases/0.8.0.md
       - 0.7.0 release notes: docs/releases/0.7.0.md

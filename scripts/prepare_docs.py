@@ -190,7 +190,7 @@ def arrow_text_benchmark(release_version: str, selection: dict, evidence: dict) 
             {"label": "Managed workspace", "value": f"{capacity:,} bytes"},
         ],
         "context": (
-            f"Installed candidate on {selection['host']}. One worker checked prepared "
+            f"Qualification wheel on {selection['host']}. One worker checked prepared "
             "Arrow UTF-8 against UInt64 and retained the first 100 findings."
         ),
         "evidence": selection["release_section"],

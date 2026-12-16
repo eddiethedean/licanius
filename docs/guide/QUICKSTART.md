@@ -6,10 +6,12 @@ Compile one schema and reuse it to check batches. Choose the route that matches 
 |---|---|---|
 | Python dictionaries | [Python records](#python-records) | Licanius |
 | Arrow table, batch, or stream | [Arrow tables](#arrow-tables) | Licanius and PyArrow for this example |
-| Arrow columns stored as UTF-8 or Large UTF-8 | [Explicit Arrow text conversion](../phases/0.9.md#1-installed-order-workflow) | Licanius and optional PyArrow output |
+| Arrow columns stored as UTF-8 or Large UTF-8 | [Explicit Arrow text conversion](../phases/0.9.md#1-installed-order-workflow) | Licanius and PyArrow for this example |
 | UTF-8 bytes containing one array of flat objects | [Flat JSON](#flat-json) | Licanius |
 
 [Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md) · [Nested order example](#nested-records) · [Timestamp and Decimal256 ledger](../phases/0.8.md#1-installed-ledger-workflow)
+
+If you already have a compatible CPU Arrow producer, `validate_arrow_text` can return a report without importing PyArrow. Returning a typed table with `coerce_arrow_text` requires PyArrow. [Arrow text options](ARROW.md#explicit-arrow-text-conversion)
 
 ## Python records
 

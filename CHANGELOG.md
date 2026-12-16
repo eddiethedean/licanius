@@ -4,7 +4,7 @@
 
 - Add explicit Arrow text validation and typed table output over UTF-8 and Large UTF-8 sources.
 - Add exact Date32, timestamp and fixed-scale decimal text conversion to supported Arrow, Python record and JSON paths.
-- See the [candidate evidence and publication status](docs/releases/0.9.0.md).
+- See the [release notes and distribution verification](docs/releases/0.9.0.md).
 
 ## 0.8.1
 

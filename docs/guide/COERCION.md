@@ -35,7 +35,7 @@ Text and binary targets keep exact `str` and `bytes` acceptance in every mode. O
 
 ### Text grammar
 
-The token limit is 128 characters **before trimming**; only ASCII is accepted. Surrounding ASCII space, tab, newline, carriage return, vertical tab, and form feed are trimmed. The following grammars apply to the entire trimmed token:
+For integers, floats and Bool, the limit is 128 characters before trimming. The parser accepts ASCII and trims surrounding ASCII space, tab, newline, carriage return, vertical tab, and form feed. The grammar applies to the entire trimmed token.
 
 | Target | Grammar / values |
 |---|---|
@@ -47,7 +47,7 @@ Leading zeros and signed integer zero are allowed; negative nonzero unsigned val
 
 ### Dates, timestamps, and decimals
 
-The rich text grammars require ASCII with no surrounding whitespace. Use an ISO calendar date for Date32 and an ISO timestamp with an explicit offset or `Z` for UTC. Python and JSON output require whole microseconds. Decimal strings use ordinary decimal notation and must fit the declared scale and precision exactly. [Exact grammar and boundary examples](../phases/0.9.md#3-exact-rich-text-grammar)
+Date, timestamp and decimal conversion accepts up to 128 ASCII characters with no surrounding whitespace. Use an ISO calendar date for Date32. A UTC timestamp requires an explicit numeric offset or `Z`. A naive timestamp has no timezone suffix. Python and JSON output require whole microseconds. Decimal strings use ordinary decimal notation and must fit the declared scale and precision exactly. [Exact grammar and boundary examples](../phases/0.9.md#3-exact-rich-text-grammar)
 
 ```python
 from datetime import date

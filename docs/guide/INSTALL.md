@@ -4,7 +4,7 @@ Use standard GIL-enabled CPython. Python records and JSON require only the Lican
 
 The standard commands install the platform wheel from PyPI. For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
 
-For Phase 0.9 candidate wheels see the [candidate verification record](../releases/0.9.0.md#publication).
+See the [0.9.0 release notes and artifact links](../releases/0.9.0.md#publication).
 
 ## Install in a virtual environment
 
@@ -88,10 +88,10 @@ The build may fetch the pinned maturin backend and Rust crates. The first comman
 
 ## Install from a verified wheelhouse
 
-Download the wheel for the destination's interpreter, operating system, and architecture from the [PyPI release files](https://pypi.org/project/licanius/0.9.0/#files). Compare its SHA-256 with the [distribution manifest for the installed release](../releases/0.9.0.md#publication) entry for that exact filename. Replace the placeholder below with the verified digest for your file before installing.
+Download the wheel for the destination's interpreter, operating system, and architecture from the [PyPI release files](https://pypi.org/project/licanius/0.9.0/#files). Look up its exact filename in the tagged distribution manifest or in the published PyPI release metadata. The [artifact links](../releases/0.9.0.md#publication) explain where to find both. Compare the downloaded wheel's SHA-256 with the expected value, then use that digest in the requirement below.
 
 ~~~text
-licanius==0.9.0 --hash=sha256:<digest-from-release-manifest>
+licanius==0.9.0 --hash=sha256:<verified-wheel-digest>
 ~~~
 
 Save that line in `requirements-verified.txt` and run:

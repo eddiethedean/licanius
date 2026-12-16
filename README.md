@@ -3,7 +3,7 @@
 ![Licanius sword logo](https://raw.githubusercontent.com/eddiethedean/licanius/719054e1a0ac4d2b800b64d014ba84ed77b13e82/docs/assets/licanius-mark.png)
 
 [![PyPI version](https://img.shields.io/pypi/v/licanius?label=PyPI&logo=pypi&logoColor=white&color=087f8c)](https://pypi.org/project/licanius/)
-[![Documentation status](https://readthedocs.org/projects/licanius/badge/?version=v0.8.1)](https://licanius.readthedocs.io/en/v0.9.0/)
+[![Documentation status](https://readthedocs.org/projects/licanius/badge/?version=v0.9.0)](https://licanius.readthedocs.io/en/v0.9.0/)
 [![CI status](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/License-MIT-087f8c)](https://github.com/eddiethedean/licanius/blob/main/LICENSE)
 
@@ -13,11 +13,7 @@ Validate flat and nested records in Arrow, Python, and UTF-8 JSON. Reuse a compi
 
 [Start with Arrow](https://licanius.readthedocs.io/en/v0.9.0/docs/guide/QUICKSTART/#arrow-tables) · [Start with Python records](https://licanius.readthedocs.io/en/v0.9.0/docs/guide/QUICKSTART/#python-records) · [Nested validation](#nested-validation) · [JSON records](#json-records) · [Documentation](https://licanius.readthedocs.io/en/v0.9.0/) · [API reference](https://licanius.readthedocs.io/en/v0.9.0/docs/API/)
 
-Phase 0.9 checks borrowed Arrow text and can return a typed table. Date32, timestamps and fixed-scale decimals also support explicit text conversion on Python and JSON routes. [Arrow text workflow](https://licanius.readthedocs.io/en/v0.9.0/docs/phases/0.9/#1-installed-order-workflow)
-
-Licanius 0.8.1 speeds up exact decimal validation in Python dictionaries. [Performance and release evidence](https://licanius.readthedocs.io/en/v0.9.0/docs/releases/0.8.1/)
-
-Licanius 0.8.0 adds exact validation for dates, times, timestamps, durations, calendar intervals, and fixed-scale decimals in Arrow and Python records. [What's new in 0.8.0](https://licanius.readthedocs.io/en/v0.9.0/docs/releases/0.8.0/) · [Timestamp and Decimal256 ledger example](https://licanius.readthedocs.io/en/v0.9.0/docs/phases/0.8/#1-installed-ledger-workflow) · [What's new in 0.7.0](https://licanius.readthedocs.io/en/v0.9.0/docs/releases/0.7.0/) · [What's new in 0.6.0](https://licanius.readthedocs.io/en/v0.9.0/docs/releases/0.6.0/) · [What's new in 0.5.0](https://licanius.readthedocs.io/en/v0.9.0/docs/releases/0.5.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.9.0/docs/BENCHMARKS/)
+Licanius 0.9.0 adds [explicit Arrow text conversion](#convert-arrow-text), with a report or a typed PyArrow table. Python records and JSON can also convert strings to Date32, naive or UTC timestamps, and supported fixed-scale decimals. [Release notes](https://licanius.readthedocs.io/en/v0.9.0/docs/releases/0.9.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.9.0/docs/BENCHMARKS/)
 
 ## Install
 
@@ -114,9 +110,33 @@ assert report.failure_summary[0].count == 1
 
 ## Temporal and decimal validation
 
-Declare units, timezone labels, decimal precision, and scale in your schema. Use `Ticks(0)` to express a timestamp floor and `Coefficient(5)` to express five-cent increments for a decimal with scale 2. The same schema can check exact, representable Python values. These fields require unencoded Arrow storage. JSON schemas cannot include them.
+Declare units, timezone labels, decimal precision, and scale in your schema. Use `Ticks(0)` to express a timestamp floor and `Coefficient(5)` to express five-cent increments for a decimal with scale 2. These fields use unencoded Arrow storage and exact, representable Python values in strict record validation. Strict JSON rejects schemas with temporal or decimal fields. Use `validate_json(..., coerce=True)` or `coerce_json` to admit strings for the supported Date32, timestamp and decimal subset. [Exact text conversions](https://licanius.readthedocs.io/en/v0.9.0/docs/guide/COERCION/#dates-timestamps-and-decimals) · [Timestamp and Decimal256 ledger example](https://licanius.readthedocs.io/en/v0.9.0/docs/phases/0.8/#1-installed-ledger-workflow)
 
-A pre-release macOS ARM64 wheel checked the 1 million-row ledger in a median of 4.731 ms and reserved 56,792 managed bytes. [Benchmark method and raw evidence](https://licanius.readthedocs.io/en/v0.9.0/docs/releases/0.8.0/#performance-qualification)
+## Convert Arrow text
+
+Name each source column by its external field name and select the matching offset width. Use `validate_arrow_text` to check conversion or `coerce_arrow_text` to build a typed table from a supported flat schema.
+
+```python
+import licanius as lc
+import pyarrow as pa
+
+
+class Order(lc.ValidationModel):
+    order_id: lc.UInt64
+
+
+schema = Order.compile()
+source = pa.table({"order_id": pa.array(["9007199254740993"], type=pa.string())})
+text_sources = {"order_id": lc.Utf8}
+
+assert schema.validate_arrow_text(source, text_sources=text_sources).valid
+report, table = schema.coerce_arrow_text(
+    source, text_sources=text_sources, max_batches=1, max_output_bytes=8,
+)
+assert report.valid and table.to_pydict() == {"order_id": [9007199254740993]}
+```
+
+The output call requires both limits and returns `None` for the table if conversion or validation finds a bad value. Unmapped columns can share source buffers. Keep all writable aliases of shared buffers stable until the last output view is released. [Supported conversions and ownership](https://licanius.readthedocs.io/en/v0.9.0/docs/guide/ARROW/#explicit-arrow-text-conversion)
 
 ## <a name="quick-start"></a>Python records
 
@@ -235,13 +255,12 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-| Workload | Phase 0.7 candidate | Comparison |
-| --- | ---: | --- |
-| Report on 500K nested JSON orders | **289.563–289.894 ms** | Counts all 500 findings and retains the first 100 |
-| Normalize 10K valid nested JSON orders | **24.337–24.749 ms** | On the repeated-value fixture, msgspec 0.20.0 took 23.875–24.735 ms |
-| Nested JSON managed workspace | **1,496,297 bytes** | Same reservation at 100K, 1M, and 5M fixed-shape rows |
+| UTF-8 to UInt64 workload | Median |
+| --- | ---: |
+| Report on 1M rows with 1,000 invalid tokens, cap 100 | **20.136 ms** |
+| Return a typed table from 1M valid rows | **48.247 ms** |
 
-The ranges show the medians for the local and CI wheels on one macOS ARM64 host with CPython 3.11.14 and the default cache. Both normalization paths returned the same nested values, exact types, and key order on the shared valid fixture. Licanius also returned a validation report. Managed workspace excludes input buffers, returned dictionaries, and process overhead. [Phase 0.7 measurements and raw data](https://licanius.readthedocs.io/en/v0.9.0/docs/releases/0.7.0/#installed-wheel-measurements) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.9.0/benchmarks/#phase-07-nested-competitor-benchmarks) · [0.6.0 flat JSON measurements](https://licanius.readthedocs.io/en/v0.9.0/docs/releases/0.6.0/#linux-x86-64-performance)
+On macOS ARM64 with CPython 3.11.14 and PyArrow 23.0.1, the 0.9.0 qualification wheel reserved **57,081 managed bytes** for these workloads at 100K, 1M, and 5M rows. The 1M-row table retained 8,000,000 bytes of converted values outside that reservation. [0.9.0 measurements and raw data](https://licanius.readthedocs.io/en/v0.9.0/docs/releases/0.9.0/#local-benchmark-evidence) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.9.0/benchmarks/#phase-09-arrow-text-conversion) · [Nested JSON measurements](https://licanius.readthedocs.io/en/v0.9.0/docs/releases/0.7.0/#installed-wheel-measurements)
 
 ## <a name="why-licanius"></a>Reports and memory
 
@@ -256,6 +275,6 @@ Regex uses a reserved search workspace. Python regex and format checks can also 
 
 ## Compatibility
 
-Licanius supports UTF-8 and binary at both offset widths, fixed-width integers, Float32, Float64, and Boolean fields. Nested Arrow uses `Struct` and standard 32-bit-offset `List` with unencoded leaves. Dictionary and run-end encoding cover flat integer, float, and Boolean fields. JSON supports text, integer, float, and Boolean leaves. Wheels target x86-64 and ARM64 on Linux, macOS, and Windows. Windows ARM64 covers Python records and JSON. [Supported inputs](https://licanius.readthedocs.io/en/v0.9.0/docs/guide/INPUTS/#supported-inputs-and-types) · [Platform matrix](https://licanius.readthedocs.io/en/v0.9.0/docs/guide/INSTALL/#tested-compatibility) · [Roadmap](https://licanius.readthedocs.io/en/v0.9.0/ROADMAP/)
+Licanius supports UTF-8 and binary at both offset widths, fixed-width integers, Float32, Float64, Boolean fields, and exact temporal, interval and decimal types on supported routes. Nested Arrow uses `Struct` and standard 32-bit-offset `List` with unencoded leaves. Dictionary and run-end encoding cover flat integer, float, and Boolean fields. JSON supports text, integer, float, and Boolean leaves, with additional conversions in explicit mode. Wheels target x86-64 and ARM64 on Linux, macOS, and Windows. Windows ARM64 covers Python records and JSON. [Supported inputs](https://licanius.readthedocs.io/en/v0.9.0/docs/guide/INPUTS/#supported-inputs-and-types) · [Platform matrix](https://licanius.readthedocs.io/en/v0.9.0/docs/guide/INSTALL/#tested-compatibility) · [Roadmap](https://licanius.readthedocs.io/en/v0.9.0/ROADMAP/)
 
 <a name="documentation-and-contributing"></a>[Contributing](https://licanius.readthedocs.io/en/v0.9.0/CONTRIBUTING/) · [Changelog](https://licanius.readthedocs.io/en/v0.9.0/CHANGELOG/) · [Support](https://github.com/eddiethedean/licanius/blob/main/SUPPORT.md) · [Issues](https://github.com/eddiethedean/licanius/issues) · [MIT license](https://github.com/eddiethedean/licanius/blob/main/LICENSE) · [Third-party notices](https://licanius.readthedocs.io/en/v0.9.0/LICENSES/THIRD-PARTY-NOTICES/)

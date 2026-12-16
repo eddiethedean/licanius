@@ -19,7 +19,9 @@ Set wall-clock deadlines on any reader or callback that can block. The validatio
 
 ## Own input buffers for the whole call
 
-Use CPU Arrow exporters you trust. Keep values, validity buffers, and all writable aliases stable until validation returns. For shared NumPy or native storage, keep the owner alive and coordinate exclusive access or locking before handing the object to the validator. Use the same immutability rule for Python records. [Arrow ownership](ARROW.md#input-and-ownership) · [Security policy](../../SECURITY.md)
+Use CPU Arrow exporters you trust. Keep values, offsets, validity buffers, and writable aliases stable throughout validation. Use the same immutability rule for Python records. [Arrow ownership](ARROW.md#input-and-ownership) · [Security policy](../../SECURITY.md)
+
+With `coerce_arrow_text`, unmapped columns can share the source storage. Keep that storage and all writable aliases stable until every sharing output view is released, including chunks or slices that outlive the result table. Keep the owner alive and coordinate access to shared NumPy or native storage over that lifetime. A small view can pin a larger source allocation. Include pinned bytes in the pipeline's memory budget alongside converted output and managed workspace. [Arrow text output limits](RESOURCES.md#arrow-text-output-limits)
 
 ## Log report metadata
 

@@ -27,13 +27,16 @@ else:
 
 - `max_errors=100`: the maximum retained diagnostic details (a count, not bytes). Set it to zero for exact counts only. Reports still scan the full permitted input after the cap is filled.
 - `memory_budget=64 * 1024**2`: native capacity in bytes, default 64 MiB. Known insufficient reservations fail before export or iteration; metadata-dependent Arrow mismatch processing may need additional capacity or fail within the supplied budget.
-- `estimate_workspace(max_errors=..., mode=...)`: choose `arrow` for `validate_many`, `rows` for strict row validation, `rows_coerce` for report-only conversion, `rows_output` for normalized dictionaries, `json` for strict JSON, `json_coerce` for JSON coercibility, or `json_output` for normalized JSON rows. Matching-input estimates use the checked reservation planner; inspect `required_bytes`, `categories`, and `estimate`. Metadata-only `check_schema` uses its own report capacity. JSON estimates require `workers=1` and `summarize=False`. JSON parser ceilings and the caller row limit are separate from native scratch. [JSON limits](JSON_DIAGNOSTICS.md#resource-limits)
+- Choose the `estimate_workspace` mode by route. Use `arrow` for `validate_many`, `arrow_text` for `validate_arrow_text`, and `arrow_text_output` for `coerce_arrow_text`. For either text mode, pass the same `text_sources` mapping, cap, worker ceiling, and summary option as the call.
+- Use `rows`, `rows_coerce`, or `rows_output` for strict records, coercibility reports, or normalized dictionaries. The corresponding JSON modes are `json`, `json_coerce`, and `json_output`. JSON estimates require `workers=1` and `summarize=False`. [JSON limits](JSON_DIAGNOSTICS.md#resource-limits)
+
+Matching-input estimates use the checked reservation planner. Inspect `required_bytes`, `categories`, and `estimate`. Metadata-only `check_schema` uses its own report capacity.
 
 Licanius compares Arrow field names directly from the live export and copies only the bounded names retained in diagnostics. When field names or order differ, it reserves a name index sized by the supplied and declared field counts. Mismatch reports include this capacity as `schema_name_lookup`. Matching ordered names, including a type-only mismatch, require no name index.
 
 The `text_scratch` category includes reusable regex search state and, on Python record paths, bounded UTF-8 staging for regex or format checks. Compiled patterns and membership tables are part of the schema snapshot. [Scalar workspace accounting](../phases/0.5.md#5-diagnostics-execution-and-workspace)
 
-At caps through 1,024, flat Arrow partitions can retain local samples. Above 1,024, Licanius reserves one native cell sample buffer for the entire call. Each partition counts its failures, then the engine fills the global prefix in batch and row order. Matching-input estimates cover the whole requested cell capacity even for a short source. A wide or incompatible source may need more budget after export to retain its structural issue details. Python objects are materialized only for retained details. The 0.8 exact types add a fixed `exact_arithmetic` allowance for coefficient and tick arithmetic. Flat Arrow calls reserve it for the global accumulator and each requested partition when the request can run in parallel. Nested and Python calls reserve it once. The component tag is included in the retained sample layout, so cap zero retains no component samples. Arrow metadata preflight is included in `schema_compatibility`.
+At caps through 1,024, flat Arrow partitions can retain local samples. Above 1,024, Licanius reserves one native cell sample buffer for the entire call. Flat `validate_many` can count with multiple partitions before filling the global prefix. The Arrow text methods scan serially at those caps and fill the prefix directly. Matching-input estimates cover the whole requested cell capacity even for a short source. A wide or incompatible source may need more budget after export to retain structural issue details. Python objects are created only for retained details. Exact fields reserve capacity for coefficient and tick arithmetic. Flat Arrow calls can reserve it for the global accumulator and requested partitions. Nested and Python record calls reserve it once. The component tag is included in the retained sample layout. Arrow metadata preflight is included in `schema_compatibility`.
 
 Nested Arrow calls reserve for one serial scan at any requested worker ceiling. The matching estimate covers both traversal and schema compatibility. Nested Arrow and JSON reports itemize retained path space under `nested_path`. Nested JSON also itemizes the object member spans it uses to revisit fields in schema order under `json_member_spans`.
 
@@ -48,7 +51,33 @@ cache size. [Nested JSON normalization](JSON.md#validate-nested-order-items)
 
 ## Stream and row limits
 
-`max_rows` and `max_batches` are separate from workspace and error caps. They accept a nonnegative exact integer or `None`. A complete report requires observed exhaustion; on a generic iterator or stream, an extra probe may be needed once the limit is reached, including limit zero. If it produces another item, Licanius does not validate it and raises `LimitExceededError`. For Arrow, the acquired probe batch and stream are released. A producer error on the probe remains a producer error. Exact Python lists may be checked by length first. The JSON reader applies `max_rows` to array elements and raises when another element begins beyond the limit. Limits do not impose a time limit or close caller-owned Python iterators.
+`max_rows` and `max_batches` are separate from workspace and error caps. Where these limits are optional, pass a nonnegative exact integer or `None`. `coerce_arrow_text` requires an integer batch limit. A complete report requires observed exhaustion. On a generic iterator or stream, an extra probe may be needed once the limit is reached, including limit zero. If it produces another item, Licanius skips validation of that item and raises `LimitExceededError`. For Arrow, the acquired probe batch and stream are released. A producer error on the probe remains a producer error. Exact Python lists may be checked by length first. The JSON reader applies `max_rows` to array elements and raises when another element begins beyond the limit. Limits count input items and leave caller-owned Python iterators open.
+
+## Arrow text output limits
+
+Pass exact nonnegative integers for both `max_batches` and `max_output_bytes` to `coerce_arrow_text`. The byte limit counts converted value buffers across all admitted batches, plus a validity bitmap for each nullable converted column. Boolean values use a bitmap. The charge excludes shared source buffers, metadata, allocator padding, and bitmaps repacked for interchange. If the threshold is exceeded, the call raises `LimitExceededError`. Account for converted buffers and [any source storage pinned by output views](ARROW.md#input-and-ownership) separately from managed workspace. [Output charge formula](../phases/0.9.md#4-ownership-diagnostics-and-limits)
+
+```python
+import pyarrow as pa
+
+from licanius import UInt64, Utf8, ValidationModel
+
+
+class Order(ValidationModel):
+    order_id: UInt64
+
+
+schema = Order.compile()
+source = pa.table({"order_id": pa.array(["42", "43"], type=pa.string())})
+options = {"text_sources": {"order_id": Utf8}, "max_errors": 1, "workers": 1}
+estimate = schema.estimate_workspace(mode="arrow_text_output", **options)
+report, table = schema.coerce_arrow_text(
+    source, memory_budget=estimate.required_bytes, max_batches=1, max_output_bytes=16,
+    **options,
+)
+assert report.valid and report.managed_bytes == estimate.required_bytes
+assert table.to_pydict() == {"order_id": [42, 43]}
+```
 
 ## Working with a report
 
@@ -83,7 +112,7 @@ assert report.failure_summary == (
 
 Before using the sample indices to classify records, check `report.truncated`. A truncated report can omit affected rows, and a single row can contribute several issues. Use [complete row classification](#identify-every-invalid-row) when every row must be classified.
 
-Pass `summarize=True` to both the workspace estimate and the matching validation call. For Arrow, also pass the same `workers` ceiling. Reservations include fixed counter slots and applicable worker bookkeeping. Flat Arrow uses partition samples at small caps and a shared sample buffer with fill cursors at large caps. Thread stacks, scheduler runtime allocations, producer memory, and returned Python objects are outside managed capacity.
+Pass `summarize=True` to both the workspace estimate and the matching validation call. For Arrow, also pass the same `workers` ceiling. Reservations include fixed counter slots and applicable worker bookkeeping. Thread stacks, scheduler runtime allocations, producer memory, and returned Python objects are outside managed capacity.
 
 ## Identify every invalid row
 
