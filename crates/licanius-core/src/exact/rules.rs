@@ -125,6 +125,22 @@ impl<T: Copy + Default + Ord + Rem<Output = T> + FromStr> Ordered<T> {
         })
     }
 
+    fn decimal_row_check(&self, five: T) -> DecimalRowCheck {
+        if self.upper.is_some()
+            || self.equal.is_some()
+            || self.forbidden.is_some()
+            || !self.members.is_empty()
+        {
+            return DecimalRowCheck::Coefficient;
+        }
+        match (self.lower, self.divisor) {
+            (None, None) => DecimalRowCheck::Domain,
+            (Some(lower), None) if lower == T::default() => DecimalRowCheck::Nonnegative,
+            (None, Some(step)) if step == five => DecimalRowCheck::MultipleOfFive,
+            _ => DecimalRowCheck::Coefficient,
+        }
+    }
+
     #[inline]
     fn check(&self, value: T) -> Option<ErrorCode> {
         if self.lower.is_some_and(|lower| value < lower) {
@@ -377,6 +393,15 @@ impl Predicate {
     }
 }
 
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub enum DecimalRowCheck {
+    Domain,
+    MultipleOfFive,
+    Nonnegative,
+    Coefficient,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExactRules {
     format: Box<str>,
@@ -554,6 +579,20 @@ impl ExactRules {
             unreachable!("compiled interval rules")
         };
         rule.check(value)
+    }
+
+    /// Describes the coefficient work needed after validating a Python Decimal's domain.
+    #[doc(hidden)]
+    pub fn decimal_row_check(&self) -> DecimalRowCheck {
+        match &self.predicate {
+            Predicate::SmallDecimal { rules, .. } => rules.decimal_row_check(5),
+            Predicate::Decimal128 { rules, .. } => rules.decimal_row_check(5),
+            Predicate::Decimal256 { rules, .. } => rules.decimal_row_check(i256::from_i128(5)),
+            Predicate::Decimal256Divisibility { divisor, .. } if divisor.step == 5 => {
+                DecimalRowCheck::MultipleOfFive
+            }
+            _ => DecimalRowCheck::Coefficient,
+        }
     }
 
     pub fn check_decimal(&self, coefficient: i256) -> Option<Finding> {

@@ -212,6 +212,8 @@ Review date, time, timestamp and duration metadata and value domains first, then
 - **8A — correctness.** Verify all temporal units and widths, date and leap boundaries, whole-day Date64 values, time-of-day bounds, negative epochs, interval components and timezone metadata. Use a lossless oracle for decimal precision, scale, sign, extrema and rules through Decimal256. Cover nulls, checked overflow and deterministic primary findings. Reject unsupported rules or representations explicitly.
 - **8B — release evidence.** Verify strict native ingestion and rule coverage on installed Python wheels. Run the [1M-row ledger benchmark and controls](docs/phases/0.8.md#5-primary-benchmark-and-controls). Measure full-call and rule costs by width and unit, mixed-invalid inputs, compilation, managed workspace and RSS. Apply U1–U9. Carry the same layout fixtures forward to Node acceptance in 13E.
 
+**0.8.1 candidate.** The patch targets exact Python decimals with a domain-only field, a standalone nonnegative bound or a step of five coefficient units. Read the [candidate evidence](docs/releases/0.8.1.md) and [qualification gates](docs/phases/0.8.1.md#acceptance-gates).
+
 ## 0.9.0 — explicit Arrow text conversion
 
 > **User story** As a data engineer receiving Arrow columns as text, I want to check whether values convert exactly and request typed output when needed so I can identify invalid tokens before loading the batch.

@@ -27,23 +27,23 @@ Check `python --version` inside the environment. When activation is unavailable,
 The same installation works for JSON, including on native Windows ARM64.
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius==0.8.0"
+python -m pip install --only-binary=:all: "licanius==0.8.1"
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ~~~
 
-Expected output is `0.8.0`. [Validate Python dictionaries](QUICKSTART.md#python-records) · [Validate JSON](QUICKSTART.md#flat-json)
+Expected output is `0.8.1`. [Validate Python dictionaries](QUICKSTART.md#python-records) · [Validate JSON](QUICKSTART.md#flat-json)
 
 ### Arrow tables, batches, and streams
 
 The Arrow examples use the pinned PyArrow wheel. Check your platform in the table below before installing.
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius==0.8.0"
+python -m pip install --only-binary=:all: "licanius==0.8.1"
 python -m pip install --only-binary=:all: "pyarrow==23.0.1"
 python -c "from importlib.metadata import version; import licanius, pyarrow; print(version('licanius'), pyarrow.__version__)"
 ~~~
 
-Expected output is `0.8.0 23.0.1`. [Validate an Arrow table](QUICKSTART.md#arrow-tables)
+Expected output is `0.8.1 23.0.1`. [Validate an Arrow table](QUICKSTART.md#arrow-tables)
 
 ## Tested compatibility
 
@@ -74,11 +74,11 @@ Compatible CPU C Data or C Stream producers can also work. Test the actual produ
 
 Use a fresh virtual environment. Install [rustup](https://rustup.rs/) with Rust 1.96 and a host linker. On macOS use Xcode Command Line Tools. On Linux use your distribution's C toolchain and linker. On Windows use the matching MSVC Build Tools and a Windows SDK. Check `rustc --version` and `cargo --version` before building.
 
-Download `licanius-0.8.0.tar.gz` from the [PyPI release files](https://pypi.org/project/licanius/0.8.0/#files). From the directory containing the archive, build a wheel and install it with the same interpreter.
+Download `licanius-0.8.1.tar.gz` from the [PyPI release files](https://pypi.org/project/licanius/0.8.1/#files). From the directory containing the archive, build a wheel and install it with the same interpreter.
 
 ~~~bash
-python -m pip wheel --no-deps --wheel-dir wheelhouse licanius-0.8.0.tar.gz
-python -m pip install --no-index --find-links wheelhouse "licanius==0.8.0"
+python -m pip wheel --no-deps --wheel-dir wheelhouse licanius-0.8.1.tar.gz
+python -m pip install --no-index --find-links wheelhouse "licanius==0.8.1"
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ~~~
 
@@ -86,10 +86,10 @@ The build may fetch the pinned maturin backend and Rust crates. The first comman
 
 ## Install from a verified wheelhouse
 
-Download the wheel for the destination's interpreter, operating system, and architecture from the [PyPI release files](https://pypi.org/project/licanius/0.8.0/#files). Compare its SHA-256 with the tagged release manifest entry for that exact filename. Follow the [tagged checksum instructions](../releases/0.8.0.md#tagged-checksums) to find the manifest for the published build. Replace the placeholder below with the verified digest for your file before installing.
+Download the wheel for the destination's interpreter, operating system, and architecture from the [PyPI release files](https://pypi.org/project/licanius/0.8.1/#files). Compare its SHA-256 with the tagged release manifest entry for that exact filename. Follow the [publication record](../releases/0.8.1.md#publication) for the status of the tagged release manifest. Replace the placeholder below with the verified digest for your file before installing.
 
 ~~~text
-licanius==0.8.0 --hash=sha256:<digest-from-release-manifest>
+licanius==0.8.1 --hash=sha256:<digest-from-release-manifest>
 ~~~
 
 Save that line in `requirements-verified.txt` and run:

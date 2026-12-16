@@ -1,6 +1,6 @@
 # Compatibility and support
 
-This page describes the Licanius 0.8.0 interfaces and links to publication evidence by version. Use the documentation for the version you install.
+This page describes the Licanius 0.8.1 interfaces and links to publication evidence by version. Use the documentation for the version you install.
 
 | Area | Interface and evidence |
 |---|---|
@@ -14,7 +14,7 @@ The project currently provides public issue triage and a [security reporting rou
 
 ## Verify release artifacts
 
-Use the publication record for the version you install. The [0.8.0 publication record](../releases/0.8.0.md#publication) explains where to find the tagged release manifest and subsequent verification records. Compare the downloaded file's SHA-256 with the tagged manifest entry for that exact filename before installing from a [verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse).
+Use the publication record for the version you install. See [0.8.1 publication status](../releases/0.8.1.md#publication). The [0.8.0 publication record](../releases/0.8.0.md#publication) explains where to find the tagged release manifest and subsequent verification records. Compare the downloaded file's SHA-256 with the tagged manifest entry for that exact filename before installing from a [verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse).
 
 Earlier verification records include the [0.7.0 publication record](../releases/0.7.0.md#publication) and the [0.6.0 publication record](../releases/0.6.0.md#publication).
 

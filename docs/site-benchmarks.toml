@@ -15,3 +15,9 @@ kind = "exact_ledger"
 record = "docs/releases/0.8.0-performance-macos-arm64.json.gz"
 release_section = "docs/releases/0.8.0/#performance-qualification"
 host = "macOS ARM64"
+
+["0.8.1"]
+kind = "python_ledger"
+record = "docs/releases/0.8.1-macos-arm64.json.gz"
+release_section = "docs/releases/0.8.1/#performance-qualification"
+host = "macOS ARM64"
