@@ -60,7 +60,7 @@ The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI
 - **Options.** Attach predicates to reusable models or declare them at the compiled root. Compare identical canonical descriptors or introduce promotion rules across scalar types. Attribute failures to one operand or to the scope that owns the rule.
 - **Proposal.** Use immutable declarations supplied to compilation, external-name path segments and a single explicit list scope per item rule. Bind operands with matching canonical descriptors. Use three-valued compound evaluation for nullable operands and suppress rules after an operand representation failure. Emit each failed rule at its scope, ahead of descendants, with a stable ID and the existing summary grouping. [Phase 0.10 plan](phases/0.10.md)
 - **Consequences.** Runtime state is bounded by the compiled plan, active traversal, workers and diagnostic cap. Reused item definitions bind to the declared use site. Explicit output calls require predicate validity before returning normalized results.
-- **Review and evidence.** The phase implementation uses the existing nested traversal and a bounded merge with the inherited flat Arrow kernels. The release matrix, performance review, and U1–U9 acceptance remain open.
+- **Review and evidence.** The phase implementation uses the existing nested traversal and a bounded merge with the inherited flat Arrow kernels. The installed macOS candidate and primary workload have local evidence. The release matrix, wider performance review and U1–U9 acceptance remain open. [Candidate evidence](phases/0.10.md#7-local-candidate-evidence)
 
 ### ADR-039 — 2026-12-15 — Phase 0.9 Arrow text conversion contract
 

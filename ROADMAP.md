@@ -234,7 +234,7 @@ The [Phase 0.9 plan](docs/phases/0.9.md) describes public routes, the installed 
 
 Build on compiled scalar and nested schemas. Express typed comparisons and compound predicates between fields of the same row, including nested struct fields and sibling fields of the same list item.
 
-The [Phase 0.10 plan](docs/phases/0.10.md) proposes the public declarations, installed order workflow, exact operand matrix, route support and release evidence.
+The [Phase 0.10 plan](docs/phases/0.10.md) defines the public declarations, installed order workflow, exact operand matrix, route support and release evidence.
 
 - Resolve typed field paths and external aliases at compilation. Define compound outcomes for nullable and unavailable operands, with one bounded finding per failed declaration at the row or item path. Preserve independent leaf findings and existing explicit conversion semantics.
 - Bind each list rule to a single explicitly declared list of structs. Evaluate each present item at its logical position and reject ambiguous or cross-list references at compilation. [Nested field and list-item predicates](https://github.com/eddiethedean/licanius/issues/93)

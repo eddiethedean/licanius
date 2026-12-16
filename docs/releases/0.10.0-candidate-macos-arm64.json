@@ -1,0 +1,1407 @@
+{
+  "baseline_commit": "ac74012097d85a2693957be95f02136f896e5068",
+  "baseline_kind": "local release-profile wheel built from v0.9.0",
+  "baseline_sha256": "848704b52b10209eafe081b143b2c9c8718377d3e746b4ea8af29af6028fffbd",
+  "candidate_sha256": "6844d1c6e32eb552aef32c559ccd451aad329fb959271a218dac5f37b2ab3295",
+  "candidate_wheel": "licanius-0.10.0-cp311-abi3-macosx_11_0_arm64.whl",
+  "machine": "Mac mini, Apple M4 Pro, 24 GB",
+  "runs": [
+    {
+      "cap": 100,
+      "case": "primary",
+      "compiled_predicate_bytes": 1190,
+      "effective_workers": 1,
+      "engine": "predicates",
+      "licanius": "0.10.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "managed_bytes": 90928,
+      "median_rows_per_second": 4057186.037194253,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "nested_path": 25856,
+        "predicates": 8192,
+        "primitive_field_views": 0,
+        "report": 168,
+        "sample_records": 2400,
+        "schema_compatibility": 54312
+      },
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 219185152,
+        "delta_bytes": 49152,
+        "peak_bytes": 219234304
+      },
+      "samples_ns": [
+        246371708,
+        249660208,
+        243941250,
+        248423375,
+        246476250
+      ],
+      "source_bytes": 116000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "arrow-control-candidate",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.10.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "managed_bytes": 82736,
+      "median_rows_per_second": 7525589.317799233,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "nested_path": 25856,
+        "primitive_field_views": 0,
+        "report": 168,
+        "sample_records": 2400,
+        "schema_compatibility": 54312
+      },
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 219299840,
+        "delta_bytes": 32768,
+        "peak_bytes": 219332608
+      },
+      "samples_ns": [
+        132540959,
+        133072166,
+        131704417,
+        132879959,
+        134593167
+      ],
+      "source_bytes": 116000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "arrow-control-local-tag",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.9.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "managed_bytes": 81928,
+      "median_rows_per_second": 7829760.155733303,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "nested_path": 25856,
+        "primitive_field_views": 0,
+        "report": 160,
+        "sample_records": 1600,
+        "schema_compatibility": 54312
+      },
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 219643904,
+        "delta_bytes": 32768,
+        "peak_bytes": 219676672
+      },
+      "samples_ns": [
+        129572041,
+        127904041,
+        127717833,
+        127119209,
+        127222875
+      ],
+      "source_bytes": 116000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "count-component",
+      "engine": "pyarrow-count",
+      "licanius": "0.10.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "median_rows_per_second": 433714163.28297335,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 251592704,
+        "delta_bytes": 32768,
+        "peak_bytes": 251625472
+      },
+      "samples_ns": [
+        2305666,
+        2295416,
+        2313959,
+        2304083,
+        2323875
+      ],
+      "source_bytes": 116000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "rows-control-local-tag",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.9.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 32946,
+      "median_rows_per_second": 32389975.30264383,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "extra_key_samples": 29000,
+        "report": 744,
+        "row_field_slots": 2,
+        "sample_records": 3200,
+        "schema_compatibility": 0
+      },
+      "route": "rows",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 82264064,
+        "delta_bytes": 32768,
+        "peak_bytes": 82296832
+      },
+      "samples_ns": [
+        2947625,
+        3082959,
+        3092500,
+        3087375,
+        3096209
+      ],
+      "source_bytes": null,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "rows-control-candidate",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.10.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 32946,
+      "median_rows_per_second": 32332376.833851997,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "extra_key_samples": 29000,
+        "report": 744,
+        "row_field_slots": 2,
+        "sample_records": 3200,
+        "schema_compatibility": 0
+      },
+      "route": "rows",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 82313216,
+        "delta_bytes": 32768,
+        "peak_bytes": 82345984
+      },
+      "samples_ns": [
+        2890959,
+        3075417,
+        3133750,
+        3096833,
+        3092875
+      ],
+      "source_bytes": null,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "json-control-local-tag",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.9.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 1480811,
+      "median_rows_per_second": 21561212.93034564,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "extra_key_samples": 51600,
+        "json_duplicate_keys": 1163264,
+        "json_field_state": 2,
+        "json_parser_state": 33,
+        "json_string_scratch": 262144,
+        "report": 568,
+        "sample_records": 3200,
+        "schema_compatibility": 0
+      },
+      "route": "json",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 74465280,
+        "delta_bytes": 32768,
+        "peak_bytes": 74498048
+      },
+      "samples_ns": [
+        4650375,
+        4484334,
+        4637958,
+        4587917,
+        4657125
+      ],
+      "source_bytes": 3000000,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "json-control-candidate",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.10.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 1480811,
+      "median_rows_per_second": 22904260.192395784,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "extra_key_samples": 51600,
+        "json_duplicate_keys": 1163264,
+        "json_field_state": 2,
+        "json_parser_state": 33,
+        "json_string_scratch": 262144,
+        "report": 568,
+        "sample_records": 3200,
+        "schema_compatibility": 0
+      },
+      "route": "json",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 74579968,
+        "delta_bytes": 32768,
+        "peak_bytes": 74612736
+      },
+      "samples_ns": [
+        4113875,
+        4336750,
+        4366000,
+        4454542,
+        4430875
+      ],
+      "source_bytes": 3000000,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "arrow-text-control-local-tag",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.9.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 58130,
+      "median_rows_per_second": 43310348.531367734,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "primitive_field_views": 2106,
+        "report": 368,
+        "sample_records": 1600,
+        "schema_compatibility": 54056
+      },
+      "route": "arrow-text",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 106250240,
+        "delta_bytes": 32768,
+        "peak_bytes": 106283008
+      },
+      "samples_ns": [
+        2424708,
+        2258250,
+        2308917,
+        2350083,
+        2303584
+      ],
+      "source_bytes": 1300004,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "arrow-text-control-candidate",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.10.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 58162,
+      "median_rows_per_second": 39889649.27424772,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "primitive_field_views": 2106,
+        "report": 400,
+        "sample_records": 1600,
+        "schema_compatibility": 54056
+      },
+      "route": "arrow-text",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 106741760,
+        "delta_bytes": 32768,
+        "peak_bytes": 106774528
+      },
+      "samples_ns": [
+        2520667,
+        2515750,
+        2505375,
+        2506541,
+        2506916
+      ],
+      "source_bytes": 1300004,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "primary",
+      "compiled_predicate_bytes": 1190,
+      "effective_workers": 1,
+      "engine": "predicates",
+      "licanius": "0.10.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "managed_bytes": 90928,
+      "median_rows_per_second": 4027974.2813842134,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "nested_path": 25856,
+        "predicates": 8192,
+        "primitive_field_views": 0,
+        "report": 168,
+        "sample_records": 2400,
+        "schema_compatibility": 54312
+      },
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 219414528,
+        "delta_bytes": 49152,
+        "peak_bytes": 219463680
+      },
+      "samples_ns": [
+        246766375,
+        248420792,
+        249014042,
+        246911875,
+        248263750
+      ],
+      "source_bytes": 116000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "arrow-control-local-tag",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.9.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "managed_bytes": 81928,
+      "median_rows_per_second": 7911097.741707532,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "nested_path": 25856,
+        "primitive_field_views": 0,
+        "report": 160,
+        "sample_records": 1600,
+        "schema_compatibility": 54312
+      },
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 218939392,
+        "delta_bytes": 49152,
+        "peak_bytes": 218988544
+      },
+      "samples_ns": [
+        126684709,
+        126359916,
+        126281583,
+        126829125,
+        126404708
+      ],
+      "source_bytes": 116000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "arrow-control-candidate",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.10.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "managed_bytes": 82736,
+      "median_rows_per_second": 7573075.444870851,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "nested_path": 25856,
+        "primitive_field_views": 0,
+        "report": 168,
+        "sample_records": 2400,
+        "schema_compatibility": 54312
+      },
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 219398144,
+        "delta_bytes": 32768,
+        "peak_bytes": 219430912
+      },
+      "samples_ns": [
+        132082334,
+        130404000,
+        132616917,
+        132046750,
+        131402875
+      ],
+      "source_bytes": 116000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "count-component",
+      "engine": "pyarrow-count",
+      "licanius": "0.10.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "median_rows_per_second": 393255665.3394288,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 251658240,
+        "delta_bytes": 32768,
+        "peak_bytes": 251691008
+      },
+      "samples_ns": [
+        2259375,
+        2542417,
+        2542875,
+        2546042,
+        2571208
+      ],
+      "source_bytes": 116000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "rows-control-local-tag",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.9.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 32946,
+      "median_rows_per_second": 32740811.94594361,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "extra_key_samples": 29000,
+        "report": 744,
+        "row_field_slots": 2,
+        "sample_records": 3200,
+        "schema_compatibility": 0
+      },
+      "route": "rows",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 82083840,
+        "delta_bytes": 32768,
+        "peak_bytes": 82116608
+      },
+      "samples_ns": [
+        2873042,
+        2990417,
+        3054292,
+        3161333,
+        3181834
+      ],
+      "source_bytes": null,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "rows-control-candidate",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.10.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 32946,
+      "median_rows_per_second": 33479336.720772624,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "extra_key_samples": 29000,
+        "report": 744,
+        "row_field_slots": 2,
+        "sample_records": 3200,
+        "schema_compatibility": 0
+      },
+      "route": "rows",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 82493440,
+        "delta_bytes": 32768,
+        "peak_bytes": 82526208
+      },
+      "samples_ns": [
+        2986917,
+        2875500,
+        2977875,
+        3000208,
+        3000875
+      ],
+      "source_bytes": null,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "json-control-local-tag",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.9.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 1480811,
+      "median_rows_per_second": 21244764.7588443,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "extra_key_samples": 51600,
+        "json_duplicate_keys": 1163264,
+        "json_field_state": 2,
+        "json_parser_state": 33,
+        "json_string_scratch": 262144,
+        "report": 568,
+        "sample_records": 3200,
+        "schema_compatibility": 0
+      },
+      "route": "json",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 74514432,
+        "delta_bytes": 32768,
+        "peak_bytes": 74547200
+      },
+      "samples_ns": [
+        4450333,
+        4695125,
+        4707042,
+        4715708,
+        4750000
+      ],
+      "source_bytes": 3000000,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "json-control-candidate",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.10.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 1480811,
+      "median_rows_per_second": 23272050.267628577,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "extra_key_samples": 51600,
+        "json_duplicate_keys": 1163264,
+        "json_field_state": 2,
+        "json_parser_state": 33,
+        "json_string_scratch": 262144,
+        "report": 568,
+        "sample_records": 3200,
+        "schema_compatibility": 0
+      },
+      "route": "json",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 74629120,
+        "delta_bytes": 32768,
+        "peak_bytes": 74661888
+      },
+      "samples_ns": [
+        4214125,
+        4241584,
+        4376833,
+        4297000,
+        4331833
+      ],
+      "source_bytes": 3000000,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "arrow-text-control-local-tag",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.9.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 58130,
+      "median_rows_per_second": 43791618.459393345,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "primitive_field_views": 2106,
+        "report": 368,
+        "sample_records": 1600,
+        "schema_compatibility": 54056
+      },
+      "route": "arrow-text",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 106659840,
+        "delta_bytes": 32768,
+        "peak_bytes": 106692608
+      },
+      "samples_ns": [
+        2283542,
+        2199250,
+        2267250,
+        2285667,
+        2388333
+      ],
+      "source_bytes": 1300004,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "arrow-text-control-candidate",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.10.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 58162,
+      "median_rows_per_second": 43125140.96530453,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "primitive_field_views": 2106,
+        "report": 400,
+        "sample_records": 1600,
+        "schema_compatibility": 54056
+      },
+      "route": "arrow-text",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 106741760,
+        "delta_bytes": 49152,
+        "peak_bytes": 106790912
+      },
+      "samples_ns": [
+        2251375,
+        2303167,
+        2318833,
+        2331416,
+        2414625
+      ],
+      "source_bytes": 1300004,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "primary",
+      "compiled_predicate_bytes": 1190,
+      "effective_workers": 1,
+      "engine": "predicates",
+      "licanius": "0.10.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "managed_bytes": 90928,
+      "median_rows_per_second": 4014699.1464552893,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "nested_path": 25856,
+        "predicates": 8192,
+        "primitive_field_views": 0,
+        "report": 168,
+        "sample_records": 2400,
+        "schema_compatibility": 54312
+      },
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 219365376,
+        "delta_bytes": 49152,
+        "peak_bytes": 219414528
+      },
+      "samples_ns": [
+        253134500,
+        253310583,
+        249028209,
+        249084667,
+        248816625
+      ],
+      "source_bytes": 116000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "arrow-control-candidate",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.10.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "managed_bytes": 82736,
+      "median_rows_per_second": 7545876.590448182,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "nested_path": 25856,
+        "primitive_field_views": 0,
+        "report": 168,
+        "sample_records": 2400,
+        "schema_compatibility": 54312
+      },
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 219365376,
+        "delta_bytes": 32768,
+        "peak_bytes": 219398144
+      },
+      "samples_ns": [
+        131548500,
+        133616875,
+        132522708,
+        132082416,
+        133451875
+      ],
+      "source_bytes": 116000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "arrow-control-local-tag",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.9.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "managed_bytes": 81928,
+      "median_rows_per_second": 7892402.871650785,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "nested_path": 25856,
+        "primitive_field_views": 0,
+        "report": 160,
+        "sample_records": 1600,
+        "schema_compatibility": 54312
+      },
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 219103232,
+        "delta_bytes": 32768,
+        "peak_bytes": 219136000
+      },
+      "samples_ns": [
+        125257958,
+        126568708,
+        128323166,
+        126704125,
+        128123083
+      ],
+      "source_bytes": 116000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "count-component",
+      "engine": "pyarrow-count",
+      "licanius": "0.10.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "median_rows_per_second": 394568060.42573106,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 251396096,
+        "delta_bytes": 32768,
+        "peak_bytes": 251428864
+      },
+      "samples_ns": [
+        2468583,
+        2511834,
+        2534417,
+        2556417,
+        2551042
+      ],
+      "source_bytes": 116000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "rows-control-local-tag",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.9.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 32946,
+      "median_rows_per_second": 31047058.958675433,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "extra_key_samples": 29000,
+        "report": 744,
+        "row_field_slots": 2,
+        "sample_records": 3200,
+        "schema_compatibility": 0
+      },
+      "route": "rows",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 82198528,
+        "delta_bytes": 32768,
+        "peak_bytes": 82231296
+      },
+      "samples_ns": [
+        2988291,
+        3160250,
+        3220917,
+        3248583,
+        3256583
+      ],
+      "source_bytes": null,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "rows-control-candidate",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.10.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 32946,
+      "median_rows_per_second": 33468602.267497804,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "extra_key_samples": 29000,
+        "report": 744,
+        "row_field_slots": 2,
+        "sample_records": 3200,
+        "schema_compatibility": 0
+      },
+      "route": "rows",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 82411520,
+        "delta_bytes": 32768,
+        "peak_bytes": 82444288
+      },
+      "samples_ns": [
+        2796750,
+        2931834,
+        2987875,
+        3000583,
+        3013709
+      ],
+      "source_bytes": null,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "json-control-local-tag",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.9.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 1480811,
+      "median_rows_per_second": 21340918.180200152,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "extra_key_samples": 51600,
+        "json_duplicate_keys": 1163264,
+        "json_field_state": 2,
+        "json_parser_state": 33,
+        "json_string_scratch": 262144,
+        "report": 568,
+        "sample_records": 3200,
+        "schema_compatibility": 0
+      },
+      "route": "json",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 74612736,
+        "delta_bytes": 32768,
+        "peak_bytes": 74645504
+      },
+      "samples_ns": [
+        4452666,
+        4664625,
+        4685834,
+        4766834,
+        4729625
+      ],
+      "source_bytes": 3000000,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "json-control-candidate",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.10.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 1480811,
+      "median_rows_per_second": 22800898.90263834,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "extra_key_samples": 51600,
+        "json_duplicate_keys": 1163264,
+        "json_field_state": 2,
+        "json_parser_state": 33,
+        "json_string_scratch": 262144,
+        "report": 568,
+        "sample_records": 3200,
+        "schema_compatibility": 0
+      },
+      "route": "json",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 74596352,
+        "delta_bytes": 32768,
+        "peak_bytes": 74629120
+      },
+      "samples_ns": [
+        4078667,
+        4385792,
+        4403250,
+        4365959,
+        4455000
+      ],
+      "source_bytes": 3000000,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "arrow-text-control-local-tag",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.9.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 58130,
+      "median_rows_per_second": 41449351.17258142,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "primitive_field_views": 2106,
+        "report": 368,
+        "sample_records": 1600,
+        "schema_compatibility": 54056
+      },
+      "route": "arrow-text",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 106545152,
+        "delta_bytes": 32768,
+        "peak_bytes": 106577920
+      },
+      "samples_ns": [
+        2235917,
+        2379958,
+        2412583,
+        2433333,
+        2448083
+      ],
+      "source_bytes": 1300004,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "arrow-text-control-candidate",
+      "compiled_predicate_bytes": 0,
+      "effective_workers": 1,
+      "engine": "control",
+      "licanius": "0.10.0",
+      "logical_items": null,
+      "machine": "arm64",
+      "managed_bytes": 58162,
+      "median_rows_per_second": 43384738.46378112,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "primitive_field_views": 2106,
+        "report": 400,
+        "sample_records": 1600,
+        "schema_compatibility": 54056
+      },
+      "route": "arrow-text",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 106758144,
+        "delta_bytes": 32768,
+        "peak_bytes": 106790912
+      },
+      "samples_ns": [
+        2267750,
+        2307083,
+        2840084,
+        2253291,
+        2304958
+      ],
+      "source_bytes": 1300004,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "workspace-100k",
+      "compiled_predicate_bytes": 1190,
+      "effective_workers": 1,
+      "engine": "predicates",
+      "licanius": "0.10.0",
+      "logical_items": 400000,
+      "machine": "arm64",
+      "managed_bytes": 90928,
+      "median_rows_per_second": 4028292.145926011,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "nested_path": 25856,
+        "predicates": 8192,
+        "primitive_field_views": 0,
+        "report": 168,
+        "sample_records": 2400,
+        "schema_compatibility": 54312
+      },
+      "route": "arrow",
+      "rows": 100000,
+      "rss": {
+        "baseline_bytes": 114130944,
+        "delta_bytes": 49152,
+        "peak_bytes": 114180096
+      },
+      "samples_ns": [
+        24661667,
+        24887791,
+        25142791,
+        24824416,
+        24651542
+      ],
+      "source_bytes": 11600004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "workspace-5m",
+      "compiled_predicate_bytes": 1190,
+      "effective_workers": 1,
+      "engine": "predicates",
+      "licanius": "0.10.0",
+      "logical_items": 20000000,
+      "machine": "arm64",
+      "managed_bytes": 90928,
+      "median_rows_per_second": 4061359.6981295957,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "nested_path": 25856,
+        "predicates": 8192,
+        "primitive_field_views": 0,
+        "report": 168,
+        "sample_records": 2400,
+        "schema_compatibility": 54312
+      },
+      "route": "arrow",
+      "rows": 5000000,
+      "rss": {
+        "baseline_bytes": 683376640,
+        "delta_bytes": 49152,
+        "peak_bytes": 683425792
+      },
+      "samples_ns": [
+        1231114792,
+        1230776208,
+        1237954625
+      ],
+      "source_bytes": 580000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 0,
+      "case": "primary-cap-zero",
+      "compiled_predicate_bytes": 1190,
+      "effective_workers": 1,
+      "engine": "predicates",
+      "licanius": "0.10.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "managed_bytes": 8928,
+      "median_rows_per_second": 4006834.31304172,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "nested_path": 256,
+        "predicates": 8192,
+        "primitive_field_views": 0,
+        "report": 168,
+        "sample_records": 0,
+        "schema_compatibility": 312
+      },
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 219234304,
+        "delta_bytes": 32768,
+        "peak_bytes": 219267072
+      },
+      "samples_ns": [
+        249961166,
+        248728167,
+        251793041,
+        249573584,
+        247579916
+      ],
+      "source_bytes": 116000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "primary-workers-four",
+      "compiled_predicate_bytes": 1190,
+      "effective_workers": 1,
+      "engine": "predicates",
+      "licanius": "0.10.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "managed_bytes": 90928,
+      "median_rows_per_second": 4017622.6266913805,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 4,
+      "reservations": {
+        "nested_path": 25856,
+        "predicates": 8192,
+        "primitive_field_views": 0,
+        "report": 168,
+        "sample_records": 2400,
+        "schema_compatibility": 54312
+      },
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 219447296,
+        "delta_bytes": 49152,
+        "peak_bytes": 219496448
+      },
+      "samples_ns": [
+        247314625,
+        248903417,
+        249495959,
+        246729458,
+        249231625
+      ],
+      "source_bytes": 116000004,
+      "workload": "sparse"
+    },
+    {
+      "cap": 100,
+      "case": "valid",
+      "compiled_predicate_bytes": 1190,
+      "effective_workers": 1,
+      "engine": "predicates",
+      "licanius": "0.10.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "managed_bytes": 90928,
+      "median_rows_per_second": 4030929.320677559,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "nested_path": 25856,
+        "predicates": 8192,
+        "primitive_field_views": 0,
+        "report": 168,
+        "sample_records": 2400,
+        "schema_compatibility": 54312
+      },
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 219348992,
+        "delta_bytes": 32768,
+        "peak_bytes": 219381760
+      },
+      "samples_ns": [
+        250159416,
+        251842000,
+        247104792,
+        245512083,
+        248081750
+      ],
+      "source_bytes": 116000004,
+      "workload": "valid"
+    },
+    {
+      "cap": 100,
+      "case": "dense",
+      "compiled_predicate_bytes": 1190,
+      "effective_workers": 1,
+      "engine": "predicates",
+      "licanius": "0.10.0",
+      "logical_items": 4000000,
+      "machine": "arm64",
+      "managed_bytes": 90928,
+      "median_rows_per_second": 3747409.013302635,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "pyarrow": "23.0.1",
+      "python": "3.11.14",
+      "requested_workers": 1,
+      "reservations": {
+        "nested_path": 25856,
+        "predicates": 8192,
+        "primitive_field_views": 0,
+        "report": 168,
+        "sample_records": 2400,
+        "schema_compatibility": 54312
+      },
+      "route": "arrow",
+      "rows": 1000000,
+      "rss": {
+        "baseline_bytes": 219250688,
+        "delta_bytes": 32768,
+        "peak_bytes": 219283456
+      },
+      "samples_ns": [
+        266851042,
+        268737333,
+        266038125,
+        267791792,
+        266219208
+      ],
+      "source_bytes": 116000004,
+      "workload": "dense"
+    }
+  ],
+  "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+  "sdist_rebuilt_wheel_sha256": "15235f4dccb18c3f2d622890b5ab6d4726da538716b3cc12807bc1a0130c774f",
+  "sdist_sha256": "35584fcde168ccc6da61cdfb0c8a55d7039196ac50f8bb50999eff525a407caf",
+  "source_commit": "e34daaa5062af2eb733f1f1b6c7c4c736a68e935"
+}
