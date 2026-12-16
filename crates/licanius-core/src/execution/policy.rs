@@ -94,6 +94,36 @@ pub(super) fn active_partitions(
     )
 }
 
+pub(super) fn text_partitions(
+    schema: &CompiledSchema,
+    batch: &RecordBatch,
+    mapping: &[Option<PrimitiveType>],
+    max_workers: usize,
+    summarize: bool,
+) -> Result<usize, CoreError> {
+    if max_workers == 1 {
+        return Ok(1);
+    }
+    let mut work = estimated_work(schema, batch, summarize)?;
+    for (index, source) in mapping.iter().enumerate() {
+        let array = batch.column(index);
+        let present = array.len() - array.null_count();
+        let bytes = match source {
+            Some(PrimitiveType::Utf8) => {
+                utf8_validation_work::<i32>(array.as_ref(), present, PrimitiveType::Utf8)?
+            }
+            Some(PrimitiveType::LargeUtf8) => {
+                utf8_validation_work::<i64>(array.as_ref(), present, PrimitiveType::LargeUtf8)?
+            }
+            _ => 0,
+        };
+        work = work.saturating_add(bytes);
+    }
+    Ok((work / MIN_PARTITION_BYTES)
+        .clamp(1, max_workers)
+        .min(batch.num_rows()))
+}
+
 pub(super) fn partition(rows: usize, active: usize, index: usize) -> Range<usize> {
     let width = rows / active;
     let remainder = rows % active;

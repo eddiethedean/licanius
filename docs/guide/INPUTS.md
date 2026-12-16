@@ -5,12 +5,13 @@ Licanius checks flat and nested batches against a compiled schema. Reports give 
 | What you have | What to call | What you get |
 |---|---|---|
 | A CPU Arrow table, record batch, or finite stream | `validate_many` | A report across batches. Physical types, names, and column order must match. |
+| Flat CPU Arrow data with selected UTF-8 or Large UTF-8 columns to convert | `validate_arrow_text` or `coerce_arrow_text` | A coercibility report or a report and a bounded typed PyArrow table. Declare the source layout by external field name. |
 | Python dictionaries | `validate_row` or `validate_rows` | A report from one dictionary or a finite iterable. Key order is immaterial. |
 | One UTF-8 JSON array as exact `bytes` | `validate_json` | A report across element positions, or a document exception for bad framing or syntax. |
 | Python dictionaries or JSON that need scalar conversion | `validate_rows(..., coerce=True)` or `validate_json(..., coerce=True)` | Report on coercibility. Use `coerce_rows` or `coerce_json` when you need normalized rows. |
 | CSV or Parquet files | [CSV tutorial](CSV_RECORDS.md) or [Parquet tutorial](PARQUET.md) | Read through the producer, then validate dictionaries or an Arrow reader. |
 
-Use the [exact representation table](../phases/0.8.md#2-declarations-and-exact-domains) for units, ranges, timezone labels, precision, and scale. Temporal, calendar interval, and decimal leaves can be used in supported nested shapes. They still require exact Python values when coercion is enabled for other fields.
+Use the [exact representation table](../phases/0.8.md#2-declarations-and-exact-domains) for declared units, ranges, timezone labels, precision, and scale. Explicit coercion also accepts text for Date32, naive or UTC timestamps, and supported fixed-scale decimals. Python records and JSON support conversion at nested leaves. [Coercion support matrix](../phases/0.9.md#2-public-routes-and-support)
 
 ## Supported inputs and types
 
@@ -33,6 +34,6 @@ Arrow field names are case-sensitive and follow declaration order. For readable 
 
 ## Decide whether it fits
 
-Start with a representative fixture that includes nulls, invalid values, uncommon layouts, and the failure rate you expect. Check the accepted representations and compare the report to your expected counts. If your use case needs nested model construction, temporal or decimal conversion from text, unsupported coercions, or dataset-wide rules, handle that work in another component and pass a supported projection or representation to Licanius.
+Start with a representative fixture that includes nulls, invalid values, uncommon layouts, and the failure rate you expect. Check the accepted representations and compare the report to your expected counts. Prepare conversions outside the support matrix, nested model construction, and dataset-wide rules in your application.
 
 For throughput evaluation, match the inputs and reporting work on both paths. For deployment, account for the input, producers, and any materialized output alongside the validation reservation. [Choose benchmark evidence](../BENCHMARKS.md#choose-a-comparison) · [Production use](PRODUCTION.md) · [Compatibility policy](COMPATIBILITY.md)

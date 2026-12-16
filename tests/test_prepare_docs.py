@@ -22,8 +22,9 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     home = (destination / "README.md").read_text(encoding="utf-8")
     assert "[API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
-    assert "[Reproduction commands](benchmarks/README.md#phase-07-nested-competitor-benchmarks)" in home
-    assert "[Phase 0.7 measurements and raw data](docs/releases/0.7.0.md#installed-wheel-measurements)" in home
+    assert "[Reproduction commands](benchmarks/README.md#phase-09-arrow-text-conversion)" in home
+    assert "[0.9.0 measurements and raw data](docs/releases/0.9.0.md#local-benchmark-evidence)" in home
+    assert "[Nested JSON measurements](docs/releases/0.7.0.md#installed-wheel-measurements)" in home
     assert "[Roadmap](ROADMAP.md)" in home
     assert "[Platform matrix](docs/guide/INSTALL.md#tested-compatibility)" in home
     assert "[Coercion guide](docs/guide/COERCION.md)" in home
@@ -34,10 +35,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
     assert "[Documentation](README.md)" in home
     assert "https://licanius.readthedocs.io/en/" not in home
-    assert "[What's new in 0.5.0](docs/releases/0.5.0.md)" in home
-    assert "[What's new in 0.6.0](docs/releases/0.6.0.md)" in home
-    assert "[What's new in 0.7.0](docs/releases/0.7.0.md)" in home
-    assert "[What's new in 0.8.0](docs/releases/0.8.0.md)" in home
+    assert "[Release notes](docs/releases/0.9.0.md)" in home
+    assert "[explicit Arrow text conversion](#convert-arrow-text)" in home
     assert "[Timestamp and Decimal256 ledger example](docs/phases/0.8.md#1-installed-ledger-workflow)" in home
     assert "[Nested validation](#nested-validation)" in home
     assert "[Nested models and lists](docs/API.md#nested-models-and-lists-phase-07)" in home
@@ -47,6 +46,12 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert frontmatter["hide"] == ["navigation", "toc"]
     assert frontmatter["licanius_release"] == documentation_version(ROOT)
     assert (destination / f"docs/releases/{frontmatter['licanius_release']}.md").is_file()
+    publication = (destination / "docs/releases/0.9.0.md").read_text(encoding="utf-8").split(
+        "\n## Publication\n", 1
+    )[1]
+    assert "https://github.com/eddiethedean/licanius/releases/tag/v0.9.0" in publication
+    assert "https://pypi.org/pypi/licanius/0.9.0/json" in publication
+    assert "`manifest.json`" in publication and "`digests.sha256`" in publication
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
     for heading, previous_slug in (
         ("Python records", "quick-start"),
@@ -64,7 +69,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "native Windows ARM64" in install
     assert "[Python records quickstart](docs/guide/QUICKSTART.md#python-records)" in install
     assert [card["label"] for card in frontmatter["licanius_benchmark"]["cards"]] == [
-        "Validate 1M ledger rows",
+        "Check 1M Arrow text rows",
         "Failed cells",
         "Managed workspace",
     ]
@@ -329,20 +334,21 @@ def test_reference_documents_all_public_names_and_report_fields():
         if name == "check_schema":
             assert len(blocks) == 1
         elif name == "validate_json":
-            assert tabs == ["0.8.0 / 0.7.0 / 0.6.0"]
+            assert tabs == ["0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"]
             assert len(blocks) == 1
         elif name == "coerce_json":
-            assert tabs == ["0.8.0 / 0.7.0", "0.6.0"]
+            assert tabs == ["0.9.0 / 0.8.0 / 0.7.0", "0.6.0"]
             assert len(blocks) == 2
             assert "large_string_cache" not in blocks[1]
         elif name == "estimate_workspace":
-            assert tabs == ["0.8.0 / 0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
-            assert len(blocks) == 3
-            assert all("large_string_cache" not in block for block in blocks[1:])
-            assert "workers=" not in blocks[2]
-            assert "summarize=" not in blocks[2]
+            assert tabs == ["0.9.0", "0.8.0 / 0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
+            assert len(blocks) == 4
+            assert all("text_sources" not in block for block in blocks[1:])
+            assert all("large_string_cache" not in block for block in blocks[2:])
+            assert "workers=" not in blocks[3]
+            assert "summarize=" not in blocks[3]
         else:
-            assert tabs == ["0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
+            assert tabs == ["0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
             assert len(blocks) == 2
             assert "workers=" not in blocks[1]
             assert "summarize=" not in blocks[1]

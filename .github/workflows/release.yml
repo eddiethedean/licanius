@@ -3,6 +3,16 @@ on:
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      handoff_release_id:
+        description: Numeric ID of the staging draft containing the tested Apple Silicon archive
+        type: string
+        required: true
+      handoff_sha256:
+        description: SHA-256 printed by the local Apple Silicon build
+        type: string
+        required: true
 permissions:
   contents: read
 concurrency:
@@ -21,22 +31,90 @@ jobs:
         with:
           python-version: "3.12"
       - name: Check release tag and package versions
-        run: python scripts/release_artifacts.py check-tag "$GITHUB_REF_NAME"
-      - name: Check tagger is a release maintainer
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag ]]
+          python scripts/release_artifacts.py check-tag "$GITHUB_REF_NAME"
+      - name: Check release actors are maintainers
         env:
           RELEASE_ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           RELEASE_MAINTAINERS: ${{ vars.RELEASE_MAINTAINERS || github.repository_owner }}
-        run: python scripts/release_artifacts.py check-maintainer "$RELEASE_ACTOR" "$RELEASE_MAINTAINERS"
+        run: |
+          python scripts/release_artifacts.py check-maintainer "$RELEASE_ACTOR" "$RELEASE_MAINTAINERS"
+          python scripts/release_artifacts.py check-maintainer "$TRIGGERING_ACTOR" "$RELEASE_MAINTAINERS"
       - name: Check tagged commit is on main
         run: |
           git fetch --no-tags origin main:refs/remotes/origin/main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
-  checks:
+  apple-silicon-handoff:
     needs: validate
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # GitHub's Releases API requires push access to read draft releases.
+    permissions:
+      contents: write
+    outputs:
+      wheel_sha256: ${{ steps.verify.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download the approved staging asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_RELEASE_ID: ${{ inputs.handoff_release_id }}
+          HANDOFF_SHA256: ${{ inputs.handoff_sha256 }}
+        run: |
+          [[ "$HANDOFF_RELEASE_ID" =~ ^[0-9]+$ && "$HANDOFF_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          staging_tag="apple-silicon-handoff-$GITHUB_REF_NAME"
+          asset_name=licanius-apple-silicon-handoff.zip
+          asset_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/$HANDOFF_RELEASE_ID" |
+            jq -er --arg tag "$staging_tag" --arg sha "$GITHUB_SHA" --arg name "$asset_name" '
+              select(.draft and .tag_name == $tag and .target_commitish == $sha)
+              | [.assets[] | select(.name == $name and .state == "uploaded" and .size > 0 and .size <= 67108864)]
+              | select(length == 1) | .[0].id
+            ')"
+          [[ "$asset_id" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" \
+            -H 'Accept: application/octet-stream' > "$asset_name"
+      - name: Verify commit, wheel and test evidence
+        id: verify
+        env:
+          HANDOFF_SHA256: ${{ inputs.handoff_sha256 }}
+        run: |
+          wheel_digest="$(python scripts/macos_handoff.py verify licanius-apple-silicon-handoff.zip \
+            --sha256 "$HANDOFF_SHA256" --commit "$GITHUB_SHA" --wheel-dir verified-wheel)"
+          printf 'sha256=%s\n' "$wheel_digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos-aarch64
+          path: verified-wheel/*.whl
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apple-silicon-handoff-evidence
+          path: licanius-apple-silicon-handoff.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  checks:
+    needs: [validate, apple-silicon-handoff]
+    if: >-
+      ${{ !cancelled() && needs.validate.result == 'success' &&
+          (github.event_name == 'push' ||
+           (needs.apple-silicon-handoff.result == 'success' && needs.apple-silicon-handoff.outputs.wheel_sha256 != '')) }}
     uses: ./.github/workflows/ci.yml
     with:
       upload_artifacts: true
+      macos_targets: ${{ vars.RELEASE_MACOS_INTEL == 'true' && 'all' || 'arm64' }}
+      apple_silicon_sha256: ${{ needs.apple-silicon-handoff.outputs.wheel_sha256 || '' }}
 
   publish-preflight:
     name: Check publishing prerequisites
@@ -49,6 +127,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Verify the remote tag still identifies the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" \
+            -H 'Accept: application/vnd.github.sha')"
+          if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::The remote tag no longer identifies the approved release commit."
+            exit 1
+          fi
       - name: Check registry credentials are present
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
@@ -102,7 +190,8 @@ jobs:
         run: cargo publish --locked --no-verify --registry crates-io -p licanius-python
 
   publish:
-    needs: publish-preflight
+    needs: [publish-preflight, apple-silicon-handoff]
+    if: ${{ !cancelled() && needs.publish-preflight.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -119,8 +208,11 @@ jobs:
           name: release-distributions
           path: release
       - name: Verify tested release distributions
+        env:
+          MACOS_TARGETS: ${{ vars.RELEASE_MACOS_INTEL == 'true' && 'all' || 'arm64' }}
+          APPLE_SILICON_SHA256: ${{ needs.apple-silicon-handoff.outputs.wheel_sha256 }}
         run: |
-          python scripts/release_artifacts.py verify release
+          python scripts/release_artifacts.py verify release --macos "$MACOS_TARGETS" --apple-silicon-sha256 "$APPLE_SILICON_SHA256"
           cat release/manifest.json
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

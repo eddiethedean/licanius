@@ -46,6 +46,8 @@ def homepage_benchmark(root: Path, release_version: str) -> dict | None:
         return nested_json_benchmark(release_version, selection, evidence)
     if selection["kind"] == "exact_ledger":
         return exact_ledger_benchmark(release_version, selection, evidence)
+    if selection["kind"] == "arrow_text":
+        return arrow_text_benchmark(release_version, selection, evidence)
     if selection["kind"] == "python_ledger":
         return python_ledger_benchmark(release_version, selection, evidence)
     if selection["kind"] != "flat_json":
@@ -169,6 +171,27 @@ def python_ledger_benchmark(release_version: str, selection: dict, evidence: dic
         "context": (
             f"Installed candidate on {selection['host']}. The call checked prepared Python dictionaries "
             f"with exact timestamps and decimals and retained {retained:,} details."
+        ),
+        "evidence": selection["release_section"],
+    }
+
+
+def arrow_text_benchmark(release_version: str, selection: dict, evidence: dict) -> dict:
+    if evidence["licanius"] != release_version or evidence["suite"] != "qualification":
+        raise ValueError("Homepage Arrow text benchmark requires the matching candidate evidence")
+    primary = "report-1000000-utf8-sparse-unique-1"
+    capacity, = {process[primary]["managed_bytes"] for process in evidence["trials"]}
+    milliseconds = evidence["metrics"][primary]["median_ns"] / 1_000_000
+    return {
+        "title": f"{release_version} Arrow text benchmark",
+        "cards": [
+            {"label": "Check 1M Arrow text rows", "value": f"{milliseconds:.3f} ms"},
+            {"label": "Failed cells", "value": "1,000"},
+            {"label": "Managed workspace", "value": f"{capacity:,} bytes"},
+        ],
+        "context": (
+            f"Qualification wheel on {selection['host']}. One worker checked prepared "
+            "Arrow UTF-8 against UInt64 and retained the first 100 findings."
         ),
         "evidence": selection["release_section"],
     }

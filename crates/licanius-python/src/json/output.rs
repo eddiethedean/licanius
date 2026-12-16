@@ -213,6 +213,7 @@ impl<'py> JsonOutputBuilder<'py> {
             OutputValue::Null => self.py.None(),
             OutputValue::Text(text) => self.cache.box_text(self.py, text)?,
             OutputValue::Scalar(value) => box_scalar(self.py, value)?,
+            OutputValue::Rich(value) => crate::rich_text::box_rich(self.py, value)?.unbind(),
         });
         Ok(())
     }
@@ -308,6 +309,7 @@ impl<'py, const SLOTS: usize> Output for PythonOutput<'py, '_, SLOTS> {
     fn leaf(&self, index: usize, leaf: OutputValue<'_>) -> PyResult<Self::Value> {
         match leaf {
             OutputValue::Null => Ok(self.0.None().into_bound(self.0)),
+            OutputValue::Rich(value) => crate::rich_text::box_rich(self.0, value),
             OutputValue::Text(text) => self.2.text(self.0, index, text.as_bytes()),
             OutputValue::Scalar(ScalarValue::Float(value)) => self.2.float(self.0, value),
             OutputValue::Scalar(value) => {

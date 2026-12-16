@@ -217,6 +217,38 @@ impl ExactRow {
     }
 }
 
+pub(super) fn check_or_convert<const COERCE: bool>(
+    exact: &ExactRow,
+    value: &Bound<'_, PyAny>,
+    rules: &ExactRules,
+) -> PyResult<(
+    Option<Finding>,
+    Option<licanius_core::text_conversion::HostValue>,
+)> {
+    if COERCE && let Ok(text) = value.cast_exact::<pyo3::types::PyString>() {
+        use licanius_core::text_conversion::{parse_host, supports_rich};
+        if supports_rich(rules.layout()) {
+            if text.as_any().len()? > 128 {
+                return Ok((Some(ErrorCode::InvalidToken.into()), None));
+            }
+            let token = match text.to_str() {
+                Ok(token) => token,
+                Err(err)
+                    if err.is_instance_of::<pyo3::exceptions::PyUnicodeEncodeError>(value.py()) =>
+                {
+                    return Ok((Some(ErrorCode::InvalidToken.into()), None));
+                }
+                Err(err) => return Err(err),
+            };
+            return Ok(match parse_host(token, rules) {
+                Ok(output) => (None, Some(output)),
+                Err(code) => (Some(code.into()), None),
+            });
+        }
+    }
+    Ok((exact.check(value, rules)?, None))
+}
+
 fn mismatch() -> PyResult<Option<Finding>> {
     Ok(Some(ErrorCode::TypeMismatch.into()))
 }
@@ -240,25 +272,8 @@ fn calendar_days(value: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
     let year = attribute(value, intern!(py, "year"))?;
     let month = attribute(value, intern!(py, "month"))?;
     let day = attribute(value, intern!(py, "day"))?;
-    if !(1..=9999).contains(&year) || !(1..=12).contains(&month) {
-        return Ok(None);
-    }
-    let previous = year - 1;
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let month_starts = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365];
-    let month_start = month_starts[month as usize - 1];
-    let days_in_month = month_starts[month as usize] - month_start + i64::from(leap && month == 2);
-    if !(1..=days_in_month).contains(&day) {
-        return Ok(None);
-    }
-    Ok(Some(
-        365 * previous + previous / 4 - previous / 100
-            + previous / 400
-            + month_start
-            + i64::from(leap && month > 2)
-            + day
-            - 1
-            - 719_162,
+    Ok(licanius_core::text_conversion::calendar_days(
+        year, month, day,
     ))
 }
 

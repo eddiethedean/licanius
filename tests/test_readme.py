@@ -11,6 +11,7 @@ def test_readme_python_examples(capsys):
     expected = (
         ("", True),  # Nested Python, Arrow, and JSON
         ("3 1", True),
+        ("", True),  # Explicit Arrow text conversion
         ("2 True\n1 reading lower_bound", False),
         ("", False),
         ("", False),
@@ -23,13 +24,34 @@ def test_readme_python_examples(capsys):
         assert ("pa" in namespace) == uses_arrow
 
 
-def test_readme_nested_json_benchmark_matches_candidate_evidence():
+def test_readme_arrow_text_benchmark_matches_qualification_evidence():
     import gzip
     import json
 
     root = Path(__file__).resolve().parents[1]
     readme = (root / "README.md").read_text(encoding="utf-8")
-    section = readme.split("</a>Benchmarks\n", 1)[1].split("\n## ", 1)[0]
+    benchmarks = (root / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
+    config = tomllib.loads((root / "docs/site-benchmarks.toml").read_text(encoding="utf-8"))
+    with gzip.open(root / config["0.9.0"]["record"], "rt") as handle:
+        evidence = json.load(handle)
+    report = "report-1000000-utf8-sparse-unique-1"
+    output = "output-1000000-utf8-valid-unique-1"
+    for key in (report, output):
+        milliseconds = evidence["metrics"][key]["median_ns"] / 1e6
+        assert f"**{milliseconds:.3f} ms**" in readme
+        assert f"**{milliseconds:.3f} ms**" in benchmarks
+    capacity, = {trial[report]["managed_bytes"] for trial in evidence["trials"]}
+    assert f"**{capacity:,} managed bytes**" in readme
+    assert f"**{capacity:,} managed bytes**" in benchmarks
+    retained, = {trial[output]["retained_arrow_bytes"] for trial in evidence["trials"]}
+    assert f"{retained:,} bytes of converted values" in readme
+
+
+def test_nested_json_candidate_evidence():
+    import gzip
+    import json
+
+    root = Path(__file__).resolve().parents[1]
     config = tomllib.loads((root / "docs/site-benchmarks.toml").read_text(encoding="utf-8"))
     evidence_path = root / config["0.7.0"]["record"]
     with gzip.open(evidence_path, "rt") as handle:
@@ -43,20 +65,12 @@ def test_readme_nested_json_benchmark_matches_candidate_evidence():
         next(case for case in session["cases"] if case["workload"] == "json_output" and case["variant"] == "valid")
         for session in sessions
     ]
-    for cases, route in (
-        (primary, "candidate/native_json"),
-        (repeated, "candidate/native_json"),
-        (repeated, "candidate/msgspec_typed_dict"),
-    ):
-        samples = [case["summary"][route]["median_ns"] / 1e6 for case in cases]
-        assert f"{min(samples):.3f}–{max(samples):.3f} ms" in section
     runs = [run for case in primary for run in case["runs"]["candidate/native_json"]]
     assert {(run["findings"], len(run["retained_findings"])) for run in runs} == {(500, 100)}
     cases = evidence["workspace"]["cases"]
     compact = [case for case in cases if case["workload"] == "compact"]
     assert {case["rows"] for case in compact} == {100_000, 1_000_000, 5_000_000}
     capacity, = {run["managed_bytes"] for case in compact for run in case["runs"]["candidate/native_json"]}
-    assert f"**{capacity:,} bytes**" in section
     reference = evidence["published_flat_reference"]["results"]["published"]["managed_bytes"]
     assert capacity <= reference
     default_output = {run["managed_bytes"] for case in repeated for run in case["runs"]["candidate/native_json"]}
@@ -114,6 +128,9 @@ def test_readme_badges_and_hosted_guide_links():
     }
     assert f"[Documentation]({docs_url})" in intro
     assert next(url for name, _, url in badges if name == "Documentation status") == docs_url
+    assert next(image for name, image, _ in badges if name == "Documentation status").endswith(
+        f"?version=v{docs_version}"
+    )
     for path in ("docs/BENCHMARKS/", "docs/API/", "docs/guide/RESOURCES/"):
         assert docs_url + path in readme
     for link in re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", readme):

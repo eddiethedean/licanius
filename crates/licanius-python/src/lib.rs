@@ -11,6 +11,7 @@ mod native_schema;
 mod nested_schema;
 mod protocol;
 mod reports;
+mod rich_text;
 mod rows;
 mod scalar_declarations;
 

@@ -4,7 +4,7 @@ The current Python and Rust release path starts by merging a finished version to
 
 ## Release steps
 
-1. Finish the phase or patch plan and its required checks. Update the changelog and set the same final numeric version in `pyproject.toml`, `Cargo.toml`, and `Cargo.lock`. Use `0.x.0` for a completed feature phase and increment the patch component for an approved follow-up within that phase. Update the exact `licanius-core` dependency version in `crates/licanius-python/Cargo.toml` to match. Point the README's hosted documentation links and the package's `Documentation` and `Changelog` URLs at the same Read the Docs version. Before tagging, add the new version's `#publication` link to the release index and the compatibility guide. Use the [release record template](releases/TEMPLATE.md) for the version's evidence page. In PR CI, verify all tested wheel targets, the source-archive rebuild, the assembled nine-file distribution bundle, and the Cargo package dry run. For Phase 0.2 candidate evidence, the optional `release-benchmarks` PR label runs the benchmark suite on its own ephemeral Ubuntu runner, independently of the build/test jobs. PR checks use no publishing credentials. Merge to `main` only after gates and CI pass.
+1. Finish the phase or patch plan and its required checks. Update the changelog and set the same final numeric version in `pyproject.toml`, `Cargo.toml`, and `Cargo.lock`. Use `0.x.0` for a completed feature phase and increment the patch component for an approved follow-up within that phase. Update the exact `licanius-core` dependency version in `crates/licanius-python/Cargo.toml` to match. Point the README's hosted documentation links and the package's `Documentation` and `Changelog` URLs at the same Read the Docs version. Before tagging, add the new version's `#publication` link to the release index and the compatibility guide. Use the [release record template](releases/TEMPLATE.md) for the version's evidence page. In PR CI, verify the selected wheel targets, the source-archive rebuild, the assembled distribution bundle, and the Cargo package dry run. For Phase 0.2 candidate evidence, the optional `release-benchmarks` PR label runs the benchmark suite on its own ephemeral Ubuntu runner, independently of the build/test jobs. PR checks use no publishing credentials. Merge to `main` only after gates and CI pass.
 2. Once per repository, create the PyPI project and add a project-scoped token as the repository Actions secret `PYPI_API_TOKEN`. Add a crates.io API token as repository Actions secret `CARGO_REGISTRY_TOKEN` with permission to publish `licanius-core` and `licanius-python`, including first publication when applicable. Set the Actions variable `RELEASE_MAINTAINERS` to a comma-separated list of GitHub usernames allowed to publish by tagging; if unset, only the repository owner is allowed. Protect `v*` tags so only release maintainers can create them. The active [Maintainer release tags ruleset](https://github.com/eddiethedean/licanius/rules/28511381) limits creation to the owner, matching the default workflow allowlist; if maintainers are added, update both this ruleset and the variable.
 3. From the release commit, create and push the matching tag. Substitute the approved version for `X.Y.Z`.
 
@@ -15,7 +15,7 @@ The current Python and Rust release path starts by merging a finished version to
 
    Activate the matching version in Read the Docs and wait for its public build. [Versioned docs setup](DOCUMENTATION.md#read-the-docs-setup-one-time)
 
-4. The tag workflow checks the version, verifies the tagger is on the release-maintainer allowlist, and confirms the tagged commit is on `main`. It then runs the full CI matrix, tests the source archive, and verifies and retains the eight wheels, sdist, and hash manifest for 30 days. The shared publishing preflight checks registry credentials, version availability, and anonymous access to the tagged documentation pages and anchors linked from the README and package metadata. If the docs check fails, run `python scripts/check_published_docs.py --verify-navigation` from the tagged checkout once the site is live, then select **Re-run failed jobs**. After the preflight passes, the PyPI job uploads the verified bundle. The crates.io jobs publish `licanius-core` and then `licanius-python` once the matching core is indexed.
+4. The tag workflow checks the version, verifies the tagger is on the release-maintainer allowlist, and confirms the tagged commit is on `main`. It then tests the source archive and verifies the seven required wheels for Linux, Windows, and Apple Silicon. When the Intel Mac job is enabled, it verifies that eighth wheel before publication. The workflow retains the distributions and hash manifest for 30 days. The shared publishing preflight checks registry credentials, version availability, and anonymous access to the tagged documentation pages and anchors linked from the README and package metadata. If the docs check fails, run `python scripts/check_published_docs.py --verify-navigation` from the tagged checkout once the site is live, then select **Re-run failed jobs**. After the preflight passes, the PyPI job uploads the verified bundle. The crates.io jobs publish `licanius-core` and then `licanius-python` once the matching core is indexed.
 5. After PyPI and both crates.io uploads succeed, the workflow checks that the remote tag still points to the tested commit and publishes a GitHub Release. It includes generated change notes and links to the packages, versioned documentation, release evidence, and workflow run. The job uses the built-in Actions token with repository contents write access.
 6. Confirm the GitHub Release is public, verify the version and files on PyPI, install the Python package in a clean environment, and confirm both crate versions on crates.io.
 
@@ -47,7 +47,7 @@ CI verifies that each wheel and the sdist contain the declared license and notic
 
 Use the pull request's successful **CI** run. Open its `release-distributions` artifact and choose the wheel that matches your operating system, architecture, and Linux libc where applicable. The `manifest.json` records the tested commit, version, and SHA-256 for each file. A pull-request run usually records GitHub's test-merge commit. Compare it with the commit in the CI checkout log.
 
-This example uses the macOS ARM64 wheel. Set `run_id` to the CI run ID and set `wheel_name` to the exact filename from the manifest. GitHub CLI requires access to the run artifacts.
+This example uses the macOS ARM64 wheel. For a PR run without macOS jobs, choose a wheel listed in the manifest and use a matching platform. Set `run_id` to the CI run ID and set `wheel_name` to the exact filename from the manifest. GitHub CLI requires access to the run artifacts.
 
 ```bash
 run_id=123456789
@@ -78,6 +78,39 @@ VERIFY_WHEEL
 
 For PowerShell, use the environment's `Scripts\python.exe` and the wheel selected for your Windows architecture. Compare the installed version with the version printed from the manifest. For Arrow examples, add the compatible PyArrow wheel from [Install and compatibility](guide/INSTALL.md#arrow-tables-batches-and-streams) to this environment.
 
+## Manual Apple Silicon wheel handoff
+
+Use this fallback when the hosted Apple Silicon job cannot run. A release maintainer approves the exact commit on `main` and the archive digest. The fallback keeps the normal Linux and Windows checks, source rebuild, package verification, and publishing preflight. It also keeps the Intel job if `RELEASE_MACOS_INTEL=true`.
+
+1. On a native Apple Silicon Mac, use a trusted checkout at the approved commit. Install the pinned Rust toolchain and standard ARM64 CPython 3.11, 3.12, 3.13, and 3.14. In a terminal at the repository root, set `tag` and `commit` to the protected release tag and the full approved Git SHA. Run:
+
+   ```sh
+   archive=/tmp/licanius-apple-silicon-handoff.zip
+   python3 scripts/macos_handoff.py build --commit "$commit" --output "$archive"
+   ```
+
+   The script builds from a fresh detached checkout of that commit, sets the macOS 11.0 ARM64 deployment target, and installs the same wheel into four isolated Python environments. It runs the normal macOS build-interpreter, dependency-free, stress, and CPython 3.12–3.14 tests. If needed, pass explicit interpreter paths with `--python3.11`, `--python3.12`, `--python3.13`, or `--python3.14`. Save the printed SHA-256.
+
+2. Create a **separate staging draft** that targets the exact approved SHA. Leave the draft unpublished. Use the filename from the command above.
+
+   ```sh
+   staging_tag="apple-silicon-handoff-$tag"
+   gh release create "$staging_tag" "$archive" --target "$commit" --draft \
+     --title "Apple Silicon handoff for $tag" --notes "CI staging only"
+   handoff_id=$(gh release view "$staging_tag" --json databaseId --jq .databaseId)
+   ```
+
+3. After the release workflow is merged to the default branch and the protected version tag exists, wait for the normal tagged run to finish or cancel it while it is still waiting for the hosted runner. Confirm no artifacts for the version have been published. Set `archive_sha256` to the digest saved from the local build, then dispatch the release workflow on the existing tag.
+
+   ```sh
+   gh workflow run release.yml --ref "$tag" \
+     -f handoff_release_id="$handoff_id" -f handoff_sha256="$archive_sha256"
+   ```
+
+   The manual run uses the same per-tag concurrency group as the automatic run. It checks the maintainer, the protected tag and `main` ancestry, the staging draft's target, and the archive SHA-256. It compares the recorded commit, source tree, and package version with its tagged checkout. It checks the wheel filename, ABI, licenses, README metadata, digest, and required passing test reports. Only the verified wheel enters the distribution bundle. CI retains the handoff evidence separately and checks the wheel's digest again before PyPI upload. After the release succeeds, the staging draft can be removed.
+
+The handoff relies on the maintainer's approval of the locally built bytes. The checked metadata and report hashes bind the submitted files to that approval. CI cannot independently attest how the Mac compiled the wheel.
+
 ## Verify the public install and docs
 
 After the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching source ref. The check installs the exact public PyPI wheel in a fresh environment, runs the README and documentation examples, and checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
@@ -98,12 +131,14 @@ Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.1
 | Linux glibc AArch64 | aarch64-unknown-linux-gnu | ubuntu-24.04-arm | manylinux_2_28 |
 | Linux musl x86_64 | x86_64-unknown-linux-musl | ubuntu-24.04 | musllinux_1_2 |
 | Linux musl AArch64 | aarch64-unknown-linux-musl | ubuntu-24.04-arm | musllinux_1_2 |
-| macOS Intel | x86_64-apple-darwin | macos-15-intel | Native macOS |
-| macOS Apple Silicon | aarch64-apple-darwin | macos-latest | macOS 11.0+ ARM64 |
+| macOS Intel (opt-in) | x86_64-apple-darwin | macos-15-intel | Native macOS |
+| macOS Apple Silicon | aarch64-apple-darwin | macos-15 | macOS 11.0+ ARM64 |
 | Windows x86_64 | x86_64-pc-windows-msvc | windows-2022 | win_amd64 |
 | Windows ARM64 | aarch64-pc-windows-msvc | windows-11-arm | win_arm64 |
 
-The macOS Apple Silicon job uses the standard ARM64 hosted `macos-latest` runner. The wheel targets macOS 11.0 and later through `MACOSX_DEPLOYMENT_TARGET=11.0`. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
+Regular commit and PR CI run the six Linux and Windows wheel jobs by default. Use the `macos-wheels` label on a PR or the `macos_wheels` input on a manual CI run to include both Mac jobs. Tagged release CI always requires the Apple Silicon job. Set the repository Actions variable `RELEASE_MACOS_INTEL` to `true` before tagging to require the Intel job as well. The publish job verifies the selected wheels before uploading to PyPI. Intel Mac users can [build from source](guide/INSTALL.md#build-from-source) if their release has no wheel. The manifest lists the files built and tested in that run.
+
+The macOS Apple Silicon job uses the standard ARM64 hosted `macos-15` runner. The wheel targets macOS 11.0 and later through `MACOSX_DEPLOYMENT_TARGET=11.0`. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
 
 Linux wheels use Zig for portable libc compatibility. Musl wheels are installed and tested in matching-architecture Alpine containers pinned by image index digest. Other wheels are tested on native runners. The matrix tests CPython 3.11 and 3.14 on each supported runner where available. Windows ARM64 builds the stable-ABI wheel and smoke-tests it with native CPython 3.14. The release workflow pins the PyPI publishing action by commit SHA.
 

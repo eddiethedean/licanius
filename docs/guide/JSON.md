@@ -46,7 +46,7 @@ issue = report.errors[0]
 assert (issue.row, issue.field, issue.code) == (1, "quantity", "lower_bound")
 ~~~
 
-JSON integer tokens retain their decimal magnitude until the declared target is checked. Strict mode distinguishes integer tokens from fraction or exponent tokens, even when a token such as 1e0 has an integral value. Explicit coercion enables the released scalar conversion rules.
+JSON integer tokens retain their decimal magnitude until the declared target is checked. Strict mode distinguishes integer tokens from fraction or exponent tokens, even when a token such as 1e0 has an integral value. Explicit coercion also accepts JSON strings for Date32, naive or UTC timestamps, and supported fixed-scale decimals, including at nested leaves. Strict JSON rejects schemas containing temporal or decimal fields. [Exact text conversions](COERCION.md#dates-timestamps-and-decimals)
 
 Each object is checked against its declared schema. Keys remain required when their values are nullable. A non-object element of the top-level array produces one `invalid_row` finding. Within each object, declared-field findings come first, followed by unexpected keys in source order. Reports contain exact counts and a deterministic detail prefix without retaining input bytes or values.
 

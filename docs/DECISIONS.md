@@ -49,8 +49,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-036 | accepted; implementation in PR, release evidence pending | Flat JSON APIs, exact input boundary, parser limits, duplicate-key handling and benchmark target. |
 | ADR-037 | accepted; implementation in PR, release evidence pending | Nested Python, Arrow and JSON routes, typed paths, schema bounds and installed evidence. |
 | ADR-038 | implemented in 0.8.0 | Keep Arrow temporal and decimal parameters exact across native validation and Python declarations. |
+| ADR-039 | implemented in candidate; release evidence pending | Explicit Arrow text source layouts, bounded typed table output and exact rich text domains for 0.9. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-039 — 2026-12-15 — Phase 0.9 Arrow text conversion contract
+
+- **Context.** A caller may need a complete coercibility report or an owned typed result. The source's physical text layout and the target schema must both be explicit. Arrow and Python outputs have different exact timestamp domains.
+- **Options.** Carry source layout in the target schema or supply it with each explicit call. Return a typed stream or a single table after validation finishes.
+- **Decision.** Select mapped UTF-8 layouts per call by external name. Provide separate report-only and typed-table calls. Use batch and converted-buffer limits on materialization, share validated unmapped buffers with retained ownership, and apply the exact normalized output domain when checking coercibility. Keep temporal and decimal text to the documented grammar and target subset. [Phase 0.9 plan](phases/0.9.md)
+- **Consequences.** Explicit JSON coercion admits the supported rich text subset. Strict JSON retains its schema preflight. Both Arrow calls require the same representable field layouts. Shared buffers require stable backing through the lifetime of the last output view. The output charge covers converted buffers, while a shared column can retain a larger source allocation.
+- **Review and evidence.** See the [candidate verification record](releases/0.9.0.md) for local installed-wheel evidence. Release matrix verification and maintainer approval are pending.
 
 ### ADR-038 — 2026-12-14 — Exact temporal and decimal domains
 

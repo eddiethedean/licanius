@@ -447,11 +447,22 @@ impl NestedRows<'_> {
                         .schema
                         .exact_rules(*index)
                         .ok_or_else(|| internal_error("missing prepared exact rules"))?;
-                    if let Some(finding) = exact.check(value, rules)? {
+                    let (finding, replacement) =
+                        super::check_or_convert::<COERCE>(exact, value, rules)?;
+                    if let Some(finding) = finding {
                         workspace.record_finding(root_field, finding, path_len)?;
                         return Ok((false, None));
                     }
-                    return Ok((true, None));
+                    let replacement = if OUTPUT && build_output {
+                        replacement
+                            .map(|value_out| {
+                                crate::rich_text::box_rich(value.py(), value_out).map(Bound::unbind)
+                            })
+                            .transpose()?
+                    } else {
+                        None
+                    };
+                    return Ok((true, replacement));
                 }
                 let rule = config.row_rules[*index];
                 let (code, replacement) = if let Some(code) = rule.check_prepared::<COERCE>(value) {

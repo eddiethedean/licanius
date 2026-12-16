@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0
+
+- Add explicit Arrow text validation and typed table output over UTF-8 and Large UTF-8 sources.
+- Add exact Date32, timestamp and fixed-scale decimal text conversion to supported Arrow, Python record and JSON paths.
+- See the [release notes and distribution verification](docs/releases/0.9.0.md).
+
 ## 0.8.1
 
 Published on December 15, 2026 (December 16 UTC) to PyPI, crates.io, and GitHub. All 25 applicable tag workflow jobs and the public installation and documentation smoke test passed. [Publication and verified artifacts](docs/releases/0.8.1.md#publication)

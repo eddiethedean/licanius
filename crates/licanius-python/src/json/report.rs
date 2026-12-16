@@ -46,7 +46,7 @@ pub(super) fn render(
     let conversion_bytes = workspace.output_bytes;
     let string_scratch_bytes = workspace.reader.string_scratch.capacity();
     let duplicate_key_bytes = workspace.reader.key_bytes();
-    let parser_state_bytes = workspace.reader.frame_bytes();
+    let parser_state_bytes = workspace.reader.frame_bytes() + workspace.exact_bytes;
     let text_scratch_bytes = workspace.pattern.bytes();
     let managed_bytes = workspace
         .checked_managed_bytes()
@@ -112,7 +112,10 @@ pub(super) fn render_nested(
         workspace.reader.string_scratch.capacity(),
     )?;
     report.set_item("json_duplicate_key_bytes", workspace.reader.key_bytes())?;
-    report.set_item("json_parser_state_bytes", workspace.reader.frame_bytes())?;
+    report.set_item(
+        "json_parser_state_bytes",
+        workspace.reader.frame_bytes() + workspace.exact_bytes,
+    )?;
     report.set_item("row_mode", true)?;
     report.set_item("json_mode", true)?;
     report.set_item(

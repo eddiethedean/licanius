@@ -10,6 +10,10 @@ on:
         description: Run the 0.5.1 Linux x86-64 performance gates
         type: boolean
         default: false
+      macos_wheels:
+        description: Include both macOS wheel jobs
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       upload_artifacts:
@@ -17,6 +21,14 @@ on:
         required: false
         type: boolean
         default: false
+      macos_targets:
+        description: macOS wheel targets (none, arm64, or all)
+        type: string
+        default: none
+      apple_silicon_sha256:
+        description: SHA-256 from the approved Apple Silicon handoff job
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -93,8 +105,32 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  wheel-matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.wheels.outputs.include }}
+      macos: ${{ steps.wheels.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Select wheel targets
+        id: wheels
+        env:
+          MACOS_TARGETS: ${{ inputs.macos_targets || ((inputs.macos_wheels || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'macos-wheels'))) && 'all') || 'none' }}
+          APPLE_SILICON_SHA256: ${{ inputs.apple_silicon_sha256 }}
+        run: |
+          args=()
+          if [[ -n "$APPLE_SILICON_SHA256" ]]; then
+            args+=(--supplied-apple-silicon)
+          fi
+          python scripts/release_artifacts.py wheel-matrix --macos "$MACOS_TARGETS" "${args[@]}" >> "$GITHUB_OUTPUT"
+          printf 'macos=%s\n' "$MACOS_TARGETS" >> "$GITHUB_OUTPUT"
+
   release-wheel:
     name: Wheel (${{ matrix.name }})
+    needs: wheel-matrix
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
@@ -102,55 +138,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: manylinux-x86_64
-            runner: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            architecture: x64
-            python: "3.11"
-            compatibility: manylinux_2_17
-          - name: manylinux-aarch64
-            runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            architecture: arm64
-            python: "3.11"
-            compatibility: manylinux_2_28
-          - name: musllinux-x86_64
-            runner: ubuntu-24.04
-            target: x86_64-unknown-linux-musl
-            architecture: x64
-            python: "3.11"
-            compatibility: musllinux_1_2
-          - name: musllinux-aarch64
-            runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-            architecture: arm64
-            python: "3.11"
-            compatibility: musllinux_1_2
-          - name: macos-x86_64
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
-            architecture: x64
-            python: "3.11"
-            compatibility: ""
-          - name: macos-aarch64
-            runner: macos-latest
-            target: aarch64-apple-darwin
-            architecture: arm64
-            python: "3.11"
-            compatibility: ""
-          - name: windows-x86_64
-            runner: windows-2022
-            target: x86_64-pc-windows-msvc
-            architecture: x64
-            python: "3.11"
-            compatibility: ""
-          - name: windows-arm64
-            runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
-            architecture: arm64
-            python: "3.14"
-            compatibility: ""
+        include: ${{ fromJSON(needs.wheel-matrix.outputs.include) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v6
@@ -197,7 +185,7 @@ jobs:
           python -c "import importlib.util as u; assert u.find_spec('pyarrow') is None"
           python -m pytest -q tests/test_phase_06.py tests/test_prepare_docs.py::test_dependency_free_docs \
             tests/test_phase_07_rows.py tests/test_phase_07_json.py tests/test_phase_07_oracle.py \
-            tests/test_phase_08_rows.py
+            tests/test_phase_08_rows.py tests/test_phase_09.py
       - name: Install and test on the build interpreter
         if: ${{ !startsWith(matrix.name, 'musllinux-') && matrix.name != 'windows-arm64' }}
         shell: bash
@@ -278,7 +266,7 @@ jobs:
           python -c "import importlib.util as u; assert u.find_spec(\"pyarrow\") is None"
           python -m pytest -q -p no:cacheprovider tests/test_phase_06.py tests/test_prepare_docs.py::test_dependency_free_docs \
             tests/test_phase_07_rows.py tests/test_phase_07_json.py tests/test_phase_07_oracle.py \
-            tests/test_phase_08_rows.py
+            tests/test_phase_08_rows.py tests/test_phase_09.py
           python -m pip install -r requirements-test.txt
           pytest_status=0
           python -m pytest -q -p no:cacheprovider || pytest_status=$?
@@ -339,7 +327,7 @@ jobs:
           retention-days: 30
 
   release-bundle:
-    needs: [python-ci, documentation, release-wheel, source-distribution]
+    needs: [python-ci, documentation, wheel-matrix, release-wheel, source-distribution]
     if: ${{ inputs.upload_artifacts || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
@@ -352,9 +340,12 @@ jobs:
           pattern: dist-*
           path: tested
       - name: Assemble and verify release distributions
+        env:
+          MACOS_TARGETS: ${{ needs.wheel-matrix.outputs.macos }}
+          APPLE_SILICON_SHA256: ${{ inputs.apple_silicon_sha256 }}
         run: |
-          python scripts/release_artifacts.py prepare tested release
-          python scripts/release_artifacts.py verify release
+          python scripts/release_artifacts.py prepare tested release --macos "$MACOS_TARGETS"
+          python scripts/release_artifacts.py verify release --macos "$MACOS_TARGETS" --apple-silicon-sha256 "$APPLE_SILICON_SHA256"
           cat release/manifest.json
       - uses: actions/upload-artifact@v4
         with:

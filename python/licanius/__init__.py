@@ -507,6 +507,19 @@ NegativeInt = Annotated[Int64, Lt(0)]
 NonPositiveInt = Annotated[Int64, Le(0)]
 
 
+def _text_source_layouts(mapping: object, field_count: int) -> dict[str, str]:
+    if type(mapping) is not dict or not mapping:
+        raise InvalidOptionError("text_sources must be a nonempty exact dict")
+    if len(mapping) > field_count:
+        raise InvalidOptionError("text_sources contains an unknown field")
+    layouts: dict[str, str] = {}
+    for key, descriptor in mapping.items():
+        if type(key) is not str or (descriptor is not Utf8 and descriptor is not LargeUtf8):
+            raise InvalidOptionError("text_sources requires exact field names and Utf8 or LargeUtf8")
+        layouts[key] = "Utf8" if descriptor is Utf8 else "LargeUtf8"
+    return layouts
+
+
 class CompiledSchema:
     """Immutable compiled schema. Construct instances with ``Model.compile()``."""
 
@@ -550,6 +563,7 @@ class CompiledSchema:
         workers: int = 1,
         summarize: bool = False,
         large_string_cache: bool = False,
+        text_sources: dict[str, type[Utf8] | type[LargeUtf8]] | None = None,
     ) -> WorkspaceEstimate:
         cap = _option_int("max_errors", max_errors)
         workers = _workers_option(workers)
@@ -557,12 +571,27 @@ class CompiledSchema:
         if type(large_string_cache) is not bool:
             raise InvalidOptionError("large_string_cache must be an exact bool")
         if type(mode) is not str or mode not in {
-            "arrow", "rows", "rows_coerce", "rows_output",
+            "arrow", "arrow_text", "arrow_text_output", "rows", "rows_coerce", "rows_output",
             "json", "json_coerce", "json_output",
         }:
-            raise InvalidOptionError("mode must be arrow, rows, rows_coerce, rows_output, json, json_coerce, or json_output")
+            raise InvalidOptionError("unknown workspace mode")
         if mode.startswith("json") and summarize:
             raise InvalidOptionError("summarize is unavailable for JSON workspace modes")
+        if mode in ("arrow_text", "arrow_text_output"):
+            if large_string_cache:
+                raise InvalidOptionError("large_string_cache requires nested JSON output")
+            layouts = _text_source_layouts(text_sources, len(self.fields))
+            try:
+                data = self._native_schema.estimate_arrow_text(
+                    layouts, mode, cap, workers, summarize,
+                )
+            except MemoryError:
+                raise
+            except Exception as error:
+                raise _translate_native_error(error) from error
+            return _workspace_estimate_from_native(data, mode, workers)
+        if text_sources is not None:
+            raise InvalidOptionError("text_sources requires an Arrow text workspace mode")
         if mode != "arrow" and workers != 1:
             raise InvalidOptionError("row modes require workers=1")
         try:
@@ -619,6 +648,70 @@ class CompiledSchema:
         except Exception as error:
             raise _translate_native_error(error, annotation_aliases=self._annotation_aliases) from error
         return _report_from_native(data)
+
+    def validate_arrow_text(
+        self,
+        source: object,
+        *,
+        text_sources: dict[str, type[Utf8] | type[LargeUtf8]],
+        max_errors: int = 100,
+        memory_budget: int = 64 * 1024**2,
+        max_batches: int | None = None,
+        workers: int = 1,
+        summarize: bool = False,
+    ) -> ValidationReport:
+        """Check explicitly selected Arrow text columns without materializing output."""
+        report, _ = self._arrow_text(
+            source, text_sources, max_errors, memory_budget, max_batches, workers, summarize, None,
+        )
+        return report
+
+    def coerce_arrow_text(
+        self,
+        source: object,
+        *,
+        text_sources: dict[str, type[Utf8] | type[LargeUtf8]],
+        max_output_bytes: int,
+        max_batches: int,
+        max_errors: int = 100,
+        memory_budget: int = 64 * 1024**2,
+        workers: int = 1,
+        summarize: bool = False,
+    ) -> tuple[ValidationReport, object | None]:
+        """Return a report and an atomically validated PyArrow table, or None on findings."""
+        return self._arrow_text(
+            source, text_sources, max_errors, memory_budget,
+            _option_int("max_batches", max_batches), workers, summarize,
+            _option_int("max_output_bytes", max_output_bytes),
+        )
+
+    def _arrow_text(
+        self,
+        source: object,
+        text_sources: dict[str, type[Utf8] | type[LargeUtf8]],
+        max_errors: int,
+        memory_budget: int,
+        max_batches: int | None,
+        workers: int,
+        summarize: bool,
+        max_output_bytes: int | None,
+    ) -> tuple[ValidationReport, object | None]:
+        cap = _option_int("max_errors", max_errors)
+        budget = _option_int("memory_budget", memory_budget)
+        workers = _workers_option(workers)
+        _summary_option(summarize)
+        if max_batches is not None:
+            max_batches = _option_int("max_batches", max_batches)
+        layouts = _text_source_layouts(text_sources, len(self.fields))
+        try:
+            data, output = self._native_schema.arrow_text(
+                source, layouts, cap, budget, max_batches, workers, summarize, max_output_bytes,
+            )
+        except (MemoryError, ImportError):
+            raise
+        except Exception as error:
+            raise _translate_native_error(error, annotation_aliases=self._annotation_aliases) from error
+        return _report_from_native(data), output
 
     def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False, summarize: bool = False) -> ValidationReport:
         _summary_option(summarize)

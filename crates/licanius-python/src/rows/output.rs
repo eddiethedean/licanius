@@ -1,5 +1,5 @@
 //! Materialize changed rows after validation and share unchanged input objects.
-use licanius_core::ScalarValue;
+use licanius_core::{ScalarValue, text_conversion::HostConverted};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PySlice, PyString};
 
@@ -9,7 +9,7 @@ use crate::errors::internal_error;
 pub(super) fn changed_dictionary<'py>(
     dictionary: &Bound<'py, PyDict>,
     field_keys: &[Py<PyString>],
-    conversions: &[Option<ScalarValue>],
+    conversions: &[Option<HostConverted>],
     changed_count: usize,
     all_keys_identical: bool,
     schema_order: bool,
@@ -47,7 +47,11 @@ pub(super) fn changed_dictionary<'py>(
     }
 }
 
-fn box_scalar(py: Python<'_>, value: ScalarValue) -> PyResult<Bound<'_, PyAny>> {
+fn box_scalar(py: Python<'_>, value: HostConverted) -> PyResult<Bound<'_, PyAny>> {
+    let value = match value {
+        HostConverted::Rich(value) => return crate::rich_text::box_rich(py, value),
+        HostConverted::Scalar(value) => value,
+    };
     match value {
         ScalarValue::Unsigned(value) => value
             .into_pyobject(py)

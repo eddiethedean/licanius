@@ -25,7 +25,7 @@ assert (report.errors[0].row, report.errors[0].code) == (1, "lower_bound")
 - Physical types, column names and order must match exactly. Names are case-sensitive; missing, extra, or duplicate columns reject. A nullable metadata flag does not change the declared value-nullability rule.
 - A record root must be a plain struct without null rows. An extension name marker at the root raises `UnsupportedInputError`. A child extension on a matched field reports a physical-type mismatch. Extension metadata payloads may be binary. Flat integer, float, and Boolean columns support explicit dictionary or run-end storage. Dates, times, timestamps, durations, calendar intervals, and decimals require unencoded storage. Text and binary support 32- and 64-bit offsets. Nested schemas use `Struct` and standard 32-bit-offset `List` with unencoded leaves. Stacked encodings, GPU or device-only exports, and raw pointer integers are unsupported.
 - Dictionary and run-end buffers, and text and binary offsets, must have native alignment. Unaligned flat fixed-width values can require a temporary aligned copy outside the managed workspace.
-- Licanius consumes one batch at a time and releases its acquired ownership on return or failure. Keep all buffers stable (including writable aliases) throughout validation. The caller and producer must not mutate them concurrently. Exporters may allocate while exposing buffers; zero-copy applies to compatible buffers received by Licanius, not to arbitrary producer conversion or to all process allocations.
+- Licanius consumes one batch at a time. Report-only calls and failed normalization calls release their acquired owners before returning. Keep all buffers and writable aliases stable throughout validation. If a normalized table shares a buffer, keep its backing storage stable until the last output view is released. Exporters may allocate when exposing buffers.
 
 ### Temporal, calendar interval, and decimal buffers
 
@@ -81,11 +81,17 @@ Call `check_schema(table.schema)` when metadata is already available. It checks 
 
 The default is to consume to observed exhaustion. `max_batches` counts batches, including empty ones; a C Array counts as one batch, even when empty. For a generic stream, reaching the limit can trigger one additional pull to determine exhaustion. An extra batch is released, not validated, and `LimitExceededError` is raised. No partial success report is returned. See [limits and memory](RESOURCES.md).
 
-Arrow validation remains strict when using multiple workers. Use the [Python coercion path](COERCION.md) for already-decoded text or numeric conversion. Polars frames can use the Arrow path when they export a compatible CPU layout. Try the [Polars producer example](#validate-a-polars-dataframe) for a fixed-width layout.
+`validate_many` remains strict at every worker count. Polars frames can use the Arrow path when they export a compatible CPU layout. Try the [Polars producer example](#validate-a-polars-dataframe) for a fixed-width layout.
+
+## Explicit Arrow text conversion
+
+Call `validate_arrow_text` for a report, or `coerce_arrow_text` for a report and a typed PyArrow table. Both methods require a supported flat, unencoded schema. Pass a `text_sources` dictionary from external field names to `Utf8` or `LargeUtf8`. Each selected column must have the specified offset width. Other fields follow their strict declarations. Use any compatible CPU producer for report-only validation. PyArrow is required for the table.
+
+The output call requires integer ceilings for `max_batches` and `max_output_bytes`. A report with findings returns `None` for the table. Converted buffers are owned by the table. A table, chunk, or slice of an unmapped column can keep source storage alive, even after the original table or reader has been dropped. Keep any writable aliases stable until all sharing views are released. [Runnable Arrow order example](../phases/0.9.md#1-installed-order-workflow) · [Supported targets and layouts](../phases/0.9.md#2-public-routes-and-support) · [Output limits](RESOURCES.md#arrow-text-output-limits)
 
 ## Native partitions
 
-For flat schemas, pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. Above cap 1,024, partitions count failures and a single call-wide buffer retains the ordered detail prefix. A worker request is a ceiling. `report.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.simd_backends` identifies the kernels that actually ran, including the portable fallback.
+For flat schemas, pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. For `validate_many` above cap 1,024, partitions can count failures and a single call-wide buffer retains the ordered detail prefix. The Arrow text methods scan serially above that cap. Typed conversion builds output serially after validation of each batch. A worker request is a ceiling. `report.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.simd_backends` identifies the kernels that actually ran, including the portable fallback.
 
 ```python
 import pyarrow as pa
@@ -106,7 +112,7 @@ assert tuple((group.code, group.count) for group in report.failure_summary) == (
 )
 ```
 
-Nested Arrow scans run serially. They report one effective worker for nonempty input and zero for empty input. The caller thread exports, imports, and releases Arrow owners with Python attached. Native scanning runs without the GIL. Keep backing buffers stable until the call returns, including writable NumPy aliases. Licanius checks signals between batches and periodically during nested scans. A blocked producer pull must return before validation can continue. Concurrent callers reserve independent workspaces.
+Nested Arrow scans run serially. They report one effective worker for nonempty input and zero for empty input. The caller thread handles export and import with Python attached. Native scanning runs without the GIL. Follow the [buffer lifetime rules](#input-and-ownership) for writable aliases, including NumPy views. Licanius checks signals between batches and periodically during nested scans. A blocked producer pull must return before validation can continue. Concurrent callers reserve independent workspaces.
 
 ## Text and binary columns
 

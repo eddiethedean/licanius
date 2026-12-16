@@ -1,17 +1,18 @@
 # API reference
 
-This reference covers Licanius 0.8.0, including CPU Arrow data, Python records, and JSON. Use the version tabs where older signatures differ. PyArrow is optional and is only needed when you use it as an Arrow producer.
+This reference covers Licanius 0.9.0, including CPU Arrow data, Python records, and JSON. PyArrow is optional and is required for typed Arrow output.
 
 | Task | Method |
 |---|---|
 | Validate a CPU Arrow table, batch, or stream | [validate_many](#validate_many) |
+| Check Arrow UTF-8 columns and optionally return typed data | [validate_arrow_text and coerce_arrow_text](#validate_arrow_text-and-coerce_arrow_text) |
 | Validate one Python record or an iterable | [validate_row](#validate_row) or [validate_rows](#validate_rows) |
 | Return normalized Python records | [coerce_rows](#coerce_rows) |
 | Validate or normalize a JSON array of records | [validate_json](#validate_json), [coerce_json](#coerce_json) |
 | Check Arrow metadata without scanning values | [check_schema](#check_schema) |
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.8.0 release notes](releases/0.8.0.md) for the changes in this version.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.9.0 release notes](releases/0.9.0.md) for changes and verification.
 
 ## Models and descriptors
 
@@ -45,7 +46,7 @@ Use `Ticks(n)` with temporal constraints and `Coefficient(n)` with decimal const
 
 `YearMonthInterval(months)`, `DayTimeInterval(days, milliseconds)`, and `MonthDayNanoInterval(months, days, nanoseconds)` represent independent signed components. `Eq`, `Ne`, and `OneOf` use the component tuple. Apply integer rules with `Component(name, rule)`, for example `Component("days", Ge(0))`. A read-only `ValidationIssue.component` identifies the first failing component in physical order. Other findings have `component=None`. Component findings retain the interval's path and the summary group for its existing error code.
 
-`validate_many` and `check_schema` support these unencoded leaves in flat schemas and in supported nested structs and lists. `validate_row`, `validate_rows`, and `coerce_rows` require exact Python values for these leaves, including when coercion is enabled on older fields. `validate_json` and `coerce_json` raise `SchemaError` for schemas containing these types. See the [ledger example](phases/0.8.md#1-installed-ledger-workflow) and the [exact domain table](phases/0.8.md#2-declarations-and-exact-domains).
+`validate_many` and `check_schema` support these unencoded leaves in flat schemas and in supported nested structs and lists. Strict Python validation requires exact host values. Explicit Python and JSON coercion accept text for [the supported Date32, timestamp and decimal subset](phases/0.9.md#python-and-json-entry-points). Strict JSON raises `SchemaError` for schemas containing temporal and decimal fields. See the [ledger example](phases/0.8.md#1-installed-ledger-workflow) and the [exact domain table](phases/0.8.md#2-declarations-and-exact-domains).
 
 ## Example setup
 
@@ -67,7 +68,7 @@ records = [{"value": 2}, {"value": 0}]
 
 ### Nested models and lists (Phase 0.7)
 
-Annotate a field with another `ValidationModel` or a required-key `TypedDict` to declare a fixed struct. Use evaluated types in functional `TypedDict` declarations, including nested type arguments. See [declaration scopes](guide/SCHEMAS.md) for deferred annotations. Use `list[T]` for a homogeneous list, including nested lists, nullable items and lists of structs. Reuse the compiled declaration across routes that support its types and storage. For example, binary leaves work with Python records and Arrow. JSON accepts numeric, Boolean, and text leaves.
+Annotate a field with another `ValidationModel` or a required-key `TypedDict` to declare a fixed struct. Use evaluated types in functional `TypedDict` declarations, including nested type arguments. See [declaration scopes](guide/SCHEMAS.md) for deferred annotations. Use `list[T]` for a homogeneous list, including nested lists, nullable items and lists of structs. Reuse the compiled declaration across routes that support its types and storage. Binary leaves work with Python records and Arrow. Strict JSON accepts numeric, Boolean, and text leaves. Explicit JSON coercion also supports the [exact text conversion subset](phases/0.9.md#python-and-json-entry-points).
 
 ```python
 from typing import Annotated
@@ -127,7 +128,7 @@ Construct using `Model.compile()`. `fields` is the tuple of declared Python fiel
 
 ### validate_many
 
-=== "0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_many(
@@ -169,9 +170,17 @@ report = schema.validate_many(table, max_errors=0, summarize=True)
 assert report.error_count == 1 and report.errors == ()
 ```
 
+### validate_arrow_text and coerce_arrow_text
+
+`validate_arrow_text(source, *, text_sources, max_errors=100, memory_budget=64 * 1024**2, max_batches=None, workers=1, summarize=False)` returns a report. Use a supported flat, unencoded schema and pass a nonempty exact `dict` mapping external field names to the `Utf8` or `LargeUtf8` descriptor. The chosen offset width must match the source. Unmapped fields use their strict declarations.
+
+`coerce_arrow_text(source, *, text_sources, max_output_bytes, max_batches, max_errors=100, memory_budget=64 * 1024**2, workers=1, summarize=False)` returns `(report, table)`. A report with findings carries `None` in place of the table. Both required ceilings count across the entire call. The byte ceiling covers converted value buffers and the declared nullable bitmap charge. Shared unmapped buffers keep their source owners alive through the last output view. [Installed order example and support matrix](phases/0.9.md#1-installed-order-workflow) · [Ownership and limits](phases/0.9.md#4-ownership-diagnostics-and-limits)
+
+Both methods retain the existing Arrow exception taxonomy, batch limit probe, capped order and summaries. An unavailable PyArrow dependency raises `ImportError` on the output path before export. Use `estimate_workspace(mode="arrow_text", text_sources=...)` or `mode="arrow_text_output"` with the same cap, worker and summary options.
+
 ### validate_row
 
-=== "0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_row(
@@ -211,7 +220,7 @@ assert (report.errors[0].row, report.errors[0].code) == (0, "lower_bound")
 
 ### validate_rows
 
-=== "0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_rows(
@@ -253,7 +262,7 @@ assert report.rows_examined == 2 and report.errors[0].row == 1
 
 ### coerce_rows
 
-=== "0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     coerce_rows(
@@ -303,7 +312,7 @@ assert report.valid and normalized == [{"value": 2}]
 
 ### validate_json
 
-=== "0.8.0 / 0.7.0 / 0.6.0"
+=== "0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"
 
     ~~~text
     validate_json(
@@ -316,15 +325,15 @@ assert report.valid and normalized == [{"value": 2}]
     ) -> ValidationReport
     ~~~
 
-**Inputs** Exact built-in `bytes` containing one UTF-8 JSON array. Version 0.6.0 supports flat schemas. Starting in 0.7.0, JSON also supports nested declarations. JSON accepts integer, float, Boolean, and text leaves. The source is borrowed for the call. `coerce=True` checks scalar conversions and returns a report. Strings, byte subclasses, mutable buffers, memory views, paths, and file-like objects are unsupported.
+**Inputs** Exact built-in `bytes` containing one UTF-8 JSON array. Version 0.6.0 supports flat schemas. Starting in 0.7.0, JSON also supports nested declarations. Strict mode accepts integer, float, Boolean, and text leaves. With `coerce=True`, 0.9.0 also accepts JSON strings for Date32, naive or UTC timestamps, and supported fixed-scale decimals, including at nested leaves. The source is borrowed for the call. Strings, byte subclasses, mutable buffers, memory views, paths, and file-like objects are unsupported. [Exact conversion support and grammar](phases/0.9.md#python-and-json-entry-points)
 
 **Returns** A `ValidationReport` with zero-based array row indices, exact counts, and the deterministic capped prefix. Non-object array elements produce one `invalid_row` finding. Missing keys, nullability, declared value rules and unexpected keys follow the compiled schema. Strict mode is the default. JSON reports have no grouped summary and the methods have no `summarize` option.
 
-**Raises** `JsonDocumentError` for malformed framing or JSON, invalid UTF-8, duplicate decoded keys, unpaired surrogate keys, or trailing input. It carries `code` and a zero-based `byte_offset`. Key checks apply in ignored subtrees. `LimitExceededError` reports parser ceilings or a caller-supplied `max_rows`. Unsupported binary and Arrow encoding declarations raise `SchemaError`. [JSON diagnostics and limits](guide/JSON_DIAGNOSTICS.md)
+**Raises** `JsonDocumentError` for malformed framing or JSON, invalid UTF-8, duplicate decoded keys, unpaired surrogate keys, or trailing input. It carries `code` and a zero-based `byte_offset`. Key checks apply in ignored subtrees. `LimitExceededError` reports parser ceilings or a caller-supplied `max_rows`. Binary and Arrow encoding declarations raise `SchemaError`. Strict JSON also raises `SchemaError` for temporal or decimal declarations, and explicit JSON coercion raises it for declarations outside the supported subset. [JSON diagnostics and limits](guide/JSON_DIAGNOSTICS.md)
 
 ### coerce_json
 
-=== "0.8.0 / 0.7.0"
+=== "0.9.0 / 0.8.0 / 0.7.0"
 
     ~~~text
     coerce_json(
@@ -349,7 +358,7 @@ assert report.valid and normalized == [{"value": 2}]
     ) -> tuple[ValidationReport, list[dict[str, object]] | None]
     ~~~
 
-**Inputs** The same exact `bytes` and schema contract as `validate_json`. Scalar conversions are enabled.
+**Inputs** The same exact `bytes` and supported schemas as `validate_json(..., coerce=True)`. Supported date, timestamp and decimal strings produce exact Python values. Timestamps must fit the Python datetime range and be representable in whole microseconds.
 
 **Cache option** Starting in 0.7.0, pass `large_string_cache=True` for a nested schema to reserve 64 short-string cache entries for the call. The default reserves eight. For a matching reservation, pass the same option to `estimate_workspace(mode="json_output")`. The estimate and call require an exact bool, and `True` on a flat schema raises `InvalidOptionError`.
 
@@ -389,6 +398,20 @@ assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
 
 ### estimate_workspace
 
+=== "0.9.0"
+
+    ```text
+    estimate_workspace(
+        *,
+        max_errors=100,
+        mode="arrow",
+        workers=1,
+        summarize=False,
+        large_string_cache=False,
+        text_sources=None,
+    ) -> WorkspaceEstimate
+    ```
+
 === "0.8.0 / 0.7.0"
 
     ```text
@@ -424,7 +447,7 @@ assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
     ) -> WorkspaceEstimate
     ```
 
-**Inputs** Modes `arrow`, `rows`, `rows_coerce`, `rows_output`, `json`, `json_coerce`, `json_output`. Pass the same cap as the intended call. Non-Arrow modes use `workers=1`. JSON modes reserve parser scratch. Flat `json_output` also reserves native scalar slots. Nested JSON modes reserve object member spans and path storage. Returned Python rows are accounted separately.
+**Inputs** Modes `arrow`, `arrow_text`, `arrow_text_output`, `rows`, `rows_coerce`, `rows_output`, `json`, `json_coerce`, `json_output`. Pass the same cap as the intended call. Both Arrow text modes require the matching `text_sources` mapping. Non-Arrow modes use `workers=1`. JSON modes reserve parser scratch. Flat `json_output` also reserves native scalar slots. Nested JSON modes reserve object member spans and path storage. Returned Python rows and typed Arrow buffers are accounted separately.
 
 Use `large_string_cache=True` only with `mode="json_output"` on a nested schema. Use the same value when calling `coerce_json`.
 
@@ -446,9 +469,9 @@ See [the Arrow budget example](guide/RESOURCES.md#try-an-arrow-workspace-budget)
 
 ### Options and limits
 
-All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. `max_rows` and `max_batches` also accept `None`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. Estimates for Python and JSON modes require `workers=1`. JSON calls provide exact issue counts and capped details. Failure summaries are available on Arrow and Python record calls. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
+All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. Optional row or batch limits accept `None`. `coerce_arrow_text` requires integer values for both `max_batches` and `max_output_bytes`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. Estimates for Python and JSON modes require `workers=1`. JSON calls provide exact issue counts and capped details. Failure summaries are available on Arrow and Python record calls. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
 
-Since 0.4.0, flat Arrow detail caps above 1,024 use a single call-wide sample buffer and can still use multiple partitions up to the requested worker ceiling. In 0.3.0, Arrow validation runs serially at these caps.
+Above a detail cap of 1,024, flat `validate_many` uses one call-wide sample buffer and can still use multiple partitions. `validate_arrow_text` and `coerce_arrow_text` run serially at these caps.
 
 ## Reports and issues
 

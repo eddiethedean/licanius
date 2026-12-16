@@ -29,12 +29,16 @@ mod schema;
 mod schema_match;
 mod simd;
 mod summary;
+#[doc(hidden)]
+pub mod text_conversion;
 mod workspace;
 
 #[doc(hidden)]
 pub use diagnostics::{checked_count_add, prefix_has_room};
 pub use error::CoreError;
 pub use execution::ArrowExecution;
+#[doc(hidden)]
+pub use execution::text::{check_text_buffers, converted_value};
 pub use formats::StringFormat;
 pub use numeric::{PreparedRule, ScalarValue, float_is_multiple};
 pub use pattern::PatternScratch;
@@ -51,7 +55,7 @@ pub use schema::{
 pub use schema_match::{
     SCHEMA_ISSUE_BYTES, SchemaComparisonError, SchemaFields, SchemaIssue, SchemaIssueCode,
     SchemaReport, SourceField, SourceLayout, SourceType, check_record_root, compare_field_layouts,
-    compare_schema, compare_schema_fields,
+    compare_schema, compare_schema_fields, compare_text_schema_fields,
 };
 pub use summary::FailureCounts;
 pub use workspace::{

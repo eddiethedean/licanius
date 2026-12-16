@@ -2,6 +2,12 @@
 
 Compare validation calls on Arrow data, Python records, and JSON. Each table identifies the measured workload and reporting contract.
 
+## 0.9.0 Arrow text conversion
+
+On the macOS ARM64 qualification wheel, one worker checked 1M prepared UTF-8 rows against UInt64 in **20.136 ms** median with 1,000 findings and a cap of 100. The valid companion workload returned a typed Arrow table in **48.247 ms** median. Both calls reserved **57,081 managed bytes** at 100K, 1M, and 5M rows. The table's converted buffers were accounted separately. [Workloads, peer controls and raw measurements](releases/0.9.0.md#local-benchmark-evidence)
+
+The Python record follow-up normalized 100K dictionaries containing Date32, UTC timestamp, and Decimal256 strings in **76.748 ms**, down from **163.041 ms** on the previous candidate. Report-only checking took **19.560 ms**. [Profile and three-version record comparison](releases/0.9.0.md#python-record-normalization)
+
 ## 0.8.1 Python ledger
 
 The benchmarked release candidate checked one million prepared Python dictionaries with exact UTC timestamps and Decimal256 amounts. The installed-wheel comparison matches the complete counts and ordered sample of published 0.8.0 and reserves 33,458 managed bytes. [Timings, memory, and raw results](releases/0.8.1.md#performance-qualification)
@@ -19,6 +25,7 @@ The installed macOS ARM64 candidate validated the 1 million-row Timestamp and De
 | Return typed or normalized Python objects | [JSON competitors](benchmark-results/phase-0.6-competitors.md) or [row coercion](#optional-coercion) | Match materialized output and failure behavior. Time report-only work separately. |
 | Validate already-decoded dictionaries | [Python records](#051-python-record-benchmarks) | Start with the same records. Keep input preparation, exact summaries, and error retention visible. |
 | Validate a prepared Arrow table or stream | [Arrow workloads](#arrow-peer-benchmarks) and [encoded Arrow](#encoded-arrow-and-large-reports) | Match physical layout, producer conversion, workers, and report options. |
+| Convert Arrow UTF-8 into typed columns | [Arrow text conversion](#090-arrow-text-conversion) | Compare report-only and typed output separately. Match the token grammar, null policy, and failure reporting. |
 | Set memory and concurrency limits | [Benchmark your pipeline](guide/BENCHMARK_PIPELINE.md) | Record producer bytes, managed reservation, retained output, and sampled RSS separately. |
 
 Start with the newest evidence that matches your input and output contract. The archive includes older releases, candidate runs, and comparisons with different work, such as fail-fast validation. Use those cases to understand the tradeoffs of each contract. Keep the versions, host, validation options, and measurement boundary with every number you cite.

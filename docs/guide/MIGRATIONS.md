@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.8.1 to 0.9.0 | [Opt into Arrow text conversion and exact host text conversion](#upgrade-from-081). |
 | 0.7.0 to 0.8.0 | [Temporal and decimal validation and migration notes](../releases/0.8.0.md#upgrade-from-070). |
 | 0.6.0 to 0.7.0 | [Nested validation and migration notes](../releases/0.7.0.md#upgrade-from-060). |
 | 0.5.1 to 0.6.0 | [Move a decoded-record pipeline to flat JSON](#move-from-decoded-python-records-to-flat-json). Existing Arrow and Python-record method signatures are unchanged. |
@@ -11,6 +12,12 @@ Pin the installed version and compare reports on representative input before cha
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+## Upgrade from 0.8.1
+
+Strict Arrow, Python and JSON validation keep their existing defaults. For an Arrow source that supplies numbers as strings, declare the external column names and their offset widths in `text_sources`. Start with `validate_arrow_text` to check coercibility. Use `coerce_arrow_text` with batch and output-byte limits when downstream code needs a typed table. Keep shared source buffers stable for as long as output views use them. [Arrow text conversion](ARROW.md#explicit-arrow-text-conversion)
+
+For Python and JSON, explicitly enable coercion to accept strings for Date32, naive or UTC timestamps, and supported fixed-scale decimals. Python datetime output requires whole microseconds. Check schema and token boundaries against representative input before replacing an existing parser. [Dates, timestamps, and decimals](COERCION.md#dates-timestamps-and-decimals)
 
 ## Move from decoded Python records to flat JSON
 
