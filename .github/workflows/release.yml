@@ -37,7 +37,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       upload_artifacts: true
-      macos_wheels: ${{ vars.RELEASE_MACOS_WHEELS == 'true' }}
+      macos_wheels: true
 
   publish-preflight:
     name: Check publishing prerequisites
@@ -121,7 +121,7 @@ jobs:
           path: release
       - name: Verify tested release distributions
         run: |
-          python scripts/release_artifacts.py verify release
+          python scripts/release_artifacts.py verify release --require-macos
           cat release/manifest.json
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

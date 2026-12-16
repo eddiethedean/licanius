@@ -17,7 +17,7 @@ Licanius 0.9.0 adds [explicit Arrow text conversion](#convert-arrow-text), with 
 
 ## Install
 
-Install the platform wheel from PyPI. If a macOS wheel is unavailable, [build from the source archive](https://licanius.readthedocs.io/en/v0.9.0/docs/guide/INSTALL/#build-from-source). [Publication and verified artifacts](https://licanius.readthedocs.io/en/v0.9.0/docs/releases/0.9.0/#publication)
+Install the platform wheel from PyPI. [Publication and verified artifacts](https://licanius.readthedocs.io/en/v0.9.0/docs/releases/0.9.0/#publication)
 
 ```bash
 python -m pip install --only-binary=:all: "licanius==0.9.0"
@@ -275,6 +275,6 @@ Regex uses a reserved search workspace. Python regex and format checks can also 
 
 ## Compatibility
 
-Licanius supports UTF-8 and binary at both offset widths, fixed-width integers, Float32, Float64, Boolean fields, and exact temporal, interval and decimal types on supported routes. Nested Arrow uses `Struct` and standard 32-bit-offset `List` with unencoded leaves. Dictionary and run-end encoding cover flat integer, float, and Boolean fields. JSON supports text, integer, float, and Boolean leaves, with additional conversions in explicit mode. Wheels target x86-64 and ARM64 on Linux and Windows. Releases can also include macOS wheels for both architectures. Windows ARM64 covers Python records and JSON. [Supported inputs](https://licanius.readthedocs.io/en/v0.9.0/docs/guide/INPUTS/#supported-inputs-and-types) · [Platform matrix](https://licanius.readthedocs.io/en/v0.9.0/docs/guide/INSTALL/#tested-compatibility) · [Roadmap](https://licanius.readthedocs.io/en/v0.9.0/ROADMAP/)
+Licanius supports UTF-8 and binary at both offset widths, fixed-width integers, Float32, Float64, Boolean fields, and exact temporal, interval and decimal types on supported routes. Nested Arrow uses `Struct` and standard 32-bit-offset `List` with unencoded leaves. Dictionary and run-end encoding cover flat integer, float, and Boolean fields. JSON supports text, integer, float, and Boolean leaves, with additional conversions in explicit mode. Wheels target x86-64 and ARM64 on Linux, macOS, and Windows. Windows ARM64 covers Python records and JSON. [Supported inputs](https://licanius.readthedocs.io/en/v0.9.0/docs/guide/INPUTS/#supported-inputs-and-types) · [Platform matrix](https://licanius.readthedocs.io/en/v0.9.0/docs/guide/INSTALL/#tested-compatibility) · [Roadmap](https://licanius.readthedocs.io/en/v0.9.0/ROADMAP/)
 
 <a name="documentation-and-contributing"></a>[Contributing](https://licanius.readthedocs.io/en/v0.9.0/CONTRIBUTING/) · [Changelog](https://licanius.readthedocs.io/en/v0.9.0/CHANGELOG/) · [Support](https://github.com/eddiethedean/licanius/blob/main/SUPPORT.md) · [Issues](https://github.com/eddiethedean/licanius/issues) · [MIT license](https://github.com/eddiethedean/licanius/blob/main/LICENSE) · [Third-party notices](https://licanius.readthedocs.io/en/v0.9.0/LICENSES/THIRD-PARTY-NOTICES/)
