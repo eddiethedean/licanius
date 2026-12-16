@@ -2,7 +2,7 @@
 
 Use standard GIL-enabled CPython. Python records and JSON require only the Licanius wheel. The Arrow examples also install PyArrow. A wheel includes the Rust extension.
 
-The standard commands install the platform wheel from PyPI. For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
+The standard commands install the platform wheel from PyPI. If the release has no Intel Mac wheel, [build from the source archive](#build-from-source). For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
 
 See the [0.9.0 release notes and artifact links](../releases/0.9.0.md#publication).
 
@@ -56,7 +56,7 @@ Licanius publishes `cp311-abi3` wheels for standard CPython 3.11 and later. Rele
 | Linux glibc | x86-64 | manylinux 2.17 | Yes | glibc 2.28+ |
 | Linux glibc | ARM64 | manylinux 2.28 | Yes | glibc 2.28+ |
 | Linux musl | x86-64, ARM64 | musllinux 1.2 | Yes | musl 1.2+ |
-| macOS | Intel | macOS 10.12+ tag | Yes | macOS 12+ |
+| macOS | Intel | macOS 10.12+ tag (opt-in wheel) | Yes | macOS 12+ |
 | macOS | Apple Silicon | macOS 11.0+ tag | Yes | macOS 12+ |
 | Windows | x86-64 | win_amd64 | Yes | win_amd64 |
 | Windows | ARM64 | win_arm64 | Yes | Pinned producer wheel unavailable. Arrow integration outside tested scope. |

@@ -66,20 +66,22 @@ def test_candidate_rejects_changes(candidate, change):
         verify(bundle, commit, "0.1.0")
 
 
-@pytest.mark.parametrize("include_macos", [False, True])
-def test_wheel_matrix_selects_only_requested_targets(include_macos):
+@pytest.mark.parametrize(("macos", "expected_runners"), [
+    ("none", {}),
+    ("arm64", {"macos-aarch64": "macos-15"}),
+    ("all", {"macos-aarch64": "macos-15", "macos-x86_64": "macos-15-intel"}),
+])
+def test_wheel_matrix_selects_only_requested_targets(macos, expected_runners):
     matrix_file = Path(__file__).resolve().parents[1] / ".github/release-wheels.json"
-    jobs = release_artifacts.wheel_matrix(matrix_file, include_macos)
+    jobs = release_artifacts.wheel_matrix(matrix_file, macos=macos)
     required = set(WHEEL_PLATFORMS) - {"macos-x86_64", "macos-aarch64"}
-    assert {job["name"] for job in jobs} == (WHEEL_PLATFORMS.keys() if include_macos else required)
-    assert [job["runner"] for job in jobs if job["name"].startswith("macos-")] == (
-        ["macos-15-intel", "macos-15"] if include_macos else []
-    )
+    assert {job["name"] for job in jobs} == required | expected_runners.keys()
+    assert {job["name"]: job["runner"] for job in jobs if job["name"].startswith("macos-")} == expected_runners
 
 
 @pytest.mark.parametrize("optional_targets", [(), ("macos-aarch64",), ("macos-x86_64",),
                                                ("macos-x86_64", "macos-aarch64")])
-def test_bundle_records_only_included_macos_wheels(tmp_path, optional_targets):
+def test_bundle_checks_requested_macos_wheels(tmp_path, optional_targets):
     source = tmp_path / "tested"
     for target, platform in WHEEL_PLATFORMS.items():
         if target.startswith("macos-") and target not in optional_targets:
@@ -95,13 +97,19 @@ def test_bundle_records_only_included_macos_wheels(tmp_path, optional_targets):
     manifest = json.loads((bundle / "manifest.json").read_text())
     assert len(manifest["files"]) == 7 + len(optional_targets)
     verify(bundle, "abc", "0.9.0")
-    if len(optional_targets) == 2:
-        verify(bundle, "abc", "0.9.0", require_macos=True)
-    else:
-        with pytest.raises(ValueError, match="Missing wheels for release platforms: macos-"):
-            verify(bundle, "abc", "0.9.0", require_macos=True)
-        with pytest.raises(ValueError, match="Missing wheels for release platforms: macos-"):
-            prepare(source, tmp_path / "full", "abc", "0.9.0", require_macos=True)
+    for macos, required in [("arm64", {"macos-aarch64"}), ("all", {"macos-aarch64", "macos-x86_64"})]:
+        prepared = tmp_path / macos
+        missing = required - set(optional_targets)
+        if missing:
+            error = f"Missing wheels for release platforms: {', '.join(sorted(missing))}"
+            with pytest.raises(ValueError, match=error):
+                verify(bundle, "abc", "0.9.0", macos=macos)
+            with pytest.raises(ValueError, match=error):
+                prepare(source, prepared, "abc", "0.9.0", macos=macos)
+        else:
+            verify(bundle, "abc", "0.9.0", macos=macos)
+            prepare(source, prepared, "abc", "0.9.0", macos=macos)
+            verify(prepared, "abc", "0.9.0", macos=macos)
 
 
 def test_release_tag_matches_package_version(tmp_path, monkeypatch):

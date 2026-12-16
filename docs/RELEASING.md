@@ -15,7 +15,7 @@ The current Python and Rust release path starts by merging a finished version to
 
    Activate the matching version in Read the Docs and wait for its public build. [Versioned docs setup](DOCUMENTATION.md#read-the-docs-setup-one-time)
 
-4. The tag workflow checks the version, verifies the tagger is on the release-maintainer allowlist, and confirms the tagged commit is on `main`. It then runs the full release matrix, tests the source archive, and verifies all eight wheels and the source archive. Both macOS jobs must pass before publication. The workflow retains the distributions and hash manifest for 30 days. The shared publishing preflight checks registry credentials, version availability, and anonymous access to the tagged documentation pages and anchors linked from the README and package metadata. If the docs check fails, run `python scripts/check_published_docs.py --verify-navigation` from the tagged checkout once the site is live, then select **Re-run failed jobs**. After the preflight passes, the PyPI job uploads the verified bundle. The crates.io jobs publish `licanius-core` and then `licanius-python` once the matching core is indexed.
+4. The tag workflow checks the version, verifies the tagger is on the release-maintainer allowlist, and confirms the tagged commit is on `main`. It then tests the source archive and verifies the seven required wheels for Linux, Windows, and Apple Silicon. When the Intel Mac job is enabled, it verifies that eighth wheel before publication. The workflow retains the distributions and hash manifest for 30 days. The shared publishing preflight checks registry credentials, version availability, and anonymous access to the tagged documentation pages and anchors linked from the README and package metadata. If the docs check fails, run `python scripts/check_published_docs.py --verify-navigation` from the tagged checkout once the site is live, then select **Re-run failed jobs**. After the preflight passes, the PyPI job uploads the verified bundle. The crates.io jobs publish `licanius-core` and then `licanius-python` once the matching core is indexed.
 5. After PyPI and both crates.io uploads succeed, the workflow checks that the remote tag still points to the tested commit and publishes a GitHub Release. It includes generated change notes and links to the packages, versioned documentation, release evidence, and workflow run. The job uses the built-in Actions token with repository contents write access.
 6. Confirm the GitHub Release is public, verify the version and files on PyPI, install the Python package in a clean environment, and confirm both crate versions on crates.io.
 
@@ -98,12 +98,12 @@ Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.1
 | Linux glibc AArch64 | aarch64-unknown-linux-gnu | ubuntu-24.04-arm | manylinux_2_28 |
 | Linux musl x86_64 | x86_64-unknown-linux-musl | ubuntu-24.04 | musllinux_1_2 |
 | Linux musl AArch64 | aarch64-unknown-linux-musl | ubuntu-24.04-arm | musllinux_1_2 |
-| macOS Intel | x86_64-apple-darwin | macos-15-intel | Native macOS |
+| macOS Intel (opt-in) | x86_64-apple-darwin | macos-15-intel | Native macOS |
 | macOS Apple Silicon | aarch64-apple-darwin | macos-15 | macOS 11.0+ ARM64 |
 | Windows x86_64 | x86_64-pc-windows-msvc | windows-2022 | win_amd64 |
 | Windows ARM64 | aarch64-pc-windows-msvc | windows-11-arm | win_arm64 |
 
-Regular commit and PR CI run the six Linux and Windows wheel jobs by default. Use the `macos-wheels` label on a PR or the `macos_wheels` input on a manual CI run to include both Mac jobs. Tagged release CI always requires both macOS jobs and verifies their wheels again before uploading to PyPI. The manifest lists the files built and tested in that run.
+Regular commit and PR CI run the six Linux and Windows wheel jobs by default. Use the `macos-wheels` label on a PR or the `macos_wheels` input on a manual CI run to include both Mac jobs. Tagged release CI always requires the Apple Silicon job. Set the repository Actions variable `RELEASE_MACOS_INTEL` to `true` before tagging to require the Intel job as well. The publish job verifies the selected wheels before uploading to PyPI. Intel Mac users can [build from source](guide/INSTALL.md#build-from-source) if their release has no wheel. The manifest lists the files built and tested in that run.
 
 The macOS Apple Silicon job uses the standard ARM64 hosted `macos-15` runner. The wheel targets macOS 11.0 and later through `MACOSX_DEPLOYMENT_TARGET=11.0`. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
 

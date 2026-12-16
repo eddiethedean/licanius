@@ -37,7 +37,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       upload_artifacts: true
-      macos_wheels: true
+      macos_targets: ${{ vars.RELEASE_MACOS_INTEL == 'true' && 'all' || 'arm64' }}
 
   publish-preflight:
     name: Check publishing prerequisites
@@ -120,8 +120,10 @@ jobs:
           name: release-distributions
           path: release
       - name: Verify tested release distributions
+        env:
+          MACOS_TARGETS: ${{ vars.RELEASE_MACOS_INTEL == 'true' && 'all' || 'arm64' }}
         run: |
-          python scripts/release_artifacts.py verify release --require-macos
+          python scripts/release_artifacts.py verify release --macos "$MACOS_TARGETS"
           cat release/manifest.json
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

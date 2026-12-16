@@ -47,18 +47,21 @@ RELEASE_TARGETS = {
 }
 
 
-OPTIONAL_MACOS_TARGETS = frozenset({"macos-x86_64", "macos-aarch64"})
-REQUIRED_TARGETS = RELEASE_TARGETS.keys() - OPTIONAL_MACOS_TARGETS
+MACOS_TARGETS = {
+    "none": frozenset(),
+    "arm64": frozenset({"macos-aarch64"}),
+    "all": frozenset({"macos-aarch64", "macos-x86_64"}),
+}
+REQUIRED_TARGETS = RELEASE_TARGETS.keys() - MACOS_TARGETS["all"]
 
 
-def wheel_matrix(path, include_macos=False):
+def wheel_matrix(path, *, macos="none"):
     entries = json.loads(path.read_text(encoding="utf-8"))
     names = [entry["name"] for entry in entries]
     if len(names) != len(RELEASE_TARGETS) or set(names) != RELEASE_TARGETS.keys():
         raise ValueError("Wheel matrix must declare every release target exactly once")
-    if include_macos:
-        return entries
-    return [entry for entry in entries if entry["name"] in REQUIRED_TARGETS]
+    selected = REQUIRED_TARGETS | MACOS_TARGETS[macos]
+    return [entry for entry in entries if entry["name"] in selected]
 
 
 def wheel_target(path, version):
@@ -195,7 +198,7 @@ def check_wheel(directory, version, target, project_root=Path.cwd()):
     check_wheel_license_bundle(wheels[0], project_root, version=version)
 
 
-def distribution_hashes(directory, version, *, require_macos=False):
+def distribution_hashes(directory, version, *, macos="none"):
     paths = sorted(directory.iterdir())
     if any(not p.is_file() or p.is_symlink() for p in paths):
         raise ValueError("Expected regular distribution files")
@@ -212,14 +215,14 @@ def distribution_hashes(directory, version, *, require_macos=False):
         if target in targets:
             raise ValueError(f"Duplicate wheel for release platform: {target}")
         targets.add(target)
-    required = RELEASE_TARGETS.keys() if require_macos else REQUIRED_TARGETS
+    required = REQUIRED_TARGETS | MACOS_TARGETS[macos]
     missing = required - targets
     if missing:
         raise ValueError(f"Missing wheels for release platforms: {', '.join(sorted(missing))}")
     return {p.name: sha256(p) for p in paths}
 
 
-def prepare(source, bundle, commit, version, *, require_macos=False):
+def prepare(source, bundle, commit, version, *, macos="none"):
     dist = bundle / "dist"
     dist.mkdir(parents=True)
     for path in sorted(source.glob("*/*")):
@@ -227,15 +230,15 @@ def prepare(source, bundle, commit, version, *, require_macos=False):
             raise ValueError(f"Unexpected or duplicate artifact: {path.name}")
         shutil.copyfile(path, dist / path.name)
     manifest = {"commit": commit, "version": version,
-                "files": distribution_hashes(dist, version, require_macos=require_macos)}
+                "files": distribution_hashes(dist, version, macos=macos)}
     (bundle / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
 
 
-def verify(bundle, commit, version, *, require_macos=False):
+def verify(bundle, commit, version, *, macos="none"):
     manifest_path = bundle / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
     expected = {"commit": commit, "version": version,
-                "files": distribution_hashes(bundle / "dist", version, require_macos=require_macos)}
+                "files": distribution_hashes(bundle / "dist", version, macos=macos)}
     if manifest != expected:
         raise ValueError("Release commit, version or distribution hashes differ")
 
@@ -296,7 +299,7 @@ def main():
     sub.add_parser("check-unpublished")
     sub.add_parser("wait-for-core-crate")
     matrix_parser = sub.add_parser("wheel-matrix")
-    matrix_parser.add_argument("--include-macos", action="store_true")
+    matrix_parser.add_argument("--macos", choices=MACOS_TARGETS, default="none")
     wheel_parser = sub.add_parser("check-wheel")
     wheel_parser.add_argument("directory", type=Path)
     wheel_parser.add_argument("target", choices=RELEASE_TARGETS)
@@ -305,10 +308,10 @@ def main():
     prepare_parser = sub.add_parser("prepare")
     prepare_parser.add_argument("source", type=Path)
     prepare_parser.add_argument("bundle", type=Path)
-    prepare_parser.add_argument("--require-macos", action="store_true")
+    prepare_parser.add_argument("--macos", choices=MACOS_TARGETS, default="none")
     verify_parser = sub.add_parser("verify")
     verify_parser.add_argument("bundle", type=Path)
-    verify_parser.add_argument("--require-macos", action="store_true")
+    verify_parser.add_argument("--macos", choices=MACOS_TARGETS, default="none")
     tag_parser = sub.add_parser("check-tag")
     tag_parser.add_argument("tag")
     maintainer_parser = sub.add_parser("check-maintainer")
@@ -322,7 +325,7 @@ def main():
     elif args.command == "wait-for-core-crate":
         wait_for_core_crate(release_version())
     elif args.command == "wheel-matrix":
-        matrix = wheel_matrix(Path(".github/release-wheels.json"), args.include_macos)
+        matrix = wheel_matrix(Path(".github/release-wheels.json"), macos=args.macos)
         print(f"include={json.dumps(matrix, separators=(',', ':'))}")
     elif args.command == "check-wheel":
         version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
@@ -330,10 +333,10 @@ def main():
     elif args.command == "check-sdist":
         check_sdist(args.path, release_version())
     elif args.command == "prepare":
-        prepare(args.source, args.bundle, commit_sha(), release_version(), require_macos=args.require_macos)
+        prepare(args.source, args.bundle, commit_sha(), release_version(), macos=args.macos)
         print(sha256(args.bundle / "manifest.json"))
     elif args.command == "verify":
-        verify(args.bundle, commit_sha(), release_version(), require_macos=args.require_macos)
+        verify(args.bundle, commit_sha(), release_version(), macos=args.macos)
     elif args.command == "check-tag":
         validate_tag(args.tag)
     elif args.command == "check-maintainer":

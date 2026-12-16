@@ -21,10 +21,10 @@ on:
         required: false
         type: boolean
         default: false
-      macos_wheels:
-        description: Include both macOS wheel jobs
-        type: boolean
-        default: false
+      macos_targets:
+        description: macOS wheel targets (none, arm64, or all)
+        type: string
+        default: none
 permissions:
   contents: read
 concurrency:
@@ -114,14 +114,10 @@ jobs:
       - name: Select wheel targets
         id: wheels
         env:
-          INCLUDE_MACOS: ${{ inputs.macos_wheels || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'macos-wheels')) }}
+          MACOS_TARGETS: ${{ inputs.macos_targets || ((inputs.macos_wheels || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'macos-wheels'))) && 'all') || 'none' }}
         run: |
-          args=()
-          if [[ "$INCLUDE_MACOS" == true ]]; then
-            args+=(--include-macos)
-          fi
-          python scripts/release_artifacts.py wheel-matrix "${args[@]}" >> "$GITHUB_OUTPUT"
-          printf 'macos=%s\n' "$INCLUDE_MACOS" >> "$GITHUB_OUTPUT"
+          python scripts/release_artifacts.py wheel-matrix --macos "$MACOS_TARGETS" >> "$GITHUB_OUTPUT"
+          printf 'macos=%s\n' "$MACOS_TARGETS" >> "$GITHUB_OUTPUT"
 
   release-wheel:
     name: Wheel (${{ matrix.name }})
@@ -336,14 +332,10 @@ jobs:
           path: tested
       - name: Assemble and verify release distributions
         env:
-          INCLUDE_MACOS: ${{ needs.wheel-matrix.outputs.macos }}
+          MACOS_TARGETS: ${{ needs.wheel-matrix.outputs.macos }}
         run: |
-          args=()
-          if [[ "$INCLUDE_MACOS" == true ]]; then
-            args+=(--require-macos)
-          fi
-          python scripts/release_artifacts.py prepare tested release "${args[@]}"
-          python scripts/release_artifacts.py verify release "${args[@]}"
+          python scripts/release_artifacts.py prepare tested release --macos "$MACOS_TARGETS"
+          python scripts/release_artifacts.py verify release --macos "$MACOS_TARGETS"
           cat release/manifest.json
       - uses: actions/upload-artifact@v4
         with:
