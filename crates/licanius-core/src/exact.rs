@@ -3,6 +3,8 @@ mod layout;
 mod rules;
 
 pub use layout::{ExactKind, ExactLayout, FORMAT_METADATA, IntervalKind, TimeUnit};
+#[doc(hidden)]
+pub use rules::DecimalRowCheck;
 pub use rules::{Component, ExactRules, Finding, IntervalDeclaration, OrderedDeclaration};
 pub(crate) use rules::{ExactArrowView, TickScan};
 

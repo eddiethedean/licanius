@@ -1,8 +1,10 @@
 """Python-only Phase 0.8 acceptance, also run on wheels without PyArrow."""
 
+from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from decimal import Decimal, Inexact, InvalidOperation, localcontext
 import pickle
+from random import Random
 from typing import Annotated
 
 import pytest
@@ -414,3 +416,147 @@ def test_wide_legacy_row_uses_single_byte_finding_slots():
     assert [(error.field, error.code) for error in report.errors] == [
         ("col_50", "type_mismatch"), ("col_100", "missing_field"),
     ]
+
+
+def decimal_value(coefficient, scale):
+    digits = tuple(map(int, str(abs(coefficient))))
+    return Decimal((int(coefficient < 0), digits, -scale))
+
+
+@pytest.mark.parametrize("layout,maximum", [
+    (lc.Decimal32, 9), (lc.Decimal64, 18), (lc.Decimal128, 38), (lc.Decimal256, 76),
+])
+@pytest.mark.parametrize("scale", [-(1 << 31), -1, 0, 1, 2, 6, 7, (1 << 31) - 1])
+@pytest.mark.parametrize("step", [None, 5])
+def test_decimal_row_predicates_match_integer_oracle(layout, maximum, scale, step):
+    class DecimalSubclass(Decimal):
+        pass
+
+    rng = Random(8101)
+    for precision in (1, rng.randrange(2, maximum), maximum):
+        limit = 10**precision
+        rules = () if step is None else (lc.MultipleOf(lc.Coefficient(step)),)
+        schema = schema_for(Annotated[Decimal, layout(precision, scale), *rules])
+        coefficients = [
+            0, 1, -1, 5, -5, 10, -10, limit - 1, 1 - limit, limit, -limit,
+            *(rng.randrange(-limit, limit) for _ in range(13)),
+            *([limit, -limit] * 55),
+        ]
+        values = [decimal_value(coefficient, scale) for coefficient in coefficients]
+        expected = [
+            (i, "out_of_range" if abs(c) >= limit else "not_multiple_of", None)
+            for i, c in enumerate(coefficients)
+            if abs(c) >= limit or step is not None and c % step != 0
+        ]
+        zeros_and_invalid = [
+            (Decimal((1, (0,), -scale)), None),
+            (DecimalSubclass(0), "type_mismatch"),
+            (decimal_value(limit, scale + 1), "type_mismatch"),
+            (Decimal((0, (9,) * 20_000, -scale)), "out_of_range"),
+            (Decimal("NaN"), "non_finite"),
+            (Decimal("-sNaN"), "non_finite"),
+            (Decimal("Infinity"), "non_finite"),
+            (None, "null_not_allowed"),
+        ]
+        expected.extend(
+            (len(values) + i, code, None)
+            for i, (_, code) in enumerate(zeros_and_invalid) if code is not None
+        )
+        values.extend(value for value, _ in zeros_and_invalid)
+        rows = [{"value": value} for value in values]
+        summary = Counter(code for _, code, _ in expected)
+        with localcontext() as context:
+            context.prec = 1
+            context.Emax = 1
+            context.Emin = -1
+            context.traps[InvalidOperation] = context.traps[Inexact] = True
+            flags = context.flags.copy()
+            for cap in (0, 1, 100, len(expected) + 1):
+                for summarize in (False, True):
+                    report = schema.validate_rows(iter(rows), max_errors=cap, summarize=summarize)
+                    assert report.rows_examined == len(rows)
+                    assert report.error_count == len(expected)
+                    assert report.truncated == (cap < len(expected))
+                    assert codes(report) == expected[:cap]
+                    if summarize:
+                        assert {entry.code: entry.count for entry in report.failure_summary} == summary
+                    else:
+                        assert report.failure_summary is None
+            assert context.flags == flags
+        assert all(row["value"] is value for row, value in zip(rows, values, strict=True))
+
+
+@pytest.mark.parametrize("layout", [lc.Decimal32, lc.Decimal64, lc.Decimal128, lc.Decimal256])
+def test_decimal_fallback_preserves_rule_order(layout):
+    c = lc.Coefficient
+    marker = layout(6, 2)
+    predicates = (
+        ((lc.MultipleOf(c(3)),), 5, "not_multiple_of"),
+        ((lc.Ge(c(0)),), -5, "lower_bound"),
+        ((lc.MultipleOf(c(5)), lc.Ge(c(10))), -6, "lower_bound"),
+        ((lc.MultipleOf(c(5)), lc.Le(c(20))), 21, "upper_bound"),
+        ((lc.MultipleOf(c(5)), lc.Eq(c(10))), 11, "not_equal"),
+        ((lc.MultipleOf(c(5)), lc.Ne(c(10))), 10, "forbidden_value"),
+        ((lc.MultipleOf(c(5)), lc.OneOf(c(10), c(20))), 11, "not_multiple_of"),
+        ((lc.MultipleOf(c(5)), lc.OneOf(c(10), c(20))), 15, "not_in_set"),
+    )
+    for rules, coefficient, code in predicates:
+        schema = schema_for(Annotated[Decimal, marker, *rules])
+        assert codes(schema.validate_row({"value": decimal_value(coefficient, 2)})) == [(0, code, None)]
+
+
+def test_decimal_shortcuts_nested_report_coercion_and_budgets():
+    class Entry(lc.ValidationModel):
+        amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
+        tax: Annotated[Decimal, lc.Decimal128(38, 2)] | None
+
+    class Journal(lc.ValidationModel):
+        entries: list[Entry]
+        count: int
+
+    schema = Journal.compile()
+    amount = decimal_value(10**75, 2)
+    good_entry = {"amount": amount, "tax": None}
+    good = {"entries": [good_entry], "count": "4"}
+    bad = {"entries": [
+        {"amount": decimal_value(-(10**75 + 1), 2), "tax": decimal_value(10**38, 2)},
+        {"tax": None, "unexpected": 1},
+    ], "count": "5"}
+    report = schema.validate_rows(iter((good, bad)), coerce=True, summarize=True)
+    assert [(issue.row, issue.path, issue.code) for issue in report.errors] == [
+        (1, ("entries", 0, "amount"), "not_multiple_of"),
+        (1, ("entries", 0, "tax"), "out_of_range"),
+        (1, ("entries", 1, "amount"), "missing_field"),
+        (1, ("entries", 1, "unexpected"), "extra_field"),
+    ]
+    report, normalized = schema.coerce_rows([good])
+    assert report.valid and normalized == [{"entries": [good_entry], "count": 4}]
+    assert normalized[0]["entries"] is good["entries"]
+    assert good_entry["amount"] is amount and good["count"] == "4"
+    report, normalized = schema.coerce_rows([good, bad])
+    assert report.error_count == 4 and normalized is None
+
+    class Uniterated:
+        def __iter__(self):
+            pytest.fail("workspace preflight must run before iteration")
+
+    for coerce, valid in ((False, {**good, "count": 4}), (True, good)):
+        mode = "rows_coerce" if coerce else "rows"
+        budget = schema.estimate_workspace(mode=mode, summarize=True).required_bytes
+        report = schema.validate_rows(iter((valid,)), memory_budget=budget, coerce=coerce, summarize=True)
+        assert report.valid and report.managed_bytes == budget
+        with pytest.raises(lc.MemoryBudgetError):
+            schema.validate_rows(Uniterated(), memory_budget=budget - 1, coerce=coerce, summarize=True)
+    budget = schema.estimate_workspace(mode="rows_output", summarize=True).required_bytes
+    report, normalized = schema.coerce_rows([good], memory_budget=budget, summarize=True)
+    assert report.valid and report.managed_bytes == budget and normalized is not None
+    with pytest.raises(lc.MemoryBudgetError):
+        schema.coerce_rows([good], memory_budget=budget - 1, summarize=True)
+
+
+
+@pytest.mark.parametrize("layout", [lc.Decimal32, lc.Decimal64, lc.Decimal128, lc.Decimal256])
+def test_decimal_nonnegative_includes_both_signed_zeros(layout):
+    schema = schema_for(Annotated[Decimal, layout(2, 2), lc.Ge(lc.Coefficient(0))])
+    rows = [{"value": Decimal(value)} for value in ("0.00", "-0.00", "-0.05", "0.05")]
+    assert codes(schema.validate_rows(rows)) == [(2, "lower_bound", None)]

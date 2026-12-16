@@ -79,13 +79,23 @@ def oracle(codes):
     ]
 
 
-def case_control(name):
+def record_workspace(workspace, schema, mode, max_errors=CAP):
+    if workspace is not None:
+        estimate = schema.estimate_workspace(mode=mode, max_errors=max_errors)
+        workspace.update(
+            workspace_estimate_bytes=estimate.required_bytes,
+            workspace_estimate_categories=dict(estimate.categories),
+        )
+
+
+def case_control(name, *, workspace=None):
     if name.startswith("P-"):
         from phase_01 import build_licanius_schema, prepare
 
         rows = 5_000_000 if name == "P-5M-valid" else 1_000_000
         *_inputs, data = prepare(rows, name)
         schema = build_licanius_schema(False)
+        record_workspace(workspace, schema, "arrow")
         expected = (rows, 0, []) if rows == 5_000_000 else (rows, rows * 3, [
             [cell // 3, cell % 3, "lower_bound", [], None] for cell in range(CAP)
         ])
@@ -97,6 +107,7 @@ def case_control(name):
     arrow = name == "nested-arrow-100K"
     case = Case("arrow_full" if arrow else "json_scan", 100_000 if arrow else 500_000, "sparse")
     schema = Order.compile()
+    record_workspace(workspace, schema, "arrow" if arrow else "json")
     count, prefix = expected_findings(case)
     field_indexes = {field: index for index, field in enumerate(Order.__annotations__)}
     expected = (case.rows, count, [
@@ -112,7 +123,7 @@ def case_control(name):
     return lambda: schema.validate_json(data, max_errors=CAP), expected, len(data)
 
 
-def ledger_case(name, lc, pa, np, *, profile=False):
+def ledger_case(name, lc, pa, np, *, profile=False, workspace=None):
     class Entry(lc.ValidationModel):
         posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))]
         amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
@@ -164,6 +175,7 @@ def ledger_case(name, lc, pa, np, *, profile=False):
                     findings.append([i, 0 if nested else column, code, path, None])
     expected = (rows, count, findings)
     if name == "ledger-python":
+        record_workspace(workspace, schema, "rows")
         epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
         data = [{"posted": epoch + timedelta(microseconds=int(tick) // 1000),
                  "amount": Decimal((0, tuple(map(int, str(amount))), -2))}
@@ -188,6 +200,7 @@ def ledger_case(name, lc, pa, np, *, profile=False):
         entries = pa.ListArray.from_arrays(pa.array(np.arange(rows + 1, dtype=np.int32)), data.to_struct_array())
         data = pa.record_batch([entries], names=["entries"])
         schema = Journal.compile()
+    record_workspace(workspace, schema, "arrow")
     if profile:
         return memory_profile(pa, schema, data, expected)
     return lambda: schema.validate_many(data, workers=1, max_errors=CAP), expected, data.nbytes
@@ -230,7 +243,7 @@ def memory_profile(pa, schema, batch, expected):
     }
 
 
-def scalar_cases(name, lc, pa, np):
+def scalar_cases(name, lc, pa, np, *, workspace=None):
     if name == "interval-component":
         class Window(lc.ValidationModel):
             value: Annotated[lc.MonthDayNanoInterval, lc.Component("days", lc.Ge(0))]
@@ -240,6 +253,7 @@ def scalar_cases(name, lc, pa, np):
         values = pa.Array.from_buffers(pa.month_day_nano_interval(), ROWS, [None, pa.py_buffer(payload)])
         data = pa.record_batch([values], names=["value"])
         schema = Window.compile()
+        record_workspace(workspace, schema, "arrow")
         expected = summarize(ROWS, [[i, 0, "lower_bound", [], "days"] for i in range(999, ROWS, 1000)])
         return lambda: schema.validate_many(data, max_errors=CAP), expected, data.nbytes
     kind, *unit, mode = name.split("-")
@@ -282,6 +296,7 @@ def scalar_cases(name, lc, pa, np):
     values = pa.Array.from_buffers(dtype, ROWS, buffers)
     data = pa.record_batch([values], names=["value"])
     schema = type("ExactColumn", (lc.ValidationModel,), {"__annotations__": {"value": annotation}}).compile()
+    record_workspace(workspace, schema, "arrow")
     return lambda: schema.validate_many(data, max_errors=CAP), summarize(ROWS, oracle((code,) for code in codes)), data.nbytes
 
 
@@ -316,7 +331,7 @@ def rss_sample(call):
     }
 
 
-def worker(name, calls, *, profile=False):
+def prepare_case(name, *, profile=False, workspace=None):
     import licanius as lc
     import numpy as np
     import pyarrow as pa
@@ -326,10 +341,10 @@ def worker(name, calls, *, profile=False):
     if profile:
         return ledger_case(name, lc, pa, np, profile=True)
     if name in ("P-5M-valid", "P-1M-invalid", "nested-arrow-100K", "nested-json-500K"):
-        call, expected, input_bytes = case_control(name)
-    elif name.startswith(("ledger-", "compile-")):
-        call, expected, input_bytes = ledger_case(name, lc, pa, np)
-    elif name == "timestamp-count-pyarrow":
+        return case_control(name, workspace=workspace)
+    if name.startswith(("ledger-", "compile-")):
+        return ledger_case(name, lc, pa, np, workspace=workspace)
+    if name == "timestamp-count-pyarrow":
         import pyarrow.compute as pc
 
         ticks = np.arange(1_000_000, dtype=np.int64)
@@ -338,10 +353,16 @@ def worker(name, calls, *, profile=False):
         array = pa.Array.from_buffers(dtype, len(ticks), [None, pa.py_buffer(ticks)])
         epoch = pa.scalar(0, dtype)
         call = lambda: pc.sum(pc.cast(pc.less(array, epoch), pa.int64())).as_py()
-        expected = 1000
-        input_bytes = ticks.nbytes
-    else:
-        call, expected, input_bytes = scalar_cases(name, lc, pa, np)
+        return call, 1000, ticks.nbytes
+    return scalar_cases(name, lc, pa, np, workspace=workspace)
+
+
+def worker(name, calls, *, profile=False):
+    import licanius as lc
+
+    if profile:
+        return prepare_case(name, profile=True)
+    call, expected, input_bytes = prepare_case(name)
 
     def check(result):
         if isinstance(result, lc.ValidationReport):

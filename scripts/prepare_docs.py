@@ -46,6 +46,8 @@ def homepage_benchmark(root: Path, release_version: str) -> dict | None:
         return nested_json_benchmark(release_version, selection, evidence)
     if selection["kind"] == "exact_ledger":
         return exact_ledger_benchmark(release_version, selection, evidence)
+    if selection["kind"] == "python_ledger":
+        return python_ledger_benchmark(release_version, selection, evidence)
     if selection["kind"] != "flat_json":
         raise ValueError(f"Unknown homepage benchmark kind: {selection['kind']}")
     if evidence["distribution_manifest"]["version"] != release_version:
@@ -139,6 +141,34 @@ def exact_ledger_benchmark(release_version: str, selection: dict, evidence: dict
         "context": (
             f"Installed candidate on {selection['host']}. One worker scanned a prepared "
             f"Timestamp and Decimal256 batch and retained {retained:,} details."
+        ),
+        "evidence": selection["release_section"],
+    }
+
+
+def python_ledger_benchmark(release_version: str, selection: dict, evidence: dict) -> dict:
+    run = evidence["qualification"]
+    wheel = run["artifacts"]["candidate"]["filename"]
+    if not run["complete"] or run["ledger_rows"] != 1_000_000:
+        raise ValueError("Homepage Python ledger requires a complete million-row run")
+    if not wheel.startswith(f"licanius-{release_version}-"):
+        raise ValueError("Homepage benchmark wheel differs from the docs version")
+    primary = run["cases"]["python-ledger:wide:sparse"]
+    (findings, retained), = {
+        (sample["expected"][1], len(sample["expected"][2]))
+        for sample in primary["runs"]["candidate"]
+    }
+    capacity, = {sample["memory"]["managed_bytes"] for sample in primary["runs"]["candidate"]}
+    return {
+        "title": f"{release_version} Python ledger benchmark",
+        "cards": [
+            {"label": "Validate 1M ledger rows", "value": f"{primary['candidate']['median_ns'] / 1e6:.3f} ms"},
+            {"label": "Failed cells", "value": f"{findings:,}"},
+            {"label": "Managed workspace", "value": f"{capacity:,} bytes"},
+        ],
+        "context": (
+            f"Installed candidate on {selection['host']}. The call checked prepared Python dictionaries "
+            f"with exact timestamps and decimals and retained {retained:,} details."
         ),
         "evidence": selection["release_section"],
     }

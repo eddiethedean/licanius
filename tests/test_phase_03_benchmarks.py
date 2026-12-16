@@ -1,4 +1,5 @@
 from argparse import Namespace
+from contextlib import nullcontext
 from hashlib import sha256
 import importlib.metadata
 from importlib.machinery import EXTENSION_SUFFIXES
@@ -658,6 +659,7 @@ def test_optimized_worker_still_checks_reports_and_waits_for_start(benchmark):
 import io
 import sys
 from argparse import Namespace
+from contextlib import nullcontext
 from hashlib import sha256
 from types import SimpleNamespace
 
@@ -779,3 +781,84 @@ for scenario, engine, bad_result, message in (
         [sys.executable, "-O", "-c", code, str(Path(benchmark.__file__).parent)],
         check=True,
     )
+
+
+@pytest.mark.parametrize(("attribute", "value"), [
+    ("valid", True), ("truncated", False), ("failure_summary", ()),
+    ("field", "wrong"), ("path_truncated", True), ("component", "days"),
+])
+def test_phase_081_inherited_control_rejects_malformed_report(benchmark, monkeypatch, attribute, value):
+    pytest.importorskip("resource")
+    import run_phase_081
+
+    issue = SimpleNamespace(row=1, field_index=0, field="posted", code="lower_bound",
+                            path=(), path_truncated=False, component=None)
+    report = SimpleNamespace(rows_examined=101, error_count=101, errors=[issue] + [
+        SimpleNamespace(**(vars(issue) | {"row": row})) for row in range(2, 101)
+    ],
+                             valid=False, truncated=True, failure_summary=None)
+    expected = (101, 101, [[row, 0, "lower_bound", [], None] for row in range(1, 101)])
+    monkeypatch.setattr(
+        run_phase_081.phase08, "prepare_case",
+        lambda name, *, workspace: (lambda: report, expected, 0),
+    )
+    call, check, *_ = run_phase_081.prepare("ledger-python", 1_000_000)
+    check(call())
+    setattr(issue if hasattr(issue, attribute) else report, attribute, value)
+    with pytest.raises(RuntimeError, match="ledger-python"):
+        check(call())
+
+
+@pytest.mark.parametrize(("key", "value"), [
+    ("workspace_estimate_bytes", 11),
+    ("workspace_estimate_categories", {"report": 6, "scratch": 4}),
+    ("capacities", {"report": 6, "scratch": 4}),
+    ("effective_workers", 2),
+    ("managed_bytes", 11),
+    ("managed_bytes", 0),
+])
+def test_phase_081_rejects_workspace_mismatch(benchmark, key, value):
+    pytest.importorskip("resource")
+    import run_phase_081
+
+    baseline = {
+        "workspace_estimate_bytes": 10,
+        "workspace_estimate_categories": {"report": 5, "scratch": 5},
+        "capacities": {"report": 5, "scratch": 5},
+        "effective_workers": 1,
+        "managed_bytes": 10,
+    }
+    run_phase_081.check_workspace("ledger-python", "candidate", baseline.copy(), baseline)
+    with pytest.raises(RuntimeError, match="ledger-python candidate"):
+        run_phase_081.check_workspace("ledger-python", "candidate", {**baseline, key: value}, baseline)
+
+
+@pytest.mark.parametrize(("bad_index", "stage"), [
+    (0, "first call"), (1, "warmup call 1"), (2, "warmup call 2"),
+    (3, "timed call 1"), (7, "timed call 5"),
+])
+@pytest.mark.parametrize("change", [
+    {"managed_bytes": 0},
+    {"managed_bytes": 11, "capacities": (("report", 6), ("scratch", 5))},
+    {"capacities": (("report", 4), ("scratch", 6))},
+    {"effective_workers": 2},
+])
+def test_phase_081_worker_checks_each_workspace(benchmark, monkeypatch, bad_index, stage, change):
+    pytest.importorskip("resource")
+    import run_phase_081 as runner
+
+    fields = {"errors": (), "managed_bytes": 10, "capacities": (("report", 5), ("scratch", 5)),
+              "effective_workers": 1}
+    first = SimpleNamespace(**fields)
+    reports = [first] * 8
+    reports[bad_index] = SimpleNamespace(**(fields | change))
+    calls = iter(reports)
+    monkeypatch.setattr(runner, "use_verified_installation", lambda package: nullcontext())
+    monkeypatch.setattr(runner, "prepare", lambda *args: (calls.__next__, lambda report: None, (), {}))
+    monkeypatch.setattr(sys, "stdin", StringIO("start\ncontinue\n"))
+    # An internally consistent first report becomes the reference. The first
+    # warmup then exposes the difference, before the parent compares wheels.
+    if bad_index == 0 and change != {"managed_bytes": 0}:
+        stage = "warmup call 1"
+    with pytest.raises(RuntimeError, match=stage):
+        runner.worker("ledger-python", 5, 1, None)

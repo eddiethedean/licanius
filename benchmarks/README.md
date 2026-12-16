@@ -667,3 +667,48 @@ python benchmarks/compare_phase04_prototype.py --group phase08 \
 ~~~
 
 The group uses adjacent fresh processes for the same workload in seeded shuffled order. The fixtures cover shared flat and encoded Arrow, Python dictionaries, and flat JSON report calls. Exact summaries, the prototype’s persistent thread pool, and its explicit coercion cache are disabled. Each engine’s equivalent report codes, exact counts and ordered prefix are checked outside timing. A separate first-call process samples RSS before verification. Use `--case` with an exact scenario such as `rows:500000:valid:100` for a focused repeat. See the [Phase 0.8 prototype comparison and raw record](../docs/releases/0.8.0.md#comparison-with-the-archived-prototype).
+
+## Phase 0.8.1 Python decimal validation
+
+Build each variant with the locked release profile. Install each wheel in a
+separate target directory under the same interpreter with the pinned benchmark
+dependencies. Download the baseline wheel from the 0.8.0 PyPI release. The
+runner checks its hash against the [published manifest](../docs/releases/0.8.0-pypi-manifest.json)
+and verifies the installed Python and native files of every wheel before starting
+workers.
+
+~~~bash
+python benchmarks/run_phase_081.py \
+  --published "$published_wheel" "$published_site" \
+  --candidate "$candidate_wheel" "$candidate_site" \
+  --revision "$candidate_revision" --machine "$machine_description" \
+  --build 'Rust 1.96.0, maturin 1.14.1 build --release --locked' \
+  --output "$benchmark_run/phase-0.8.1.json"
+~~~
+
+The default suite runs the four Python ledgers, 48 single-field decimal
+fixtures and the inherited controls. Use repeated `--case` selections to
+qualify an individual change, for example `python-decimal256:five:valid` and
+`python-ledger:wide:sparse`. Pass `--control WHEEL SITE` to compare the
+candidate with a simpler experimental build in the same run. Repeat target cases
+in a second session with `--offset 1` to reverse the first pair's order. The
+runner records each result against the independent fixture oracle after the
+timed public call, including validity, truncation, field names and summary
+settings. It also compares workspace estimates, capacity breakdowns, effective
+workers and managed bytes with the published wheel. Each report's capacity
+categories must sum to its managed bytes. After each warmup and timed call, the
+runner checks the workspace and effective worker count against the first call.
+The timer stops before these checks. The runner samples RSS from the
+parent process during a separate first call before warmup. Use
+`--rounds 1 --reps 0` to repeat report and workspace verification without timing
+samples.
+
+For the 100K, 1M and 5M workspace checks, repeat
+`--case python-ledger:wide:sparse --ledger-rows ROWS --rounds 1 --reps 0`
+with a distinct output file for each size. The largest fixture materializes
+five million Python dictionaries before validation. Its memory evidence
+includes allocator and interpreter overhead in RSS. The estimated and reported
+managed workspace, input object size samples, compiled scalar storage and
+report size are recorded independently.
+
+Render the ledger comparison from the [archived results](../docs/releases/0.8.1-macos-arm64.json.gz) with `python benchmarks/plot_phase_081.py EVIDENCE OUTPUT`.

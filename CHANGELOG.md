@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+
+- Skip integer coefficient construction for eligible exact Decimal values in Python dictionaries.
+- Preserve strict quantum and precision checks, exact ordered findings, and managed workspace limits.
+- [Release evidence and publication status](docs/releases/0.8.1.md).
+
 ## 0.8.0
 
 Published on December 15, 2026 to PyPI, crates.io, and GitHub. All 25 applicable tag workflow jobs and the public installation and documentation smoke test passed. [Publication and verified artifacts](docs/releases/0.8.0.md#publication)

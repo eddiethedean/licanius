@@ -1,7 +1,9 @@
 //! Exact Python representations for temporal, decimal and interval fields.
 
 use arrow_buffer::i256;
-use licanius_core::exact::{Component, ExactKind, ExactRules, Finding, IntervalKind, TimeUnit};
+use licanius_core::exact::{
+    Component, DecimalRowCheck, ExactKind, ExactRules, Finding, IntervalKind, TimeUnit,
+};
 use licanius_core::{CompiledSchema, ErrorCode};
 use pyo3::intern;
 use pyo3::prelude::*;
@@ -20,6 +22,7 @@ pub(super) enum ExactRow {
     Decimal {
         class: Py<PyAny>,
         quantum: Py<PyAny>,
+        check: DecimalRowCheck,
     },
     Interval {
         class: Py<PyAny>,
@@ -72,6 +75,7 @@ impl ExactRow {
                 Self::Decimal {
                     class: class.unbind(),
                     quantum,
+                    check: rule.decimal_row_check(),
                 }
             }
             ExactKind::Interval(kind) => {
@@ -162,7 +166,11 @@ impl ExactRow {
                 check_micros(i128::from(days) * DAY_US + micros, unit, rule)
             }
             (
-                Self::Decimal { class, quantum },
+                Self::Decimal {
+                    class,
+                    quantum,
+                    check,
+                },
                 ExactKind::Decimal {
                     precision, scale, ..
                 },
@@ -170,7 +178,7 @@ impl ExactRow {
                 if !value.get_type().is(class.bind(py)) {
                     return mismatch();
                 }
-                return check_decimal(value, quantum.bind(py), precision, scale, rule);
+                return check_decimal(value, quantum.bind(py), precision, scale, rule, *check);
             }
             (Self::Interval { class }, ExactKind::Interval(kind)) => {
                 if !value.get_type().is(class.bind(py)) {
@@ -291,6 +299,7 @@ fn check_decimal(
     precision: u8,
     scale: i32,
     rule: &ExactRules,
+    check: DecimalRowCheck,
 ) -> PyResult<Option<Finding>> {
     let py = value.py();
     if !value
@@ -311,20 +320,96 @@ fn check_decimal(
     if adjusted >= i64::from(precision) - i64::from(scale) {
         return Ok(Some(ErrorCode::OutOfRange.into()));
     }
+    // For a finite Decimal at exponent -scale, adjusted() is the
+    // coefficient's digit count minus 1 and scale, including signed zero.
+    // The precision check above also bounds the declared storage width.
+    if matches!(check, DecimalRowCheck::Domain) {
+        return Ok(None);
+    }
+    if matches!(check, DecimalRowCheck::Nonnegative) {
+        let negative = value.call_method0(intern!(py, "is_signed"))?.is_truthy()?
+            && !value.call_method0(intern!(py, "is_zero"))?.is_truthy()?;
+        return Ok(negative.then_some(ErrorCode::LowerBound.into()));
+    }
+    if matches!(check, DecimalRowCheck::MultipleOfFive)
+        && let Some(digit) = fixed_point_last_digit(value, scale)?
+    {
+        return Ok((digit % 5 != 0).then_some(ErrorCode::NotMultipleOf.into()));
+    }
     // adjusted() and same_quantum() inspect the exact Decimal without making
     // a digit tuple. The conversion below is therefore bounded by precision.
     let parts = value
         .call_method0(intern!(py, "as_tuple"))?
         .cast_into::<PyTuple>()?;
-    let negative = parts.get_item(0)?.extract::<u8>()? != 0;
     let digits = parts.get_item(1)?.cast_into_exact::<PyTuple>()?;
     if digits.len() > usize::from(precision) {
         return Ok(Some(ErrorCode::OutOfRange.into()));
     }
+    if matches!(check, DecimalRowCheck::MultipleOfFive) {
+        // The exact Decimal tuple has at least one digit. Divisibility of
+        // the coefficient depends on its last digit regardless of its sign.
+        let last = digits.get_item(digits.len() - 1)?.extract::<u8>()?;
+        return Ok((last % 5 != 0).then_some(ErrorCode::NotMultipleOf.into()));
+    }
+    let negative = parts.get_item(0)?.extract::<u8>()? != 0;
     let mut coefficient = i256::ZERO;
     for digit in digits.iter() {
         coefficient =
             coefficient * i256::from_i128(10) + i256::from_i128(i128::from(digit.extract::<u8>()?));
     }
     Ok(rule.check_decimal(if negative { -coefficient } else { coefficient }))
+}
+
+fn fixed_point_last_digit(value: &Bound<'_, PyAny>, scale: i32) -> PyResult<Option<u8>> {
+    if !(0..=6).contains(&scale) {
+        return Ok(None);
+    }
+    // The domain checks bound the digit count. At exponent -6..=0,
+    // an exact Decimal's string uses fixed point with all trailing zeros.
+    let text = value.str()?;
+    Ok(fixed_point_digit(text.to_str()?.as_bytes(), scale as usize))
+}
+
+fn fixed_point_digit(bytes: &[u8], scale: usize) -> Option<u8> {
+    let unsigned = bytes.strip_prefix(b"-").unwrap_or(bytes);
+    if scale == 0 {
+        return unsigned
+            .last()
+            .filter(|_| unsigned.iter().all(u8::is_ascii_digit))
+            .map(|digit| digit - b'0');
+    }
+    let radix = unsigned.len().checked_sub(scale + 1)?;
+    let (whole, fraction) = unsigned.split_at(radix);
+    let fraction = fraction.strip_prefix(b".")?;
+    if whole.is_empty() || !whole.iter().chain(fraction).all(u8::is_ascii_digit) {
+        return None;
+    }
+    fraction.last().map(|digit| digit - b'0')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixed_point_digit;
+
+    #[test]
+    fn fixed_point_guard_requires_exact_fraction_width_and_ascii_digits() {
+        for (bytes, scale, expected) in [
+            (&b"-0"[..], 0, Some(0)),
+            (&b"-0.000000"[..], 6, Some(0)),
+            (&b"0.05"[..], 2, Some(5)),
+            (&b"-100.50"[..], 2, Some(0)),
+            (&b"12345"[..], 0, Some(5)),
+            (&b"1E+0"[..], 0, None),
+            (&b"1e-2"[..], 2, None),
+            (&b"-"[..], 0, None),
+            (&b"+15"[..], 0, None),
+            (&b".05"[..], 2, None),
+            (&b"1005"[..], 2, None),
+            (&b"1.5"[..], 2, None),
+            (&b"1.500"[..], 2, None),
+            ("1.é".as_bytes(), 2, None),
+        ] {
+            assert_eq!(fixed_point_digit(bytes, scale), expected);
+        }
+    }
 }
