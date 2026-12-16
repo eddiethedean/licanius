@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add typed comparisons and compound predicates over fields in a row or fields of the same list item.
+- Report each failed predicate at its scope with the declared rule ID and deterministic capped details across Python, JSON, and Arrow.
+- See the [Phase 0.10 plan and order workflow](docs/phases/0.10.md).
+
 ## 0.9.0
 
 - Add explicit Arrow text validation and typed table output over UTF-8 and Large UTF-8 sources.
