@@ -473,3 +473,101 @@ def test_sdist_rejects_stale_readme(tmp_path):
     (project / "README.md").write_text("# Changed\n")
     with pytest.raises(ValueError, match="root README"):
         check_sdist(source, "0.2.0", project)
+
+
+def test_handoff_only_replaces_the_apple_silicon_runner():
+    matrix_path = Path(__file__).resolve().parents[1] / ".github/release-wheels.json"
+    for mode in ("arm64", "all"):
+        hosted = release_artifacts.wheel_matrix(matrix_path, macos=mode)
+        assert release_artifacts.wheel_matrix(matrix_path, macos=mode, supplied_apple_silicon=True) == [
+            job for job in hosted if job["name"] != "macos-aarch64"
+        ]
+    with pytest.raises(ValueError, match="Apple Silicon bundle"):
+        release_artifacts.wheel_matrix(matrix_path, macos="none", supplied_apple_silicon=True)
+
+
+def test_release_bundle_checks_the_handoff_digest(candidate):
+    name = "licanius-0.1.0-cp311-abi3-macosx_11_0_arm64.whl"
+    digest = release_artifacts.sha256(candidate / "dist" / name)
+    verify(candidate, "abc", "0.1.0", macos="arm64", apple_silicon_sha256=digest)
+    with pytest.raises(ValueError, match="approved Apple Silicon wheel"):
+        verify(candidate, "abc", "0.1.0", macos="arm64", apple_silicon_sha256="0" * 64)
+
+
+PASSING_JUNIT = b'<testsuites><testsuite tests="2" failures="0" errors="0" skipped="1"/></testsuites>'
+
+
+@pytest.fixture
+def macos_submission(tmp_path):
+    import hashlib
+    import subprocess
+    from scripts import macos_handoff
+
+    root = _license_tree(tmp_path / "project")
+    subprocess.run(["git", "init", "-q", root], check=True)
+    subprocess.run(["git", "-C", root, "add", "."], check=True)
+    subprocess.run(["git", "-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.test",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "Approved tree"], check=True)
+    commit = macos_handoff.git(root, "rev-parse", "HEAD")
+    version = "0.9.0"
+    filename = macos_handoff.wheel_filename(version)
+    wheel = tmp_path / filename
+    _write_wheel(wheel, version, root)
+    contents = {filename: wheel.read_bytes(), **dict.fromkeys(macos_handoff.REPORT_NAMES, PASSING_JUNIT)}
+    record = {
+        "commit": commit, "tree": macos_handoff.approved_tree(root, commit), "version": version,
+        "target": "macos-aarch64", "wheel": filename, "wheel_sha256": release_artifacts.sha256(wheel),
+        "reports": {name: hashlib.sha256(data).hexdigest() for name, data in contents.items()
+                    if name in macos_handoff.REPORT_NAMES},
+    }
+    return root, commit, version, record, contents
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    (None, None), ("archive", "archive SHA-256"),
+    ("commit", "approved release"), ("tree", "approved release"), ("version", "approved release"),
+    ("wheel", "wheel SHA-256"), ("report", "report SHA-256"),
+    ("failed", "passing tests"), ("skipped", "passing tests"), ("extra", "Unexpected contents"),
+    ("missing", "Unexpected contents"), ("abi", "complete declared license bundle"),
+])
+def test_apple_silicon_handoff_rejects_unapproved_or_untested_input(tmp_path, macos_submission, change, error):
+    import hashlib
+    from scripts import macos_handoff
+
+    root, commit, version, record, contents = macos_submission
+    report = macos_handoff.REPORT_NAMES[0]
+    if change in {"commit", "tree", "version"}:
+        record[change] = "wrong"
+    elif change == "wheel":
+        contents[record["wheel"]] = b"changed wheel"
+    elif change == "report":
+        contents[report] += b" "
+    elif change in {"failed", "skipped"}:
+        old, new = (b'failures="0"', b'failures="1"') if change == "failed" else (b'skipped="1"', b'skipped="2"')
+        contents[report] = PASSING_JUNIT.replace(old, new)
+        record["reports"][report] = hashlib.sha256(contents[report]).hexdigest()
+    elif change == "extra":
+        contents["../unexpected.whl"] = b"extra"
+    elif change == "missing":
+        del contents[report]
+    elif change == "abi":
+        wheel = tmp_path / record["wheel"]
+        _write_wheel(wheel, version, root, omit="LICENSE")
+        contents[record["wheel"]] = wheel.read_bytes()
+        record["wheel_sha256"] = hashlib.sha256(contents[record["wheel"]]).hexdigest()
+
+    upload = tmp_path / "archive.zip"
+    with zipfile.ZipFile(upload, "w") as archive:
+        for name, data in contents.items():
+            archive.writestr(name, data)
+        archive.writestr("handoff.json", json.dumps(record))
+    digest = "0" * 64 if change == "archive" else release_artifacts.sha256(upload)
+    output = tmp_path / "out"
+    if error:
+        with pytest.raises(ValueError, match=error):
+            macos_handoff.verify_archive(upload, digest, root, commit, version, output)
+        assert not output.exists()
+    else:
+        digest = macos_handoff.verify_archive(upload, digest, root, commit, version, output)
+        assert digest == record["wheel_sha256"]
+        assert (output / record["wheel"]).read_bytes() == contents[record["wheel"]]

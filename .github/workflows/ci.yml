@@ -25,6 +25,10 @@ on:
         description: macOS wheel targets (none, arm64, or all)
         type: string
         default: none
+      apple_silicon_sha256:
+        description: SHA-256 from the approved Apple Silicon handoff job
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -115,8 +119,13 @@ jobs:
         id: wheels
         env:
           MACOS_TARGETS: ${{ inputs.macos_targets || ((inputs.macos_wheels || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'macos-wheels'))) && 'all') || 'none' }}
+          APPLE_SILICON_SHA256: ${{ inputs.apple_silicon_sha256 }}
         run: |
-          python scripts/release_artifacts.py wheel-matrix --macos "$MACOS_TARGETS" >> "$GITHUB_OUTPUT"
+          args=()
+          if [[ -n "$APPLE_SILICON_SHA256" ]]; then
+            args+=(--supplied-apple-silicon)
+          fi
+          python scripts/release_artifacts.py wheel-matrix --macos "$MACOS_TARGETS" "${args[@]}" >> "$GITHUB_OUTPUT"
           printf 'macos=%s\n' "$MACOS_TARGETS" >> "$GITHUB_OUTPUT"
 
   release-wheel:
@@ -333,9 +342,10 @@ jobs:
       - name: Assemble and verify release distributions
         env:
           MACOS_TARGETS: ${{ needs.wheel-matrix.outputs.macos }}
+          APPLE_SILICON_SHA256: ${{ inputs.apple_silicon_sha256 }}
         run: |
           python scripts/release_artifacts.py prepare tested release --macos "$MACOS_TARGETS"
-          python scripts/release_artifacts.py verify release --macos "$MACOS_TARGETS"
+          python scripts/release_artifacts.py verify release --macos "$MACOS_TARGETS" --apple-silicon-sha256 "$APPLE_SILICON_SHA256"
           cat release/manifest.json
       - uses: actions/upload-artifact@v4
         with:

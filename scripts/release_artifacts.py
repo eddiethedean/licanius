@@ -55,12 +55,16 @@ MACOS_TARGETS = {
 REQUIRED_TARGETS = RELEASE_TARGETS.keys() - MACOS_TARGETS["all"]
 
 
-def wheel_matrix(path, *, macos="none"):
+def wheel_matrix(path, *, macos="none", supplied_apple_silicon=False):
     entries = json.loads(path.read_text(encoding="utf-8"))
     names = [entry["name"] for entry in entries]
     if len(names) != len(RELEASE_TARGETS) or set(names) != RELEASE_TARGETS.keys():
         raise ValueError("Wheel matrix must declare every release target exactly once")
     selected = REQUIRED_TARGETS | MACOS_TARGETS[macos]
+    if supplied_apple_silicon:
+        if "macos-aarch64" not in selected:
+            raise ValueError("An Apple Silicon handoff requires an Apple Silicon bundle")
+        selected.remove("macos-aarch64")
     return [entry for entry in entries if entry["name"] in selected]
 
 
@@ -234,13 +238,17 @@ def prepare(source, bundle, commit, version, *, macos="none"):
     (bundle / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
 
 
-def verify(bundle, commit, version, *, macos="none"):
+def verify(bundle, commit, version, *, macos="none", apple_silicon_sha256=""):
     manifest_path = bundle / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
     expected = {"commit": commit, "version": version,
                 "files": distribution_hashes(bundle / "dist", version, macos=macos)}
     if manifest != expected:
         raise ValueError("Release commit, version or distribution hashes differ")
+    if apple_silicon_sha256:
+        name = f"licanius-{version}-cp311-abi3-macosx_11_0_arm64.whl"
+        if manifest["files"].get(name) != apple_silicon_sha256:
+            raise ValueError("Release bundle does not contain the approved Apple Silicon wheel")
 
 
 def registry_metadata(url):
@@ -300,6 +308,7 @@ def main():
     sub.add_parser("wait-for-core-crate")
     matrix_parser = sub.add_parser("wheel-matrix")
     matrix_parser.add_argument("--macos", choices=MACOS_TARGETS, default="none")
+    matrix_parser.add_argument("--supplied-apple-silicon", action="store_true")
     wheel_parser = sub.add_parser("check-wheel")
     wheel_parser.add_argument("directory", type=Path)
     wheel_parser.add_argument("target", choices=RELEASE_TARGETS)
@@ -312,6 +321,7 @@ def main():
     verify_parser = sub.add_parser("verify")
     verify_parser.add_argument("bundle", type=Path)
     verify_parser.add_argument("--macos", choices=MACOS_TARGETS, default="none")
+    verify_parser.add_argument("--apple-silicon-sha256", default="")
     tag_parser = sub.add_parser("check-tag")
     tag_parser.add_argument("tag")
     maintainer_parser = sub.add_parser("check-maintainer")
@@ -325,7 +335,8 @@ def main():
     elif args.command == "wait-for-core-crate":
         wait_for_core_crate(release_version())
     elif args.command == "wheel-matrix":
-        matrix = wheel_matrix(Path(".github/release-wheels.json"), macos=args.macos)
+        matrix = wheel_matrix(Path(".github/release-wheels.json"), macos=args.macos,
+                              supplied_apple_silicon=args.supplied_apple_silicon)
         print(f"include={json.dumps(matrix, separators=(',', ':'))}")
     elif args.command == "check-wheel":
         version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
@@ -336,7 +347,8 @@ def main():
         prepare(args.source, args.bundle, commit_sha(), release_version(), macos=args.macos)
         print(sha256(args.bundle / "manifest.json"))
     elif args.command == "verify":
-        verify(args.bundle, commit_sha(), release_version(), macos=args.macos)
+        verify(args.bundle, commit_sha(), release_version(), macos=args.macos,
+               apple_silicon_sha256=args.apple_silicon_sha256)
     elif args.command == "check-tag":
         validate_tag(args.tag)
     elif args.command == "check-maintainer":

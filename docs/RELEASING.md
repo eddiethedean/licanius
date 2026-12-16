@@ -78,6 +78,39 @@ VERIFY_WHEEL
 
 For PowerShell, use the environment's `Scripts\python.exe` and the wheel selected for your Windows architecture. Compare the installed version with the version printed from the manifest. For Arrow examples, add the compatible PyArrow wheel from [Install and compatibility](guide/INSTALL.md#arrow-tables-batches-and-streams) to this environment.
 
+## Manual Apple Silicon wheel handoff
+
+Use this fallback when the hosted Apple Silicon job cannot run. A release maintainer approves the exact commit on `main` and the archive digest. The fallback keeps the normal Linux and Windows checks, source rebuild, package verification, and publishing preflight. It also keeps the Intel job if `RELEASE_MACOS_INTEL=true`.
+
+1. On a native Apple Silicon Mac, use a trusted checkout at the approved commit. Install the pinned Rust toolchain and standard ARM64 CPython 3.11, 3.12, 3.13, and 3.14. In a terminal at the repository root, set `tag` and `commit` to the protected release tag and the full approved Git SHA. Run:
+
+   ```sh
+   archive=/tmp/licanius-apple-silicon-handoff.zip
+   python3 scripts/macos_handoff.py build --commit "$commit" --output "$archive"
+   ```
+
+   The script builds from a fresh detached checkout of that commit, sets the macOS 11.0 ARM64 deployment target, and installs the same wheel into four isolated Python environments. It runs the normal macOS build-interpreter, dependency-free, stress, and CPython 3.12–3.14 tests. If needed, pass explicit interpreter paths with `--python3.11`, `--python3.12`, `--python3.13`, or `--python3.14`. Save the printed SHA-256.
+
+2. Create a **separate staging draft** that targets the exact approved SHA. Leave the draft unpublished. Use the filename from the command above.
+
+   ```sh
+   staging_tag="apple-silicon-handoff-$tag"
+   gh release create "$staging_tag" "$archive" --target "$commit" --draft \
+     --title "Apple Silicon handoff for $tag" --notes "CI staging only"
+   handoff_id=$(gh release view "$staging_tag" --json databaseId --jq .databaseId)
+   ```
+
+3. After the release workflow is merged to the default branch and the protected version tag exists, wait for the normal tagged run to finish or cancel it while it is still waiting for the hosted runner. Confirm no artifacts for the version have been published. Set `archive_sha256` to the digest saved from the local build, then dispatch the release workflow on the existing tag.
+
+   ```sh
+   gh workflow run release.yml --ref "$tag" \
+     -f handoff_release_id="$handoff_id" -f handoff_sha256="$archive_sha256"
+   ```
+
+   The manual run uses the same per-tag concurrency group as the automatic run. It checks the maintainer, the protected tag and `main` ancestry, the staging draft's target, and the archive SHA-256. It compares the recorded commit, source tree, and package version with its tagged checkout. It checks the wheel filename, ABI, licenses, README metadata, digest, and required passing test reports. Only the verified wheel enters the distribution bundle. CI retains the handoff evidence separately and checks the wheel's digest again before PyPI upload. After the release succeeds, the staging draft can be removed.
+
+The handoff relies on the maintainer's approval of the locally built bytes. The checked metadata and report hashes bind the submitted files to that approval. CI cannot independently attest how the Mac compiled the wheel.
+
 ## Verify the public install and docs
 
 After the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching source ref. The check installs the exact public PyPI wheel in a fresh environment, runs the README and documentation examples, and checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
