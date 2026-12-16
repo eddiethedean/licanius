@@ -431,3 +431,31 @@ def test_float_signed_zero_and_invalid_operand_parity():
     ]
     assert details(schema.validate_many(batch)) == expected
     assert details(schema.validate_rows([dict(zip(fields, row)) for row in rows])) == expected
+
+
+def test_flat_predicate_keeps_json_cache_option_and_encoding_boundaries():
+    class Model(lc.ValidationModel):
+        a: int
+        b: int
+
+    schema = Model.compile(predicates=(lc.RowPredicate("same", compare("a", "==", "b")),))
+    with pytest.raises(lc.InvalidOptionError, match="large_string_cache requires nested JSON output"):
+        schema.coerce_json(b"[]", large_string_cache=True)
+    with pytest.raises(lc.InvalidOptionError, match="large_string_cache requires nested JSON output"):
+        schema.estimate_workspace(mode="json_output", large_string_cache=True)
+
+    class WithDictionary(lc.ValidationModel):
+        a: int
+        b: int
+        extra: Annotated[int, lc.Dictionary(lc.Int16)]
+
+    with pytest.raises(lc.SchemaError, match="unencoded"):
+        WithDictionary.compile(predicates=(lc.RowPredicate("bad", compare("a", "==", "extra")),))
+    compiled = WithDictionary.compile(predicates=(lc.RowPredicate("same", compare("a", "==", "b")),))
+    assert compiled.validate_row({"a": 1, "b": 1, "extra": 2}).valid
+    with pytest.raises(lc.SchemaError):
+        compiled.validate_json(b"[]")
+    pa = pytest.importorskip("pyarrow")
+    extra = pa.DictionaryArray.from_arrays(pa.array([0], type=pa.int16()), pa.array([2]))
+    batch = pa.record_batch([pa.array([1]), pa.array([2]), extra], names=["a", "b", "extra"])
+    assert details(compiled.validate_many(batch)) == [(0, (), "predicate_failed", "same")]

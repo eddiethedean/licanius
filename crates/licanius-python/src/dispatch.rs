@@ -528,6 +528,9 @@ impl NativeSchema {
     ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
         self.require_json_schema(true)?;
         validate_count(max_errors)?;
+        if self.flat_predicate_host.is_some() && large_string_cache {
+            return Err(json::large_string_cache_unavailable());
+        }
         json::validate(
             &self.schema,
             self.host_tree(),
