@@ -37,6 +37,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       upload_artifacts: true
+      macos_wheels: ${{ vars.RELEASE_MACOS_WHEELS == 'true' }}
 
   publish-preflight:
     name: Check publishing prerequisites

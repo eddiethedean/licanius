@@ -2,7 +2,7 @@
 
 Use standard GIL-enabled CPython. Python records and JSON require only the Licanius wheel. The Arrow examples also install PyArrow. A wheel includes the Rust extension.
 
-The standard commands install the platform wheel from PyPI. For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
+The standard commands install the platform wheel from PyPI. macOS wheels are optional release artifacts. If PyPI has no wheel for your platform, [build from the source archive](#build-from-source). For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
 
 See the [0.9.0 release notes and artifact links](../releases/0.9.0.md#publication).
 
@@ -49,15 +49,15 @@ Expected output is `0.9.0 23.0.1`. [Validate an Arrow table](QUICKSTART.md#arrow
 
 ## Tested compatibility
 
-Licanius publishes `cp311-abi3` wheels for standard CPython 3.11 and later. Release CI exercises 3.11 and 3.14 on Arrow-capable wheel targets and uses native 3.14 on Windows ARM64. The broader project test matrix covers standard CPython 3.11–3.14. The stable ABI describes wheel compatibility. Free-threaded CPython, PyPy, other interpreters, and later CPython minors are outside this release's tested scope.
+Licanius publishes `cp311-abi3` wheels for standard CPython 3.11 and later. Release CI exercises 3.11 and 3.14 on the selected Arrow-capable wheel targets and uses native 3.14 on Windows ARM64. The broader project test matrix covers standard CPython 3.11–3.14. The stable ABI describes wheel compatibility. Free-threaded CPython, PyPy, other interpreters, and later CPython minors are outside this release's tested scope.
 
 | Platform | Architecture | Licanius wheel tag | Records and JSON | Arrow with PyArrow 23.0.1 |
 |---|---|---|---|---|
 | Linux glibc | x86-64 | manylinux 2.17 | Yes | glibc 2.28+ |
 | Linux glibc | ARM64 | manylinux 2.28 | Yes | glibc 2.28+ |
 | Linux musl | x86-64, ARM64 | musllinux 1.2 | Yes | musl 1.2+ |
-| macOS | Intel | macOS 10.12+ tag | Yes | macOS 12+ |
-| macOS | Apple Silicon | macOS 11.0+ tag | Yes | macOS 12+ |
+| macOS | Intel | macOS 10.12+ tag (optional wheel) | Yes | macOS 12+ |
+| macOS | Apple Silicon | macOS 11.0+ tag (optional wheel) | Yes | macOS 12+ |
 | Windows | x86-64 | win_amd64 | Yes | win_amd64 |
 | Windows | ARM64 | win_arm64 | Yes | Pinned producer wheel unavailable. Arrow integration outside tested scope. |
 

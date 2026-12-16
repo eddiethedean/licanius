@@ -1,4 +1,6 @@
 from io import BytesIO
+import json
+from pathlib import Path
 import tarfile
 from urllib.error import HTTPError
 import zipfile
@@ -62,6 +64,44 @@ def test_candidate_rejects_changes(candidate, change):
         commit = "different"
     with pytest.raises(ValueError):
         verify(bundle, commit, "0.1.0")
+
+
+@pytest.mark.parametrize("include_macos", [False, True])
+def test_wheel_matrix_selects_only_requested_targets(include_macos):
+    matrix_file = Path(__file__).resolve().parents[1] / ".github/release-wheels.json"
+    jobs = release_artifacts.wheel_matrix(matrix_file, include_macos)
+    required = set(WHEEL_PLATFORMS) - {"macos-x86_64", "macos-aarch64"}
+    assert {job["name"] for job in jobs} == (WHEEL_PLATFORMS.keys() if include_macos else required)
+    assert [job["runner"] for job in jobs if job["name"].startswith("macos-")] == (
+        ["macos-15-intel", "macos-15"] if include_macos else []
+    )
+
+
+@pytest.mark.parametrize("optional_targets", [(), ("macos-aarch64",), ("macos-x86_64",),
+                                               ("macos-x86_64", "macos-aarch64")])
+def test_bundle_records_only_included_macos_wheels(tmp_path, optional_targets):
+    source = tmp_path / "tested"
+    for target, platform in WHEEL_PLATFORMS.items():
+        if target.startswith("macos-") and target not in optional_targets:
+            continue
+        folder = source / f"dist-{target}"
+        folder.mkdir(parents=True)
+        (folder / f"licanius-0.9.0-cp311-abi3-{platform}.whl").write_bytes(target.encode())
+    folder = source / "dist-sdist"
+    folder.mkdir()
+    (folder / "licanius-0.9.0.tar.gz").write_bytes(b"source")
+    bundle = tmp_path / "bundle"
+    prepare(source, bundle, "abc", "0.9.0")
+    manifest = json.loads((bundle / "manifest.json").read_text())
+    assert len(manifest["files"]) == 7 + len(optional_targets)
+    verify(bundle, "abc", "0.9.0")
+    if len(optional_targets) == 2:
+        verify(bundle, "abc", "0.9.0", require_macos=True)
+    else:
+        with pytest.raises(ValueError, match="Missing wheels for release platforms: macos-"):
+            verify(bundle, "abc", "0.9.0", require_macos=True)
+        with pytest.raises(ValueError, match="Missing wheels for release platforms: macos-"):
+            prepare(source, tmp_path / "full", "abc", "0.9.0", require_macos=True)
 
 
 def test_release_tag_matches_package_version(tmp_path, monkeypatch):
