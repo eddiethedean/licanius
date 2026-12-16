@@ -725,3 +725,14 @@ python benchmarks/run_phase_09.py --suite controls --output phase-0.9-controls.j
 Use `--wheel-sha256` to record the exact tested wheel and `--suite primary` to repeat the 1M-row report on the frozen baseline. The count-only PyArrow fixture uses a restricted seven-digit grammar. The retained-output peer measures the matching valid cast.
 
 The mixed-column cases use 50% and 12.5% nulls and share a strict column sliced from a larger source allocation. The JSON results distinguish logical input bytes, buffers held by the source, backing storage pinned by a returned view, managed scratch, the converted-output charge, and retained converted buffers. The RSS sampler stops before the oracle compares results. The PyArrow default pool counters measure allocations observed in that pool during the call. They exclude native Licanius buffers and producer allocation outside the pool.
+
+## Phase 0.9 Python record normalization
+
+Provide the published 0.8.0 and 0.8.1 wheels and the 0.9.0 candidate wheel for the same platform. Verify the two published wheel hashes against the [0.8.0 manifest](../docs/releases/0.8.0-pypi-manifest.json) and [0.8.1 manifest](../docs/releases/0.8.1-pypi-manifest.json). The harness installs each wheel into a separate directory and records its SHA-256. It starts with prepared dictionaries and a compiled schema. The timed application-parser case includes parsing, constructing typed records, and strict validation.
+
+```sh
+python benchmarks/run_phase_09_records.py --output records.json \
+  /path/to/0.8.0-wheel.whl /path/to/0.8.1-wheel.whl /path/to/0.9.0-wheel.whl
+```
+
+Each version runs in three fresh processes with two checked warmups and five timed calls per case. The workload rotates version and case order and verifies the capped findings, normalized values, and nested copy-on-write behavior. The older wheels reject the new rich-text inputs, so the harness reports them as unsupported on the native path. The application parser is qualified on the valid fixture. [Results and profile](../docs/releases/0.9.0.md#python-record-normalization)

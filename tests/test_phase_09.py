@@ -484,9 +484,23 @@ def test_rich_host_modes_at_exact_workspace_budget(mode):
 
 
 @pytest.mark.parametrize(("annotation", "token", "arrow_value", "host_value", "arrow_error", "host_error"), [
+    (date, "0001-01-01", -719162, date.min, None, None),
+    (date, "0400-12-31", -573066, date(400, 12, 31), None, None),
     (date, "1969-12-31", -1, date(1969, 12, 31), None, None),
     (date, "1900-02-29", None, None, "invalid_token", "invalid_token"),
     (date, "0000-01-01", None, None, "invalid_token", "invalid_token"),
+    (date, "9999-12-31", 2932896, date.max, None, None),
+    (Annotated[datetime, lc.Timestamp("us")],
+     "0001-01-01T00:00:00", -62135596800000000, datetime.min, None, None),
+    (Annotated[datetime, lc.Timestamp("us", timezone="UTC")],
+     "9999-12-31T23:59:59.999999Z", 253402300799999999,
+     datetime.max.replace(tzinfo=timezone.utc), None, None),
+    (Annotated[datetime, lc.Timestamp("us", timezone="UTC")],
+     "2000-03-01T00:00:00.000001+01:00", 951865200000001,
+     datetime(2000, 2, 29, 23, microsecond=1, tzinfo=timezone.utc), None, None),
+    (Annotated[datetime, lc.Timestamp("us", timezone="UTC")],
+     "1970-01-01T00:59:59.999999+01:00", -1,
+     datetime(1969, 12, 31, 23, 59, 59, 999999, tzinfo=timezone.utc), None, None),
     (Annotated[datetime, lc.Timestamp("s")],
      "1970-01-01T00:00:00", 0, datetime(1970, 1, 1), None, None),
     (Annotated[datetime, lc.Timestamp("s")],
@@ -531,6 +545,9 @@ def test_calendar_boundaries_across_routes(annotation, token, arrow_value, host_
             assert output is None
         else:
             assert output == [{"v": host_value}] and schema.validate_rows(output).valid
+            if type(host_value) is datetime:
+                assert output[0]["v"].tzinfo is host_value.tzinfo
+                assert output[0]["v"].fold == 0
     for marker, layout in [(lc.Utf8, pa.string()), (lc.LargeUtf8, pa.large_string())]:
         source = pa.record_batch([pa.array([token], type=layout)], names=["v"])
         mapping = {"v": marker}
@@ -572,6 +589,32 @@ def test_signed_decimal_precision_at_every_width(marker, digits, stride):
         raw = output.column(0).chunk(0).buffers()[1].to_pybytes()
         assert [int.from_bytes(raw[i:i+stride], sys.byteorder, signed=True)
                 for i in range(0, len(raw), stride)] == [limit - 1, 1 - limit, limit - 2]
+
+
+def test_wide_decimal_normalization_keeps_exact_quantum_at_maximum_scale():
+    class Model(lc.ValidationModel):
+        trailing: Annotated[Decimal, lc.Decimal256(76, 76)]
+        integral: Annotated[Decimal, lc.Decimal256(76, 0)]
+
+    schema = Model.compile()
+    digits = "9" * 76
+    split = "1" + "0" * 38
+    source = [{"trailing": "-0." + digits, "integral": "-" + digits},
+              {"trailing": "-0.000", "integral": "-0"},
+              {"trailing": "0." + split, "integral": "-" + split}]
+    expected = [{"trailing": Decimal("-0." + digits), "integral": Decimal("-" + digits)},
+                {"trailing": Decimal("0e-76"), "integral": Decimal("0")},
+                {"trailing": Decimal("0." + split + "0" * 37), "integral": Decimal("-" + split)}]
+    with localcontext() as context:
+        context.prec = 1
+        context.Emin = -9
+        context.Emax = 9
+        for normalize, data in [(schema.coerce_rows, source), (schema.coerce_json, json_bytes(source))]:
+            report, output = normalize(data)
+            assert report.valid and schema.validate_rows(output).valid
+            for row, want in zip(output, expected, strict=True):
+                assert all(type(row[name]) is Decimal and row[name].as_tuple() == want[name].as_tuple()
+                           for name in want)
 
 
 def test_report_only_with_producer_capsules_and_pyarrow_module_disabled(monkeypatch):
