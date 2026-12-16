@@ -124,6 +124,7 @@ nav:
       - Roadmap and engineering proposals:
           - Roadmap: ROADMAP.md
           - Phase 0.8 plan and ledger example: docs/phases/0.8.md
+          - Phase 0.10 predicate plan: docs/phases/0.10.md
           - Phase 0.9 conversion plan: docs/phases/0.9.md
           - 0.8.1 Python dictionary performance plan: docs/phases/0.8.1.md
           - Engineering contract and proposals: docs/CONTRACT.md

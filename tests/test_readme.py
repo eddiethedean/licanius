@@ -117,7 +117,9 @@ def test_readme_badges_and_hosted_guide_links():
     readme = (root / "README.md").read_text(encoding="utf-8")
     docs_version = documentation_version(root)
     docs_url = f"https://licanius.readthedocs.io/en/v{docs_version}/"
-    package_docs_url = f"https://licanius.readthedocs.io/en/v{project['version']}/"
+    package_docs_url = docs_url if ".dev" in project["version"] else (
+        f"https://licanius.readthedocs.io/en/v{project['version']}/"
+    )
     assert project["urls"]["Documentation"] == package_docs_url
     assert project["urls"]["Changelog"] == package_docs_url + "CHANGELOG/"
     assert (root / f"docs/releases/{docs_version}.md").is_file()

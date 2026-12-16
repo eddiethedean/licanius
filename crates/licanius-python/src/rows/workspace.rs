@@ -37,9 +37,12 @@ impl FieldFinding {
     const MISSING: Self = Self(ErrorCode::MissingField as u8);
 
     pub(super) fn new(finding: Option<Finding>) -> Self {
-        const { assert!(ErrorCode::COUNT <= FieldFinding::CODE_MASK as usize) };
+        // This compact slot stores ordinary flat field findings. Predicate
+        // findings are carried separately by the scoped diagnostics.
+        const { assert!(ErrorCode::InvalidUuid as u8 <= FieldFinding::CODE_MASK) };
         const { assert!((Component::Nanoseconds as u8) <= (u8::MAX >> FieldFinding::CODE_BITS)) };
         Self(finding.map_or(0, |finding| {
+            debug_assert!((finding.code as u8) <= Self::CODE_MASK);
             let component = finding.component.map_or(0, |component| component as u8);
             (component << Self::CODE_BITS) | finding.code as u8
         }))

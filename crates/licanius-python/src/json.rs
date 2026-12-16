@@ -6,6 +6,7 @@
 
 mod nested;
 mod output;
+mod predicate;
 mod reader;
 mod schema;
 pub(super) use schema::NestedJsonFields;
@@ -46,6 +47,7 @@ pub(super) struct JsonComponents {
     pub(super) json_state: usize,
     pub(super) nested_path_bytes: usize,
     pub(super) member_span_bytes: usize,
+    pub(super) predicate_bytes: usize,
     pub(super) text_scratch: usize,
 }
 
@@ -62,6 +64,7 @@ impl JsonComponents {
             self.json_state,
             self.nested_path_bytes,
             self.member_span_bytes,
+            self.predicate_bytes,
             self.text_scratch,
         ]
         .into_iter()
@@ -278,7 +281,7 @@ fn validate_nested(
         None
     };
     py.check_signals()?;
-    let report = report::render_nested(py, nested, &workspace)?;
+    let report = report::render_nested(py, nested, &workspace, schema.predicates())?;
     Ok((report, output))
 }
 

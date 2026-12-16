@@ -50,8 +50,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-037 | accepted; implementation in PR, release evidence pending | Nested Python, Arrow and JSON routes, typed paths, schema bounds and installed evidence. |
 | ADR-038 | implemented in 0.8.0 | Keep Arrow temporal and decimal parameters exact across native validation and Python declarations. |
 | ADR-039 | implemented in candidate; release evidence pending | Explicit Arrow text source layouts, bounded typed table output and exact rich text domains for 0.9. |
+| ADR-040 | implemented in development | Bind Phase 0.10 predicates to explicit row and item scopes with exact scalar operands. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-040 — 2026-12-16 — Phase 0.10 predicate compilation and findings
+
+- **Context.** Cross-field validation needs the same typed meaning and capped report order on strict and explicitly coercing routes. A reusable product schema can occur at several paths in the same order.
+- **Options.** Attach predicates to reusable models or declare them at the compiled root. Compare identical canonical descriptors or introduce promotion rules across scalar types. Attribute failures to one operand or to the scope that owns the rule.
+- **Proposal.** Use immutable declarations supplied to compilation, external-name path segments and a single explicit list scope per item rule. Bind operands with matching canonical descriptors. Use three-valued compound evaluation for nullable operands and suppress rules after an operand representation failure. Emit each failed rule at its scope, ahead of descendants, with a stable ID and the existing summary grouping. [Phase 0.10 plan](phases/0.10.md)
+- **Consequences.** Runtime state is bounded by the compiled plan, active traversal, workers and diagnostic cap. Reused item definitions bind to the declared use site. Explicit output calls require predicate validity before returning normalized results.
+- **Review and evidence.** The phase implementation uses the existing nested traversal and a bounded merge with the inherited flat Arrow kernels. The release matrix, performance review, and U1–U9 acceptance remain open.
 
 ### ADR-039 — 2026-12-15 — Phase 0.9 Arrow text conversion contract
 

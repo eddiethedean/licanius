@@ -18,6 +18,39 @@ pub(super) struct NestedDeclaration {
 }
 
 impl NestedDeclaration {
+    pub(super) fn flat(py: Python<'_>, schema: &CompiledSchema) -> PyResult<Self> {
+        let names: Vec<_> = schema
+            .fields()
+            .iter()
+            .map(|field| field.name.clone())
+            .collect();
+        let lookup = names
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(index, name)| (name, index))
+            .collect();
+        let fields = schema
+            .fields()
+            .iter()
+            .enumerate()
+            .map(|(index, field)| Field {
+                name_id: index as u32,
+                node: Arc::new(Node::Nullable {
+                    nullable: field.nullable,
+                    inner: Arc::new(Node::Scalar { index }),
+                }),
+            })
+            .collect();
+        let root = Arc::new(Node::Struct {
+            fields,
+            lookup,
+            max_key_chars: names.iter().map(String::len).max().unwrap_or(0),
+        });
+        let logical = NestedSchema::new_flat_host(root, names, schema).map_err(schema_error)?;
+        Self::prepare(py, logical, schema)
+    }
+
     pub(super) fn from_python(tree: &Bound<'_, PyAny>, schema: &CompiledSchema) -> PyResult<Self> {
         let mut parser = DescriptorParser {
             schema,
@@ -28,6 +61,10 @@ impl NestedDeclaration {
         };
         let root = parser.parse(tree, 0, 1, false)?;
         let logical = NestedSchema::new(root, parser.names, schema).map_err(schema_error)?;
+        Self::prepare(tree.py(), logical, schema)
+    }
+
+    fn prepare(py: Python<'_>, logical: NestedSchema, schema: &CompiledSchema) -> PyResult<Self> {
         let json = NestedJsonFields::new(&logical, schema).map_err(|_| {
             pyo3::exceptions::PyMemoryError::new_err("could not reserve JSON field views")
         })?;
@@ -43,7 +80,7 @@ impl NestedDeclaration {
             logical
                 .names()
                 .iter()
-                .map(|name| PyString::new(tree.py(), name).unbind()),
+                .map(|name| PyString::new(py, name).unbind()),
         );
         Ok(Self {
             logical,

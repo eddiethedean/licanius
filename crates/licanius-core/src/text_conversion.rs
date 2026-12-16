@@ -60,18 +60,26 @@ pub fn convert_text(
 }
 
 pub fn parse_rich(text: &str, rules: &ExactRules, host: bool) -> Result<RichValue, ErrorCode> {
-    parse_with_decimal(text, rules, host, decimal::checked_coefficient)
+    parse_with_decimal(text, rules, host, true, decimal::checked_coefficient)
 }
 
 /// Validate in the host domain and retain scaled decimal digits for Python output.
 pub fn parse_host(text: &str, rules: &ExactRules) -> Result<HostValue, ErrorCode> {
-    parse_with_decimal(text, rules, true, HostDecimal::checked)
+    parse_with_decimal(text, rules, true, true, HostDecimal::checked)
+}
+
+/// Parse the canonical representation independently of leaf constraints.
+pub fn parse_predicate(text: &str, rules: &ExactRules, host: bool) -> Result<RichValue, ErrorCode> {
+    parse_with_decimal(text, rules, host, false, |negative, digits, _| {
+        Ok(decimal::coefficient(negative, digits))
+    })
 }
 
 fn parse_with_decimal<D>(
     text: &str,
     rules: &ExactRules,
     host: bool,
+    apply_constraints: bool,
     check: impl FnOnce(bool, &[u8], &ExactRules) -> Result<D, ErrorCode>,
 ) -> Result<RichValue<D>, ErrorCode> {
     let layout = rules.layout();
@@ -106,7 +114,12 @@ fn parse_with_decimal<D>(
         }
         _ => return Err(ErrorCode::TypeMismatch),
     };
-    finding.map_or(Ok(value), |finding| Err(finding.code))
+    match finding.filter(|finding| {
+        apply_constraints || crate::predicate::representation_failure(finding.code)
+    }) {
+        Some(finding) => Err(finding.code),
+        None => Ok(value),
+    }
 }
 
 fn digits(bytes: &[u8]) -> Result<i64, ErrorCode> {

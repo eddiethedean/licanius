@@ -23,6 +23,7 @@ pub(super) fn render_nested_issues<'py>(
     py: Python<'py>,
     schema: &licanius_core::nested::NestedSchema,
     issues: &[licanius_core::nested::NestedIssue],
+    predicates: Option<&licanius_core::predicate::Plan>,
 ) -> PyResult<Bound<'py, PyList>> {
     let errors = PyList::empty(py);
     for issue in issues {
@@ -42,6 +43,41 @@ pub(super) fn render_nested_issues<'py>(
             |id| schema.name(id),
             issue.extra_name.as_ref(),
         )?;
+        if let Some(rule) = issue.rule {
+            let rule_id = predicates.expect("compiled predicate plan").id(rule);
+            errors.append((
+                issue.row,
+                issue.field_index,
+                field.as_ref().map(BoundedText::as_str),
+                issue.code.as_str(),
+                path,
+                truncated,
+                py.None(),
+                rule_id,
+            ))?;
+            continue;
+        }
+        if schema.is_flat_host() {
+            let field = issue
+                .extra_name
+                .as_ref()
+                .map(|name| name.display())
+                .or_else(|| field.as_ref().map(BoundedText::as_str));
+            if let Some(component) = issue.component {
+                errors.append((
+                    issue.row,
+                    issue.field_index,
+                    field,
+                    issue.code.as_str(),
+                    py.None(),
+                    false,
+                    component.as_str(),
+                ))?;
+            } else {
+                errors.append((issue.row, issue.field_index, field, issue.code.as_str()))?;
+            }
+            continue;
+        }
         if let Some(component) = issue.component {
             errors.append((
                 issue.row,
@@ -71,6 +107,7 @@ pub(super) fn validation_report_to_dict(
     report: licanius_core::ValidationReport,
     fields: &[FieldSpec],
     report_names: &[Py<PyString>],
+    predicates: Option<&licanius_core::predicate::Plan>,
 ) -> PyResult<Py<PyDict>> {
     let output = PyDict::new(py);
     set_validation_report_summary(
@@ -87,6 +124,9 @@ pub(super) fn validation_report_to_dict(
         output.set_item("report_fill_bytes", plan.report_fill_bytes)?;
     }
     output.set_item("sample_bytes", plan.sample_bytes)?;
+    if plan.predicate_bytes != 0 {
+        output.set_item("predicate_bytes", plan.predicate_bytes)?;
+    }
     output.set_item("schema_bytes", plan.schema_bytes)?;
     if plan.exact_arithmetic_bytes != 0 {
         output.set_item("exact_arithmetic_bytes", plan.exact_arithmetic_bytes)?;
@@ -124,6 +164,20 @@ pub(super) fn validation_report_to_dict(
     for sample in report.samples {
         let label = &*code_names[sample.code as usize - 1]
             .get_or_insert_with(|| PyString::new(py, sample.code.as_str()));
+        if let Some(rule) = sample.rule() {
+            let rule_id = predicates.expect("compiled predicate plan").id(rule);
+            errors.append((
+                sample.row,
+                py.None(),
+                py.None(),
+                label,
+                (),
+                false,
+                py.None(),
+                rule_id,
+            ))?;
+            continue;
+        }
         let field = report_names[sample.field_index as usize].bind(py);
         if let Some(component) = sample.component() {
             errors.append((

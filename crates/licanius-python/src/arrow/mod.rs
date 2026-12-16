@@ -335,7 +335,13 @@ fn validate_array(
     let report = execution
         .finish()
         .map_err(|error| map_core_error(py, error, memory_budget))?;
-    validation_report_to_dict(py, report, schema.fields(), report_names)
+    validation_report_to_dict(
+        py,
+        report,
+        schema.fields(),
+        report_names,
+        schema.predicates(),
+    )
 }
 
 fn validate_stream(
@@ -382,7 +388,13 @@ fn validate_stream(
     let report = execution
         .finish()
         .map_err(|error| map_core_error(py, error, memory_budget))?;
-    validation_report_to_dict(py, report, schema.fields(), report_names)
+    validation_report_to_dict(
+        py,
+        report,
+        schema.fields(),
+        report_names,
+        schema.predicates(),
+    )
 }
 
 fn scan_arrow_batch(

@@ -16,7 +16,8 @@ use crate::{
 #[derive(Clone)]
 pub struct Issue {
     pub row: u64,
-    pub field_index: u32,
+    pub field_index: Option<u32>,
+    pub rule: Option<u8>,
     pub code: ErrorCode,
     pub component: Option<Component>,
     path: [Segment; PATH_CAPACITY],
@@ -42,6 +43,7 @@ pub struct WorkspaceEstimate {
     pub summary_bytes: usize,
     pub schema_bytes: usize,
     pub text_bytes: usize,
+    pub predicate_bytes: usize,
 }
 
 pub fn estimate_workspace(
@@ -66,6 +68,7 @@ pub fn estimate_workspace(
         summary,
         text,
         crate::exact::arithmetic_bytes(schema),
+        crate::predicate::stack_bytes(schema),
     )
 }
 
@@ -77,6 +80,7 @@ impl WorkspaceEstimate {
         summary_bytes: usize,
         text_bytes: usize,
         exact_arithmetic_bytes: usize,
+        predicate_bytes: usize,
     ) -> Result<Self, CoreError> {
         let overflow = || CoreError::InvalidOption("nested Arrow workspace size overflow");
         let report_bytes = size_of::<Workspace>();
@@ -99,6 +103,7 @@ impl WorkspaceEstimate {
             schema_bytes,
             text_bytes,
             exact_arithmetic_bytes,
+            predicate_bytes,
         ]
         .into_iter()
         .try_fold(0usize, usize::checked_add)
@@ -111,6 +116,7 @@ impl WorkspaceEstimate {
             summary_bytes,
             schema_bytes,
             text_bytes,
+            predicate_bytes,
         })
     }
 }
@@ -153,6 +159,7 @@ impl Workspace {
             counts.as_ref().map_or(0, FailureCounts::bytes),
             pattern.bytes(),
             crate::exact::arithmetic_bytes(schema),
+            crate::predicate::stack_bytes(schema),
         )
         .map_err(ScanError::Core)?;
         if capacity.required_bytes > memory_budget {
@@ -175,8 +182,9 @@ impl Workspace {
     fn record(
         &mut self,
         row: u64,
-        field_index: u32,
+        field_index: Option<u32>,
         finding: Finding,
+        rule: Option<u8>,
         path: &[Segment; PATH_CAPACITY],
         path_len: usize,
     ) -> Result<(), ScanError> {
@@ -187,6 +195,7 @@ impl Workspace {
             self.issues.push(Issue {
                 row,
                 field_index,
+                rule,
                 code: finding.code,
                 component: finding.component,
                 path: *path,
@@ -196,7 +205,7 @@ impl Workspace {
         }
         if let Some(counts) = &mut self.counts {
             counts
-                .add(Some(field_index as usize), finding.code, 1)
+                .add(field_index.map(|index| index as usize), finding.code, 1)
                 .map_err(ScanError::Core)?;
         }
         Ok(())
@@ -261,6 +270,9 @@ impl BatchScan<'_> {
         }
         for index in 0..batch.num_rows() {
             self.row = self.workspace.rows_examined;
+            if let Some(plan) = self.schema.predicates() {
+                self.predicates(plan.row(), batch.columns(), index, None, 0)?;
+            }
             for (field_index, field) in fields.iter().enumerate() {
                 self.root_field = field_index as u32;
                 self.path[0] = Segment::Field(field.name_id);
@@ -275,8 +287,41 @@ impl BatchScan<'_> {
     }
 
     fn record(&mut self, code: ErrorCode, depth: usize) -> Result<(), ScanError> {
-        self.workspace
-            .record(self.row, self.root_field, code.into(), &self.path, depth)
+        self.workspace.record(
+            self.row,
+            Some(self.root_field),
+            code.into(),
+            None,
+            &self.path,
+            depth,
+        )
+    }
+
+    fn predicates(
+        &mut self,
+        scope: &crate::predicate::Scope,
+        columns: &[arrow_array::ArrayRef],
+        index: usize,
+        field: Option<u32>,
+        depth: usize,
+    ) -> Result<(), ScanError> {
+        let record = crate::predicate::arrow::Row {
+            columns,
+            schema: self.schema,
+            index,
+            mapped: &[],
+        };
+        scope.evaluate(
+            |op, left, right| {
+                record
+                    .compare(scope, op, left, right)
+                    .map_err(ScanError::Core)
+            },
+            |id, code| {
+                self.workspace
+                    .record(self.row, field, code.into(), Some(id), &self.path, depth)
+            },
+        )
     }
 
     fn scan_node<const EXACT: bool>(
@@ -316,6 +361,13 @@ impl BatchScan<'_> {
                     .as_any()
                     .downcast_ref::<StructArray>()
                     .ok_or(ScanError::Storage("nested Arrow struct downcast failed"))?;
+                if let Some(scope) = self
+                    .schema
+                    .predicates()
+                    .and_then(|plan| plan.item(&self.path[..depth]))
+                {
+                    self.predicates(scope, value.columns(), index, Some(self.root_field), depth)?;
+                }
                 for (field_index, field) in fields.iter().enumerate() {
                     self.set_segment(depth, Segment::Field(field.name_id))?;
                     self.scan_node::<EXACT>(
@@ -372,8 +424,9 @@ impl BatchScan<'_> {
                     if let Some(finding) = view.check(index) {
                         self.workspace.record(
                             self.row,
-                            self.root_field,
+                            Some(self.root_field),
                             finding,
+                            None,
                             &self.path,
                             depth,
                         )?;

@@ -43,10 +43,12 @@ pub enum ErrorCode {
     InvalidEmail = 28,
     InvalidUrl = 29,
     InvalidUuid = 30,
+    PredicateFailed = 31,
+    PredicateNull = 32,
 }
 
 impl ErrorCode {
-    pub const COUNT: usize = Self::InvalidUuid as usize;
+    pub const COUNT: usize = Self::PredicateNull as usize;
 
     /// Resolve a stored internal diagnostic discriminant.
     pub fn from_tag(tag: u8) -> Option<Self> {
@@ -95,6 +97,8 @@ impl ErrorCode {
             Self::InvalidEmail => "invalid_email",
             Self::InvalidUrl => "invalid_url",
             Self::InvalidUuid => "invalid_uuid",
+            Self::PredicateFailed => "predicate_failed",
+            Self::PredicateNull => "predicate_null",
         }
     }
 }
@@ -109,6 +113,10 @@ pub struct ErrorSample {
 }
 
 impl ErrorSample {
+    pub fn rule(&self) -> Option<u8> {
+        self.reserved[1].checked_sub(1)
+    }
+
     pub fn component(&self) -> Option<Component> {
         Component::from_tag(self.reserved[0])
     }

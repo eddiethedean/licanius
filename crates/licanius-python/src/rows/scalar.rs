@@ -188,7 +188,7 @@ impl RowRule {
     }
 }
 
-fn extract_python_scalar(
+pub(super) fn extract_python_scalar(
     value: &Bound<'_, PyAny>,
     primitive: PrimitiveType,
     coerce: bool,
@@ -260,7 +260,7 @@ fn extract_python_scalar(
     Err(ErrorCode::TypeMismatch)
 }
 
-fn parse_text_string(
+pub(super) fn parse_text_string(
     string: &Bound<'_, PyString>,
     primitive: PrimitiveType,
 ) -> Result<ScalarValue, ErrorCode> {

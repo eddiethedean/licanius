@@ -29,6 +29,8 @@ pub(crate) const CODES: [ErrorCode; ErrorCode::COUNT] = [
     ErrorCode::PatternInputTooLong,
     ErrorCode::PatternMismatch,
     ErrorCode::PrecisionLoss,
+    ErrorCode::PredicateFailed,
+    ErrorCode::PredicateNull,
     ErrorCode::PrefixMismatch,
     ErrorCode::SubstringMissing,
     ErrorCode::SuffixMismatch,

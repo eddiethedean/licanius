@@ -11,6 +11,15 @@ use crate::{
     arrow, exact_declarations, nested_schema::NestedDeclaration, rows, scalar_declarations,
 };
 
+type PredicateNames<'py> = Vec<Bound<'py, PyString>>;
+type PredicateInstruction<'py> = (u8, usize, PredicateNames<'py>, PredicateNames<'py>);
+pub(super) type NativePredicate<'py> = (
+    Bound<'py, PyString>,
+    PredicateNames<'py>,
+    bool,
+    Vec<PredicateInstruction<'py>>,
+);
+
 type BoundDeclaration = Option<(String, bool)>;
 type NativeRuleDeclaration = (String, String);
 pub(super) type NativeStorageDeclaration = Option<(String, String)>;
@@ -27,6 +36,7 @@ pub(super) type NativeFieldDeclaration = (
 pub(crate) struct NativeSchema {
     pub(super) schema: CompiledSchema,
     pub(super) nested: Option<NestedDeclaration>,
+    pub(super) flat_predicate_host: Option<NestedDeclaration>,
     pub(super) arrow: arrow::ArrowSchemaState,
     pub(super) python_keys: PythonFieldKeys,
     pub(super) row_schema: rows::PreparedSchema,
@@ -82,6 +92,10 @@ impl PythonFieldKeys {
 }
 
 impl NativeSchema {
+    pub(super) fn host_tree(&self) -> Option<&NestedDeclaration> {
+        self.nested.as_ref().or(self.flat_predicate_host.as_ref())
+    }
+
     pub(super) fn from_declarations(
         py: Python<'_>,
         fields: Vec<NativeFieldDeclaration>,
@@ -89,6 +103,7 @@ impl NativeSchema {
         scalar_rules: Option<&Bound<'_, pyo3::types::PyList>>,
         nested_tree: Option<&Bound<'_, PyAny>>,
         exact_rules: Option<&Bound<'_, PyList>>,
+        predicates: Option<Vec<NativePredicate<'_>>>,
     ) -> PyResult<Self> {
         let mut budget = scalar_declarations::InputBudget::new();
         let (mut schema, field_keys) =
@@ -103,16 +118,74 @@ impl NativeSchema {
         let nested = nested_tree
             .map(|tree| NestedDeclaration::from_python(tree, &schema))
             .transpose()?;
+        if let Some(predicates) = predicates.filter(|entries| !entries.is_empty()) {
+            let plan = compile_predicates(&schema, nested.as_ref(), &predicates)?;
+            schema.set_predicates(plan);
+        }
+        let flat_predicate_host = if nested.is_none() && schema.predicates().is_some() {
+            Some(NestedDeclaration::flat(py, &schema)?)
+        } else {
+            None
+        };
         let row_schema = rows::PreparedSchema::new(py, &schema, &field_keys)?;
         let python_keys = PythonFieldKeys::new(py, &schema, field_keys)?;
         Ok(Self {
             schema,
             nested,
+            flat_predicate_host,
             arrow: arrow::ArrowSchemaState::default(),
             python_keys,
             row_schema,
         })
     }
+}
+
+fn compile_predicates(
+    schema: &CompiledSchema,
+    nested: Option<&NestedDeclaration>,
+    declarations: &[NativePredicate<'_>],
+) -> PyResult<licanius_core::predicate::Plan> {
+    let logical = nested.map(|tree| &tree.logical);
+    let max_name = logical
+        .map_or_else(
+            || schema.fields().iter().map(|field| field.name.len()).max(),
+            |tree| tree.names().iter().map(String::len).max(),
+        )
+        .unwrap_or(0);
+    fn names<'a>(names: &'a [Bound<'_, PyString>], max_name: usize) -> PyResult<Vec<&'a str>> {
+        names
+            .iter()
+            .map(|name| {
+                let name = name.cast_exact::<PyString>()?;
+                if name.len()? > max_name {
+                    return Err(PyValueError::new_err("unknown predicate field path"));
+                }
+                name.to_str()
+            })
+            .collect()
+    }
+    let lowered = declarations
+        .iter()
+        .map(|(id, scope, fail_null, instructions)| {
+            let id = id.cast_exact::<PyString>()?;
+            if id.len()? > 64 {
+                return Err(PyValueError::new_err("invalid predicate rule ID"));
+            }
+            let instructions = instructions
+                .iter()
+                .map(|(op, arity, left, right)| {
+                    Ok((*op, *arity, names(left, max_name)?, names(right, max_name)?))
+                })
+                .collect::<PyResult<_>>()?;
+            Ok((
+                id.to_str()?,
+                names(scope, max_name)?,
+                *fail_null,
+                instructions,
+            ))
+        })
+        .collect::<PyResult<_>>()?;
+    licanius_core::predicate::Plan::compile(schema, logical, lowered).map_err(PyValueError::new_err)
 }
 
 fn compile_declarations(

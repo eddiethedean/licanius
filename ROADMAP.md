@@ -234,11 +234,13 @@ The [Phase 0.9 plan](docs/phases/0.9.md) describes public routes, the installed 
 
 Build on compiled scalar and nested schemas. Express typed comparisons and compound predicates between fields of the same row, including nested struct fields and sibling fields of the same list item.
 
-- Define compatible field types, null propagation, and cell and row failure attribution and ordering. Validate typed references at compilation. Use the same semantics for each included input route and document the supported route matrix.
-- Allow explicitly declared list-item scope. Reject paths that try to compare values across independent lists. Match the existing nested path and alias rules, and evaluate each logical item using bounded traversal. [Nested field and list-item predicates](https://github.com/eddiethedean/licanius/issues/93)
-- **10A — correctness.** Verify compiled references, invalid and incompatible operands, null logic, counters and overflow, and mixed-scope caps and order across batches and workers against an independent oracle.
-- **10B — resources and release.** Document rule complexity and checked reservations. Compare applicable native baselines, verify fused-rule parity, and apply U1–U9.
-- **10C — nested scope.** Verify scoped path compilation and rejection of ambiguous references. Cover aliases, parent nulls, empty and unequal-length lists and sibling field binding. Count each failed predicate once per logical item and report at the item path. Order an item's predicates by declaration before its descendant findings. Verify exact counts and the capped prefix on supported sources with the [mixed list-item and leaf fixture](docs/CONTRACT.md#list-item-predicate-findings-010). Account for compiled path metadata and bounded per-item scratch without flattening input.
+The [Phase 0.10 plan](docs/phases/0.10.md) proposes the public declarations, installed order workflow, exact operand matrix, route support and release evidence.
+
+- Resolve typed field paths and external aliases at compilation. Define compound outcomes for nullable and unavailable operands, with one bounded finding per failed declaration at the row or item path. Preserve independent leaf findings and existing explicit conversion semantics.
+- Bind each list rule to a single explicitly declared list of structs. Evaluate each present item at its logical position and reject ambiguous or cross-list references at compilation. [Nested field and list-item predicates](https://github.com/eddiethedean/licanius/issues/93)
+- **10A — correctness.** Verify operand compatibility, compiler limits, null and invalid-operand semantics, exact counts, overflow, summaries and mixed-scope ordering against an independent oracle. [Compilation and evaluation cases](docs/phases/0.10.md#3-evaluation-and-report-order)
+- **10B — resources and release.** Verify checked workspace and ownership on the supported routes, compare fused and scalar results, and run the [primary benchmark and regression controls](docs/phases/0.10.md#6-primary-benchmark-and-regression-controls) and U1–U9.
+- **10C — nested scope.** Verify aliases, null parents and items, empty and unequal-length lists, rejected scope crossings, and logical binding across slices, chunks and workers. Preserve the [mixed item and leaf prefix](docs/CONTRACT.md#list-item-predicate-findings-010) across supported input and explicit normalization routes. Account for compiled paths and bounded per-item scratch without flattening input.
 
 ## 0.11.0 — ordered dataset validation
 

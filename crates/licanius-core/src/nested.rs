@@ -52,6 +52,7 @@ pub struct NestedIssue {
     pub path_len: u8,
     pub extra_name: Option<CapturedName>,
     pub component: Option<crate::exact::Component>,
+    pub rule: Option<u8>,
 }
 
 #[derive(Clone)]
@@ -86,6 +87,7 @@ pub struct NestedSchema {
     names: Vec<String>,
     max_active_slots: usize,
     root_fields: usize,
+    flat_host: bool,
     arrow_import_schema: Arc<ArrowSchema>,
 }
 
@@ -117,8 +119,23 @@ impl NestedSchema {
             names,
             max_active_slots,
             root_fields,
+            flat_host: false,
             arrow_import_schema: Arc::new(ArrowSchema::new(fields)),
         })
+    }
+
+    pub fn new_flat_host(
+        root: Arc<Node>,
+        names: Vec<String>,
+        compiled: &CompiledSchema,
+    ) -> Result<Self, CoreError> {
+        let mut schema = Self::new(root, names, compiled)?;
+        schema.flat_host = true;
+        Ok(schema)
+    }
+
+    pub fn is_flat_host(&self) -> bool {
+        self.flat_host
     }
 
     pub fn root(&self) -> &Node {

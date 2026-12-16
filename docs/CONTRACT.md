@@ -292,7 +292,13 @@ API names for 0.1 and 0.2 are implemented; later names are proposals.
 
 ## Row validation and later explicit extensions
 
-Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. The [0.2 row-shape contract](phases/0.2.md#4-row-shape-diagnostics-and-limits) fixes primary error codes, missing/extra/malformed counts and ordering. Nested validation (0.7), typed cross-field rules (0.10), and ordered dataset rules (0.11) use defined failure scopes, exact counts and stable ordering. Compile cross-field paths against the declared schema and apply list-item predicates only within their explicit scope. Bind sibling references to the same logical item and apply the declared null policy when a parent is null. Reject ambiguous cross-list comparisons at compilation.
+Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. The [0.2 row-shape contract](phases/0.2.md#4-row-shape-diagnostics-and-limits) fixes primary error codes, missing/extra/malformed counts and ordering. Nested validation (0.7), typed cross-field rules (0.10), and ordered dataset rules (0.11) use defined failure scopes, exact counts and stable ordering.
+
+### Typed row predicates (0.10)
+
+- The proposed compiler resolves external-name path segments against one declared row or item scope. Operands use the same canonical scalar descriptor. The supported operators, scope boundaries, route matrix and compiler limits are in the [Phase 0.10 plan](phases/0.10.md#2-declarations-and-compilation).
+- Strict calls compare validated representations. Explicit conversion calls compare canonical values after successful conversion. A nullable null can yield an unknown result, handled by the declaration's null policy after composition. An unavailable operand after a shape, representation or conversion failure suppresses the predicate. Ordinary leaf constraints still apply independently. [Evaluation and null policy](phases/0.10.md#3-evaluation-and-report-order)
+- Failed row predicates use an empty path and precede that row's field findings. Predicate details retain the declared rule ID. Summaries use the inherited field and code grouping. Preserve exact counts and the same prefix at each cap. [Supported routes and workspace](phases/0.10.md#4-supported-routes-and-workspace)
 
 ### List-item predicate findings (0.10)
 

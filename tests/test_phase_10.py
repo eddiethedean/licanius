@@ -1,0 +1,433 @@
+"""Typed predicates through the public API of the installed native package."""
+
+import json
+import pickle
+import random
+from datetime import UTC, datetime
+from decimal import Decimal, localcontext
+from pathlib import Path
+from typing import Annotated
+
+import licanius as lc
+import pytest
+
+
+def compare(left, op, right):
+    return lc.Compare(lc.FieldRef(left), op, lc.FieldRef(right))
+
+
+class Product(lc.ValidationModel):
+    ordered: Annotated[int, lc.Column("qty.ordered")]
+    shipped: int | None
+    price: Annotated[int, lc.Ge(0)]
+
+
+class Order(lc.ValidationModel):
+    limit: int
+    requested: int | None
+    products: list[Product | None] | None
+
+
+ORDERS = (
+    lc.RowPredicate("limit", compare("requested", "<=", "limit"), on_null="fail"),
+    lc.ItemPredicate("shipped", lc.FieldRef("products"), compare("shipped", "<=", "qty.ordered")),
+    lc.ItemPredicate("unequal", lc.FieldRef("products"), compare("shipped", "!=", "qty.ordered")),
+)
+
+
+def details(report):
+    return [(issue.row, issue.path, issue.code, issue.rule_id) for issue in report.errors]
+
+
+def order_oracle(rows):
+    for i, order in enumerate(rows):
+        request = order["requested"]
+        if request is None:
+            yield (i, (), "predicate_null", "limit")
+        elif request > order["limit"]:
+            yield (i, (), "predicate_failed", "limit")
+        for j, item in enumerate(order["products"] or []):
+            if item is None:
+                continue
+            shipped = item["shipped"]
+            if shipped is not None:
+                if shipped > item["qty.ordered"]:
+                    yield (i, ("products", j), "predicate_failed", "shipped")
+                if shipped == item["qty.ordered"]:
+                    yield (i, ("products", j), "predicate_failed", "unequal")
+            if item["price"] < 0:
+                yield (i, ("products", j, "price"), "lower_bound", None)
+
+
+def order_fixture():
+    randomizer = random.Random(101001)
+    rows = []
+    shared = {"price": -1, "shipped": 4, "qty.ordered": 2}
+    for i in range(71):
+        products = None if i % 7 == 0 else [
+            None if randomizer.randrange(4) == 0 else {
+                "price": randomizer.randrange(-2, 3),
+                "shipped": None if j == 3 else randomizer.randrange(5),
+                "qty.ordered": randomizer.randrange(4),
+            }
+            for j in range(i % 5)
+        ]
+        rows.append({"products": products, "requested": None if i % 11 == 0 else i % 9, "limit": 4})
+    rows.append({"products": [shared, shared], "requested": 3, "limit": 1})
+    return rows
+
+
+@pytest.mark.parametrize("cap", [0, 1, 2, 100, 1000])
+def test_nested_prefix_against_independent_oracle(cap):
+    schema = Order.compile(predicates=ORDERS)
+    rows = order_fixture()
+    expected = list(order_oracle(rows))
+    json_source = json.dumps(rows).encode()
+    for report in (
+        schema.validate_rows(iter(rows), max_errors=cap, summarize=True),
+        schema.validate_json(json_source, max_errors=cap),
+        schema.coerce_rows(rows, max_errors=cap)[0],
+        schema.coerce_json(json_source, max_errors=cap)[0],
+    ):
+        assert report.rows_examined == len(rows)
+        assert report.error_count == len(expected)
+        assert report.truncated == (len(expected) > cap)
+        assert details(report) == expected[:cap]
+        if report.failure_summary is not None:
+            assert sum(entry.count for entry in report.failure_summary) == len(expected)
+        assert pickle.loads(pickle.dumps(report)) == report
+
+
+def test_workflow_from_refined_plan():
+    pytest.importorskip("pyarrow")
+    plan = (Path(__file__).resolve().parents[1] / "docs/phases/0.10.md").read_text()
+    workflow = plan.split("```python\n", 1)[1].split("\n```", 1)[0]
+    exec(compile(workflow, "Phase 0.10 installed example", "exec"), {})  # noqa: S102
+
+
+@pytest.mark.parametrize("cap", [0, 1, 100, 1025])
+def test_arrow_slices_batches_summaries_and_offsets(cap):
+    pa = pytest.importorskip("pyarrow")
+    schema = Order.compile(predicates=ORDERS)
+    rows = order_fixture()
+    record_schema = pa.schema([
+        ("limit", pa.int64()), ("requested", pa.int64()),
+        ("products", pa.list_(pa.struct([
+            ("qty.ordered", pa.int64()), ("shipped", pa.int64()), ("price", pa.int64()),
+        ]))),
+    ])
+    batch = pa.RecordBatch.from_pylist([rows[0], *rows, rows[-1]], schema=record_schema)
+    for workers in (1, 4):
+        stream = pa.RecordBatchReader.from_batches(record_schema, [
+            batch.slice(0, 0), batch.slice(1, 22), batch.slice(23, len(rows) - 22),
+        ])
+        report = schema.validate_many(stream, max_errors=cap, summarize=True, workers=workers)
+        expected = list(order_oracle(rows))
+        assert details(report) == expected[:cap]
+        assert report.rows_examined == len(rows)
+        assert report.error_count == len(expected)
+        assert sum(entry.count for entry in report.failure_summary) == len(expected)
+
+
+def test_flat_arrow_report_prefix_parallel_and_large_caps():
+    pa = pytest.importorskip("pyarrow")
+
+    class Quantities(lc.ValidationModel):
+        a: Annotated[int, lc.Ge(1)]
+        b: int
+
+    schema = Quantities.compile(predicates=(
+        lc.RowPredicate("upper", compare("a", ">", "b")),
+        lc.RowPredicate("equal", compare("a", "==", "b")),
+    ))
+    count = 100_000
+    batch = pa.record_batch([pa.array([0] * count), pa.array([1] * count)], names=["a", "b"])
+    for cap, workers in [(0, 4), (3, 4), (100, 4), (1500, 4), (1500, 1)]:
+        stream = pa.RecordBatchReader.from_batches(batch.schema, [batch.slice(0, 50_000), batch.slice(50_000)])
+        estimate = schema.estimate_workspace(max_errors=cap, workers=workers, summarize=True)
+        report = schema.validate_many(stream, max_errors=cap, workers=workers,
+                                      summarize=True, memory_budget=estimate.required_bytes)
+        assert report.error_count == count * 3
+        assert report.managed_bytes == estimate.required_bytes
+        assert details(report) == [
+            (i, (), code, rule)
+            for i in range(cap // 3 + 1)
+            for code, rule in [("predicate_failed", "upper"), ("predicate_failed", "equal"), ("lower_bound", None)]
+        ][:cap]
+        assert [(item.field_index, item.code, item.count) for item in report.failure_summary] == [
+            (0, "lower_bound", count), (None, "predicate_failed", 2 * count),
+        ]
+
+
+def test_compound_truth_and_unavailable():
+    class Values(lc.ValidationModel):
+        left: Annotated[int, lc.Ge(0)]
+        right: int
+        optional: int | None
+
+    false = compare("left", ">", "right")
+    true = lc.Not(false)
+    unknown = compare("right", "==", "optional")
+    rules = (
+        lc.RowPredicate("all", lc.AllOf(false, unknown), on_null="fail"),
+        lc.RowPredicate("any", lc.AnyOf(true, unknown), on_null="fail"),
+        lc.RowPredicate("not", lc.Not(unknown), on_null="fail"),
+    )
+    schema = Values.compile(predicates=rules)
+    row = {"left": -1, "right": 2, "optional": None}
+    reports = [schema.validate_row(row), schema.validate_json(json.dumps([row]).encode())]
+    for report in reports:
+        assert [(e.code, e.rule_id) for e in report.errors] == [
+            ("predicate_failed", "all"), ("predicate_null", "not"), ("lower_bound", None),
+        ]
+    for invalid, code in [
+        ({"left": -1, "right": 2}, "missing_field"),
+        (row | {"optional": False}, "type_mismatch"),
+        (row | {"optional": "bad"}, "invalid_token"),
+    ]:
+        report = schema.validate_row(invalid, coerce=True)
+        assert [(e.code, e.rule_id) for e in report.errors] == [("lower_bound", None), (code, None)]
+
+
+def test_item_scope_through_nullable_struct():
+    class Container(lc.ValidationModel):
+        items: list[Product]
+
+    class Model(lc.ValidationModel):
+        primary: Container | None
+        other: list[Product]
+
+    rule = lc.ItemPredicate("primary", lc.FieldRef("primary", "items"), compare("shipped", "==", "qty.ordered"))
+    schema = Model.compile(predicates=(rule,))
+    item = {"qty.ordered": 3, "shipped": 2, "price": 0}
+    data = [{"primary": None, "other": [item, item]}, {"primary": {"items": [item]}, "other": []}]
+    expected = [(1, ("primary", "items", 0), "predicate_failed", "primary")]
+    assert details(schema.validate_rows(data)) == expected
+    assert details(schema.validate_json(json.dumps(data).encode())) == expected
+    nullable = lc.RowPredicate("parent", lc.Compare(
+        lc.FieldRef("primary", "items", "shipped"), "==", lc.FieldRef("other", "shipped")), on_null="fail")
+    with pytest.raises(lc.SchemaError):
+        Model.compile(predicates=(nullable,))
+
+
+@pytest.mark.parametrize("shipped, finding", [("2", None), ("3", "predicate_failed"), ("bad", "invalid_token")])
+def test_explicit_conversion(shipped, finding):
+    pa = pytest.importorskip("pyarrow")
+
+    class Quantities(lc.ValidationModel):
+        ordered: int
+        shipped: int
+
+    schema = Quantities.compile(predicates=(lc.RowPredicate("limit", compare("shipped", "<=", "ordered")),))
+    rows = [{"ordered": 2, "shipped": shipped}]
+    as_json = json.dumps(rows).encode()
+    batch = pa.record_batch([pa.array([2]), pa.array([shipped])], names=["ordered", "shipped"])
+    mapping = {"shipped": lc.Utf8}
+    for report, normalized in (
+        schema.coerce_rows(rows),
+        schema.coerce_json(as_json),
+        schema.coerce_arrow_text(batch, text_sources=mapping, max_batches=1, max_output_bytes=128),
+    ):
+        assert [e.code for e in report.errors] == ([finding] if finding else [])
+        assert (normalized is None) == (finding is not None)
+        if normalized is not None:
+            if type(normalized) is list:
+                assert normalized == [{"ordered": 2, "shipped": 2}]
+                assert schema.validate_rows(normalized).valid
+            else:
+                assert normalized.to_pylist() == [{"ordered": 2, "shipped": 2}]
+                assert schema.validate_many(normalized).valid
+    assert schema.validate_rows(rows).errors[0].code == "type_mismatch"
+    assert schema.validate_json(as_json).errors[0].code == "type_mismatch"
+    with pytest.raises(lc.SchemaMismatchError):
+        schema.validate_many(batch)
+    report = schema.validate_arrow_text(batch, text_sources=mapping, max_errors=0)
+    assert details(report) == [] and report.error_count == bool(finding)
+
+
+def test_exact_operands_use_canonical_storage_not_python_context():
+    pa = pytest.importorskip("pyarrow")
+
+    class Model(lc.ValidationModel):
+        a: Annotated[Decimal, lc.Decimal256(76, 2), lc.Ge(lc.Coefficient(0))]
+        b: Annotated[Decimal, lc.Decimal256(76, 2)]
+        c: Annotated[datetime, lc.Timestamp("ns", timezone="UTC")]
+        d: Annotated[datetime, lc.Timestamp("ns", timezone="UTC")]
+
+    schema = Model.compile(predicates=(
+        lc.RowPredicate("money", compare("a", ">", "b")),
+        lc.RowPredicate("time", compare("c", ">", "d")),
+    ))
+    amount = "-" + "9" * 74 + ".99"
+    original = [{"a": amount, "b": "0.00", "c": "1970-01-01T00:00:00Z", "d": "1970-01-01T00:00:00Z"}]
+    expected = ["predicate_failed", "predicate_failed", "lower_bound"]
+    with localcontext() as context:
+        context.prec = 1
+        canonical = [{"a": Decimal(amount), "b": Decimal("0.00"),
+                      "c": datetime(1970, 1, 1, tzinfo=UTC),
+                      "d": datetime(1970, 1, 1, tzinfo=UTC)}]
+        assert [issue.code for issue in schema.validate_rows(canonical).errors] == expected
+        assert [issue.code for issue in schema.validate_rows(original, coerce=True).errors] == expected
+        assert [issue.code for issue in schema.validate_json(json.dumps(original).encode(), coerce=True).errors] == expected
+    time_type = pa.timestamp("ns", tz="UTC")
+    decimals = [pa.array([canonical[0][name]], type=pa.decimal256(76, 2)) for name in ("a", "b")]
+    batch = pa.record_batch([*decimals, pa.array([-1]).cast(time_type), pa.array([0]).cast(time_type)],
+                            names=["a", "b", "c", "d"])
+    assert [issue.code for issue in schema.validate_many(batch).errors] == expected
+
+
+def test_json_escaped_text_suppresses_invalid_operand_and_keeps_parsing():
+    class Model(lc.ValidationModel):
+        a: str
+        b: str
+
+    schema = Model.compile(predicates=(lc.RowPredicate("eq", compare("a", "==", "b")),))
+    equal = b'[{"b":"\\ud83d\\ude00\\u00e9","a":"' + "😀é".encode() + b'"}]'
+    assert schema.validate_json(equal).valid
+    assert schema.validate_json(b'[{"a":"\\ud800","b":"x"}]').error_count == 1
+    assert [e.code for e in schema.validate_json(b'[{"a":"\\u00e9","b":"e\\u0301"}]').errors] == ["predicate_failed"]
+    with pytest.raises(lc.JsonDocumentError):
+        schema.coerce_json(b'[{"a":"x","b":"y"},{"a":"z","a":"z","b":"z"}]', max_errors=0)
+
+
+def test_compile_limits_and_cache_isolation():
+    class Model(lc.ValidationModel):
+        a: lc.UInt64
+        b: lc.UInt64
+        signed: lc.Int64
+
+    plain = Model.compile()
+    atom = compare("a", "==", "b")
+    good = lc.RowPredicate("good", atom)
+    different = Model.compile(predicates=(good,))
+    assert Model.compile() is plain and plain is not different
+    expr = atom
+    for _ in range(15):
+        expr = lc.Not(expr)
+    assert Model.compile(predicates=(lc.RowPredicate("depth", expr),))
+    assert Model.compile(predicates=(lc.RowPredicate("nodes", lc.AllOf(*([atom] * 1023))),))
+    assert Model.compile(predicates=tuple(lc.RowPredicate(f"r_{i}", atom) for i in range(128)))
+    for bad in (
+        (good, good),
+        (lc.RowPredicate("bad id", atom),),
+        (lc.RowPredicate("bad", atom, on_null="unknown"),),
+        (lc.RowPredicate("bad", compare("a", "<", "signed")),),
+        (lc.RowPredicate("bad", compare("a", "<", "missing")),),
+        (lc.RowPredicate("bad", lc.Not(expr)),),
+        (lc.RowPredicate("bad", lc.AllOf(*([atom] * 1024))),),
+        tuple(lc.RowPredicate(f"r_{i}", atom) for i in range(129)),
+        [good],
+    ):
+        with pytest.raises(lc.SchemaError):
+            Model.compile(predicates=bad)
+
+
+def test_exact_workspace_budgets_and_preflight():
+    pa = pytest.importorskip("pyarrow")
+    schema = Order.compile(predicates=ORDERS)
+    record = {"limit": 5, "requested": 4, "products": []}
+    arrow_schema = pa.schema([
+        ("limit", pa.int64()), ("requested", pa.int64()),
+        ("products", pa.list_(pa.struct([
+            ("qty.ordered", pa.int64()), ("shipped", pa.int64()), ("price", pa.int64()),
+        ]))),
+    ])
+    batch = pa.RecordBatch.from_pylist([record], schema=arrow_schema)
+
+    class Untouched:
+        def __iter__(self):
+            raise AssertionError("iterated before budgeting")
+
+        def __arrow_c_array__(self):
+            raise AssertionError("exported before budgeting")
+
+    cases = [
+        ("rows", schema.validate_rows, [record], Untouched()),
+        ("json", schema.validate_json, json.dumps([record]).encode(), b"invalid"),
+        ("arrow", schema.validate_many, batch, Untouched()),
+    ]
+    for mode, run, data, sentinel in cases:
+        for cap in (0, 100):
+            estimate = schema.estimate_workspace(mode=mode, max_errors=cap)
+            report = run(data, max_errors=cap, memory_budget=estimate.required_bytes)
+            assert report.valid
+            assert report.managed_bytes == estimate.required_bytes
+            assert sum(size for _, size in report.capacities) == report.managed_bytes
+            assert dict(report.capacities)["predicates"] > 0
+            with pytest.raises(lc.MemoryBudgetError) as error:
+                run(sentinel, max_errors=cap, memory_budget=estimate.required_bytes - 1)
+            assert error.value.required_bytes == estimate.required_bytes
+
+
+def test_nested_arrow_predicate_and_late_storage_failure_release():
+    pa = pytest.importorskip("pyarrow")
+    from test_phase_04_ffi import TrackedArray, TrackedStream, child, replace
+
+    class Leaves(lc.ValidationModel):
+        shipped: int
+        qty: int
+
+    class Batch(lc.ValidationModel):
+        items: list[Leaves]
+
+    schema = Batch.compile(predicates=(
+        lc.ItemPredicate("limit", lc.FieldRef("items"), compare("shipped", "<=", "qty")),
+    ))
+    physical = pa.schema([("items", pa.list_(pa.struct([("shipped", pa.int64()), ("qty", pa.int64())])))])
+    batch = pa.RecordBatch.from_pylist([{"items": [{"shipped": 2, "qty": 1}]}], schema=physical)
+    array = TrackedArray(batch)
+    report = schema.validate_many(array)
+    assert details(report) == [(0, ("items", 0), "predicate_failed", "limit")]
+    assert array.released == {"schema": 1, "batch": 1}
+
+    def short_child(root):
+        return replace(child(child(root, 0), 0), "length", 0)
+
+    stream = TrackedStream([batch, batch], patch_batch=short_child, bad_batch=2)
+    with pytest.raises(lc.UnsupportedInputError):
+        schema.validate_many(stream, max_errors=0)
+    assert stream.released == {"stream": 1, "schema": 1, "batch": 2}
+
+
+def test_arrow_text_late_predicate_discards_shared_batches():
+    pa = pytest.importorskip("pyarrow")
+    from test_phase_04_ffi import TrackedStream
+
+    class Model(lc.ValidationModel):
+        a: int
+        b: int
+
+    schema = Model.compile(predicates=(lc.RowPredicate("eq", compare("a", "==", "b")),))
+    first = pa.record_batch([pa.array([1]), pa.array(["1"])], names=["a", "b"])
+    last = pa.record_batch([pa.array([1]), pa.array(["2"])], names=["a", "b"])
+    source = TrackedStream([first, last])
+    report, result = schema.coerce_arrow_text(
+        source, text_sources={"b": lc.Utf8}, max_batches=2, max_output_bytes=128, max_errors=1,
+    )
+    assert result is None
+    assert details(report) == [(1, (), "predicate_failed", "eq")]
+    assert source.released == {"stream": 1, "schema": 1, "batch": 2}
+
+
+def test_float_signed_zero_and_invalid_operand_parity():
+    pa = pytest.importorskip("pyarrow")
+
+    class Model(lc.ValidationModel):
+        a: lc.Float32 | None
+        b: lc.Float32 | None
+
+    schema = Model.compile(predicates=(
+        lc.RowPredicate("eq", compare("a", "==", "b"), on_null="fail"),
+        lc.RowPredicate("ne", compare("a", "!=", "b"), on_null="fail"),
+    ))
+    rows = [(0.0, -0.0), (None, None), (float("inf"), None)]
+    fields = ["a", "b"]
+    batch = pa.record_batch([pa.array(values, type=pa.float32()) for values in zip(*rows)], names=fields)
+    expected = [
+        (0, (), "predicate_failed", "ne"),
+        (1, (), "predicate_null", "eq"),
+        (1, (), "predicate_null", "ne"),
+        (2, (), "non_finite", None),
+    ]
+    assert details(schema.validate_many(batch)) == expected
+    assert details(schema.validate_rows([dict(zip(fields, row)) for row in rows])) == expected

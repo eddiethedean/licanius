@@ -122,6 +122,14 @@ assert Reading.compile() is not schema
 assert schema.validate_row({"value": 2}).valid
 ```
 
+## Typed predicates in the 0.10 development candidate
+
+Call `Model.compile(predicates=(... ,))` to use immutable predicate declarations. `FieldRef(*segments)` accepts literal external-name path segments. `Compare(left, op, right)` compares fields with matching canonical types. Compose comparisons with `AllOf(*expressions)`, `AnyOf(*expressions)`, or `Not(expression)`.
+
+`RowPredicate(rule_id, expression, *, on_null="skip")` checks a record. `ItemPredicate(rule_id, scope, expression, *, on_null="skip")` checks each present struct in the list identified by a `FieldRef` scope. Set `on_null="fail"` to report a final unknown result. The compiled snapshot can be shared across calls. `Model.compile()` continues to use the default schema cache.
+
+A false predicate reports `predicate_failed`. A final unknown with the fail policy reports `predicate_null`. Each predicate finding has a `ValidationIssue.rule_id` and the path to its row or list item. Ordinary findings have `rule_id=None`. Explicit conversion compares canonical values and requires predicate validity before returning normalized output. See the [order workflow and supported routes](phases/0.10.md).
+
 ## CompiledSchema
 
 Construct using `Model.compile()`. `fields` is the tuple of declared Python field names in declaration order, and `model_name` is the declared class name. The object is immutable.
@@ -517,6 +525,7 @@ else:
 | `path: tuple[str \| int, ...]` | Typed external field names and zero-based list indices. Flat-schema and root-shape issues have an empty path. |
 | `component: str \| None` | Failing interval component. Possible names are `months`, `days`, `milliseconds`, and `nanoseconds`. Other findings use `None`. |
 | `path_truncated: bool` | True when the retained tuple omits trailing segments or shortens a field name |
+| `rule_id: str \| None` | Declared rule ID for a 0.10 predicate issue. Ordinary findings use `None`. |
 | `render_path() -> str` | Render external names and indices as `products[1].quantity`. Escaped names use quoted brackets, as in `["a.b"]`. The UTF-8 result fits in 256 bytes, including the ellipsis when shortened. |
 
 For a declared field with a `Column` mapping, `schema.fields[issue.field_index]` gives the top-level Python declaration name when `field_index` is present. Check `code` and `path_truncated` before following a nested path into the input. Even a complete path can describe an absent or invalid key. For `missing_field`, the final segment is the absent key. For `invalid_key`, the path identifies the containing dictionary. If the diagnostic encounters an unpaired surrogate while capturing an unexpected Python string key, `extra_field` omits that key from the path and sets `path_truncated=True`. [Working with a report](guide/RESOURCES.md#working-with-a-report)
@@ -589,6 +598,7 @@ Rows are ordered globally. Within each object, declared fields are visited in de
 | `not_equal` | Declared `Eq` fails |
 | `forbidden_value` | Declared `Ne` fails |
 | `not_multiple_of` | Declared `MultipleOf` fails |
+| `predicate_failed`, `predicate_null` | A 0.10 predicate evaluates to false, or to unknown with the fail policy |
 | `extra_field` | Unexpected exact string key |
 | `invalid_key` | Key is not an exact string; no user-derived key representation |
 | `invalid_unicode` | A Python string or declared JSON text value contains an unpaired surrogate |

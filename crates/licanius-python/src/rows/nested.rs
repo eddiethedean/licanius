@@ -3,9 +3,11 @@
 use std::mem::size_of;
 
 use licanius_core::nested::{MAX_SCHEMA_DEPTH, NestedIssue, NestedSchema, Node, Segment};
+use licanius_core::predicate::{Operand, Reference, representation_failure};
 use licanius_core::{CompiledSchema, ErrorCode, FailureCounts, ScalarValue};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyString};
+use std::cmp::Ordering;
 
 use super::text::TextScratch;
 use super::workspace::bounded_extra_name;
@@ -39,6 +41,7 @@ struct Workspace {
     rows_examined: u64,
     max_errors: usize,
     managed_bytes: usize,
+    predicates: bool,
 }
 
 pub(crate) struct WorkspaceLayout {
@@ -50,6 +53,7 @@ pub(crate) struct WorkspaceLayout {
     pub(crate) summary_bytes: usize,
     pub(crate) text_scratch_bytes: usize,
     pub(crate) exact_arithmetic_bytes: usize,
+    pub(crate) predicate_bytes: usize,
     sample_capacity: usize,
     path_capacity: usize,
     extra_capacity: usize,
@@ -93,7 +97,11 @@ impl NestedRows<'_> {
         summarize: bool,
     ) -> PyResult<WorkspaceLayout> {
         let report = size_of::<Workspace>();
-        let path_capacity = path_slots(cap);
+        let path_capacity = if compiled.predicates().is_some() {
+            PATH_CAPACITY
+        } else {
+            path_slots(cap)
+        };
         let samples = cap
             .checked_mul(size_of::<NestedIssue>())
             .and_then(|bytes| bytes.checked_add(path_capacity * size_of::<Segment>()))
@@ -116,6 +124,7 @@ impl NestedRows<'_> {
         let text = TextScratch::required_bytes(compiled)
             .ok_or_else(|| schema_error("nested text workspace size overflow"))?;
         let exact_arithmetic = licanius_core::exact::arithmetic_bytes(compiled);
+        let predicate_bytes = licanius_core::predicate::stack_bytes(compiled);
         let required = [
             report,
             samples,
@@ -124,6 +133,7 @@ impl NestedRows<'_> {
             summary,
             text,
             exact_arithmetic,
+            predicate_bytes,
         ]
         .into_iter()
         .try_fold(0usize, usize::checked_add)
@@ -137,6 +147,7 @@ impl NestedRows<'_> {
             summary_bytes: summary,
             text_scratch_bytes: text,
             exact_arithmetic_bytes: exact_arithmetic,
+            predicate_bytes,
             sample_capacity: cap,
             path_capacity,
             extra_capacity,
@@ -255,11 +266,7 @@ impl NestedRows<'_> {
                 .checked_add(1)
                 .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
         }
-        let report = self.report(
-            py,
-            &workspace,
-            licanius_core::exact::arithmetic_bytes(config.schema),
-        )?;
+        let report = self.report(py, &workspace, config.schema)?;
         let output_rows = if workspace.error_count == 0 {
             staged.or_else(|| output_source.cloned()).map(Bound::unbind)
         } else {
@@ -346,6 +353,61 @@ impl NestedRows<'_> {
                     workspace.pending.push(pending);
                 }
                 valid = false;
+            }
+        }
+        if let Some(plan) = config.schema.predicates() {
+            let scope = if path_len == 0 {
+                Some(plan.row())
+            } else {
+                plan.item(&workspace.path[..path_len])
+            };
+            if let Some(scope) = scope {
+                // The collected exact-key slots avoid dict lookups that could
+                // dispatch equality on an untrusted colliding Python key.
+                let slots = &workspace.slots[slot_start..slot_start + fields.len()];
+                let scratch = &mut workspace.text;
+                let mut findings = [None; 128];
+                let mut count = 0;
+                scope.evaluate(
+                    |op, left, right| {
+                        let get = |index| {
+                            scope
+                                .references()
+                                .get(index)
+                                .ok_or_else(|| internal_error("unknown predicate reference"))
+                        };
+                        let left =
+                            self.operand::<COERCE>(value.py(), slots, get(left)?, config, scratch)?;
+                        let right = self.operand::<COERCE>(
+                            value.py(),
+                            slots,
+                            get(right)?,
+                            config,
+                            scratch,
+                        )?;
+                        left.compare(right, op, |left, right| -> PyResult<Ordering> {
+                            Ok(if left.eq(right)? {
+                                Ordering::Equal
+                            } else {
+                                Ordering::Less
+                            })
+                        })
+                    },
+                    |id, code| {
+                        findings[count] = Some((id, code));
+                        count += 1;
+                        Ok(())
+                    },
+                )?;
+                for (id, code) in findings.into_iter().flatten() {
+                    workspace.count(root_field, code)?;
+                    if workspace.can_retain() {
+                        let mut issue = workspace.issue(root_field, code, path_len);
+                        issue.rule = Some(id);
+                        workspace.issues.push(issue);
+                    }
+                    valid = false;
+                }
             }
         }
         let mut any_changed = false;
@@ -561,12 +623,119 @@ impl NestedRows<'_> {
         }
     }
 
+    fn operand<'py, const COERCE: bool>(
+        &self,
+        py: Python<'py>,
+        slots: &[Option<DictEntry>],
+        reference: &Reference,
+        config: RowValidationConfig<'_>,
+        scratch: &mut TextScratch,
+    ) -> PyResult<Operand<Bound<'py, PyAny>>> {
+        let Some((first, rest)) = reference.steps.split_first() else {
+            return Err(internal_error("empty compiled predicate reference"));
+        };
+        let mut value = slots[first.index]
+            .as_ref()
+            .map(|entry| entry.value.bind(py).clone());
+        let mut nullable = first.nullable;
+        for step in rest {
+            let Some(current) = value else {
+                return Ok(Operand::Unavailable);
+            };
+            if current.is_none() {
+                return Ok(if nullable {
+                    Operand::Null
+                } else {
+                    Operand::Unavailable
+                });
+            }
+            let Ok(record) = current.cast_exact::<PyDict>() else {
+                return Ok(Operand::Unavailable);
+            };
+            let name = self.0.name(step.name);
+            value = None;
+            for (key, child) in record.iter() {
+                if let Ok(key) = key.cast_exact::<PyString>()
+                    && lookup_key(key, name.len(), |candidate| {
+                        (candidate == name).then_some(0)
+                    })?
+                    .is_some()
+                {
+                    value = Some(child);
+                    break;
+                }
+            }
+            nullable = step.nullable;
+        }
+        let Some(value) = value else {
+            return Ok(Operand::Unavailable);
+        };
+        if value.is_none() {
+            return Ok(if nullable {
+                Operand::Null
+            } else {
+                Operand::Unavailable
+            });
+        }
+        let index = reference.leaf;
+        let field = config
+            .schema
+            .field(index)
+            .ok_or_else(|| internal_error("unknown predicate leaf"))?;
+        if let Some(exact) = config.schema.exact_rules(index) {
+            if COERCE && let Ok(token) = value.cast_exact::<PyString>() {
+                if token.as_any().len()? > 128 {
+                    return Ok(Operand::Unavailable);
+                }
+                let parsed = token.to_str().ok().and_then(|text| {
+                    licanius_core::text_conversion::parse_predicate(text, exact, true).ok()
+                });
+                return Ok(
+                    parsed.map_or(Operand::Unavailable, |value| Operand::Exact(value.into()))
+                );
+            }
+            let prepared = config.exact_rows[index]
+                .as_ref()
+                .ok_or_else(|| internal_error("missing exact predicate representation"))?;
+            return Ok(prepared
+                .predicate_value(&value, exact)?
+                .map_or(Operand::Unavailable, Operand::Exact));
+        }
+        let primitive = field.spec().primitive;
+        if primitive.is_variable() {
+            return Ok(
+                if scratch
+                    .validate(&value, field)?
+                    .is_some_and(representation_failure)
+                {
+                    Operand::Unavailable
+                } else {
+                    Operand::Text(value)
+                },
+            );
+        }
+        let extracted = if COERCE && let Ok(string) = value.cast_exact::<PyString>() {
+            super::scalar::parse_text_string(string, primitive)
+        } else {
+            super::scalar::extract_python_scalar(&value, primitive, COERCE).map(|(value, _)| value)
+        };
+        Ok(extracted
+            .ok()
+            .filter(|&value| {
+                !field
+                    .check_scalar(value)
+                    .is_some_and(representation_failure)
+            })
+            .map_or(Operand::Unavailable, Operand::Scalar))
+    }
+
     fn report(
         &self,
         py: Python<'_>,
         workspace: &Workspace,
-        exact_arithmetic_bytes: usize,
+        schema: &CompiledSchema,
     ) -> PyResult<Py<PyDict>> {
+        let exact_arithmetic_bytes = licanius_core::exact::arithmetic_bytes(schema);
         let report = PyDict::new(py);
         set_validation_report_summary(
             &report,
@@ -595,6 +764,10 @@ impl NestedRows<'_> {
             report.set_item("exact_arithmetic_bytes", exact_arithmetic_bytes)?;
         }
         report.set_item("text_scratch_bytes", workspace.text.bytes())?;
+        report.set_item(
+            "predicate_bytes",
+            licanius_core::predicate::stack_bytes(schema),
+        )?;
         report.set_item("row_mode", true)?;
         report.set_item(
             "effective_workers",
@@ -602,7 +775,7 @@ impl NestedRows<'_> {
         )?;
         report.set_item(
             "errors",
-            render_nested_issues(py, self.0, &workspace.issues)?,
+            render_nested_issues(py, self.0, &workspace.issues, schema.predicates())?,
         )?;
         if let Some(summary) = &workspace.counts {
             report.set_item(
@@ -674,9 +847,10 @@ impl Workspace {
             rows_examined: 0,
             max_errors: config.max_errors,
             managed_bytes: 0,
+            predicates: config.schema.predicates().is_some(),
         };
         workspace.managed_bytes = workspace
-            .checked_bytes(plan.exact_arithmetic_bytes)
+            .checked_bytes(plan.exact_arithmetic_bytes, plan.predicate_bytes)
             .ok_or_else(|| schema_error("nested workspace size overflow"))?;
         if workspace.managed_bytes > config.memory_budget {
             return Err(memory_budget_error(
@@ -688,7 +862,11 @@ impl Workspace {
         Ok(workspace)
     }
 
-    fn checked_bytes(&self, exact_arithmetic_bytes: usize) -> Option<usize> {
+    fn checked_bytes(
+        &self,
+        exact_arithmetic_bytes: usize,
+        predicate_bytes: usize,
+    ) -> Option<usize> {
         size_of::<Self>()
             .checked_add(
                 self.issues
@@ -708,7 +886,8 @@ impl Workspace {
             )?
             .checked_add(self.counts.as_ref().map_or(0, FailureCounts::bytes))?
             .checked_add(self.text.bytes())?
-            .checked_add(exact_arithmetic_bytes)
+            .checked_add(exact_arithmetic_bytes)?
+            .checked_add(predicate_bytes)
     }
 
     fn count(&mut self, field: Option<u32>, code: ErrorCode) -> PyResult<()> {
@@ -734,7 +913,7 @@ impl Workspace {
                 "nested path exceeds compiled depth limit",
             ));
         }
-        if self.can_retain() {
+        if self.predicates || self.can_retain() {
             self.path[depth] = segment;
         }
         Ok(())
@@ -751,6 +930,7 @@ impl Workspace {
             path_len: depth as u8,
             extra_name: None,
             component: None,
+            rule: None,
         }
     }
 

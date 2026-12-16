@@ -48,6 +48,8 @@ def _capacities(
     if data.get("partition_bytes"):
         capacities.append(("worker_partitions", data["partition_bytes"]))
         capacities.append(("worker_handles", data["scheduler_bytes"]))
+    if data.get("predicate_bytes"):
+        capacities.append(("predicates", data["predicate_bytes"]))
     if data.get("summary_bytes"):
         capacities.append(("failure_summary", data["summary_bytes"]))
     if data.get("exact_arithmetic_bytes"):
@@ -103,6 +105,8 @@ def _issue_factory() -> typing.Callable[..., _api.ValidationIssue]:
     issue_type = _api.ValidationIssue
     nested_issue_type = _api._NestedValidationIssue
     component_issue_type = _api._ComponentValidationIssue
+    predicate_issue_type = _api._PredicateValidationIssue
+    set_rule_id = vars(predicate_issue_type)["rule_id"].__set__
     set_component = vars(component_issue_type)["component"].__set__
     issue_slots = vars(issue_type)
     set_row = issue_slots["row"].__set__
@@ -117,9 +121,15 @@ def _issue_factory() -> typing.Callable[..., _api.ValidationIssue]:
         row: int, field_index: int | None, field: str | None, code: str,
         path: tuple[str | int, ...] | None = None, path_truncated: bool = False,
         component: str | None = None,
+        rule_id: str | None = None,
     ) -> _api.ValidationIssue:
         issue: _api.ValidationIssue
-        if component is not None:
+        if rule_id is not None:
+            issue = new_issue(predicate_issue_type)
+            set_path(issue, path if path is not None else ())
+            set_path_truncated(issue, path_truncated)
+            set_rule_id(issue, rule_id)
+        elif component is not None:
             issue = new_issue(component_issue_type)
             set_path(issue, path if path is not None else ())
             set_path_truncated(issue, path_truncated)
