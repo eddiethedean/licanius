@@ -580,10 +580,13 @@ class CompiledSchema:
         if mode in ("arrow_text", "arrow_text_output"):
             if large_string_cache:
                 raise InvalidOptionError("large_string_cache requires nested JSON output")
+            layouts = _text_source_layouts(text_sources, len(self.fields))
             try:
                 data = self._native_schema.estimate_arrow_text(
-                    _text_source_layouts(text_sources, len(self.fields)), mode, cap, workers, summarize,
+                    layouts, mode, cap, workers, summarize,
                 )
+            except MemoryError:
+                raise
             except Exception as error:
                 raise _translate_native_error(error) from error
             return _workspace_estimate_from_native(data, mode, workers)

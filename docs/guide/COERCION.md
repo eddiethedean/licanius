@@ -1,6 +1,6 @@
 # Optional scalar coercion
 
-Strict validation never converts values implicitly. For Python records, opt in to checking converted values without changing the source, or explicitly request normalized dictionaries. The native JSON methods accept raw UTF-8 bytes and share these scalar conversion rules while leaving the source untouched. CSV input is decoded by the CSV reader before it is passed to the Python-record methods; Arrow string columns remain strictly typed.
+Strict validation never converts values implicitly. For Python records, opt in to checking converted values without changing the source, or explicitly request normalized dictionaries. The native JSON methods accept raw UTF-8 bytes and share the scalar conversion rules. For Arrow, declare selected text columns with [the separate Arrow text methods](ARROW.md#explicit-arrow-text-conversion).
 
 ```python
 from licanius import Float64, UInt8, ValidationModel
@@ -25,7 +25,7 @@ assert rows[0]["percent"] == "25"
 | Exact source type | Accepted targets |
 |---|---|
 | Already canonical scalar | Unchanged, subject to all value rules |
-| `str` | Integer, float, and Bool using the ASCII grammar below |
+| `str` | Integer, float, and Bool using the ASCII grammar below. Date32, naive or UTC timestamps, and fixed-scale decimals in the supported subset. |
 | `int` | Integer in range; float only when exactly representable and within the Int64/UInt64 union; Bool only 0 or 1 |
 | `float` | Integer only when finite, integral and in range; Float32 only when lossless; Float64 finite |
 | `bool` | Bool only |
@@ -44,6 +44,32 @@ The token limit is 128 characters **before trimming**; only ASCII is accepted. S
 | Bool | `true`, `false` (ASCII case-insensitive), `0`, `1` |
 
 Leading zeros and signed integer zero are allowed; negative nonzero unsigned values reject. The initial binary64 text parse may underflow to signed zero. A nonzero binary64 value that would become zero when narrowed to Float32 fails with `precision_loss`; a parsed signed zero remains signed zero. Empty tokens, Unicode digits/whitespace, underscores, hexadecimal, `nan`, `inf`, embedded whitespace and textual null reject. Parsed values must satisfy all declared constraints. For example, a numeric field declared with `OneOf(1, 2)` accepts the string `"2"` on the coercing path and rejects `"3"` with `not_in_set`.
+
+### Dates, timestamps, and decimals
+
+The rich text grammars require ASCII with no surrounding whitespace. Use an ISO calendar date for Date32 and an ISO timestamp with an explicit offset or `Z` for UTC. Python and JSON output require whole microseconds. Decimal strings use ordinary decimal notation and must fit the declared scale and precision exactly. [Exact grammar and boundary examples](../phases/0.9.md#3-exact-rich-text-grammar)
+
+```python
+from datetime import date
+from decimal import Decimal
+from typing import Annotated
+
+from licanius import Decimal64, ValidationModel
+
+
+class Invoice(ValidationModel):
+    issued: date
+    amount: Annotated[Decimal, Decimal64(12, 2)]
+
+
+schema = Invoice.compile()
+rows = [{"issued": "2024-02-29", "amount": "1.2"}]
+report, normalized = schema.coerce_rows(rows)
+assert report.valid
+assert normalized == [{"issued": date(2024, 2, 29), "amount": Decimal("1.20")}]
+assert normalized[0]["amount"].as_tuple().exponent == -2
+assert schema.coerce_json(b'[{"issued":"2024-02-29","amount":"1.2"}]')[1] == normalized
+```
 
 ## Output and memory
 

@@ -13,6 +13,16 @@ use pyo3::types::{PyCapsule, PyList, PyModule};
 
 use crate::errors::{InputLimit, internal_error, invalid_option};
 
+pub(super) fn construction_error(py: Python<'_>, error: PyErr) -> PyErr {
+    // Python call frames can reference staged columns and batches. Retaining
+    // their traceback or cause would retain foreign buffers on a failed call.
+    if error.is_instance_of::<PyMemoryError>(py) {
+        PyMemoryError::new_err("could not allocate typed Arrow output")
+    } else {
+        internal_error("could not construct typed Arrow output")
+    }
+}
+
 pub(super) struct Table<'py> {
     arrow: Bound<'py, PyModule>,
     batches: Bound<'py, PyList>,

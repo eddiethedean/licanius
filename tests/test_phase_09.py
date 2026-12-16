@@ -1,11 +1,12 @@
 """Phase 0.9 public conformance on the installed wheel."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 from pathlib import Path
 from typing import Annotated
 import gc
 import json
 import os
+import random
 import sys
 import subprocess
 
@@ -100,6 +101,13 @@ def test_plan_example():
     pytest.importorskip("pyarrow")
     plan = (Path(__file__).resolve().parents[1] / "docs/phases/0.9.md").read_text()
     exec(compile(plan.split("```python\n", 1)[1].split("\n```", 1)[0], "Phase 0.9 example", "exec"), {})
+
+
+def test_coercion_guide_exact_invoice():
+    guide = (Path(__file__).resolve().parents[1] / "docs/guide/COERCION.md").read_text()
+    rich_section = guide.split("### Dates, timestamps, and decimals", 1)[1]
+    example = rich_section.split("```python\n", 1)[1].split("\n```", 1)[0]
+    exec(compile(example, "Coercion guide invoice example", "exec"), {})
 
 
 class Boolean(lc.ValidationModel):
@@ -322,7 +330,8 @@ def test_exact_passthrough_keeps_native_parameters_and_values():
     assert table.column("posted").cast(pa.int64()).to_pylist() == [None, 1]
 
 
-def test_failed_table_construction_releases_staged_shared_input(monkeypatch):
+@pytest.mark.parametrize("stage", ["batch", "table"])
+def test_failed_construction_releases_staged_shared_input(monkeypatch, stage):
     pa = pytest.importorskip("pyarrow")
     from test_phase_04_ffi import TrackedStream
 
@@ -334,17 +343,144 @@ def test_failed_table_construction_releases_staged_shared_input(monkeypatch):
     batch = pa.record_batch([pa.array(["true"]), pa.array([1], type=pa.uint64())], names=["v", "other"])
     tracked = TrackedStream([batch, batch])
 
-    class Failure:
-        @staticmethod
-        def from_batches(batches, arrow_schema):
-            assert len(batches) == 2 and arrow_schema.names == ["v", "other"]
-            raise MemoryError("test output construction failure")
+    if stage == "batch":
+        class BatchFailure:
+            @staticmethod
+            def from_arrays(arrays, *, schema):
+                assert schema.names == ["v", "other"]
+                if arrays[1][0].as_py() == 2:
+                    raise MemoryError("test batch construction failure")
+                return record_batch.from_arrays(arrays, schema=schema)
 
-    monkeypatch.setattr(pa, "Table", Failure)
-    with pytest.raises(MemoryError):
+        record_batch = pa.RecordBatch
+        second = pa.record_batch([batch.column(0), pa.array([2], type=pa.uint64())],
+                                 schema=batch.schema)
+        tracked = TrackedStream([batch, second])
+        monkeypatch.setattr(pa, "RecordBatch", BatchFailure)
+    else:
+        class TableFailure:
+            @staticmethod
+            def from_batches(batches, arrow_schema):
+                assert len(batches) == 2 and arrow_schema.names == ["v", "other"]
+                raise MemoryError("test table construction failure")
+
+        monkeypatch.setattr(pa, "Table", TableFailure)
+    with pytest.raises(MemoryError) as error:
         schema.coerce_arrow_text(tracked, text_sources={"v": lc.Utf8},
                                  max_batches=2, max_output_bytes=2)
     assert tracked.released["batch"] == 2 and tracked.released["stream"] == 1
+    assert error.value.__cause__ is None
+    monkeypatch.undo()
+    retry = TrackedStream([batch])
+    report, table = schema.coerce_arrow_text(retry, text_sources={"v": lc.Utf8},
+                                             max_batches=1, max_output_bytes=1)
+    assert report.valid and table.column("other").to_pylist() == [1]
+
+
+@pytest.mark.parametrize("protocol", ["__arrow_c_array__", "__arrow_c_stream__"])
+@pytest.mark.parametrize("materialize", [False, True])
+def test_producer_import_error_is_bounded(protocol, materialize):
+    if materialize:
+        pytest.importorskip("pyarrow")
+
+    def export(self):
+        raise ImportError("private producer detail " * 1000)
+
+    source = type("FailingSource", (), {protocol: export})()
+    schema = Boolean.compile()
+    with pytest.raises(lc.ProducerError, match="^producer or export callback failed$"):
+        if materialize:
+            schema.coerce_arrow_text(source, text_sources={"v": lc.Utf8},
+                                     max_batches=1, max_output_bytes=1)
+        else:
+            schema.validate_arrow_text(source, text_sources={"v": lc.Utf8})
+
+
+@pytest.mark.parametrize("mode", ["arrow_text", "arrow_text_output"])
+@pytest.mark.parametrize("mapping", [
+    None, {}, {"v": lc.Utf8()}, {"v": lc.UInt8}, {"missing": lc.Utf8},
+    {1: lc.Utf8}, type("MappingSubclass", (dict,), {})({"v": lc.Utf8}),
+])
+def test_workspace_rejects_invalid_text_source_mapping(mode, mapping):
+    with pytest.raises(lc.InvalidOptionError):
+        Boolean.compile().estimate_workspace(mode=mode, text_sources=mapping)
+
+
+def test_report_workspace_and_mapping_snapshot_before_export():
+    pa = pytest.importorskip("pyarrow")
+
+    class Model(lc.ValidationModel):
+        value: Annotated[lc.UInt64, lc.Column("External Name")]
+
+    schema = Model.compile()
+    sources = {"External Name": lc.Utf8}
+    batch = pa.record_batch([pa.array(["9007199254740993"])], names=["External Name"])
+
+    class Source:
+        exports = 0
+
+        def __arrow_c_array__(self):
+            self.exports += 1
+            sources["External Name"] = lc.LargeUtf8
+            return batch.__arrow_c_array__()
+
+    source = Source()
+    options = dict(text_sources=sources, max_errors=1, workers=4, summarize=True)
+    plan = schema.estimate_workspace(mode="arrow_text", **options)
+    with pytest.raises(lc.MemoryBudgetError) as failure:
+        schema.validate_arrow_text(source, memory_budget=plan.required_bytes - 1, **options)
+    assert failure.value.required_bytes == plan.required_bytes
+    assert failure.value.budget_bytes == plan.required_bytes - 1
+    assert source.exports == 0
+    report = schema.validate_arrow_text(source, memory_budget=plan.required_bytes, **options)
+    assert report.valid and report.managed_bytes == plan.required_bytes and source.exports == 1
+    with pytest.raises(lc.SchemaMismatchError):
+        schema.validate_arrow_text(batch, **options)
+
+
+@pytest.mark.parametrize("materialize", [False, True])
+def test_zero_batch_limit_distinguishes_empty_stream_and_empty_array(materialize):
+    pa = pytest.importorskip("pyarrow")
+    from test_phase_04_ffi import TrackedArray
+
+    schema = Boolean.compile()
+    batch = pa.record_batch([pa.array([], type=pa.string())], names=["v"])
+
+    def check(source):
+        if materialize:
+            return schema.coerce_arrow_text(source, text_sources={"v": lc.Utf8},
+                                            max_batches=0, max_output_bytes=0)
+        return schema.validate_arrow_text(source, text_sources={"v": lc.Utf8}, max_batches=0), None
+
+    report, table = check(pa.RecordBatchReader.from_batches(batch.schema, []))
+    assert report.valid and report.rows_examined == 0
+    if materialize:
+        assert table.schema == pa.schema([("v", pa.bool_())]) and table.num_rows == 0
+    for source in (TrackedArray(batch), pa.RecordBatchReader.from_batches(batch.schema, [batch])):
+        with pytest.raises(lc.LimitExceededError) as failure:
+            check(source)
+        assert failure.value.limit_name == "max_batches"
+
+
+@pytest.mark.parametrize("mode", ["rows_coerce", "rows_output", "json_coerce", "json_output"])
+def test_rich_host_modes_at_exact_workspace_budget(mode):
+    schema = Ledger.compile()
+    records = [{"entries": [entry()]}]
+    plan = schema.estimate_workspace(mode=mode, max_errors=1)
+    if mode == "rows_coerce":
+        call = lambda budget: schema.validate_rows(records, coerce=True, max_errors=1, memory_budget=budget)
+    elif mode == "rows_output":
+        call = lambda budget: schema.coerce_rows(records, max_errors=1, memory_budget=budget)[0]
+    elif mode == "json_coerce":
+        call = lambda budget: schema.validate_json(json_bytes(records), coerce=True, max_errors=1,
+                                                  memory_budget=budget)
+    else:
+        call = lambda budget: schema.coerce_json(json_bytes(records), max_errors=1, memory_budget=budget)[0]
+    with pytest.raises(lc.MemoryBudgetError) as failure:
+        call(plan.required_bytes - 1)
+    assert failure.value.required_bytes == plan.required_bytes
+    report = call(plan.required_bytes)
+    assert report.valid and report.managed_bytes == plan.required_bytes
 
 
 @pytest.mark.parametrize(("annotation", "token", "arrow_value", "host_value", "arrow_error", "host_error"), [
@@ -448,3 +584,94 @@ def test_report_only_with_producer_capsules_and_pyarrow_module_disabled(monkeypa
     report = Boolean.compile().validate_arrow_text(source, text_sources={"v": lc.Utf8})
     assert report.valid and report.rows_examined == 2
     assert source.released["batch"] == 1
+
+
+def test_seeded_rich_routes_against_host_oracle():
+    pa = pytest.importorskip("pyarrow")
+
+    class Model(lc.ValidationModel):
+        day: date
+        posted: Annotated[datetime, lc.Timestamp("us", timezone="UTC")]
+        amount: Annotated[Decimal, lc.Decimal256(76, 6)]
+
+    rng = random.Random(903)
+    schema = Model.compile()
+    source, expected, ticks, coefficients = [], [], [], []
+    for _ in range(2048):
+        day = date.fromordinal(rng.randrange(3, 3_652_057))
+        offset = timezone(timedelta(minutes=rng.randrange(-1439, 1440)))
+        local = datetime(day.year, day.month, day.day, rng.randrange(24), rng.randrange(60),
+                         rng.randrange(60), rng.randrange(1_000_000), tzinfo=offset)
+        utc = local.astimezone(timezone.utc)
+        delta = utc - datetime(1970, 1, 1, tzinfo=timezone.utc)
+        ticks.append((delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds)
+        coefficient = rng.randrange(1 - 10**76, 10**76)
+        coefficients.append(coefficient)
+        amount = Decimal(f"{coefficient}e-6")
+        source.append({"day": day.isoformat(), "posted": local.isoformat(),
+                       "amount": format(amount, "f") + "000"})
+        expected.append({"day": day, "posted": utc, "amount": amount})
+
+    for normalize, rows in [(schema.coerce_rows, source), (schema.coerce_json, json_bytes(source))]:
+        report, result = normalize(rows)
+        assert report.valid and result == expected and schema.validate_rows(result).valid
+    for layout, marker in [(pa.string(), lc.Utf8), (pa.large_string(), lc.LargeUtf8)]:
+        fields = list(source[0])
+        batch = pa.RecordBatch.from_pylist(source, schema=pa.schema([(name, layout) for name in fields]))
+        for arrow in (batch, pa.Table.from_batches([batch.slice(0, 175), batch.slice(175)])):
+            report, output = schema.coerce_arrow_text(
+                arrow, text_sources=dict.fromkeys(fields, marker), max_batches=2,
+                max_output_bytes=44 * len(source), workers=4,
+            )
+            assert report.valid and schema.validate_many(output).valid
+            assert output["day"].to_pylist() == [row["day"] for row in expected]
+            assert output["posted"].cast(pa.int64()).to_pylist() == ticks
+            raw = output["amount"].combine_chunks().buffers()[1].to_pybytes()
+            assert [int.from_bytes(raw[i:i + 32], sys.byteorder, signed=True)
+                    for i in range(0, len(raw), 32)] == coefficients
+
+
+def test_benchmark_samples_operation_before_running_oracle(monkeypatch):
+    pytest.importorskip("pyarrow")
+    pytest.importorskip("numpy")
+    pytest.importorskip("psutil")
+    from benchmarks import run_phase_09 as benchmark
+
+    events = []
+
+    class Sampler:
+        def __init__(self, *, target):
+            pass
+
+        def start(self):
+            events.append("start")
+
+        def join(self):
+            events.append("join")
+
+    def operation():
+        events.append("operation")
+        return 42
+
+    def checker(output):
+        assert output == 42
+        events.append("oracle")
+
+    monkeypatch.setattr(benchmark, "Thread", Sampler)
+    rss, _ = benchmark.sample_rss(operation, checker)
+    assert events == ["start", "operation", "join", "oracle"]
+    assert rss["sample_count"] == 2
+
+
+@pytest.mark.parametrize("layout", ["utf8", "large-utf8"])
+def test_benchmark_accounts_for_nullable_mixed_output(layout):
+    pytest.importorskip("pyarrow")
+    pytest.importorskip("numpy")
+    pytest.importorskip("psutil")
+    from benchmarks import run_phase_09 as benchmark
+
+    case = benchmark.Case("output", 100, layout=layout, null_every=8)
+    row = benchmark.measure(case, repeats=1, rss=False)
+    assert row["source_pinned_buffer_bytes"] == row["source_backing_buffer_bytes"] > row["input_bytes"]
+    assert row["borrowed_value_bytes_copied"] == 0
+    assert row["retained_arrow_bytes"] == row["converted_output_charge_bytes"]

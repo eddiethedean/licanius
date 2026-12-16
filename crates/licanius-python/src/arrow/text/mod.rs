@@ -10,6 +10,7 @@ use licanius_core::text_conversion::supports_rich;
 use licanius_core::{
     ArrowExecution, ArrowStorage, CompiledSchema, CoreError, PrimitiveType, WorkspacePlan,
 };
+use pyo3::exceptions::PyImportError;
 use pyo3::types::{PyDict, PyString};
 use pyo3::{intern, prelude::*};
 
@@ -206,7 +207,9 @@ impl<'a, 'py> Scan<'a, 'py> {
             if self.execution.has_findings() {
                 table.discard()?;
             } else if batch.num_rows() != 0 {
-                table.push(py, self.schema, &self.selected.fields, batch)?;
+                table
+                    .push(py, self.schema, &self.selected.fields, batch)
+                    .map_err(|error| output::construction_error(py, error))?;
             }
         }
         Ok(())
@@ -299,6 +302,11 @@ pub(crate) fn run(
         }),
     };
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| call.stream(source))) {
+        Ok(Err(error)) if error.is_instance_of::<PyImportError>(py) => {
+            let producer_error = NativeProducerError::new_err("producer or export callback failed");
+            producer_error.set_cause(py, Some(error));
+            return Err(producer_error);
+        }
         Ok(result) => result?,
         Err(_) => {
             return Err(NativeProducerError::new_err(
@@ -312,7 +320,11 @@ pub(crate) fn run(
         .map_err(|error| map_core_error(py, error, budget))?;
     let typed = if report.error_count == 0 {
         call.output
-            .map(|table| table.finish(py, schema))
+            .map(|table| {
+                table
+                    .finish(py, schema)
+                    .map_err(|error| output::construction_error(py, error))
+            })
             .transpose()?
     } else {
         None

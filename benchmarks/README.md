@@ -722,4 +722,6 @@ python benchmarks/run_phase_09.py --suite qualification --output phase-0.9.json
 python benchmarks/run_phase_09.py --suite controls --output phase-0.9-controls.json
 ```
 
-Use `--wheel-sha256` to record the exact tested wheel. The count-only PyArrow fixture uses a restricted seven-digit grammar. The retained-output peer measures the matching valid cast. Record their result contracts separately.
+Use `--wheel-sha256` to record the exact tested wheel and `--suite primary` to repeat the 1M-row report on the frozen baseline. The count-only PyArrow fixture uses a restricted seven-digit grammar. The retained-output peer measures the matching valid cast.
+
+The mixed-column cases use 50% and 12.5% nulls and share a strict column sliced from a larger source allocation. The JSON results distinguish logical input bytes, buffers held by the source, backing storage pinned by a returned view, managed scratch, the converted-output charge, and retained converted buffers. The RSS sampler stops before the oracle compares results. The PyArrow default pool counters measure allocations observed in that pool during the call. They exclude native Licanius buffers and producer allocation outside the pool.

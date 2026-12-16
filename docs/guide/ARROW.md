@@ -81,7 +81,13 @@ Call `check_schema(table.schema)` when metadata is already available. It checks 
 
 The default is to consume to observed exhaustion. `max_batches` counts batches, including empty ones; a C Array counts as one batch, even when empty. For a generic stream, reaching the limit can trigger one additional pull to determine exhaustion. An extra batch is released, not validated, and `LimitExceededError` is raised. No partial success report is returned. See [limits and memory](RESOURCES.md).
 
-Arrow validation remains strict when using multiple workers. Use the [Python coercion path](COERCION.md) for already-decoded text or numeric conversion. Polars frames can use the Arrow path when they export a compatible CPU layout. Try the [Polars producer example](#validate-a-polars-dataframe) for a fixed-width layout.
+`validate_many` remains strict at every worker count. Polars frames can use the Arrow path when they export a compatible CPU layout. Try the [Polars producer example](#validate-a-polars-dataframe) for a fixed-width layout.
+
+## Explicit Arrow text conversion
+
+Call `validate_arrow_text` for a report, or `coerce_arrow_text` for a report and a typed PyArrow table. Pass a `text_sources` dictionary from external field names to `Utf8` or `LargeUtf8`. Each selected column must have the specified offset width. The other fields follow their strict declarations.
+
+The output call requires `max_batches` and `max_output_bytes`. A report with findings returns `None` for the table. The table owns newly converted buffers and can share buffers from unmapped columns. [Runnable Arrow order example](../phases/0.9.md#1-installed-order-workflow) · [Supported targets and layouts](../phases/0.9.md#2-public-routes-and-support)
 
 ## Native partitions
 
