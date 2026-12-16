@@ -345,3 +345,106 @@ def test_failed_table_construction_releases_staged_shared_input(monkeypatch):
         schema.coerce_arrow_text(tracked, text_sources={"v": lc.Utf8},
                                  max_batches=2, max_output_bytes=2)
     assert tracked.released["batch"] == 2 and tracked.released["stream"] == 1
+
+
+@pytest.mark.parametrize(("annotation", "token", "arrow_value", "host_value", "arrow_error", "host_error"), [
+    (date, "1969-12-31", -1, date(1969, 12, 31), None, None),
+    (date, "1900-02-29", None, None, "invalid_token", "invalid_token"),
+    (date, "0000-01-01", None, None, "invalid_token", "invalid_token"),
+    (Annotated[datetime, lc.Timestamp("s")],
+     "1970-01-01T00:00:00", 0, datetime(1970, 1, 1), None, None),
+    (Annotated[datetime, lc.Timestamp("s")],
+     "1970-01-01T00:00:00Z", None, None, "invalid_token", "invalid_token"),
+    (Annotated[datetime, lc.Timestamp("s", timezone="UTC")],
+     "0001-01-01T00:00:00+01:00", -62135600400, None, None, "out_of_range"),
+    (Annotated[datetime, lc.Timestamp("ms")],
+     "1970-01-01T00:00:00.001000", 1, datetime(1970, 1, 1, microsecond=1000), None, None),
+    (Annotated[datetime, lc.Timestamp("ms")],
+     "1970-01-01T00:00:00.001001", None, None, "precision_loss", "precision_loss"),
+    (Annotated[datetime, lc.Timestamp("us", timezone="UTC")],
+     "1970-01-01T01:00:00.000001000+01:00", 1,
+     datetime(1970, 1, 1, microsecond=1, tzinfo=timezone.utc), None, None),
+    (Annotated[datetime, lc.Timestamp("us", timezone="UTC")],
+     "1970-01-01T00:00:00.000001001Z", None, None, "precision_loss", "precision_loss"),
+    (Annotated[datetime, lc.Timestamp("ns", timezone="UTC")],
+     "1677-09-21T00:12:43.145224192Z", -2**63, None, None, "precision_loss"),
+    (Annotated[datetime, lc.Timestamp("ns", timezone="UTC")],
+     "1677-09-21T00:12:43.145224191Z", None, None, "out_of_range", "out_of_range"),
+    (Annotated[datetime, lc.Timestamp("ns", timezone="UTC")],
+     "2262-04-11T23:47:16.854775807Z", 2**63 - 1, None, None, "precision_loss"),
+    (Annotated[datetime, lc.Timestamp("ns", timezone="UTC")],
+     "2262-04-11T23:47:16.854775808Z", None, None, "out_of_range", "out_of_range"),
+    (Annotated[datetime, lc.Timestamp("ns", timezone="UTC")],
+     "1969-12-31T23:59:59.999999999Z", -1, None, None, "precision_loss"),
+    (Annotated[datetime, lc.Timestamp("ns", timezone="UTC")],
+     "1970-01-01T00:00:00-00:00", None, None, "invalid_token", "invalid_token"),
+])
+def test_calendar_boundaries_across_routes(annotation, token, arrow_value, host_value, arrow_error, host_error):
+    pa = pytest.importorskip("pyarrow")
+    cls = type("Calendar", (lc.ValidationModel,), {"__annotations__": {"v": annotation}})
+    schema = cls.compile()
+    row = [{"v": token}]
+    for validate, normalize, data in [
+        (schema.validate_rows, schema.coerce_rows, row),
+        (schema.validate_json, schema.coerce_json, json_bytes(row)),
+    ]:
+        report, output = normalize(data)
+        expected = [host_error] if host_error else []
+        assert codes(report) == codes(validate(data, coerce=True)) == expected
+        if host_error:
+            assert output is None
+        else:
+            assert output == [{"v": host_value}] and schema.validate_rows(output).valid
+    for marker, layout in [(lc.Utf8, pa.string()), (lc.LargeUtf8, pa.large_string())]:
+        source = pa.record_batch([pa.array([token], type=layout)], names=["v"])
+        mapping = {"v": marker}
+        report, table = schema.coerce_arrow_text(source, text_sources=mapping,
+                                                 max_batches=1, max_output_bytes=8)
+        expected = [arrow_error] if arrow_error else []
+        assert codes(report) == codes(schema.validate_arrow_text(source, text_sources=mapping)) == expected
+        if arrow_error:
+            assert table is None
+        else:
+            assert schema.validate_many(table).valid
+            raw = table.column(0).chunk(0).buffers()[1].to_pybytes()
+            assert int.from_bytes(raw, sys.byteorder, signed=True) == arrow_value
+
+
+@pytest.mark.parametrize(("marker", "digits", "stride"), [
+    (lc.Decimal32, 9, 4), (lc.Decimal64, 18, 8), (lc.Decimal128, 38, 16), (lc.Decimal256, 76, 32),
+])
+def test_signed_decimal_precision_at_every_width(marker, digits, stride):
+    pa = pytest.importorskip("pyarrow")
+    annotation = Annotated[Decimal, marker(digits, 0)]
+    cls = type("Amount", (lc.ValidationModel,), {"__annotations__": {"v": annotation}})
+    schema = cls.compile()
+    limit = 10**digits
+    tokens = [str(limit - 1), str(1 - limit), str(limit - 2), str(limit), str(-limit), str(limit) + "x"]
+    expected = ["out_of_range", "out_of_range", "invalid_token"]
+    rows = [{"v": v} for v in tokens]
+    assert codes(schema.validate_rows(rows, coerce=True)) == expected
+    assert codes(schema.validate_json(json_bytes(rows), coerce=True)) == expected
+    assert schema.coerce_rows(rows)[1] is None
+    assert schema.coerce_json(json_bytes(rows))[1] is None
+    for source, dtype in [(lc.Utf8, pa.string()), (lc.LargeUtf8, pa.large_string())]:
+        mapping = {"v": source}
+        batch = pa.record_batch([pa.array(tokens, type=dtype)], names=["v"])
+        assert codes(schema.validate_arrow_text(batch, text_sources=mapping)) == expected
+        report, output = schema.coerce_arrow_text(batch.slice(0, 3), text_sources=mapping,
+                                                  max_batches=1, max_output_bytes=3 * stride)
+        assert report.valid and schema.validate_many(output).valid
+        raw = output.column(0).chunk(0).buffers()[1].to_pybytes()
+        assert [int.from_bytes(raw[i:i+stride], sys.byteorder, signed=True)
+                for i in range(0, len(raw), stride)] == [limit - 1, 1 - limit, limit - 2]
+
+
+def test_report_only_with_producer_capsules_and_pyarrow_module_disabled(monkeypatch):
+    pa = pytest.importorskip("pyarrow")
+    from test_phase_04_ffi import TrackedArray
+
+    batch = pa.record_batch([pa.array(["false", "true"])], names=["v"])
+    source = TrackedArray(batch)
+    monkeypatch.setitem(sys.modules, "pyarrow", None)
+    report = Boolean.compile().validate_arrow_text(source, text_sources={"v": lc.Utf8})
+    assert report.valid and report.rows_examined == 2
+    assert source.released["batch"] == 1
