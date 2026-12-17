@@ -162,7 +162,7 @@ Ship the measured short-string Unicode reader and bounded full-string regex matc
 | 0.8 | Validate a typed Arrow batch containing timestamps and fixed-scale decimals. | Exact temporal and decimal domains and boundary fixtures for conversion and Node. | Full validation of a timestamp and Decimal256 workload. |
 | 0.9 | Check a borrowed text column and explicitly build typed output. | Shared exact outputs and host precision limits for view conversion. | Offset-based Arrow text from caller input to report on sparse invalid data. |
 | 0.10 | Apply a predicate to sibling fields of each product in an order. | Mixed item and leaf findings with exact paths and prefix for portable rules. | Nested item predicates over Arrow with sparse violations. |
-| 0.11 | Detect a sequence gap and reconcile account counts and totals across Arrow batches. | Ordered batches with group closures, wraparound, and exact integer and decimal totals. | 1M streamed events with sparse sequence and group-sum findings. |
+| 0.11 | Detect a sequence gap and reconcile account counts and totals across Arrow batches. Repeat with a subclass (planned). | Ordered batches with group closures, wraparound, exact integer and decimal totals and an equivalent inherited schema. | 1M streamed events with sparse sequence and group-sum findings. |
 | 0.12 | Export and reload a portable order contract and validate a batch. | Original installed exporter artifact, hash and independent expectations for every supported later reader. | Artifact bytes to first report, with load cost recorded separately. |
 | 0.13 | Run the same contract and Arrow fixtures in Python and Node, then validate a supported Arrow JS table. | Verified native route inventory and matched reports for later Arrow layouts. | Caller-owned Arrow JS table to report, including preparation and copies. |
 | 0.14 | Validate view-backed text and bytes and explicitly convert supported text views. | Paired view and offset-based cases with inline boundaries and a malformed view. | View-backed text from original input to report. |
@@ -251,6 +251,12 @@ Carry bounded state across strict CPU Arrow batches for monotonicity, exact inte
 - Support nondecreasing and strictly increasing checks and mathematical sequence steps across batch boundaries. Attribute failures to the later logical row. Verify lexicographic key order and check sums over fixed-width integers and decimal coefficients. Attribute group bounds to the last row of a verified group. Reserve accumulator capacity for the full supported row and value domains. [Sortedness and sequence continuity](https://github.com/eddiethedean/licanius/issues/85)
 - **11A — correctness.** Match an independent oracle across slices, batches, empty batches and worker settings. Cover ties, nulls, gaps, signed and unsigned wraparound, key reversals, exact sums beyond input width, cancellation and mixed-scope capped findings. [Required cases](docs/phases/0.11.md#5-acceptance-gates)
 - **11B — resources and release.** Verify exact-fit and insufficient budgets, bounded state as row and group counts grow, and prompt batch release. Run the [primary workload and regression controls](docs/phases/0.11.md#6-primary-benchmark-and-regression-controls) with equivalent SQL or Polars comparisons where applicable. Apply U1–U9.
+
+### Model inheritance (planned for 0.11)
+
+> **User story** As a schema author, I want to subclass a shared event model, keep its aliases and constraints, and override or add fields without repeating the whole schema.
+
+- **11C — model inheritance (open).** Follow the [planned field resolution and workflow](docs/phases/0.11.md#model-inheritance-planned) for root and nested models. Verify multiple bases, field order, annotated overrides, independent snapshots and equivalent validation against a hand-written direct schema. The current candidate supports direct subclasses only. Implementation requires separate approval.
 
 ## 0.12.0 — portable validation contracts
 

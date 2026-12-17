@@ -29,6 +29,12 @@ assert report.valid == (report.error_count == 0)
 
 The [0.1 implementation plan](phases/0.1.md#2-definition-of-the-public-api) specifies the initial API/defaults, report fields and stable error codes. `Nullable()` or an explicitly supported optional type permits a null, never a missing field. 0.2 adds `validate_row`, `validate_rows`, `coerce_rows`, and explicit limits. The Phase 0.3 repository build adds Arrow `workers` and optional `summarize` on Arrow and Python record calls. Phase 0.6 adds native `validate_json` and `coerce_json` for flat JSON arrays. Phase 0.7 extends those routes to fixed-schema structs and homogeneous lists. Avoid calling a constructor that validates and reconstructs data; compile schema once, validate an existing Arrow object.
 
+### Model inheritance (planned for 0.11)
+
+The current compiler requires direct `ValidationModel` subclasses. [Gate 11C](phases/0.11.md#model-inheritance-planned) proposes resolving inherited annotations into one ordered schema before binding rules. An override replaces the field declaration in its original position. The effective schema determines source names, physical layout, required fields, diagnostics and output order at every nesting level. Each concrete class owns its default snapshot. Predicates and dataset rules belong to the compilation that supplied them.
+
+Inheritance must preserve the behavior of an equivalent direct declaration, including strict validation, explicit conversion, resource limits and Arrow ownership. The proposal introduces no model instances or polymorphic input handling.
+
 ## Python annotation mappings
 
 Users may mix familiar Python types and explicit Licanius descriptors within a `ValidationModel`. In 0.2.0, `float` maps to `Float64`, `int` to `Int64`, and `bool` to `Bool`. Version 0.5.0 adds strings and binary. Phase 0.7 adds the supported nested structs and lists. Version 0.8.0 adds the date alias and explicit temporal and decimal storage declarations. The compiler normalizes supported aliases into the same canonical descriptor as the explicit annotation before applying rules. The mapping is deterministic, independent of the input, platform, value range or producer. Later mappings remain plans until their underlying type ships.
