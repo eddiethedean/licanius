@@ -88,26 +88,8 @@ impl Selection {
         }
         let mut scratch = 0usize;
         for (index, source) in fields.iter().enumerate() {
-            if schema.arrow_storage(index) != ArrowStorage::Flat {
-                return Err(unsupported(
-                    "Arrow text conversion excludes encoded columns",
-                ));
-            }
-            if let Some(exact) = schema.exact_rules(index) {
-                let layout = exact.layout();
-                if source.is_some() && !supports_rich(layout) {
-                    return Err(unsupported("unsupported Arrow text conversion target"));
-                }
-                if matches!(
-                    layout.kind,
-                    ExactKind::Interval(IntervalKind::YearMonth | IntervalKind::DayTime)
-                ) {
-                    return Err(unsupported(
-                        "interval layout is unavailable for typed table output",
-                    ));
-                }
-            } else if source.is_some() && columns[index].primitive.is_variable() {
-                return Err(unsupported("unsupported Arrow text conversion target"));
+            if let Some(feature) = column_blocker(schema, index, source.is_some()) {
+                return Err(unsupported(feature));
             }
             // Hold the call-local selector, schema field copies, Arc and hash
             // entries while the mapped import schema is alive. Names are
@@ -159,6 +141,31 @@ impl Selection {
         plan.field_view_bytes = self.scratch;
         Ok(plan)
     }
+}
+
+pub(crate) fn column_blocker(
+    schema: &CompiledSchema,
+    index: usize,
+    mapped: bool,
+) -> Option<&'static str> {
+    if schema.arrow_storage(index) != ArrowStorage::Flat {
+        return Some("encoded_arrow_text");
+    }
+    if let Some(exact) = schema.exact_rules(index) {
+        let layout = exact.layout();
+        if mapped && !supports_rich(layout) {
+            return Some("arrow_text_target");
+        }
+        if matches!(
+            layout.kind,
+            ExactKind::Interval(IntervalKind::YearMonth | IntervalKind::DayTime)
+        ) {
+            return Some("arrow_text_interval");
+        }
+    } else if mapped && schema.fields()[index].primitive.is_variable() {
+        return Some("arrow_text_target");
+    }
+    None
 }
 
 fn unsupported(message: &'static str) -> PyErr {

@@ -30,10 +30,32 @@ pub(super) struct Table<'py> {
     charged: usize,
 }
 
+fn import_pyarrow(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
+    use pyo3::exceptions::{PyImportError, PyModuleNotFoundError};
+
+    py.import("pyarrow").map_err(|error| {
+        if error.is_instance_of::<PyModuleNotFoundError>(py)
+            && error
+                .value(py)
+                .getattr("name")
+                .and_then(|name| name.extract::<String>())
+                .is_ok_and(|name| name == "pyarrow")
+        {
+            let missing = PyImportError::new_err(
+                "typed Arrow output requires PyArrow; install licanius[arrow]",
+            );
+            missing.set_cause(py, Some(error));
+            missing
+        } else {
+            error
+        }
+    })
+}
+
 impl<'py> Table<'py> {
     pub(super) fn new(py: Python<'py>, limit: usize) -> PyResult<Self> {
         Ok(Self {
-            arrow: py.import("pyarrow")?,
+            arrow: import_pyarrow(py)?,
             batches: PyList::empty(py),
             limit,
             charged: 0,

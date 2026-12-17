@@ -16,21 +16,45 @@ def _plan(schema):
     )
 
 
-def _prepare(schema, options, operation):
-    method = getattr(_plan(schema), operation)
+def _unsupported(feature, path=None, rule_id=None):
+    return {"unsupported": feature, "path": path, "rule_id": rule_id}
+
+
+def _prepare(schema, options, operation, *, text=False):
+    if text and schema.dataset_rules:
+        return _unsupported("ordered_dataset", rule_id=schema.dataset_rules[0][1])
     kwargs = dict(options)
+    plan = _plan(schema)
+    if text:
+        layouts = dict(kwargs["text_sources"])
+        kwargs["text_sources"] = layouts
+        blocker = plan.text_capability(layouts)
+        if blocker is not None:
+            feature, field = blocker
+            return _unsupported(feature, (field,) if field is not None else None)
+    method = getattr(plan, operation)
 
     def run(*source):
         try:
             result = method(*source, **kwargs)
         except MemoryError:
             raise
+        except ImportError as error:
+            if text:
+                raise
+            return _native.failure_data(error)
         except Exception as error:
             return _native.failure_data(error)
-        if operation == "estimate_workspace":
+        if operation in ("estimate_workspace", "estimate_arrow_text"):
             return _native.workspace_data(result, "arrow")
         if operation == "check_schema":
             return _native.schema_data(result)
+        if operation == "arrow_text":
+            data, table = result
+            report = _native.validation_data(data, "arrow")
+            if "max_output_bytes" in kwargs:
+                return report, table
+            return report
         return _native.validation_data(result, "arrow")
 
     return run
@@ -49,10 +73,19 @@ class _Provider:
         return _prepare(schema, options, "check_schema")
 
     @staticmethod
+    def validate_text(schema, options):
+        return _prepare(schema, options, "arrow_text", text=True)
+
+    @staticmethod
+    def coerce_text(schema, options):
+        return _prepare(schema, options, "arrow_text", text=True)
+
+    @staticmethod
     def estimate_workspace(schema, options):
-        if options["mode"] != "arrow":
-            return {"unsupported": "operation", "path": None, "rule_id": None}
         arrow_options = {key: options[key] for key in ("max_errors", "workers", "summarize")}
+        if options["mode"] != "arrow":
+            arrow_options.update(mode=options["mode"], text_sources=options["text_sources"])
+            return _prepare(schema, arrow_options, "estimate_arrow_text", text=True)
         return _prepare(schema, arrow_options, "estimate_workspace")
 
 

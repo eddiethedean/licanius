@@ -5,15 +5,11 @@ use licanius_pyo3::{
 };
 use pyo3::prelude::*;
 
-macro_rules! arrow_text_module {
-    () => {};
-}
-
 mod arrow;
 mod arrow_report;
+mod binding;
 mod errors;
 mod schema;
-mod strict_binding;
 
 mod reports {
     pub use crate::arrow_report::*;
@@ -24,7 +20,7 @@ use errors::{NativeProducerError, NativeSchemaMismatchError, NativeUnsupportedIn
 
 #[pymodule]
 fn _arrow_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_class::<strict_binding::ArrowPlan>()?;
+    module.add_class::<binding::ArrowPlan>()?;
     module.add_function(wrap_pyfunction!(
         licanius_pyo3::wire::validation_data,
         module

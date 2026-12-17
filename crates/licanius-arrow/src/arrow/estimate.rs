@@ -92,3 +92,33 @@ pub(crate) fn strict_fields(
     }
     Ok(fields)
 }
+
+pub(crate) fn text_fields(
+    schema: &CompiledSchema,
+    selection: &super::text::Selection,
+    max_errors: usize,
+    workers: usize,
+    summarize: bool,
+) -> PyResult<EstimateFields> {
+    let plan = selection.plan(schema, max_errors, workers, summarize)?;
+    Ok(EstimateFields {
+        required_bytes: plan.required_bytes,
+        report_bytes: plan.report_bytes,
+        field_view_bytes: plan.field_view_bytes,
+        sample_bytes: plan.sample_bytes,
+        schema_bytes: plan.schema_bytes,
+        summary_bytes: plan.summary_bytes,
+        text_scratch_bytes: plan.pattern_bytes,
+        exact_arithmetic_bytes: plan.exact_arithmetic_bytes,
+        effective_workers_upper_bound: plan.effective_workers_upper_bound,
+        estimate: "exact_for_matching_declared_schemas",
+        route_fields: [
+            Some(("report_fill_bytes", plan.report_fill_bytes)),
+            Some(("partition_bytes", plan.partition_bytes)),
+            Some(("scheduler_bytes", plan.scheduler_bytes)),
+            Some(("predicate_bytes", plan.predicate_bytes)),
+            None,
+        ],
+        ..EstimateFields::serial()
+    })
+}

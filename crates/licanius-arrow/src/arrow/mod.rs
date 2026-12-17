@@ -27,7 +27,7 @@ pub(crate) mod estimate;
 mod metadata;
 mod nested;
 mod stream;
-arrow_text_module!();
+pub(super) mod text;
 
 use capsule::{take_array_capsule, take_schema_capsule, take_stream_capsule, unpack_capsule_pair};
 use dataset::DatasetScan;

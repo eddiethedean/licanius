@@ -243,31 +243,9 @@ impl NativeSchema {
         validate_count(max_errors)?;
         let selection =
             arrow::text::Selection::new(&self.schema, self.nested.is_some(), text_sources)?;
-        let plan = selection.plan(&self.schema, max_errors, workers, summarize)?;
-        workspace_estimate_to_dict(
-            text_sources.py(),
-            mode,
-            EstimateFields {
-                required_bytes: plan.required_bytes,
-                report_bytes: plan.report_bytes,
-                field_view_bytes: plan.field_view_bytes,
-                sample_bytes: plan.sample_bytes,
-                schema_bytes: plan.schema_bytes,
-                summary_bytes: plan.summary_bytes,
-                text_scratch_bytes: plan.pattern_bytes,
-                exact_arithmetic_bytes: plan.exact_arithmetic_bytes,
-                effective_workers_upper_bound: plan.effective_workers_upper_bound,
-                estimate: "exact_for_matching_declared_schemas",
-                route_fields: [
-                    Some(("report_fill_bytes", plan.report_fill_bytes)),
-                    Some(("partition_bytes", plan.partition_bytes)),
-                    Some(("scheduler_bytes", plan.scheduler_bytes)),
-                    Some(("predicate_bytes", plan.predicate_bytes)),
-                    None,
-                ],
-                ..EstimateFields::serial()
-            },
-        )
+        let fields =
+            arrow::estimate::text_fields(&self.schema, &selection, max_errors, workers, summarize)?;
+        workspace_estimate_to_dict(text_sources.py(), mode, fields)
     }
 
     #[pyo3(signature = (source, text_sources, max_errors, memory_budget, max_batches, workers, summarize, max_output_bytes))]

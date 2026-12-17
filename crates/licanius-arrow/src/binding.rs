@@ -1,4 +1,4 @@
-use licanius_core::{CompiledSchema, nested::NestedSchema};
+use licanius_core::{BoundedText, CompiledSchema, nested::NestedSchema};
 use licanius_pyo3::estimate::workspace_estimate_to_dict;
 use pyo3::{
     prelude::*,
@@ -100,6 +100,77 @@ impl ArrowPlan {
         )
     }
 
+    fn text_capability(
+        &self,
+        text_sources: &Bound<'_, PyDict>,
+    ) -> PyResult<Option<(&'static str, Option<String>)>> {
+        if self.nested.is_some() {
+            return Ok(Some(("nested_arrow_text", None)));
+        }
+        for (index, field) in self.schema.fields().iter().enumerate() {
+            if let Some(feature) = arrow::text::column_blocker(
+                &self.schema,
+                index,
+                text_sources.contains(field.name.as_str())?,
+            ) {
+                let name = BoundedText::<256>::new(&field.name);
+                return Ok(Some((feature, Some(name.as_str().to_owned()))));
+            }
+        }
+        Ok(None)
+    }
+
+    #[pyo3(signature = (source, *, text_sources, max_errors=100, memory_budget=67_108_864, max_batches=None, workers=1, summarize=false, max_output_bytes=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn arrow_text(
+        &self,
+        source: &Bound<'_, PyAny>,
+        text_sources: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        max_batches: Option<usize>,
+        workers: usize,
+        summarize: bool,
+        max_output_bytes: Option<usize>,
+    ) -> PyResult<(Py<PyDict>, Option<Py<PyAny>>)> {
+        self.require_no_dataset_rules()?;
+        let selection =
+            arrow::text::Selection::new(&self.schema, self.nested.is_some(), text_sources)?;
+        arrow::text::run(
+            &self.schema,
+            selection,
+            self.python_keys.report_names(),
+            source,
+            ArrowRequest {
+                metadata: SchemaRequest {
+                    max_errors,
+                    memory_budget,
+                },
+                max_batches,
+                workers,
+                summarize,
+            },
+            max_output_bytes,
+        )
+    }
+
+    fn estimate_arrow_text(
+        &self,
+        text_sources: &Bound<'_, PyAny>,
+        mode: &str,
+        max_errors: usize,
+        workers: usize,
+        summarize: bool,
+    ) -> PyResult<Py<PyDict>> {
+        self.require_no_dataset_rules()?;
+        crate::validate_count(max_errors)?;
+        let selection =
+            arrow::text::Selection::new(&self.schema, self.nested.is_some(), text_sources)?;
+        let fields =
+            arrow::estimate::text_fields(&self.schema, &selection, max_errors, workers, summarize)?;
+        workspace_estimate_to_dict(text_sources.py(), mode, fields)
+    }
+
     fn estimate_workspace(
         &self,
         py: Python<'_>,
@@ -115,5 +186,16 @@ impl ArrowPlan {
             summarize,
         )?;
         workspace_estimate_to_dict(py, "arrow", fields)
+    }
+}
+
+impl ArrowPlan {
+    fn require_no_dataset_rules(&self) -> PyResult<()> {
+        if self.schema.dataset().is_some() {
+            return Err(crate::NativeUnsupportedInputError::new_err(
+                "dataset rules require strict Arrow validation",
+            ));
+        }
+        Ok(())
     }
 }

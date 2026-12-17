@@ -2,12 +2,6 @@
 use licanius_pyo3::diagnostic_path;
 use pyo3::prelude::*;
 
-macro_rules! arrow_text_module {
-    () => {
-        pub(super) mod text;
-    };
-}
-
 #[path = "../../licanius-arrow/src/arrow/mod.rs"]
 mod arrow;
 #[path = "../../licanius-arrow/src/arrow_report.rs"]

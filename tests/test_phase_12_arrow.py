@@ -2,6 +2,7 @@
 
 from collections import Counter
 import ctypes as c
+from importlib.util import find_spec
 from typing import Annotated
 
 import pytest
@@ -46,9 +47,9 @@ class Producer:
 
         return c.cast(self.hold(callback), c.c_void_p).value
 
-    def schema(self):
+    def schema(self, format_code=b"l"):
         child = self.hold(_CArrowSchema(
-            format=self.string(b"l"), name=self.string(b"qty"),
+            format=self.string(format_code), name=self.string(b"qty"),
             release=self.release(_CArrowSchema, "field_schema"),
         ))
         children = self.hold((c.c_void_p * 1)(c.addressof(child)))
@@ -60,6 +61,14 @@ class Producer:
     def string(self, text):
         return c.addressof(self.hold(c.create_string_buffer(text)))
 
+    def root_array(self, child, length):
+        children = self.hold((c.c_void_p * 1)(c.addressof(child)))
+        validity = self.hold((c.c_void_p * 1)(None))
+        return self.hold(_CArrowArray(
+            length=length, n_buffers=1, buffers=c.addressof(validity), n_children=1,
+            children=c.addressof(children), release=self.release(_CArrowArray, "batch", child),
+        ))
+
     def array(self, values):
         data = self.hold((c.c_int64 * max(1, len(values)))(*values))
         buffers = self.hold((c.c_void_p * 2)(None, c.addressof(data)))
@@ -67,12 +76,7 @@ class Producer:
             length=len(values), n_buffers=2, buffers=c.addressof(buffers),
             release=self.release(_CArrowArray, "column"),
         ))
-        children = self.hold((c.c_void_p * 1)(c.addressof(child)))
-        validity = self.hold((c.c_void_p * 1)(None))
-        return self.hold(_CArrowArray(
-            length=len(values), n_buffers=1, buffers=c.addressof(validity), n_children=1,
-            children=c.addressof(children), release=self.release(_CArrowArray, "batch", child),
-        ))
+        return self.root_array(child, len(values))
 
     def __arrow_c_schema__(self):
         self.exports["metadata"] += 1
@@ -176,3 +180,49 @@ def test_strict_arrow_late_producer_error_releases_every_export():
     assert source.releases == {
         "stream": 1, "schema": 1, "field_schema": 1, "batch": 1, "column": 1,
     }
+
+
+
+class TextBatch(Producer):
+    def __init__(self, large):
+        super().__init__()
+        self.large = large
+
+    def __arrow_c_array__(self):
+        self.exports["array"] += 1
+        index_type = c.c_int64 if self.large else c.c_int32
+        offsets = self.hold((index_type * 4)(0, 1, 2, 4))
+        data = self.string(b"30-1")
+        buffers = self.hold((c.c_void_p * 3)(None, c.addressof(offsets), data))
+        child = self.hold(_CArrowArray(
+            length=3, n_buffers=3, buffers=c.addressof(buffers),
+            release=self.release(_CArrowArray, "column"),
+        ))
+        return (
+            _CAPSULE(c.addressof(self.schema(b"U" if self.large else b"u")), b"arrow_schema", None),
+            _CAPSULE(c.addressof(self.root_array(child, 3)), b"arrow_array", None),
+        )
+
+
+@pytest.mark.parametrize(("large", "width"), [(False, lc.Utf8), (True, lc.LargeUtf8)])
+def test_report_only_arrow_text_accepts_both_c_data_text_widths(large, width):
+    schema = Order.compile()
+    source = TextBatch(large)
+    mapping = {"qty": width}
+    assert schema.check_support(adapter="arrow", operation="validate_text", text_sources=mapping).supported
+    plan = schema.estimate_workspace(mode="arrow_text", text_sources=mapping, max_errors=1)
+    report = schema.arrow.validate_text(source, text_sources=mapping, max_errors=1, memory_budget=plan.required_bytes)
+    assert report.error_count == 2 and report.errors[0].row == 1 and report.truncated
+    assert source.releases == {"schema": 1, "field_schema": 1, "batch": 1, "column": 1}
+
+
+def test_missing_pyarrow_for_text_output_is_reported_before_export():
+    if find_spec("pyarrow") is not None:
+        pytest.skip("requires an installation without PyArrow")
+    source = TextBatch(False)
+    with pytest.raises(ImportError, match=r"install licanius\[arrow\]") as error:
+        Order.compile().arrow.coerce_text(
+            source, text_sources={"qty": lc.Utf8}, max_batches=1, max_output_bytes=1024,
+        )
+    assert isinstance(error.value.__cause__, ModuleNotFoundError)
+    assert source.exports == {} and source.releases == {}
