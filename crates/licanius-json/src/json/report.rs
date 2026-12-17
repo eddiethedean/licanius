@@ -1,4 +1,5 @@
 //! Python report construction at the binding boundary.
+use crate::row_engine as licanius_core;
 
 use std::mem::size_of;
 

@@ -1,0 +1,201 @@
+use licanius_pyo3::{
+    boundary::validate_count,
+    checker::prepare_host_schema,
+    declarations::{NativeFieldDeclaration, NativePredicate, NativeStorageDeclaration},
+    host::{HostSchema, first_leaf_blocker},
+};
+use pyo3::{
+    exceptions::PyValueError,
+    prelude::*,
+    types::{PyDict, PyList, PyString},
+};
+
+use crate::{
+    errors::{NativeInvalidOptionError, NativeMemoryBudgetError},
+    json::{self, JsonOptions},
+    nested_schema::NestedDeclaration,
+};
+
+#[pyclass(module = "licanius_json._json_native", frozen)]
+pub struct JsonPlan {
+    schema: HostSchema,
+    keys: Vec<Py<PyString>>,
+    nested: Option<NestedDeclaration>,
+    has_nested_schema: bool,
+}
+
+#[pymethods]
+impl JsonPlan {
+    #[new]
+    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        py: Python<'_>,
+        fields: Vec<NativeFieldDeclaration>,
+        storage: Option<Vec<NativeStorageDeclaration>>,
+        scalar_rules: Option<&Bound<'_, PyList>>,
+        nested_tree: Option<&Bound<'_, PyAny>>,
+        exact_rules: Option<&Bound<'_, PyList>>,
+        predicates: Option<Vec<NativePredicate<'_>>>,
+    ) -> PyResult<Self> {
+        let (mut schema, keys) = prepare_host_schema(
+            py,
+            fields,
+            storage,
+            scalar_rules,
+            nested_tree,
+            exact_rules,
+            predicates,
+            None,
+        )?;
+        let has_nested_schema = schema.nested().is_some();
+        let flat = schema
+            .flat_predicate_tree()
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        let nested = schema
+            .take_nested()
+            .or(flat)
+            .map(|tree| NestedDeclaration::new(py, tree, &schema))
+            .transpose()?;
+        Ok(Self {
+            schema,
+            keys,
+            nested,
+            has_nested_schema,
+        })
+    }
+
+    fn capability(&self, coerce: bool) -> Option<(&'static str, Vec<String>)> {
+        use licanius_engine::{ScalarType, text_conversion::supports_rich};
+        use licanius_pyo3::declarations::Storage;
+        let tree = self.nested.as_ref().map(|tree| &tree.logical);
+        first_leaf_blocker(&self.schema, tree, |index| {
+            if self.schema.arrow_storage(index) != Storage::Flat {
+                return Some("encoded_json_field");
+            }
+            if matches!(
+                self.schema.fields()[index].primitive,
+                ScalarType::Binary | ScalarType::LargeBinary
+            ) {
+                return Some("binary_json_field");
+            }
+            let exact = self.schema.exact_rules(index)?;
+            (!coerce || !supports_rich(exact.layout())).then_some("json_exact_conversion")
+        })
+    }
+
+    #[getter]
+    fn prepared_nested_json_bytes(&self) -> usize {
+        self.nested
+            .as_ref()
+            .map_or(0, |tree| tree.json.heap_bytes())
+    }
+
+    #[pyo3(signature = (source, *, max_errors=100, memory_budget=67_108_864, max_rows=None, coerce=false))]
+    fn validate_json(
+        &self,
+        source: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        max_rows: Option<usize>,
+        coerce: bool,
+    ) -> PyResult<Py<PyDict>> {
+        validate_count(max_errors)?;
+        json::validate(
+            &self.schema,
+            self.nested.as_ref(),
+            &self.keys,
+            source,
+            JsonOptions {
+                max_errors,
+                memory_budget,
+                max_rows,
+                coerce,
+                output: false,
+                large_string_cache: false,
+            },
+        )
+        .map(|(report, _)| report)
+    }
+
+    #[pyo3(signature = (source, *, max_errors=100, memory_budget=67_108_864, max_rows=None, large_string_cache=false))]
+    fn coerce_json(
+        &self,
+        source: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        max_rows: Option<usize>,
+        large_string_cache: bool,
+    ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+        validate_count(max_errors)?;
+        if large_string_cache && !self.has_nested_schema {
+            return Err(json::large_string_cache_unavailable());
+        }
+        json::validate(
+            &self.schema,
+            self.nested.as_ref(),
+            &self.keys,
+            source,
+            JsonOptions {
+                max_errors,
+                memory_budget,
+                max_rows,
+                coerce: true,
+                output: true,
+                large_string_cache,
+            },
+        )
+    }
+
+    fn estimate_workspace(
+        &self,
+        py: Python<'_>,
+        mode: &str,
+        max_errors: usize,
+        large_string_cache: bool,
+    ) -> PyResult<Py<PyDict>> {
+        validate_count(max_errors)?;
+        let output = match mode {
+            "json" | "json_coerce" => false,
+            "json_output" => true,
+            _ => {
+                return Err(NativeInvalidOptionError::new_err(
+                    "unknown JSON workspace mode",
+                ));
+            }
+        };
+        if large_string_cache && !(output && self.has_nested_schema) {
+            return Err(json::large_string_cache_unavailable());
+        }
+        let plan = json::estimate_workspace(
+            &self.schema,
+            self.nested.as_ref().map(|tree| &tree.logical),
+            max_errors,
+            output,
+            large_string_cache,
+        )?;
+        let data = PyDict::new(py);
+        data.set_item(
+            "required_bytes",
+            plan.total().ok_or_else(|| {
+                NativeMemoryBudgetError::new_err("managed JSON workspace size overflow")
+            })?,
+        )?;
+        data.set_item("report_bytes", plan.report)?;
+        data.set_item("field_view_bytes", plan.field_view)?;
+        data.set_item("sample_bytes", plan.sample)?;
+        data.set_item("extra_sample_bytes", plan.extra_samples)?;
+        data.set_item("conversion_bytes", plan.conversion)?;
+        data.set_item("schema_bytes", 0)?;
+        data.set_item("text_scratch_bytes", plan.text_scratch)?;
+        data.set_item("json_string_scratch_bytes", plan.json_string)?;
+        data.set_item("json_duplicate_key_bytes", plan.json_keys)?;
+        data.set_item("json_parser_state_bytes", plan.json_state)?;
+        data.set_item("nested_path_bytes", plan.nested_path_bytes)?;
+        data.set_item("json_member_span_bytes", plan.member_span_bytes)?;
+        data.set_item("predicate_bytes", plan.predicate_bytes)?;
+        data.set_item("estimate", "exact_for_reserved_json_vectors")?;
+        data.set_item("effective_workers_upper_bound", 1)?;
+        Ok(data.unbind())
+    }
+}

@@ -5,6 +5,7 @@ use pyo3::prelude::*;
 mod arrow;
 mod dispatch;
 mod errors;
+#[path = "../../licanius-json/src/json/mod.rs"]
 mod json;
 mod native_schema;
 mod nested_schema;
@@ -16,7 +17,9 @@ mod rows;
 
 mod row_engine {
     #[cfg(test)]
-    pub(crate) use crate::dispatch::predicate_tests::{count_python_key, count_python_operand};
+    pub(crate) use crate::dispatch::predicate_tests::{
+        count_json_operand, count_json_text, count_python_key, count_python_operand,
+    };
     pub use arrow_buffer::i256 as DecimalCoefficient;
     pub use licanius_core::*;
 
@@ -41,6 +44,20 @@ mod row_engine {
         schema.prepared_rules().iter().copied()
     }
 
+    #[cfg(test)]
+    pub fn test_schema(fields: Vec<FieldSpec>) -> Result<CompiledSchema, String> {
+        CompiledSchema::new(fields)
+    }
+
+    #[cfg(test)]
+    pub fn test_nested(
+        root: std::sync::Arc<nested::Node>,
+        names: Vec<String>,
+        schema: &CompiledSchema,
+    ) -> Result<nested::NestedSchema, CoreError> {
+        nested::NestedSchema::new(root, names, schema)
+    }
+
     pub fn scalar_operand<T>(
         field: CompiledField<'_>,
         value: ScalarValue,
@@ -56,25 +73,7 @@ use errors::{
 };
 use native_schema::NativeSchema;
 
-pub(crate) fn validate_count(count: usize) -> PyResult<()> {
-    if count > u32::MAX as usize {
-        return Err(NativeInvalidOptionError::new_err(
-            "max_errors exceeds the supported u32 field and sample domain",
-        ));
-    }
-    Ok(())
-}
-
-/// Briefly attach to check interrupts, preserving the exact Python exception
-/// at the boundary while the native scan reports an interruption.
-fn check_scan_signals(signal: &mut Option<PyErr>) -> bool {
-    *signal = Python::attach(|py| py.check_signals().err());
-    signal.is_none()
-}
-
-fn scan_signal_error(signal: Option<PyErr>) -> PyErr {
-    signal.unwrap_or_else(|| pyo3::exceptions::PyKeyboardInterrupt::new_err(()))
-}
+use licanius_pyo3::boundary::{check_scan_signals, scan_signal_error, validate_count};
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {

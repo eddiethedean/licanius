@@ -2,11 +2,12 @@ use crate::{
     errors::{NativeInvalidOptionError, NativeUnsupportedInputError, invalid_option},
     rows,
 };
-use licanius_engine::nested::LogicalSchema;
+use licanius_engine::{exact_layout::ExactKind, nested::LogicalSchema};
 use licanius_pyo3::{
+    boundary::validate_count,
     checker::prepare_host_schema,
     declarations::{NativeFieldDeclaration, NativePredicate, NativeStorageDeclaration},
-    host::HostSchema,
+    host::{HostSchema, first_leaf_blocker},
 };
 use pyo3::{
     exceptions::PyValueError,
@@ -65,6 +66,15 @@ impl RecordPlan {
             keys,
             row_schema,
             flat_predicate_tree,
+        })
+    }
+
+    fn capability(&self) -> Option<(&'static str, Vec<String>)> {
+        first_leaf_blocker(&self.schema, self.schema.nested(), |index| {
+            let layout = self.schema.exact_rules(index)?.layout();
+            (matches!(layout.kind, ExactKind::Timestamp(_))
+                && !matches!(layout.zone, None | Some("UTC")))
+            .then_some("record_timestamp_timezone")
         })
     }
 
@@ -222,13 +232,4 @@ impl RecordPlan {
             None => rows::validate(input, config, request.coerce),
         }
     }
-}
-
-fn validate_count(count: usize) -> PyResult<()> {
-    if count > u32::MAX as usize {
-        return Err(NativeInvalidOptionError::new_err(
-            "max_errors exceeds the supported u32 field and sample domain",
-        ));
-    }
-    Ok(())
 }

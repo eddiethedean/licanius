@@ -1,4 +1,5 @@
 //! Python scalar boxing and normalized-row assembly.
+use crate::row_engine as licanius_core;
 
 use std::cell::{Cell, RefCell};
 

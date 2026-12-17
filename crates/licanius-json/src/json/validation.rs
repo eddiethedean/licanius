@@ -1,4 +1,5 @@
 //! Flat-record schema validation over scalar tokens from the byte reader.
+use crate::row_engine as licanius_core;
 
 use licanius_core::scalar_conversion::{parse_json_number, parse_text_value};
 use licanius_core::{

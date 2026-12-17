@@ -1,3 +1,4 @@
+use crate::row_engine as licanius_core;
 use std::{cmp::Ordering, convert::Infallible};
 
 use licanius_core::CompiledSchema;
@@ -38,7 +39,7 @@ pub(super) fn capture(
         };
     }
     #[cfg(test)]
-    crate::dispatch::predicate_tests::count_json_operand();
+    crate::row_engine::count_json_operand();
     let field = schema.field(leaf).expect("compiled predicate leaf");
     let primitive = field.spec().primitive;
     let exact = schema.exact_rules(leaf);
@@ -87,7 +88,9 @@ pub(super) fn capture(
         }
         _ => return Operand::Unavailable,
     };
-    scalar.map_or(Operand::Unavailable, |value| Operand::scalar(field, value))
+    scalar.map_or(Operand::Unavailable, |value| {
+        crate::row_engine::scalar_operand(field, value)
+    })
 }
 
 // A borrowed, syntactically checked JSON string body. The reader reports
@@ -103,7 +106,7 @@ impl Iterator for Chars<'_> {
         let before = self.0.len();
         let decoded = self.decode_next();
         #[cfg(test)]
-        crate::dispatch::predicate_tests::count_json_text(before - self.0.len());
+        crate::row_engine::count_json_text(before - self.0.len());
         decoded
     }
 }

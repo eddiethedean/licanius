@@ -1,4 +1,5 @@
 //! Nested fixed-schema JSON validation for Phase 0.7.
+use crate::row_engine as licanius_core;
 
 use std::{convert::Infallible, mem::size_of, num::NonZeroUsize};
 

@@ -170,14 +170,22 @@ def _combined_capability(
     return None
 
 
-def _leaf_paths(node: ScalarNode | ListNode | StructNode, path: Path = ()) -> Iterator[tuple[int, Path]]:
+def _leaf_paths(
+    node: ScalarNode | ListNode | StructNode, path: Path = (), seen: set[int] | None = None,
+) -> Iterator[tuple[int, Path]]:
+    if seen is None:
+        seen = set()
+    identity = id(node)
+    if identity in seen:
+        return
+    seen.add(identity)
     if node[0] == "scalar":
         yield node[1], path
     elif node[0] == "list":
-        yield from _leaf_paths(node[3][2], path)
+        yield from _leaf_paths(node[3][2], path, seen)
     else:
         for name, child in node[1]:
-            yield from _leaf_paths(child[2], (*path, name))
+            yield from _leaf_paths(child[2], (*path, name), seen)
 
 
 def _bounded_name(value: str | int) -> str | int:

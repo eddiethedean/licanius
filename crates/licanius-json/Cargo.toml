@@ -1,0 +1,19 @@
+[package]
+name = "licanius-json"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license-file.workspace = true
+description = "Private Licanius adapter for raw JSON bytes"
+publish = false
+
+[lib]
+name = "_json_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+licanius-engine = { path = "../licanius-engine", version = "=0.11.0" }
+licanius-pyo3 = { path = "../licanius-pyo3", version = "=0.11.0" }
+pyo3 = "=0.29.0"
+simdutf8 = "=0.1.5"

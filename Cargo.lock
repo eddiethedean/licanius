@@ -340,6 +340,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "licanius-json"
+version = "0.11.0"
+dependencies = [
+ "licanius-engine",
+ "licanius-pyo3",
+ "pyo3",
+ "simdutf8",
+]
+
+[[package]]
 name = "licanius-pyo3"
 version = "0.11.0"
 dependencies = [

@@ -48,6 +48,11 @@ pub fn map_engine_error(py: Python<'_>, error: EngineError, budget: usize) -> Py
     match error {
         EngineError::CountOverflow(message) => NativeCountOverflowError::new_err(message),
         EngineError::InvalidOption(message) => NativeInvalidOptionError::new_err(message),
+        EngineError::Execution(message) => NativeProducerError::new_err(message),
+        EngineError::MemoryBudget {
+            required_bytes,
+            budget_bytes,
+        } => memory_budget_error(py, required_bytes, budget_bytes),
         EngineError::WorkspaceOverflow | EngineError::Reservation(_) => {
             let error = NativeMemoryBudgetError::new_err(error.to_string());
             let _ = error.value(py).setattr("budget_bytes", budget);

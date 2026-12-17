@@ -54,6 +54,15 @@ mod reports {
 
 #[pymodule]
 fn _records_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        licanius_pyo3::wire::validation_data,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        licanius_pyo3::wire::workspace_data,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(licanius_pyo3::wire::failure_data, module)?)?;
     use errors::*;
     module.add_class::<binding::RecordPlan>()?;
     module.add_function(wrap_pyfunction!(

@@ -1,6 +1,6 @@
 //! Prepared scalar and predicate rules for record and document traversal.
 use licanius_engine::{
-    ErrorCode, PreparedRule,
+    BoundedText, ErrorCode, PreparedRule,
     exact_rules::{ARITHMETIC_BYTES, ExactRules},
     nested::{Field, LogicalSchema, Node},
     numeric::ScalarValue,
@@ -8,7 +8,7 @@ use licanius_engine::{
     scalar_rules::ScalarRules,
     schema::{FieldSpec, ScalarSchema, check_scalar},
 };
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use crate::declarations::Storage;
 
@@ -41,7 +41,7 @@ impl<'a> HostField<'a> {
 }
 
 impl HostSchema {
-    pub(crate) fn new(
+    pub fn new(
         scalar: ScalarSchema,
         storage: Vec<Storage>,
         exact: Vec<Option<Box<ExactRules>>>,
@@ -115,6 +115,10 @@ impl HostSchema {
         self.nested.as_ref()
     }
 
+    pub fn take_nested(&mut self) -> Option<LogicalSchema> {
+        self.nested.take()
+    }
+
     pub fn arithmetic_bytes(&self) -> usize {
         if self.has_exact_rules() {
             ARITHMETIC_BYTES
@@ -159,5 +163,60 @@ impl HostSchema {
             max_key_chars: names.iter().map(String::len).max().unwrap_or(0),
         });
         LogicalSchema::new_flat_host(root, names).map(Some)
+    }
+}
+
+/// Visit each logical leaf once, returning the first blocker and its declaration path.
+pub fn first_leaf_blocker(
+    schema: &HostSchema,
+    tree: Option<&LogicalSchema>,
+    mut blocker: impl FnMut(usize) -> Option<&'static str>,
+) -> Option<(&'static str, Vec<String>)> {
+    fn visit<'a>(
+        tree: &'a LogicalSchema,
+        node: &Node,
+        seen: &mut HashSet<*const Node>,
+        path: &mut Vec<&'a str>,
+        blocker: &mut impl FnMut(usize) -> Option<&'static str>,
+    ) -> Option<&'static str> {
+        if !seen.insert(std::ptr::from_ref(node)) {
+            return None;
+        }
+        match node {
+            Node::Scalar { index } => blocker(*index),
+            Node::Nullable { inner, .. } => visit(tree, inner, seen, path, blocker),
+            Node::List { item, .. } => visit(tree, item, seen, path, blocker),
+            Node::Struct { fields, .. } => {
+                for field in fields {
+                    path.push(tree.name(field.name_id));
+                    if let Some(feature) = visit(tree, &field.node, seen, path, blocker) {
+                        return Some(feature);
+                    }
+                    path.pop();
+                }
+                None
+            }
+        }
+    }
+
+    let bounded = |name| BoundedText::<256>::new(name).as_str().to_owned();
+    if let Some(tree) = tree {
+        let mut path = Vec::new();
+        let feature = visit(
+            tree,
+            tree.root(),
+            &mut HashSet::new(),
+            &mut path,
+            &mut blocker,
+        )?;
+        Some((feature, path.into_iter().take(16).map(bounded).collect()))
+    } else {
+        schema
+            .fields()
+            .iter()
+            .enumerate()
+            .find_map(|(index, field)| {
+                blocker(index).map(|feature| (feature, vec![bounded(field.name.as_str())]))
+            })
     }
 }

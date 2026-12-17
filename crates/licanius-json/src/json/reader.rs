@@ -3,6 +3,7 @@
 //! This module has no schema, Python, or report dependencies. The validation
 //! driver consumes scalar tokens and asks this reader to validate ignored
 //! subtrees using the same grammar and limits.
+use crate::row_engine as licanius_core;
 
 use std::collections::{TryReserveError, hash_map::RandomState};
 use std::hash::BuildHasher;

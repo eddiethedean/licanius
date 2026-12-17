@@ -1,4 +1,5 @@
 //! Prepared JSON matching and text fast paths indexed by logical field IDs.
+use crate::row_engine as licanius_core;
 use std::collections::TryReserveError;
 
 use licanius_core::nested::{NestedSchema, Node};
@@ -172,13 +173,13 @@ pub(super) fn unescaped_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use licanius_core::nested::Field;
-    use licanius_core::{FieldRules, FieldSpec, PrimitiveType};
+    use crate::row_engine::nested::Field;
+    use crate::row_engine::{FieldRules, FieldSpec, PrimitiveType};
     use std::{collections::HashMap, sync::Arc};
 
     #[test]
     fn caches_only_names_that_fit_a_quoted_key() -> Result<(), Box<dyn std::error::Error>> {
-        let compiled = CompiledSchema::new(vec![FieldSpec {
+        let compiled = crate::row_engine::test_schema(vec![FieldSpec {
             name: "value".into(),
             primitive: PrimitiveType::Int64,
             nullable: false,
@@ -203,7 +204,7 @@ mod tests {
             lookup: HashMap::from([(names[0].clone(), 0), (names[1].clone(), 1)]),
             max_key_chars: MAX_UNESCAPED_KEY_BYTES / 2 + 1,
         });
-        let nested = NestedSchema::new(root, names, &compiled)?;
+        let nested = crate::row_engine::test_nested(root, names, &compiled)?;
         let prepared = NestedJsonFields::new(&nested, &compiled)?;
         assert_eq!(prepared.plain_name(0), Some(nested.name(0)));
         assert!(prepared.plain_name(1).is_none());

@@ -3,6 +3,7 @@
 //! JSON framing and values are scanned in Rust. Report-only calls retain no
 //! Python rows or scalar objects. The source byte slice is borrowed for the
 //! complete call and is never retained by the report.
+use crate::row_engine as licanius_core;
 
 mod nested;
 mod output;
