@@ -1,11 +1,11 @@
 # Changelog
 
-## Unreleased 0.12
+## 0.12.0
 
 - Split the Python interface from the native records, JSON and Arrow adapters. The base install includes records. The `json` and `arrow` extras add their matching adapters, and the Arrow extra includes PyArrow.
 - Add typed format accessors and `check_support`. Validation and normalization return an unsupported report for a capability gap before reading the source.
 - Require an explicit workspace mode. Preserve the existing validation methods as delegates and support restoring trusted 0.11 reports.
-- Extract reusable Rust validation and PyO3 code. See the [migration guide](docs/guide/MIGRATIONS.md#upgrade-from-0110) and [candidate evidence](docs/releases/0.12.0-candidate.md).
+- Extract reusable Rust validation and PyO3 code. See the [migration guide](docs/guide/MIGRATIONS.md#upgrade-from-0110) and [release review](docs/releases/0.12.0.md).
 
 ## 0.11.0
 

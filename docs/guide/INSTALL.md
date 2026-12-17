@@ -1,10 +1,10 @@
 # Install Licanius
 
-Use standard GIL-enabled CPython. Python records and JSON require only the Licanius wheel. The Arrow examples also install PyArrow. A wheel includes the Rust extension.
+Use standard GIL-enabled CPython. The base installation includes the pure Python interface and native records adapter. The JSON and Arrow extras install the corresponding native adapters. The Arrow extra also installs PyArrow.
 
-The standard commands install the platform wheel from PyPI. If a compatible wheel is unavailable, [build from the source archive](#build-from-source). For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
+Once the release is published, the standard commands install the interface and matching adapter wheels from PyPI. If a compatible wheel is unavailable, [build from the source archives](#build-from-source). For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
 
-These commands target 0.11.0. Check the [publication status and artifact links](../releases/0.11.0.md#publication).
+These commands target 0.12.0. Check the [publication status and artifact links](../releases/0.12.0.md#publication).
 
 ## Install in a virtual environment
 
@@ -26,26 +26,33 @@ Check `python --version` inside the environment. When activation is unavailable,
 
 ### Python records
 
-The same installation works for JSON, including on native Windows ARM64.
+The base distribution includes records support, including on native Windows ARM64.
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius==0.11.0"
+python -m pip install --only-binary=:all: "licanius==0.12.0"
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ~~~
 
-Expected output is `0.11.0`. [Validate Python dictionaries](QUICKSTART.md#python-records) · [Validate JSON](QUICKSTART.md#flat-json)
+Expected output is `0.12.0`. [Validate Python dictionaries](QUICKSTART.md#python-records)
+
+### Raw JSON
+
+~~~bash
+python -m pip install --only-binary=:all: "licanius[json]==0.12.0"
+~~~
+
+[Validate JSON](QUICKSTART.md#flat-json)
 
 ### Arrow tables, batches, and streams
 
 The Arrow examples use the pinned PyArrow wheel. Check your platform in the table below before installing.
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius==0.11.0"
-python -m pip install --only-binary=:all: "pyarrow==23.0.1"
+python -m pip install --only-binary=:all: "licanius[arrow]==0.12.0" "pyarrow==23.0.1"
 python -c "from importlib.metadata import version; import licanius, pyarrow; print(version('licanius'), pyarrow.__version__)"
 ~~~
 
-Expected output is `0.11.0 23.0.1`. [Validate an Arrow table](QUICKSTART.md#arrow-tables) · [Check a sequence across batches](DATASETS.md)
+Expected output is `0.12.0 23.0.1`. [Validate an Arrow table](QUICKSTART.md#arrow-tables) · [Check a sequence across batches](DATASETS.md)
 
 ## Tested compatibility
 
@@ -56,10 +63,10 @@ Licanius publishes `cp311-abi3` wheels for standard CPython 3.11 and later. Rele
 | Linux glibc | x86-64 | manylinux 2.17 | Yes | glibc 2.28+ |
 | Linux glibc | ARM64 | manylinux 2.28 | Yes | glibc 2.28+ |
 | Linux musl | x86-64, ARM64 | musllinux 1.2 | Yes | musl 1.2+ |
-| macOS | Intel | macOS 10.12+ tag (opt-in wheel) | Yes | macOS 12+ |
+| macOS | Intel | macOS 10.12+ tag | Yes | macOS 12+ |
 | macOS | Apple Silicon | macOS 11.0+ tag | Yes | macOS 12+ |
 | Windows | x86-64 | win_amd64 | Yes | win_amd64 |
-| Windows | ARM64 | win_arm64 | Yes | Pinned producer wheel unavailable. Arrow integration outside tested scope. |
+| Windows | ARM64 | win_arm64 | Yes | Direct Arrow protocols tested. Pinned PyArrow wheel unavailable. |
 
 Wheel tags specify platform compatibility. CI uses the runners and container images in the [wheel matrix](../RELEASING.md#python-wheel-targets). PyArrow 23.0.1 wheel availability above applies to standard CPython 3.11–3.14. [Pinned producer files](https://pypi.org/project/pyarrow/23.0.1/#files) · [Support policy](COMPATIBILITY.md)
 
@@ -69,36 +76,35 @@ Compatible CPU C Data or C Stream producers can also work. Test the actual produ
 
 1. Run `python --version` and `python -m pip --version` inside the environment used by the application.
 2. Upgrade pip in that environment if it is old. Run `python -m pip debug --verbose` and compare the compatible wheel tags to the table.
-3. Install Licanius alone first. If only the pinned PyArrow wheel fails, run Arrow examples on a supported producer platform. For checks without dataset rules, you can also use compatible Python records or JSON.
+3. Install the records-only base first. If PyArrow is unavailable, matching `licanius` and `licanius-arrow` distributions support compatible C Data and C Stream producers. Use the JSON extra for compatible schemas and raw JSON.
 4. When the Licanius wheel itself is unavailable, check the platform toolchain requirements for an [intentional source build](#build-from-source). The example commands use `--only-binary=:all:` so missing wheels fail early.
 
 ## Build from source
 
 Use a fresh virtual environment. Install [rustup](https://rustup.rs/) with Rust 1.96 and a host linker. On macOS use Xcode Command Line Tools. On Linux use your distribution's C toolchain and linker. On Windows use the matching MSVC Build Tools and a Windows SDK. Check `rustc --version` and `cargo --version` before building.
 
-Download `licanius-0.11.0.tar.gz` from the [PyPI release files](https://pypi.org/project/licanius/0.11.0/#files). From the directory containing the archive, build a wheel and install it with the same interpreter.
+Get `licanius-0.12.0.tar.gz` and `licanius_records-0.12.0.tar.gz` from the [release artifacts](../releases/0.12.0.md#publication). Build the base pair and install it with the same interpreter.
 
 ~~~bash
-python -m pip wheel --no-deps --wheel-dir wheelhouse licanius-0.11.0.tar.gz
-python -m pip install --no-index --find-links wheelhouse "licanius==0.11.0"
+python -m pip wheel --no-deps --wheel-dir wheelhouse licanius-0.12.0.tar.gz licanius_records-0.12.0.tar.gz
+python -m pip install --no-index --find-links wheelhouse "licanius==0.12.0"
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ~~~
 
-The build may fetch the pinned maturin backend and Rust crates. The first command builds only Licanius. For Arrow examples install the producer separately. A successful source build validates your local toolchain combination. Supported release platforms and evidence are listed in the [compatibility policy](COMPATIBILITY.md).
+Build the matching JSON or Arrow source distribution in the same way when needed. Include the corresponding wheel and, for the Arrow extra, a compatible PyArrow wheel in the wheelhouse. The native build may fetch the pinned maturin backend and Rust crates. [Platform support](COMPATIBILITY.md)
 
 ## Install from a verified wheelhouse
 
-Download the wheel for the destination's interpreter, operating system, and architecture from the [PyPI release files](https://pypi.org/project/licanius/0.11.0/#files). Look up its exact filename in the tagged distribution manifest or in the published PyPI release metadata. The [artifact links](../releases/0.11.0.md#publication) explain where to find both. Compare the downloaded wheel's SHA-256 with the expected value, then use that digest in the requirement below.
+Collect the pure Python interface wheel and the records wheel for the destination's platform. Add the optional adapter and producer wheels used by the selected route. Compare each downloaded wheel's SHA-256 with the exact filename in the [distribution manifest](../releases/0.12.0.md#publication). To install the base pair with pip's hash checking, save these lines in `requirements-verified.txt` using the matching digest for each wheel.
 
 ~~~text
-licanius==0.11.0 --hash=sha256:<verified-wheel-digest>
+licanius==0.12.0 --hash=sha256:<verified-interface-digest>
+licanius-records==0.12.0 --hash=sha256:<verified-records-digest>
 ~~~
-
-Save that line in `requirements-verified.txt` and run:
 
 ~~~bash
 python -m pip install --no-index --find-links wheelhouse --require-hashes -r requirements-verified.txt
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ~~~
 
-For an Arrow environment, include the producer wheel and its hash, plus any dependencies required by your chosen producer. [Artifact evidence](COMPATIBILITY.md#verify-release-artifacts)
+Include hashes for every dependency in an optional route, including PyArrow when it is required. [Artifact evidence](COMPATIBILITY.md#verify-release-artifacts)

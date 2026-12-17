@@ -31,7 +31,7 @@ The 0.12 candidate installs the pure Python interface and the native records ada
 Test in a clean environment. Place the four Licanius wheels for your platform and a compatible PyArrow wheel in the verified wheel directory before installing.
 
 ```bash
-python -m pip install --no-index --find-links ./candidate-wheels 'licanius[arrow,json]==0.12.0.dev0'
+python -m pip install --no-index --find-links ./candidate-wheels 'licanius[arrow,json]==0.12.0'
 ```
 
 Your existing format-specific methods delegate to the corresponding typed accessors. Pass an explicit mode when estimating workspace. For an old call to `schema.estimate_workspace()`, use `schema.estimate_workspace(mode="arrow")`. Use the same cap, worker and conversion options as the scan.

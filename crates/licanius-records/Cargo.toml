@@ -13,6 +13,6 @@ name = "_records_native"
 crate-type = ["cdylib"]
 
 [dependencies]
-licanius-engine = { path = "../licanius-engine", version = "=0.12.0-dev.0" }
-licanius-pyo3 = { path = "../licanius-pyo3", version = "=0.12.0-dev.0" }
+licanius-engine = { path = "../licanius-engine", version = "=0.12.0" }
+licanius-pyo3 = { path = "../licanius-pyo3", version = "=0.12.0" }
 pyo3 = "=0.29.0"

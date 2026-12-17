@@ -11,7 +11,7 @@ This is the engineering contract and forward design for Licanius. The [API refer
 
 Stable 1.0 consideration requires shipped, verified strict native validation for the Arrow types and layouts listed in the [full Arrow type coverage gate](../ROADMAP.md#full-arrow-type-coverage-before-10).
 
-The [0.12 compatibility review](ADAPTERS.md#compatibility-decisions) weighs design and portability gains against migration costs. Under the proposal, validation and normalization would report `status="unsupported"` by default when an installed adapter cannot execute a valid request. This outcome has `valid=False`, no error count and no normalized output. Missing packages, malformed inputs and execution failures remain exceptions. See the [migration table](ADAPTERS.md#migrating-from-011).
+The [0.12 compatibility review](ADAPTERS.md#compatibility-decisions) weighs design and portability gains against migration costs. In 0.12, validation and normalization report `status="unsupported"` by default when an installed adapter cannot execute a valid request. This outcome has `valid=False`, no error count and no normalized output. Missing packages, malformed inputs and execution failures remain exceptions. See the [migration table](ADAPTERS.md#migrating-from-011).
 
 ## API shape
 

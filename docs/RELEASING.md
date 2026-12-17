@@ -35,12 +35,12 @@ The [adapter redesign](ADAPTERS.md#migration-and-acceptance-gates) changes the d
 
 Run the credential-free CI workflow on the candidate PR. It builds three native wheels for each of the eight declared targets, one pure interface wheel, four source distributions and three Cargo archives. It tests installed distribution selections and rebuilds the Python wheels from their source archives. Windows ARM64 also runs the raw C producer cases in an installation without PyArrow. The `release-distributions` artifact carries the checked manifest and all files. For the split candidate, the Apple Silicon job runs on `macos-26` and builds wheels with a macOS 11.0 deployment target. [Hosted runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
-Download the `release-distributions` artifact from the candidate's CI run. From the matching checkout, regenerate the manifest using the downloaded files and compare the file records with the artifact manifest. A pull request run records the tested merge commit, so compare that field with the Actions checkout log.
+Download the `release-distributions` artifact from the candidate's CI run. From the matching checkout, regenerate the manifest using the downloaded files and compare the file records with the artifact manifest. The distribution jobs use the exact pull request head commit. Compare the manifest commit with the Actions checkout log and retain that bundle for approval.
 
 ```sh
 python scripts/adapter_release.py check ./release-distributions --out ./review-manifest.json
 python -m venv .venv
-.venv/bin/python -m pip install --no-index --find-links ./release-distributions 'licanius[json]==0.12.0.dev0'
+.venv/bin/python -m pip install --no-index --find-links ./release-distributions 'licanius[json]==0.12.0'
 ```
 
 Use `.venv\Scripts\python.exe` on Windows. For an Arrow producer that uses the C Data or C Stream interface, add the matching `licanius-arrow` wheel. Before installing the combined extra offline, add the PyArrow wheel for the review interpreter and platform. [Adapter installation selections](guide/MIGRATIONS.md#upgrade-from-0110)
