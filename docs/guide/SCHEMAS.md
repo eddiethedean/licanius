@@ -18,7 +18,7 @@ assert schema.validate_row({"Employee ID": 1, "age": 30, "salary": None, "active
 assert not schema.validate_row({"Employee ID": 1, "age": 30, "active": True}).valid
 ```
 
-Scalar constraints apply to individual fields. Use [typed predicates](PREDICATES.md) to compare two fields within one row or list item.
+Scalar constraints apply to individual fields. Use [typed predicates](PREDICATES.md) to compare two fields within one row or list item. Use [dataset rules](DATASETS.md) to compare adjacent rows or check groups in an ordered Arrow input.
 
 ## Supported types
 
@@ -143,6 +143,6 @@ assert report.errors[0].code == "not_in_set"
 
 Every declared field is required, including nullable fields. `Column("Employee ID")` changes the expected source name, not the original data. Source names must be nonempty, valid UTF-8, and unique. Use `Column` directly in annotations. Its subclasses raise `SchemaError` during compilation. Arrow columns follow declaration order; Python dictionary order does not affect acceptance.
 
-Compiled schemas are immutable. The default schema is cached per model class. Compiling with a nonempty predicate tuple creates a separate snapshot. Reuse that snapshot for validation. If you change declarations or their referenced types, call `Model.clear_schema_cache()` before compiling again; previously compiled objects remain snapshots. Validation models cannot be instantiated as data objects, and field defaults, model inheritance beyond the base, and arbitrary unions are unsupported.
+Compiled schemas are immutable. The default schema is cached per model class. Compiling with a nonempty `predicates` or `dataset_rules` tuple creates a separate snapshot. Reuse that snapshot for validation. If you change declarations or their referenced types, call `Model.clear_schema_cache()` before compiling again; previously compiled objects remain snapshots. Validation models cannot be instantiated as data objects, and field defaults, model inheritance beyond the base, and arbitrary unions are unsupported.
 
 Next steps include [Arrow validation](ARROW.md), [Python records](ROWS.md), [flat JSON](JSON.md), and the [API reference](../API.md).

@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.10.0 to 0.11.0 | [Check ordered Arrow datasets](#upgrade-from-0100). |
 | 0.9.0 to 0.10.0 | [Add typed predicates and handle their findings](#upgrade-from-090). |
 | 0.8.1 to 0.9.0 | [Opt into Arrow text conversion and exact host text conversion](#upgrade-from-081). |
 | 0.7.0 to 0.8.0 | [Temporal and decimal validation and migration notes](../releases/0.8.0.md#upgrade-from-070). |
@@ -13,6 +14,12 @@ Pin the installed version and compare reports on representative input before cha
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+## Upgrade from 0.10.0
+
+Existing calls retain their behavior with `dataset_rules=()`. To add [ordered dataset rules](DATASETS.md), compile a separate schema and pass the whole ordered input to one `validate_many` call. Keep the original schema for Python records, JSON and Arrow text conversion. Recalculate the Arrow workspace budget with the new schema. Dataset checks run serially even when you request more workers.
+
+When consuming diagnostics, read `rule_id` on field findings as well as non-field findings. A group bounds issue points to the group's last row and has no field index. A single row may have both a predicate failure and a dataset finding. Summaries combine rules that share a field index and code.
 
 ## Upgrade from 0.9.0
 

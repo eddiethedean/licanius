@@ -2,6 +2,7 @@
 
 | Release | Release record | Publication and artifacts |
 |---|---|---|
+| 0.11.0 | [Ordered Arrow dataset validation](0.11.0.md) | [Publication status](0.11.0.md#publication) |
 | 0.10.0 | [Typed row and list-item predicates](0.10.0.md) | [GitHub release](https://github.com/eddiethedean/licanius/releases/tag/v0.10.0) · [PyPI files](https://pypi.org/project/licanius/0.10.0/#files) · [Publication and manifests](0.10.0.md#publication) |
 | 0.9.0 | [Arrow text conversion](0.9.0.md) | [GitHub release](https://github.com/eddiethedean/licanius/releases/tag/v0.9.0) · [PyPI files](https://pypi.org/project/licanius/0.9.0/#files) · [Publication and manifests](0.9.0.md#publication) |
 | 0.8.1 | [Python decimal validation](0.8.1.md) | [GitHub release](https://github.com/eddiethedean/licanius/releases/tag/v0.8.1) · [PyPI files](https://pypi.org/project/licanius/0.8.1/#files) · [Publication and manifests](0.8.1.md#publication) |

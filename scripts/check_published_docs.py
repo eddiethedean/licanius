@@ -132,6 +132,10 @@ def required_navigation(version, benchmark):
         RELEASES: {"releases-and-publication"},
         f"{RELEASES}{version}/": {"publication"},
     }
+    if tuple(map(int, version.split("."))) >= (0, 11, 0):
+        pages["docs/guide/DATASETS/"] = {"reconcile-account-events", "when-groups-close"}
+        pages["docs/API/"].add("ordered-dataset-rules")
+        pages["docs/guide/MIGRATIONS/"] = {"upgrade-from-0100"}
     if benchmark is not None:
         section, anchor = urldefrag(benchmark["evidence"])
         pages.setdefault(section, set()).add(anchor)

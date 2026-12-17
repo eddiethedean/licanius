@@ -41,6 +41,9 @@ def homepage_benchmark(root: Path, release_version: str) -> dict | None:
     selection = tomllib.loads(config_path.read_text(encoding="utf-8")).get(release_version)
     if selection is None:
         return None
+    if selection["kind"] == "ordered_arrow":
+        evidence = json.loads((root / selection["record"]).read_text(encoding="utf-8"))
+        return ordered_arrow_benchmark(release_version, selection, evidence)
     if selection["kind"] == "arrow_predicates":
         evidence = json.loads((root / selection["record"]).read_text(encoding="utf-8"))
         return arrow_predicate_benchmark(release_version, selection, evidence)
@@ -84,6 +87,35 @@ def homepage_benchmark(root: Path, release_version: str) -> dict | None:
             f"Both strict paths scanned {primary['rows']:,} prepared orders, "
             f"counted {findings:,} issues, and retained {retained:,} details at cap "
             f"{primary['max_errors']:,}. Process RSS is reported separately."
+        ),
+        "evidence": selection["release_section"],
+    }
+
+
+def ordered_arrow_benchmark(release_version: str, selection: dict, evidence: dict) -> dict:
+    case = evidence["cases"]["ordered-100"]
+    timings = case["times_ns"]
+    if (
+        case["configuration"] != "ordered"
+        or (case["rows"], case["groups"], case["error_count"]) != (1_000_000, 1_000, 259)
+        or (case["batch_size"], case["batch_count"], case["cap"]) != (4096, 246, 100)
+        or (case["requested_workers"], case["effective_workers"]) != (1, 1)
+        or len(timings) != 3 or any(len(run) != 5 for run in timings)
+        or case["managed_bytes"] != sum(case["capacities"].values())
+    ):
+        raise ValueError("Homepage dataset evidence differs from the primary workload")
+    elapsed_ms = median(map(median, timings)) / 1_000_000
+    return {
+        "title": f"{release_version} ordered Arrow benchmark",
+        "cards": [
+            {"label": "Sequence, count and sum checks", "value": f"{elapsed_ms:.3f} ms"},
+            {"label": "Managed workspace", "value": f"{case['managed_bytes']:,} bytes"},
+        ],
+        "context": (
+            f"Development build on {selection['host']}, one worker. "
+            f"The scan checked {case['rows']:,} events in {case['batch_count']} batches, "
+            f"counted {case['error_count']} findings and retained the first {case['cap']}. "
+            "Process RSS is reported separately."
         ),
         "evidence": selection["release_section"],
     }

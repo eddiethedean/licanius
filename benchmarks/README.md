@@ -737,6 +737,23 @@ python benchmarks/run_phase_09_records.py --output records.json \
 
 Each version runs in three fresh processes with two checked warmups and five timed calls per case. The workload rotates version and case order and verifies the capped findings, normalized values, and nested copy-on-write behavior. The older wheels reject the new rich-text inputs, so the harness reports them as unsupported on the native path. The application parser is qualified on the valid fixture. [Results and profile](../docs/releases/0.9.0.md#python-record-normalization)
 
+## Phase 0.11 ordered Arrow datasets
+
+Install the wheel under test and the dependencies in `requirements-dev.txt`. Run from the repository root using the [output directory](#benchmarks) created above.
+
+```bash
+python benchmarks/run_phase_11.py > "$benchmark_run/ordered-1m.json"
+python benchmarks/run_phase_11.py --rows 100000 > "$benchmark_run/ordered-100k.json"
+python benchmarks/run_phase_11.py --rows 5000000 > "$benchmark_run/ordered-5m.json"
+python benchmarks/run_phase_11.py --batch 4095 > "$benchmark_run/inside-batch.json"
+python benchmarks/run_phase_11.py --batch 1000000 > "$benchmark_run/single-batch.json"
+python benchmarks/run_phase_11.py --variant decimal --cap 0 --workers 4 --batch 4095 > "$benchmark_run/decimal.json"
+```
+
+The default reader yields 4,096-row slices and one empty batch after the first. The harness checks for 244 sequence gaps and 15 incorrect group totals on 1M rows, plus the ordered prefix at cap 100. It times the complete validation call on a fresh reader. It records raw samples, throughput, managed bytes and externally sampled RSS after warmup.
+
+Use `--variant valid`, `dense`, `nullable` or `decimal` to vary the data. Use `one` and `many` for the group cardinality extremes. Repeat `plain`, `nested` and `predicate` on the published 0.10.0 wheel for controls without dataset rules. The optional `duckdb` case requires DuckDB 1.5.1 and covers the integer workload's count and ordered prefix. [All measured configurations](../docs/benchmark-results/phase-0.11-review-macos-arm64.json) · [Benchmark results](../docs/releases/0.11.0.md#benchmark-evidence)
+
 ## Phase 0.10 typed predicates
 
 Run each primary workload in at least three fresh processes against the installed candidate wheel. Use the same host and the installed 0.9.0 baseline wheel for the controls. Set the Python executable to the environment that contains the wheel being measured.

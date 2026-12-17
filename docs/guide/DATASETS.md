@@ -1,0 +1,92 @@
+# Check ordered Arrow datasets
+
+Use `SequenceStep` to detect a missing event, `Monotonic` to catch a timestamp moving backward, or `GroupCount` and `GroupSum` to reconcile a run of rows with the same key. Licanius reads the rows in the order your producer supplies them. It never sorts the input.
+
+**One call defines one dataset.** Pass a table, record batch or finite reader to `validate_many`. Empty batches preserve state. A new call starts with no preceding value and no active group.
+
+## Reconcile account events
+
+[Install Licanius and PyArrow](INSTALL.md#arrow-tables-batches-and-streams) to run this example.
+
+Account 7 spans two batches. Its sequence jumps from 11 to 13 and its charges total 11 cents against a limit of 10. Account 8 has only one event. The sequence is global across accounts. The counts and totals restart for each account.
+
+```python
+import licanius as lc
+import pyarrow as pa
+
+
+class Event(lc.ValidationModel):
+    account: int
+    sequence: int
+    cents: int
+
+
+keys = (lc.FieldRef("account"),)
+schema = Event.compile(dataset_rules=(
+    lc.SequenceStep("next_event", lc.FieldRef("sequence")),
+    lc.GroupCount("minimum_events", by=keys, lower=2),
+    lc.GroupSum("spending_limit", lc.FieldRef("cents"), by=keys, upper=10),
+))
+
+columns = ["account", "sequence", "cents"]
+first = pa.record_batch([[7, 7], [10, 11], [4, 6]], names=columns)
+second = pa.record_batch([[7, 8], [13, 14], [1, 5]], names=columns)
+reader = pa.RecordBatchReader.from_batches(first.schema, [first, second])
+
+options = dict(max_errors=2, summarize=True, workers=4)
+budget = schema.estimate_workspace(mode="arrow", **options).required_bytes
+report = schema.validate_many(reader, memory_budget=budget, **options)
+assert report.error_count == 3 and report.truncated
+assert report.effective_workers == 1 and report.managed_bytes == budget
+for issue in report.errors:
+    print(issue.row, issue.field, issue.code, issue.rule_id)
+for bucket in report.failure_summary:
+    print(bucket.code, bucket.count)
+```
+
+Expected output
+
+```text
+2 sequence sequence_step next_event
+2 None group_sum_bounds spending_limit
+sequence_step 1
+group_count_bounds 1
+group_sum_bounds 1
+```
+
+The first two findings both belong to global row 2. Seeing account 8 closes account 7, so the total is reported on account 7's last row. At end of input the count check fails on row 3. The two-detail cap hides that finding from `errors`, but the summary still counts it. To inspect all three details, build a fresh reader and increase the cap for both the estimate and the call.
+
+## Choose a rule
+
+| Rule | Supported operands | Check |
+|---|---|---|
+| `Monotonic` | Integers, finite Float32/64, dates, times, timestamps, durations and decimals | Nondecreasing order. Set `strict=True` to reject ties. Signed zeros compare equal. |
+| `SequenceStep` | Signed and unsigned fixed-width integers | The exact difference between adjacent values equals `step`, which defaults to 1. Zero and negative steps are valid. Integer wraparound fails a +1 check. |
+| `GroupCount` | One to eight distinct nonnullable keys | Count every row in a verified group, including rows with unrelated findings. |
+| `GroupSum` | Integers or Decimal32/64/128/256 | Compare the exact final sum. Negative terms can cancel earlier excesses. |
+
+Use an exact tuple of up to 128 dataset declarations. Each `FieldRef` names one top-level, unencoded scalar by its external name. For a column aliased to `account.id`, write `lc.FieldRef("account.id")`. Nested and encoded siblings retain their usual validation. Other supported [predicates](PREDICATES.md) can run alongside dataset rules. Give each rule a unique ID across all scopes.
+
+Both group rules require an inclusive `lower`, `upper`, or both. Set both to the same value for equality. For decimal sums use integer coefficients at the field's scale. On a scale-2 column, `upper=lc.Coefficient(1250)` means 12.50. A group's bound can exceed the precision of one cell.
+
+## When groups close
+
+For `by`, use an ordered tuple of one to eight distinct nonnullable fields. Keys support the same types as `Monotonic` except floats. Keys compare lexicographically in the declared tuple order. Equal keys extend the active group. A larger key closes it and opens the next. Clean end of input closes the last group. An empty input has no groups.
+
+For example, with keys `[1, 1, 2, 1, 3]` and a minimum count of three, key 1 fails the count check on row 1. The decrease on row 3 produces `group_key_order` for every rule using that tuple. Licanius discards the open group for key 2 and stops checking that tuple, including on row 4. The earlier count finding stands. An unavailable key component also disables that tuple, with only its ordinary representation finding. Checks on other key tuples and adjacent rows continue.
+
+## Nulls and invalid values
+
+- For **adjacent checks**, a null or unavailable value clears the predecessor. The next eligible value starts a new sequence. After an order or step violation the current value becomes the next predecessor.
+- For **group sums**, a nullable null contributes zero by default. With `on_null="fail"`, each nullable null produces `dataset_null` and suppresses that sum's bounds check for the group. This policy also flags nullable nulls in adjacent checks.
+- **Unavailable values** keep their ordinary findings. Examples include a required null, nonfinite float, invalid clock tick or out-of-precision decimal. An unavailable sum operand invalidates that total for the group. A representable value that fails an ordinary constraint still participates in comparisons and sums.
+
+## Read the report
+
+Within a row, predicates and ordinary validation keep their existing order. Next come the dataset findings for that row, then any group closures. Both sets of dataset findings follow declaration order. Dataset issues have `path=()` and a `rule_id`. `not_monotonic`, `sequence_step` and `dataset_null` identify the field. Key-order and group-bounds issues have `field_index=field=None`. Summaries combine matching field indices and codes across rules. [Diagnostic codes](../API.md#diagnostic-codes)
+
+## Integrate with a pipeline
+
+Use strict CPU Arrow input. A schema with dataset rules rejects Python records, JSON and Arrow text conversion with `UnsupportedInputError`. For explicit conversion, first use a separate schema without dataset rules, then validate the successful typed output. A successful `check_schema` only establishes metadata compatibility.
+
+Ordered scans use one effective worker on nonempty input and zero on empty input. Use `estimate_workspace(mode="arrow")` with the validation options. The active state and capped details stay bounded as the number of groups grows. A batch limit or producer failure raises an exception and returns no partial report. [Memory and limits](RESOURCES.md) · [Arrow ownership](ARROW.md#input-and-ownership) · [API reference](../API.md#ordered-dataset-rules)

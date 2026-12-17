@@ -19,6 +19,10 @@ assert report.error_count == 1
 assert (report.errors[0].row, report.errors[0].code) == (1, "lower_bound")
 ```
 
+## Check order and totals across batches
+
+Use [ordered dataset rules](DATASETS.md) to catch a gap between two batches or verify a group's final total. Supply one table or reader to `validate_many`. Each call starts a new dataset. `check_schema` verifies metadata only, so it can succeed on an unsorted table.
+
 ## Input and ownership
 
 - Use compatible CPU Arrow tables, record batches, or finite streams exporting `__arrow_c_stream__` or `__arrow_c_array__`. Stream export is preferred when both are available; no implicit fallback or conversion schema is requested.
@@ -87,7 +91,7 @@ Typed predicates compare fields over strict Arrow inputs. For a list of structs,
 
 ## Explicit Arrow text conversion
 
-Call `validate_arrow_text` for a report, or `coerce_arrow_text` for a report and a typed PyArrow table. Both methods require a supported flat, unencoded schema. Pass a `text_sources` dictionary from external field names to `Utf8` or `LargeUtf8`. Each selected column must have the specified offset width. Other fields follow their strict declarations. Use any compatible CPU producer for report-only validation. PyArrow is required for the table.
+Call `validate_arrow_text` for a report, or `coerce_arrow_text` for a report and a typed PyArrow table. Both methods require a supported flat, unencoded schema without dataset rules. Pass a `text_sources` dictionary from external field names to `Utf8` or `LargeUtf8`. Each selected column must have the specified offset width. Other fields follow their strict declarations. Use any compatible CPU producer for report-only validation. PyArrow is required for the table.
 
 For supported flat targets, row predicates compare successfully converted mapped values and strict unmapped values. A failed predicate prevents typed output.
 
@@ -95,7 +99,7 @@ The output call requires integer ceilings for `max_batches` and `max_output_byte
 
 ## Native partitions
 
-For flat schemas, pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. For `validate_many` above cap 1,024, partitions can count failures and a call-wide buffer retains the cell detail prefix. The Arrow text methods scan serially above that cap. Flat schemas with row predicates reserve a separate capped buffer for their findings. Typed conversion builds output serially after validation of each batch. A worker request is a ceiling. `report.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.simd_backends` identifies the kernels that actually ran, including the portable fallback.
+For flat schemas without dataset rules, pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. For `validate_many` above cap 1,024, partitions can count failures and a call-wide buffer retains the cell detail prefix. The Arrow text methods scan serially above that cap. Flat schemas with row predicates reserve a separate capped buffer for their findings. Typed conversion builds output serially after validation of each batch. A worker request is a ceiling. `report.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.simd_backends` identifies the kernels that actually ran, including the portable fallback.
 
 ```python
 import pyarrow as pa
@@ -116,7 +120,7 @@ assert tuple((group.code, group.count) for group in report.failure_summary) == (
 )
 ```
 
-Nested Arrow scans run serially. They report one effective worker for nonempty input and zero for empty input. The caller thread handles export and import with Python attached. Native scanning runs without the GIL. Follow the [buffer lifetime rules](#input-and-ownership) for writable aliases, including NumPy views. Licanius checks signals between batches and periodically during nested scans. A blocked producer pull must return before validation can continue. Concurrent callers reserve independent workspaces.
+Nested Arrow scans and scans with dataset rules run serially. They report one effective worker for nonempty input and zero for empty input. The caller thread handles export and import with Python attached. Native scanning runs without the GIL. Follow the [buffer lifetime rules](#input-and-ownership) for writable aliases, including NumPy views. Licanius checks signals between batches and periodically during nested and ordered dataset scans. A blocked producer pull must return before validation can continue. Concurrent callers reserve independent workspaces.
 
 ## Text and binary columns
 

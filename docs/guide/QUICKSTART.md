@@ -1,4 +1,4 @@
-# Start with Licanius 0.10.0
+# Start with Licanius 0.11.0
 
 Compile one schema and reuse it to check batches. Choose the route that matches your existing data. Save your chosen example as `validate_readings.py` and run `python validate_readings.py` in the environment where you installed Licanius.
 
@@ -6,6 +6,7 @@ Compile one schema and reuse it to check batches. Choose the route that matches 
 |---|---|---|
 | Python dictionaries | [Python records](#python-records) | Licanius |
 | Arrow table, batch, or stream | [Arrow tables](#arrow-tables) | Licanius and PyArrow for this example |
+| Ordered Arrow events across batches | [Sequence gaps and group totals](DATASETS.md) | Licanius and PyArrow for this example |
 | Arrow columns stored as UTF-8 or Large UTF-8 | [Explicit Arrow text conversion](../phases/0.9.md#1-installed-order-workflow) | Licanius and PyArrow for this example |
 | UTF-8 bytes containing one array of flat objects | [Flat JSON](#flat-json) | Licanius |
 
@@ -75,7 +76,7 @@ Expected output:
 1 lower_bound
 ```
 
-`check_schema` checks column names, order, and physical types. The validation call checks the values. Here `pa.uint64()` matches the `UInt64` declaration, and row indices start at zero. Use the same compiled schema for subsequent batches.
+`check_schema` checks column names, order, and physical types. The validation call checks the values. Here `pa.uint64()` matches the `UInt64` declaration, and row indices start at zero. Reuse this schema for independent batches. To check a sequence or reconcile totals across batches, pass one reader to a single call. [Check ordered Arrow datasets](DATASETS.md)
 
 `error_count` is the exact issue total. `errors` contains the first `max_errors` details, and `truncated` tells you when that sample omits issues. Use `summarize=True` for exact field and code counts in `failure_summary`, including at a detail cap of zero. [Validate a Parquet file](PARQUET.md) · [Identify every invalid row](RESOURCES.md#identify-every-invalid-row)
 
