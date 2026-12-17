@@ -89,6 +89,11 @@ def test_invalid_options_cannot_reuse_the_default_plan(substitute):
     with pytest.raises(lc.InvalidOptionError, match="max_errors"):
         schema.records.validate([], max_errors=100.0)
 
+    substitute("arrow", lambda *_: lambda source: _validation())
+    assert schema.arrow.validate(object()).valid
+    with pytest.raises(lc.InvalidOptionError, match="workers"):
+        schema.arrow.validate(object(), workers=True)
+
 
 @pytest.mark.parametrize(("name", "version", "message"), [
     ("json", ADAPTER_PROTOCOL, "expected Licanius adapter"),

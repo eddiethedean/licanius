@@ -20,9 +20,11 @@ from ._adapter_results import (
 )
 
 _BUDGET = 64 * 1024**2
-_COMMON: dict[str, OptionValue] = {"max_errors": 100, "memory_budget": _BUDGET}
+_DEFAULT_CAP = 100
+_DEFAULT_WORKERS = 1
+_COMMON: dict[str, OptionValue] = {"max_errors": _DEFAULT_CAP, "memory_budget": _BUDGET}
 _ROWS = {**_COMMON, "coerce": False, "summarize": False}
-_ARROW = {**_COMMON, "workers": 1, "max_batches": None, "summarize": False}
+_ARROW = {**_COMMON, "workers": _DEFAULT_WORKERS, "max_batches": None, "summarize": False}
 _ESTIMATE: dict[str, OptionValue] = {"max_errors": 100, "workers": 1, "summarize": False, "large_string_cache": False}
 
 _DEFAULTS: dict[tuple[AdapterName, OperationName], dict[str, OptionValue]] = {
@@ -68,6 +70,8 @@ def _options(
     supplied: Mapping[str, object],
 ) -> dict[str, OptionValue]:
     defaults = _DEFAULTS.get((adapter, operation))
+    if supplied is defaults:
+        return defaults
     # Exact defaults are immutable scalars. Identity cannot confuse bool and int.
     if (
         defaults is not None and len(supplied) == len(defaults)
@@ -196,7 +200,7 @@ def check_support(
 
 def _run(
     schema: lc.CompiledSchema, adapter: AdapterName, operation: OperationName,
-    supplied: dict[str, object], source: object = None,
+    supplied: Mapping[str, object], source: object = None,
 ) -> object:
     options = _options(schema, adapter, operation, supplied)
     prepared = _prepare(schema, adapter, operation, options)
@@ -293,11 +297,17 @@ class ArrowOperations(_Operations):
         workers: int = 1,
         summarize: bool = False,
     ) -> lc.ValidationReport:
-        return cast(lc.ValidationReport, _run(
-            self._schema, "arrow", "validate",
-            {"max_errors": max_errors, "memory_budget": memory_budget, "max_batches": max_batches,
-             "workers": workers, "summarize": summarize}, source,
-        ))
+        if (
+            max_errors is _DEFAULT_CAP and memory_budget is _BUDGET
+            and max_batches is None and workers is _DEFAULT_WORKERS and summarize is False
+        ):
+            options = _ARROW
+        else:
+            options = {
+                "max_errors": max_errors, "memory_budget": memory_budget, "max_batches": max_batches,
+                "workers": workers, "summarize": summarize,
+            }
+        return cast(lc.ValidationReport, _run(self._schema, "arrow", "validate", options, source))
 
     def validate_text(
         self,

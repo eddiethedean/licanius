@@ -110,8 +110,8 @@ fn json_capture_lookups_scale_with_visited_fields() -> PyResult<()> {
             let report = schema.validate_json(source.as_any(), CAP, usize::MAX, None, false)?;
             assert_eq!(
                 licanius_engine::predicate::capture_index_test::take_hash_count(),
-                WIDTH + 1,
-                "one capture-index hash per visited field (distinct={distinct})"
+                if distinct { WIDTH + 1 } else { 0 },
+                "only the larger capture index hashes each visited field (distinct={distinct})"
             );
             assert_report(py, &report)?;
             assert_eq!(

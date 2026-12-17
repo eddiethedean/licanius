@@ -234,11 +234,10 @@ impl Plan {
         {
             let scope = self.item(&path[..=index])?;
             scope
-                .captures
-                .get(&path[index + 1..])
+                .capture(&path[index + 1..])
                 .map(|capture| (false, capture))
         } else {
-            self.row.captures.get(path).map(|capture| (true, capture))
+            self.row.capture(path).map(|capture| (true, capture))
         }
     }
 
@@ -278,6 +277,19 @@ impl Plan {
 }
 
 impl Scope {
+    #[inline]
+    fn capture(&self, path: &[Segment]) -> Option<&Capture> {
+        if self.captures.len() <= 2 {
+            // Two operands and no nullable ancestors are common for comparisons.
+            // An exact bounded lookup avoids hashing each visited path.
+            return self
+                .captures
+                .iter()
+                .find_map(|(key, capture)| (key.as_slice() == path).then_some(capture));
+        }
+        self.captures.get(path)
+    }
+
     fn index_captures(&mut self) {
         for (slot, reference) in self.references.iter().enumerate() {
             let mut path = Vec::with_capacity(reference.steps.len());

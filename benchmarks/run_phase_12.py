@@ -18,6 +18,7 @@ from zipfile import ZipFile
 
 FORMATS = ("records", "json", "arrow")
 CAP = 100
+PREWARM_CALLS = 25
 CONTROLS = ("empty", "single", "valid", "dense", "nested", "ordered", "conversion", "normalize", "late")
 
 
@@ -188,6 +189,7 @@ def worker(args):
         return elapsed, report
 
     first, report = timed()
+    prewarm = [timed()[0] for _ in range(PREWARM_CALLS)] if args.warmups else []
     warm = [timed()[0] for _ in range(args.warmups)]
     plan = schema.estimate_workspace(mode=estimate_mode, max_errors=CAP, **estimate_options)
     require(report.managed_bytes == plan.required_bytes, "workspace estimate differs from execution")
@@ -217,7 +219,8 @@ def worker(args):
     print(json.dumps({
         "licanius_origin": lc.__file__,
         "pyarrow": pa.__version__ if pa is not None else None,
-        "import_ns": imported, "compile_ns": compile_ns, "first_ns": first, "warm_ns": warm,
+        "import_ns": imported, "compile_ns": compile_ns, "first_ns": first,
+        "prewarm_ns": prewarm, "warm_ns": warm,
         "managed_bytes": report.managed_bytes, "categories": report.capacities,
         "output_bytes": output_bytes, "retained_python_cache_shallow_bytes": retained if split_plans is not None else None,
         "baseline_reported_scalar_predicate_plan_bytes": retained if split_plans is None else None,
@@ -239,21 +242,25 @@ def measure(site, route, case, rows, warmups):
     ready_line = child.stdout.readline()
     require(bool(ready_line), "worker exited before loading its fixture")
     ready = json.loads(ready_line)
-    process = psutil.Process(child.pid)
-    baseline_rss = process.memory_info().rss
+    # Sample only the independent memory sweep. Concurrent RSS polling can
+    # perturb both the measured process and the system scheduler.
+    process = psutil.Process(child.pid) if warmups == 0 else None
+    baseline_rss = process.memory_info().rss if process is not None else None
     peak_rss = baseline_rss
     done = Event()
 
     def sample():
         nonlocal peak_rss
+        assert process is not None and peak_rss is not None
         while not done.wait(0.002):
             try:
                 peak_rss = max(peak_rss, process.memory_info().rss)
             except psutil.NoSuchProcess:
                 break
 
-    sampler = Thread(target=sample)
-    sampler.start()
+    sampler = Thread(target=sample) if process is not None else None
+    if sampler is not None:
+        sampler.start()
     try:
         child.stdin.write("\n")
         child.stdin.flush()
@@ -262,13 +269,20 @@ def measure(site, route, case, rows, warmups):
         result = json.loads(line)
         require(child.wait(timeout=90) == 0, "benchmark worker failed")
     finally:
-        done.set()
-        sampler.join()
+        if sampler is not None:
+            done.set()
+            sampler.join()
         if child.poll() is None:
             child.kill()
             child.wait(timeout=10)
-    return {**ready, **result, "sampled_rss_baseline": baseline_rss, "sampled_rss_peak": peak_rss,
-            "sampled_rss_delta": peak_rss - baseline_rss}
+    memory = {}
+    if baseline_rss is not None and peak_rss is not None:
+        memory = {
+            "sampled_rss_baseline": baseline_rss,
+            "sampled_rss_peak": peak_rss,
+            "sampled_rss_delta": peak_rss - baseline_rss,
+        }
+    return {**ready, **result, **memory}
 
 
 def wheel_inventory(directory, installed):
@@ -323,7 +337,10 @@ def main():
         "platform": platform.platform(), "python": sys.version, "load_average_at_start": os.getloadavg(),
         "cpu_model": cpu or platform.processor(),
         "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
-        "fixtures": {"cap": CAP, "workers": 1, "stride": 4096, "primary_rows": args.rows},
+        "fixtures": {
+            "cap": CAP, "workers": 1, "stride": 4096, "primary_rows": args.rows,
+            "prewarm_calls": PREWARM_CALLS,
+        },
         "baseline_wheels": wheel_inventory(args.baseline_wheels, args.baseline),
         "candidate_wheels": wheel_inventory(args.candidate_wheels, args.candidate),
         "cases": [], "unmatched": ["ordered records and JSON are outside both adapters' capabilities"],
