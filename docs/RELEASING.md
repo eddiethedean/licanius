@@ -27,9 +27,15 @@ If GitHub Release publishing fails after the registry jobs succeed, select **Re-
 
 The release workflow performs build, test, package and version checks. It does not certify manual phase gates. Complete the required correctness, ownership, memory, performance, documentation and support evidence in the relevant [roadmap phase](../ROADMAP.md) before tagging. Keep benchmark results and known tradeoffs in the release notes or evidence record; the CI manifest is automatically generated from the release build.
 
+## Planned 0.12 adapter distribution gates
+
+The [adapter redesign](ADAPTERS.md#migration-and-acceptance-gates) changes the distribution set. Before 0.12 release approval, rehearse a coordinated build from one commit for the pure Python interface, the three adapters and the shared Rust libraries. Verify the exact wheels, source distributions and packaged crates in clean environments. Include records-only, each extra, combined extras and direct Arrow installation without PyArrow. Record supported platforms and hashes per distribution.
+
+Rehearse dependency order and recovery from interrupted publication. Verify shared crates before dependent crates, then adapters before the interface. Verify each accepted artifact before resuming missing uploads. The current single-package workflow does not establish this evidence. All U1–U9 gates still apply.
+
 ## Planned npm release gates
 
-[Phase 0.13](../ROADMAP.md#0130--nodejs-arrow-validation) defines the npm package identity, native artifact layout, support matrix and reviewed tag workflow before implementation. Apply U1–U6 to the declared Node support matrix. For npm distribution use these equivalents of U7–U9.
+[Phase 0.14](../ROADMAP.md#0140--nodejs-arrow-validation) defines the npm package identity, native artifact layout, support matrix and reviewed tag workflow before implementation. Apply U1–U6 to the declared Node support matrix. For npm distribution use these equivalents of U7–U9.
 
 | Gate | npm evidence |
 |---|---|
@@ -37,7 +43,7 @@ The release workflow performs build, test, package and version checks. It does n
 | U8 — documentation | Complete the release evidence, npm README, versioned install and API examples, changelog, platform and producer support, known limitations and applicable migration notes. Include benchmark graphics grounded in the release measurements. |
 | U9 — publication | Rehearse the reviewed protected-tag procedure. Have an authorized maintainer approve the exact commit, version and artifact manifest before publication. Verify public artifact hashes and reinstall from npm in a clean environment to rerun the public smoke examples. |
 
-For 0.13, retain the contract exported by the installed Python 0.12 wheel and verify shared-contract behavior with both installed bindings. For the combined releases in 0.14–0.17, satisfy the Python and Rust release steps and the npm gates from the same approved commit. Keep separate manifests and installed-route evidence for each distribution in the release record. During a partial publication, verify artifacts already accepted by their registries against the approved manifests and resume only the missing publications from that tag. Use a new version for source changes after publication.
+For 0.14, retain the contract exported by the installed Python 0.13 wheel and verify shared-contract behavior with both installed bindings. For the combined releases in 0.15–0.18, satisfy the Python and Rust release steps and the npm gates from the same approved commit. Keep separate manifests and installed-route evidence for each distribution in the release record. During a partial publication, verify artifacts already accepted by their registries against the approved manifests and resume only the missing publications from that tag. Use a new version for source changes after publication.
 
 ## Review a candidate wheel
 
