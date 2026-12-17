@@ -4,8 +4,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::exact::ExactRules;
-use crate::numeric::{PreparedRule, ScalarValue, bound_as_float, check_scalar, float_is_multiple};
+use crate::numeric::{PreparedRule, check_scalar};
 use crate::{BoundedText, ErrorCode, RULE_SCHEMA_BYTES, ScalarRuleDeclaration, ScalarRules};
+use licanius_engine::ScalarType;
+use licanius_engine::numeric::{
+    Bound, BoundValue, FieldRules, ScalarValue, bound_as_float, float_is_multiple,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrimitiveType {
@@ -28,32 +32,15 @@ pub enum PrimitiveType {
 
 impl PrimitiveType {
     pub fn parse(value: &str) -> Result<Self, String> {
-        match value {
-            "UInt8" => Ok(Self::UInt8),
-            "UInt16" => Ok(Self::UInt16),
-            "UInt32" => Ok(Self::UInt32),
-            "UInt64" => Ok(Self::UInt64),
-            "Int8" => Ok(Self::Int8),
-            "Int16" => Ok(Self::Int16),
-            "Int32" => Ok(Self::Int32),
-            "Int64" => Ok(Self::Int64),
-            "Float32" => Ok(Self::Float32),
-            "Float64" => Ok(Self::Float64),
-            "Bool" => Ok(Self::Bool),
-            "Utf8" => Ok(Self::Utf8),
-            "LargeUtf8" => Ok(Self::LargeUtf8),
-            "Binary" => Ok(Self::Binary),
-            "LargeBinary" => Ok(Self::LargeBinary),
-            _ => Err(format!("unsupported scalar type: {value}")),
-        }
+        ScalarType::parse(value).map(Self::from)
     }
 
     pub fn is_variable(self) -> bool {
-        self.is_text() || matches!(self, Self::Binary | Self::LargeBinary)
+        ScalarType::from(self).is_variable()
     }
 
     pub fn is_text(self) -> bool {
-        matches!(self, Self::Utf8 | Self::LargeUtf8)
+        ScalarType::from(self).is_text()
     }
 
     pub fn arrow_type(self) -> DataType {
@@ -73,6 +60,52 @@ impl PrimitiveType {
             Self::LargeUtf8 => DataType::LargeUtf8,
             Self::Binary => DataType::Binary,
             Self::LargeBinary => DataType::LargeBinary,
+        }
+    }
+}
+
+impl From<ScalarType> for PrimitiveType {
+    #[inline]
+    fn from(value: ScalarType) -> Self {
+        match value {
+            ScalarType::UInt8 => Self::UInt8,
+            ScalarType::UInt16 => Self::UInt16,
+            ScalarType::UInt32 => Self::UInt32,
+            ScalarType::UInt64 => Self::UInt64,
+            ScalarType::Int8 => Self::Int8,
+            ScalarType::Int16 => Self::Int16,
+            ScalarType::Int32 => Self::Int32,
+            ScalarType::Int64 => Self::Int64,
+            ScalarType::Float32 => Self::Float32,
+            ScalarType::Float64 => Self::Float64,
+            ScalarType::Bool => Self::Bool,
+            ScalarType::Utf8 => Self::Utf8,
+            ScalarType::LargeUtf8 => Self::LargeUtf8,
+            ScalarType::Binary => Self::Binary,
+            ScalarType::LargeBinary => Self::LargeBinary,
+        }
+    }
+}
+
+impl From<PrimitiveType> for ScalarType {
+    #[inline]
+    fn from(value: PrimitiveType) -> Self {
+        match value {
+            PrimitiveType::UInt8 => Self::UInt8,
+            PrimitiveType::UInt16 => Self::UInt16,
+            PrimitiveType::UInt32 => Self::UInt32,
+            PrimitiveType::UInt64 => Self::UInt64,
+            PrimitiveType::Int8 => Self::Int8,
+            PrimitiveType::Int16 => Self::Int16,
+            PrimitiveType::Int32 => Self::Int32,
+            PrimitiveType::Int64 => Self::Int64,
+            PrimitiveType::Float32 => Self::Float32,
+            PrimitiveType::Float64 => Self::Float64,
+            PrimitiveType::Bool => Self::Bool,
+            PrimitiveType::Utf8 => Self::Utf8,
+            PrimitiveType::LargeUtf8 => Self::LargeUtf8,
+            PrimitiveType::Binary => Self::Binary,
+            PrimitiveType::LargeBinary => Self::LargeBinary,
         }
     }
 }
@@ -110,27 +143,6 @@ impl ArrowStorage {
             ),
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum BoundValue {
-    Integer(u64),
-    Signed(i64),
-    Float(f64),
-    Boolean(bool),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct FieldRules {
-    pub equal: Option<BoundValue>,
-    pub not_equal: Option<BoundValue>,
-    pub multiple_of: Option<BoundValue>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Bound {
-    pub value: BoundValue,
-    pub inclusive: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

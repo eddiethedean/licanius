@@ -8,64 +8,9 @@ use arrow_schema::{DataType, Field};
 
 use super::{ExactKind, ExactLayout, FORMAT_METADATA, IntervalKind};
 use crate::{CoreError, ErrorCode};
+use licanius_engine::exact_layout::{Component, Finding};
 
 const DAY_MS: i64 = 86_400_000;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum Component {
-    Months = 1,
-    Days = 2,
-    Milliseconds = 3,
-    Nanoseconds = 4,
-}
-
-impl Component {
-    pub fn from_tag(tag: u8) -> Option<Self> {
-        match tag {
-            1 => Some(Self::Months),
-            2 => Some(Self::Days),
-            3 => Some(Self::Milliseconds),
-            4 => Some(Self::Nanoseconds),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Months => "months",
-            Self::Days => "days",
-            Self::Milliseconds => "milliseconds",
-            Self::Nanoseconds => "nanoseconds",
-        }
-    }
-}
-
-impl IntervalKind {
-    pub fn components(self) -> &'static [Component] {
-        use Component::*;
-        match self {
-            Self::YearMonth => &[Months],
-            Self::DayTime => &[Days, Milliseconds],
-            Self::MonthDayNano => &[Months, Days, Nanoseconds],
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct Finding {
-    pub code: ErrorCode,
-    pub component: Option<Component>,
-}
-
-impl From<ErrorCode> for Finding {
-    fn from(code: ErrorCode) -> Self {
-        Self {
-            code,
-            component: None,
-        }
-    }
-}
 
 pub type OrderedDeclaration = (
     Option<String>,

@@ -1,0 +1,20 @@
+//! Shared validation primitives independent of input formats and host languages.
+#![deny(unsafe_code)]
+
+mod diagnostics;
+mod formats;
+
+#[doc(hidden)]
+pub use diagnostics::ORDERED_CODES;
+pub use diagnostics::{BoundedText, ErrorCode, bounded_text, checked_count_add, prefix_has_room};
+pub use formats::StringFormat;
+
+pub mod numeric;
+pub mod workspace;
+
+mod scalar_type;
+pub use scalar_type::ScalarType;
+pub mod scalar_conversion;
+
+pub mod exact_layout;
+pub mod predicate;

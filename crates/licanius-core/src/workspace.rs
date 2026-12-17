@@ -205,12 +205,12 @@ impl WorkspacePlan {
     }
 
     pub(crate) fn check_budget(self, limit: usize) -> Result<Self, CoreError> {
-        if self.required_bytes > limit {
-            return Err(CoreError::MemoryBudget {
-                required_bytes: self.required_bytes,
-                budget_bytes: limit,
-            });
-        }
+        licanius_engine::workspace::check_budget(self.required_bytes, limit).map_err(|error| {
+            CoreError::MemoryBudget {
+                required_bytes: error.required_bytes,
+                budget_bytes: error.budget_bytes,
+            }
+        })?;
         Ok(self)
     }
 

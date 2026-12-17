@@ -8,7 +8,8 @@ pub enum StringFormat {
 }
 
 impl StringFormat {
-    pub(crate) fn max_bytes(self) -> usize {
+    /// Maximum input length for the bounded syntax check.
+    pub fn max_bytes(self) -> usize {
         match self {
             Self::Email => 254,
             Self::Url => 8192,
@@ -16,7 +17,8 @@ impl StringFormat {
         }
     }
 
-    pub(crate) fn matches(self, value: &str) -> bool {
+    /// Check the supported bounded ASCII syntax of the selected format.
+    pub fn matches(self, value: &str) -> bool {
         if value.len() > self.max_bytes() || !value.is_ascii() {
             return false;
         }

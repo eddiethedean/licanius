@@ -2,7 +2,7 @@
 use std::cmp::Ordering;
 use std::mem::{discriminant, size_of};
 
-use crate::formats::StringFormat;
+use crate::StringFormat;
 use crate::pattern::{PATTERN_INPUT_BYTES, Pattern, PatternScratch};
 use crate::{CoreError, ErrorCode, PrimitiveType, ScalarValue};
 

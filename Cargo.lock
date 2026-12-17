@@ -321,9 +321,14 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",
+ "licanius-engine",
  "rayon",
  "regex-automata",
 ]
+
+[[package]]
+name = "licanius-engine"
+version = "0.11.0"
 
 [[package]]
 name = "licanius-python"

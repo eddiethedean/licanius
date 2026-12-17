@@ -2,47 +2,7 @@ use crate::CoreError;
 use crate::ErrorCode;
 use std::mem::size_of;
 
-// Presentation order is independent of the discriminants used for indexing.
-pub(crate) const CODES: [ErrorCode; ErrorCode::COUNT] = [
-    ErrorCode::Blank,
-    ErrorCode::DatasetNull,
-    ErrorCode::ExtraField,
-    ErrorCode::ForbiddenValue,
-    ErrorCode::GroupCountBounds,
-    ErrorCode::GroupKeyOrder,
-    ErrorCode::GroupSumBounds,
-    ErrorCode::InvalidEmail,
-    ErrorCode::InvalidKey,
-    ErrorCode::InvalidRow,
-    ErrorCode::InvalidToken,
-    ErrorCode::InvalidUnicode,
-    ErrorCode::InvalidUrl,
-    ErrorCode::InvalidUuid,
-    ErrorCode::LowerBound,
-    ErrorCode::MaxByteLength,
-    ErrorCode::MaxLength,
-    ErrorCode::MinByteLength,
-    ErrorCode::MinLength,
-    ErrorCode::MissingField,
-    ErrorCode::NonFinite,
-    ErrorCode::NotEqual,
-    ErrorCode::NotInSet,
-    ErrorCode::NotMonotonic,
-    ErrorCode::NotMultipleOf,
-    ErrorCode::NullNotAllowed,
-    ErrorCode::OutOfRange,
-    ErrorCode::PatternInputTooLong,
-    ErrorCode::PatternMismatch,
-    ErrorCode::PrecisionLoss,
-    ErrorCode::PredicateFailed,
-    ErrorCode::PredicateNull,
-    ErrorCode::PrefixMismatch,
-    ErrorCode::SequenceStep,
-    ErrorCode::SubstringMissing,
-    ErrorCode::SuffixMismatch,
-    ErrorCode::TypeMismatch,
-    ErrorCode::UpperBound,
-];
+use licanius_engine::ORDERED_CODES as CODES;
 
 const ORDINARY_CODES: usize = ErrorCode::PredicateNull as usize;
 type Group = [u64; ORDINARY_CODES];

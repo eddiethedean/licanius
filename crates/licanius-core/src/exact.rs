@@ -3,10 +3,11 @@ mod layout;
 mod rules;
 
 pub use layout::{ExactKind, ExactLayout, FORMAT_METADATA, IntervalKind, TimeUnit};
+pub use licanius_engine::exact_layout::{Component, Finding};
 #[doc(hidden)]
 pub use rules::DecimalRowCheck;
-pub use rules::{Component, ExactRules, Finding, IntervalDeclaration, OrderedDeclaration};
 pub(crate) use rules::{ExactArrowView, TickScan};
+pub use rules::{ExactRules, IntervalDeclaration, OrderedDeclaration};
 
 /// Fixed allowance for exact coefficients, operands and the pinned
 /// four-limb remainder routine's local arrays. No arithmetic heap scratch.
