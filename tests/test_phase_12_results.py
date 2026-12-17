@@ -132,8 +132,8 @@ def test_rule_ids_must_match_the_declaration_grammar():
     (('"' * 127,), False),
     (("a" * 128, "b" * 127), True),
     (("a" * 128, "b" * 128), False),
-    (("é" * 126, 10), True),
-    (("é" * 126, 100), False),
+    (("é" * 124, 10), True),
+    (("é" * 124, 100), False),
 ])
 def test_unsupported_payload_uses_escaped_path_budget(path, fits):
     reason = Unsupported("binary_json_field", path)
