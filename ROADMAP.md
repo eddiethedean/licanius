@@ -252,11 +252,11 @@ Carry bounded state across strict CPU Arrow batches for monotonicity, exact inte
 - **11A — correctness.** Match an independent oracle across slices, batches, empty batches and worker settings. Cover ties, nulls, gaps, signed and unsigned wraparound, key reversals, exact sums beyond input width, cancellation and mixed-scope capped findings. [Required cases](docs/phases/0.11.md#5-acceptance-gates)
 - **11B — resources and release.** Verify exact-fit and insufficient budgets, bounded state as row and group counts grow, and prompt batch release. Run the [primary workload and regression controls](docs/phases/0.11.md#6-primary-benchmark-and-regression-controls) with equivalent SQL or Polars comparisons where applicable. Apply U1–U9.
 
-### Model inheritance (planned for 0.11)
+### Model inheritance
 
 > **User story** As a schema author, I want to subclass a shared event model, keep its aliases and constraints, and override or add fields without repeating the whole schema.
 
-- **11C — model inheritance (open).** The current candidate supports direct subclasses only. After implementation approval, follow the [four steps](docs/phases/0.11.md#implementation-sequence-after-approval) to verify [field precedence](docs/phases/0.11.md#multiple-inheritance-fixtures), independent snapshots and equivalent validation against direct declarations. Test a [base and child together](docs/phases/0.11.md#nested-envelope) on Python, JSON and Arrow. Release qualification requires fresh evidence for 11C alongside 11A and 11B.
+- **11C — model inheritance (open).** The candidate supports root and nested subclasses. Follow the [verification plan](docs/phases/0.11.md#implementation-sequence-after-approval) to verify [field precedence](docs/phases/0.11.md#multiple-inheritance-fixtures), independent snapshots and equivalent validation against direct declarations. Test a [base and child together](docs/phases/0.11.md#nested-envelope) on Python, JSON and Arrow. Release qualification requires fresh evidence for 11C alongside 11A and 11B.
 
 ## 0.12.0 — portable validation contracts
 

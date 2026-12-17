@@ -21,6 +21,8 @@ Existing calls retain their behavior with `dataset_rules=()`. To add [ordered da
 
 When consuming diagnostics, read `rule_id` on field findings as well as non-field findings. A group bounds issue points to the group's last row and has no field index. A single row may have both a predicate failure and a dataset finding. Summaries combine rules that share a field index and code.
 
+Use [model inheritance](SCHEMAS.md#share-fields-with-inheritance) to consolidate shared declarations. An override replaces the entire annotation. Repeat any `Column` or constraint metadata the subclass still needs. Update rule paths when external names change and clear each affected model's cache after editing a shared declaration.
+
 ## Upgrade from 0.9.0
 
 Existing calls to `Model.compile()` keep the default field rules. To add cross-field rules, pass a tuple of predicates and reuse the resulting schema. Strict validation is still the default. Explicit coercion checks predicates on successfully converted values. [Typed predicates](PREDICATES.md)

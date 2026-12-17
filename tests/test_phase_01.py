@@ -617,24 +617,30 @@ def test_unresolved_deferred_attribute_raises_schema_error():
     assert isinstance(error.value.__cause__, AttributeError)
 
 
-def test_defaults_empty_models_inheritance_and_instantiation_are_rejected():
+def test_defaults_empty_models_and_instantiation_are_rejected():
     class Empty(ValidationModel):
         pass
 
     class WithDefault(ValidationModel):
         value: UInt8 = 1
 
+    for model in (Empty, WithDefault):
+        with pytest.raises(SchemaError):
+            model.compile()
+    with pytest.raises(TypeError, match="cannot be instantiated"):
+        Employee()
+
+
+def test_inheritance_preserves_validation_field_order():
     class Base(ValidationModel):
         value: UInt8
 
     class Inherited(Base):
         other: UInt8
 
-    for model in (Empty, WithDefault, Inherited):
-        with pytest.raises(SchemaError):
-            model.compile()
-    with pytest.raises(TypeError, match="cannot be instantiated"):
-        Employee()
+    schema = Inherited.compile()
+    assert schema.fields == ("value", "other")
+    assert schema.validate_row({"value": 1, "other": 2}).valid
 
 
 def test_classvar_is_excluded():

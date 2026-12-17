@@ -1,6 +1,6 @@
 # Define schemas
 
-Licanius schemas describe data that already exists. They do not construct model instances, supply defaults, or infer types from input. Define a direct subclass of `ValidationModel`, then compile once and reuse the resulting schema.
+Licanius schemas describe data that already exists. They do not construct model instances, supply defaults, or infer types from input. Define a subclass of `ValidationModel`, then compile once and reuse the resulting schema.
 
 ```python
 from typing import Annotated
@@ -19,6 +19,31 @@ assert not schema.validate_row({"Employee ID": 1, "age": 30, "active": True}).va
 ```
 
 Scalar constraints apply to individual fields. Use [typed predicates](PREDICATES.md) to compare two fields within one row or list item. Use [dataset rules](DATASETS.md) to compare adjacent rows or check groups in an ordered Arrow input.
+
+## Share fields with inheritance
+
+Subclass an existing schema to add fields or specialize their declarations.
+
+```python
+from typing import Annotated
+from licanius import Column, Ge, UInt64, ValidationModel
+
+class AccountEvent(ValidationModel):
+    account: Annotated[UInt64, Column("account.id")]
+    sequence: UInt64 | None
+
+class Payment(AccountEvent):
+    sequence: UInt64
+    cents: Annotated[int, Ge(0)]
+
+schema = Payment.compile()
+assert schema.fields == ("account", "sequence", "cents")
+assert schema.validate_row({"account.id": 9, "sequence": 1, "cents": 25}).valid
+```
+
+Inherited fields keep their positions and metadata. An override keeps the position and replaces the entire annotation. Repeat any alias or constraint you want to retain. Use `ClassVar` to exclude a field. New fields append in declaration order for a single base. For multiple bases, field order follows reverse Python method resolution order and the first direct base exposing a field supplies its inherited definition. See the exact precedence rules and examples in the [Phase 0.11 contract](../phases/0.11.md#field-resolution).
+
+A subclass can serve as a nested struct or list item. A field typed as the base uses the base schema. Pass predicates and ordered dataset rules to the compilation that uses them. Each model has its own cache. After editing a shared annotation, clear the cache of each model you plan to recompile, including enclosing models.
 
 ## Supported types
 
@@ -143,6 +168,6 @@ assert report.errors[0].code == "not_in_set"
 
 Every declared field is required, including nullable fields. `Column("Employee ID")` changes the expected source name, not the original data. Source names must be nonempty, valid UTF-8, and unique. Use `Column` directly in annotations. Its subclasses raise `SchemaError` during compilation. Arrow columns follow declaration order; Python dictionary order does not affect acceptance.
 
-Compiled schemas are immutable. The default schema is cached per model class. Compiling with a nonempty `predicates` or `dataset_rules` tuple creates a separate snapshot. Reuse that snapshot for validation. If you change declarations or their referenced types, call `Model.clear_schema_cache()` before compiling again; previously compiled objects remain snapshots. Validation models cannot be instantiated as data objects, and field defaults, model inheritance beyond the base, and arbitrary unions are unsupported.
+Compiled schemas are immutable. The default schema is cached per model class. Compiling with a nonempty `predicates` or `dataset_rules` tuple creates a separate snapshot. Reuse that snapshot for validation. If you change declarations or their referenced types, call `Model.clear_schema_cache()` before compiling again; previously compiled objects remain snapshots. Validation models cannot be instantiated as data objects, and field defaults, generic models, unrelated mixins and arbitrary unions are unsupported.
 
 Next steps include [Arrow validation](ARROW.md), [Python records](ROWS.md), [flat JSON](JSON.md), and the [API reference](../API.md).

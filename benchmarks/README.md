@@ -743,6 +743,7 @@ Install the wheel under test and the dependencies in `requirements-dev.txt`. Run
 
 ```bash
 python benchmarks/run_phase_11.py > "$benchmark_run/ordered-1m.json"
+python benchmarks/run_phase_11.py --variant inherited > "$benchmark_run/inherited-1m.json"
 python benchmarks/run_phase_11.py --rows 100000 > "$benchmark_run/ordered-100k.json"
 python benchmarks/run_phase_11.py --rows 5000000 > "$benchmark_run/ordered-5m.json"
 python benchmarks/run_phase_11.py --batch 4095 > "$benchmark_run/inside-batch.json"

@@ -77,6 +77,14 @@ def measure(args):
         sequence: lc.UInt64
         cents: int
 
+    class EventKey(lc.ValidationModel):
+        group: lc.UInt64
+        sequence: lc.UInt64 | None
+
+    class InheritedEvent(EventKey):
+        cents: int
+        sequence: lc.UInt64
+
     class NullableEvent(lc.ValidationModel):
         group: lc.UInt64
         sequence: lc.UInt64 | None
@@ -97,7 +105,7 @@ def measure(args):
 
     ref = lc.FieldRef
     group_size = args.rows if args.variant == "one" else 1 if args.variant == "many" else 1000
-    sparse = args.variant in {"ordered", "duckdb", "plain", "nested", "predicate"}
+    sparse = args.variant in {"ordered", "inherited", "duckdb", "plain", "nested", "predicate"}
     indices = np.arange(args.rows, dtype=np.int64)
     groups = indices // group_size
     sequence = indices + indices // 4096 if sparse else indices
@@ -107,6 +115,8 @@ def measure(args):
 
     nested = args.variant == "nested"
     model = NestedEvent if nested else Event
+    if args.variant == "inherited":
+        model = InheritedEvent
     nullable = args.variant == "nullable"
     decimal = args.variant == "decimal"
     dense = args.variant == "dense"
@@ -258,7 +268,7 @@ def main():
     parser.add_argument("--rows", type=int, default=1_000_000)
     parser.add_argument("--batch", type=int, default=4096)
     parser.add_argument("--cap", type=int, default=100)
-    parser.add_argument("--variant", choices=["ordered", "valid", "duckdb", "one", "many", "plain", "nested", "predicate", "dense", "nullable", "decimal"], default="ordered")
+    parser.add_argument("--variant", choices=["ordered", "inherited", "valid", "duckdb", "one", "many", "plain", "nested", "predicate", "dense", "nullable", "decimal"], default="ordered")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--calls", type=int, default=5)
     parser.add_argument("--processes", type=int, default=3)
@@ -266,7 +276,7 @@ def main():
     args = parser.parse_args()
     if min(args.rows, args.batch, args.calls, args.processes) <= 0 or args.cap < 0:
         parser.error("positive row, batch and repetition counts and a nonnegative cap are required")
-    if args.variant in {"ordered", "valid", "duckdb", "dense", "nullable", "decimal"} and args.rows % 1000:
+    if args.variant in {"ordered", "inherited", "valid", "duckdb", "dense", "nullable", "decimal"} and args.rows % 1000:
         parser.error("the ordered fixture requires a full final group")
     if not 1 <= args.workers <= 64 or args.variant == "duckdb" and args.workers != 1:
         parser.error("worker count must be 1 through 64, with one worker for DuckDB")

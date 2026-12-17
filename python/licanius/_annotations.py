@@ -329,7 +329,9 @@ def _unavailable_binding(name: str) -> typing.NoReturn:
     )
 
 
-def _resolved_type_hints(model: type) -> dict[str, object]:
+def _resolved_type_hints(
+    model: type, *, own_annotations: dict[str, object] | None = None,
+) -> dict[str, object]:
     """Resolve module, class, and verified function-local bindings."""
     module = sys.modules.get(model.__module__)
     globalns = vars(module) if module is not None else {}
@@ -355,7 +357,10 @@ def _resolved_type_hints(model: type) -> dict[str, object]:
         if function_namespace is not None and len(class_path) > 1:
             enclosing_scope = _verified_enclosing_bindings(model, function_namespace, class_path)
             if enclosing_scope is None:
-                declared = inspect.get_annotations(model, eval_str=False)
+                declared = (
+                    own_annotations if own_annotations is not None
+                    else inspect.get_annotations(model, eval_str=False)
+                )
                 if any(_has_deferred_type(annotation) for annotation in declared.values()):
                     raise SchemaError("cannot resolve nested annotations without a unique live declaration scope")
             else:
@@ -369,7 +374,10 @@ def _resolved_type_hints(model: type) -> dict[str, object]:
             else _verified_enclosing_bindings(model, globalns, class_path)
         )
         if enclosing_scope is None:
-            declared = inspect.get_annotations(model, eval_str=False)
+            declared = (
+                own_annotations if own_annotations is not None
+                else inspect.get_annotations(model, eval_str=False)
+            )
             if any(_has_deferred_type(annotation) for annotation in declared.values()):
                 raise SchemaError("cannot resolve nested annotations without a unique live declaration scope")
         else:
@@ -387,4 +395,10 @@ def _resolved_type_hints(model: type) -> dict[str, object]:
         localns[helper] = _unavailable_binding
         for name in blocked:
             localns[name] = typing.ForwardRef(f"{helper}({name!r})")
-    return get_type_hints(model, globalns=globalns, localns=localns, include_extras=True)
+    target = model
+    if own_annotations is not None:
+        # Use a class to retain typing's class annotation semantics, including
+        # ClassVar. A base-free carrier prevents get_type_hints from evaluating
+        # inherited annotations in this class's namespace.
+        target = type("_Annotations", (), {"__annotations__": own_annotations})
+    return get_type_hints(target, globalns=globalns, localns=localns, include_extras=True)

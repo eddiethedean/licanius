@@ -13,7 +13,7 @@ Validate flat and nested records in Arrow, Python, and UTF-8 JSON. Reuse a compi
 
 [Start with Arrow](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/QUICKSTART/#arrow-tables) · [Start with Python records](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/QUICKSTART/#python-records) · [Nested validation](#nested-validation) · [JSON records](#json-records) · [Documentation](https://licanius.readthedocs.io/en/v0.11.0/) · [API reference](https://licanius.readthedocs.io/en/v0.11.0/docs/API/)
 
-Licanius 0.11.0 adds [ordered dataset rules](#check-a-sequence-across-arrow-batches). Catch gaps between batches, check increasing values, and verify counts and totals for each group. Use [typed predicates](#compare-fields-in-an-order) for comparisons within a record or list item. [Release notes](https://licanius.readthedocs.io/en/v0.11.0/docs/releases/0.11.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.11.0/docs/BENCHMARKS/)
+Licanius 0.11.0 adds [ordered dataset rules](#check-a-sequence-across-arrow-batches). Catch gaps between batches, check increasing values, and verify counts and totals for each group. [Subclass models](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/SCHEMAS/#share-fields-with-inheritance) to reuse fields and override their annotations. Use [typed predicates](#compare-fields-in-an-order) for comparisons within a record or list item. [Release notes](https://licanius.readthedocs.io/en/v0.11.0/docs/releases/0.11.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.11.0/docs/BENCHMARKS/)
 
 ## Install
 

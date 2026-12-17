@@ -19,7 +19,7 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 
 | Name | Purpose |
 |---|---|
-| `ValidationModel` | Base of a direct declarative schema subclass; not a data-model constructor |
+| `ValidationModel` | Base for declarative schemas and their subclasses |
 | `Model.compile(*, predicates=(), dataset_rules=()) -> CompiledSchema` | Resolve annotations and compile an immutable schema. Two empty tuples select the default per-class cache. |
 | `Model.clear_schema_cache() -> None` | Forget this class's compiled snapshot; existing compiled objects remain valid |
 | `UInt8`, `UInt16`, `UInt32`, `UInt64` | Unsigned fixed-width integers |
@@ -34,6 +34,8 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 | `Dictionary(index_type)`, `RunEndEncoded(run_end_type)` | Require dictionary or run-end encoding for an Arrow scalar field |
 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
+
+Subclass a model to reuse its fields at the root or inside a nested schema. An override replaces the entire annotation in place. Rule bindings and diagnostics use the resulting external names and layout. [Model inheritance examples](guide/SCHEMAS.md#share-fields-with-inheritance)
 
 Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 

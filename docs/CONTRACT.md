@@ -29,15 +29,15 @@ assert report.valid == (report.error_count == 0)
 
 The [0.1 implementation plan](phases/0.1.md#2-definition-of-the-public-api) specifies the initial API/defaults, report fields and stable error codes. `Nullable()` or an explicitly supported optional type permits a null, never a missing field. 0.2 adds `validate_row`, `validate_rows`, `coerce_rows`, and explicit limits. The Phase 0.3 repository build adds Arrow `workers` and optional `summarize` on Arrow and Python record calls. Phase 0.6 adds native `validate_json` and `coerce_json` for flat JSON arrays. Phase 0.7 extends those routes to fixed-schema structs and homogeneous lists. Avoid calling a constructor that validates and reconstructs data; compile schema once, validate an existing Arrow object.
 
-### Model inheritance (planned for 0.11)
+### Model inheritance (0.11)
 
-The current compiler requires direct `ValidationModel` subclasses. [Gate 11C](phases/0.11.md#model-inheritance-planned) proposes resolving inherited annotations into one ordered schema before binding rules. [Field resolution](phases/0.11.md#field-resolution) reserves positions in reverse Python method resolution order. An annotated override replaces the entire declaration in its original position. For multiple bases, the nearest explicit annotation determines `ClassVar` exclusion. Surviving fields without a local override take their metadata from the first direct base exposing them.
+The compiler resolves inherited annotations into one ordered schema before binding rules. [Gate 11C](phases/0.11.md#model-inheritance) covers qualification. [Field resolution](phases/0.11.md#field-resolution) reserves positions in reverse Python method resolution order. An annotated override replaces the entire declaration in its original position. For multiple bases, the nearest explicit annotation determines `ClassVar` exclusion. Surviving fields without a local override take their metadata from the first direct base exposing them.
 
 Each ancestor's annotations must resolve in their original scope, even for overridden fields. Check source-name collisions and layout compatibility on the final fields. A child can resolve a collision between bases by replacing an alias.
 
 The effective schema determines required fields, source names, Arrow layout and diagnostic order at every nesting level. `CompiledSchema.fields` retains Python names. Normalized Python rows preserve input key order and normalized JSON records use schema order. Each concrete class owns its default snapshot. Predicates and dataset rules belong to the compilation that supplied them.
 
-Inheritance must preserve the behavior of an equivalent direct declaration, including strict validation, explicit conversion, resource limits and Arrow ownership. The proposal introduces no model instances or polymorphic input handling.
+Inheritance preserves the behavior of an equivalent direct declaration, including strict validation, explicit conversion, resource limits and Arrow ownership. Model classes describe fixed schemas for existing data.
 
 ## Python annotation mappings
 
