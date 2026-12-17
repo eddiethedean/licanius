@@ -42,3 +42,15 @@ impl fmt::Display for CoreError {
 }
 
 impl std::error::Error for CoreError {}
+
+impl CoreError {
+    pub(crate) fn from_engine(error: licanius_engine::EngineError) -> Self {
+        use licanius_engine::EngineError;
+        match error {
+            EngineError::CountOverflow(message) => Self::CountOverflow(message),
+            EngineError::WorkspaceOverflow => Self::WorkspaceOverflow,
+            EngineError::Reservation(message) => Self::Reservation(message),
+            EngineError::InvalidOption(message) => Self::InvalidOption(message),
+        }
+    }
+}

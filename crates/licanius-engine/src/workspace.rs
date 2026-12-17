@@ -20,6 +20,17 @@ pub fn check_budget(required_bytes: usize, budget_bytes: usize) -> Result<(), Bu
     }
 }
 
+// Include spare buckets and control bytes in the compiled metadata estimate.
+#[doc(hidden)]
+pub fn map_bytes<K, V, S>(map: &std::collections::HashMap<K, V, S>) -> usize {
+    let capacity = map.capacity();
+    if capacity == 0 {
+        0
+    } else {
+        capacity * 2 * (std::mem::size_of::<(K, V)>() + 1) + 16
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{BudgetExceeded, check_budget};

@@ -18,3 +18,12 @@ pub mod scalar_conversion;
 
 pub mod exact_layout;
 pub mod predicate;
+
+mod error;
+mod pattern;
+pub mod scalar_rules;
+mod summary;
+pub use error::EngineError;
+pub use summary::FailureCounts;
+
+pub mod nested;
