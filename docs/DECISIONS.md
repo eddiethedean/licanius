@@ -60,7 +60,7 @@ The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI
 - **Context.** Sequence checks and group reconciliation need stable findings across Arrow batches with workspace bounded independently of dataset size.
 - **Options.** Verify producer order during a serial scan, sort or collect per-key groups, or combine parallel partition summaries. Group findings can use the first row, closing row or end of input.
 - **Proposal.** Bind dataset rules to a compiled root for strict Arrow validation. Use a serial scan with one open group per declared key tuple. Verify the key order, reserve full-domain exact accumulators and close each verified group at its final logical row. A bad key invalidates that tuple's open group and prevents later group results.
-- **Consequences.** Write findings in global row order with bounded state. Callers supply ordered input. The requested worker ceiling remains available in the existing API; dataset-rule calls use one effective worker.
+- **Consequences.** Write findings in global row order with bounded state. Callers supply ordered input. Preserve the requested worker ceiling and report one effective worker for a nonempty dataset scan or zero for empty input.
 - **Owner and evidence.** Maintainer review and implementation approval are pending. [Phase 0.11 gates](phases/0.11.md#5-acceptance-gates) require installed correctness, ownership, workspace and benchmark evidence.
 
 ### ADR-040 — 2026-12-16 — Phase 0.10 predicate compilation and findings

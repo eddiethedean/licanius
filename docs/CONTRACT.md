@@ -308,7 +308,7 @@ Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/boo
 ### Ordered dataset checks (0.11)
 
 - The [Phase 0.11 plan](phases/0.11.md) proposes immutable dataset rules on compiled schemas for strict CPU Arrow validation. The producer supplies the logical sequence, and state carries across batch boundaries. A nullable null or an unavailable value breaks adjacency. A mismatched step is counted at the later global row using exact integer arithmetic. The signed minimum following the signed maximum fails a `+1` step, as does zero following the unsigned maximum.
-- Group checks use verified lexicographic key order, exact row counts and sums, and inclusive bounds. Attribute a completed group's bounds finding to its last row. A key inversion or unavailable key stops that tuple's group evaluation and preserves earlier closed-group findings. Inherited findings precede row-local dataset findings and closing-group findings on the same row. [Evaluation and diagnostics](phases/0.11.md#3-ordered-evaluation-and-diagnostics)
+- Group checks use verified lexicographic key order, exact row counts and sums, and inclusive bounds. Attribute a completed group's bounds finding to its last row. A key inversion produces one order finding per affected rule. An unavailable key keeps its ordinary findings. Both disable that tuple before evaluating the row's sums, discard the open group and preserve earlier findings. Inherited findings precede row-local dataset findings and closing-group findings on the same row. [Evaluation and diagnostics](phases/0.11.md#3-ordered-evaluation-and-diagnostics)
 
 ## 0.4 encoded Arrow and large reports
 
