@@ -68,18 +68,16 @@ jobs:
         run: cargo run --locked -p licanius-core --example validate_batch
       - name: Verify publishable Cargo packages
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.11'
-        run: cargo publish --dry-run --locked --registry crates-io -p licanius-engine -p licanius-core -p licanius-pyo3 -p licanius-python
-      - name: Build wheel
-        run: maturin build --release --locked --interpreter python --out dist
-      - name: Install built wheel
-        shell: bash
-        run: python -m pip install dist/*.whl
-      - name: Check Python typing and installed native stubs
+        run: cargo publish --dry-run --locked --registry crates-io -p licanius-engine -p licanius-core -p licanius-pyo3
+      - name: Build interface and adapter wheels
+        run: python scripts/build_adapter_wheels.py --out dist
+      - name: Install the coordinated candidate
+        run: python -m pip install --find-links dist "licanius[arrow,json]==0.12.0.dev0"
+      - name: Check Python typing
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.11'
         run: |
           python -m pip install mypy==1.19.1
           python -m mypy --strict python/licanius
-          python -m mypy.stubtest licanius._native
       - name: Python integration tests
         run: python -m pytest -q
 

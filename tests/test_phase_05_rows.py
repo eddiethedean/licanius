@@ -346,7 +346,10 @@ def test_optional_regex_tables_preserve_aggregate_schema_admission():
         return type("LargeSchema", (ValidationModel,), {"__annotations__": annotations}).compile()
 
     schema = compile_schema(32)
-    assert 7 * 1024**2 < schema._native_schema.prepared_scalar_bytes <= 8 * 1024**2
+    from licanius_records import _plan
+
+    native = _plan(schema._description, None)
+    assert 7 * 1024**2 < native.prepared_scalar_bytes <= 8 * 1024**2
     with pytest.raises(SchemaError, match="schema size limit"):
         compile_schema(34)
 

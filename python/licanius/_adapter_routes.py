@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import NoReturn, cast
 
@@ -10,7 +10,7 @@ import licanius as lc
 
 from . import _providers
 from ._adapter_protocol import (
-    AdapterName, Failure, OperationName, OptionValue, Path, ScalarNode, ListNode, StructNode, Unsupported,
+    AdapterName, Failure, OperationName, OptionValue, Unsupported,
 )
 from ._bridge import _option_int, _workers_option
 
@@ -121,96 +121,12 @@ def _options(
     return options
 
 
-def _combined_capability(
-    schema: lc.CompiledSchema, adapter: AdapterName, operation: OperationName,
-    options: Mapping[str, OptionValue],
-) -> Unsupported | None:
-    """Mirror the combined binding's static restrictions during the migration."""
-    description = schema._description
-    mode = options.get("mode")
-    arrow_text = operation in ("validate_text", "coerce_text") or mode in _TEXT_MODES
-    if (adapter, operation) not in _DEFAULTS and operation != "estimate_workspace":
-        return Unsupported("operation")
-    if description.dataset_rules and (adapter != "arrow" or arrow_text):
-        return Unsupported("ordered_dataset", rule_id=description.dataset_rules[0][1])
-    if arrow_text and description.nested_tree is not None:
-        return Unsupported("nested_arrow_text")
-    mappings = options.get("text_sources")
-    mapped = dict(mappings) if isinstance(mappings, tuple) else {}
-    tree = description.nested_tree
-    leaves = (
-        ((index, (field[0],)) for index, field in enumerate(description.fields))
-        if tree is None else _leaf_paths(tree)
-    )
-    for index, path in leaves:
-        name, primitive = description.fields[index][:2]
-        storage, exact = description.storage[index], description.exact_rules[index]
-        reason_path = tuple(_bounded_name(segment) for segment in path[:16])
-        layout = exact[0] if exact is not None else ""
-        rich = _rich_layout(layout)
-        if adapter == "records" and layout.startswith("ts") and layout[4:] not in ("", "UTC"):
-            return Unsupported("record_timestamp_timezone", reason_path)
-        if adapter == "json":
-            if storage is not None:
-                return Unsupported("encoded_json_field", reason_path)
-            if primitive in ("Binary", "LargeBinary"):
-                return Unsupported("binary_json_field", reason_path)
-            coerce = operation == "coerce" or options.get("coerce") or mode in ("json_coerce", "json_output")
-            if exact is not None and (not coerce or not rich):
-                return Unsupported("json_exact_conversion", reason_path)
-        if arrow_text:
-            if storage is not None:
-                return Unsupported("encoded_arrow_text", reason_path)
-            if name in mapped and (not rich if exact is not None else primitive in (
-                "Utf8", "LargeUtf8", "Binary", "LargeBinary",
-            )):
-                return Unsupported("arrow_text_target", reason_path)
-            if layout in ("tiM", "tiD"):
-                return Unsupported("arrow_text_interval", reason_path)
-    return None
-
-
-def _leaf_paths(
-    node: ScalarNode | ListNode | StructNode, path: Path = (), seen: set[int] | None = None,
-) -> Iterator[tuple[int, Path]]:
-    if seen is None:
-        seen = set()
-    identity = id(node)
-    if identity in seen:
-        return
-    seen.add(identity)
-    if node[0] == "scalar":
-        yield node[1], path
-    elif node[0] == "list":
-        yield from _leaf_paths(node[3][2], path, seen)
-    else:
-        for name, child in node[1]:
-            yield from _leaf_paths(child[2], (*path, name), seen)
-
-
-def _bounded_name(value: str | int) -> str | int:
-    if type(value) is str:
-        encoded = value[:256].encode("utf-8")
-        if len(value) > 256 or len(encoded) > 256:
-            return encoded[:253].decode("utf-8", errors="ignore") + "…"
-    return value
-
-
-def _rich_layout(layout: str) -> bool:
-    if layout.startswith("d:"):
-        precision, scale, *_ = layout[2:].split(",")
-        return 0 <= int(scale) <= int(precision)
-    return layout == "tdD" or (layout.startswith("ts") and layout[4:] in ("", "UTC"))
-
-
 def _prepare(
     schema: lc.CompiledSchema,
     adapter: AdapterName,
     operation: OperationName,
     options: dict[str, OptionValue],
-) -> Callable[..., object] | Unsupported | None:
-    if _providers.combined_installed():
-        return _combined_capability(schema, adapter, operation, options)
+) -> Callable[..., object] | Unsupported:
     provider = _providers.adapter_for(adapter)
     factory = getattr(provider, operation, None)
     if factory is None:
@@ -262,7 +178,7 @@ def check_support(
 
 def _run(
     schema: lc.CompiledSchema, adapter: AdapterName, operation: OperationName,
-    combined: Callable[..., object], supplied: dict[str, object], source: object = None,
+    supplied: dict[str, object], source: object = None,
 ) -> object:
     from ._adapter_results import (
         normalized_from_payload, operational_failure, report_from_payload, schema_report_from_payload,
@@ -277,10 +193,6 @@ def _run(
         if operation in ("check_schema", "estimate_workspace"):
             raise lc.UnsupportedOperationError(report)
         return (report, None) if output else report
-    if prepared is None:
-        if operation == "estimate_workspace":
-            return combined(**supplied)
-        return combined(source, **supplied)
     data = prepared() if operation == "estimate_workspace" else prepared(source)
     cap = cast(int, options["max_errors"])
     failure = operational_failure(data)
@@ -308,7 +220,7 @@ def estimate_workspace(
     if text_sources is not None or mode in _TEXT_MODES:
         options["text_sources"] = text_sources
     return cast("lc.WorkspaceEstimate", _run(
-        schema, adapter, "estimate_workspace", schema._combined_estimate_workspace, options,
+        schema, adapter, "estimate_workspace", options,
     ))
 
 
@@ -324,19 +236,19 @@ class RecordsOperations(_Operations):
 
     def validate_one(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False, summarize: bool = False) -> lc.ValidationReport:
         return cast(lc.ValidationReport, _run(
-            self._schema, "records", "validate_one", self._schema._combined_validate_row,
+            self._schema, "records", "validate_one",
             dict(max_errors=max_errors, memory_budget=memory_budget, coerce=coerce, summarize=summarize), row,
         ))
 
     def validate(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> lc.ValidationReport:
         return cast(lc.ValidationReport, _run(
-            self._schema, "records", "validate", self._schema._combined_validate_rows,
+            self._schema, "records", "validate",
             dict(max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, coerce=coerce, summarize=summarize), rows,
         ))
 
     def coerce(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, summarize: bool = False) -> tuple[lc.ValidationReport, list[dict[str, object]] | None]:
         return cast(tuple[lc.ValidationReport, list[dict[str, object]] | None], _run(
-            self._schema, "records", "coerce", self._schema._combined_coerce_rows,
+            self._schema, "records", "coerce",
             dict(max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, summarize=summarize), rows,
         ))
 
@@ -352,7 +264,7 @@ class ArrowOperations(_Operations):
         memory_budget: int = 64 * 1024**2,
     ) -> lc.SchemaReport:
         return cast(lc.SchemaReport, _run(
-            self._schema, "arrow", "check_schema", self._schema._combined_check_schema,
+            self._schema, "arrow", "check_schema",
             dict(max_errors=max_errors, memory_budget=memory_budget), metadata,
         ))
 
@@ -367,7 +279,7 @@ class ArrowOperations(_Operations):
         summarize: bool = False,
     ) -> lc.ValidationReport:
         return cast(lc.ValidationReport, _run(
-            self._schema, "arrow", "validate", self._schema._combined_validate_many,
+            self._schema, "arrow", "validate",
             dict(max_errors=max_errors, memory_budget=memory_budget, max_batches=max_batches, workers=workers, summarize=summarize), source,
         ))
 
@@ -384,7 +296,7 @@ class ArrowOperations(_Operations):
     ) -> lc.ValidationReport:
         """Check explicitly selected Arrow text columns without materializing output."""
         return cast(lc.ValidationReport, _run(
-            self._schema, "arrow", "validate_text", self._schema._combined_validate_arrow_text,
+            self._schema, "arrow", "validate_text",
             dict(text_sources=text_sources, max_errors=max_errors, memory_budget=memory_budget, max_batches=max_batches, workers=workers, summarize=summarize), source,
         ))
 
@@ -402,7 +314,7 @@ class ArrowOperations(_Operations):
     ) -> tuple[lc.ValidationReport, object | None]:
         """Return a report and an atomically validated PyArrow table, or None on findings."""
         return cast(tuple[lc.ValidationReport, object | None], _run(
-            self._schema, "arrow", "coerce_text", self._schema._combined_coerce_arrow_text,
+            self._schema, "arrow", "coerce_text",
             dict(text_sources=text_sources, max_output_bytes=max_output_bytes, max_batches=max_batches, max_errors=max_errors, memory_budget=memory_budget, workers=workers, summarize=summarize), source,
         ))
 
@@ -420,7 +332,7 @@ class JsonOperations(_Operations):
         coerce: bool = False,
     ) -> lc.ValidationReport:
         return cast(lc.ValidationReport, _run(
-            self._schema, "json", "validate", self._schema._combined_validate_json,
+            self._schema, "json", "validate",
             dict(max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, coerce=coerce), source,
         ))
 
@@ -434,7 +346,7 @@ class JsonOperations(_Operations):
         large_string_cache: bool = False,
     ) -> tuple[lc.ValidationReport, list[dict[str, object]] | None]:
         return cast(tuple[lc.ValidationReport, list[dict[str, object]] | None], _run(
-            self._schema, "json", "coerce", self._schema._combined_coerce_json,
+            self._schema, "json", "coerce",
             dict(max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, large_string_cache=large_string_cache), source,
         ))
 

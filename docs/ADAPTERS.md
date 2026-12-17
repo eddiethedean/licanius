@@ -7,7 +7,7 @@ search:
 
 # Phase 0.12 architecture redesign
 
-**Approved planning direction.** One format-independent validation engine defines rule semantics. A pure Python interface coordinates independently packaged adapters. Every adapter uses the same public report contract. [Phase 0.12](../ROADMAP.md#0120--validation-engine-and-python-adapters) covers this redesign and migration of the existing formats. Implementation, release evidence and publication remain pending.
+**Approved planning direction.** One format-independent validation engine defines rule semantics. A pure Python interface coordinates independently packaged adapters. Every adapter uses the same public report contract. [Phase 0.12](../ROADMAP.md#0120--validation-engine-and-python-adapters) covers this redesign and migration of the existing formats. The release branch builds the split candidate. Release qualification and publication remain pending.
 
 Define an internal, immutable schema description now. [Phase 0.13](../ROADMAP.md#0130--portable-validation-contracts) adds the runtime descriptor compiler and portable artifact format. [Phase 0.14](../ROADMAP.md#0140--nodejs-arrow-validation) adds Node.js. Keep new formats, new Arrow layouts and public plugin discovery outside 0.12.
 

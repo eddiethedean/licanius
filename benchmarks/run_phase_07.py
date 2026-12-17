@@ -21,9 +21,9 @@ from typing import Annotated, NamedTuple
 from zipfile import BadZipFile
 
 if __package__:
-    from .benchmark_wheels import require_loaded_package, snapshot_environment, snapshot_licanius
+    from .benchmark_wheels import require_licanius_installation, snapshot_environment, snapshot_licanius
 else:
-    from benchmark_wheels import require_loaded_package, snapshot_environment, snapshot_licanius
+    from benchmark_wheels import require_licanius_installation, snapshot_environment, snapshot_licanius
 
 CAP = 100
 FIRST_ID = 9007199254740993
@@ -1229,7 +1229,7 @@ def main():
             parser.error("benchmark workers require a verified installation path")
         import licanius
 
-        require_loaded_package(licanius, licanius._native, args.package_path)
+        require_licanius_installation(args.package_path, "json")
         if args.preflight:
             preflight()
         else:

@@ -552,7 +552,7 @@ def main():
         if args.package_path is None:
             result = benchmark(*inputs)
         else:
-            with use_verified_installation(args.package_path):
+            with use_verified_installation(args.package_path, "records" if workload == "python" else "arrow"):
                 result = benchmark(*inputs)
         print(json.dumps(result))
     elif args.wheel is None or args.output is None:

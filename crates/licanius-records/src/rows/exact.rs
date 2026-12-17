@@ -100,7 +100,11 @@ impl ExactRow {
                         .cast_into::<PyType>()?
                         .into_any()
                         .unbind(),
-                    None => crate::row_engine::legacy_interval_type(py, index)?,
+                    None => {
+                        return Err(crate::errors::NativeSchemaError::new_err(
+                            "record interval validation requires the interface's declared host types",
+                        ));
+                    }
                 };
                 Self::Interval { class }
             }

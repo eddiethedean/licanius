@@ -17,3 +17,6 @@ licanius-engine = { path = "../licanius-engine", version = "=0.11.0" }
 licanius-pyo3 = { path = "../licanius-pyo3", version = "=0.11.0" }
 pyo3 = "=0.29.0"
 simdutf8 = "=0.1.5"
+
+[dev-dependencies]
+licanius-engine = { path = "../licanius-engine", version = "=0.11.0", features = ["capture-index-test"] }

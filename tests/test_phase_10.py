@@ -643,15 +643,17 @@ def test_large_predicate_prefix_preserves_previous_rows_and_descendant_order():
 
 
 def test_flat_predicate_metadata_accounts_for_host_tree():
+    from licanius_records import _plan
+
     def prepared_bytes(width):
         model = type(
             "Wide",
             (lc.ValidationModel,),
             {"__annotations__": {f"f{i}": int for i in range(width)}},
         )
-        assert model.compile()._native_schema.prepared_predicate_bytes == 0
+        assert _plan(model.compile()._description, None).prepared_predicate_bytes == 0
         schema = model.compile(predicates=(lc.RowPredicate("eq", compare("f0", "==", "f1")),))
-        return schema._native_schema.prepared_predicate_bytes
+        return _plan(schema._description, None).prepared_predicate_bytes
 
     narrow = prepared_bytes(2)
     assert narrow > 0

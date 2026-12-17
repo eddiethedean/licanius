@@ -69,6 +69,22 @@ impl RecordPlan {
         })
     }
 
+    #[getter]
+    fn prepared_scalar_bytes(&self) -> usize {
+        self.schema.prepared_scalar_bytes()
+    }
+
+    #[getter]
+    fn prepared_predicate_bytes(&self) -> usize {
+        self.schema
+            .predicates()
+            .map_or(0, licanius_engine::predicate::Plan::retained_bytes)
+            + self
+                .flat_predicate_tree
+                .as_ref()
+                .map_or(0, LogicalSchema::flat_host_heap_bytes)
+    }
+
     fn capability(&self) -> Option<(&'static str, Vec<String>)> {
         first_leaf_blocker(&self.schema, self.schema.nested(), |index| {
             let layout = self.schema.exact_rules(index)?.layout();
@@ -233,3 +249,6 @@ impl RecordPlan {
         }
     }
 }
+
+#[cfg(test)]
+pub(crate) mod predicate_tests;

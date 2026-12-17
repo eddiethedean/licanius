@@ -6,8 +6,6 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Work {
-    python_keys: usize,
-    python_operands: usize,
     json_operands: usize,
     json_text_bytes: usize,
     reorders: usize,
@@ -16,14 +14,6 @@ struct Work {
 
 thread_local! {
     static WORK: RefCell<Work> = RefCell::new(Work::default());
-}
-
-pub(crate) fn count_python_key() {
-    WORK.with_borrow_mut(|work| work.python_keys += 1);
-}
-
-pub(crate) fn count_python_operand() {
-    WORK.with_borrow_mut(|work| work.python_operands += 1);
 }
 
 pub(crate) fn count_json_operand() {
@@ -45,7 +35,7 @@ const WIDTH: usize = 256;
 const RULES: usize = 128;
 const CAP: usize = 300;
 
-fn schema(py: Python<'_>, names: &[String], distinct: bool) -> PyResult<NativeSchema> {
+fn schema(py: Python<'_>, names: &[String], distinct: bool) -> PyResult<JsonPlan> {
     let declarations = names
         .iter()
         .map(|name| {
@@ -80,7 +70,7 @@ fn schema(py: Python<'_>, names: &[String], distinct: bool) -> PyResult<NativeSc
             )
         })
         .collect();
-    NativeSchema::from_declarations(
+    JsonPlan::new(
         py,
         declarations,
         None,
@@ -88,7 +78,6 @@ fn schema(py: Python<'_>, names: &[String], distinct: bool) -> PyResult<NativeSc
         Some(tree.as_any()),
         None,
         Some(predicates),
-        None,
     )
 }
 
@@ -102,36 +91,6 @@ fn assert_report(py: Python<'_>, report: &Py<PyDict>) -> PyResult<()> {
     let errors = report.get_item("errors")?.unwrap().cast_into::<PyList>()?;
     assert_eq!(errors.len(), CAP);
     Ok(())
-}
-
-#[test]
-fn python_captures_shared_operands_without_revisiting_nested_keys() -> PyResult<()> {
-    Python::initialize();
-    Python::attach(|py| {
-        let names: Vec<_> = (0..WIDTH).map(|i| format!("f{i}")).collect();
-        let schema = schema(py, &names, false)?;
-        let inner = PyDict::new(py);
-        for name in &names {
-            inner.set_item(name, -1)?;
-        }
-        let row = PyDict::new(py);
-        row.set_item("inner", inner)?;
-        WORK.take();
-        let report = schema.validate_row(row.as_any(), CAP, usize::MAX, false, true)?;
-        assert_report(py, &report)?;
-        assert_eq!(
-            WORK.take(),
-            Work {
-                python_keys: WIDTH + 1,
-                python_operands: 2,
-                json_operands: 0,
-                json_text_bytes: 0,
-                reorders: 1,
-                descendants_reordered: CAP - RULES,
-            }
-        );
-        Ok(())
-    })
 }
 
 #[test]
@@ -151,10 +110,10 @@ fn json_capture_lookups_scale_with_visited_fields() -> PyResult<()> {
             let schema = schema(py, &names, distinct)?;
             WORK.take();
             // Exclude hashes used to build the compiled index.
-            licanius_core::predicate::capture_index_test::take_hash_count();
+            licanius_engine::predicate::capture_index_test::take_hash_count();
             let report = schema.validate_json(source.as_any(), CAP, usize::MAX, None, false)?;
             assert_eq!(
-                licanius_core::predicate::capture_index_test::take_hash_count(),
+                licanius_engine::predicate::capture_index_test::take_hash_count(),
                 WIDTH + 1,
                 "one capture-index hash per visited field (distinct={distinct})"
             );
@@ -205,8 +164,7 @@ fn json_checks_long_text_once_when_compared_repeatedly_with_null() -> PyResult<(
                 )
             })
             .collect();
-        let schema =
-            NativeSchema::from_declarations(py, fields, None, None, None, None, Some(rules), None)?;
+        let schema = JsonPlan::new(py, fields, None, None, None, None, Some(rules))?;
         let body = "x".repeat(240_000);
         let input = format!(r#"[{{"a":"{body}","b":null}}]"#);
         WORK.take();

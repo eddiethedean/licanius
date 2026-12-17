@@ -438,7 +438,7 @@ def test_local_forward_annotations_and_functional_typed_dicts_compile():
 
 
 def test_native_nested_descriptor_rejects_repeated_nullable_wrappers():
-    _native = pytest.importorskip("licanius._native")
+    from licanius_records import check_schema_description
     fields = [("leaf", "Int64", False, None, None, ())]
     scalar = ("scalar", 0)
     for node in (
@@ -447,17 +447,17 @@ def test_native_nested_descriptor_rejects_repeated_nullable_wrappers():
         ("struct", (("x", ()),)),
     ):
         with pytest.raises(ValueError):
-            _native.NativeSchema(fields, None, None, node)
+            check_schema_description(fields, nested_tree=node)
 
     code = """
-from licanius import _native
+from licanius_records import check_schema_description
 
 fields = [("leaf", "Int64", False, None, None, ())]
 node = ("scalar", 0)
 for _ in range(100_000):
     node = ("nullable", True, node)
 try:
-    _native.NativeSchema(fields, None, None, ("struct", (("x", node),)))
+    check_schema_description(fields, nested_tree=("struct", (("x", node),)))
 except ValueError:
     print("ValueError")
 else:

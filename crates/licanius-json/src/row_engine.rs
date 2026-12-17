@@ -35,11 +35,7 @@ pub fn scalar_operand<T>(field: CompiledField<'_>, value: ScalarValue) -> predic
 }
 
 #[cfg(test)]
-pub fn count_json_operand() {}
-
-#[cfg(test)]
-pub fn count_json_text(_: usize) {}
-
+pub(crate) use crate::binding::predicate_tests::{count_json_operand, count_json_text};
 #[cfg(test)]
 pub use licanius_engine::{numeric::FieldRules, schema::FieldSpec};
 

@@ -48,16 +48,4 @@ pub fn scalar_operand<T>(field: CompiledField<'_>, value: ScalarValue) -> predic
 }
 
 #[cfg(test)]
-pub fn count_python_key() {}
-
-#[cfg(test)]
-pub fn count_python_operand() {}
-
-pub fn legacy_interval_type(
-    _py: pyo3::Python<'_>,
-    _index: usize,
-) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
-    Err(crate::errors::NativeSchemaError::new_err(
-        "record interval validation requires the interface's declared host types",
-    ))
-}
+pub(crate) use crate::binding::predicate_tests::{count_python_key, count_python_operand};

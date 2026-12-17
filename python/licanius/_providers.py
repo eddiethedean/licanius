@@ -1,25 +1,19 @@
-"""Select the engine checker and prepare native plans for the combined build."""
+"""Resolve the required schema checker and lazily select format adapters."""
 
 from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import cache
 from importlib import import_module
-from importlib.util import find_spec
 from types import ModuleType
 from threading import RLock
-from typing import TYPE_CHECKING, TypeVar, cast
+from typing import TypeVar, cast
 
 from ._adapter_protocol import (
     Adapter, AdapterName, Failure, OptionValue, Path, SchemaChecker, SchemaDescription,
     incompatible_adapter,
 )
-
-if TYPE_CHECKING:
-    from . import _native
-
 
 @dataclass(frozen=True, slots=True)
 class PlanKey:
@@ -71,11 +65,6 @@ def _invoke_with_description(
     )
 
 
-@cache
-def combined_installed() -> bool:
-    return find_spec("licanius._native") is not None
-
-
 def _provider_module(name: AdapterName) -> ModuleType:
     module_name = f"licanius_{name}"
     try:
@@ -116,8 +105,6 @@ def adapter_for(name: AdapterName) -> Adapter:
 
 
 def _checker_module() -> ModuleType:
-    if combined_installed():
-        return import_module("licanius._native")
     adapter_for("records")
     return _provider_module("records")
 
@@ -137,13 +124,3 @@ def _engine_check(description: SchemaDescription) -> Failure | None:
 
 
 schema_checker: SchemaChecker = _engine_check
-
-
-def prepare_combined(description: SchemaDescription) -> _native.NativeSchema:
-    from . import _native
-
-    return _invoke_with_description(_native.NativeSchema, description)
-
-
-# This transitional backend prepares one plan that serves every existing method.
-COMBINED_PLAN = PlanKey("combined", 1, "schema")

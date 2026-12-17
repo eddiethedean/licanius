@@ -36,7 +36,6 @@ def substitute(monkeypatch):
         monkeypatch.setitem(sys.modules, module.__name__, module)
         return module
 
-    monkeypatch.setattr(_providers, "combined_installed", lambda: False)
     install("records", lambda *_: lambda source: _validation())
     Model.clear_schema_cache()
     yield install

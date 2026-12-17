@@ -87,6 +87,10 @@ impl HostSchema {
         self.fields().iter().map(PreparedRule::compile)
     }
 
+    pub fn prepared_scalar_bytes(&self) -> usize {
+        self.scalar.prepared_scalar_bytes()
+    }
+
     pub fn max_pattern_states(&self) -> usize {
         self.scalar.max_pattern_states()
     }

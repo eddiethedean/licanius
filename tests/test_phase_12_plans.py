@@ -5,19 +5,20 @@ import weakref
 from typing import Annotated
 
 import licanius as lc
+import licanius_records
 import pytest
 from licanius import _providers
 
 
 def test_compile_checks_declaration_and_defers_execution(monkeypatch):
-    prepare = _providers.prepare_combined
+    prepare = licanius_records._plan
     prepared = []
 
-    def track(description):
+    def track(description, interval_types):
         prepared.append(description)
-        return prepare(description)
+        return prepare(description, interval_types)
 
-    monkeypatch.setattr(_providers, "prepare_combined", track)
+    monkeypatch.setattr(licanius_records, "_plan", track)
 
     class Order(lc.ValidationModel):
         qty: int
@@ -33,27 +34,29 @@ def test_compile_checks_declaration_and_defers_execution(monkeypatch):
     assert schema.validate_row({"qty": 3}).valid
     assert not schema.validate_row({"qty": "3"}).valid
     assert schema.validate_row({"qty": "3"}, coerce=True).valid
-    assert len(prepared) == 1
+    assert len(prepared) == 2
+    assert schema.validate_row({"qty": 3}).valid
+    assert len(prepared) == 2
     Order.clear_schema_cache()
     replacement = Order.compile()
     assert replacement is not schema
-    assert len(prepared) == 1
-    assert replacement.validate_row({"qty": 3}).valid
     assert len(prepared) == 2
+    assert replacement.validate_row({"qty": 3}).valid
+    assert len(prepared) == 3
 
 
 def test_preparation_retries_and_snapshot_releases(monkeypatch):
-    prepare = _providers.prepare_combined
+    prepare = licanius_records._plan
     calls = 0
 
-    def fail_once(description):
+    def fail_once(description, interval_types):
         nonlocal calls
         calls += 1
         if calls == 1:
             raise MemoryError("injected preparation failure")
-        return prepare(description)
+        return prepare(description, interval_types)
 
-    monkeypatch.setattr(_providers, "prepare_combined", fail_once)
+    monkeypatch.setattr(licanius_records, "_plan", fail_once)
 
     def model_refs():
         class Model(lc.ValidationModel):

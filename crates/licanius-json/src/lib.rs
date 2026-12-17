@@ -22,7 +22,22 @@ mod reports {
     };
     use pyo3::{prelude::*, types::PyList};
 
-    pub use licanius_pyo3::report::{insert_scope_issues, set_validation_report_summary};
+    pub use licanius_pyo3::report::set_validation_report_summary;
+
+    pub fn insert_scope_issues(
+        issues: &mut Vec<NestedIssue>,
+        position: usize,
+        cap: usize,
+        template: &NestedIssue,
+        findings: &[(u8, licanius_engine::ErrorCode)],
+    ) {
+        let _descendants =
+            licanius_pyo3::report::insert_scope_issues(issues, position, cap, template, findings);
+        #[cfg(test)]
+        if _descendants != 0 {
+            crate::binding::predicate_tests::count_reorder(_descendants);
+        }
+    }
 
     pub fn render_nested_issues<'py>(
         py: Python<'py>,

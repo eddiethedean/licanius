@@ -6,7 +6,7 @@ import tomllib
 
 def test_native_extension_imports():
     import_module("licanius")
-    import_module("licanius._native")
+    import_module("licanius_records._records_native")
 
 
 def test_installed_version_matches_project():

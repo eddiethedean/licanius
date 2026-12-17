@@ -199,3 +199,6 @@ impl JsonPlan {
         Ok(data.unbind())
     }
 }
+
+#[cfg(test)]
+pub(crate) mod predicate_tests;

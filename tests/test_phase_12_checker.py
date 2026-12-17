@@ -7,7 +7,7 @@ import licanius as lc
 import pytest
 from licanius._compiler import describe_model
 from licanius._dataset import lower_dataset_rules
-from licanius._native import check_schema_description
+from licanius_records import check_schema_description
 
 
 def test_checker_accepts_ordered_fields_without_traversal():

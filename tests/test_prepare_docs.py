@@ -40,7 +40,13 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "https://licanius.readthedocs.io/en/" not in home
     package_version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     version = documentation_version(ROOT)
-    assert version == package_version
+    from packaging.version import Version
+
+    candidate = Version(package_version)
+    if candidate.is_devrelease:
+        assert candidate > Version(version)
+    else:
+        assert version == package_version
     versioned_docs = f"https://licanius.readthedocs.io/en/v{version}/"
     readme_links = re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", original_readme.decode())
     assert readme_links and all(link.startswith(versioned_docs) for link in readme_links)

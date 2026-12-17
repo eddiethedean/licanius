@@ -13,6 +13,8 @@ import random
 import re
 import sys
 import time
+from benchmark_wheels import prepared_rule_bytes
+
 from typing import Annotated
 
 from run_phase_02 import command_version, cpu_model, file_sha256, parent_run
@@ -145,7 +147,7 @@ def prepare_text(scenario, engine):
     names = ["text", "raw"]
     verify = report_verifier(n, groups, prefix, cap, names, True)
     metadata = dict(rows=n, source_payload_bytes=payload, compile_ns=compile_ns,
-                    prepared_rule_bytes=schema._native_schema.prepared_scalar_bytes,
+                    prepared_rule_bytes=prepared_rule_bytes(schema),
                     source_offset_bytes=None, source_validity_bytes=None)
     if surface == "records":
         data = [{"text": tokens[k], "raw": raw_tokens[k]} for k in ids]
@@ -156,7 +158,7 @@ def prepare_text(scenario, engine):
                                     "raw": Annotated[bytes, lc.MinLength(1)], "number": int},
             }).compile()
             metadata["compile_ns"] = time.perf_counter_ns() - start
-            metadata["prepared_rule_bytes"] = schema._native_schema.prepared_scalar_bytes
+            metadata["prepared_rule_bytes"] = prepared_rule_bytes(schema)
             # Every row is valid in the output control. Unlike the report-only
             # run this control retains normalized dictionaries and integers.
             data = [{"text": "abc!", "raw": b"\xff", "number": str(i)} for i in range(n)]
@@ -182,7 +184,7 @@ def prepare_text(scenario, engine):
                                     "raw": Annotated[bytes, lc.MinLength(1)], "number": int},
             }).compile()
             metadata["compile_ns"] = time.perf_counter_ns() - start
-            metadata["prepared_rule_bytes"] = schema._native_schema.prepared_scalar_bytes
+            metadata["prepared_rule_bytes"] = prepared_rule_bytes(schema)
             for index, row in enumerate(data):
                 row["number"] = str(index)
             metadata["source_payload_bytes"] += sum(len(row["number"]) for row in data)
@@ -247,7 +249,7 @@ def prepare_membership(scenario):
     prefix = [(i, 0, "not_in_set") for i in failures[:100]]
     verify = report_verifier(n, expected, prefix, 100, ["text", "raw"], True)
     metadata = dict(rows=n, source_payload_bytes=sum(len(value) + 1 for value in values), compile_ns=compile_ns,
-                    prepared_rule_bytes=schema._native_schema.prepared_scalar_bytes)
+                    prepared_rule_bytes=prepared_rule_bytes(schema))
     if surface == "records":
         data = [{"text": value, "raw": b"x"} for value in values]
         return lambda: schema.validate_rows(data, summarize=True), verify, metadata, None
@@ -293,7 +295,7 @@ def prepare(scenario, engine):
         def verify(schema):
             require(schema.validate_row({"text": members[-1], "raw": b"x"}).valid,
                     "compiled schema rejected an allowed record")
-            return {"prepared_rule_bytes": schema._native_schema.prepared_scalar_bytes}
+            return {"prepared_rule_bytes": prepared_rule_bytes(schema)}
         return call, verify, {"rows": 0}, None
     layout = {"ree": "encoded", "dict": "encoded", "rows": "rows"}.get(category, "flat")
     return prepare_inherited(scenario, f"{engine}/1/{layout}/0")

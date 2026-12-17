@@ -402,6 +402,11 @@ def test_worker_rejects_a_preloaded_install(benchmark, monkeypatch, tmp_path, pa
     if package_matches:
         monkeypatch.setattr(licanius, "__file__", str(tmp_path / "licanius" / "__init__.py"))
     module = "licanius._native" if package_matches else "licanius"
+    if package_matches:
+        from types import SimpleNamespace
+
+        legacy = SimpleNamespace(__name__="licanius._native", __file__=str(tmp_path / "other_install" / "_native.abi3.so"))
+        monkeypatch.setattr(licanius, "_native", legacy, raising=False)
     with pytest.raises(RuntimeError, match=f"expected {module} in"):
         benchmark.worker(Namespace(package_path=str(tmp_path)))
     assert sys.pycache_prefix == previous_cache
@@ -411,7 +416,10 @@ def test_worker_rejects_a_preloaded_install(benchmark, monkeypatch, tmp_path, pa
 def test_worker_reads_verified_source_with_an_empty_bytecode_cache(benchmark, monkeypatch, tmp_path):
     package = tmp_path / "licanius"
     monkeypatch.setattr(licanius, "__file__", str(package / "__init__.py"))
-    monkeypatch.setattr(licanius._native, "__file__", str(package / benchmark.NATIVE_MODULE_FILES[0]))
+    from types import SimpleNamespace
+
+    legacy = SimpleNamespace(__name__="licanius._native", __file__=str(package / benchmark.NATIVE_MODULE_FILES[0]))
+    monkeypatch.setattr(licanius, "_native", legacy, raising=False)
     previous_cache = sys.pycache_prefix
 
     class ReachedPreparation(Exception):

@@ -371,20 +371,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "licanius-python"
-version = "0.11.0"
-dependencies = [
- "arrow-array",
- "arrow-buffer",
- "arrow-data",
- "arrow-schema",
- "licanius-core",
- "licanius-pyo3",
- "pyo3",
- "simdutf8",
-]
-
-[[package]]
 name = "licanius-records"
 version = "0.11.0"
 dependencies = [
