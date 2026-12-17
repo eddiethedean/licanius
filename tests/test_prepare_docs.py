@@ -170,6 +170,13 @@ def test_homepage_benchmark_is_versioned_and_matches_the_release_record():
     assert json.loads(staged.split("---", 2)[1])["licanius_benchmark"] is None
 
 
+def test_homepage_predicate_benchmark_matches_candidate_evidence():
+    benchmark = homepage_benchmark(ROOT, "0.10.0")
+    assert benchmark["evidence"] == "docs/releases/0.10.0/#benchmark-evidence"
+    assert "counted 244 findings, and retained 100 details" in benchmark["context"]
+    assert [card["value"] for card in benchmark["cards"]] == ["276.725 ms", "91,048 bytes"]
+
+
 def test_homepage_code_example_is_executable(capsys):
     template = (ROOT / "docs_theme/main.html").read_text(encoding="utf-8")
     example = re.search(r"<pre><code>(.*?)</code></pre>", template, re.S)
