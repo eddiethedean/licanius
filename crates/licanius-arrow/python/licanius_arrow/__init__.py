@@ -23,6 +23,8 @@ def _unsupported(feature, path=None, rule_id=None):
 
 
 def _prepare(schema, options, operation, get_plan, *, text=False):
+    if "max_output_bytes" in options:
+        _native.require_pyarrow()
     if text and schema.dataset_rules:
         return _unsupported("ordered_dataset", rule_id=schema.dataset_rules[0][1])
     kwargs = dict(options)
@@ -34,8 +36,6 @@ def _prepare(schema, options, operation, get_plan, *, text=False):
         if blocker is not None:
             feature, path = blocker
             return _unsupported(feature, tuple(path) if path else None)
-    if "max_output_bytes" in kwargs:
-        _native.require_pyarrow()
     method = getattr(plan, operation)
 
     def run(*source):

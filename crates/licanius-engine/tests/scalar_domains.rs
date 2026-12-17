@@ -1,0 +1,83 @@
+use licanius_engine::{
+    ErrorCode, ScalarType,
+    exact_layout::Component,
+    exact_rules::ExactRules,
+    numeric::ScalarValue,
+    scalar_rules::{Member, ScalarRuleDeclaration, ScalarRules},
+};
+
+#[test]
+fn scalar_membership_rejects_incompatible_and_nonfinite_values() {
+    let rules = ScalarRules::compile(
+        ScalarRuleDeclaration {
+            membership: Some(vec![Member::Scalar(ScalarValue::Float(1.0))]),
+            ..Default::default()
+        },
+        ScalarType::Float64,
+    )
+    .unwrap();
+
+    assert_eq!(rules.check_scalar_membership(ScalarValue::Float(1.0)), None);
+    assert_eq!(
+        rules.check_scalar_membership(ScalarValue::Float(2.0)),
+        Some(ErrorCode::NotInSet)
+    );
+    assert_eq!(
+        rules.check_scalar_membership(ScalarValue::Boolean(true)),
+        Some(ErrorCode::TypeMismatch)
+    );
+    for value in [f64::NAN, f64::NEG_INFINITY, f64::INFINITY] {
+        assert_eq!(
+            rules.check_scalar_membership(ScalarValue::Float(value)),
+            Some(ErrorCode::NonFinite)
+        );
+    }
+}
+
+#[test]
+fn date32_checks_the_storage_width_before_the_declared_bounds() {
+    let rules = ExactRules::new("tdD".into(), Some(Default::default()), None).unwrap();
+    for ticks in [i64::from(i32::MIN), i64::from(i32::MAX)] {
+        assert!(rules.check_ticks(ticks).is_none());
+    }
+    for ticks in [i64::from(i32::MIN) - 1, i64::from(i32::MAX) + 1] {
+        assert_eq!(
+            rules.check_ticks(ticks).unwrap().code,
+            ErrorCode::OutOfRange
+        );
+    }
+}
+
+#[test]
+fn interval_components_check_their_respective_storage_widths() {
+    for (format, components) in [
+        ("tiM", &[Component::Months][..]),
+        ("tiD", &[Component::Days, Component::Milliseconds]),
+        (
+            "tin",
+            &[Component::Months, Component::Days, Component::Nanoseconds],
+        ),
+    ] {
+        let rules = ExactRules::new(format.into(), None, Some(Default::default())).unwrap();
+        for (index, &component) in components.iter().enumerate() {
+            let mut parts = [0; 3];
+            if component == Component::Nanoseconds {
+                for value in [i64::MIN, i64::MAX] {
+                    parts[index] = value;
+                    assert!(rules.check_interval(parts).is_none());
+                }
+                continue;
+            }
+            for value in [i64::from(i32::MIN), i64::from(i32::MAX)] {
+                parts[index] = value;
+                assert!(rules.check_interval(parts).is_none());
+            }
+            for value in [i64::from(i32::MIN) - 1, i64::from(i32::MAX) + 1] {
+                parts[index] = value;
+                let finding = rules.check_interval(parts).unwrap();
+                assert_eq!(finding.code, ErrorCode::OutOfRange);
+                assert_eq!(finding.component, Some(component));
+            }
+        }
+    }
+}

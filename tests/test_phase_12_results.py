@@ -198,3 +198,35 @@ def test_path_rendering_works_without_an_installed_diagnostic_service(monkeypatc
         patch.delitem(sys.modules, "licanius_records", raising=False)
         report = report_from_payload(case, 1)
         assert report.errors[0].render_path() == r'parent[1]["a\"b"]'
+
+
+@pytest.mark.parametrize(("name", "rendered"), [
+    ("नाम", 'parent["नाम"]'),
+    ("a\u0345", 'parent["a\u0345"]'),
+    ("items_2", "parent.items_2"),
+])
+def test_saved_path_rendering_is_independent_of_adapter_import(monkeypatch, name, rendered):
+    import licanius_records
+
+    case = payload()
+    case["errors"] = ((0, 0, "parent", "missing_field", ("parent", name), False),)
+    saved = pickle.dumps(report_from_payload(case, 1))
+    with monkeypatch.context() as patch:
+        patch.delitem(sys.modules, "licanius_records")
+        issue, = pickle.loads(saved).errors
+        assert issue.render_path() == rendered
+    assert issue.render_path() == rendered
+    assert licanius_records.render_issue_path(issue.path, False) == rendered
+
+
+def test_native_and_python_path_budget_agree_for_non_ascii_names(monkeypatch):
+    import licanius_records
+
+    for count, expected in ((126, True), (127, False)):
+        path = ("é" * count,)
+        assert licanius_records.capability_path_fits(path) is expected
+        with monkeypatch.context() as patch:
+            patch.delitem(sys.modules, "licanius_records")
+            from licanius import _providers
+
+            assert _providers.diagnostics.capability_path_fits(path) is expected

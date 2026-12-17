@@ -42,7 +42,8 @@ Open the URL printed by MkDocs. Edit the Markdown source and rerun `python scrip
 
 ~~~bash
 python -m pip install -r requirements-build.txt "pytest==9.1.1"
-maturin develop --release --locked
+python scripts/build_adapter_wheels.py --out dist
+python -m pip install --no-index --find-links dist "licanius[json]==0.12.0"
 python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py tests/test_phase_06.py tests/test_prepare_docs.py::test_dependency_free_docs
 ~~~
 
@@ -52,7 +53,8 @@ This selection works without PyArrow. Success ends with passing tests for the in
 
 ~~~bash
 python -m pip install -r requirements-build.txt -r requirements-test.txt
-maturin develop --release --locked
+python scripts/build_adapter_wheels.py --out dist
+python -m pip install --no-index --find-links dist "licanius[arrow,json]==0.12.0"
 python -m pytest -q tests/test_arrow_schema_matching.py tests/test_phase_04.py tests/test_phase_05.py tests/test_prepare_docs.py
 ~~~
 
@@ -72,11 +74,11 @@ Add a matching Python integration case when a Rust change affects a public valid
 ### Installed wheel and source archive
 
 ```bash
-maturin build --release --locked --out dist
-maturin sdist --out dist
+python scripts/build_adapter_wheels.py --out dist
+python scripts/build_adapter_wheels.py --sdist --out dist
 ```
 
-In a fresh virtual environment, install the matching wheel and the pinned test requirements, then run `python -m pytest -q`. Repeat against a wheel rebuilt from the source archive when checking packaging changes. [Release matrix and artifact verification](docs/RELEASING.md)
+In a fresh virtual environment, install the pinned test requirements and the desired extras from the wheel directory as shown above, then run `python -m pytest -q`. After rebuilding a candidate at the same version, add `--force-reinstall --no-deps` and name each rebuilt distribution to replace its installed wheel. For packaging changes, repeat with wheels rebuilt from the source archives. [Release matrix and artifact verification](docs/RELEASING.md)
 
 ## License and reporting
 

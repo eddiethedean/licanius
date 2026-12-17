@@ -34,8 +34,8 @@ def _display(path: Path, limit: int) -> tuple[str, bool]:
             continue
         assert isinstance(value, str)
         ordinary = (
-            bool(value) and len(value) <= _PATH_BYTES and len(value.encode("utf-8")) <= _PATH_BYTES
-            and all(ch == "_" or ch.isalpha() or (i > 0 and ch.isalnum()) for i, ch in enumerate(value))
+            bool(value) and len(value) <= _PATH_BYTES and value.isascii()
+            and all(ch == "_" or ch.isalpha() or (i > 0 and ch.isdigit()) for i, ch in enumerate(value))
         )
         start, finish = (("." if used else ""), "") if ordinary else ('["', '"]')
         width = len(start) + len(finish)

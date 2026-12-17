@@ -291,6 +291,8 @@ API names for 0.1 and 0.2 are implemented; later names are proposals.
 
 ### Python adapters (0.12)
 
+Render ASCII identifiers in dotted paths and quote other field names in brackets. Use this grammar when clipping and rendering paths in both Rust and Python so saved reports are independent of adapter imports and Unicode database versions.
+
 The [architecture plan](ADAPTERS.md) defines one internal schema description, a format-independent Rust engine and typed accessors for records, Arrow and JSON. Keep strict defaults and explicit normalization. Test the same bounded validation report on equivalent inputs within each shared domain. Adapter execution metadata may differ.
 
 Use [capability inspection](ADAPTERS.md#typed-adapters-and-capability-checks) to check an operation without reading the source. Reuse its preparation rules at execution. A valid but unsupported combination returns the same bounded reason before reading input. Invalid declarations, missing dependencies and operational failures remain exceptions. A successful check alone never certifies the input.

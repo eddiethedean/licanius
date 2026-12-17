@@ -216,11 +216,20 @@ def test_report_only_arrow_text_accepts_both_c_data_text_widths(large, width):
     assert source.releases == {"schema": 1, "field_schema": 1, "batch": 1, "column": 1}
 
 
-def test_missing_pyarrow_for_text_output_is_reported_before_export():
+@pytest.mark.parametrize("blocker", [None, "ordered_dataset", "arrow_text_target"])
+def test_missing_pyarrow_for_text_output_is_reported_before_export(blocker):
     if find_spec("pyarrow") is not None:
         pytest.skip("requires an installation without PyArrow")
     source = TextBatch(False)
-    schema = Order.compile()
+    if blocker == "ordered_dataset":
+        schema = Order.compile(dataset_rules=(lc.Monotonic("sequence", lc.FieldRef("qty")),))
+    elif blocker == "arrow_text_target":
+        class TextOrder(lc.ValidationModel):
+            qty: str
+
+        schema = TextOrder.compile()
+    else:
+        schema = Order.compile()
     options = dict(text_sources={"qty": lc.Utf8}, max_batches=1, max_output_bytes=1024)
     with pytest.raises(ImportError, match=r"install licanius\[arrow\]") as error:
         schema.check_support(adapter="arrow", operation="coerce_text", **options)
@@ -229,3 +238,25 @@ def test_missing_pyarrow_for_text_output_is_reported_before_export():
         schema.arrow.coerce_text(source, **options)
     assert isinstance(error.value.__cause__, ModuleNotFoundError)
     assert source.exports == {} and source.releases == {}
+
+
+def test_wide_arrow_text_selection_uses_schema_order_and_rejects_unknown_names():
+    pa = pytest.importorskip("pyarrow")
+    names = [f"qty{i}" for i in range(2048)]
+    model = type("WideOrder", (lc.ValidationModel,), {
+        "__annotations__": dict.fromkeys(names, Annotated[lc.Int64, lc.Ge(1)]),
+    })
+    schema = model.compile()
+    layouts = dict.fromkeys(reversed(names), lc.Utf8)
+    source = pa.record_batch([pa.array(["0"])] * len(names), names=names)
+
+    assert schema.check_support(adapter="arrow", operation="validate_text", text_sources=layouts).supported
+    for mapping in (layouts, dict.fromkeys(names, lc.Utf8)):
+        report = schema.arrow.validate_text(source, text_sources=mapping)
+        assert report.error_count == len(names)
+        assert [issue.field for issue in report.errors] == names[:100]
+
+    del layouts[names[-1]]
+    layouts["unknown"] = lc.Utf8
+    with pytest.raises(lc.InvalidOptionError, match="unknown text source field"):
+        schema.arrow.validate_text(source, text_sources=layouts)

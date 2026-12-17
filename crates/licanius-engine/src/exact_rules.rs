@@ -496,6 +496,7 @@ impl ExactRules {
             return Some(ErrorCode::TypeMismatch.into());
         };
         let domain = match self.kind {
+            ExactKind::Date32 => i32::try_from(ticks).is_ok(),
             ExactKind::Date64 => ticks % DAY_MS == 0,
             ExactKind::Time32(unit) | ExactKind::Time64(unit) => {
                 (0..86400 * unit.ticks_per_second()).contains(&ticks)
@@ -509,9 +510,18 @@ impl ExactRules {
     }
 
     pub fn check_interval(&self, value: [i64; 3]) -> Option<Finding> {
-        let Predicate::Interval(rule) = &self.predicate else {
+        let (ExactKind::Interval(kind), Predicate::Interval(rule)) = (self.kind, &self.predicate)
+        else {
             return Some(ErrorCode::TypeMismatch.into());
         };
+        for (&component, part) in kind.components().iter().zip(value) {
+            if component != Component::Nanoseconds && i32::try_from(part).is_err() {
+                return Some(Finding {
+                    code: ErrorCode::OutOfRange,
+                    component: Some(component),
+                });
+            }
+        }
         rule.check(value)
     }
 

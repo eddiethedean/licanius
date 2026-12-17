@@ -69,7 +69,7 @@ assert next(source) == {"qty": 3}
 
 Use `report.valid` when accepting completed validation. Use `report.raise_for_errors()` to raise `ValidationError` for findings or `UnsupportedOperationError` for a capability gap. Both exceptions carry the report. A missing package raises `ImportError` and names its extra. Dropping an optional adapter leaves the other installed routes available after restarting the application.
 
-The interface restores trusted reports saved with 0.11. To roll back in a fresh environment, install your pinned 0.11.0 wheel. For an environment that already contains the candidate, remove the split distributions before installing the older version.
+The interface restores trusted reports saved with 0.11. Rendered paths now quote non-ASCII field names in brackets. Use the typed `issue.path` tuple when reading diagnostic coordinates programmatically. To roll back in a fresh environment, install your pinned 0.11.0 wheel. For an environment that already contains the candidate, remove the split distributions before installing the older version.
 
 ```bash
 python -m pip uninstall licanius licanius-records licanius-json licanius-arrow

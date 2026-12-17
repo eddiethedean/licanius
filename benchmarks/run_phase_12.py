@@ -19,6 +19,7 @@ from zipfile import ZipFile
 FORMATS = ("records", "json", "arrow")
 CAP = 100
 PREWARM_CALLS = 25
+WIDE_ARROW_COLUMNS = 8000
 CONTROLS = ("empty", "single", "valid", "dense", "nested", "ordered", "conversion", "normalize", "late")
 
 
@@ -27,7 +28,17 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def prepare(lc, pa, route, case, count):
+def prepare(lc, pa, route, case, count, columns):
+    if case == "wide_arrow_text":
+        names = [f"qty{i}" for i in range(columns)]
+        model = type("WideOrder", (lc.ValidationModel,), {"__annotations__": dict.fromkeys(names, lc.Int64)})
+        source = pa.record_batch([pa.array([], type=pa.string())] * columns, names=names)
+        options = {"text_sources": dict.fromkeys(names, lc.Utf8)}
+        return (
+            model, {}, lambda: source, source.nbytes, "validate_arrow_text", options,
+            "arrow_text", options, [], False, 0,
+        )
+
     class Order(lc.ValidationModel):
         qty: Annotated[lc.Int64, lc.Ge(1)]
 
@@ -151,7 +162,7 @@ def worker(args):
     (
         model, declarations, source_for_call, producer_bytes, method, options, estimate_mode,
         estimate_options, expected, output, count,
-    ) = prepare(lc, pa, args.route, args.case, args.rows)
+    ) = prepare(lc, pa, args.route, args.case, args.rows, args.columns)
 
     print(json.dumps({"producer_bytes": producer_bytes}), flush=True)
     sys.stdin.readline()
@@ -230,12 +241,12 @@ def worker(args):
     }), flush=True)
 
 
-def measure(site, route, case, rows, warmups):
+def measure(site, route, case, rows, warmups, *, columns=WIDE_ARROW_COLUMNS):
     import psutil
 
     child = subprocess.Popen(
         [sys.executable, "-I", "-S", __file__, "--worker", "--site", str(site), "--route", route,
-         "--case", case, "--rows", str(rows), "--warmups", str(warmups)],
+         "--case", case, "--rows", str(rows), "--warmups", str(warmups), "--columns", str(columns)],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
     )
     if child.stdin is None or child.stdout is None:
@@ -312,6 +323,7 @@ def main():
     parser.add_argument("--route", choices=FORMATS)
     parser.add_argument("--case")
     parser.add_argument("--rows", type=int, default=1_000_000)
+    parser.add_argument("--columns", type=int, default=WIDE_ARROW_COLUMNS, help="Width of the wide Arrow text control")
     parser.add_argument("--warmups", type=int, default=5)
     parser.add_argument("--processes", type=int, default=3)
     parser.add_argument("--baseline", type=Path)
@@ -322,6 +334,10 @@ def main():
     parser.add_argument("--primary-only", action="store_true")
     parser.add_argument("--cpu-model", help="Identified CPU model if system metadata is restricted")
     args = parser.parse_args()
+    if args.columns < 1:
+        parser.error("--columns must be positive")
+    if args.case == "wide_arrow_text" and args.route != "arrow":
+        parser.error("--case wide_arrow_text requires --route arrow")
     if args.worker:
         worker(args)
         return
@@ -340,7 +356,7 @@ def main():
         "rustc": subprocess.check_output(["rustc", "--version"], text=True).strip(),
         "fixtures": {
             "cap": CAP, "workers": 1, "stride": 4096, "primary_rows": args.rows,
-            "prewarm_calls": PREWARM_CALLS,
+            "prewarm_calls": PREWARM_CALLS, "wide_arrow_columns": args.columns,
         },
         "baseline_wheels": wheel_inventory(args.baseline_wheels, args.baseline),
         "candidate_wheels": wheel_inventory(args.candidate_wheels, args.candidate),
@@ -355,11 +371,13 @@ def main():
             cases = [(args.case, args.rows)]
         elif not args.primary_only:
             cases += [(case, 4096) for case in CONTROLS if case != "ordered" or route == "arrow"]
+            if route == "arrow":
+                cases.append(("wide_arrow_text", 0))
         for case, rows in cases:
             runs = {"baseline": [], "candidate": []}
             for round_index in range(args.processes):
                 for name, site in sites[::1 if round_index % 2 == 0 else -1]:
-                    runs[name].append(measure(site, route, case, rows, args.warmups))
+                    runs[name].append(measure(site, route, case, rows, args.warmups, columns=args.columns))
             medians = {
                 name: statistics.median(sample for run in entries for sample in run["warm_ns"])
                 for name, entries in runs.items()

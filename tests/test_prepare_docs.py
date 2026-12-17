@@ -14,6 +14,16 @@ import pytest
 from scripts.prepare_docs import MARKER, ROOT, documentation_version, homepage_benchmark, homepage_metadata, prepare
 
 
+def test_contributor_build_examples_use_the_coordinated_distributions():
+    guide = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    assert len(re.findall(r"^python scripts/build_adapter_wheels.py --out dist$", guide, re.M)) == 3
+    assert "python scripts/build_adapter_wheels.py --sdist --out dist" in guide
+    assert not re.search(r"^maturin (develop|build|sdist)\b", guide, re.M)
+    for extra in ("json", "arrow,json"):
+        assert f'--find-links dist "licanius[{extra}]=={version}"' in guide
+
+
 def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     destination = tmp_path / "docs-source"
     original_readme = (ROOT / "README.md").read_bytes()

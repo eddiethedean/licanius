@@ -17,10 +17,9 @@ enum Part<'a> {
 fn ordinary_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= PATH_BYTES
-        && name
-            .chars()
-            .enumerate()
-            .all(|(i, ch)| ch == '_' || ch.is_alphabetic() || (i > 0 && ch.is_alphanumeric()))
+        && name.bytes().enumerate().all(|(i, byte)| {
+            byte == b'_' || byte.is_ascii_alphabetic() || (i > 0 && byte.is_ascii_digit())
+        })
 }
 
 fn escaped_width(ch: char) -> usize {

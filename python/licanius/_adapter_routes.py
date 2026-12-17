@@ -100,9 +100,10 @@ def _options(
                 tuple(field[0] for field in description.fields) if tree is None
                 else tuple(name for name, _ in tree[1])
             )
-            if any(key not in names for key in layouts):
+            selected = tuple((key, layouts[key]) for key in names if key in layouts)
+            if len(selected) != len(layouts):
                 raise lc.InvalidOptionError("unknown text source field")
-            options[name] = tuple((key, layouts[key]) for key in names if key in layouts)
+            options[name] = selected
         elif name == "workers":
             options[name] = _workers_option(value)
         elif name in _OPTIONAL_COUNTS and value is None and name not in required:
