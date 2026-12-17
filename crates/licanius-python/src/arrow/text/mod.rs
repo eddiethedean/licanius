@@ -330,7 +330,14 @@ pub(crate) fn run(
         None
     };
     Ok((
-        validation_report_to_dict(py, report, schema.fields(), names, schema.predicates())?,
+        validation_report_to_dict(
+            py,
+            report,
+            schema.fields(),
+            names,
+            schema.predicates(),
+            None,
+        )?,
         typed,
     ))
 }

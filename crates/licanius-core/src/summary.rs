@@ -5,8 +5,12 @@ use std::mem::size_of;
 // Presentation order is independent of the discriminants used for indexing.
 pub(crate) const CODES: [ErrorCode; ErrorCode::COUNT] = [
     ErrorCode::Blank,
+    ErrorCode::DatasetNull,
     ErrorCode::ExtraField,
     ErrorCode::ForbiddenValue,
+    ErrorCode::GroupCountBounds,
+    ErrorCode::GroupKeyOrder,
+    ErrorCode::GroupSumBounds,
     ErrorCode::InvalidEmail,
     ErrorCode::InvalidKey,
     ErrorCode::InvalidRow,
@@ -22,6 +26,7 @@ pub(crate) const CODES: [ErrorCode; ErrorCode::COUNT] = [
     ErrorCode::MissingField,
     ErrorCode::NonFinite,
     ErrorCode::NotEqual,
+    ErrorCode::NotMonotonic,
     ErrorCode::NotInSet,
     ErrorCode::NotMultipleOf,
     ErrorCode::NullNotAllowed,
@@ -32,13 +37,15 @@ pub(crate) const CODES: [ErrorCode; ErrorCode::COUNT] = [
     ErrorCode::PredicateFailed,
     ErrorCode::PredicateNull,
     ErrorCode::PrefixMismatch,
+    ErrorCode::SequenceStep,
     ErrorCode::SubstringMissing,
     ErrorCode::SuffixMismatch,
     ErrorCode::TypeMismatch,
     ErrorCode::UpperBound,
 ];
 
-type Group = [u64; CODES.len()];
+const ORDINARY_CODES: usize = ErrorCode::PredicateNull as usize;
+type Group = [u64; ORDINARY_CODES];
 
 #[derive(Debug)]
 pub struct FailureCounts {
@@ -60,7 +67,7 @@ impl FailureCounts {
         groups
             .try_reserve_exact(slots)
             .map_err(|_| CoreError::Reservation("could not reserve failure summary counters"))?;
-        groups.resize(slots, [0; CODES.len()]);
+        groups.resize(slots, [0; ORDINARY_CODES]);
         Ok(Self {
             groups,
             field_count: fields,
@@ -88,7 +95,9 @@ impl FailureCounts {
                 ));
             }
         };
-        let slot = &mut self.groups[index][code as usize - 1];
+        let slot = self.groups[index]
+            .get_mut(code as usize - 1)
+            .ok_or(CoreError::InvalidOption("invalid ordinary summary code"))?;
         *slot = slot
             .checked_add(count)
             .ok_or(CoreError::CountOverflow("failure summary count overflow"))?;
@@ -107,7 +116,7 @@ impl FailureCounts {
     }
 
     pub(crate) fn clear(&mut self) {
-        self.groups.fill([0; CODES.len()]);
+        self.groups.fill([0; ORDINARY_CODES]);
     }
 
     pub fn entries(&self) -> impl Iterator<Item = (Option<usize>, ErrorCode, u64)> + '_ {
@@ -116,7 +125,7 @@ impl FailureCounts {
             .enumerate()
             .flat_map(move |(field, group)| {
                 CODES.into_iter().filter_map(move |code| {
-                    let count = group[code as usize - 1];
+                    let count = *group.get(code as usize - 1)?;
                     (count != 0).then_some((
                         (field < self.field_count).then_some(field),
                         code,

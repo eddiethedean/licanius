@@ -20,6 +20,19 @@ pub(super) type NativePredicate<'py> = (
     Vec<PredicateInstruction<'py>>,
 );
 
+type DatasetBound = Option<(bool, Vec<u8>)>;
+pub(super) type NativeDatasetRule = (
+    String,
+    String,
+    Option<String>,
+    Vec<String>,
+    bool,
+    bool,
+    i128,
+    DatasetBound,
+    DatasetBound,
+);
+
 type BoundDeclaration = Option<(String, bool)>;
 type NativeRuleDeclaration = (String, String);
 pub(super) type NativeStorageDeclaration = Option<(String, String)>;
@@ -96,6 +109,7 @@ impl NativeSchema {
         self.nested.as_ref().or(self.flat_predicate_host.as_ref())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn from_declarations(
         py: Python<'_>,
         fields: Vec<NativeFieldDeclaration>,
@@ -104,6 +118,7 @@ impl NativeSchema {
         nested_tree: Option<&Bound<'_, PyAny>>,
         exact_rules: Option<&Bound<'_, PyList>>,
         predicates: Option<Vec<NativePredicate<'_>>>,
+        dataset_rules: Option<Vec<NativeDatasetRule>>,
     ) -> PyResult<Self> {
         let mut budget = scalar_declarations::InputBudget::new();
         let (mut schema, field_keys) =
@@ -121,6 +136,45 @@ impl NativeSchema {
         if let Some(predicates) = predicates.filter(|entries| !entries.is_empty()) {
             let plan = compile_predicates(&schema, nested.as_ref(), &predicates)?;
             schema.set_predicates(plan);
+        }
+        if let Some(rules) = dataset_rules.filter(|rules| !rules.is_empty()) {
+            use licanius_core::dataset::{Declaration, Plan};
+            let decode = |value: &DatasetBound| {
+                value
+                    .as_ref()
+                    .map(|(decimal, bytes)| {
+                        let bytes = bytes
+                            .as_slice()
+                            .try_into()
+                            .map_err(|_| PyValueError::new_err("invalid dataset bound width"))?;
+                        Ok::<_, PyErr>((*decimal, bytes))
+                    })
+                    .transpose()
+            };
+            let declarations = rules
+                .iter()
+                .map(|rule| {
+                    let (kind, id, field, keys, fail_null, strict, step, lower, upper) = rule;
+                    Ok(Declaration {
+                        kind,
+                        id,
+                        field: field.as_deref(),
+                        keys: keys.iter().map(String::as_str).collect(),
+                        fail_null: *fail_null,
+                        strict: *strict,
+                        step: *step,
+                        lower: decode(lower)?,
+                        upper: decode(upper)?,
+                    })
+                })
+                .collect::<PyResult<_>>()?;
+            let plan = Plan::compile(
+                &schema,
+                nested.as_ref().map(|tree| &tree.logical),
+                declarations,
+            )
+            .map_err(PyValueError::new_err)?;
+            schema.set_dataset(plan);
         }
         let flat_predicate_host = if nested.is_none() && schema.predicates().is_some() {
             Some(NestedDeclaration::flat(py, &schema, &field_keys)?)

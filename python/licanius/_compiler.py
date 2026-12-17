@@ -48,6 +48,7 @@ from . import (
 )
 from ._annotations import _check_typed_dict_annotations, _resolved_type_hints
 from ._exact_compiler import ExactDeclaration, is_marker, lower_exact
+from ._dataset import _DatasetDeclaration
 from ._predicates import _PredicateDeclaration
 from ._scalar_compiler import (
     BUDGET,
@@ -301,6 +302,7 @@ def _scalar_alias(primitive: object) -> str | None:
 
 def compile_model(
     model: type, base: type, predicates: list[_PredicateDeclaration] | None = None,
+    dataset_rules: list[_DatasetDeclaration] | None = None,
 ) -> tuple[_native.NativeSchema, tuple[str, ...], tuple[str | None, ...]]:
     if model is base:
         raise SchemaError("ValidationModel itself has no fields")
@@ -349,6 +351,7 @@ def compile_model(
                 tree,
                 compiler.leaf_exact if any(compiler.leaf_exact) else None,
                 predicates,
+                dataset_rules,
             )
         except MemoryError:
             raise
@@ -413,6 +416,7 @@ def compile_model(
             fields, storage, scalar_rules if any(scalar_rules) else None,
             exact_rules=exact_rules if any(exact_rules) else None,
             predicates=predicates,
+            dataset_rules=dataset_rules,
         )
     except MemoryError:
         raise

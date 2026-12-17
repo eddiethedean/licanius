@@ -21,7 +21,7 @@ use crate::errors::{
 };
 use crate::protocol::optional_protocol;
 use crate::reports::{
-    render_failure_summary, schema_mismatch, schema_report_to_dict, set_validation_report_summary,
+    render_combined_summary, schema_mismatch, schema_report_to_dict, set_validation_report_summary,
 };
 use crate::validate_count;
 use licanius_core::nested::NestedSchema;
@@ -30,6 +30,7 @@ use super::array::import_batch;
 use super::capsule::{
     take_array_capsule, take_schema_capsule, take_stream_capsule, unpack_capsule_pair,
 };
+use super::dataset::DatasetScan;
 use super::metadata::{NESTED_SCHEMA_DEPTH, RecordSchema, SchemaView, describe_expected};
 use super::stream::RecordStream;
 use super::{ArrowRequest, ArrowSchemaState, SchemaRequest};
@@ -113,6 +114,8 @@ pub(super) fn validate_many(
     if required > budget {
         return Err(memory_budget_error(py, required, budget));
     }
+    let dataset =
+        DatasetScan::reserve(py, compiled, nested.root_field_count(), required, &request)?;
     let schema_issues = reserve_schema_issues(request.metadata.max_errors)
         .map_err(|_| memory_budget_error(py, required, budget))?;
     let mut workspace = Workspace::new(
@@ -137,6 +140,7 @@ pub(super) fn validate_many(
                 request,
                 schema_issues,
                 &mut workspace,
+                dataset,
             );
         }
         if let Some(method) = optional_protocol(source, pyo3::intern!(py, "__arrow_c_array__"))? {
@@ -150,6 +154,7 @@ pub(super) fn validate_many(
                 request,
                 schema_issues,
                 &mut workspace,
+                dataset,
             );
         }
         Err(NativeUnsupportedInputError::new_err(
@@ -174,6 +179,7 @@ fn validate_array(
     request: ArrowRequest,
     issues: Vec<SchemaIssue>,
     workspace: &mut Workspace,
+    mut dataset: Option<DatasetScan<'_>>,
 ) -> PyResult<Py<PyDict>> {
     let (schema_capsule, array_capsule) = unpack_capsule_pair(pair)?;
     let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
@@ -186,6 +192,7 @@ fn validate_array(
         request.metadata.max_errors,
         SchemaBudget {
             other_bytes: workspace.capacity.required_bytes
+                + dataset.as_ref().map_or(0, DatasetScan::bytes)
                 - SchemaPlan::for_cap(issues.capacity())
                     .map_err(invalid_option)?
                     .required_bytes,
@@ -208,6 +215,12 @@ fn validate_array(
         workspace,
         request.metadata.memory_budget,
     )?;
+    if let Some(dataset) = &mut dataset {
+        dataset.scan(py, &batch, compiled, request.metadata.memory_budget)?;
+    }
+    let dataset = dataset
+        .map(|state| state.finish(py, request.metadata.memory_budget))
+        .transpose()?;
     render_report(
         py,
         nested,
@@ -215,6 +228,7 @@ fn validate_array(
         request.workers,
         licanius_core::exact::arithmetic_bytes(compiled),
         compiled.predicates(),
+        dataset,
     )
 }
 
@@ -228,6 +242,7 @@ fn validate_stream(
     request: ArrowRequest,
     issues: Vec<SchemaIssue>,
     workspace: &mut Workspace,
+    mut dataset: Option<DatasetScan<'_>>,
 ) -> PyResult<Py<PyDict>> {
     let stream = take_stream_capsule(py, capsule)?;
     let mut reader = RecordStream::try_new(stream)?;
@@ -241,6 +256,7 @@ fn validate_stream(
         request.metadata.max_errors,
         SchemaBudget {
             other_bytes: workspace.capacity.required_bytes
+                + dataset.as_ref().map_or(0, DatasetScan::bytes)
                 - SchemaPlan::for_cap(issues.capacity())
                     .map_err(invalid_option)?
                     .required_bytes,
@@ -270,11 +286,17 @@ fn validate_stream(
             workspace,
             request.metadata.memory_budget,
         )?;
+        if let Some(dataset) = &mut dataset {
+            dataset.scan(py, &batch, compiled, request.metadata.memory_budget)?;
+        }
         batches = batches
             .checked_add(1)
             .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
     }
     py.check_signals()?;
+    let dataset = dataset
+        .map(|state| state.finish(py, request.metadata.memory_budget))
+        .transpose()?;
     render_report(
         py,
         nested,
@@ -282,6 +304,7 @@ fn validate_stream(
         request.workers,
         licanius_core::exact::arithmetic_bytes(compiled),
         compiled.predicates(),
+        dataset,
     )
 }
 
@@ -433,14 +456,14 @@ fn render_report(
     requested_workers: usize,
     exact_arithmetic_bytes: usize,
     predicates: Option<&licanius_core::predicate::Plan>,
+    dataset: Option<DatasetScan<'_>>,
 ) -> PyResult<Py<PyDict>> {
     let report = PyDict::new(py);
-    set_validation_report_summary(
-        &report,
-        workspace.rows_examined,
-        workspace.error_count,
-        workspace.issues.len(),
-    )?;
+    let totals = (workspace.error_count, workspace.issues.len());
+    let (error_count, retained) = dataset
+        .as_ref()
+        .map_or(Ok(totals), |state| state.report_totals(totals.0, totals.1))?;
+    set_validation_report_summary(&report, workspace.rows_examined, error_count, retained)?;
     let capacity = workspace.capacity;
     report.set_item("managed_bytes", capacity.required_bytes)?;
     report.set_item("report_bytes", capacity.report_bytes)?;
@@ -465,11 +488,26 @@ fn render_report(
         report.set_item("summary_bytes", capacity.summary_bytes)?;
         report.set_item(
             "failure_summary",
-            render_failure_summary(py, summary, |index| nested.root_field_name(index))?,
+            render_combined_summary(
+                py,
+                summary,
+                dataset.as_ref().and_then(DatasetScan::summary),
+                |index| nested.root_field_name(index),
+            )?,
         )?;
     }
+    if let Some(state) = &dataset {
+        state.add_capacities(&report)?;
+    }
+    let mut details = dataset.as_ref().map(DatasetScan::details);
+    let field_name = |index| nested.root_field_name(index);
     let errors = PyList::empty(py);
     for issue in &workspace.issues {
+        if let Some(details) = &mut details
+            && !details.emit_before(&errors, Some(issue.row), field_name)?
+        {
+            break;
+        }
         let field = issue
             .field_index
             .and_then(|index| nested.root_field_name(index as usize))
@@ -510,6 +548,9 @@ fn render_report(
                 path_truncated,
             ))?;
         }
+    }
+    if let Some(details) = &mut details {
+        details.emit_before(&errors, None, field_name)?;
     }
     report.set_item("errors", errors)?;
     Ok(report.into())

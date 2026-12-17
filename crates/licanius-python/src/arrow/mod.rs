@@ -22,12 +22,14 @@ use crate::validate_count;
 
 mod array;
 mod capsule;
+pub(crate) mod dataset;
 mod metadata;
 mod nested;
 mod stream;
 pub(super) mod text;
 
 use capsule::{take_array_capsule, take_schema_capsule, take_stream_capsule, unpack_capsule_pair};
+use dataset::DatasetScan;
 use metadata::RecordSchema;
 use stream::RecordStream;
 
@@ -187,6 +189,8 @@ struct ArrowCall<'a> {
     reservation: SchemaReservation,
     max_batches: Option<usize>,
     memory_budget: usize,
+    dataset: Option<DatasetScan<'a>>,
+    requested_workers: usize,
 }
 
 pub(super) fn validate_many(
@@ -206,10 +210,38 @@ pub(super) fn validate_many(
         memory_budget,
     } = request.metadata;
     validate_count(max_errors)?;
+    if !(1..=64).contains(&request.workers) {
+        return Err(invalid_option(licanius_core::CoreError::InvalidOption(
+            "workers must be between 1 and 64",
+        )));
+    }
+    let workers = if schema.dataset().is_some() {
+        1
+    } else {
+        request.workers
+    };
+    let dataset = if schema.dataset().is_some() {
+        let base = WorkspacePlan::with_deferred_schema_issues(
+            schema,
+            max_errors,
+            workers,
+            request.summarize,
+        )
+        .map_err(invalid_option)?;
+        DatasetScan::reserve(
+            py,
+            schema,
+            schema.fields().len(),
+            base.required_bytes,
+            &request,
+        )?
+    } else {
+        None
+    };
     let (execution, issues) = ArrowExecution::try_new_with_deferred_schema_issues(
         schema,
         max_errors,
-        request.workers,
+        workers,
         request.summarize,
         memory_budget,
     )
@@ -224,6 +256,8 @@ pub(super) fn validate_many(
         reservation: SchemaReservation { max_errors, issues },
         max_batches: request.max_batches,
         memory_budget,
+        dataset,
+        requested_workers: request.workers,
     };
     let work = AssertUnwindSafe(|| {
         if let Some(method) = optional_protocol(source, intern!(py, "__arrow_c_stream__"))? {
@@ -318,12 +352,16 @@ fn validate_array(
         reservation,
         max_batches,
         memory_budget,
+        mut dataset,
+        requested_workers,
     } = call;
     let (schema_capsule, array_capsule) = unpack_capsule_pair(pair)?;
     let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
     let actual =
         RecordSchema::new(&ffi_schema).map_err(|error| map_core_error(py, error, memory_budget))?;
-    reservation.require_match(py, schema, &actual, execution.plan(), memory_budget, &[])?;
+    let mut plan = execution.plan();
+    plan.required_bytes += dataset.as_ref().map_or(0, DatasetScan::bytes);
+    reservation.require_match(py, schema, &actual, plan, memory_budget, &[])?;
     drop(ffi_schema);
     if max_batches == Some(0) {
         return Err(InputLimit::Batches.exceeded(py, 0));
@@ -332,15 +370,23 @@ fn validate_array(
     let import_schema = arrow_schema.import_schema(schema, None);
     let batch = array::import_batch(ffi_array, import_schema)?;
     scan_arrow_batch(py, &batch, &mut execution, memory_budget)?;
-    let report = execution
+    if let Some(dataset) = &mut dataset {
+        dataset.scan(py, &batch, schema, memory_budget)?;
+    }
+    let mut report = execution
         .finish()
         .map_err(|error| map_core_error(py, error, memory_budget))?;
+    report.plan.requested_workers = requested_workers;
+    let dataset = dataset
+        .map(|state| state.finish(py, memory_budget))
+        .transpose()?;
     validation_report_to_dict(
         py,
         report,
         schema.fields(),
         report_names,
         schema.predicates(),
+        dataset,
     )
 }
 
@@ -357,13 +403,17 @@ fn validate_stream(
         reservation,
         max_batches,
         memory_budget,
+        mut dataset,
+        requested_workers,
     } = call;
     let stream = take_stream_capsule(py, capsule)?;
     let mut reader = RecordStream::try_new(stream)?;
     let ffi_schema = reader.read_schema()?;
     let actual =
         RecordSchema::new(&ffi_schema).map_err(|error| map_core_error(py, error, memory_budget))?;
-    reservation.require_match(py, schema, &actual, execution.plan(), memory_budget, &[])?;
+    let mut plan = execution.plan();
+    plan.required_bytes += dataset.as_ref().map_or(0, DatasetScan::bytes);
+    reservation.require_match(py, schema, &actual, plan, memory_budget, &[])?;
     drop(ffi_schema);
     let import_schema = arrow_schema.import_schema(schema, None);
 
@@ -380,20 +430,28 @@ fn validate_stream(
             break;
         };
         scan_arrow_batch(py, &batch, &mut execution, memory_budget)?;
+        if let Some(dataset) = &mut dataset {
+            dataset.scan(py, &batch, schema, memory_budget)?;
+        }
         batches = batches
             .checked_add(1)
             .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
     }
     py.check_signals()?;
-    let report = execution
+    let mut report = execution
         .finish()
         .map_err(|error| map_core_error(py, error, memory_budget))?;
+    report.plan.requested_workers = requested_workers;
+    let dataset = dataset
+        .map(|state| state.finish(py, memory_budget))
+        .transpose()?;
     validation_report_to_dict(
         py,
         report,
         schema.fields(),
         report_names,
         schema.predicates(),
+        dataset,
     )
 }
 

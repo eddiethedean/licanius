@@ -119,13 +119,7 @@ impl Plan {
         }
         let mut remaining = 1024usize;
         for (id, path, fail_null, instructions) in declarations {
-            if id.is_empty()
-                || id.len() > 64
-                || !id.bytes().enumerate().all(|(i, b)| {
-                    b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit())
-                })
-                || plan.ids.iter().any(|existing| existing == id)
-            {
+            if !valid_id(id) || plan.ids.iter().any(|existing| existing == id) {
                 return Err("invalid or duplicate predicate rule ID");
             }
             remaining = remaining
@@ -257,6 +251,10 @@ impl Plan {
                     path.capacity() * size_of::<Segment>() + scope.retained_bytes()
                 })
                 .sum::<usize>()
+    }
+
+    pub(crate) fn contains_id(&self, id: &str) -> bool {
+        self.ids.iter().any(|known| known == id)
     }
 
     pub fn id(&self, index: u8) -> &str {
@@ -617,4 +615,12 @@ impl<T> Operand<T> {
         };
         Ok(ordering.map_or(Truth::Unavailable, |order| Truth::compare(order, operator)))
     }
+}
+
+pub(crate) fn valid_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .enumerate()
+            .all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit()))
 }

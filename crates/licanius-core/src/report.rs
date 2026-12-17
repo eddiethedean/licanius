@@ -45,10 +45,16 @@ pub enum ErrorCode {
     InvalidUuid = 30,
     PredicateFailed = 31,
     PredicateNull = 32,
+    DatasetNull = 33,
+    GroupCountBounds = 34,
+    GroupKeyOrder = 35,
+    GroupSumBounds = 36,
+    NotMonotonic = 37,
+    SequenceStep = 38,
 }
 
 impl ErrorCode {
-    pub const COUNT: usize = Self::PredicateNull as usize;
+    pub const COUNT: usize = Self::SequenceStep as usize;
 
     /// Resolve a stored internal diagnostic discriminant.
     pub fn from_tag(tag: u8) -> Option<Self> {
@@ -99,6 +105,12 @@ impl ErrorCode {
             Self::InvalidUuid => "invalid_uuid",
             Self::PredicateFailed => "predicate_failed",
             Self::PredicateNull => "predicate_null",
+            Self::DatasetNull => "dataset_null",
+            Self::GroupCountBounds => "group_count_bounds",
+            Self::GroupKeyOrder => "group_key_order",
+            Self::GroupSumBounds => "group_sum_bounds",
+            Self::NotMonotonic => "not_monotonic",
+            Self::SequenceStep => "sequence_step",
         }
     }
 }

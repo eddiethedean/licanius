@@ -48,6 +48,8 @@ def _capacities(
     if data.get("partition_bytes"):
         capacities.append(("worker_partitions", data["partition_bytes"]))
         capacities.append(("worker_handles", data["scheduler_bytes"]))
+    if data.get("dataset_bytes"):
+        capacities.append(("dataset_rules", data["dataset_bytes"]))
     if data.get("predicate_bytes"):
         capacities.append(("predicates", data["predicate_bytes"]))
     if data.get("summary_bytes"):

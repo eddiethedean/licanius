@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add ordered Arrow dataset rules for adjacent order, exact integer steps, and contiguous group count and sum bounds. [Phase 0.11 plan](docs/phases/0.11.md)
+
 ## 0.10.0
 
 Published on December 17, 2026 UTC to PyPI, crates.io, and GitHub. Verification covered all nine PyPI distributions, both Rust crates, and the public installation and documentation smoke test. [Publication and verified artifacts](docs/releases/0.10.0.md#publication)
