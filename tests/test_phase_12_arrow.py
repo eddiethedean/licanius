@@ -258,5 +258,6 @@ def test_wide_arrow_text_selection_uses_schema_order_and_rejects_unknown_names()
 
     del layouts[names[-1]]
     layouts["unknown"] = lc.Utf8
-    with pytest.raises(lc.InvalidOptionError, match="unknown text source field"):
-        schema.arrow.validate_text(source, text_sources=layouts)
+    for mapping in (layouts, {"unknown": lc.Utf8}):
+        with pytest.raises(lc.InvalidOptionError, match="unknown text source field"):
+            schema.arrow.validate_text(source, text_sources=mapping)
