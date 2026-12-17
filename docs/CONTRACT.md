@@ -292,7 +292,7 @@ API names for 0.1 and 0.2 are implemented; later names are proposals.
 
 ## Row validation and later explicit extensions
 
-Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. The [0.2 row-shape contract](phases/0.2.md#4-row-shape-diagnostics-and-limits) fixes primary error codes, missing/extra/malformed counts and ordering. Nested validation (0.7), typed cross-field rules (0.10), and ordered dataset rules (0.11) use defined failure scopes, exact counts and stable ordering.
+Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/bool values for declared types, no subclass or bool/int substitution; exact Float32 representation; missing/extra distinguish shape from value errors. Stream/iterator is consumed, keep no retained row copies in report-only mode. Explicit opt-in coercion is defined above. The [0.2 row-shape contract](phases/0.2.md#4-row-shape-diagnostics-and-limits) fixes primary error codes, missing/extra/malformed counts and ordering. Nested validation (0.7) and typed cross-field rules (0.10) use defined failure scopes, exact counts and stable ordering.
 
 ### Typed row predicates (0.10)
 
@@ -305,9 +305,10 @@ Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/boo
 - Count one finding per failed declared predicate per logical item. Report it at the item's typed path, such as `products[0]`. Within each item, order predicate findings by declaration before descendant findings. Keep the existing row, field and list-index traversal order. An independent leaf-rule failure counts separately.
 - In row zero, let two products fail `shipped <= ordered`, with only the first product also failing its `price` lower bound. The exact count is three at every cap. The full order is the predicate at `products[0]`, the leaf finding at `products[0].price`, then the predicate at `products[1]`. At cap zero retain no findings. At cap one retain the first predicate. At cap two retain the first predicate and the price finding.
 
-### Ordered integer steps (0.11)
+### Ordered dataset checks (0.11)
 
-- Compare adjacent values using exact integer arithmetic. Count a mismatched step at the later global row, including when the pair spans a batch boundary. A transition across an integer representation boundary cannot satisfy a step by wrapping. The signed minimum following the signed maximum fails a `+1` step, as does zero following the unsigned maximum.
+- The [Phase 0.11 plan](phases/0.11.md) proposes immutable dataset rules on compiled schemas for strict CPU Arrow validation. The producer supplies the logical sequence, and state carries across batch boundaries. A nullable null or an unavailable value breaks adjacency. A mismatched step is counted at the later global row using exact integer arithmetic. The signed minimum following the signed maximum fails a `+1` step, as does zero following the unsigned maximum.
+- Group checks use verified lexicographic key order, exact row counts and sums, and inclusive bounds. Attribute a completed group's bounds finding to its last row. A key inversion or unavailable key stops that tuple's group evaluation and preserves earlier closed-group findings. Inherited findings precede row-local dataset findings and closing-group findings on the same row. [Evaluation and diagnostics](phases/0.11.md#3-ordered-evaluation-and-diagnostics)
 
 ## 0.4 encoded Arrow and large reports
 

@@ -58,6 +58,7 @@ The coverage table includes design targets. For shipped behavior use the release
 | Allowed values and formats (0.5) | Exact membership/enum values, duplicate/unsupported members, offline email/URL/UUID grammar and variants, Unicode/null/invalid examples, bounded compiled rules and no unwanted normalization or network activity. |
 | Raw HTTP input and fused output (unscheduled) | Strict and optional coercion routes, raw nested object/list parsing and fused output, exact numeric lexemes, duplicates at any depth, malformed/deep/oversized records, decoded-vs-raw policies, receiving-layer chunked-body limit enforcement, canonical JSON, no partial response, limits/concurrency, equivalent actual HTTP nested benchmarks. |
 | [Typed row predicates (0.10)](phases/0.10.md#5-work-packages-and-acceptance-gates) | Exact operand types, compound null and unavailable results, aliased paths, explicit list-item binding, scoped counts and ordered prefixes, normalization parity and atomicity, checked workspace and installed-route evidence. |
+| [Ordered dataset checks (0.11)](phases/0.11.md#5-acceptance-gates) | Independent sequence and group oracle, exact widened totals, key reversal and null handling, mixed-scope capped prefixes, transport parity, checked reservations and batch release. |
 
 ## Initial release execution
 
