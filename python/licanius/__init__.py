@@ -9,7 +9,8 @@ if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
 from . import _native as _native
-from . import _schema_cache
+from . import _providers, _schema_cache
+from ._adapter_protocol import SchemaDescription
 from ._dataset import DatasetRule, GroupCount, GroupSum, Monotonic, SequenceStep, lower_dataset_rules
 from ._predicates import AllOf, AnyOf, Compare, FieldRef, ItemPredicate, Not, RowPredicate, lower_predicates
 from ._exact import (
@@ -535,9 +536,10 @@ def _text_source_layouts(mapping: object, field_count: int) -> dict[str, str]:
 class CompiledSchema:
     """Immutable compiled schema. Construct instances with ``Model.compile()``."""
 
-    __slots__ = ("_native_schema", "fields", "model_name", "_annotation_aliases")
+    __slots__ = ("_description", "_plans", "fields", "model_name", "_annotation_aliases", "__weakref__")
 
-    _native_schema: _native.NativeSchema
+    _description: SchemaDescription
+    _plans: _providers.PlanCache
     if TYPE_CHECKING:
         @property
         def fields(self) -> tuple[str, ...]: ...
@@ -548,18 +550,25 @@ class CompiledSchema:
 
     def __init__(
         self,
-        native_schema: _native.NativeSchema,
+        description: SchemaDescription,
         fields: tuple[str, ...],
         model_name: str,
         *,
         annotation_aliases: tuple[str | None, ...] = (),
     ):
-        if hasattr(self, "_native_schema"):
+        if hasattr(self, "_description"):
             raise AttributeError("CompiledSchema instances are immutable")
-        object.__setattr__(self, "_native_schema", native_schema)
+        object.__setattr__(self, "_description", description)
+        object.__setattr__(self, "_plans", _providers.PlanCache())
         object.__setattr__(self, "fields", fields)
         object.__setattr__(self, "model_name", model_name)
         object.__setattr__(self, "_annotation_aliases", annotation_aliases)
+
+    @property
+    def _native_schema(self) -> _native.NativeSchema:
+        return self._plans.get(
+            _providers.COMBINED_PLAN, lambda: _providers.prepare_combined(self._description),
+        )
 
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError("CompiledSchema instances are immutable")
@@ -868,15 +877,15 @@ class ValidationModel:
         from ._compiler import compile_model
 
         rules = lower_dataset_rules(dataset_rules)
-        native, names, aliases = compile_model(cls, ValidationModel, lower_predicates(predicates), rules)
-        return CompiledSchema(native, names, cls.__name__, annotation_aliases=aliases)
+        description = compile_model(cls, ValidationModel, lower_predicates(predicates), rules)
+        return CompiledSchema(description, description.names, cls.__name__, annotation_aliases=description.annotation_aliases)
 
     @classmethod
     def _compile_uncached(cls) -> CompiledSchema:
         from ._compiler import compile_model
 
-        native, names, aliases = compile_model(cls, ValidationModel)
-        return CompiledSchema(native, names, cls.__name__, annotation_aliases=aliases)
+        description = compile_model(cls, ValidationModel)
+        return CompiledSchema(description, description.names, cls.__name__, annotation_aliases=description.annotation_aliases)
 
     @classmethod
     def clear_schema_cache(cls) -> None:

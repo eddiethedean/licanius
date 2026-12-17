@@ -44,7 +44,6 @@ from . import (
     UInt32,
     UInt64,
     Utf8,
-    _native,
 )
 from ._adapter_protocol import (
     FieldDeclaration,
@@ -401,31 +400,14 @@ class _ModelFields:
 def compile_model(
     model: type, base: type, predicates: list[_PredicateDeclaration] | None = None,
     dataset_rules: list[_DatasetDeclaration] | None = None,
-) -> tuple[_native.NativeSchema, tuple[str, ...], tuple[str | None, ...]]:
+) -> SchemaDescription:
+    from . import _providers
+
     description = describe_model(model, base, predicates, dataset_rules)
-    scalar_rules = [dict(rule) if rule is not None else None for rule in description.scalar_rules]
-    instructions = [
-        (rule_id, path, fail_null, list(steps))
-        for rule_id, path, fail_null, steps in description.predicates
-    ]
-    try:
-        native = _native.NativeSchema(
-            description.fields, description.storage,
-            scalar_rules if any(scalar_rules) else None,
-            description.nested_tree,
-            list(description.exact_rules) if any(description.exact_rules) else None,
-            instructions if instructions else None,
-            list(description.dataset_rules) if description.dataset_rules else None,
-        )
-    except MemoryError:
-        raise
-    except Exception as error:
-        raise SchemaError(str(error)) from error
-    if description.nested_tree is None:
-        external_names = [item[0] for item in description.fields]
-        if len(set(external_names)) != len(external_names):
-            raise SchemaError("Column mappings must be unique within a model")
-    return native, description.names, description.annotation_aliases
+    failure = _providers.schema_checker(description)
+    if failure is not None:
+        raise SchemaError(str(failure.detail)) from failure.cause
+    return description
 
 
 def describe_model(
