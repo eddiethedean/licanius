@@ -27,3 +27,10 @@ pub use error::EngineError;
 pub use summary::FailureCounts;
 
 pub mod nested;
+
+pub mod exact_rules;
+pub use ethnum::I256 as DecimalCoefficient;
+
+pub mod text_conversion;
+
+pub mod schema;

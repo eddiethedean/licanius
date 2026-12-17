@@ -1,4 +1,4 @@
-use crate::{CoreError, ErrorCode, PatternScratch, PrimitiveType, ScalarValue};
+use crate::{CoreError, ErrorCode, PatternScratch, ScalarValue};
 use licanius_engine::scalar_rules::ScalarRules as SharedRules;
 
 pub use licanius_engine::scalar_rules::{
@@ -15,23 +15,8 @@ impl ScalarRules {
         self.0.is_only_minimum_one_char()
     }
 
-    pub(crate) fn compile(
-        declaration: ScalarRuleDeclaration,
-        primitive: PrimitiveType,
-    ) -> Result<Self, String> {
-        SharedRules::compile(declaration, primitive.into()).map(Self)
-    }
-
-    pub(crate) fn retained_bytes(&self) -> usize {
-        self.0.retained_bytes()
-    }
-
     pub fn pattern_states(&self) -> usize {
         self.0.pattern_states()
-    }
-
-    pub(crate) fn accelerate_pattern(&mut self, retained: &mut usize) {
-        self.0.accelerate_pattern(retained);
     }
 
     pub fn staging_bytes(&self) -> usize {
@@ -81,5 +66,17 @@ impl ScalarRules {
         self.0
             .check_text(value, &mut scratch.0)
             .map_err(CoreError::from_engine)
+    }
+}
+
+impl From<SharedRules> for ScalarRules {
+    fn from(rules: SharedRules) -> Self {
+        Self(rules)
+    }
+}
+
+impl AsMut<SharedRules> for ScalarRules {
+    fn as_mut(&mut self) -> &mut SharedRules {
+        &mut self.0
     }
 }

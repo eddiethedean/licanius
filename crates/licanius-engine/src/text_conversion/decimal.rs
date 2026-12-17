@@ -1,8 +1,8 @@
 //! Exact fixed-scale conversion. Validate the grammar and scale once,
 //! then choose the representation needed by the destination.
 use crate::ErrorCode;
-use crate::exact::{DecimalRowCheck, ExactRules};
-use arrow_buffer::i256;
+use crate::exact_rules::{DecimalRowCheck, ExactRules};
+use ethnum::I256;
 
 /// The caller supplies 76 ASCII zeroes so an omitted fractional suffix
 /// is already padded to the declared scale.
@@ -58,7 +58,7 @@ pub(super) fn checked_coefficient(
     negative: bool,
     digits: &[u8],
     rules: &ExactRules,
-) -> Result<i256, ErrorCode> {
+) -> Result<I256, ErrorCode> {
     let value = coefficient(negative, digits);
     match rules.check_decimal(value) {
         Some(finding) => Err(finding.code),
@@ -66,11 +66,11 @@ pub(super) fn checked_coefficient(
     }
 }
 
-pub(super) fn coefficient(negative: bool, digits: &[u8]) -> i256 {
+pub(super) fn coefficient(negative: bool, digits: &[u8]) -> I256 {
     const CHUNK_DIGITS: u32 = 19;
-    const CHUNK_BASE: i256 = i256::from_i128(10_i128.pow(CHUNK_DIGITS));
+    const CHUNK_BASE: I256 = I256::new(10_i128.pow(CHUNK_DIGITS));
     // Read the short leading group, then full groups of 19 digits.
-    // Each group fits u64, and the assembled 76 digits fit signed i256.
+    // Each group fits u64, and the assembled 76 digits fit signed I256.
     let groups = digits.rchunks_exact(CHUNK_DIGITS as usize);
     let mut coefficient = decimal_group(groups.remainder());
     for group in groups.rev() {
@@ -79,11 +79,11 @@ pub(super) fn coefficient(negative: bool, digits: &[u8]) -> i256 {
     if negative { -coefficient } else { coefficient }
 }
 
-fn decimal_group(digits: &[u8]) -> i256 {
+fn decimal_group(digits: &[u8]) -> I256 {
     let value = digits
         .iter()
         .fold(0_u64, |n, &d| n * 10 + u64::from(d - b'0'));
-    i256::from_i128(i128::from(value))
+    I256::new(i128::from(value))
 }
 
 /// Two checked digits per byte keep the host value within the existing
@@ -169,7 +169,7 @@ impl HostDecimal {
 mod tests {
     use super::*;
 
-    fn parse_decimal(bytes: &[u8], precision: u8, scale: usize) -> Result<i256, ErrorCode> {
+    fn parse_decimal(bytes: &[u8], precision: u8, scale: usize) -> Result<I256, ErrorCode> {
         let mut storage = [b'0'; 76];
         let (negative, digits) = decimal_digits(bytes, precision, scale, &mut storage)?;
         Ok(coefficient(negative, digits))
@@ -210,7 +210,7 @@ mod tests {
                     (_, "") => format!("-000{whole}"),
                     _ => format!("-000{whole}.{fraction}00"),
                 };
-                let expected = format!("-{coefficient}").parse::<i256>().unwrap();
+                let expected = format!("-{coefficient}").parse::<I256>().unwrap();
                 assert_eq!(
                     parse_decimal(text.as_bytes(), precision, usize::from(scale)),
                     Ok(expected)

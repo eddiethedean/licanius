@@ -12,4 +12,5 @@ publish.workspace = true
 capture-index-test = []
 
 [dependencies]
+ethnum = { version = "=1.5.2", default-features = false }
 regex-automata = { version = "=0.4.19", default-features = false, features = ["std", "syntax", "unicode", "nfa-thompson"] }

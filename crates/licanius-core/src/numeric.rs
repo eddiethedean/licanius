@@ -1,66 +1,8 @@
 //! Numeric dispatch for the Arrow engine.
-use crate::{Bound, BoundValue, ErrorCode, FieldRules, FieldSpec, PrimitiveType, ScalarValue};
+use crate::{Bound, BoundValue, ErrorCode, FieldRules, FieldSpec, PrimitiveType};
 use licanius_engine::numeric::{bound_as_float, check_bool};
 pub(crate) use licanius_engine::numeric::{check_float, check_integer, check_signed};
-
-/// Apply the compiled scalar contract after source parsing or coercion.
-pub(crate) fn check_scalar(field: &FieldSpec, value: ScalarValue) -> Option<ErrorCode> {
-    match (field.primitive, value) {
-        (PrimitiveType::UInt8, ScalarValue::Unsigned(value)) if value <= u8::MAX as u64 => {
-            check_integer(value, field.lower, field.upper, field.rules)
-        }
-        (PrimitiveType::UInt16, ScalarValue::Unsigned(value)) if value <= u16::MAX as u64 => {
-            check_integer(value, field.lower, field.upper, field.rules)
-        }
-        (PrimitiveType::UInt32, ScalarValue::Unsigned(value)) if value <= u32::MAX as u64 => {
-            check_integer(value, field.lower, field.upper, field.rules)
-        }
-        (PrimitiveType::UInt64, ScalarValue::Unsigned(value)) => {
-            check_integer(value, field.lower, field.upper, field.rules)
-        }
-        (PrimitiveType::Int8, ScalarValue::Signed(value)) if i8::try_from(value).is_ok() => {
-            check_signed(value, field.lower, field.upper, field.rules)
-        }
-        (PrimitiveType::Int16, ScalarValue::Signed(value)) if i16::try_from(value).is_ok() => {
-            check_signed(value, field.lower, field.upper, field.rules)
-        }
-        (PrimitiveType::Int32, ScalarValue::Signed(value)) if i32::try_from(value).is_ok() => {
-            check_signed(value, field.lower, field.upper, field.rules)
-        }
-        (PrimitiveType::Int64, ScalarValue::Signed(value)) => {
-            check_signed(value, field.lower, field.upper, field.rules)
-        }
-        (PrimitiveType::Float32, ScalarValue::Float(value)) => {
-            if !value.is_finite() {
-                Some(ErrorCode::NonFinite)
-            } else if value.abs() > f32::MAX as f64 {
-                Some(ErrorCode::OutOfRange)
-            } else {
-                let narrowed = value as f32;
-                if narrowed as f64 != value
-                    || (value == 0.0 && narrowed.is_sign_negative() != value.is_sign_negative())
-                {
-                    Some(ErrorCode::PrecisionLoss)
-                } else {
-                    check_float(value, field.lower, field.upper, field.rules)
-                }
-            }
-        }
-        (PrimitiveType::Float64, ScalarValue::Float(value)) => {
-            check_float(value, field.lower, field.upper, field.rules)
-        }
-        (PrimitiveType::Bool, ScalarValue::Boolean(value)) => check_bool(value, field.rules),
-        (
-            PrimitiveType::UInt8 | PrimitiveType::UInt16 | PrimitiveType::UInt32,
-            ScalarValue::Unsigned(_),
-        )
-        | (
-            PrimitiveType::Int8 | PrimitiveType::Int16 | PrimitiveType::Int32,
-            ScalarValue::Signed(_),
-        ) => Some(ErrorCode::OutOfRange),
-        _ => Some(ErrorCode::TypeMismatch),
-    }
-}
+pub(crate) use licanius_engine::schema::check_scalar;
 
 // Normalize exclusive endpoints once to the first or last representable value.
 trait PrepareRange: Sized {
