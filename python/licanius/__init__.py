@@ -863,11 +863,11 @@ class ValidationModel:
         cls, *, predicates: tuple[RowPredicate | ItemPredicate, ...] = (),
         dataset_rules: tuple[DatasetRule, ...] = (),
     ) -> CompiledSchema:
-        rules = lower_dataset_rules(dataset_rules)
-        if type(predicates) is tuple and not predicates and not rules:
+        if type(predicates) is tuple and not predicates and type(dataset_rules) is tuple and not dataset_rules:
             return _schema_cache.get_or_compile(cls)
         from ._compiler import compile_model
 
+        rules = lower_dataset_rules(dataset_rules)
         native, names, aliases = compile_model(cls, ValidationModel, lower_predicates(predicates), rules)
         return CompiledSchema(native, names, cls.__name__, annotation_aliases=aliases)
 

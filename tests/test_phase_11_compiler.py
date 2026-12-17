@@ -46,7 +46,7 @@ def test_key_count_identifier_and_declaration_limits():
     count = lc.GroupCount("x", by=keys[:1], lower=0, upper=N)
     model.compile(dataset_rules=(count, lc.GroupCount("_" * 64, by=keys[:8], upper=N)))
     for declarations in (
-        [count], (count, count), (lc.GroupCount("", by=keys[:1], lower=1),),
+        [], [count], (count, count), (lc.GroupCount("", by=keys[:1], lower=1),),
         (lc.GroupCount("x" * 65, by=keys[:1], lower=1),),
         (lc.GroupCount("x", by=(), lower=1),), (lc.GroupCount("x", by=keys, lower=1),),
         (lc.GroupCount("x", by=[keys[0]], lower=1),),

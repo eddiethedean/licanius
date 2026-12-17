@@ -406,7 +406,7 @@ def compile_model(
         origin = get_origin(primitive)
         if origin is list or (
             isinstance(primitive, type)
-            and (any(parent is base for parent in primitive.__mro__) or typing.is_typeddict(primitive))
+            and (issubclass(primitive, base) or typing.is_typeddict(primitive))
         ):
             nested = True
             break
@@ -648,7 +648,7 @@ class _NestedCompiler:
                 raise SchemaError("list length constraints are contradictory")
             node = ("list", minimum, maximum, self.annotation_node(*_bound_items(args[0]), parent_depth + 1))
             return ("nullable", nullable, node)
-        if isinstance(primitive, type) and any(ancestor is self.model_fields.base for ancestor in primitive.__mro__):
+        if isinstance(primitive, type) and issubclass(primitive, self.model_fields.base):
             self._validate_struct_metadata(metadata, field_level=field_level)
             model = self.model_node(primitive, depth=parent_depth + 1)
             return ("nullable", nullable, model)
