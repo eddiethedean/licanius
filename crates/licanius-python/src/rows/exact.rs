@@ -4,6 +4,7 @@ use arrow_buffer::i256;
 use licanius_core::exact::{
     Component, DecimalRowCheck, ExactKind, ExactRules, Finding, IntervalKind, TimeUnit,
 };
+use licanius_core::predicate::{ExactValue, representation_failure};
 use licanius_core::{CompiledSchema, ErrorCode};
 use pyo3::intern;
 use pyo3::prelude::*;
@@ -107,6 +108,30 @@ impl ExactRow {
         value: &Bound<'_, PyAny>,
         rule: &ExactRules,
     ) -> PyResult<Option<Finding>> {
+        self.inspect(value, rule, None)
+    }
+
+    pub(super) fn predicate_value(
+        &self,
+        value: &Bound<'_, PyAny>,
+        rule: &ExactRules,
+    ) -> PyResult<Option<ExactValue>> {
+        let mut canonical = None;
+        if self
+            .inspect(value, rule, Some(&mut canonical))?
+            .is_some_and(|finding| representation_failure(finding.code))
+        {
+            return Ok(None);
+        }
+        Ok(canonical)
+    }
+
+    fn inspect(
+        &self,
+        value: &Bound<'_, PyAny>,
+        rule: &ExactRules,
+        canonical: Option<&mut Option<ExactValue>>,
+    ) -> PyResult<Option<Finding>> {
         let py = value.py();
         let result = match (self, rule.layout().kind) {
             (Self::Date, kind @ (ExactKind::Date32 | ExactKind::Date64)) => {
@@ -121,6 +146,7 @@ impl ExactRow {
                 } else {
                     days
                 };
+                remember(canonical, ExactValue::Ticks(ticks));
                 rule.check_ticks(ticks)
             }
             (Self::Time, ExactKind::Time32(unit) | ExactKind::Time64(unit)) => {
@@ -134,7 +160,7 @@ impl ExactRow {
                 let Some(micros) = clock_micros(value)? else {
                     return out_of_range();
                 };
-                check_micros(micros, unit, rule)
+                check_micros(micros, unit, rule, canonical)
             }
             (Self::Duration, ExactKind::Duration(unit)) => {
                 let Ok(value) = value.cast_exact::<PyDelta>() else {
@@ -144,7 +170,7 @@ impl ExactRow {
                 let micros = i128::from(attribute(value, intern!(py, "days"))?) * DAY_US
                     + i128::from(attribute(value, intern!(py, "seconds"))?) * 1_000_000
                     + i128::from(attribute(value, intern!(py, "microseconds"))?);
-                check_micros(micros, unit, rule)
+                check_micros(micros, unit, rule, canonical)
             }
             (Self::Timestamp { utc }, ExactKind::Timestamp(unit)) => {
                 let Ok(value) = value.cast_exact::<PyDateTime>() else {
@@ -163,7 +189,7 @@ impl ExactRow {
                 else {
                     return out_of_range();
                 };
-                check_micros(i128::from(days) * DAY_US + micros, unit, rule)
+                check_micros(i128::from(days) * DAY_US + micros, unit, rule, canonical)
             }
             (
                 Self::Decimal {
@@ -178,7 +204,15 @@ impl ExactRow {
                 if !value.get_type().is(class.bind(py)) {
                     return mismatch();
                 }
-                return check_decimal(value, quantum.bind(py), precision, scale, rule, *check);
+                return check_decimal(
+                    value,
+                    quantum.bind(py),
+                    precision,
+                    scale,
+                    rule,
+                    *check,
+                    canonical,
+                );
             }
             (Self::Interval { class }, ExactKind::Interval(kind)) => {
                 if !value.get_type().is(class.bind(py)) {
@@ -205,6 +239,7 @@ impl ExactRow {
                 if overflowed {
                     return out_of_range();
                 }
+                remember(canonical, ExactValue::Interval(parts));
                 rule.check_interval(parts)
             }
             _ => {
@@ -295,7 +330,18 @@ fn clock_micros(value: &Bound<'_, PyAny>) -> PyResult<Option<i128>> {
     )))
 }
 
-fn check_micros(micros: i128, unit: TimeUnit, rule: &ExactRules) -> Option<Finding> {
+fn remember(slot: Option<&mut Option<ExactValue>>, value: ExactValue) {
+    if let Some(slot) = slot {
+        *slot = Some(value);
+    }
+}
+
+fn check_micros(
+    micros: i128,
+    unit: TimeUnit,
+    rule: &ExactRules,
+    canonical: Option<&mut Option<ExactValue>>,
+) -> Option<Finding> {
     // Widen before multiplying. Python's datetime/timedelta component ranges
     // are bounded well below the widened intermediate's i128 domain.
     let numerator = micros * i128::from(unit.ticks_per_second());
@@ -303,7 +349,10 @@ fn check_micros(micros: i128, unit: TimeUnit, rule: &ExactRules) -> Option<Findi
         return Some(ErrorCode::PrecisionLoss.into());
     }
     match i64::try_from(numerator / 1_000_000) {
-        Ok(ticks) => rule.check_ticks(ticks),
+        Ok(ticks) => {
+            remember(canonical, ExactValue::Ticks(ticks));
+            rule.check_ticks(ticks)
+        }
         Err(_) => Some(ErrorCode::OutOfRange.into()),
     }
 }
@@ -315,6 +364,7 @@ fn check_decimal(
     scale: i32,
     rule: &ExactRules,
     check: DecimalRowCheck,
+    canonical: Option<&mut Option<ExactValue>>,
 ) -> PyResult<Option<Finding>> {
     let py = value.py();
     if !value
@@ -338,15 +388,16 @@ fn check_decimal(
     // For a finite Decimal at exponent -scale, adjusted() is the
     // coefficient's digit count minus 1 and scale, including signed zero.
     // The precision check above also bounds the declared storage width.
-    if matches!(check, DecimalRowCheck::Domain) {
+    if canonical.is_none() && matches!(check, DecimalRowCheck::Domain) {
         return Ok(None);
     }
-    if matches!(check, DecimalRowCheck::Nonnegative) {
+    if canonical.is_none() && matches!(check, DecimalRowCheck::Nonnegative) {
         let negative = value.call_method0(intern!(py, "is_signed"))?.is_truthy()?
             && !value.call_method0(intern!(py, "is_zero"))?.is_truthy()?;
         return Ok(negative.then_some(ErrorCode::LowerBound.into()));
     }
-    if matches!(check, DecimalRowCheck::MultipleOfFive)
+    if canonical.is_none()
+        && matches!(check, DecimalRowCheck::MultipleOfFive)
         && let Some(digit) = fixed_point_last_digit(value, scale)?
     {
         return Ok((digit % 5 != 0).then_some(ErrorCode::NotMultipleOf.into()));
@@ -360,7 +411,7 @@ fn check_decimal(
     if digits.len() > usize::from(precision) {
         return Ok(Some(ErrorCode::OutOfRange.into()));
     }
-    if matches!(check, DecimalRowCheck::MultipleOfFive) {
+    if canonical.is_none() && matches!(check, DecimalRowCheck::MultipleOfFive) {
         // The exact Decimal tuple has at least one digit. Divisibility of
         // the coefficient depends on its last digit regardless of its sign.
         let last = digits.get_item(digits.len() - 1)?.extract::<u8>()?;
@@ -372,7 +423,9 @@ fn check_decimal(
         coefficient =
             coefficient * i256::from_i128(10) + i256::from_i128(i128::from(digit.extract::<u8>()?));
     }
-    Ok(rule.check_decimal(if negative { -coefficient } else { coefficient }))
+    let coefficient = if negative { -coefficient } else { coefficient };
+    remember(canonical, ExactValue::Decimal(coefficient));
+    Ok(rule.check_decimal(coefficient))
 }
 
 fn fixed_point_last_digit(value: &Bound<'_, PyAny>, scale: i32) -> PyResult<Option<u8>> {

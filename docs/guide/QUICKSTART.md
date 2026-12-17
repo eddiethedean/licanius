@@ -1,4 +1,4 @@
-# Start with Licanius 0.9.0
+# Start with Licanius 0.10.0
 
 Compile one schema and reuse it to check batches. Choose the route that matches your existing data. Save your chosen example as `validate_readings.py` and run `python validate_readings.py` in the environment where you installed Licanius.
 
@@ -9,7 +9,7 @@ Compile one schema and reuse it to check batches. Choose the route that matches 
 | Arrow columns stored as UTF-8 or Large UTF-8 | [Explicit Arrow text conversion](../phases/0.9.md#1-installed-order-workflow) | Licanius and PyArrow for this example |
 | UTF-8 bytes containing one array of flat objects | [Flat JSON](#flat-json) | Licanius |
 
-[Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md) · [Nested order example](#nested-records) · [Timestamp and Decimal256 ledger](../phases/0.8.md#1-installed-ledger-workflow)
+[Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md) · [Nested order example](#nested-records) · [Compare fields within a record or list item](PREDICATES.md) · [Timestamp and Decimal256 ledger](../phases/0.8.md#1-installed-ledger-workflow)
 
 If you already have a compatible CPU Arrow producer, `validate_arrow_text` can return a report without importing PyArrow. Returning a typed table with `coerce_arrow_text` requires PyArrow. [Arrow text options](ARROW.md#explicit-arrow-text-conversion)
 

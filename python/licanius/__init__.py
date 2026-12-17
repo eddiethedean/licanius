@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 
 from . import _native as _native
 from . import _schema_cache
+from ._predicates import AllOf, AnyOf, Compare, FieldRef, ItemPredicate, Not, RowPredicate, lower_predicates
 from ._exact import (
     Date32, Date64, Time32, Time64, Timestamp, Duration, YearMonthInterval, DayTimeInterval,
     MonthDayNanoInterval, Decimal32, Decimal64, Decimal128, Decimal256, Ticks, Coefficient, Component,
@@ -165,6 +166,11 @@ class ValidationIssue:
         """Name of the first failing interval component, when applicable."""
         return None
 
+    @property
+    def rule_id(self) -> str | None:
+        """Declared ID for a predicate finding."""
+        return None
+
     def render_path(self) -> str:
         """Render the typed path with escaping and a 256-byte UTF-8 limit."""
         return _native.render_issue_path(self.path, self.path_truncated)
@@ -174,6 +180,11 @@ class ValidationIssue:
 class _NestedValidationIssue(ValidationIssue):
     path: tuple[str | int, ...] = ()
     path_truncated: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _PredicateValidationIssue(_NestedValidationIssue):
+    rule_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -847,8 +858,13 @@ class ValidationModel:
         raise TypeError("ValidationModel classes declare schemas and cannot be instantiated")
 
     @classmethod
-    def compile(cls) -> CompiledSchema:
-        return _schema_cache.get_or_compile(cls)
+    def compile(cls, *, predicates: tuple[RowPredicate | ItemPredicate, ...] = ()) -> CompiledSchema:
+        if type(predicates) is tuple and not predicates:
+            return _schema_cache.get_or_compile(cls)
+        from ._compiler import compile_model
+
+        native, names, aliases = compile_model(cls, ValidationModel, lower_predicates(predicates))
+        return CompiledSchema(native, names, cls.__name__, annotation_aliases=aliases)
 
     @classmethod
     def _compile_uncached(cls) -> CompiledSchema:
@@ -877,6 +893,7 @@ def _restore_report_state(
 
 
 __all__ = [
+    "AllOf", "AnyOf", "Compare", "FieldRef", "ItemPredicate", "Not", "RowPredicate",
     "Date32", "Date64", "Time32", "Time64", "Timestamp", "Duration", "YearMonthInterval",
     "DayTimeInterval", "MonthDayNanoInterval", "Decimal32", "Decimal64", "Decimal128",
     "Decimal256", "Ticks", "Coefficient", "Component",

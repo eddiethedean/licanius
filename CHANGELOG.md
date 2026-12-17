@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+
+- Add typed comparisons and compound predicates over fields in a row or fields of the same list item.
+- Report each failed predicate at its scope with the declared rule ID and deterministic capped details across Python, JSON, and Arrow.
+- See the [typed predicate guide](docs/guide/PREDICATES.md) and [release notes](docs/releases/0.10.0.md).
+
 ## 0.9.0
 
 Published on December 16, 2026 to PyPI, crates.io, and GitHub. All eight PyPI distributions and the public installation and documentation smoke test were verified. [Publication and verified artifacts](docs/releases/0.9.0.md#publication)

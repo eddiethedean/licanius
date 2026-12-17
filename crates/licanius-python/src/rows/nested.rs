@@ -3,9 +3,11 @@
 use std::mem::size_of;
 
 use licanius_core::nested::{MAX_SCHEMA_DEPTH, NestedIssue, NestedSchema, Node, Segment};
+use licanius_core::predicate::{Capture, Operand, Scope, representation_failure};
 use licanius_core::{CompiledSchema, ErrorCode, FailureCounts, ScalarValue};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyString};
+use std::cmp::Ordering;
 
 use super::text::TextScratch;
 use super::workspace::bounded_extra_name;
@@ -28,17 +30,23 @@ struct DictEntry {
     replacement: Option<Py<PyAny>>,
 }
 
+type RowOperand = Operand<Py<PyAny>>;
+
 struct Workspace {
     issues: Vec<NestedIssue>,
     path: Vec<Segment>,
     pending: Vec<PendingExtra>,
     slots: Vec<Option<DictEntry>>,
+    row_operands: Vec<RowOperand>,
+    item_operands: Vec<RowOperand>,
+    predicate_bytes: usize,
     counts: Option<FailureCounts>,
     text: TextScratch,
     error_count: u64,
     rows_examined: u64,
     max_errors: usize,
     managed_bytes: usize,
+    predicates: bool,
 }
 
 pub(crate) struct WorkspaceLayout {
@@ -50,10 +58,12 @@ pub(crate) struct WorkspaceLayout {
     pub(crate) summary_bytes: usize,
     pub(crate) text_scratch_bytes: usize,
     pub(crate) exact_arithmetic_bytes: usize,
+    pub(crate) predicate_bytes: usize,
     sample_capacity: usize,
     path_capacity: usize,
     extra_capacity: usize,
     field_capacity: usize,
+    operand_slots: (usize, usize),
 }
 
 pub(crate) struct NestedRows<'a>(pub(crate) &'a NestedSchema);
@@ -93,7 +103,11 @@ impl NestedRows<'_> {
         summarize: bool,
     ) -> PyResult<WorkspaceLayout> {
         let report = size_of::<Workspace>();
-        let path_capacity = path_slots(cap);
+        let path_capacity = if compiled.predicates().is_some() {
+            PATH_CAPACITY
+        } else {
+            path_slots(cap)
+        };
         let samples = cap
             .checked_mul(size_of::<NestedIssue>())
             .and_then(|bytes| bytes.checked_add(path_capacity * size_of::<Segment>()))
@@ -116,6 +130,11 @@ impl NestedRows<'_> {
         let text = TextScratch::required_bytes(compiled)
             .ok_or_else(|| schema_error("nested text workspace size overflow"))?;
         let exact_arithmetic = licanius_core::exact::arithmetic_bytes(compiled);
+        let operand_slots = compiled
+            .predicates()
+            .map_or((0, 0), |plan| plan.host_operand_slots());
+        let predicate_bytes = operand_bytes(compiled, operand_slots)
+            .ok_or_else(|| schema_error("nested predicate workspace size overflow"))?;
         let required = [
             report,
             samples,
@@ -124,6 +143,7 @@ impl NestedRows<'_> {
             summary,
             text,
             exact_arithmetic,
+            predicate_bytes,
         ]
         .into_iter()
         .try_fold(0usize, usize::checked_add)
@@ -137,10 +157,12 @@ impl NestedRows<'_> {
             summary_bytes: summary,
             text_scratch_bytes: text,
             exact_arithmetic_bytes: exact_arithmetic,
+            predicate_bytes,
             sample_capacity: cap,
             path_capacity,
             extra_capacity,
             field_capacity,
+            operand_slots,
         })
     }
 
@@ -255,11 +277,7 @@ impl NestedRows<'_> {
                 .checked_add(1)
                 .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
         }
-        let report = self.report(
-            py,
-            &workspace,
-            licanius_core::exact::arithmetic_bytes(config.schema),
-        )?;
+        let report = self.report(py, &workspace, config.schema)?;
         let output_rows = if workspace.error_count == 0 {
             staged.or_else(|| output_source.cloned()).map(Bound::unbind)
         } else {
@@ -348,6 +366,14 @@ impl NestedRows<'_> {
                 valid = false;
             }
         }
+        let scope = config.schema.predicates().and_then(|plan| {
+            if path_len == 0 {
+                Some(plan.row())
+            } else {
+                plan.item(&workspace.path[..path_len])
+            }
+        });
+        let position = workspace.issues.len();
         let mut any_changed = false;
         for (index, field) in fields.iter().enumerate() {
             workspace.descend(path_len, Segment::Field(field.name_id))?;
@@ -358,6 +384,36 @@ impl NestedRows<'_> {
                 valid = false;
                 continue;
             };
+            if let Some(plan) = config.schema.predicates()
+                && let Some((is_row, capture)) = plan.capture(&workspace.path[..=path_len])
+            {
+                let value = entry.value.bind(value.py());
+                match capture {
+                    Capture::Leaf {
+                        slot,
+                        leaf,
+                        nullable,
+                    } => {
+                        let operand = if value.is_none() {
+                            if *nullable {
+                                Operand::Null
+                            } else {
+                                Operand::Unavailable
+                            }
+                        } else {
+                            Self::operand::<COERCE>(value, *leaf, config, &mut workspace.text)?
+                        };
+                        workspace.operands_mut(is_row)[*slot] = operand;
+                    }
+                    Capture::NullableStruct(slots) if value.is_none() => {
+                        let operands = workspace.operands_mut(is_row);
+                        for &slot in slots {
+                            operands[slot] = Operand::Null;
+                        }
+                    }
+                    Capture::NullableStruct(_) => {}
+                }
+            }
             let (child_valid, replacement) = self.scan_node::<COERCE, OUTPUT>(
                 &field.node,
                 entry.value.bind(value.py()),
@@ -377,6 +433,10 @@ impl NestedRows<'_> {
             workspace.slots[slot_index] = Some(entry);
         }
         workspace.retain_extras(pending_start, root_field, path_len, value.py())?;
+        if let Some(scope) = scope {
+            valid &=
+                workspace.finish_predicates(value.py(), scope, root_field, path_len, position)?;
+        }
         leave_container(active, path_len);
         if !valid || !build_output || !any_changed {
             return Ok((valid, None));
@@ -561,12 +621,65 @@ impl NestedRows<'_> {
         }
     }
 
+    fn operand<const COERCE: bool>(
+        value: &Bound<'_, PyAny>,
+        index: usize,
+        config: RowValidationConfig<'_>,
+        scratch: &mut TextScratch,
+    ) -> PyResult<RowOperand> {
+        #[cfg(test)]
+        crate::dispatch::predicate_tests::count_python_operand();
+        let field = config
+            .schema
+            .field(index)
+            .ok_or_else(|| internal_error("unknown predicate leaf"))?;
+        if let Some(exact) = config.schema.exact_rules(index) {
+            if COERCE && let Ok(token) = value.cast_exact::<PyString>() {
+                if token.as_any().len()? > 128 {
+                    return Ok(Operand::Unavailable);
+                }
+                let parsed = token.to_str().ok().and_then(|text| {
+                    licanius_core::text_conversion::parse_predicate(text, exact, true).ok()
+                });
+                return Ok(
+                    parsed.map_or(Operand::Unavailable, |value| Operand::Exact(value.into()))
+                );
+            }
+            let prepared = config.exact_rows[index]
+                .as_ref()
+                .ok_or_else(|| internal_error("missing exact predicate representation"))?;
+            return Ok(prepared
+                .predicate_value(value, exact)?
+                .map_or(Operand::Unavailable, Operand::Exact));
+        }
+        let primitive = field.spec().primitive;
+        if primitive.is_variable() {
+            return Ok(
+                if scratch
+                    .validate(value, field)?
+                    .is_some_and(representation_failure)
+                {
+                    Operand::Unavailable
+                } else {
+                    Operand::Text(value.clone().unbind())
+                },
+            );
+        }
+        let extracted = if COERCE && let Ok(string) = value.cast_exact::<PyString>() {
+            super::scalar::parse_text_string(string, primitive)
+        } else {
+            super::scalar::extract_python_scalar(value, primitive, COERCE).map(|(value, _)| value)
+        };
+        Ok(extracted.map_or(Operand::Unavailable, |value| Operand::scalar(field, value)))
+    }
+
     fn report(
         &self,
         py: Python<'_>,
         workspace: &Workspace,
-        exact_arithmetic_bytes: usize,
+        schema: &CompiledSchema,
     ) -> PyResult<Py<PyDict>> {
+        let exact_arithmetic_bytes = licanius_core::exact::arithmetic_bytes(schema);
         let report = PyDict::new(py);
         set_validation_report_summary(
             &report,
@@ -595,6 +708,7 @@ impl NestedRows<'_> {
             report.set_item("exact_arithmetic_bytes", exact_arithmetic_bytes)?;
         }
         report.set_item("text_scratch_bytes", workspace.text.bytes())?;
+        report.set_item("predicate_bytes", workspace.predicate_bytes)?;
         report.set_item("row_mode", true)?;
         report.set_item(
             "effective_workers",
@@ -602,7 +716,7 @@ impl NestedRows<'_> {
         )?;
         report.set_item(
             "errors",
-            render_nested_issues(py, self.0, &workspace.issues)?,
+            render_nested_issues(py, self.0, &workspace.issues, schema.predicates())?,
         )?;
         if let Some(summary) = &workspace.counts {
             report.set_item(
@@ -619,6 +733,12 @@ impl NestedRows<'_> {
 
 fn path_slots(max_errors: usize) -> usize {
     if max_errors == 0 { 0 } else { PATH_CAPACITY }
+}
+
+fn operand_bytes(schema: &CompiledSchema, (row, item): (usize, usize)) -> Option<usize> {
+    row.checked_add(item)?
+        .checked_mul(size_of::<RowOperand>())?
+        .checked_add(licanius_core::predicate::stack_bytes(schema))
 }
 
 impl Workspace {
@@ -663,17 +783,36 @@ impl Workspace {
         let text = TextScratch::try_new(config.schema).map_err(|_| {
             pyo3::exceptions::PyMemoryError::new_err("could not reserve nested scalar text scratch")
         })?;
+        let reserve_operands = |count| {
+            let mut slots = Vec::new();
+            slots
+                .try_reserve_exact(count)
+                .map_err(|_| memory_budget_error(py, plan.required_bytes, config.memory_budget))?;
+            slots.resize_with(count, || Operand::Unavailable);
+            Ok::<_, PyErr>(slots)
+        };
+        let row_operands = reserve_operands(plan.operand_slots.0)?;
+        let item_operands = reserve_operands(plan.operand_slots.1)?;
+        let predicate_bytes = operand_bytes(
+            config.schema,
+            (row_operands.capacity(), item_operands.capacity()),
+        )
+        .ok_or_else(|| schema_error("nested predicate workspace size overflow"))?;
         let mut workspace = Self {
             issues,
             path,
             pending,
             slots,
+            row_operands,
+            item_operands,
+            predicate_bytes,
             counts,
             text,
             error_count: 0,
             rows_examined: 0,
             max_errors: config.max_errors,
             managed_bytes: 0,
+            predicates: config.schema.predicates().is_some(),
         };
         workspace.managed_bytes = workspace
             .checked_bytes(plan.exact_arithmetic_bytes)
@@ -708,7 +847,67 @@ impl Workspace {
             )?
             .checked_add(self.counts.as_ref().map_or(0, FailureCounts::bytes))?
             .checked_add(self.text.bytes())?
-            .checked_add(exact_arithmetic_bytes)
+            .checked_add(exact_arithmetic_bytes)?
+            .checked_add(self.predicate_bytes)
+    }
+
+    fn operands_mut(&mut self, is_row: bool) -> &mut [RowOperand] {
+        if is_row {
+            &mut self.row_operands
+        } else {
+            &mut self.item_operands
+        }
+    }
+
+    fn clear_operands(&mut self, scope: &Scope, is_row: bool) {
+        self.operands_mut(is_row)[..scope.references().len()].fill_with(|| Operand::Unavailable);
+    }
+
+    fn finish_predicates(
+        &mut self,
+        py: Python<'_>,
+        scope: &Scope,
+        field: Option<u32>,
+        depth: usize,
+        position: usize,
+    ) -> PyResult<bool> {
+        let is_row = depth == 0;
+        let operands = self.operands_mut(is_row);
+        let mut findings = [(0, ErrorCode::PredicateFailed); 128];
+        let mut count = 0;
+        scope.evaluate(
+            |op, a, b| {
+                operands[a]
+                    .as_ref()
+                    .compare(operands[b].as_ref(), op, |left, right| {
+                        Ok::<_, PyErr>(if left.bind(py).eq(right.bind(py))? {
+                            Ordering::Equal
+                        } else {
+                            Ordering::Less
+                        })
+                    })
+            },
+            |id, code| {
+                findings[count] = (id, code);
+                count += 1;
+                Ok(())
+            },
+        )?;
+        self.clear_operands(scope, is_row);
+        for &(_, code) in &findings[..count] {
+            self.count(field, code)?;
+        }
+        if count != 0 && position < self.max_errors {
+            let template = self.issue(field, findings[0].1, depth);
+            crate::reports::insert_scope_issues(
+                &mut self.issues,
+                position,
+                self.max_errors,
+                &template,
+                &findings[..count],
+            );
+        }
+        Ok(count == 0)
     }
 
     fn count(&mut self, field: Option<u32>, code: ErrorCode) -> PyResult<()> {
@@ -734,7 +933,7 @@ impl Workspace {
                 "nested path exceeds compiled depth limit",
             ));
         }
-        if self.can_retain() {
+        if self.predicates || self.can_retain() {
             self.path[depth] = segment;
         }
         Ok(())
@@ -751,6 +950,7 @@ impl Workspace {
             path_len: depth as u8,
             extra_name: None,
             component: None,
+            rule: None,
         }
     }
 

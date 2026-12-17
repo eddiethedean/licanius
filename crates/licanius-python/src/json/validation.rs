@@ -483,6 +483,7 @@ impl JsonWorkspace {
             json_state: json_state.checked_add(licanius_core::exact::arithmetic_bytes(schema))?,
             nested_path_bytes: 0,
             member_span_bytes: 0,
+            predicate_bytes: 0,
             text_scratch: PatternScratch::required_bytes(schema.max_pattern_states())?,
         })
     }

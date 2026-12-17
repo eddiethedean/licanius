@@ -5,9 +5,14 @@ use pyo3::types::{PyAny, PyDict, PyList};
 use crate::errors::{
     NativeInvalidOptionError, NativeMemoryBudgetError, NativeUnsupportedInputError, invalid_option,
 };
-use crate::native_schema::{NativeFieldDeclaration, NativeSchema, NativeStorageDeclaration};
+use crate::native_schema::{
+    NativeFieldDeclaration, NativePredicate, NativeSchema, NativeStorageDeclaration,
+};
 use crate::rows::{self, RowInput, RowValidationConfig, RowWorkspaceLayout, RowWorkspaceMode};
 use crate::{arrow, json, validate_count};
+
+#[cfg(test)]
+pub(crate) mod predicate_tests;
 
 #[derive(Default)]
 struct EstimateFields {
@@ -21,6 +26,7 @@ struct EstimateFields {
     summary_bytes: usize,
     text_scratch_bytes: usize,
     exact_arithmetic_bytes: usize,
+    predicate_bytes: usize,
     effective_workers_upper_bound: usize,
     estimate: &'static str,
     route_fields: [Option<(&'static str, usize)>; 5],
@@ -60,6 +66,9 @@ fn workspace_estimate_to_dict(
         fields.effective_workers_upper_bound,
     )?;
     output.set_item("estimate", fields.estimate)?;
+    if fields.predicate_bytes != 0 {
+        output.set_item("predicate_bytes", fields.predicate_bytes)?;
+    }
     for (name, value) in fields.route_fields.into_iter().flatten() {
         output.set_item(name, value)?;
     }
@@ -116,7 +125,7 @@ impl WorkspaceRequest {
 #[pymethods]
 impl NativeSchema {
     #[new]
-    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None))]
+    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None))]
     fn new(
         py: Python<'_>,
         fields: Vec<NativeFieldDeclaration>,
@@ -124,13 +133,33 @@ impl NativeSchema {
         scalar_rules: Option<&Bound<'_, PyList>>,
         nested_tree: Option<&Bound<'_, PyAny>>,
         exact_rules: Option<&Bound<'_, PyList>>,
+        predicates: Option<Vec<NativePredicate<'_>>>,
     ) -> PyResult<Self> {
-        Self::from_declarations(py, fields, storage, scalar_rules, nested_tree, exact_rules)
+        Self::from_declarations(
+            py,
+            fields,
+            storage,
+            scalar_rules,
+            nested_tree,
+            exact_rules,
+            predicates,
+        )
     }
 
     #[getter]
     fn prepared_scalar_bytes(&self) -> usize {
         self.schema.prepared_scalar_bytes()
+    }
+
+    #[getter]
+    fn prepared_predicate_bytes(&self) -> usize {
+        self.schema
+            .predicates()
+            .map_or(0, licanius_core::predicate::Plan::retained_bytes)
+            + self
+                .flat_predicate_host
+                .as_ref()
+                .map_or(0, |host| host.flat_heap_bytes())
     }
 
     #[pyo3(signature = (max_errors=100, mode="arrow", workers=1, summarize=false, *, large_string_cache=false))]
@@ -155,7 +184,7 @@ impl NativeSchema {
                 self.require_json_schema(output || mode == "json_coerce")?;
                 let plan = json::estimate_workspace(
                     &self.schema,
-                    nested,
+                    self.host_tree().map(|nested| &nested.logical),
                     max_errors,
                     output,
                     large_string_cache,
@@ -172,6 +201,7 @@ impl NativeSchema {
                     conversion_bytes: plan.conversion,
                     text_scratch_bytes: plan.text_scratch,
                     estimate: "exact_for_reserved_json_vectors",
+                    predicate_bytes: plan.predicate_bytes,
                     route_fields: [
                         Some(("json_string_scratch_bytes", plan.json_string)),
                         Some(("json_duplicate_key_bytes", plan.json_keys)),
@@ -201,6 +231,7 @@ impl NativeSchema {
                             &self.schema,
                         ),
                         estimate: "exact_for_nested_serial_traversal",
+                        predicate_bytes: plan.predicate_bytes,
                         route_fields: [
                             Some(("nested_path_bytes", plan.path_bytes)),
                             None,
@@ -238,7 +269,7 @@ impl NativeSchema {
                             Some(("dictionary_cache_bytes", plan.dictionary_cache_bytes)),
                             Some(("partition_bytes", plan.partition_bytes)),
                             Some(("scheduler_bytes", plan.scheduler_bytes)),
-                            None,
+                            Some(("predicate_bytes", plan.predicate_bytes)),
                         ],
                         ..EstimateFields::serial()
                     }
@@ -246,7 +277,7 @@ impl NativeSchema {
             }
             WorkspaceRequest::Rows { output, summarize } => {
                 self.row_schema.require_supported_rows()?;
-                if let Some(nested) = nested {
+                if let Some(nested) = self.host_tree().map(|tree| &tree.logical) {
                     let plan = rows::nested::NestedRows(nested).estimate_workspace(
                         &self.schema,
                         max_errors,
@@ -262,6 +293,7 @@ impl NativeSchema {
                         text_scratch_bytes: plan.text_scratch_bytes,
                         exact_arithmetic_bytes: plan.exact_arithmetic_bytes,
                         estimate: "exact_for_reserved_nested_vectors",
+                        predicate_bytes: plan.predicate_bytes,
                         ..EstimateFields::serial()
                     }
                 } else {
@@ -321,7 +353,7 @@ impl NativeSchema {
                     Some(("report_fill_bytes", plan.report_fill_bytes)),
                     Some(("partition_bytes", plan.partition_bytes)),
                     Some(("scheduler_bytes", plan.scheduler_bytes)),
-                    None,
+                    Some(("predicate_bytes", plan.predicate_bytes)),
                     None,
                 ],
                 ..EstimateFields::serial()
@@ -454,7 +486,7 @@ impl NativeSchema {
                 "coerce_rows requires an exact list of dictionaries",
             )
         })?;
-        if let Some(nested) = &self.nested {
+        if let Some(nested) = self.host_tree() {
             return rows::nested::NestedRows(&nested.logical).normalize(
                 rows,
                 request.max_rows,
@@ -477,7 +509,7 @@ impl NativeSchema {
         validate_count(max_errors)?;
         json::validate(
             &self.schema,
-            self.nested.as_ref(),
+            self.host_tree(),
             self.python_keys.field_keys(),
             source,
             json::JsonOptions {
@@ -503,9 +535,12 @@ impl NativeSchema {
     ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
         self.require_json_schema(true)?;
         validate_count(max_errors)?;
+        if self.flat_predicate_host.is_some() && large_string_cache {
+            return Err(json::large_string_cache_unavailable());
+        }
         json::validate(
             &self.schema,
-            self.nested.as_ref(),
+            self.host_tree(),
             self.python_keys.field_keys(),
             source,
             json::JsonOptions {
@@ -540,6 +575,9 @@ impl NativeSchema {
 
 impl NativeSchema {
     fn require_json_schema(&self, coerce: bool) -> PyResult<()> {
+        if self.flat_predicate_host.is_some() {
+            json::check_supported_schema(&self.schema)?;
+        }
         if self.schema.has_exact_rules()
             && (!coerce
                 || (0..self.schema.fields().len())
@@ -560,7 +598,7 @@ impl NativeSchema {
     ) -> PyResult<Py<PyDict>> {
         self.row_schema.require_supported_rows()?;
         let config = self.row_config(request);
-        match &self.nested {
+        match self.host_tree() {
             Some(nested) => {
                 rows::nested::NestedRows(&nested.logical).validate(input, config, request.coerce)
             }

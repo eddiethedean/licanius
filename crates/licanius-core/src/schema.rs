@@ -176,6 +176,7 @@ pub struct CompiledSchema {
     max_staging_bytes: usize,
     prepared_scalar_bytes: usize,
     exact_rules: Vec<Option<Box<ExactRules>>>,
+    predicates: Option<Box<crate::predicate::Plan>>,
 }
 
 impl CompiledSchema {
@@ -324,7 +325,16 @@ impl CompiledSchema {
             max_staging_bytes,
             prepared_scalar_bytes,
             exact_rules: Vec::new(),
+            predicates: None,
         })
+    }
+
+    pub fn set_predicates(&mut self, plan: crate::predicate::Plan) {
+        self.predicates = Some(Box::new(plan));
+    }
+
+    pub fn predicates(&self) -> Option<&crate::predicate::Plan> {
+        self.predicates.as_deref()
     }
 
     pub fn fields(&self) -> &[FieldSpec] {

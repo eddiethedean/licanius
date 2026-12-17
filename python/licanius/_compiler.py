@@ -4,13 +4,9 @@ import inspect
 import math
 import struct
 import types
-from datetime import date
 import typing
+from datetime import date
 from typing import Annotated, ClassVar, TypeGuard, get_args, get_origin
-
-from ._exact_compiler import ExactDeclaration, is_marker, lower_exact
-from ._annotations import _check_typed_dict_annotations, _resolved_type_hints
-from ._scalar_compiler import BUDGET, VARIABLE, _ScalarRules, is_scalar_rule, lower_scalar_rules
 
 from . import (
     Binary,
@@ -19,36 +15,46 @@ from . import (
     Component,
     Dictionary,
     Eq,
+    ExactByteLength,
+    ExactLength,
     Float32,
     Float64,
     Ge,
     Gt,
+    Int8,
     Int16,
     Int32,
     Int64,
-    Int8,
     Le,
     Lt,
-    ExactLength,
-    MaxLength,
     Max,
-    MinLength,
-    MinByteLength,
     MaxByteLength,
-    ExactByteLength,
+    MaxLength,
     Min,
+    MinByteLength,
+    MinLength,
     MultipleOf,
     Ne,
     Nullable,
     Range,
     RunEndEncoded,
     SchemaError,
+    UInt8,
     UInt16,
     UInt32,
     UInt64,
-    UInt8,
     Utf8,
     _native,
+)
+from ._annotations import _check_typed_dict_annotations, _resolved_type_hints
+from ._exact_compiler import ExactDeclaration, is_marker, lower_exact
+from ._predicates import _PredicateDeclaration
+from ._scalar_compiler import (
+    BUDGET,
+    VARIABLE,
+    _ScalarRules,
+    is_scalar_rule,
+    lower_scalar_rules,
 )
 
 
@@ -294,7 +300,7 @@ def _scalar_alias(primitive: object) -> str | None:
 
 
 def compile_model(
-    model: type, base: type,
+    model: type, base: type, predicates: list[_PredicateDeclaration] | None = None,
 ) -> tuple[_native.NativeSchema, tuple[str, ...], tuple[str | None, ...]]:
     if model is base:
         raise SchemaError("ValidationModel itself has no fields")
@@ -342,6 +348,7 @@ def compile_model(
                 compiler.leaf_rules if any(compiler.leaf_rules) else None,
                 tree,
                 compiler.leaf_exact if any(compiler.leaf_exact) else None,
+                predicates,
             )
         except MemoryError:
             raise
@@ -405,6 +412,7 @@ def compile_model(
         native = _native.NativeSchema(
             fields, storage, scalar_rules if any(scalar_rules) else None,
             exact_rules=exact_rules if any(exact_rules) else None,
+            predicates=predicates,
         )
     except MemoryError:
         raise

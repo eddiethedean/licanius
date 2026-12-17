@@ -44,11 +44,17 @@ def test_public_types_support_source_lookup_and_original_pickle_names():
         "YearMonthInterval", "DayTimeInterval", "MonthDayNanoInterval",
         "Decimal32", "Decimal64", "Decimal128", "Decimal256", "Ticks", "Coefficient", "Component",
     )
-    assert sorted(licanius.__all__) == sorted(exports + exact_exports)
-    for name in exports + exact_exports:
+    predicate_exports = ("AllOf", "AnyOf", "Compare", "FieldRef", "ItemPredicate", "Not", "RowPredicate")
+    assert sorted(licanius.__all__) == sorted(exports + exact_exports + predicate_exports)
+    for name in exports + exact_exports + predicate_exports:
         value = getattr(licanius, name)
         if isinstance(value, type):
-            assert value.__module__ == ("licanius._exact" if name in exact_exports else "licanius")
+            owner = "licanius"
+            if name in exact_exports:
+                owner = "licanius._exact"
+            elif name in predicate_exports:
+                owner = "licanius._predicates"
+            assert value.__module__ == owner
             assert value.__qualname__ == name
             assert f"class {name}" in getsource(value)
             assert pickle.loads(pickle.dumps(value)) is value
@@ -107,7 +113,7 @@ SUMMARY = ("summarize", False)
 @pytest.mark.parametrize(
     ("method", "argument", "options"),
     [
-        ("compile", None, ()),
+        ("compile", None, (("predicates", ()),)),
         ("clear_schema_cache", None, ()),
         ("estimate_workspace", None, (("max_errors", 100), ("mode", "arrow"), ("workers", 1), SUMMARY, ("large_string_cache", False), ("text_sources", None))),
         ("check_schema", "metadata", BASE_OPTIONS),

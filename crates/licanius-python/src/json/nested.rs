@@ -12,8 +12,10 @@ use licanius_core::nested::{
     CapturedName, Field, MAX_SCHEMA_DEPTH as MAX_PATH, NestedIssue, NestedSchema, Node,
     Segment as PathSegment,
 };
+use licanius_core::predicate::Capture;
 use licanius_core::scalar_conversion::{parse_json_number, parse_text_value};
 
+use super::predicate::Captured;
 use super::reader::{JsonReader, ObjectKeys, ReadError, ReaderWorkspace};
 use super::schema::OutputValue;
 use super::{JsonComponents, JsonError, is_numeric_or_bool};
@@ -72,6 +74,8 @@ pub(super) struct Workspace {
     pub(super) issues: Vec<NestedIssue>,
     pub(super) path: Vec<PathSegment>,
     slots: Vec<Option<ValueSpan>>,
+    row_operands: Vec<Captured>,
+    item_operands: Vec<Captured>,
     extras: Vec<u32>,
     pub(super) reader: ReaderWorkspace,
     pub(super) pattern: PatternScratch,
@@ -80,11 +84,28 @@ pub(super) struct Workspace {
     max_errors: usize,
     pub(super) managed_bytes: usize,
     pub(super) exact_bytes: usize,
+    predicate_stack_bytes: usize,
     pub(super) output_scratch: usize,
 }
 
-fn path_segments(max_errors: usize) -> usize {
-    if max_errors == 0 { 0 } else { MAX_PATH }
+fn path_segments(schema: &CompiledSchema, max_errors: usize) -> usize {
+    if max_errors == 0 && schema.predicates().is_none() {
+        0
+    } else {
+        MAX_PATH
+    }
+}
+
+fn operand_slots(schema: &CompiledSchema) -> (usize, usize) {
+    schema
+        .predicates()
+        .map_or((0, 0), |plan| plan.host_operand_slots())
+}
+
+fn operand_bytes(stack: usize, (row, item): (usize, usize)) -> Option<usize> {
+    row.checked_add(item)?
+        .checked_mul(size_of::<Captured>())?
+        .checked_add(stack)
 }
 
 pub(super) fn estimate_workspace(
@@ -105,7 +126,7 @@ pub(super) fn estimate_workspace(
         .checked_sub(sample_path_bytes)
         .ok_or("nested sample workspace size overflow")?;
     let nested_path_bytes = sample_path_bytes
-        .checked_add(path_segments(max_errors) * size_of::<PathSegment>())
+        .checked_add(path_segments(schema, max_errors) * size_of::<PathSegment>())
         .ok_or("nested path workspace size overflow")?;
     let field_capacity = nested.max_active_slots();
     let extra_bytes = MAX_RECORD_MEMBERS
@@ -137,6 +158,11 @@ pub(super) fn estimate_workspace(
             .ok_or("nested JSON arithmetic workspace size overflow")?,
         nested_path_bytes,
         member_span_bytes,
+        predicate_bytes: operand_bytes(
+            licanius_core::predicate::stack_bytes(schema),
+            operand_slots(schema),
+        )
+        .ok_or("nested JSON predicate workspace size overflow")?,
         text_scratch,
     };
     plan.total().ok_or("managed JSON workspace size overflow")?;
@@ -162,7 +188,7 @@ impl Workspace {
             .try_reserve_exact(plan.max_errors)
             .map_err(|_| budget_failure(required))?;
         let mut path = Vec::new();
-        let path_len = path_segments(plan.max_errors);
+        let path_len = path_segments(schema, plan.max_errors);
         path.try_reserve_exact(path_len)
             .map_err(|_| budget_failure(required))?;
         path.resize(path_len, PathSegment::Empty);
@@ -174,11 +200,22 @@ impl Workspace {
         extras
             .try_reserve_exact(MAX_RECORD_MEMBERS)
             .map_err(|_| budget_failure(required))?;
+        let (row_slots, item_slots) = operand_slots(schema);
+        let reserve_operands = |count| {
+            let mut slots = Vec::new();
+            slots
+                .try_reserve_exact(count)
+                .map_err(|_| budget_failure(required))?;
+            slots.resize(count, Captured::Unavailable);
+            Ok(slots)
+        };
         let workspace = Self {
             validated: [None; 8],
             issues,
             path,
             slots,
+            row_operands: reserve_operands(row_slots)?,
+            item_operands: reserve_operands(item_slots)?,
             extras,
             reader: ReaderWorkspace::try_new().map_err(|_| budget_failure(required))?,
             pattern: PatternScratch::try_new(schema.max_pattern_states())?,
@@ -187,6 +224,7 @@ impl Workspace {
             max_errors: plan.max_errors,
             managed_bytes: 0,
             exact_bytes: licanius_core::exact::arithmetic_bytes(schema),
+            predicate_stack_bytes: licanius_core::predicate::stack_bytes(schema),
             output_scratch: plan.conversion,
         };
         let mut workspace = workspace;
@@ -207,6 +245,7 @@ impl Workspace {
                 .checked_mul(size_of::<NestedIssue>())?,
             self.path.capacity().checked_mul(size_of::<PathSegment>())?,
             self.member_span_bytes()?,
+            self.predicate_bytes()?,
             self.reader.managed_bytes(),
             self.exact_bytes,
             self.pattern.bytes(),
@@ -230,6 +269,13 @@ impl Workspace {
             .capacity()
             .checked_mul(size_of::<Option<ValueSpan>>())?
             .checked_add(self.extras.capacity().checked_mul(size_of::<u32>())?)
+    }
+
+    pub(super) fn predicate_bytes(&self) -> Option<usize> {
+        operand_bytes(
+            self.predicate_stack_bytes,
+            (self.row_operands.capacity(), self.item_operands.capacity()),
+        )
     }
 
     fn open_slots(&mut self, width: usize) -> Result<usize, ReadError> {
@@ -402,7 +448,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             }
             .into());
         }
-        if self.workspace.can_retain() {
+        if self.schema.predicates().is_some() || self.workspace.can_retain() {
             self.workspace.path[depth] = segment;
         }
         Ok(Location {
@@ -424,6 +470,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             path_len: location.depth,
             extra_name: None,
             component: None,
+            rule: None,
         }
     }
 
@@ -474,14 +521,39 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     self.record(location, ErrorCode::TypeMismatch)?;
                     return Ok(None);
                 }
-                self.scan_struct(
+                let depth = usize::from(location.depth);
+                let scope = self.schema.predicates().and_then(|plan| {
+                    if depth == 0 {
+                        Some((plan.row(), true))
+                    } else {
+                        plan.item(&self.workspace.path[..depth])
+                            .map(|scope| (scope, false))
+                    }
+                });
+                let position = self.workspace.issues.len();
+                if let Some((scope, row)) = scope {
+                    if row {
+                        self.workspace.row_operands[..scope.references().len()]
+                            .fill(Captured::Unavailable);
+                    } else {
+                        self.workspace.item_operands[..scope.references().len()]
+                            .fill(Captured::Unavailable);
+                    }
+                }
+                let value = self.scan_struct(
                     fields,
                     lookup,
                     StructContext {
                         location,
                         valid_before: self.workspace.error_count,
                     },
-                )
+                )?;
+                if let Some((scope, row)) = scope
+                    && self.finish_predicates(scope, row, location, position)?
+                {
+                    return Ok(None);
+                }
+                Ok(value)
             }
             Node::List {
                 minimum,
@@ -644,6 +716,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         // An exact prefix proves the next declared key and the value's token kind.
         // Any miss leaves the cursor at the key for the general object loop below.
         while O::MATCH_ORDERED_PREFIXES
+            && self.schema.predicates().is_none()
             && !closed
             && let Some(object) = &output_object
             && let Some(field) = fields.get(processed)
@@ -730,7 +803,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     PathSegment::Field(field.name_id),
                     Some(processed as u32),
                 )?;
-                let value = self.scan_field(&field.node, child)?;
+                let value = self.scan_captured_field(&field.node, child)?;
                 if let (Some(object), Some(value)) = (&output_object, value) {
                     self.builder
                         .set(object, field.name_id, value)
@@ -846,7 +919,7 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 continue;
             };
             let replay = self.reader.begin_replay(member.start.get());
-            let value = self.scan_field(&field.node, child)?;
+            let value = self.scan_captured_field(&field.node, child)?;
             if self.reader.cursor() != member.end {
                 return Err(JsonError::Reader(self.reader.syntax_error()));
             }
@@ -898,6 +971,100 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             *output_object = None;
         }
         Ok(())
+    }
+
+    fn scan_captured_field(
+        &mut self,
+        node: &Node,
+        location: Location,
+    ) -> Result<Option<O::Value>, JsonError<O::Error>> {
+        let start = self.reader.cursor();
+        let value = self.scan_field(node, location)?;
+        if let Some(plan) = self.schema.predicates() {
+            let Some((row, capture)) =
+                plan.capture(&self.workspace.path[..usize::from(location.depth)])
+            else {
+                return Ok(value);
+            };
+            let operands = if row {
+                &mut self.workspace.row_operands
+            } else {
+                &mut self.workspace.item_operands
+            };
+            let end = self.reader.cursor();
+            let null = self.reader.source().get(start..end) == Some(b"null");
+            match capture {
+                Capture::Leaf {
+                    slot,
+                    leaf,
+                    nullable,
+                } => {
+                    operands[*slot] = super::predicate::capture(
+                        self.reader.source(),
+                        (start, end),
+                        self.schema,
+                        self.coerce,
+                        *leaf,
+                        *nullable,
+                    );
+                }
+                Capture::NullableStruct(slots) if null => {
+                    for &slot in slots {
+                        operands[slot] = Captured::Null;
+                    }
+                }
+                Capture::NullableStruct(_) => {}
+            }
+        }
+        Ok(value)
+    }
+
+    fn finish_predicates(
+        &mut self,
+        scope: &licanius_core::predicate::Scope,
+        row: bool,
+        location: Location,
+        position: usize,
+    ) -> Result<bool, JsonError<O::Error>> {
+        let operands = if row {
+            &self.workspace.row_operands
+        } else {
+            &self.workspace.item_operands
+        };
+        let mut findings = [(0, ErrorCode::PredicateFailed); 128];
+        let mut count = 0;
+        scope.evaluate(
+            |op, a, b| {
+                Ok::<_, JsonError<O::Error>>(super::predicate::compare(
+                    self.reader.source(),
+                    op,
+                    operands[a],
+                    operands[b],
+                ))
+            },
+            |id, code| {
+                findings[count] = (id, code);
+                count += 1;
+                Ok(())
+            },
+        )?;
+        if count != 0 {
+            self.workspace.error_count =
+                checked_count_add(self.workspace.error_count, count as u64)
+                    .ok_or(JsonError::CountOverflow)?;
+            self.discard_output();
+            if position < self.workspace.max_errors {
+                let template = self.issue(location, findings[0].1);
+                crate::reports::insert_scope_issues(
+                    &mut self.workspace.issues,
+                    position,
+                    self.workspace.max_errors,
+                    &template,
+                    &findings[..count],
+                );
+            }
+        }
+        Ok(count != 0)
     }
 
     #[inline(always)]

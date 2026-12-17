@@ -2,6 +2,12 @@
 
 Compare validation calls on Arrow data, Python records, and JSON. Each table identifies the measured workload and reporting contract.
 
+## Phase 0.10 typed predicates
+
+The installed macOS ARM64 candidate checked one million prepared Arrow orders with four items each in a median of **276.725 ms**. It counted 244 findings and retained the first 100. Managed workspace held at **91,048 bytes** across 100K, 1M and 5M orders with one requested worker and cap 100. [Recorded timings and managed workspace](releases/0.10.0.md#benchmark-evidence) · [Reproduction commands](../benchmarks/README.md#phase-010-typed-predicates)
+
+![Bar charts of elapsed time and managed workspace at 100K, 1M and 5M Arrow orders. Workspace is 91,048 bytes at all three sizes.](benchmark-graphics/phase-0.10.0-workspace.png)
+
 ## 0.9.0 Arrow text conversion
 
 On the macOS ARM64 qualification wheel, one worker checked 1M prepared UTF-8 rows against UInt64 in **20.136 ms** median with 1,000 findings and a cap of 100. The valid companion workload returned a typed Arrow table in **48.247 ms** median. Both calls reserved **57,081 managed bytes** at 100K, 1M, and 5M rows. The table's converted buffers were accounted separately. [Workloads, peer controls and raw measurements](releases/0.9.0.md#local-benchmark-evidence)

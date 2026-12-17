@@ -81,6 +81,7 @@ pub(super) fn render_nested(
     py: Python<'_>,
     nested: &NestedSchema,
     workspace: &Workspace,
+    predicates: Option<&licanius_core::predicate::Plan>,
 ) -> PyResult<Py<PyDict>> {
     let report = PyDict::new(py);
     set_validation_report_summary(
@@ -102,6 +103,10 @@ pub(super) fn render_nested(
         .member_span_bytes()
         .ok_or_else(|| NativeMemoryBudgetError::new_err("managed JSON workspace size overflow"))?;
     report.set_item("json_member_span_bytes", member_span_bytes)?;
+    let predicate_bytes = workspace.predicate_bytes().ok_or_else(|| {
+        NativeMemoryBudgetError::new_err("managed JSON predicate workspace size overflow")
+    })?;
+    report.set_item("predicate_bytes", predicate_bytes)?;
     report.set_item("field_view_bytes", 0)?;
     report.set_item("extra_sample_bytes", 0)?;
     report.set_item("conversion_bytes", workspace.output_scratch)?;
@@ -124,7 +129,7 @@ pub(super) fn render_nested(
     )?;
     report.set_item(
         "errors",
-        render_nested_issues(py, nested, &workspace.issues)?,
+        render_nested_issues(py, nested, &workspace.issues, predicates)?,
     )?;
     Ok(report.into())
 }

@@ -214,6 +214,7 @@ fn validate_array(
         workspace,
         request.workers,
         licanius_core::exact::arithmetic_bytes(compiled),
+        compiled.predicates(),
     )
 }
 
@@ -280,6 +281,7 @@ fn validate_stream(
         workspace,
         request.workers,
         licanius_core::exact::arithmetic_bytes(compiled),
+        compiled.predicates(),
     )
 }
 
@@ -430,6 +432,7 @@ fn render_report(
     workspace: &Workspace,
     requested_workers: usize,
     exact_arithmetic_bytes: usize,
+    predicates: Option<&licanius_core::predicate::Plan>,
 ) -> PyResult<Py<PyDict>> {
     let report = PyDict::new(py);
     set_validation_report_summary(
@@ -442,6 +445,7 @@ fn render_report(
     report.set_item("managed_bytes", capacity.required_bytes)?;
     report.set_item("report_bytes", capacity.report_bytes)?;
     report.set_item("sample_bytes", capacity.sample_bytes)?;
+    report.set_item("predicate_bytes", capacity.predicate_bytes)?;
     report.set_item("nested_path_bytes", capacity.path_bytes)?;
     report.set_item("field_view_bytes", 0)?;
     report.set_item("extra_sample_bytes", 0)?;
@@ -466,18 +470,31 @@ fn render_report(
     }
     let errors = PyList::empty(py);
     for issue in &workspace.issues {
-        let name = nested
-            .root_field_name(issue.field_index as usize)
-            .ok_or_else(|| {
-                NativeProducerError::new_err("nested Arrow issue references an invalid field")
-            })?;
-        let field = BoundedText::<256>::new(name);
+        let field = issue
+            .field_index
+            .and_then(|index| nested.root_field_name(index as usize))
+            .map(BoundedText::<256>::new);
+        let field = field.as_ref().map(BoundedText::as_str);
         let (path, path_truncated) = path_to_tuple(py, issue.path(), |id| nested.name(id), None)?;
+        if let Some(rule) = issue.rule {
+            let rule_id = predicates.expect("compiled predicate plan").id(rule);
+            errors.append((
+                issue.row,
+                issue.field_index,
+                field,
+                issue.code.as_str(),
+                path,
+                path_truncated,
+                py.None(),
+                rule_id,
+            ))?;
+            continue;
+        }
         if let Some(component) = issue.component {
             errors.append((
                 issue.row,
                 issue.field_index,
-                field.as_str(),
+                field,
                 issue.code.as_str(),
                 path,
                 path_truncated,
@@ -487,7 +504,7 @@ fn render_report(
             errors.append((
                 issue.row,
                 issue.field_index,
-                field.as_str(),
+                field,
                 issue.code.as_str(),
                 path,
                 path_truncated,

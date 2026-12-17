@@ -27,3 +27,9 @@ kind = "arrow_text"
 record = "docs/releases/0.9.0-macos-arm64.json.gz"
 release_section = "docs/releases/0.9.0/#local-benchmark-evidence"
 host = "macOS ARM64"
+
+["0.10.0"]
+kind = "arrow_predicates"
+record = "docs/releases/0.10.0-release-readiness.json"
+release_section = "docs/releases/0.10.0/#benchmark-evidence"
+host = "macOS ARM64"

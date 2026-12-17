@@ -66,7 +66,7 @@ pub(super) fn checked_coefficient(
     }
 }
 
-fn coefficient(negative: bool, digits: &[u8]) -> i256 {
+pub(super) fn coefficient(negative: bool, digits: &[u8]) -> i256 {
     const CHUNK_DIGITS: u32 = 19;
     const CHUNK_BASE: i256 = i256::from_i128(10_i128.pow(CHUNK_DIGITS));
     // Read the short leading group, then full groups of 19 digits.

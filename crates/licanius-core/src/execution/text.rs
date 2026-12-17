@@ -9,6 +9,18 @@ use crate::report::Accumulator;
 use crate::text_conversion::{Converted, convert_text};
 use crate::{CompiledSchema, CoreError, ErrorCode, PrimitiveType};
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static UTF8_BYTES_CHECKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+pub(crate) fn validate_utf8(bytes: &[u8]) -> Result<&str, CoreError> {
+    #[cfg(test)]
+    UTF8_BYTES_CHECKED.with(|count| count.set(count.get() + bytes.len()));
+    std::str::from_utf8(bytes)
+        .map_err(|_| CoreError::BatchSchema("invalid UTF-8 in a present Arrow string"))
+}
+
 pub fn text_at(array: &dyn Array, row: usize) -> Result<&str, CoreError> {
     let data = if let Some(array) = array.as_any().downcast_ref::<BinaryArray>() {
         array.value(row)
@@ -19,8 +31,7 @@ pub fn text_at(array: &dyn Array, row: usize) -> Result<&str, CoreError> {
             "expected borrowed Arrow text offsets",
         ));
     };
-    std::str::from_utf8(data)
-        .map_err(|_| CoreError::BatchSchema("invalid UTF-8 in a present Arrow string"))
+    validate_utf8(data)
 }
 
 /// Run before output quota checks, including unmapped text.

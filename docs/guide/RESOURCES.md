@@ -36,7 +36,9 @@ Licanius compares Arrow field names directly from the live export and copies onl
 
 The `text_scratch` category includes reusable regex search state and, on Python record paths, bounded UTF-8 staging for regex or format checks. Compiled patterns and membership tables are part of the schema snapshot. [Scalar workspace accounting](../phases/0.5.md#5-diagnostics-execution-and-workspace)
 
-At caps through 1,024, flat Arrow partitions can retain local samples. Above 1,024, Licanius reserves one native cell sample buffer for the entire call. Flat `validate_many` can count with multiple partitions before filling the global prefix. The Arrow text methods scan serially at those caps and fill the prefix directly. Matching-input estimates cover the whole requested cell capacity even for a short source. A wide or incompatible source may need more budget after export to retain structural issue details. Python objects are created only for retained details. Exact fields reserve capacity for coefficient and tick arithmetic. Flat Arrow calls can reserve it for the global accumulator and requested partitions. Nested and Python record calls reserve it once. The component tag is included in the retained sample layout. Arrow metadata preflight is included in `schema_compatibility`.
+At caps through 1,024, flat Arrow partitions can retain local samples. Above 1,024, Licanius reserves one native buffer for cell findings for the entire call. Flat `validate_many` can count with multiple partitions before filling the global prefix. The Arrow text methods scan serially at those caps and fill the prefix directly. Matching-input estimates cover the whole requested cell capacity even for a short source. A wide or incompatible source may need more budget after export to retain structural issue details. Python objects are created only for retained details. Exact fields reserve capacity for coefficient and tick arithmetic. Flat Arrow calls can reserve it for the global accumulator and requested partitions. Nested and Python record calls reserve it once. The component tag is included in the retained sample layout. Arrow metadata preflight is included in `schema_compatibility`.
+
+The `predicates` category accounts for bounded evaluation scratch when the compiled schema has rules. Every route includes its operand slots. Flat Arrow also reserves a separate predicate sample buffer sized to the detail cap. Nested paths share the existing capped report buffer with ordinary findings. Use the actual compiled schema for the estimate and the validation call. [Predicate workspace and routes](../phases/0.10.md#4-supported-routes-and-workspace)
 
 Nested Arrow calls reserve for one serial scan at any requested worker ceiling. The matching estimate covers both traversal and schema compatibility. Nested Arrow and JSON reports itemize retained path space under `nested_path`. Nested JSON also itemizes the object member spans it uses to revisit fields in schema order under `json_member_spans`.
 
@@ -85,7 +87,7 @@ Ordinary invalid records or values return `ValidationReport`. Check `valid`, `ro
 
 For nested issues, `path` contains typed field names and zero-based list indices. `render_path()` escapes field names and fits the display in 256 UTF-8 bytes, including the ellipsis for shortened paths. If `issue.path_truncated` is true, the tuple may also contain a shortened field name or omit trailing segments. For example, an unexpected key made up of 300 ASCII letters can appear in the tuple as a shorter string. Treat that path as diagnostic context and skip direct lookup in the input. `report.truncated` separately indicates that the report omitted some findings.
 
-Check `issue.code` even when `issue.path_truncated` is false. A `missing_field` at `("shipping_address", "postalCode")` means `postalCode` is absent. An `invalid_key` at `("shipping_address",)` identifies the dictionary containing an invalid key. For a nested shape issue, an untruncated empty path identifies the root.
+Check `issue.code` even when `issue.path_truncated` is false. A `missing_field` at `("shipping_address", "postalCode")` means `postalCode` is absent. An `invalid_key` at `("shipping_address",)` identifies the dictionary containing an invalid key. An untruncated empty path can identify a root shape issue or a row predicate. Check `rule_id` to identify the failed predicate. Item predicate findings point to the list item.
 
 Arrow schema incompatibility, unsupported inputs, invalid arguments, resource exhaustion and producer errors are exceptions, not ordinary invalid-data reports. The [API reference](../API.md) lists all fields, codes and exceptions.
 
@@ -136,27 +138,31 @@ invalid = [
 assert invalid == [1]
 ```
 
-For flat Arrow schemas, you can validate bounded batches with room for every cell issue. Each cell has at most one primary issue. Reserve for `batch.num_rows * len(schema.fields)` details, check `truncated`, and deduplicate the retained row indices. If the reservation exceeds your budget, retry with smaller batches of the same source. When scanning batches independently, add the preceding row count to each index.
+For flat Arrow schemas, you can validate bounded batches with room for every cell and row predicate finding. A cell contributes at most one primary finding and each row predicate contributes at most one finding per row. Reserve for `batch.num_rows * (len(schema.fields) + len(row_predicates))` details, using the tuple passed at compilation. With no predicates, use an empty tuple. Check `truncated` and deduplicate the retained row indices. If the reservation exceeds your budget, retry with smaller batches of the same source. When scanning batches independently, add the preceding row count to each index.
 
 ```python
 import pyarrow as pa
 
-from licanius import PositiveInt, ValidationModel
+from licanius import Compare, FieldRef, PositiveInt, RowPredicate, ValidationModel
 
 
 class Reading(ValidationModel):
     value: PositiveInt
+    limit: int
 
 
-schema = Reading.compile()
+row_predicates = (
+    RowPredicate("within_limit", Compare(FieldRef("value"), "<=", FieldRef("limit"))),
+)
+schema = Reading.compile(predicates=row_predicates)
 batches = [
-    pa.record_batch([pa.array([1, 0], type=pa.int64())], names=["value"]),
-    pa.record_batch([pa.array([0, 3], type=pa.int64())], names=["value"]),
+    pa.record_batch([pa.array([1, 0]), pa.array([2, -1])], names=["value", "limit"]),
+    pa.record_batch([pa.array([3, 3]), pa.array([2, 4])], names=["value", "limit"]),
 ]
 offset = 0
 invalid = []
 for batch in batches:
-    cap = batch.num_rows * len(schema.fields)
+    cap = batch.num_rows * (len(schema.fields) + len(row_predicates))
     report = schema.validate_many(batch, max_errors=cap)
     if report.truncated:
         raise RuntimeError("Need complete diagnostic details for this batch")
@@ -165,9 +171,9 @@ for batch in batches:
 assert invalid == [1, 2]
 ```
 
-For nested Arrow, a single top-level field can have several descendant issues in one row. Use a cap large enough for the possible nested issues and check `report.truncated` before using the retained row indices.
+For nested Arrow, a single top-level field can have several descendant and item predicate findings in one row. Use a cap large enough for the possible nested issues and check `report.truncated` before using the retained row indices.
 
-For JSON, validate an independently framed document with a cap sized for the complete diagnostics you intend to use. Check `truncated` before collecting unique `issue.row` values. Extra keys can produce more than one issue per field count, so a cap based only on the number of declared fields can be insufficient. If needed, use smaller complete arrays from the producer or retry the same bounded bytes with a larger cap and budget. A document or resource exception leaves no row classification. [JSON error handling](JSON_DIAGNOSTICS.md)
+For JSON, validate an independently framed document with a cap sized for the complete diagnostics you intend to use. Check `truncated` before collecting unique `issue.row` values. Extra keys, nested descendants and predicates can all add findings beyond a cap based only on the number of declared fields. If needed, use smaller complete arrays from the producer or retry the same bounded bytes with a larger cap and budget. A document or resource exception leaves no row classification. [JSON error handling](JSON_DIAGNOSTICS.md)
 
 A structural or producer exception ends the current call. If your application requires an all-or-nothing decision across multiple calls, stage the results and apply the decision after every batch succeeds.
 

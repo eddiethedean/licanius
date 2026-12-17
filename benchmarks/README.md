@@ -736,3 +736,31 @@ python benchmarks/run_phase_09_records.py --output records.json \
 ```
 
 Each version runs in three fresh processes with two checked warmups and five timed calls per case. The workload rotates version and case order and verifies the capped findings, normalized values, and nested copy-on-write behavior. The older wheels reject the new rich-text inputs, so the harness reports them as unsupported on the native path. The application parser is qualified on the valid fixture. [Results and profile](../docs/releases/0.9.0.md#python-record-normalization)
+
+## Phase 0.10 typed predicates
+
+Run each primary workload in at least three fresh processes against the installed candidate wheel. Use the same host and the installed 0.9.0 baseline wheel for the controls. Set the Python executable to the environment that contains the wheel being measured.
+
+```sh
+python benchmarks/phase_10_arrow_predicates.py --rows 1000000
+python benchmarks/phase_10_arrow_predicates.py --rows 1000000 --engine control
+python benchmarks/phase_10_arrow_predicates.py --rows 1000000 --engine pyarrow-count
+python benchmarks/phase_10_arrow_predicates.py --rows 100000 --engine control --route json
+```
+
+Use `--rows 100000`, `1000000`, and `5000000` for the managed workspace sweep and `--workload valid` or `dense` for error-density controls. The script records full-call samples, managed reservations, retained compiled predicate metadata and sampled process RSS. The PyArrow count workload is a component measurement and includes flattening inside the timed call. [Acceptance protocol](../docs/phases/0.10.md#6-primary-benchmark-and-regression-controls)
+
+
+The supplemental runner covers nullable streams, list lengths, small Python and JSON calls, normalization, schema compilation, and a PyArrow comparison for the primary fixture. Run each case in three fresh processes.
+
+```sh
+python benchmarks/phase_10_release_controls.py nested nullable-stream
+python benchmarks/phase_10_release_controls.py nested variable
+python benchmarks/phase_10_release_controls.py rows strict
+python benchmarks/phase_10_release_controls.py json late-invalid
+python benchmarks/phase_10_release_controls.py arrow-text valid
+python benchmarks/phase_10_release_controls.py compile primary
+python benchmarks/phase_10_release_controls.py pyarrow primary
+```
+
+The [raw qualification record](../docs/releases/0.10.0-release-readiness.json) includes every argument set. It records elapsed time per sample, calls per sample for batched short operations, and separate RSS measurements.

@@ -20,9 +20,10 @@ pub mod nested;
 pub mod nested_arrow;
 mod numeric;
 mod pattern;
+#[doc(hidden)]
+pub mod predicate;
 mod report;
 mod report_prefix;
-#[doc(hidden)]
 pub mod scalar_conversion;
 mod scalar_rules;
 mod schema;

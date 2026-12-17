@@ -13,6 +13,7 @@ import re
 import shutil
 import tomllib
 from pathlib import Path
+from statistics import median
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +41,9 @@ def homepage_benchmark(root: Path, release_version: str) -> dict | None:
     selection = tomllib.loads(config_path.read_text(encoding="utf-8")).get(release_version)
     if selection is None:
         return None
+    if selection["kind"] == "arrow_predicates":
+        evidence = json.loads((root / selection["record"]).read_text(encoding="utf-8"))
+        return arrow_predicate_benchmark(release_version, selection, evidence)
     with gzip.open(root / selection["record"], "rt", encoding="utf-8") as handle:
         evidence = json.load(handle)
     if selection["kind"] == "nested_json":
@@ -80,6 +84,35 @@ def homepage_benchmark(root: Path, release_version: str) -> dict | None:
             f"Both strict paths scanned {primary['rows']:,} prepared orders, "
             f"counted {findings:,} issues, and retained {retained:,} details at cap "
             f"{primary['max_errors']:,}. Process RSS is reported separately."
+        ),
+        "evidence": selection["release_section"],
+    }
+
+
+def arrow_predicate_benchmark(release_version: str, selection: dict, evidence: dict) -> dict:
+    workload = evidence["primary_workload"]
+    candidate = [
+        run for run in evidence["records"]["controls"]
+        if run["artifact"] == "candidate" and run["args"] == []
+    ]
+    if len(candidate) != 3 or any(
+        run["licanius"] != release_version
+        or (run["rows"], run["cap"], run["effective_workers"]) != (workload["rows"], workload["cap"], 1)
+        for run in candidate
+    ):
+        raise ValueError("Homepage predicate evidence differs from the primary workload")
+    capacity, = {run["managed_bytes"] for run in candidate}
+    elapsed_ms = median(run["median_ns_per_call"] for run in candidate) / 1_000_000
+    return {
+        "title": f"{release_version} typed predicate benchmark",
+        "cards": [
+            {"label": "Validation with typed predicates", "value": f"{elapsed_ms:.3f} ms"},
+            {"label": "Managed validation workspace", "value": f"{capacity:,} bytes"},
+        ],
+        "context": (
+            f"Installed candidate wheel on {selection['host']} with one worker. "
+            f"Validated {workload['rows']:,} prepared Arrow orders with {workload['items_per_row']} items each, "
+            f"counted {workload['findings']:,} findings, and retained {workload['retained']:,} details."
         ),
         "evidence": selection["release_section"],
     }

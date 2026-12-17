@@ -57,7 +57,7 @@ The coverage table includes design targets. For shipped behavior use the release
 | [Nested models and collections (0.7)](phases/0.7.md#4-work-packages-and-evidence) | Order/Address/Product across Python, Arrow and raw JSON, with equivalent nested TypedDict declarations. Cover independent path/count/cap oracle, offsets/slices/chunks/workers, duplicate decoded keys in skipped JSON subtrees, cycle/depth and workspace bounds, and copy-on-write normalization and atomic output. |
 | Allowed values and formats (0.5) | Exact membership/enum values, duplicate/unsupported members, offline email/URL/UUID grammar and variants, Unicode/null/invalid examples, bounded compiled rules and no unwanted normalization or network activity. |
 | Raw HTTP input and fused output (unscheduled) | Strict and optional coercion routes, raw nested object/list parsing and fused output, exact numeric lexemes, duplicates at any depth, malformed/deep/oversized records, decoded-vs-raw policies, receiving-layer chunked-body limit enforcement, canonical JSON, no partial response, limits/concurrency, equivalent actual HTTP nested benchmarks. |
-| Typed nested cross-field references (0.12) | Valid/invalid paths, parent nulls, aliases, explicit list-element binding, unequal lengths and rejected ambiguous cross-list references, scoped counts/ordering and budget/parity. |
+| [Typed row predicates (0.10)](phases/0.10.md#5-work-packages-and-acceptance-gates) | Exact operand types, compound null and unavailable results, aliased paths, explicit list-item binding, scoped counts and ordered prefixes, normalization parity and atomicity, checked workspace and installed-route evidence. |
 
 ## Initial release execution
 

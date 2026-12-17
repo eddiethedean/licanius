@@ -25,6 +25,8 @@ pub(crate) enum BatchLayout {
 pub struct ArrowExecution<'schema> {
     schema: &'schema CompiledSchema,
     total: Accumulator,
+    predicate_samples: Vec<crate::ErrorSample>,
+    predicate_operands: crate::predicate::arrow::Operands,
     partitions: Vec<Accumulator>,
     fill: PrefixFill,
     executor: Executor,
@@ -145,7 +147,10 @@ impl<'schema> ArrowExecution<'schema> {
             .try_reserve_exact(locals)
             .map_err(|_| CoreError::Reservation("could not reserve Arrow worker handles"))?;
         if summarize {
-            total.summary = Some(FailureCounts::try_new(fields, false)?);
+            total.summary = Some(FailureCounts::try_new(
+                fields,
+                schema.predicates().is_some(),
+            )?);
         }
         for _ in 0..locals {
             let mut local = Accumulator::try_new(if quota_fill { 0 } else { cap })?;
@@ -158,8 +163,16 @@ impl<'schema> ArrowExecution<'schema> {
             }
             partitions.push(local);
         }
+        let mut predicate_samples = Vec::new();
+        if schema.predicates().is_some() {
+            predicate_samples
+                .try_reserve_exact(cap)
+                .map_err(|_| CoreError::Reservation("could not reserve predicate samples"))?;
+        }
         Ok(Self {
             schema,
+            predicate_samples,
+            predicate_operands: crate::predicate::arrow::Operands::try_new(schema)?,
             total,
             partitions,
             fill,
@@ -252,6 +265,7 @@ impl<'schema> ArrowExecution<'schema> {
                 })?;
             reduction.merge_partitions(active, partitions, &mut self.fill, &mut self.total)?;
         }
+        self.scan_predicates(batch, &[], row_base)?;
         self.total.rows_examined = final_rows;
         self.effective_workers = self
             .effective_workers
@@ -308,8 +322,49 @@ impl<'schema> ArrowExecution<'schema> {
             }
             self.effective_workers = self.effective_workers.max(active as u8);
         }
+        self.scan_predicates(batch, mapped, base)?;
         self.total.rows_examined = final_rows;
         self.failed = false;
+        Ok(())
+    }
+
+    fn scan_predicates(
+        &mut self,
+        batch: &RecordBatch,
+        mapped: &[Option<crate::PrimitiveType>],
+        row_base: u64,
+    ) -> Result<(), CoreError> {
+        let Some(plan) = self.schema.predicates() else {
+            return Ok(());
+        };
+        let scope = plan.row();
+        for index in 0..batch.num_rows() {
+            let row = crate::predicate::arrow::Row {
+                columns: batch.columns(),
+                schema: self.schema,
+                index,
+                mapped,
+            };
+            self.predicate_operands.reset(scope);
+            scope.evaluate(
+                |op, a, b| row.compare(&mut self.predicate_operands, scope, op, a, b),
+                |id, code| {
+                    self.total.add_errors(1)?;
+                    if let Some(summary) = &mut self.total.summary {
+                        summary.add(None, code, 1)?;
+                    }
+                    if self.predicate_samples.len() < self.total.sample_limit {
+                        self.predicate_samples.push(crate::ErrorSample {
+                            row: row_base + index as u64,
+                            field_index: u32::MAX,
+                            code,
+                            reserved: [0, id + 1, 0],
+                        });
+                    }
+                    Ok(())
+                },
+            )?;
+        }
         Ok(())
     }
 
@@ -334,8 +389,13 @@ impl<'schema> ArrowExecution<'schema> {
         Ok(())
     }
 
-    pub fn finish(self) -> Result<ValidationReport, CoreError> {
+    pub fn finish(mut self) -> Result<ValidationReport, CoreError> {
         self.check_active()?;
+        merge_predicate_samples(
+            &mut self.total.samples,
+            &self.predicate_samples,
+            self.total.sample_limit,
+        );
         // Join before presenting any result, including on the single-batch path.
         drop(self.executor);
         Ok(ValidationReport {
@@ -350,6 +410,37 @@ impl<'schema> ArrowExecution<'schema> {
     }
 }
 
+/// Merge the two ordered prefixes in the existing cell sample reservation.
+fn merge_predicate_samples(
+    cells: &mut Vec<crate::ErrorSample>,
+    rules: &[crate::ErrorSample],
+    cap: usize,
+) {
+    if rules.is_empty() {
+        return;
+    }
+    let mut cell = 0;
+    let mut rule = 0;
+    for _ in 0..cap {
+        match (cells.get(cell), rules.get(rule)) {
+            (Some(a), Some(b)) if a.row < b.row => cell += 1,
+            (_, Some(_)) => rule += 1,
+            (Some(_), None) => cell += 1,
+            (None, None) => break,
+        }
+    }
+    cells.resize(cell + rule, rules[0]);
+    for destination in (0..cell + rule).rev() {
+        if cell != 0 && (rule == 0 || cells[cell - 1].row >= rules[rule - 1].row) {
+            cell -= 1;
+            cells[destination] = cells[cell];
+        } else {
+            rule -= 1;
+            cells[destination] = rules[rule];
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -358,6 +449,38 @@ mod tests {
     use arrow_schema::{DataType, Field, Schema};
     use std::sync::{Arc, mpsc};
     use std::time::Duration;
+
+    #[test]
+    fn predicate_counts_fail_closed_on_overflow() {
+        let mut schema = two_field_schema();
+        let plan = crate::predicate::Plan::compile(
+            &schema,
+            None,
+            vec![(
+                "strictly_less",
+                Vec::new(),
+                false,
+                vec![(2, 0, vec!["a"], vec!["b"])],
+            )],
+        )
+        .unwrap();
+        schema.set_predicates(plan);
+        let (mut execution, _) = ArrowExecution::try_new(&schema, 1, 1, true, usize::MAX).unwrap();
+        let batch = RecordBatch::try_new(
+            schema.arrow_import_schema(),
+            vec![
+                Arc::new(UInt64Array::from(vec![2])),
+                Arc::new(UInt64Array::from(vec![1])),
+            ],
+        )
+        .unwrap();
+        execution.total.error_count = u64::MAX;
+        assert!(matches!(
+            execution.add_batch(&batch),
+            Err(CoreError::CountOverflow(_))
+        ));
+        assert!(execution.finish().is_err());
+    }
 
     fn two_field_schema() -> CompiledSchema {
         CompiledSchema::new(

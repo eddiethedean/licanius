@@ -101,9 +101,16 @@ pub fn float_to_integer(value: f64, primitive: PrimitiveType) -> Result<ScalarVa
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TEXT_PARSE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Convert decoded numeric text. This grammar intentionally remains separate
 /// from JSON number lexemes: strings such as `"1.0"` are not integer tokens.
 pub fn parse_text_value(text: &str, primitive: PrimitiveType) -> Result<ScalarValue, ErrorCode> {
+    #[cfg(test)]
+    TEXT_PARSE_CALLS.with(|calls| calls.set(calls.get() + 1));
     if text.chars().count() > MAX_TEXT_TOKEN_CHARS {
         return Err(ErrorCode::InvalidToken);
     }

@@ -340,6 +340,10 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
         self.source.get(self.cursor).copied()
     }
 
+    pub(super) fn source(&self) -> &'a [u8] {
+        self.source
+    }
+
     pub(super) fn cursor(&self) -> usize {
         self.cursor
     }
@@ -1421,7 +1425,7 @@ impl<'a, F: FnMut() -> bool> JsonReader<'a, F> {
 }
 
 #[inline]
-fn simple_escape(byte: u8) -> Option<u8> {
+pub(super) fn simple_escape(byte: u8) -> Option<u8> {
     match byte {
         b'"' | b'\\' | b'/' => Some(byte),
         b'b' => Some(0x08),
