@@ -2,9 +2,9 @@
 
 Use standard GIL-enabled CPython. Python records and JSON require only the Licanius wheel. The Arrow examples also install PyArrow. A wheel includes the Rust extension.
 
-The standard commands install the platform wheel from PyPI. If the release has no Intel Mac wheel, [build from the source archive](#build-from-source). For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
+The standard commands install the platform wheel from PyPI. If a compatible wheel is unavailable, [build from the source archive](#build-from-source). For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
 
-See the [0.9.0 release notes and artifact links](../releases/0.9.0.md#publication).
+See the [0.10.0 release notes and artifact links](../releases/0.10.0.md#publication).
 
 ## Install in a virtual environment
 
@@ -29,23 +29,23 @@ Check `python --version` inside the environment. When activation is unavailable,
 The same installation works for JSON, including on native Windows ARM64.
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius==0.9.0"
+python -m pip install --only-binary=:all: "licanius==0.10.0"
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ~~~
 
-Expected output is `0.9.0`. [Validate Python dictionaries](QUICKSTART.md#python-records) · [Validate JSON](QUICKSTART.md#flat-json)
+Expected output is `0.10.0`. [Validate Python dictionaries](QUICKSTART.md#python-records) · [Validate JSON](QUICKSTART.md#flat-json)
 
 ### Arrow tables, batches, and streams
 
 The Arrow examples use the pinned PyArrow wheel. Check your platform in the table below before installing.
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius==0.9.0"
+python -m pip install --only-binary=:all: "licanius==0.10.0"
 python -m pip install --only-binary=:all: "pyarrow==23.0.1"
 python -c "from importlib.metadata import version; import licanius, pyarrow; print(version('licanius'), pyarrow.__version__)"
 ~~~
 
-Expected output is `0.9.0 23.0.1`. [Validate an Arrow table](QUICKSTART.md#arrow-tables)
+Expected output is `0.10.0 23.0.1`. [Validate an Arrow table](QUICKSTART.md#arrow-tables)
 
 ## Tested compatibility
 
@@ -76,11 +76,11 @@ Compatible CPU C Data or C Stream producers can also work. Test the actual produ
 
 Use a fresh virtual environment. Install [rustup](https://rustup.rs/) with Rust 1.96 and a host linker. On macOS use Xcode Command Line Tools. On Linux use your distribution's C toolchain and linker. On Windows use the matching MSVC Build Tools and a Windows SDK. Check `rustc --version` and `cargo --version` before building.
 
-Download `licanius-0.9.0.tar.gz` from the [PyPI release files](https://pypi.org/project/licanius/0.9.0/#files). From the directory containing the archive, build a wheel and install it with the same interpreter.
+Download `licanius-0.10.0.tar.gz` from the [PyPI release files](https://pypi.org/project/licanius/0.10.0/#files). From the directory containing the archive, build a wheel and install it with the same interpreter.
 
 ~~~bash
-python -m pip wheel --no-deps --wheel-dir wheelhouse licanius-0.9.0.tar.gz
-python -m pip install --no-index --find-links wheelhouse "licanius==0.9.0"
+python -m pip wheel --no-deps --wheel-dir wheelhouse licanius-0.10.0.tar.gz
+python -m pip install --no-index --find-links wheelhouse "licanius==0.10.0"
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ~~~
 
@@ -88,10 +88,10 @@ The build may fetch the pinned maturin backend and Rust crates. The first comman
 
 ## Install from a verified wheelhouse
 
-Download the wheel for the destination's interpreter, operating system, and architecture from the [PyPI release files](https://pypi.org/project/licanius/0.9.0/#files). Look up its exact filename in the tagged distribution manifest or in the published PyPI release metadata. The [artifact links](../releases/0.9.0.md#publication) explain where to find both. Compare the downloaded wheel's SHA-256 with the expected value, then use that digest in the requirement below.
+Download the wheel for the destination's interpreter, operating system, and architecture from the [PyPI release files](https://pypi.org/project/licanius/0.10.0/#files). Look up its exact filename in the tagged distribution manifest or in the published PyPI release metadata. The [artifact links](../releases/0.10.0.md#publication) explain where to find both. Compare the downloaded wheel's SHA-256 with the expected value, then use that digest in the requirement below.
 
 ~~~text
-licanius==0.9.0 --hash=sha256:<verified-wheel-digest>
+licanius==0.10.0 --hash=sha256:<verified-wheel-digest>
 ~~~
 
 Save that line in `requirements-verified.txt` and run:

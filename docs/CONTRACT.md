@@ -296,7 +296,7 @@ Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/boo
 
 ### Typed row predicates (0.10)
 
-- The candidate compiler resolves external-name path segments against one declared row or item scope. Operands use the same canonical scalar descriptor. The supported operators, scope boundaries, route matrix and compiler limits are in the [Phase 0.10 plan](phases/0.10.md#2-declarations-and-compilation).
+- The compiler resolves external-name path segments against one declared row or item scope. Operands use the same canonical scalar descriptor. The supported operators, scope boundaries, route matrix and compiler limits are in the [Phase 0.10 plan](phases/0.10.md#2-declarations-and-compilation).
 - Strict calls compare validated representations. Explicit conversion calls compare canonical values after successful conversion. A nullable null can yield an unknown result, handled by the declaration's null policy after composition. An unavailable operand after a shape, representation or conversion failure suppresses the predicate. Ordinary leaf constraints still apply independently. [Evaluation and null policy](phases/0.10.md#3-evaluation-and-report-order)
 - Failed row predicates use an empty path and precede that row's field findings. Predicate details retain the declared rule ID. Summaries use the inherited field and code grouping. Preserve exact counts and the same prefix at each cap. [Supported routes and workspace](phases/0.10.md#4-supported-routes-and-workspace)
 

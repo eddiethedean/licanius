@@ -83,15 +83,19 @@ The default is to consume to observed exhaustion. `max_batches` counts batches, 
 
 `validate_many` remains strict at every worker count. Polars frames can use the Arrow path when they export a compatible CPU layout. Try the [Polars producer example](#validate-a-polars-dataframe) for a fixed-width layout.
 
+Typed predicates compare fields over strict Arrow inputs. For a list of structs, an item predicate reports the logical item index. [Typed predicates](PREDICATES.md)
+
 ## Explicit Arrow text conversion
 
 Call `validate_arrow_text` for a report, or `coerce_arrow_text` for a report and a typed PyArrow table. Both methods require a supported flat, unencoded schema. Pass a `text_sources` dictionary from external field names to `Utf8` or `LargeUtf8`. Each selected column must have the specified offset width. Other fields follow their strict declarations. Use any compatible CPU producer for report-only validation. PyArrow is required for the table.
+
+For supported flat targets, row predicates compare successfully converted mapped values and strict unmapped values. A failed predicate prevents typed output.
 
 The output call requires integer ceilings for `max_batches` and `max_output_bytes`. A report with findings returns `None` for the table. Converted buffers are owned by the table. A table, chunk, or slice of an unmapped column can keep source storage alive, even after the original table or reader has been dropped. Keep any writable aliases stable until all sharing views are released. [Runnable Arrow order example](../phases/0.9.md#1-installed-order-workflow) · [Supported targets and layouts](../phases/0.9.md#2-public-routes-and-support) · [Output limits](RESOURCES.md#arrow-text-output-limits)
 
 ## Native partitions
 
-For flat schemas, pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. For `validate_many` above cap 1,024, partitions can count failures and a single call-wide buffer retains the ordered detail prefix. The Arrow text methods scan serially above that cap. Typed conversion builds output serially after validation of each batch. A worker request is a ceiling. `report.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.simd_backends` identifies the kernels that actually ran, including the portable fallback.
+For flat schemas, pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. For `validate_many` above cap 1,024, partitions can count failures and a call-wide buffer retains the cell detail prefix. The Arrow text methods scan serially above that cap. Flat schemas with row predicates reserve a separate capped buffer for their findings. Typed conversion builds output serially after validation of each batch. A worker request is a ceiling. `report.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.simd_backends` identifies the kernels that actually ran, including the portable fallback.
 
 ```python
 import pyarrow as pa

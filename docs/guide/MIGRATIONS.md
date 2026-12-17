@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.9.0 to 0.10.0 | [Add typed predicates and handle their findings](#upgrade-from-090). |
 | 0.8.1 to 0.9.0 | [Opt into Arrow text conversion and exact host text conversion](#upgrade-from-081). |
 | 0.7.0 to 0.8.0 | [Temporal and decimal validation and migration notes](../releases/0.8.0.md#upgrade-from-070). |
 | 0.6.0 to 0.7.0 | [Nested validation and migration notes](../releases/0.7.0.md#upgrade-from-060). |
@@ -12,6 +13,12 @@ Pin the installed version and compare reports on representative input before cha
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+## Upgrade from 0.9.0
+
+Existing calls to `Model.compile()` keep the default field rules. To add cross-field rules, pass a tuple of predicates and reuse the resulting schema. Strict validation is still the default. Explicit coercion checks predicates on successfully converted values. [Typed predicates](PREDICATES.md)
+
+When enabling predicates, update any code that reads findings. A row predicate has an empty path and no field index. An item predicate points to the list item. Both include a `rule_id`, and their findings precede the affected scope's descendants. Check `truncated` when using retained findings to classify rows. Re-estimate workspace with the predicate-enabled schema and the options used in production. [Reports and diagnostic limits](RESOURCES.md)
 
 ## Upgrade from 0.8.1
 

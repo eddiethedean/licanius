@@ -9,6 +9,7 @@ def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
     expected = (
+        ("", False),  # Typed item predicate over JSON
         ("", True),  # Nested Python, Arrow, and JSON
         ("3 1", True),
         ("", True),  # Explicit Arrow text conversion

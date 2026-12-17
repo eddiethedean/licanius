@@ -7,7 +7,7 @@ search:
 
 # Licanius release roadmap
 
-The [Licanius 0.9.0 release notes](docs/releases/0.9.0.md) describe Arrow text conversion and its verification. See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. The [remaining phase plans](#planning-and-evidence-for-remaining-phases) specify workflows, evidence to hand off, and primary benchmark cases.
+The [Licanius 0.10.0 release notes](docs/releases/0.10.0.md) describe typed row and list-item predicates and their verification. See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. The [remaining phase plans](#planning-and-evidence-for-remaining-phases) specify workflows, evidence to hand off, and primary benchmark cases.
 
 Track unscheduled proposals in [GitHub enhancement issues](https://github.com/eddiethedean/licanius/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement). [ADR-032](docs/DECISIONS.md#adr-032--2026-12-06--narrow-the-feature-release-roadmap) records which proposals moved out of the release plan. [ADR-033](docs/DECISIONS.md#adr-033--2026-12-06--ship-complete-feature-sets) records how related work is grouped. [ADR-034](docs/DECISIONS.md#adr-034--2026-12-06--assign-matching-enhancements-to-existing-phases) records additions from the enhancement backlog. The [full Arrow qualification milestone](#full-arrow-type-coverage-before-10) governs eligibility for 1.0.
 
@@ -369,4 +369,4 @@ Deferred topics include GPU, persistent validation attestations or trusted stati
 
 ## Next work
 
-See the [0.9.0 release record](docs/releases/0.9.0.md) for explicit Arrow text conversion and its acceptance evidence. The next planned feature phase is [0.10.0 typed row predicates](#0100--typed-row-predicates).
+See the [0.10.0 release record](docs/releases/0.10.0.md) for typed predicates and the [remaining phase plans](#planning-and-evidence-for-remaining-phases) for future work.

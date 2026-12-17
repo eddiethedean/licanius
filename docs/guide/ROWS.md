@@ -29,6 +29,8 @@ A nested issue's `path` contains external keys and zero-based list indices. For 
 
 Use [nested model or TypedDict declarations](SCHEMAS.md#nested-models-and-lists) for reusable object shapes. Report-only calls preserve the original dictionaries and lists. [Normalize nested records](COERCION.md#output-and-memory) when you need converted values.
 
+Reuse a predicate-enabled schema with `validate_row`, `validate_rows`, or `coerce_rows`. A row or item predicate finding precedes findings for its scope’s fields. [Typed predicates](PREDICATES.md)
+
 ## Shape and ordering
 
 Only exact built-in dictionaries with exact built-in `str` keys are accepted as records. Every declared key is required, including nullable keys. Extra keys are errors; key ordering for declared fields is immaterial. Non-dictionaries in an iterable are reported as malformed rows. Top-level dictionaries, strings, bytes (including their subclasses) and non-iterables are rejected as row collections. Use an iterable of records rather than a mapping or text object.

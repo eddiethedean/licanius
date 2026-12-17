@@ -2,6 +2,10 @@
 
 Compare validation calls on Arrow data, Python records, and JSON. Each table identifies the measured workload and reporting contract.
 
+## Phase 0.10 typed predicates
+
+The earlier 0.10.0 candidate measured a whole Arrow call on one million prepared orders with four items each. See the [recorded timings and managed workspace](releases/0.10.0.md#benchmark-evidence) and the [reproduction commands](../benchmarks/README.md#phase-010-typed-predicates).
+
 ## 0.9.0 Arrow text conversion
 
 On the macOS ARM64 qualification wheel, one worker checked 1M prepared UTF-8 rows against UInt64 in **20.136 ms** median with 1,000 findings and a cap of 100. The valid companion workload returned a typed Arrow table in **48.247 ms** median. Both calls reserved **57,081 managed bytes** at 100K, 1M, and 5M rows. The table's converted buffers were accounted separately. [Workloads, peer controls and raw measurements](releases/0.9.0.md#local-benchmark-evidence)

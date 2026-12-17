@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - Add typed comparisons and compound predicates over fields in a row or fields of the same list item.
 - Report each failed predicate at its scope with the declared rule ID and deterministic capped details across Python, JSON, and Arrow.
-- See the [Phase 0.10 plan and order workflow](docs/phases/0.10.md).
+- See the [typed predicate guide](docs/guide/PREDICATES.md) and [release notes](docs/releases/0.10.0.md).
 
 ## 0.9.0
 

@@ -2,6 +2,8 @@
 
 Pass exact built-in `bytes` containing one UTF-8 JSON array to `validate_json`. Licanius scans directly in Rust and supports both flat and nested records. JSON uses the Licanius wheel by itself.
 
+The same scan supports typed predicates across fields in a record or within one list item. JSON reports identify failed rules with `rule_id`. [Typed predicates](PREDICATES.md)
+
 ## Validate and normalize an order array
 
 ~~~python
