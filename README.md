@@ -13,7 +13,7 @@ Validate flat and nested records in Arrow, Python, and UTF-8 JSON. Reuse a compi
 
 [Start with Arrow](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/QUICKSTART/#arrow-tables) · [Start with Python records](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/QUICKSTART/#python-records) · [Nested validation](#nested-validation) · [JSON records](#json-records) · [Documentation](https://licanius.readthedocs.io/en/v0.11.0/) · [API reference](https://licanius.readthedocs.io/en/v0.11.0/docs/API/)
 
-Licanius 0.11.0 adds [ordered dataset rules](#check-a-sequence-across-arrow-batches). Catch gaps between batches, check increasing values, and verify counts and totals for each group. [Subclass models](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/SCHEMAS/#share-fields-with-inheritance) to reuse fields and override their annotations. Use [typed predicates](#compare-fields-in-an-order) for comparisons within a record or list item. [Release notes](https://licanius.readthedocs.io/en/v0.11.0/docs/releases/0.11.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.11.0/docs/BENCHMARKS/)
+Licanius 0.11.0 adds [model inheritance](#reuse-fields-with-model-inheritance) and [ordered dataset rules](#check-a-sequence-across-arrow-batches). Share fields across schemas, catch gaps between batches, and verify counts and totals for each group. Use [typed predicates](#compare-fields-in-an-order) for comparisons within a record or list item. [Release notes](https://licanius.readthedocs.io/en/v0.11.0/docs/releases/0.11.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.11.0/docs/BENCHMARKS/)
 
 ## Install
 
@@ -30,6 +30,38 @@ python -m pip install --only-binary=:all: "pyarrow==23.0.1"
 ```
 
 [Python records quickstart](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/QUICKSTART/#python-records) · [Install from a verified wheelhouse](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/INSTALL/#install-from-a-verified-wheelhouse)
+
+## Reuse fields with model inheritance
+
+An account event can have a null sequence number. A payment needs a sequence number and an amount in cents. Subclass `AccountEvent` to express those differences.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+
+
+class AccountEvent(lc.ValidationModel):
+    account: Annotated[lc.UInt64, lc.Column("account.id")]
+    sequence: lc.UInt64 | None
+
+
+class Payment(AccountEvent):
+    sequence: lc.UInt64
+    cents: lc.NonNegativeInt
+
+
+event = {"account.id": 7, "sequence": None}
+assert AccountEvent.compile().validate_row(event).valid
+
+schema = Payment.compile()
+assert schema.fields == ("account", "sequence", "cents")
+assert schema.validate_row({"account.id": 7, "sequence": 1, "cents": 25}).valid
+issue, = schema.validate_row({**event, "cents": 25}).errors
+print(issue.field, issue.code)  # sequence null_not_allowed
+```
+
+`Payment` inherits the external key `"account.id"`. Overriding `sequence` keeps its position and replaces its entire annotation. Repeat any alias or constraint you want to keep on an overridden field. [Nested subclasses, multiple bases, and ClassVar](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/SCHEMAS/#share-fields-with-inheritance)
 
 ## Check a sequence across Arrow batches
 

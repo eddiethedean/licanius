@@ -15,9 +15,12 @@ import licanius as lc
 import pyarrow as pa
 
 
-class Event(lc.ValidationModel):
+class EventKey(lc.ValidationModel):
     account: int
     sequence: int
+
+
+class Event(EventKey):
     cents: int
 
 
@@ -55,6 +58,8 @@ group_sum_bounds 1
 ```
 
 The first two findings both belong to global row 2. Seeing account 8 closes account 7, so the total is reported on account 7's last row. At end of input the count check fails on row 3. The two-detail cap hides that finding from `errors`, but the summary still counts it. To inspect all three details, build a fresh reader and increase the cap for both the estimate and the call.
+
+`Event` [inherits](SCHEMAS.md#share-fields-with-inheritance) `account` and `sequence` from `EventKey`. The rules can reference those fields alongside `cents`. Only the schema returned by `Event.compile(dataset_rules=...)` runs these checks. You can still use `Event.compile()` for Python or JSON records.
 
 ## Choose a rule
 

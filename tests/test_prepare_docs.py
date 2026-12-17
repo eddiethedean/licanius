@@ -30,6 +30,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Platform matrix](docs/guide/INSTALL.md#tested-compatibility)" in home
     assert "[Coercion guide](docs/guide/COERCION.md)" in home
     assert "[Schema guide](docs/guide/SCHEMAS.md)" in home
+    assert "[model inheritance](#reuse-fields-with-model-inheritance)" in home
+    assert "(docs/guide/SCHEMAS.md#share-fields-with-inheritance)" in home
     assert "[Contributing](CONTRIBUTING.md)" in home
     assert "[Python records](docs/guide/ROWS.md)" in home
     assert "[Arrow validation](docs/guide/ARROW.md)" in home

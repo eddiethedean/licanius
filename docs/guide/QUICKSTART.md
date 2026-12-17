@@ -42,7 +42,9 @@ Expected output:
 1 lower_bound
 ```
 
-Use `validate_row` for one dictionary and `validate_rows` for a finite iterable. Supply every declared key, including nullable keys. [Validate CSV records](CSV_RECORDS.md) · [Opt into conversion](COERCION.md)
+Use `validate_row` for one dictionary and `validate_rows` for a finite iterable. Supply every declared key, including nullable keys. To add a sensor ID while keeping the same bound on `value`, [subclass `Reading`](SCHEMAS.md#share-fields-with-inheritance) and declare the new field.
+
+[Validate CSV records](CSV_RECORDS.md) · [Opt into conversion](COERCION.md)
 
 ## Arrow tables
 

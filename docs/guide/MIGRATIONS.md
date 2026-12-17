@@ -4,7 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
-| 0.10.0 to 0.11.0 | [Check ordered Arrow datasets](#upgrade-from-0100). |
+| 0.10.0 to 0.11.0 | [Check ordered Arrow datasets and reuse model fields](#upgrade-from-0100). |
 | 0.9.0 to 0.10.0 | [Add typed predicates and handle their findings](#upgrade-from-090). |
 | 0.8.1 to 0.9.0 | [Opt into Arrow text conversion and exact host text conversion](#upgrade-from-081). |
 | 0.7.0 to 0.8.0 | [Temporal and decimal validation and migration notes](../releases/0.8.0.md#upgrade-from-070). |
@@ -21,7 +21,11 @@ Existing calls retain their behavior with `dataset_rules=()`. To add [ordered da
 
 When consuming diagnostics, read `rule_id` on field findings as well as non-field findings. A group bounds issue points to the group's last row and has no field index. A single row may have both a predicate failure and a dataset finding. Summaries combine rules that share a field index and code.
 
-Use [model inheritance](SCHEMAS.md#share-fields-with-inheritance) to consolidate shared declarations. An override replaces the entire annotation. Repeat any `Column` or constraint metadata the subclass still needs. Update rule paths when external names change and clear each affected model's cache after editing a shared declaration.
+To move repeated fields into a [shared base model](SCHEMAS.md#share-fields-with-inheritance) while preserving an existing Arrow layout, follow these steps.
+
+1. Move the common leading fields into a `ValidationModel` in their original order. Subclass it for each record type.
+2. Repeat any `Column`, constraints, nullability and storage markers you need when overriding a field. An override replaces the whole annotation.
+3. Compile each subclass with its own rules. Check `schema.fields` for Python name order and run [`check_schema`](../API.md#check_schema) against the existing Arrow schema to verify external names, order and physical types. Update `FieldRef` paths if you intentionally renamed a column.
 
 ## Upgrade from 0.9.0
 

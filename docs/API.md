@@ -4,6 +4,7 @@ This reference covers Licanius 0.11.0, including CPU Arrow data, Python records,
 
 | Task | Method |
 |---|---|
+| Share fields across models or override a field | [Model inheritance](#model-inheritance) |
 | Validate a CPU Arrow table, batch, or stream | [validate_many](#validate_many) |
 | Check order, sequence steps, counts and totals across batches | [Ordered dataset rules](#ordered-dataset-rules) |
 | Check Arrow UTF-8 columns and optionally return typed data | [validate_arrow_text and coerce_arrow_text](#validate_arrow_text-and-coerce_arrow_text) |
@@ -35,9 +36,23 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
 
-Subclass a model to reuse its fields at the root or inside a nested schema. An override replaces the entire annotation in place. Rule bindings and diagnostics use the resulting external names and layout. [Model inheritance examples](guide/SCHEMAS.md#share-fields-with-inheritance)
-
 Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
+
+### Model inheritance
+
+A `ValidationModel` can inherit from one or more models. The same [field resolution rules](guide/SCHEMAS.md#combine-models-and-exclude-fields) apply at the root, in a struct and in a list item.
+
+| Declaration | Effect on the compiled schema |
+|---|---|
+| New field | Appends in declaration order after inherited fields. |
+| Override by Python name | Keeps the field's position and replaces its type, nullability, alias, constraints and storage. |
+| Multiple bases | Reserve positions by first occurrence in reverse Python method resolution order (MRO), including class variables. The first direct base from the left that exposes a field supplies its definition unless the child overrides it. |
+| `ClassVar` | Omit the field if its nearest explicit annotation in normal MRO order is a class variable. A later field annotation restores the position. Remaining fields receive consecutive indices. |
+| Nested model | The annotated class determines the exact fields, even when it has subclasses. |
+
+Each class's annotations must resolve in its declaring scope, including overridden annotations. For deferred references to function-local names, [compile while the declaring function is active](guide/SCHEMAS.md#nested-models-and-lists). Field defaults, unannotated shadowing, unrelated mixins and generic models raise `SchemaError` anywhere in the hierarchy. Licanius checks field types and external name uniqueness within each struct on the final layout. An empty base is allowed. The compiled schema must contain at least one field.
+
+Each class caches its own default schema. Clearing a cache leaves related classes and existing snapshots unchanged. Predicates and dataset rules apply only to the compilation that receives them. Their `FieldRef` paths use the final external names. [Inheritance examples](guide/SCHEMAS.md#share-fields-with-inheritance)
 
 ## Temporal, interval, and decimal fields
 
@@ -163,7 +178,7 @@ ceiling and shows one effective worker for nonempty input or zero for empty inpu
 
 ## CompiledSchema
 
-Construct using `Model.compile()`, with optional `predicates` and `dataset_rules` tuples. `fields` is the tuple of declared Python field names in declaration order, and `model_name` is the declared class name. The object is immutable.
+Construct using `Model.compile()`, with optional `predicates` and `dataset_rules` tuples. `fields` is a tuple of Python field names in final schema order, including inherited fields. `model_name` is the name of the class you compiled. The object is immutable.
 
 ### validate_many
 

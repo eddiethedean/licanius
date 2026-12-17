@@ -10,6 +10,14 @@ If the Python-record install works, use it directly for dictionaries. For an int
 
 Install PyArrow using the same Python executable that runs the example. Confirm the import with `python -c "import pyarrow; print(pyarrow.__version__)"`. Use the [Python-record quickstart](QUICKSTART.md#python-records) on native Windows ARM64, or the [Arrow install command](INSTALL.md#arrow-tables-batches-and-streams) on a compatible platform.
 
+## A subclass fails to compile or expects a different key
+
+- **Missing alias or constraint.** Overriding `account: Annotated[int, Column("account.id")]` with `account: int` changes the expected key to `"account"`. Repeat the alias and any constraints you want to keep. With the alias, use `FieldRef("account.id")` as a single segment.
+- **Duplicate source name.** If two inherited fields map to the same key, give one a distinct `Column` in the child or exclude it with `ClassVar`.
+- **Shadowed field.** Check every base for a value, method or property with an inherited field's name. Rename the conflicting member or declare a field override with an annotation and no default.
+
+See [model inheritance](SCHEMAS.md#share-fields-with-inheritance) for examples and [the API reference](../API.md#model-inheritance) for declaration scope.
+
 ## SchemaMismatchError or an invalid SchemaReport
 
 Compare the source names, order, and physical types with the declaration. Inspect `schema.check_schema(table.schema).issues` when metadata is available, or `exc.report.issues` after catching `SchemaMismatchError`. Look at `report.truncated` before treating the issue sample as complete.
