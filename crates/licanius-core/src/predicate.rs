@@ -204,6 +204,10 @@ impl Plan {
         let (Segment::Index(_), fields) = path.split_last()? else {
             return None;
         };
+        if self.items.len() == 1 {
+            let (key, scope) = self.items.iter().next().expect("one compiled item scope");
+            return (fields == key).then_some(scope);
+        }
         self.items.get(fields)
     }
 
