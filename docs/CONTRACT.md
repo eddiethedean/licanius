@@ -31,7 +31,9 @@ The [0.1 implementation plan](phases/0.1.md#2-definition-of-the-public-api) spec
 
 ### Model inheritance (planned for 0.11)
 
-The current compiler requires direct `ValidationModel` subclasses. [Gate 11C](phases/0.11.md#model-inheritance-planned) proposes resolving inherited annotations into one ordered schema before binding rules. An override replaces the field declaration in its original position. The effective schema determines source names, physical layout, required fields, diagnostics and output order at every nesting level. Each concrete class owns its default snapshot. Predicates and dataset rules belong to the compilation that supplied them.
+The current compiler requires direct `ValidationModel` subclasses. [Gate 11C](phases/0.11.md#model-inheritance-planned) proposes resolving inherited annotations into one ordered schema before binding rules. [Field resolution](phases/0.11.md#field-resolution) reserves positions in reverse Python method resolution order. An annotated override replaces the entire declaration in its original position. For multiple bases, the nearest explicit annotation determines `ClassVar` exclusion. Surviving fields without a local override take their metadata from the first direct base exposing them.
+
+The effective schema determines required fields, source names, Arrow layout and diagnostic order at every nesting level. `CompiledSchema.fields` retains Python names. Normalized Python rows preserve input key order and normalized JSON records use schema order. Each concrete class owns its default snapshot. Predicates and dataset rules belong to the compilation that supplied them.
 
 Inheritance must preserve the behavior of an equivalent direct declaration, including strict validation, explicit conversion, resource limits and Arrow ownership. The proposal introduces no model instances or polymorphic input handling.
 
