@@ -1,0 +1,16 @@
+[build-system]
+requires = ["maturin==1.14.1"]
+build-backend = "maturin"
+
+[project]
+name = "licanius-arrow"
+version = "0.12.0.dev0"
+description = "Native validation of CPU Arrow data for Licanius"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = []
+
+[tool.maturin]
+python-source = "python"
+module-name = "licanius_arrow._arrow_native"
+features = ["pyo3/abi3-py311"]

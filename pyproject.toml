@@ -26,4 +26,6 @@ features = ["pyo3/abi3-py311"]
 include = [
     { path = "crates/licanius-records/src/rows/*.rs", format = "sdist" },
     { path = "crates/licanius-json/src/json/*.rs", format = "sdist" },
+    { path = "crates/licanius-arrow/src/*.rs", format = "sdist" },
+    { path = "crates/licanius-arrow/src/arrow/**/*.rs", format = "sdist" },
 ]

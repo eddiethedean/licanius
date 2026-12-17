@@ -6,6 +6,7 @@ pub mod checker;
 pub mod declarations;
 pub mod diagnostic_path;
 pub mod errors;
+pub mod estimate;
 pub mod exact_declarations;
 pub mod host;
 pub mod nested;

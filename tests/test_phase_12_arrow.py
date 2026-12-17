@@ -1,0 +1,178 @@
+"""Strict Arrow C producer conformance without a PyArrow producer."""
+
+from collections import Counter
+import ctypes as c
+from typing import Annotated
+
+import pytest
+
+from arrow_ffi import _CArrowArray, _CArrowArrayStream, _CArrowSchema
+import licanius as lc
+
+_RELEASE = c.CFUNCTYPE(None, c.c_void_p)
+_CALLBACK = c.CFUNCTYPE(c.c_int, c.c_void_p, c.c_void_p)
+_LAST_ERROR = c.CFUNCTYPE(c.c_void_p, c.c_void_p)
+_CAPSULE = c.pythonapi.PyCapsule_New
+_CAPSULE.argtypes = [c.c_void_p, c.c_char_p, c.c_void_p]
+_CAPSULE.restype = c.py_object
+
+
+class Order(lc.ValidationModel):
+    qty: Annotated[lc.Int64, lc.Ge(1)]
+
+
+class Producer:
+    """Own ctypes export storage until the adapter finishes consuming it."""
+
+    def __init__(self):
+        self.exports = Counter()
+        self.releases = Counter()
+        self.events = []
+        self.owned = []
+
+    def hold(self, obj):
+        self.owned.append(obj)
+        return obj
+
+    def release(self, layout, name, child=None):
+        @_RELEASE
+        def callback(pointer):
+            item = layout.from_address(pointer)
+            self.releases[name] += 1
+            self.events.append(("release", name))
+            if child is not None and child.release:
+                _RELEASE(child.release)(c.addressof(child))
+            item.release = None
+
+        return c.cast(self.hold(callback), c.c_void_p).value
+
+    def schema(self):
+        child = self.hold(_CArrowSchema(
+            format=self.string(b"l"), name=self.string(b"qty"),
+            release=self.release(_CArrowSchema, "field_schema"),
+        ))
+        children = self.hold((c.c_void_p * 1)(c.addressof(child)))
+        return self.hold(_CArrowSchema(
+            format=self.string(b"+s"), name=self.string(b""), n_children=1,
+            children=c.addressof(children), release=self.release(_CArrowSchema, "schema", child),
+        ))
+
+    def string(self, text):
+        return c.addressof(self.hold(c.create_string_buffer(text)))
+
+    def array(self, values):
+        data = self.hold((c.c_int64 * max(1, len(values)))(*values))
+        buffers = self.hold((c.c_void_p * 2)(None, c.addressof(data)))
+        child = self.hold(_CArrowArray(
+            length=len(values), n_buffers=2, buffers=c.addressof(buffers),
+            release=self.release(_CArrowArray, "column"),
+        ))
+        children = self.hold((c.c_void_p * 1)(c.addressof(child)))
+        validity = self.hold((c.c_void_p * 1)(None))
+        return self.hold(_CArrowArray(
+            length=len(values), n_buffers=1, buffers=c.addressof(validity), n_children=1,
+            children=c.addressof(children), release=self.release(_CArrowArray, "batch", child),
+        ))
+
+    def __arrow_c_schema__(self):
+        self.exports["metadata"] += 1
+        return _CAPSULE(c.addressof(self.schema()), b"arrow_schema", None)
+
+
+class Batch(Producer):
+    def __arrow_c_array__(self):
+        self.exports["array"] += 1
+        return (
+            _CAPSULE(c.addressof(self.schema()), b"arrow_schema", None),
+            _CAPSULE(c.addressof(self.array((3, 0, -1))), b"arrow_array", None),
+        )
+
+
+class Stream(Producer):
+    def __init__(self, values, *, fail_at=None):
+        super().__init__()
+        self.values = values
+        self.fail_at = fail_at
+        self.pulls = 0
+
+    def __arrow_c_stream__(self):
+        self.exports["stream"] += 1
+
+        @_CALLBACK
+        def schema(_, out):
+            c.memmove(out, c.byref(self.schema()), c.sizeof(_CArrowSchema))
+            return 0
+
+        @_CALLBACK
+        def next_batch(_, out):
+            position = self.pulls
+            self.pulls += 1
+            self.events.append(("pull", position))
+            if position == self.fail_at:
+                return 5
+            if position == len(self.values):
+                _CArrowArray.from_address(out).release = None
+            else:
+                c.memmove(out, c.byref(self.array(self.values[position])), c.sizeof(_CArrowArray))
+            return 0
+
+        message = self.string(b"test producer failure")
+
+        @_LAST_ERROR
+        def last_error(_):
+            return message
+
+        for callback in (schema, next_batch, last_error):
+            self.hold(callback)
+        stream = self.hold(_CArrowArrayStream(
+            get_schema=c.cast(schema, c.c_void_p).value,
+            get_next=c.cast(next_batch, c.c_void_p).value,
+            get_last_error=c.cast(last_error, c.c_void_p).value,
+            release=self.release(_CArrowArrayStream, "stream"),
+        ))
+        return _CAPSULE(c.addressof(stream), b"arrow_array_stream", None)
+
+
+def test_strict_arrow_metadata_and_array_need_no_pyarrow():
+    schema = Order.compile()
+    source = Batch()
+    assert schema.arrow.check_schema(source).valid
+    assert source.exports == {"metadata": 1}
+    report = schema.arrow.validate(source, max_errors=1, summarize=True)
+    assert source.exports == {"metadata": 1, "array": 1}
+    assert report.rows_examined == 3 and report.error_count == 2
+    assert [(e.row, e.field, e.code) for e in report.errors] == [(1, "qty", "lower_bound")]
+    assert source.releases == {"schema": 2, "field_schema": 2, "batch": 1, "column": 1}
+
+
+def test_strict_arrow_ordered_stream_release_and_probe():
+    schema = Order.compile(dataset_rules=(lc.Monotonic("sequence", lc.FieldRef("qty")),))
+    opts = {"max_errors": 1, "workers": 4, "summarize": True}
+    budget = schema.estimate_workspace(mode="arrow", **opts).required_bytes
+    source = Stream(((3,), (), (0, -1)))
+    with pytest.raises(lc.MemoryBudgetError):
+        schema.arrow.validate(source, memory_budget=budget - 1, **opts)
+    assert source.exports == {} and source.pulls == 0
+    report = schema.arrow.validate(source, memory_budget=budget, max_batches=3, **opts)
+    assert report.error_count == 4 and report.effective_workers == 1
+    assert source.pulls == 4
+    assert source.releases == {
+        "stream": 1, "schema": 1, "field_schema": 1, "batch": 3, "column": 3,
+    }
+    assert source.events.index(("release", "batch")) < source.events.index(("pull", 1))
+
+    limited = Stream(((3,), (2,), (1,)))
+    with pytest.raises(lc.LimitExceededError) as error:
+        schema.arrow.validate(limited, max_batches=1)
+    assert error.value.limit_name == "max_batches" and limited.pulls == 2
+    assert limited.releases["batch"] == 2 and limited.releases["stream"] == 1
+
+
+def test_strict_arrow_late_producer_error_releases_every_export():
+    source = Stream(((3, 0),), fail_at=1)
+    with pytest.raises(lc.ProducerError, match="test producer failure"):
+        Order.compile().arrow.validate(source, max_errors=0)
+    assert source.pulls == 2
+    assert source.releases == {
+        "stream": 1, "schema": 1, "field_schema": 1, "batch": 1, "column": 1,
+    }

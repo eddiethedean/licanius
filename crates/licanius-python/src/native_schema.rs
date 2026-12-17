@@ -1,19 +1,16 @@
-//! Compile the native schema and prepare source-specific schema views.
-use licanius_core::{ArrowStorage, CompiledSchema, FieldSpec};
-use pyo3::exceptions::{PyMemoryError, PyValueError};
+//! Prepare the transitional combined native schema.
+use licanius_core::CompiledSchema;
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyList, PyString};
+use pyo3::types::{PyAny, PyList};
 
-use crate::{
-    arrow, exact_declarations, nested_schema::NestedDeclaration, rows, scalar_declarations,
-};
-
-pub(super) use licanius_pyo3::declarations::{
+pub(super) use crate::arrow_schema::{
     NativeDatasetRule, NativeFieldDeclaration, NativePredicate, NativeStorageDeclaration,
 };
-use licanius_pyo3::declarations::{
-    Storage, decode_dataset_rules, decode_fields, decode_predicates, decode_scalar_rules,
-    decode_storage,
+use crate::{
+    arrow,
+    arrow_schema::{self, PythonFieldKeys},
+    nested_schema::NestedDeclaration,
+    rows,
 };
 
 #[pyclass(module = "licanius._native", frozen)]
@@ -24,55 +21,6 @@ pub(crate) struct NativeSchema {
     pub(super) arrow: arrow::ArrowSchemaState,
     pub(super) python_keys: PythonFieldKeys,
     pub(super) row_schema: rows::PreparedSchema,
-}
-
-/// Owns the exact Python string objects used by row input and report rendering.
-pub(super) struct PythonFieldKeys {
-    field_keys: Vec<Py<PyString>>,
-    bounded_report_names: Option<Vec<Py<PyString>>>,
-}
-
-impl PythonFieldKeys {
-    fn new(
-        py: Python<'_>,
-        schema: &CompiledSchema,
-        field_keys: Vec<Py<PyString>>,
-    ) -> PyResult<Self> {
-        // Most schemas can reuse their immutable Python field keys verbatim.
-        // Only schemas with long names need a separate bounded display table.
-        let bounded_report_names = if schema.fields().iter().any(|field| field.name.len() > 256) {
-            let mut names = Vec::new();
-            names
-                .try_reserve_exact(field_keys.len())
-                .map_err(|_| PyMemoryError::new_err("could not reserve report field names"))?;
-            for (field, key) in schema.fields().iter().zip(&field_keys) {
-                let name = if field.name.len() <= 256 {
-                    key.clone_ref(py)
-                } else {
-                    let bounded = licanius_core::BoundedText::<256>::new(&field.name);
-                    PyString::new(py, bounded.as_str()).unbind()
-                };
-                names.push(name);
-            }
-            Some(names)
-        } else {
-            None
-        };
-        Ok(Self {
-            field_keys,
-            bounded_report_names,
-        })
-    }
-
-    pub(super) fn field_keys(&self) -> &[Py<PyString>] {
-        &self.field_keys
-    }
-
-    pub(super) fn report_names(&self) -> &[Py<PyString>] {
-        self.bounded_report_names
-            .as_deref()
-            .unwrap_or(&self.field_keys)
-    }
 }
 
 impl NativeSchema {
@@ -91,42 +39,29 @@ impl NativeSchema {
         predicates: Option<Vec<NativePredicate<'_>>>,
         dataset_rules: Option<Vec<NativeDatasetRule<'_>>>,
     ) -> PyResult<Self> {
-        let mut budget = scalar_declarations::InputBudget::new();
-        let (mut schema, field_keys) =
-            compile_declarations(py, fields, storage, scalar_rules, &mut budget)?;
-        if let Some(exact_rules) = exact_rules {
-            let prepared =
-                exact_declarations::compile(exact_rules, schema.fields().len(), &mut budget)?;
-            schema = schema
-                .with_exact_rules(prepared)
-                .map_err(PyValueError::new_err)?;
-        }
-        let nested = nested_tree
-            .map(|tree| NestedDeclaration::from_python(tree, &schema))
+        let (schema, nested, python_keys) = arrow_schema::prepare(
+            py,
+            fields,
+            storage,
+            scalar_rules,
+            nested_tree,
+            exact_rules,
+            predicates,
+            dataset_rules,
+        )?;
+        let nested = nested
+            .map(|tree| NestedDeclaration::prepare(py, tree, &schema))
             .transpose()?;
-        if let Some(predicates) = predicates.filter(|entries| !entries.is_empty()) {
-            let plan = compile_predicates(&schema, nested.as_ref(), &predicates)?;
-            schema.set_predicates(plan);
-        }
-        if let Some(rules) = dataset_rules.filter(|rules| !rules.is_empty()) {
-            use licanius_core::dataset::Plan;
-            let max_name = max_name_bytes(&schema, nested.as_ref());
-            let declarations = decode_dataset_rules(&rules, max_name)?;
-            let plan = Plan::compile(
-                &schema,
-                nested.as_ref().map(|tree| &tree.logical),
-                declarations,
-            )
-            .map_err(PyValueError::new_err)?;
-            schema.set_dataset(plan);
-        }
         let flat_predicate_host = if nested.is_none() && schema.predicates().is_some() {
-            Some(NestedDeclaration::flat(py, &schema, &field_keys)?)
+            Some(NestedDeclaration::flat(
+                py,
+                &schema,
+                &python_keys.field_keys,
+            )?)
         } else {
             None
         };
-        let row_schema = rows::PreparedSchema::new(py, &schema, &field_keys, None)?;
-        let python_keys = PythonFieldKeys::new(py, &schema, field_keys)?;
+        let row_schema = rows::PreparedSchema::new(py, &schema, &python_keys.field_keys, None)?;
         Ok(Self {
             schema,
             nested,
@@ -136,57 +71,4 @@ impl NativeSchema {
             row_schema,
         })
     }
-}
-
-fn max_name_bytes(schema: &CompiledSchema, nested: Option<&NestedDeclaration>) -> usize {
-    nested
-        .map_or_else(
-            || schema.fields().iter().map(|field| field.name.len()).max(),
-            |tree| tree.logical.names().iter().map(String::len).max(),
-        )
-        .unwrap_or(0)
-}
-
-fn compile_predicates(
-    schema: &CompiledSchema,
-    nested: Option<&NestedDeclaration>,
-    declarations: &[NativePredicate<'_>],
-) -> PyResult<licanius_core::predicate::Plan> {
-    let logical = nested.map(|tree| &tree.logical);
-    let max_name = max_name_bytes(schema, nested);
-    let lowered = decode_predicates(declarations, max_name)?;
-    licanius_core::predicate::Plan::compile(schema, logical, lowered).map_err(PyValueError::new_err)
-}
-
-fn compile_declarations(
-    py: Python<'_>,
-    fields: Vec<NativeFieldDeclaration>,
-    storage: Option<Vec<NativeStorageDeclaration>>,
-    scalar_rules: Option<&Bound<'_, PyList>>,
-    budget: &mut scalar_declarations::InputBudget,
-) -> PyResult<(CompiledSchema, Vec<Py<PyString>>)> {
-    let (compiled, field_keys) = decode_fields(py, fields)?;
-    let storage = decode_storage(storage)?
-        .into_iter()
-        .map(|entry| match entry {
-            Storage::Flat => ArrowStorage::Flat,
-            Storage::Dictionary(kind) => ArrowStorage::Dictionary(kind.into()),
-            Storage::RunEnd(kind) => ArrowStorage::RunEndEncoded(kind.into()),
-        })
-        .collect();
-    let rules = decode_scalar_rules(scalar_rules, &compiled, budget)?;
-    let compiled = compiled
-        .into_iter()
-        .map(|field| FieldSpec {
-            name: field.name,
-            primitive: field.primitive.into(),
-            nullable: field.nullable,
-            lower: field.lower,
-            upper: field.upper,
-            rules: field.rules,
-        })
-        .collect();
-    let schema = CompiledSchema::with_scalar_rules(compiled, storage, rules)
-        .map_err(PyValueError::new_err)?;
-    Ok((schema, field_keys))
 }

@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use licanius_core::CompiledSchema;
 use licanius_core::nested::{Field, NestedSchema, Node};
-use licanius_pyo3::nested::decode_tree;
 use pyo3::prelude::*;
 use pyo3::types::PyString;
 
@@ -66,13 +65,11 @@ impl NestedDeclaration {
             + self.python_names.capacity() * size_of::<Py<PyString>>()
     }
 
-    pub(super) fn from_python(tree: &Bound<'_, PyAny>, schema: &CompiledSchema) -> PyResult<Self> {
-        let logical = decode_tree(tree, schema.fields().len())?;
-        let logical = NestedSchema::from_logical(logical, schema).map_err(schema_error)?;
-        Self::prepare(tree.py(), logical, schema)
-    }
-
-    fn prepare(py: Python<'_>, logical: NestedSchema, schema: &CompiledSchema) -> PyResult<Self> {
+    pub(super) fn prepare(
+        py: Python<'_>,
+        logical: NestedSchema,
+        schema: &CompiledSchema,
+    ) -> PyResult<Self> {
         let json = Self::prepare_json(&logical, schema)?;
         let mut python_names = Self::reserve_names(logical.names().len())?;
         python_names.extend(

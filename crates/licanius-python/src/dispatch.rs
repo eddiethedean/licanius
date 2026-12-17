@@ -1,4 +1,5 @@
 //! Public native methods dispatch once to the source-specific adapter.
+use licanius_pyo3::estimate::{EstimateFields, workspace_estimate_to_dict};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList};
 
@@ -14,72 +15,6 @@ use crate::{arrow, json, validate_count};
 
 #[cfg(test)]
 pub(crate) mod predicate_tests;
-
-#[derive(Default)]
-struct EstimateFields {
-    required_bytes: usize,
-    report_bytes: usize,
-    field_view_bytes: usize,
-    sample_bytes: usize,
-    extra_sample_bytes: usize,
-    conversion_bytes: usize,
-    schema_bytes: usize,
-    summary_bytes: usize,
-    text_scratch_bytes: usize,
-    exact_arithmetic_bytes: usize,
-    predicate_bytes: usize,
-    dataset_bytes: usize,
-    effective_workers_upper_bound: usize,
-    estimate: &'static str,
-    route_fields: [Option<(&'static str, usize)>; 5],
-}
-
-impl EstimateFields {
-    fn serial() -> Self {
-        Self {
-            effective_workers_upper_bound: 1,
-            ..Self::default()
-        }
-    }
-}
-
-/// Assemble the stable flat native estimate dictionary at the Python boundary.
-/// Each route supplies its own categories and capability-specific fields.
-fn workspace_estimate_to_dict(
-    py: Python<'_>,
-    mode: &str,
-    fields: EstimateFields,
-) -> PyResult<Py<PyDict>> {
-    let output = PyDict::new(py);
-    output.set_item("required_bytes", fields.required_bytes)?;
-    output.set_item("report_bytes", fields.report_bytes)?;
-    output.set_item("field_view_bytes", fields.field_view_bytes)?;
-    output.set_item("sample_bytes", fields.sample_bytes)?;
-    output.set_item("extra_sample_bytes", fields.extra_sample_bytes)?;
-    output.set_item("conversion_bytes", fields.conversion_bytes)?;
-    output.set_item("schema_bytes", fields.schema_bytes)?;
-    output.set_item("summary_bytes", fields.summary_bytes)?;
-    output.set_item("text_scratch_bytes", fields.text_scratch_bytes)?;
-    if fields.exact_arithmetic_bytes != 0 {
-        output.set_item("exact_arithmetic_bytes", fields.exact_arithmetic_bytes)?;
-    }
-    output.set_item(
-        "effective_workers_upper_bound",
-        fields.effective_workers_upper_bound,
-    )?;
-    output.set_item("estimate", fields.estimate)?;
-    if fields.predicate_bytes != 0 {
-        output.set_item("predicate_bytes", fields.predicate_bytes)?;
-    }
-    if fields.dataset_bytes != 0 {
-        output.set_item("dataset_bytes", fields.dataset_bytes)?;
-    }
-    for (name, value) in fields.route_fields.into_iter().flatten() {
-        output.set_item(name, value)?;
-    }
-    output.set_item("mode", mode)?;
-    Ok(output.into())
-}
 
 #[derive(Clone, Copy)]
 struct RowRequest {
@@ -204,7 +139,7 @@ impl NativeSchema {
         {
             return Err(json::large_string_cache_unavailable());
         }
-        let mut fields = match request {
+        let fields = match request {
             WorkspaceRequest::Json { output } => {
                 self.require_json_schema(output || mode == "json_coerce")?;
                 let plan = json::estimate_workspace(
@@ -237,73 +172,13 @@ impl NativeSchema {
                     ..EstimateFields::serial()
                 }
             }
-            WorkspaceRequest::Arrow { workers, summarize } => {
-                if let Some(nested) = nested {
-                    let plan = arrow::estimate_nested_workspace(
-                        &self.schema,
-                        nested,
-                        max_errors,
-                        summarize,
-                    )?;
-                    EstimateFields {
-                        required_bytes: plan.required_bytes,
-                        report_bytes: plan.report_bytes,
-                        sample_bytes: plan.sample_bytes,
-                        schema_bytes: plan.schema_bytes,
-                        summary_bytes: plan.summary_bytes,
-                        text_scratch_bytes: plan.text_bytes,
-                        exact_arithmetic_bytes: licanius_core::exact::arithmetic_bytes(
-                            &self.schema,
-                        ),
-                        estimate: "exact_for_nested_serial_traversal",
-                        predicate_bytes: plan.predicate_bytes,
-                        route_fields: [
-                            Some(("nested_path_bytes", plan.path_bytes)),
-                            None,
-                            None,
-                            None,
-                            None,
-                        ],
-                        ..EstimateFields::serial()
-                    }
-                } else {
-                    let plan = licanius_core::WorkspacePlan::with_deferred_schema_issues(
-                        &self.schema,
-                        max_errors,
-                        if self.schema.dataset().is_some() {
-                            1
-                        } else {
-                            workers
-                        },
-                        summarize,
-                    )
-                    .map_err(invalid_option)?;
-                    EstimateFields {
-                        required_bytes: plan.required_bytes,
-                        report_bytes: plan.report_bytes,
-                        field_view_bytes: plan.field_view_bytes,
-                        sample_bytes: plan.sample_bytes,
-                        schema_bytes: plan.schema_bytes,
-                        summary_bytes: plan.summary_bytes,
-                        text_scratch_bytes: plan.pattern_bytes,
-                        exact_arithmetic_bytes: plan.exact_arithmetic_bytes,
-                        effective_workers_upper_bound: plan.effective_workers_upper_bound,
-                        estimate: if plan.effective_workers_upper_bound > 1 {
-                            "conservative_for_requested_workers"
-                        } else {
-                            "exact_for_matching_declared_schemas"
-                        },
-                        route_fields: [
-                            Some(("report_fill_bytes", plan.report_fill_bytes)),
-                            Some(("dictionary_cache_bytes", plan.dictionary_cache_bytes)),
-                            Some(("partition_bytes", plan.partition_bytes)),
-                            Some(("scheduler_bytes", plan.scheduler_bytes)),
-                            Some(("predicate_bytes", plan.predicate_bytes)),
-                        ],
-                        ..EstimateFields::serial()
-                    }
-                }
-            }
+            WorkspaceRequest::Arrow { workers, summarize } => arrow::estimate::strict_fields(
+                &self.schema,
+                nested,
+                max_errors,
+                workers,
+                summarize,
+            )?,
             WorkspaceRequest::Rows { output, summarize } => {
                 self.row_schema.require_supported_rows()?;
                 if let Some(nested) = self.host_tree().map(|tree| &tree.logical) {
@@ -349,20 +224,6 @@ impl NativeSchema {
                 }
             }
         };
-        if let Some(dataset) = self.schema.dataset() {
-            let root_fields =
-                nested.map_or(self.schema.fields().len(), |tree| tree.root_field_count());
-            let capacity = dataset
-                .capacity(root_fields, max_errors, summarize)
-                .map_err(invalid_option)?;
-            fields.required_bytes = fields
-                .required_bytes
-                .checked_add(capacity.total)
-                .ok_or_else(|| invalid_option(licanius_core::CoreError::WorkspaceOverflow))?;
-            fields.dataset_bytes = capacity.state;
-            fields.sample_bytes += capacity.samples;
-            fields.summary_bytes += capacity.summary;
-        }
         Python::attach(|py| workspace_estimate_to_dict(py, mode, fields))
     }
 
@@ -560,7 +421,7 @@ impl NativeSchema {
         json::validate(
             &self.schema,
             self.host_tree(),
-            self.python_keys.field_keys(),
+            &self.python_keys.field_keys,
             source,
             json::JsonOptions {
                 max_errors,
@@ -591,7 +452,7 @@ impl NativeSchema {
         json::validate(
             &self.schema,
             self.host_tree(),
-            self.python_keys.field_keys(),
+            &self.python_keys.field_keys,
             source,
             json::JsonOptions {
                 max_errors,
@@ -670,7 +531,7 @@ impl NativeSchema {
     fn row_config(&self, request: RowRequest) -> RowValidationConfig<'_> {
         self.row_schema.validation_config(
             &self.schema,
-            self.python_keys.field_keys(),
+            &self.python_keys.field_keys,
             request.max_errors,
             request.memory_budget,
             request.summarize,

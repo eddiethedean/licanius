@@ -23,10 +23,11 @@ use crate::validate_count;
 mod array;
 mod capsule;
 pub(crate) mod dataset;
+pub(crate) mod estimate;
 mod metadata;
 mod nested;
 mod stream;
-pub(super) mod text;
+arrow_text_module!();
 
 use capsule::{take_array_capsule, take_schema_capsule, take_stream_capsule, unpack_capsule_pair};
 use dataset::DatasetScan;

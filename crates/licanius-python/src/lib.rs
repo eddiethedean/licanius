@@ -1,9 +1,21 @@
 //! Thin PyO3 adapter. All C Data ownership transitions live in this crate.
-use licanius_pyo3::{diagnostic_path, exact_declarations, scalar_declarations};
+use licanius_pyo3::diagnostic_path;
 use pyo3::prelude::*;
 
+macro_rules! arrow_text_module {
+    () => {
+        pub(super) mod text;
+    };
+}
+
+#[path = "../../licanius-arrow/src/arrow/mod.rs"]
 mod arrow;
+#[path = "../../licanius-arrow/src/arrow_report.rs"]
+mod arrow_report;
+#[path = "../../licanius-arrow/src/schema.rs"]
+mod arrow_schema;
 mod dispatch;
+#[path = "../../licanius-arrow/src/errors.rs"]
 mod errors;
 #[path = "../../licanius-json/src/json/mod.rs"]
 mod json;
