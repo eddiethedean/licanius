@@ -1,6 +1,13 @@
 //! Compiled row and list-item comparisons.
 pub(crate) mod arrow;
 
+#[cfg(not(feature = "capture-index-test"))]
+use std::hash::RandomState as CaptureHashState;
+#[cfg(feature = "capture-index-test")]
+pub mod capture_index_test;
+#[cfg(feature = "capture-index-test")]
+use capture_index_test::CaptureHashState;
+
 use std::{cmp::Ordering, collections::HashMap, mem::size_of};
 
 use crate::nested::{MAX_SCHEMA_DEPTH, NestedSchema, Node, Segment};
@@ -31,7 +38,7 @@ pub struct Plan {
 pub struct Scope {
     references: Vec<Reference>,
     rules: Vec<Rule>,
-    captures: HashMap<Vec<Segment>, Capture>,
+    captures: HashMap<Vec<Segment>, Capture, CaptureHashState>,
 }
 
 /// The compiled operand slots reached at a host field path.
@@ -258,7 +265,7 @@ impl Plan {
 }
 
 // Include spare buckets and control bytes in the compiled metadata estimate.
-fn map_bytes<K, V>(map: &HashMap<K, V>) -> usize {
+fn map_bytes<K, V, S>(map: &HashMap<K, V, S>) -> usize {
     let capacity = map.capacity();
     if capacity == 0 {
         0

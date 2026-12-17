@@ -12,6 +12,8 @@ publish.workspace = true
 # Internal parity and benchmark build. Published wheels use runtime dispatch.
 portable-only = []
 dictionary-uncached = []
+# Count capture-index hashes in native integration tests.
+capture-index-test = []
 
 [dependencies]
 arrow-array = { version = "=60.1.0", default-features = false, features = ["ffi"] }

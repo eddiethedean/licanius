@@ -981,8 +981,6 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         let start = self.reader.cursor();
         let value = self.scan_field(node, location)?;
         if let Some(plan) = self.schema.predicates() {
-            #[cfg(test)]
-            crate::dispatch::predicate_tests::count_json_capture_lookup();
             let Some((row, capture)) =
                 plan.capture(&self.workspace.path[..usize::from(location.depth)])
             else {

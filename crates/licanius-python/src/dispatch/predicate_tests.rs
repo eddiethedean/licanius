@@ -8,7 +8,6 @@ use super::*;
 struct Work {
     python_keys: usize,
     python_operands: usize,
-    json_capture_lookups: usize,
     reorders: usize,
     descendants_reordered: usize,
 }
@@ -23,10 +22,6 @@ pub(crate) fn count_python_key() {
 
 pub(crate) fn count_python_operand() {
     WORK.with_borrow_mut(|work| work.python_operands += 1);
-}
-
-pub(crate) fn count_json_capture_lookup() {
-    WORK.with_borrow_mut(|work| work.json_capture_lookups += 1);
 }
 
 pub(crate) fn count_reorder(descendants: usize) {
@@ -120,7 +115,6 @@ fn python_captures_shared_operands_without_revisiting_nested_keys() -> PyResult<
                 python_operands: 2,
                 reorders: 1,
                 descendants_reordered: CAP - RULES,
-                ..Work::default()
             }
         );
         Ok(())
@@ -143,12 +137,18 @@ fn json_capture_lookups_scale_with_visited_fields() -> PyResult<()> {
         for distinct in [false, true] {
             let schema = schema(py, &names, distinct)?;
             WORK.take();
+            // Exclude hashes used to build the compiled index.
+            licanius_core::predicate::capture_index_test::take_hash_count();
             let report = schema.validate_json(source.as_any(), CAP, usize::MAX, None, false)?;
+            assert_eq!(
+                licanius_core::predicate::capture_index_test::take_hash_count(),
+                WIDTH + 1,
+                "one capture-index hash per visited field (distinct={distinct})"
+            );
             assert_report(py, &report)?;
             assert_eq!(
                 WORK.take(),
                 Work {
-                    json_capture_lookups: WIDTH + 1,
                     reorders: 1,
                     descendants_reordered: CAP - RULES,
                     ..Work::default()
