@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from itertools import starmap
 from sys import maxsize
-from typing import NoReturn, TypeGuard, cast
+from typing import TYPE_CHECKING, NoReturn, TypeGuard, cast
 
 import licanius as lc
 
@@ -154,14 +154,13 @@ def _validation_issues(items: tuple[IssueData, ...], rows: int) -> tuple[Validat
 
 
 def report_from_payload(
-    value: object, cap: int, *, workers: int | None = None, summarize: bool | None = None,
+    value: object, cap: int, workers: int | None = None, summarize: bool | None = None,
 ) -> ValidationReport:
     checker = None
     if type(value) is tuple and len(value) == 9:
         checker = _providers._native_diagnostic("check_validation_wire")
-        rows, count, items, managed, capacities, requested, effective, backends, summary = cast(
-            CompactValidationData, value,
-        )
+        compact = cast(CompactValidationData, value) if TYPE_CHECKING else value
+        rows, count, items, managed, capacities, requested, effective, backends, summary = compact
     elif type(value) is dict and value.keys() == ValidationData.__required_keys__:
         payload = cast(ValidationData, value)
         rows, count, items = payload["rows_examined"], payload["error_count"], payload["errors"]
@@ -199,7 +198,7 @@ def report_from_payload(
         _invalid("summary availability")
     return ValidationReport(
         rows, count, issues, count == 0, count > cap, managed, capacities,
-        requested, effective, backends, _summary(summary, count),
+        requested, effective, backends, _summary(summary, count) if summary is not None else None,
     )
 
 
@@ -227,11 +226,11 @@ def unsupported_report(
 
 
 def normalized_from_payload(
-    value: object, cap: int, *, workers: int | None = None, summarize: bool | None = None,
+    value: object, cap: int, workers: int | None = None, summarize: bool | None = None,
 ) -> tuple[ValidationReport, object | None]:
     if type(value) is not tuple or len(value) != 2:
         _invalid("normalization result")
-    scanned = report_from_payload(value[0], cap, workers=workers, summarize=summarize)
+    scanned = report_from_payload(value[0], cap, workers, summarize)
     output = value[1]
     if (output is not None) != scanned.valid:
         _invalid("normalization output")

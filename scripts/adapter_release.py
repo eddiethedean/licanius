@@ -276,7 +276,10 @@ def main():
     args = parser.parse_args()
     if args.command == "check":
         manifest = args.manifest or args.directory / "manifest.json"
-        supplied = json.loads(manifest.read_text(encoding="utf-8")) if args.manifest or manifest.is_file() else None
+        supplied = None
+        if args.manifest or manifest.is_file():
+            supplied = json.loads(manifest.read_text(encoding="utf-8"))
+            require(isinstance(supplied, dict), "supplied manifest must be a JSON object")
         output = make_manifest(
             args.directory, set(args.target or RELEASE_TARGETS), complete=not args.native_only,
             expected_commit=args.expected_commit, supplied=supplied,

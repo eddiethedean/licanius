@@ -9,7 +9,7 @@ from importlib import import_module
 from sys import modules
 from types import ModuleType
 from threading import RLock
-from typing import NamedTuple, ParamSpec, Protocol, TypeVar, cast, get_args
+from typing import TYPE_CHECKING, NamedTuple, ParamSpec, Protocol, TypeVar, cast, get_args
 
 from . import _diagnostics
 from ._adapter_operations import OPERATIONS
@@ -155,7 +155,9 @@ class Diagnostics(Protocol):
 def _native_diagnostic(name: str) -> Callable[..., str | None] | None:
     # Looking for an acceleration hook never imports or validates a format provider.
     hook = getattr(modules.get("licanius_records"), name, None)
-    return cast(Callable[..., str | None], hook) if callable(hook) else None
+    if TYPE_CHECKING:
+        hook = cast(Callable[..., str | None] | None, hook)
+    return hook
 
 
 def _render_issue_path(path: Path, truncated: bool) -> str:

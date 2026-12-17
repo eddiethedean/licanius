@@ -32,6 +32,8 @@ _TEXT_MODES = ("arrow_text", "arrow_text_output")
 _BOOL_OPTIONS = {"coerce", "summarize", "large_string_cache"}
 _OPTIONAL_COUNTS = {"max_rows", "max_batches"}
 _MISSING = object()
+_RECORD_ONE: Mapping[str, object] = _DEFAULTS["records", "validate_one"]
+_RECORD_MANY: Mapping[str, object] = _DEFAULTS["records", "validate"]
 _DEFAULT_KEYS = {
     (adapter, operation): _providers.PlanKey(
         adapter, ADAPTER_PROTOCOL, operation, tuple(sorted(options.items())),
@@ -52,10 +54,8 @@ def _options(
     adapter: AdapterName,
     operation: OperationName,
     supplied: Mapping[str, object],
+    defaults: dict[str, OptionValue] | None,
 ) -> dict[str, OptionValue]:
-    defaults = _DEFAULTS.get((adapter, operation))
-    if supplied is defaults:
-        return defaults
     # Exact defaults are immutable scalars. Identity cannot confuse bool and int.
     if (
         defaults is not None and len(supplied) == len(defaults)
@@ -129,10 +129,12 @@ def _prepare(
     schema: lc.CompiledSchema,
     adapter: AdapterName,
     operation: OperationName,
-    options: dict[str, OptionValue],
+    supplied: Mapping[str, object],
 ) -> Callable[..., object] | Unsupported:
     route = adapter, operation
-    if options is _DEFAULTS.get(route):
+    defaults = _DEFAULTS.get(route)
+    options = defaults if supplied is defaults else _options(schema, adapter, operation, supplied, defaults)
+    if options is defaults:
         key = _DEFAULT_KEYS[route]
     else:
         key = _providers.PlanKey(adapter, ADAPTER_PROTOCOL, operation, tuple(sorted(options.items())))
@@ -156,9 +158,44 @@ def _build_plan(
     rejection = preparation_rejection(result)
     if rejection is not None:
         return rejection
-    if callable(result):
-        return result
-    raise TypeError("invalid adapter preparation result")
+    if not callable(result):
+        raise TypeError("invalid adapter preparation result")
+    return _prepare_execution(result, OPERATIONS[operation].result, options, schema._annotation_aliases)
+
+
+def _prepare_execution(
+    execute: Callable[..., object], result_kind: str, options: dict[str, OptionValue],
+    aliases: tuple[str | None, ...],
+) -> Callable[[object], object]:
+    # Capture the checked contract once with the provider's prepared callable.
+    cap = cast(int, options["max_errors"])
+    workers = cast(int, options.get("workers", 1))
+    summarize = cast(bool, options.get("summarize", False))
+
+    def checked(data: object) -> object:
+        failure = operational_failure(data)
+        if failure is not None:
+            raise_failure(failure, cap, aliases)
+        return data
+
+    if result_kind == "report":
+        def report(source: object) -> lc.ValidationReport:
+            data = execute(source)
+            if type(data) is not tuple:
+                data = checked(data)
+            return report_from_payload(data, cap, workers, summarize)
+        return report
+    if result_kind == "output":
+        def output(source: object) -> tuple[lc.ValidationReport, object | None]:
+            data = execute(source)
+            if type(data) is not tuple:
+                data = checked(data)
+            return normalized_from_payload(data, cap, workers, summarize)
+        return output
+    if result_kind == "workspace":
+        mode = cast(str, options["mode"])
+        return lambda _: workspace_from_payload(checked(execute()), mode, workers)
+    return lambda source: schema_report_from_payload(checked(execute(source)), cap, aliases)
 
 
 def check_support(
@@ -169,8 +206,7 @@ def check_support(
         raise lc.InvalidOptionError("unknown adapter")
     if type(operation) is not str or operation not in OPERATIONS:
         raise lc.InvalidOptionError("unknown adapter operation")
-    options = _options(schema, adapter, operation, supplied)
-    prepared = _prepare(schema, adapter, operation, options)
+    prepared = _prepare(schema, adapter, operation, supplied)
     if isinstance(prepared, Unsupported):
         return lc.SupportResult(False, unsupported_reason(adapter, operation, prepared))
     return lc.SupportResult(True)
@@ -180,29 +216,14 @@ def _run(
     schema: lc.CompiledSchema, adapter: AdapterName, operation: OperationName,
     supplied: Mapping[str, object], source: object = None,
 ) -> object:
-    options = _options(schema, adapter, operation, supplied)
-    prepared = _prepare(schema, adapter, operation, options)
-    result_kind = OPERATIONS[operation].result
+    prepared = _prepare(schema, adapter, operation, supplied)
     if isinstance(prepared, Unsupported):
+        result_kind = OPERATIONS[operation].result
         report = unsupported_report(adapter, operation, prepared)
         if result_kind in ("schema", "workspace"):
             raise lc.UnsupportedOperationError(report)
         return (report, None) if result_kind == "output" else report
-    data = prepared() if result_kind == "workspace" else prepared(source)
-    cap = cast(int, options["max_errors"])
-    if type(data) is not tuple:
-        failure = operational_failure(data)
-        if failure is not None:
-            raise_failure(failure, cap, schema._annotation_aliases)
-    workers = cast(int, options.get("workers", 1))
-    if result_kind == "workspace":
-        return workspace_from_payload(data, cast(str, options["mode"]), workers)
-    if result_kind == "schema":
-        return schema_report_from_payload(data, cap, schema._annotation_aliases)
-    summarize = cast(bool, options.get("summarize", False))
-    if result_kind == "output":
-        return normalized_from_payload(data, cap, workers=workers, summarize=summarize)
-    return report_from_payload(data, cap, workers=workers, summarize=summarize)
+    return prepared(source)
 
 
 
@@ -233,17 +254,25 @@ class RecordsOperations(_Operations):
     __slots__ = ()
 
     def validate_one(self, row: object, *, max_errors: int = 100, memory_budget: int = _BUDGET, coerce: bool = False, summarize: bool = False) -> lc.ValidationReport:
-        return cast(lc.ValidationReport, _run(
-            self._schema, "records", "validate_one",
-            {"max_errors": max_errors, "memory_budget": memory_budget, "coerce": coerce, "summarize": summarize}, row,
-        ))
+        if (
+            max_errors is _DEFAULT_CAP and memory_budget is _BUDGET
+            and coerce is False and summarize is False
+        ):
+            options = _RECORD_ONE
+        else:
+            options = dict(max_errors=max_errors, memory_budget=memory_budget, coerce=coerce, summarize=summarize)
+        return cast(lc.ValidationReport, _run(self._schema, "records", "validate_one", options, row))
 
     def validate(self, rows: object, *, max_errors: int = 100, memory_budget: int = _BUDGET, max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> lc.ValidationReport:
-        return cast(lc.ValidationReport, _run(
-            self._schema, "records", "validate",
-            {"max_errors": max_errors, "memory_budget": memory_budget, "max_rows": max_rows,
-             "coerce": coerce, "summarize": summarize}, rows,
-        ))
+        if (
+            max_errors is _DEFAULT_CAP and memory_budget is _BUDGET
+            and max_rows is None and coerce is False and summarize is False
+        ):
+            options = _RECORD_MANY
+        else:
+            options = dict(max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows,
+                           coerce=coerce, summarize=summarize)
+        return cast(lc.ValidationReport, _run(self._schema, "records", "validate", options, rows))
 
     def coerce(self, rows: object, *, max_errors: int = 100, memory_budget: int = _BUDGET, max_rows: int | None = None, summarize: bool = False) -> tuple[lc.ValidationReport, list[dict[str, object]] | None]:
         return cast(tuple[lc.ValidationReport, list[dict[str, object]] | None], _run(
