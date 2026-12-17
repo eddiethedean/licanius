@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from itertools import starmap
-from sys import maxsize, modules
+from sys import maxsize
 from typing import NoReturn, TypeGuard, cast
 
 import licanius as lc
@@ -24,7 +24,7 @@ from ._adapter_protocol import (
     WorkspaceData,
 )
 from ._bridge import _issue_factory
-from ._providers import capability_path_fits
+from . import _diagnostics, _providers
 
 COUNT_MAX = (1 << 64) - 1
 FIELD_MAX = (1 << 32) - 1
@@ -86,6 +86,8 @@ def _detail_issue(item: tuple[object, ...]) -> ValidationIssue:
         and (component is None or rule is None)
     ):
         _invalid("issue coordinates")
+    if path is not None and not _diagnostics.path_fits(path, truncated):
+        _invalid("issue coordinates")
     return _issue_factory()(row, field_index, field, code, path, truncated, component, rule)
 
 
@@ -112,7 +114,7 @@ def _summary(value: object, errors: int) -> tuple[FailureCount, ...] | None:
 def _validation_issues(items: tuple[IssueData, ...], rows: int) -> tuple[ValidationIssue, ...]:
     if not items:
         return ()
-    checker = getattr(modules.get("licanius_records"), "check_issue_prefix", None)
+    checker = _providers._native_diagnostic("check_issue_prefix")
     if checker is not None:
         invalid = checker(items, rows)
         if invalid is not None:
@@ -151,10 +153,12 @@ def _validation_issues(items: tuple[IssueData, ...], rows: int) -> tuple[Validat
     return tuple(issues)
 
 
-def report_from_payload(value: object, cap: int) -> ValidationReport:
+def report_from_payload(
+    value: object, cap: int, *, workers: int | None = None, summarize: bool | None = None,
+) -> ValidationReport:
     checker = None
     if type(value) is tuple and len(value) == 9:
-        checker = getattr(modules.get("licanius_records"), "check_validation_wire", None)
+        checker = _providers._native_diagnostic("check_validation_wire")
         rows, count, items, managed, capacities, requested, effective, backends, summary = cast(
             CompactValidationData, value,
         )
@@ -189,6 +193,10 @@ def report_from_payload(value: object, cap: int) -> ValidationReport:
             and all(type(name) is str and name in ("portable", "neon", "avx2") for name in backends)
         ):
             _invalid("runtime metadata")
+    if workers is not None and requested != workers:
+        _invalid("requested workers")
+    if summarize is not None and (summary is not None) != summarize:
+        _invalid("summary availability")
     return ValidationReport(
         rows, count, issues, count == 0, count > cap, managed, capacities,
         requested, effective, backends, _summary(summary, count),
@@ -200,7 +208,7 @@ def unsupported_reason(
 ) -> UnsupportedReason:
     path = reason.path
     if not _code(reason.feature) or (
-        path is not None and (not _path(path) or not capability_path_fits(path))
+        path is not None and (not _path(path) or not _providers.diagnostics.capability_path_fits(path))
     ):
         _invalid("unsupported reason")
     if reason.rule_id is not None and not _rule_id(reason.rule_id):
@@ -218,10 +226,12 @@ def unsupported_report(
     )
 
 
-def normalized_from_payload(value: object, cap: int) -> tuple[ValidationReport, object | None]:
+def normalized_from_payload(
+    value: object, cap: int, *, workers: int | None = None, summarize: bool | None = None,
+) -> tuple[ValidationReport, object | None]:
     if type(value) is not tuple or len(value) != 2:
         _invalid("normalization result")
-    scanned = report_from_payload(value[0], cap)
+    scanned = report_from_payload(value[0], cap, workers=workers, summarize=summarize)
     output = value[1]
     if (output is not None) != scanned.valid:
         _invalid("normalization output")

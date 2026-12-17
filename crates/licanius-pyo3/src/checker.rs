@@ -1,8 +1,5 @@
 //! Format-independent schema checking shared by the combined build and adapters.
-use licanius_engine::{
-    ScalarType, dataset, exact_rules::ExactRules, numeric::FieldRules, predicate,
-    scalar_rules::RULE_SCHEMA_BYTES, schema::ScalarSchema,
-};
+use licanius_engine::{dataset, exact_rules::ExactRules, predicate, schema::ScalarSchema};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyString};
@@ -19,20 +16,6 @@ use crate::{
     nested::decode_tree,
     scalar_declarations::InputBudget,
 };
-
-fn validate_storage(storage: Storage, primitive: ScalarType) -> Result<(), &'static str> {
-    use ScalarType::*;
-    if primitive.is_variable() && storage != Storage::Flat {
-        return Err("variable-width value types require flat Arrow storage");
-    }
-    match storage {
-        Storage::Flat
-        | Storage::Dictionary(Int8 | Int16 | Int32 | Int64 | UInt8 | UInt16 | UInt32 | UInt64)
-        | Storage::RunEnd(Int16 | Int32 | Int64) => Ok(()),
-        Storage::Dictionary(_) => Err("dictionary keys require an integer type"),
-        Storage::RunEnd(_) => Err("run ends require Int16, Int32 or Int64"),
-    }
-}
 
 /// Check declarations using owned logical rules while the temporary Python data is attached.
 #[pyfunction]
@@ -81,7 +64,9 @@ pub fn prepare_host_schema(
         ));
     }
     for (field, layout) in fields.iter().zip(&storage) {
-        validate_storage(*layout, field.primitive).map_err(PyValueError::new_err)?;
+        layout
+            .validate(field.primitive)
+            .map_err(PyValueError::new_err)?;
     }
     let mut budget = InputBudget::new();
     let rules = decode_scalar_rules(scalar_rules, &fields, &mut budget)?;
@@ -95,31 +80,9 @@ pub fn prepare_host_schema(
     let encoded = |index| storage.get(index).copied().unwrap_or_default() != Storage::Flat;
     let exact_rule = |index: usize| exact.get(index).and_then(Option::as_deref);
     if !exact.is_empty() {
-        let overflow = || PyValueError::new_err("prepared rules exceed the schema size limit");
-        let mut retained = exact
-            .capacity()
-            .checked_mul(size_of::<Option<Box<ExactRules>>>())
-            .and_then(|bytes| bytes.checked_add(schema.prepared_scalar_bytes()))
-            .ok_or_else(overflow)?;
-        for (index, rule) in exact.iter().enumerate() {
-            let Some(rule) = rule else { continue };
-            let field = &schema.fields()[index];
-            if field.primitive != ScalarType::Int32
-                || field.lower.is_some()
-                || field.upper.is_some()
-                || field.rules != FieldRules::default()
-                || schema.scalar_rules(index).is_some()
-                || encoded(index)
-            {
-                return Err(PyValueError::new_err(
-                    "exact scalar requires an unencoded, reserved field slot",
-                ));
-            }
-            retained = retained
-                .checked_add(size_of::<ExactRules>() + rule.retained_bytes())
-                .filter(|&bytes| bytes <= RULE_SCHEMA_BYTES)
-                .ok_or_else(overflow)?;
-        }
+        schema
+            .exact_rule_bytes(&exact, encoded, ExactRules::retained_bytes)
+            .map_err(PyValueError::new_err)?;
     }
     let nested = nested_tree
         .map(|tree| decode_tree(tree, schema.fields().len()))

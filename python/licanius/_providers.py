@@ -6,14 +6,20 @@ from collections import OrderedDict
 from collections.abc import Callable
 from functools import cache
 from importlib import import_module
+from sys import modules
 from types import ModuleType
 from threading import RLock
-from typing import NamedTuple, ParamSpec, TypeVar, cast
+from typing import NamedTuple, ParamSpec, Protocol, TypeVar, cast, get_args
 
+from . import _diagnostics
+from ._adapter_operations import OPERATIONS
 from ._adapter_protocol import (
     Adapter, AdapterName, Failure, OptionValue, Path, SchemaChecker, SchemaDescription,
     incompatible_adapter,
 )
+
+ADAPTER_NAMES = frozenset(get_args(AdapterName))
+
 
 class PlanKey(NamedTuple):
     provider: str
@@ -60,7 +66,7 @@ class PlanCache:
         with self._lock:
             bound = self._bound_adapters.get(key)
             if bound is None:
-                bound = cast(Adapter, bind(description))
+                bound = _checked_adapter(bind(description), provider.name)
                 self._bound_adapters[key] = bound
             return bound
 
@@ -106,50 +112,76 @@ def _provider_module(name: AdapterName) -> ModuleType:
         raise ImportError(f"Licanius adapter {module_name!r} is missing; {help_text}") from error
 
 
-@cache
-def adapter_for(name: AdapterName) -> Adapter:
-    provider = getattr(_provider_module(name), "ADAPTER", None)
+def _checked_adapter(provider: object, expected: AdapterName) -> Adapter:
     route = getattr(provider, "name", None)
-    operations = {
-        operation: getattr(provider, operation, None)
-        for operation in (
-            "validate", "validate_one", "coerce", "validate_text", "coerce_text",
-            "check_schema", "estimate_workspace",
+    if (
+        type(route) is not str
+        or not hasattr(provider, "version")
+        or not callable(getattr(provider, "validate", None))
+        or any(
+            operation is not None and not callable(operation)
+            for operation in (getattr(provider, name, None) for name in OPERATIONS)
         )
-    }
-    if type(route) is not str or not hasattr(provider, "version") or not callable(operations["validate"]) or any(
-        function is not None and not callable(function) for function in operations.values()
+        or any(
+            hook is not None and not callable(hook)
+            for hook in (getattr(provider, name, None) for name in
+                         ("bind_schema", "bind_interval_types", "retained_rule_bytes"))
+        )
     ):
-        raise ImportError(f"Licanius {name} adapter has an invalid provider declaration")
+        raise ImportError(f"Licanius {expected} adapter has an invalid provider declaration")
     adapter = cast(Adapter, provider)
-    message = incompatible_adapter(adapter, name)
+    message = incompatible_adapter(adapter, expected)
     if message is not None:
         raise ImportError(message)
+    return adapter
+
+
+@cache
+def adapter_for(name: AdapterName) -> Adapter:
+    provider = _checked_adapter(getattr(_provider_module(name), "ADAPTER", None), name)
     bind_intervals = getattr(provider, "bind_interval_types", None)
     if name == "records" and bind_intervals is not None:
         from ._exact import DayTimeInterval, MonthDayNanoInterval, YearMonthInterval
 
-        return cast(Adapter, bind_intervals((YearMonthInterval, DayTimeInterval, MonthDayNanoInterval)))
-    return adapter
+        return _checked_adapter(bind_intervals((YearMonthInterval, DayTimeInterval, MonthDayNanoInterval)), name)
+    return provider
 
 
-def _checker_module() -> ModuleType:
-    adapter_for("records")
-    return _provider_module("records")
+class Diagnostics(Protocol):
+    def render_issue_path(self, path: Path, truncated: bool, /) -> str: ...
+    def capability_path_fits(self, path: Path, /) -> bool: ...
 
 
-def capability_path_fits(path: Path) -> bool:
-    fits = getattr(_checker_module(), "capability_path_fits")
-    return cast(bool, fits(path))
+def _native_diagnostic(name: str) -> Callable[..., str | None] | None:
+    # Looking for an acceleration hook never imports or validates a format provider.
+    hook = getattr(modules.get("licanius_records"), name, None)
+    return cast(Callable[..., str | None], hook) if callable(hook) else None
 
 
-def render_issue_path(path: Path, truncated: bool) -> str:
-    renderer = getattr(_checker_module(), "render_issue_path")
-    return cast(str, renderer(path, truncated))
+def _render_issue_path(path: Path, truncated: bool) -> str:
+    native = getattr(modules.get("licanius_records"), "render_issue_path", None)
+    if callable(native):
+        return cast(str, native(path, truncated))
+    return _diagnostics.render_issue_path(path, truncated)
+
+
+def _capability_path_fits(path: Path) -> bool:
+    native = getattr(modules.get("licanius_records"), "capability_path_fits", None)
+    if callable(native):
+        return cast(bool, native(path))
+    return _diagnostics.path_fits(path)
+
+
+class _Diagnostics:
+    render_issue_path = staticmethod(_render_issue_path)
+    capability_path_fits = staticmethod(_capability_path_fits)
+
+
+diagnostics: Diagnostics = _Diagnostics()
 
 
 def _engine_check(description: SchemaDescription) -> Failure | None:
-    checker = getattr(_checker_module(), "check_schema_description")
+    checker = getattr(_provider_module("records"), "check_schema_description")
     try:
         _invoke_with_description(checker, description)
     except (ValueError, TypeError, OverflowError) as error:

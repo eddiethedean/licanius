@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
 from . import _providers, _schema_cache
+from ._adapter_operations import BUDGET as _BUDGET
 from ._adapter_protocol import AdapterName, OperationName, SchemaDescription
 from ._dataset import DatasetRule, GroupCount, GroupSum, Monotonic, SequenceStep, lower_dataset_rules
 from ._predicates import AllOf, AnyOf, Compare, FieldRef, ItemPredicate, Not, RowPredicate, lower_predicates
@@ -192,9 +193,7 @@ class ValidationIssue:
 
     def render_path(self) -> str:
         """Render the typed path with escaping and a 256-byte UTF-8 limit."""
-        from ._providers import render_issue_path
-
-        return render_issue_path(self.path, self.path_truncated)
+        return _providers.diagnostics.render_issue_path(self.path, self.path_truncated)
 
 
 @dataclass(frozen=True, slots=True)
@@ -639,7 +638,7 @@ class CompiledSchema:
         metadata: object,
         *,
         max_errors: int = 100,
-        memory_budget: int = _adapter_routes._BUDGET,
+        memory_budget: int = _BUDGET,
     ) -> SchemaReport:
         return self.arrow.check_schema(metadata, max_errors=max_errors, memory_budget=memory_budget)
 
@@ -648,7 +647,7 @@ class CompiledSchema:
         source: object,
         *,
         max_errors: int = 100,
-        memory_budget: int = _adapter_routes._BUDGET,
+        memory_budget: int = _BUDGET,
         max_batches: int | None = None,
         workers: int = 1,
         summarize: bool = False,
@@ -661,7 +660,7 @@ class CompiledSchema:
         *,
         text_sources: dict[str, type[Utf8] | type[LargeUtf8]],
         max_errors: int = 100,
-        memory_budget: int = _adapter_routes._BUDGET,
+        memory_budget: int = _BUDGET,
         max_batches: int | None = None,
         workers: int = 1,
         summarize: bool = False,
@@ -677,20 +676,20 @@ class CompiledSchema:
         max_output_bytes: int,
         max_batches: int,
         max_errors: int = 100,
-        memory_budget: int = _adapter_routes._BUDGET,
+        memory_budget: int = _BUDGET,
         workers: int = 1,
         summarize: bool = False,
     ) -> tuple[ValidationReport, object | None]:
         """Return a report and an atomically validated PyArrow table, or None on findings."""
         return self.arrow.coerce_text(source, text_sources=text_sources, max_output_bytes=max_output_bytes, max_batches=max_batches, max_errors=max_errors, memory_budget=memory_budget, workers=workers, summarize=summarize)
 
-    def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = _adapter_routes._BUDGET, coerce: bool = False, summarize: bool = False) -> ValidationReport:
+    def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = _BUDGET, coerce: bool = False, summarize: bool = False) -> ValidationReport:
         return self.records.validate_one(row, max_errors=max_errors, memory_budget=memory_budget, coerce=coerce, summarize=summarize)
 
-    def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = _adapter_routes._BUDGET, max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> ValidationReport:
+    def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = _BUDGET, max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> ValidationReport:
         return self.records.validate(rows, max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, coerce=coerce, summarize=summarize)
 
-    def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = _adapter_routes._BUDGET, max_rows: int | None = None, summarize: bool = False) -> tuple[ValidationReport, list[dict[str, object]] | None]:
+    def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = _BUDGET, max_rows: int | None = None, summarize: bool = False) -> tuple[ValidationReport, list[dict[str, object]] | None]:
         return self.records.coerce(rows, max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, summarize=summarize)
 
     def validate_json(
@@ -698,7 +697,7 @@ class CompiledSchema:
         source: object,
         *,
         max_errors: int = 100,
-        memory_budget: int = _adapter_routes._BUDGET,
+        memory_budget: int = _BUDGET,
         max_rows: int | None = None,
         coerce: bool = False,
     ) -> ValidationReport:
@@ -709,7 +708,7 @@ class CompiledSchema:
         source: object,
         *,
         max_errors: int = 100,
-        memory_budget: int = _adapter_routes._BUDGET,
+        memory_budget: int = _BUDGET,
         max_rows: int | None = None,
         large_string_cache: bool = False,
     ) -> tuple[ValidationReport, list[dict[str, object]] | None]:

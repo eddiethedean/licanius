@@ -35,7 +35,7 @@ The [adapter redesign](ADAPTERS.md#migration-and-acceptance-gates) changes the d
 
 Run the credential-free CI workflow on the candidate PR. It builds three native wheels for each of the eight declared targets, one pure interface wheel, four source distributions and three Cargo archives. It tests installed distribution selections and rebuilds the Python wheels from their source archives. Windows ARM64 also runs the raw C producer cases in an installation without PyArrow. The `release-distributions` artifact carries the checked manifest and all files. For the split candidate, the Apple Silicon job runs on `macos-26` and builds wheels with a macOS 11.0 deployment target. [Hosted runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
-Download the `release-distributions` artifact from the candidate's CI run. From the matching checkout, regenerate the manifest using the downloaded files and compare the file records with the artifact manifest. The distribution jobs use the exact pull request head commit. Compare the manifest commit with the Actions checkout log and retain that bundle for approval.
+Download the `release-distributions` artifact from the candidate's CI run. The checker rebuilds the artifact inventory, verifies it against the supplied manifest and reads the source revision from the Cargo archives. Compare that revision with the Actions checkout log using `--expected-commit`. The distribution jobs build the exact pull request head commit. Retain the verified bundle for approval.
 
 ```sh
 python scripts/adapter_release.py check ./release-distributions --out ./review-manifest.json

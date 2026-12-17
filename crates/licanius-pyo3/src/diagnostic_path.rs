@@ -14,6 +14,23 @@ enum Part<'a> {
     Index(usize),
 }
 
+fn ordinary_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= PATH_BYTES
+        && name
+            .chars()
+            .enumerate()
+            .all(|(i, ch)| ch == '_' || ch.is_alphabetic() || (i > 0 && ch.is_alphanumeric()))
+}
+
+fn escaped_width(ch: char) -> usize {
+    match ch {
+        '"' | '\\' | '\n' | '\r' | '\t' | '\u{08}' | '\u{0c}' => 2,
+        ch if ch.is_control() => 6,
+        ch => ch.len_utf8(),
+    }
+}
+
 fn escape(character: char, buffer: &mut String) {
     match character {
         '"' => buffer.push_str(r#"\""#),
@@ -48,11 +65,7 @@ fn write_path<'a>(
                 retain(part);
             }
             Part::Name(name, truncated) => {
-                let ordinary = !name.is_empty()
-                    && name.len() <= PATH_BYTES
-                    && name.chars().enumerate().all(|(i, ch)| {
-                        ch == '_' || ch.is_alphabetic() || (i > 0 && ch.is_alphanumeric())
-                    });
+                let ordinary = ordinary_name(name);
                 let suffix = if ordinary {
                     if start != 0 {
                         output.push('.');
@@ -164,14 +177,46 @@ fn path_parts<'a>(objects: &'a [Bound<'_, PyAny>]) -> PyResult<Vec<Part<'a>>> {
     Ok(parts)
 }
 
-#[pyfunction]
-pub fn capability_path_fits(path: &Bound<'_, PyTuple>) -> PyResult<bool> {
+/// Check typed segments and their escaped width, including a truncation marker when needed.
+pub(crate) fn path_fits(path: &Bound<'_, PyTuple>, truncated: bool) -> bool {
     if path.len() > MAX_SCHEMA_DEPTH {
-        return Ok(false);
+        return false;
     }
-    let objects: Vec<_> = path.iter().collect();
-    let (_, clipped) = write_path(path_parts(&objects)?.into_iter(), PATH_BYTES, |_| {});
-    Ok(!clipped)
+    let limit = PATH_BYTES - if truncated { MARKER.len() } else { 0 };
+    let mut bytes = 0;
+    for item in path.iter_borrowed() {
+        if let Ok(name) = item.cast_exact::<PyString>() {
+            let Ok(name) = name.to_str() else {
+                return false;
+            };
+            if name.len() > PATH_BYTES {
+                return false;
+            }
+            if ordinary_name(name) {
+                bytes += name.len() + usize::from(bytes != 0);
+            } else {
+                bytes += 4 + name.chars().map(escaped_width).sum::<usize>();
+            }
+        } else if let Some(index) = item
+            .cast_exact::<PyInt>()
+            .ok()
+            .and_then(|value| value.extract::<usize>().ok())
+            .filter(|index| *index <= isize::MAX as usize)
+        {
+            bytes += 3 + index.checked_ilog10().unwrap_or(0) as usize;
+        } else {
+            return false;
+        }
+        if bytes > limit {
+            return false;
+        }
+    }
+    true
+}
+
+#[pyfunction]
+pub fn capability_path_fits(path: &Bound<'_, PyTuple>) -> bool {
+    path_fits(path, false)
 }
 
 #[pyfunction]

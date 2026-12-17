@@ -9,7 +9,7 @@ use licanius_core::{
     BoundedText, CompiledSchema, CoreError, SchemaBudget, SchemaFields, SchemaIssue, SchemaPlan,
     SchemaReport, compare_field_layouts, reserve_schema_issues,
 };
-use licanius_pyo3::wire::{ReportCapacities, ValidationLayout, ValidationWire};
+use licanius_pyo3::wire::{ReportCapacities, ValidationWire};
 use pyo3::exceptions::PyMemoryError;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyTuple};
@@ -468,7 +468,7 @@ fn render_report(
         managed: capacity.required_bytes,
         requested: requested_workers,
         effective: usize::from(workspace.rows_examined != 0),
-        layout: ValidationLayout::Arrow,
+        layout: crate::REPORT_LAYOUT,
         capacities: ReportCapacities {
             report: capacity.report_bytes,
             samples: capacity.sample_bytes,

@@ -18,7 +18,7 @@ use crate::errors::{
 };
 use crate::reports::render_nested_issues;
 use licanius_core::exact::Finding;
-use licanius_pyo3::wire::{ReportCapacities, ValidationLayout, ValidationWire};
+use licanius_pyo3::wire::{ReportCapacities, ValidationWire};
 
 const PATH_CAPACITY: usize = MAX_SCHEMA_DEPTH;
 
@@ -699,7 +699,7 @@ impl NestedRows<'_> {
             managed: workspace.managed_bytes,
             requested: 1,
             effective: usize::from(workspace.rows_examined != 0),
-            layout: ValidationLayout::Records,
+            layout: crate::REPORT_LAYOUT,
             capacities: ReportCapacities {
                 report: size_of::<Workspace>(),
                 fields: workspace.slots.capacity() * size_of::<Option<DictEntry>>(),

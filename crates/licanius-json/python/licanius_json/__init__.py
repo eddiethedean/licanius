@@ -40,7 +40,7 @@ def _prepare(schema, options, operation, coerce, get_plan):
         except Exception as error:
             return _native.failure_data(error)
         if operation == "estimate_workspace":
-            return _native.workspace_data(result, "json")
+            return _native.workspace_data(result)
         return result
 
     return run

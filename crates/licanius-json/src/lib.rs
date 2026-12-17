@@ -53,12 +53,22 @@ mod reports {
     }
 }
 
+const REPORT_LAYOUT: licanius_pyo3::wire::ValidationLayout =
+    licanius_pyo3::wire::ValidationLayout {
+        field_capacity: "json_field_state",
+        row_capacities: true,
+    };
+
+#[pyfunction]
+fn workspace_data<'py>(
+    raw: &Bound<'py, pyo3::types::PyDict>,
+) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
+    licanius_pyo3::wire::workspace_data(raw, REPORT_LAYOUT)
+}
+
 #[pymodule]
 fn _json_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(
-        licanius_pyo3::wire::workspace_data,
-        module
-    )?)?;
+    module.add_function(wrap_pyfunction!(workspace_data, module)?)?;
     module.add_function(wrap_pyfunction!(licanius_pyo3::wire::failure_data, module)?)?;
     use errors::*;
     module.add_class::<binding::JsonPlan>()?;

@@ -4,7 +4,7 @@ use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 
 use crate::NativeSchemaMismatchError;
 
-use licanius_pyo3::wire::{ReportCapacities, ValidationLayout, ValidationWire};
+use licanius_pyo3::wire::{ReportCapacities, ValidationWire};
 
 pub(crate) fn render_validation_report(
     py: Python<'_>,
@@ -22,7 +22,7 @@ pub(crate) fn render_validation_report(
         managed: plan.required_bytes,
         requested: plan.requested_workers,
         effective: report.effective_workers,
-        layout: ValidationLayout::Arrow,
+        layout: crate::REPORT_LAYOUT,
         capacities: ReportCapacities {
             report: plan.report_bytes,
             fields: plan.field_view_bytes,

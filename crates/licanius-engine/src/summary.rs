@@ -68,12 +68,25 @@ impl FailureCounts {
         Ok(())
     }
 
+    /// Merge counts from the same group layout. Errors leave this summary unchanged.
     pub fn merge(&mut self, other: &Self) -> Result<(), EngineError> {
+        if self.field_count != other.field_count || self.groups.len() != other.groups.len() {
+            return Err(EngineError::InvalidOption(
+                "incompatible failure summary layouts",
+            ));
+        }
+        for (target, source) in self.groups.iter().zip(&other.groups) {
+            if target
+                .iter()
+                .zip(source)
+                .any(|(&a, &b)| a.checked_add(b).is_none())
+            {
+                return Err(EngineError::CountOverflow("failure summary count overflow"));
+            }
+        }
         for (target, source) in self.groups.iter_mut().zip(&other.groups) {
             for (target, source) in target.iter_mut().zip(source) {
-                *target = target
-                    .checked_add(*source)
-                    .ok_or(EngineError::CountOverflow("failure summary count overflow"))?;
+                *target += source;
             }
         }
         Ok(())
@@ -120,6 +133,34 @@ mod tests {
         assert_eq!(
             with_non_field.entries().collect::<Vec<_>>(),
             [(Some(0), code, 2), (None, code, 3)]
+        );
+    }
+
+    #[test]
+    fn merge_rejects_different_field_and_non_field_layouts() {
+        let mut target = FailureCounts::try_new(1, true).unwrap();
+        let mut source = FailureCounts::try_new(2, false).unwrap();
+        source.add(Some(1), ErrorCode::LowerBound, 3).unwrap();
+        assert!(target.merge(&source).is_err());
+        assert!(target.entries().next().is_none());
+        let mut shorter = FailureCounts::try_new(1, false).unwrap();
+        assert!(shorter.merge(&source).is_err());
+        assert!(shorter.entries().next().is_none());
+        assert!(target.merge(&shorter).is_err());
+    }
+
+    #[test]
+    fn merge_is_atomic_when_a_later_group_overflows() {
+        let code = ErrorCode::LowerBound;
+        let mut target = FailureCounts::try_new(2, false).unwrap();
+        let mut source = FailureCounts::try_new(2, false).unwrap();
+        target.add(Some(1), code, u64::MAX).unwrap();
+        source.add(Some(0), code, 1).unwrap();
+        source.add(Some(1), code, 1).unwrap();
+        assert!(target.merge(&source).is_err());
+        assert_eq!(
+            target.entries().collect::<Vec<_>>(),
+            [(Some(1), code, u64::MAX)]
         );
     }
 

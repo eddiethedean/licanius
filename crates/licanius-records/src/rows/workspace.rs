@@ -13,7 +13,7 @@ use crate::reports::render_failure_summary;
 use licanius_core::exact::{Component, Finding};
 use licanius_core::nested::CapturedName;
 use licanius_core::text_conversion::HostConverted;
-use licanius_pyo3::wire::{ReportCapacities, ValidationLayout, ValidationWire};
+use licanius_pyo3::wire::{ReportCapacities, ValidationWire};
 
 #[derive(Clone, Copy)]
 pub(crate) enum RowWorkspaceMode {
@@ -376,7 +376,7 @@ pub(super) fn render_row_report(
         managed: managed_bytes,
         requested: 1,
         effective: usize::from(workspace.counters.rows_examined != 0),
-        layout: ValidationLayout::Records,
+        layout: crate::REPORT_LAYOUT,
         capacities: ReportCapacities {
             report: size_of::<RowWorkspace>(),
             fields: workspace.codes.capacity() * size_of::<FieldFinding>(),

@@ -97,13 +97,7 @@ pub fn decode_fields(
     Ok((compiled, field_keys))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Storage {
-    #[default]
-    Flat,
-    Dictionary(ScalarType),
-    RunEnd(ScalarType),
-}
+pub use licanius_engine::schema::Storage;
 
 pub fn decode_storage(storage: Option<Vec<NativeStorageDeclaration>>) -> PyResult<Vec<Storage>> {
     storage

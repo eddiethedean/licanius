@@ -238,3 +238,44 @@ def test_all_workspace_modes_and_typed_routes(substitute):
             item.replace(annotation=Parameter.empty)
             for item in signature(typed).parameters.values()
         ]
+
+
+@pytest.mark.parametrize("binding", ["bind_interval_types", "bind_schema"])
+@pytest.mark.parametrize(("name", "version", "message"), [
+    ("json", 1, "expected Licanius adapter"),
+    ("records", 2, "requires version"),
+])
+def test_invalid_bound_provider_is_rejected(substitute, binding, name, version, message):
+    def unexpected(*args):
+        pytest.fail("prepared an incompatible bound provider")
+
+    bound = SimpleNamespace(name=name, version=version, validate=unexpected)
+    substitute("records", unexpected, **{binding: lambda _: bound})
+    schema = Model.compile()
+    with pytest.raises(ImportError, match=message):
+        schema.check_support(adapter="records")
+    with pytest.raises(ImportError, match=message):
+        schema.records.validate(object())
+
+
+def test_capability_path_with_validation_only_provider(substitute, monkeypatch):
+    monkeypatch.setattr(_providers, "schema_checker", lambda _: None)
+    rejection = {"unsupported": "test_rule", "path": ('a"b',), "rule_id": None}
+    substitute("records", lambda *_: rejection)
+    schema = Model.compile()
+    inspected = schema.check_support(adapter="records")
+    assert not inspected.supported and inspected.reason.path == ('a"b',)
+    assert schema.records.validate(object()).unsupported == inspected.reason
+
+
+@pytest.mark.parametrize(("adapter", "options", "message"), [
+    ("arrow", {"workers": 3}, "requested workers"),
+    ("records", {"summarize": True}, "summary availability"),
+])
+def test_route_rejects_execution_metadata_that_disagrees_with_request(
+    substitute, adapter, options, message,
+):
+    substitute(adapter, lambda *_: lambda source: tuple(_validation().values()))
+    schema = Model.compile()
+    with pytest.raises(TypeError, match=message):
+        getattr(schema, adapter).validate(object(), **options)

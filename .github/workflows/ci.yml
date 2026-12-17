@@ -320,7 +320,9 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Verify all wheel targets, source archives and Cargo packages
-        run: python scripts/adapter_release.py check dist --out dist/manifest.json
+        env:
+          CANDIDATE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python scripts/adapter_release.py check dist --expected-commit "$CANDIDATE_COMMIT" --out dist/manifest.json
       - name: Simulate an interrupted publication and resume the verified files
         shell: bash
         run: |

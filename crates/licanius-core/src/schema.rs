@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use crate::exact::ExactRules;
 use crate::numeric::{PreparedRule, check_scalar};
-use crate::{ErrorCode, FieldRules, RULE_SCHEMA_BYTES, ScalarRuleDeclaration, ScalarRules};
+use crate::{ErrorCode, ScalarRuleDeclaration, ScalarRules};
 use licanius_engine::ScalarType;
 use licanius_engine::numeric::ScalarValue;
-use licanius_engine::schema::{ScalarSchema, check_field_count};
+use licanius_engine::schema::{ScalarSchema, Storage, check_field_count};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrimitiveType {
@@ -118,15 +118,13 @@ pub enum ArrowStorage {
 }
 
 impl ArrowStorage {
-    fn validate(self) -> Result<(), String> {
-        use PrimitiveType::*;
-        match self {
-            Self::Flat
-            | Self::Dictionary(Int8 | Int16 | Int32 | Int64 | UInt8 | UInt16 | UInt32 | UInt64)
-            | Self::RunEndEncoded(Int16 | Int32 | Int64) => Ok(()),
-            Self::Dictionary(_) => Err("dictionary keys require an integer type".into()),
-            Self::RunEndEncoded(_) => Err("run ends require Int16, Int32 or Int64".into()),
-        }
+    fn validate(self, primitive: PrimitiveType) -> Result<(), String> {
+        let storage = match self {
+            Self::Flat => Storage::Flat,
+            Self::Dictionary(index) => Storage::Dictionary(index.into()),
+            Self::RunEndEncoded(width) => Storage::RunEnd(width.into()),
+        };
+        storage.validate(primitive.into()).map_err(str::to_owned)
     }
 
     pub(crate) fn data_type(self, primitive: PrimitiveType) -> DataType {
@@ -203,10 +201,7 @@ impl CompiledSchema {
             return Err("Arrow storage count must match declared field count".into());
         }
         for (field, layout) in fields.iter().zip(&storage) {
-            layout.validate()?;
-            if field.primitive.is_variable() && *layout != ArrowStorage::Flat {
-                return Err("variable-width value types require flat Arrow storage".into());
-            }
+            layout.validate(field.primitive)?;
         }
         let has_dictionary = storage
             .iter()
@@ -304,36 +299,11 @@ impl CompiledSchema {
     /// public primitive constructor and FieldSpec layout stay independent.
     #[doc(hidden)]
     pub fn with_exact_rules(mut self, rules: Vec<Option<Box<ExactRules>>>) -> Result<Self, String> {
-        if rules.len() != self.scalar.fields().len() {
-            return Err("exact rule count must match declared field count".into());
-        }
-        let mut retained = self
-            .prepared_scalar_bytes
-            .checked_add(
-                rules
-                    .capacity()
-                    .checked_mul(std::mem::size_of::<Option<Box<ExactRules>>>())
-                    .ok_or("exact rule table size overflow")?,
-            )
-            .ok_or("exact rule table size overflow")?;
-        for (index, rule) in rules.iter().enumerate() {
-            let Some(rule) = rule else { continue };
-            let field = &self.scalar.fields()[index];
-            if field.primitive != PrimitiveType::Int32
-                || field.lower.is_some()
-                || field.upper.is_some()
-                || field.rules != FieldRules::default()
-                || self.scalar_rules(index).is_some()
-                || self.arrow_storage(index) != ArrowStorage::Flat
-            {
-                return Err("exact scalar requires an unencoded, reserved field slot".into());
-            }
-            retained = retained
-                .checked_add(std::mem::size_of::<ExactRules>() + rule.retained_bytes())
-                .filter(|&bytes| bytes <= RULE_SCHEMA_BYTES)
-                .ok_or("prepared rules exceed the schema size limit")?;
-        }
-        self.prepared_scalar_bytes = retained;
+        self.prepared_scalar_bytes = self.scalar.exact_rule_bytes(
+            &rules,
+            |index| self.arrow_storage(index) != ArrowStorage::Flat,
+            ExactRules::retained_bytes,
+        )?;
         self.exact_rules = rules;
         Ok(self)
     }

@@ -50,7 +50,7 @@ def _prepare(schema, options, operation, get_plan, *, text=False):
         except Exception as error:
             return _native.failure_data(error)
         if operation in ("estimate_workspace", "estimate_arrow_text"):
-            return _native.workspace_data(result, "arrow")
+            return _native.workspace_data(result)
         if operation == "check_schema":
             return _native.schema_data(result)
         if operation == "arrow_text":

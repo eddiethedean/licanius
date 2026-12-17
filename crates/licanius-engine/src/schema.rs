@@ -10,6 +10,32 @@ use crate::{
     scalar_rules::{RULE_SCHEMA_BYTES, ScalarRuleDeclaration, ScalarRules},
 };
 
+/// Physical storage declaration with no dependency on an Arrow implementation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Storage {
+    #[default]
+    Flat,
+    Dictionary(ScalarType),
+    RunEnd(ScalarType),
+}
+
+impl Storage {
+    pub fn validate(self, primitive: ScalarType) -> Result<(), &'static str> {
+        use ScalarType::*;
+        match self {
+            Self::Flat
+            | Self::Dictionary(Int8 | Int16 | Int32 | Int64 | UInt8 | UInt16 | UInt32 | UInt64)
+            | Self::RunEnd(Int16 | Int32 | Int64) => {}
+            Self::Dictionary(_) => return Err("dictionary keys require an integer type"),
+            Self::RunEnd(_) => return Err("run ends require Int16, Int32 or Int64"),
+        }
+        if primitive.is_variable() && self != Self::Flat {
+            return Err("variable-width value types require flat Arrow storage");
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldSpec<P = ScalarType> {
     pub name: String,
@@ -47,6 +73,43 @@ impl ScalarSchema {
 }
 
 impl<P: Copy + Into<ScalarType>, R: From<ScalarRules> + AsMut<ScalarRules>> ScalarSchema<P, R> {
+    /// Validate exact rule slots and compute the retained scalar rule budget.
+    #[doc(hidden)]
+    pub fn exact_rule_bytes<T>(
+        &self,
+        rules: &Vec<Option<Box<T>>>,
+        encoded: impl Fn(usize) -> bool,
+        heap_bytes: impl Fn(&T) -> usize,
+    ) -> Result<usize, &'static str> {
+        if rules.len() != self.fields.len() {
+            return Err("exact rule count must match declared field count");
+        }
+        let mut retained = rules
+            .capacity()
+            .checked_mul(size_of::<Option<Box<T>>>())
+            .and_then(|bytes| self.prepared_scalar_bytes.checked_add(bytes))
+            .ok_or("exact rule table size overflow")?;
+        for (index, rule) in rules.iter().enumerate() {
+            let Some(rule) = rule else { continue };
+            let field = &self.fields[index];
+            if field.primitive.into() != ScalarType::Int32
+                || field.lower.is_some()
+                || field.upper.is_some()
+                || field.rules != FieldRules::default()
+                || self.scalar_rules(index).is_some()
+                || encoded(index)
+            {
+                return Err("exact scalar requires an unencoded, reserved field slot");
+            }
+            retained = retained
+                .checked_add(size_of::<T>())
+                .and_then(|bytes| bytes.checked_add(heap_bytes(rule)))
+                .filter(|&bytes| bytes <= RULE_SCHEMA_BYTES)
+                .ok_or("prepared rules exceed the schema size limit")?;
+        }
+        Ok(retained)
+    }
+
     pub fn prepare(
         mut fields: Vec<FieldSpec<P>>,
         declarations: Vec<Option<ScalarRuleDeclaration>>,

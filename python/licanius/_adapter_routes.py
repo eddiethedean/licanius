@@ -9,6 +9,10 @@ from typing import cast
 import licanius as lc
 
 from . import _providers
+from ._adapter_operations import (
+    ARROW_DEFAULTS as _ARROW, BUDGET as _BUDGET, DEFAULT_CAP as _DEFAULT_CAP,
+    DEFAULT_WORKERS as _DEFAULT_WORKERS, DEFAULTS as _DEFAULTS, OPERATIONS,
+)
 from ._adapter_protocol import (
     ADAPTER_PROTOCOL, AdapterName, OperationName, OptionValue, Unsupported,
 )
@@ -19,32 +23,12 @@ from ._adapter_results import (
     workspace_from_payload,
 )
 
-_BUDGET = 64 * 1024**2
-_DEFAULT_CAP = 100
-_DEFAULT_WORKERS = 1
-_COMMON: dict[str, OptionValue] = {"max_errors": _DEFAULT_CAP, "memory_budget": _BUDGET}
-_ROWS = {**_COMMON, "coerce": False, "summarize": False}
-_ARROW = {**_COMMON, "workers": _DEFAULT_WORKERS, "max_batches": None, "summarize": False}
-_ESTIMATE: dict[str, OptionValue] = {"max_errors": 100, "workers": 1, "summarize": False, "large_string_cache": False}
-
-_DEFAULTS: dict[tuple[AdapterName, OperationName], dict[str, OptionValue]] = {
-    ("records", "validate_one"): _ROWS,
-    ("records", "validate"): {**_ROWS, "max_rows": None},
-    ("records", "coerce"): {**_COMMON, "max_rows": None, "summarize": False},
-    ("json", "validate"): {**_COMMON, "max_rows": None, "coerce": False},
-    ("json", "coerce"): {**_COMMON, "max_rows": None, "large_string_cache": False},
-    ("arrow", "validate"): _ARROW,
-    ("arrow", "validate_text"): _ARROW,
-    ("arrow", "coerce_text"): _ARROW,
-    ("arrow", "check_schema"): _COMMON,
-}
 _MODES: dict[str, AdapterName] = {
     "rows": "records", "rows_coerce": "records", "rows_output": "records",
     "json": "json", "json_coerce": "json", "json_output": "json",
     "arrow": "arrow", "arrow_text": "arrow", "arrow_text_output": "arrow",
 }
 _TEXT_MODES = ("arrow_text", "arrow_text_output")
-_OPERATION_NAMES = {operation for _, operation in _DEFAULTS} | {"estimate_workspace"}
 _BOOL_OPTIONS = {"coerce", "summarize", "large_string_cache"}
 _OPTIONAL_COUNTS = {"max_rows", "max_batches"}
 _MISSING = object()
@@ -75,26 +59,20 @@ def _options(
     # Exact defaults are immutable scalars. Identity cannot confuse bool and int.
     if (
         defaults is not None and len(supplied) == len(defaults)
-        and operation not in ("validate_text", "coerce_text")
+        and not OPERATIONS[operation].required
     ):
         for name, value in supplied.items():
             if value is not defaults.get(name, _MISSING):
                 break
         else:
             return defaults
-    required: set[str] = set()
-    if operation == "estimate_workspace":
+    required = set(OPERATIONS[operation].required) if defaults is not None else set()
+    if "mode" in required:
         mode = supplied.get("mode")
         if estimate_adapter(mode) != adapter:
             raise lc.InvalidOptionError("workspace mode selects a different adapter")
-        defaults = _ESTIMATE
-        required.add("mode")
         if mode in _TEXT_MODES:
             required.add("text_sources")
-    elif operation in ("validate_text", "coerce_text") and defaults is not None:
-        required.add("text_sources")
-        if operation == "coerce_text":
-            required.update(("max_output_bytes", "max_batches"))
     if defaults is None:
         if supplied:
             raise lc.InvalidOptionError(f"{adapter} {operation} takes no options")
@@ -187,9 +165,9 @@ def check_support(
     schema: lc.CompiledSchema, adapter: AdapterName, operation: OperationName,
     supplied: Mapping[str, object],
 ) -> lc.SupportResult:
-    if type(adapter) is not str or adapter not in ("records", "json", "arrow"):
+    if type(adapter) is not str or adapter not in _providers.ADAPTER_NAMES:
         raise lc.InvalidOptionError("unknown adapter")
-    if type(operation) is not str or operation not in _OPERATION_NAMES:
+    if type(operation) is not str or operation not in OPERATIONS:
         raise lc.InvalidOptionError("unknown adapter operation")
     options = _options(schema, adapter, operation, supplied)
     prepared = _prepare(schema, adapter, operation, options)
@@ -204,25 +182,27 @@ def _run(
 ) -> object:
     options = _options(schema, adapter, operation, supplied)
     prepared = _prepare(schema, adapter, operation, options)
-    output = operation in ("coerce", "coerce_text")
+    result_kind = OPERATIONS[operation].result
     if isinstance(prepared, Unsupported):
         report = unsupported_report(adapter, operation, prepared)
-        if operation in ("check_schema", "estimate_workspace"):
+        if result_kind in ("schema", "workspace"):
             raise lc.UnsupportedOperationError(report)
-        return (report, None) if output else report
-    data = prepared() if operation == "estimate_workspace" else prepared(source)
+        return (report, None) if result_kind == "output" else report
+    data = prepared() if result_kind == "workspace" else prepared(source)
     cap = cast(int, options["max_errors"])
     if type(data) is not tuple:
         failure = operational_failure(data)
         if failure is not None:
             raise_failure(failure, cap, schema._annotation_aliases)
-    if output:
-        return normalized_from_payload(data, cap)
-    if operation == "estimate_workspace":
-        return workspace_from_payload(data, cast(str, options["mode"]), cast(int, options["workers"]))
-    if operation == "check_schema":
+    workers = cast(int, options.get("workers", 1))
+    if result_kind == "workspace":
+        return workspace_from_payload(data, cast(str, options["mode"]), workers)
+    if result_kind == "schema":
         return schema_report_from_payload(data, cap, schema._annotation_aliases)
-    return report_from_payload(data, cap)
+    summarize = cast(bool, options.get("summarize", False))
+    if result_kind == "output":
+        return normalized_from_payload(data, cap, workers=workers, summarize=summarize)
+    return report_from_payload(data, cap, workers=workers, summarize=summarize)
 
 
 

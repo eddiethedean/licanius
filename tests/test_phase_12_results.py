@@ -167,3 +167,34 @@ def test_substitute_adapter_cannot_expose_an_oversized_capability_path(monkeypat
         schema.check_support(adapter="json")
     with pytest.raises(TypeError, match="unsupported reason"):
         schema.json.validate(object())
+
+
+@pytest.mark.parametrize("native", [False, True])
+@pytest.mark.parametrize(("length", "truncated", "fits"), [
+    (126, False, True),
+    (127, False, False),
+    (124, True, True),
+    (125, True, False),
+])
+def test_issue_path_checks_escaped_width_and_marker(monkeypatch, native, length, truncated, fits):
+    import licanius_records
+
+    if not native:
+        monkeypatch.delitem(sys.modules, licanius_records.__name__)
+    data = payload()
+    data["errors"] = ((0, 0, "qty", "lower_bound", ('"' * length,), truncated),)
+    wire = tuple(data.values())
+    if fits:
+        assert report_from_payload(wire, 1).errors[0].path_truncated is truncated
+    else:
+        with pytest.raises(TypeError, match="issue coordinates"):
+            report_from_payload(wire, 1)
+
+
+def test_path_rendering_works_without_an_installed_diagnostic_service(monkeypatch):
+    case = payload()
+    case["errors"] = ((0, 0, "qty", "lower_bound", ("parent", 1, 'a"b'), False),)
+    with monkeypatch.context() as patch:
+        patch.delitem(sys.modules, "licanius_records", raising=False)
+        report = report_from_payload(case, 1)
+        assert report.errors[0].render_path() == r'parent[1]["a\"b"]'

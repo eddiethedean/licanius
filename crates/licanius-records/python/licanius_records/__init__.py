@@ -46,7 +46,7 @@ def _prepare(schema, options, name, get_plan):
         except Exception as error:
             return _native.failure_data(error)
         if name == "estimate_workspace":
-            return _native.workspace_data(result, "rows")
+            return _native.workspace_data(result)
         return result
 
     return run

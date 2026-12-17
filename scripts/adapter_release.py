@@ -9,7 +9,6 @@ import json
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import tarfile
 import tomllib
 from zipfile import ZipFile
@@ -159,7 +158,7 @@ def crate_details(path):
     return project
 
 
-def make_manifest(directory, targets, *, complete, commit):
+def artifact_inventory(directory, targets, *, complete):
     version = project_version()
     files = {}
     wheels = set()
@@ -191,7 +190,41 @@ def make_manifest(directory, targets, *, complete, commit):
         require(sources == set(PROJECTS), f"source distributions differ from {PROJECTS}")
         require(crates == set(CRATES), f"Cargo packages differ from {CRATES}")
     require(wheels == expected, f"wheel matrix differs; missing={sorted(expected - wheels)}, extra={sorted(wheels - expected)}")
-    return {"version": version, "commit": commit, "targets": sorted(targets), "files": files}
+    return {"version": version, "targets": sorted(targets), "files": files}
+
+
+def _crate_revision(path):
+    with tarfile.open(path, "r:gz") as archive:
+        try:
+            with archive.extractfile(f"{path.stem}/.cargo_vcs_info.json") as stream:
+                git = json.load(stream)["git"]
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
+            raise ValueError(f"missing or invalid Cargo source revision in {path.name}") from error
+    require(isinstance(git, dict), f"invalid Cargo source metadata in {path.name}")
+    commit = git.get("sha1")
+    require(
+        isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit)
+        and git.get("dirty", False) is False,
+        f"invalid or dirty Cargo source revision in {path.name}",
+    )
+    return commit
+
+
+def make_manifest(directory, targets, *, complete, expected_commit=None, supplied=None):
+    inventory = artifact_inventory(directory, targets, complete=complete)
+    revisions = {
+        _crate_revision(directory / name)
+        for name, entry in inventory["files"].items() if entry["kind"] == "crate"
+    }
+    require(len(revisions) <= 1, "Cargo archives have different source revisions")
+    commit = next(iter(revisions), None)
+    if expected_commit is not None:
+        require(commit == expected_commit, "Cargo source revision differs from expected commit")
+    manifest = {"version": inventory["version"], "commit": commit,
+                "targets": inventory["targets"], "files": inventory["files"]}
+    if supplied is not None:
+        require(supplied == manifest, "supplied manifest differs from artifact inventory or Cargo source revision")
+    return manifest
 
 
 def rehearse(manifest, artifacts, registry, *, stop_after=None):
@@ -233,6 +266,8 @@ def main():
     check.add_argument("--target", choices=RELEASE_TARGETS, action="append")
     check.add_argument("--native-only", action="store_true")
     check.add_argument("--out", type=Path)
+    check.add_argument("--expected-commit", help="Require the Cargo archive revision to match this commit")
+    check.add_argument("--manifest", type=Path, help="Verify a supplied manifest against the bundle")
     replay = commands.add_parser("rehearse")
     replay.add_argument("manifest", type=Path)
     replay.add_argument("artifacts", type=Path)
@@ -240,8 +275,12 @@ def main():
     replay.add_argument("--stop-after", type=int)
     args = parser.parse_args()
     if args.command == "check":
-        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-        output = make_manifest(args.directory, set(args.target or RELEASE_TARGETS), complete=not args.native_only, commit=commit)
+        manifest = args.manifest or args.directory / "manifest.json"
+        supplied = json.loads(manifest.read_text(encoding="utf-8")) if args.manifest or manifest.is_file() else None
+        output = make_manifest(
+            args.directory, set(args.target or RELEASE_TARGETS), complete=not args.native_only,
+            expected_commit=args.expected_commit, supplied=supplied,
+        )
         if args.out:
             args.out.write_text(json.dumps(output, indent=2) + "\n", encoding="utf-8")
         else:

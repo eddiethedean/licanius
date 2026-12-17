@@ -17,10 +17,9 @@ fn capacity(data: &Bound<'_, PyDict>, name: &'static str) -> PyResult<usize> {
 }
 
 #[derive(Clone, Copy)]
-pub enum ValidationLayout {
-    Records,
-    Json,
-    Arrow,
+pub struct ValidationLayout {
+    pub field_capacity: &'static str,
+    pub row_capacities: bool,
 }
 
 #[derive(Default)]
@@ -78,21 +77,19 @@ impl ReportCapacities {
         py: Python<'py>,
         layout: ValidationLayout,
     ) -> PyResult<Bound<'py, PyTuple>> {
-        let rows = !matches!(layout, ValidationLayout::Arrow);
-        let fields = match layout {
-            ValidationLayout::Records => "row_field_slots",
-            ValidationLayout::Json => "json_field_state",
-            ValidationLayout::Arrow => "primitive_field_views",
-        };
         let entries = [
             ("report", self.report, true),
-            (fields, self.fields, true),
+            (layout.field_capacity, self.fields, true),
             ("sample_records", self.samples, true),
-            ("extra_key_samples", self.extra_samples, rows),
+            (
+                "extra_key_samples",
+                self.extra_samples,
+                layout.row_capacities,
+            ),
             (
                 "conversion_values",
                 self.conversion,
-                rows && self.conversion != 0,
+                layout.row_capacities && self.conversion != 0,
             ),
             ("schema_compatibility", self.schema, true),
             ("worker_partitions", self.partitions, self.partitions != 0),
@@ -178,8 +175,10 @@ impl ValidationWire {
     }
 }
 
-#[pyfunction]
-pub fn workspace_data<'py>(raw: &Bound<'py, PyDict>, mode: &str) -> PyResult<Bound<'py, PyDict>> {
+pub fn workspace_data<'py>(
+    raw: &Bound<'py, PyDict>,
+    layout: ValidationLayout,
+) -> PyResult<Bound<'py, PyDict>> {
     let result = PyDict::new(raw.py());
     for name in [
         "required_bytes",
@@ -188,11 +187,6 @@ pub fn workspace_data<'py>(raw: &Bound<'py, PyDict>, mode: &str) -> PyResult<Bou
     ] {
         result.set_item(name, required(raw, name)?)?;
     }
-    let layout = match mode {
-        "arrow" => ValidationLayout::Arrow,
-        "json" => ValidationLayout::Json,
-        _ => ValidationLayout::Records,
-    };
     result.set_item(
         "capacities",
         ReportCapacities::from_estimate(raw)?.pack(raw.py(), layout)?,
@@ -393,22 +387,14 @@ pub fn check_issue_prefix(
             continue;
         }
         let path = item.get_borrowed_item(4)?;
-        if !path.is_none() {
-            let Ok(path) = path.cast_exact::<PyTuple>() else {
-                return Ok(Some("issue coordinates"));
-            };
-            if path.len() > 16
-                || !path.iter_borrowed().all(|segment| {
-                    unsigned::<usize>(&segment).is_some_and(|value| value <= isize::MAX as usize)
-                        || bounded_text(&segment, 256)
-                })
-            {
-                return Ok(Some("issue coordinates"));
-            }
-        }
-        if !item
-            .get_borrowed_item(5)?
-            .is_exact_instance_of::<pyo3::types::PyBool>()
+        let truncated = item.get_borrowed_item(5)?;
+        let Ok(truncated) = truncated.cast_exact::<pyo3::types::PyBool>() else {
+            return Ok(Some("issue coordinates"));
+        };
+        if !path.is_none()
+            && !path
+                .cast_exact::<PyTuple>()
+                .is_ok_and(|path| crate::diagnostic_path::path_fits(&path, truncated.is_true()))
         {
             return Ok(Some("issue coordinates"));
         }

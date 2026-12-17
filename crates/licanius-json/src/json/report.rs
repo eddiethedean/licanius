@@ -13,7 +13,7 @@ use licanius_core::nested::{MAX_SCHEMA_DEPTH as MAX_PATH, NestedIssue, NestedSch
 
 use super::validation::{JsonIssue, JsonWorkspace, PendingExtra};
 use crate::reports::render_nested_issues;
-use licanius_pyo3::wire::{ReportCapacities, ValidationLayout, ValidationWire};
+use licanius_pyo3::wire::{ReportCapacities, ValidationWire};
 
 pub(super) fn render(
     workspace: &JsonWorkspace,
@@ -58,7 +58,7 @@ pub(super) fn render(
         managed: managed_bytes,
         requested: 1,
         effective: usize::from(workspace.rows_examined != 0),
-        layout: ValidationLayout::Json,
+        layout: crate::REPORT_LAYOUT,
         capacities: ReportCapacities {
             report: report_bytes,
             fields: field_view_bytes,
@@ -96,7 +96,7 @@ pub(super) fn render_nested(
         managed: workspace.managed_bytes,
         requested: 1,
         effective: usize::from(workspace.rows_examined != 0),
-        layout: ValidationLayout::Json,
+        layout: crate::REPORT_LAYOUT,
         capacities: ReportCapacities {
             report: size_of::<Workspace>(),
             samples: full_sample_bytes - path_bytes,
