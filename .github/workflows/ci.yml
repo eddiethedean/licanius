@@ -112,7 +112,7 @@ jobs:
   release-wheel:
     name: Adapter wheels (${{ matrix.name }})
     needs: wheel-matrix
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.name == 'macos-aarch64' && 'macos-26' || matrix.runner }}
     timeout-minutes: 60
     env:
       LICANIUS_TEST_REQUIRE_PARALLEL: ${{ matrix.name != 'windows-arm64' && '1' || '0' }}

@@ -23,7 +23,7 @@ use exact::{ExactRow, check_or_convert};
 use licanius_core::text_conversion::HostConverted;
 use output::{NormalizedRows, changed_dictionary};
 pub(super) use scalar::RowRule;
-use workspace::{RowIssue, RowWorkspace, row_report_to_dict};
+use workspace::{RowIssue, RowWorkspace, render_row_report};
 pub(super) use workspace::{RowWorkspaceLayout, RowWorkspaceMode};
 
 fn lookup_key(
@@ -470,7 +470,7 @@ pub(super) fn validate<'py>(
     input: RowInput<'_, 'py>,
     config: RowValidationConfig<'_>,
     coerce: bool,
-) -> PyResult<Py<PyDict>> {
+) -> PyResult<Py<PyTuple>> {
     let (report, _) = match (coerce, config.summarize) {
         (false, false) => run::<false, false, false>(input, config, None),
         (true, false) => run::<true, false, false>(input, config, None),
@@ -484,7 +484,7 @@ pub(super) fn normalize<'py>(
     rows: &Bound<'py, PyList>,
     max_rows: Option<usize>,
     config: RowValidationConfig<'_>,
-) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
     let input = RowInput::Many {
         rows: rows.as_any(),
         max_rows,
@@ -500,7 +500,7 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     input: RowInput<'_, 'py>,
     config: RowValidationConfig<'_>,
     output_source: Option<&Bound<'py, PyList>>,
-) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
     let source = input.source();
     let py = source.py();
     let schema = config.schema;
@@ -560,6 +560,6 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         drop(row);
     }
     py.check_signals()?;
-    let report = row_report_to_dict(py, &workspace, schema, workspace.managed_bytes)?;
+    let report = render_row_report(py, &workspace, schema, workspace.managed_bytes)?;
     Ok((report, output.map(NormalizedRows::finish)))
 }

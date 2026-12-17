@@ -82,14 +82,10 @@ fn schema(py: Python<'_>, names: &[String], distinct: bool) -> PyResult<RecordPl
     )
 }
 
-fn assert_report(py: Python<'_>, report: &Py<PyDict>) -> PyResult<()> {
+fn assert_report(py: Python<'_>, report: &Py<PyTuple>) -> PyResult<()> {
     let report = report.bind(py);
-    let count = report
-        .get_item("error_count")?
-        .unwrap()
-        .extract::<usize>()?;
-    assert_eq!(count, WIDTH + RULES);
-    let errors = report.get_item("errors")?.unwrap().cast_into::<PyList>()?;
+    assert_eq!(report.get_item(1)?.extract::<usize>()?, WIDTH + RULES);
+    let errors = report.get_item(2)?.cast_into::<PyTuple>()?;
     assert_eq!(errors.len(), CAP);
     Ok(())
 }

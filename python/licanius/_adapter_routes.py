@@ -10,7 +10,7 @@ import licanius as lc
 
 from . import _providers
 from ._adapter_protocol import (
-    AdapterName, OperationName, OptionValue, Unsupported,
+    ADAPTER_PROTOCOL, AdapterName, OperationName, OptionValue, Unsupported,
 )
 from ._bridge import _option_int, _workers_option
 from ._adapter_results import (
@@ -45,6 +45,13 @@ _TEXT_MODES = ("arrow_text", "arrow_text_output")
 _OPERATION_NAMES = {operation for _, operation in _DEFAULTS} | {"estimate_workspace"}
 _BOOL_OPTIONS = {"coerce", "summarize", "large_string_cache"}
 _OPTIONAL_COUNTS = {"max_rows", "max_batches"}
+_MISSING = object()
+_DEFAULT_KEYS = {
+    (adapter, operation): _providers.PlanKey(
+        adapter, ADAPTER_PROTOCOL, operation, tuple(sorted(options.items())),
+    )
+    for (adapter, operation), options in _DEFAULTS.items()
+}
 
 
 
@@ -61,6 +68,16 @@ def _options(
     supplied: Mapping[str, object],
 ) -> dict[str, OptionValue]:
     defaults = _DEFAULTS.get((adapter, operation))
+    # Exact defaults are immutable scalars. Identity cannot confuse bool and int.
+    if (
+        defaults is not None and len(supplied) == len(defaults)
+        and operation not in ("validate_text", "coerce_text")
+    ):
+        for name, value in supplied.items():
+            if value is not defaults.get(name, _MISSING):
+                break
+        else:
+            return defaults
     required: set[str] = set()
     if operation == "estimate_workspace":
         mode = supplied.get("mode")
@@ -132,26 +149,34 @@ def _prepare(
     operation: OperationName,
     options: dict[str, OptionValue],
 ) -> Callable[..., object] | Unsupported:
+    route = adapter, operation
+    if options is _DEFAULTS.get(route):
+        key = _DEFAULT_KEYS[route]
+    else:
+        key = _providers.PlanKey(adapter, ADAPTER_PROTOCOL, operation, tuple(sorted(options.items())))
+
+    return schema._plans.get(key, _build_plan, schema, adapter, operation, options)
+
+
+def _build_plan(
+    schema: lc.CompiledSchema, adapter: AdapterName, operation: OperationName,
+    options: dict[str, OptionValue],
+) -> Callable[..., object] | Unsupported:
+    # Resolution checks this route and protocol version before preparing the plan.
     provider = _providers.adapter_for(adapter)
     factory = getattr(provider, operation, None)
     if factory is None:
         return Unsupported("operation")
-    key = _providers.PlanKey(
-        provider.name, provider.version, operation, tuple(sorted(options.items())),
-    )
-    def prepare() -> Callable[..., object] | Unsupported:
-        result = cast(object, factory(schema._description, MappingProxyType(options)))
-        failure = operational_failure(result)
-        if failure is not None:
-            raise_failure(failure)
-        rejection = preparation_rejection(result)
-        if rejection is not None:
-            return rejection
-        if callable(result):
-            return result
-        raise TypeError("invalid adapter preparation result")
-
-    return schema._plans.get(key, prepare)
+    result = cast(object, factory(schema._description, MappingProxyType(options)))
+    failure = operational_failure(result)
+    if failure is not None:
+        raise_failure(failure)
+    rejection = preparation_rejection(result)
+    if rejection is not None:
+        return rejection
+    if callable(result):
+        return result
+    raise TypeError("invalid adapter preparation result")
 
 
 def check_support(
@@ -183,9 +208,10 @@ def _run(
         return (report, None) if output else report
     data = prepared() if operation == "estimate_workspace" else prepared(source)
     cap = cast(int, options["max_errors"])
-    failure = operational_failure(data)
-    if failure is not None:
-        raise_failure(failure, cap, schema._annotation_aliases)
+    if type(data) is not tuple:
+        failure = operational_failure(data)
+        if failure is not None:
+            raise_failure(failure, cap, schema._annotation_aliases)
     if output:
         return normalized_from_payload(data, cap)
     if operation == "estimate_workspace":
@@ -222,19 +248,20 @@ class _Operations:
 class RecordsOperations(_Operations):
     __slots__ = ()
 
-    def validate_one(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False, summarize: bool = False) -> lc.ValidationReport:
+    def validate_one(self, row: object, *, max_errors: int = 100, memory_budget: int = _BUDGET, coerce: bool = False, summarize: bool = False) -> lc.ValidationReport:
         return cast(lc.ValidationReport, _run(
             self._schema, "records", "validate_one",
-            dict(max_errors=max_errors, memory_budget=memory_budget, coerce=coerce, summarize=summarize), row,
+            {"max_errors": max_errors, "memory_budget": memory_budget, "coerce": coerce, "summarize": summarize}, row,
         ))
 
-    def validate(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> lc.ValidationReport:
+    def validate(self, rows: object, *, max_errors: int = 100, memory_budget: int = _BUDGET, max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> lc.ValidationReport:
         return cast(lc.ValidationReport, _run(
             self._schema, "records", "validate",
-            dict(max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, coerce=coerce, summarize=summarize), rows,
+            {"max_errors": max_errors, "memory_budget": memory_budget, "max_rows": max_rows,
+             "coerce": coerce, "summarize": summarize}, rows,
         ))
 
-    def coerce(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, summarize: bool = False) -> tuple[lc.ValidationReport, list[dict[str, object]] | None]:
+    def coerce(self, rows: object, *, max_errors: int = 100, memory_budget: int = _BUDGET, max_rows: int | None = None, summarize: bool = False) -> tuple[lc.ValidationReport, list[dict[str, object]] | None]:
         return cast(tuple[lc.ValidationReport, list[dict[str, object]] | None], _run(
             self._schema, "records", "coerce",
             dict(max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, summarize=summarize), rows,
@@ -249,7 +276,7 @@ class ArrowOperations(_Operations):
         metadata: object,
         *,
         max_errors: int = 100,
-        memory_budget: int = 64 * 1024**2,
+        memory_budget: int = _BUDGET,
     ) -> lc.SchemaReport:
         return cast(lc.SchemaReport, _run(
             self._schema, "arrow", "check_schema",
@@ -261,14 +288,15 @@ class ArrowOperations(_Operations):
         source: object,
         *,
         max_errors: int = 100,
-        memory_budget: int = 64 * 1024**2,
+        memory_budget: int = _BUDGET,
         max_batches: int | None = None,
         workers: int = 1,
         summarize: bool = False,
     ) -> lc.ValidationReport:
         return cast(lc.ValidationReport, _run(
             self._schema, "arrow", "validate",
-            dict(max_errors=max_errors, memory_budget=memory_budget, max_batches=max_batches, workers=workers, summarize=summarize), source,
+            {"max_errors": max_errors, "memory_budget": memory_budget, "max_batches": max_batches,
+             "workers": workers, "summarize": summarize}, source,
         ))
 
     def validate_text(
@@ -277,7 +305,7 @@ class ArrowOperations(_Operations):
         *,
         text_sources: dict[str, type[lc.Utf8] | type[lc.LargeUtf8]],
         max_errors: int = 100,
-        memory_budget: int = 64 * 1024**2,
+        memory_budget: int = _BUDGET,
         max_batches: int | None = None,
         workers: int = 1,
         summarize: bool = False,
@@ -296,7 +324,7 @@ class ArrowOperations(_Operations):
         max_output_bytes: int,
         max_batches: int,
         max_errors: int = 100,
-        memory_budget: int = 64 * 1024**2,
+        memory_budget: int = _BUDGET,
         workers: int = 1,
         summarize: bool = False,
     ) -> tuple[lc.ValidationReport, object | None]:
@@ -315,13 +343,14 @@ class JsonOperations(_Operations):
         source: object,
         *,
         max_errors: int = 100,
-        memory_budget: int = 64 * 1024**2,
+        memory_budget: int = _BUDGET,
         max_rows: int | None = None,
         coerce: bool = False,
     ) -> lc.ValidationReport:
         return cast(lc.ValidationReport, _run(
             self._schema, "json", "validate",
-            dict(max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, coerce=coerce), source,
+            {"max_errors": max_errors, "memory_budget": memory_budget, "max_rows": max_rows,
+             "coerce": coerce}, source,
         ))
 
     def coerce(
@@ -329,7 +358,7 @@ class JsonOperations(_Operations):
         source: object,
         *,
         max_errors: int = 100,
-        memory_budget: int = 64 * 1024**2,
+        memory_budget: int = _BUDGET,
         max_rows: int | None = None,
         large_string_cache: bool = False,
     ) -> tuple[lc.ValidationReport, list[dict[str, object]] | None]:

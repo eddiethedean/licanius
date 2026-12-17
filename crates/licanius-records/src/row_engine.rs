@@ -16,7 +16,7 @@ pub mod exact {
     pub use licanius_engine::exact_layout::{
         Component, ExactKind, Finding, IntervalKind, TimeUnit,
     };
-    pub use licanius_engine::exact_rules::{ARITHMETIC_BYTES, DecimalRowCheck, ExactRules};
+    pub use licanius_engine::exact_rules::{DecimalRowCheck, ExactRules};
 
     pub fn arithmetic_bytes(schema: &super::CompiledSchema) -> usize {
         schema.arithmetic_bytes()

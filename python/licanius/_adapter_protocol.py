@@ -105,6 +105,11 @@ IssueData: TypeAlias = (
 )
 
 
+CompactValidationData: TypeAlias = tuple[
+    int, int, tuple[IssueData, ...], int, tuple[tuple[str, int], ...],
+    int, int, tuple[str, ...], tuple[tuple[int | None, str | None, str, int], ...] | None,
+]
+
 class ValidationData(TypedDict):
     rows_examined: int
     error_count: int
@@ -115,6 +120,9 @@ class ValidationData(TypedDict):
     effective_workers: int
     simd_backends: tuple[str, ...]
     failure_summary: tuple[tuple[int | None, str | None, str, int], ...] | None
+
+
+ValidationPayload: TypeAlias = CompactValidationData | ValidationData
 
 
 class SchemaIssueData(TypedDict):
@@ -180,11 +188,11 @@ class Adapter:
 
     name: AdapterName
     version: int
-    validate: Prepare[Callable[[object], ValidationData | Failure | FailurePayload]]
-    validate_one: Prepare[Callable[[object], ValidationData | Failure | FailurePayload]] | None = None
-    coerce: Prepare[Callable[[object], tuple[ValidationData, object | None] | Failure | FailurePayload]] | None = None
-    validate_text: Prepare[Callable[[object], ValidationData | Failure | FailurePayload]] | None = None
-    coerce_text: Prepare[Callable[[object], tuple[ValidationData, object | None] | Failure | FailurePayload]] | None = None
+    validate: Prepare[Callable[[object], ValidationPayload | Failure | FailurePayload]]
+    validate_one: Prepare[Callable[[object], ValidationPayload | Failure | FailurePayload]] | None = None
+    coerce: Prepare[Callable[[object], tuple[ValidationPayload, object | None] | Failure | FailurePayload]] | None = None
+    validate_text: Prepare[Callable[[object], ValidationPayload | Failure | FailurePayload]] | None = None
+    coerce_text: Prepare[Callable[[object], tuple[ValidationPayload, object | None] | Failure | FailurePayload]] | None = None
     check_schema: Prepare[Callable[[object], SchemaData | Failure | FailurePayload]] | None = None
     estimate_workspace: Prepare[Callable[[], WorkspaceData | Failure | FailurePayload]] | None = None
 

@@ -6,8 +6,9 @@ use std::slice::Iter;
 use arrow_array::RecordBatch;
 use licanius_core::dataset::{Plan, Sample, Workspace};
 use licanius_core::{CompiledSchema, CoreError};
+use licanius_pyo3::wire::ValidationWire;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::PyList;
 
 use crate::errors::{invalid_option, map_core_error, memory_budget_error};
 
@@ -99,39 +100,21 @@ impl<'a> DatasetScan<'a> {
         self.workspace.counts.as_ref()
     }
 
-    pub(crate) fn report_totals(
-        &self,
-        ordinary_errors: u64,
-        ordinary_samples: usize,
-    ) -> PyResult<(u64, usize)> {
-        let errors = ordinary_errors
+    pub(crate) fn extend_report(&self, report: &mut ValidationWire) -> PyResult<()> {
+        report.count = report
+            .count
             .checked_add(self.workspace.error_count)
             .ok_or_else(|| {
                 crate::errors::NativeCountOverflowError::new_err(
                     "combined validation error count overflow",
                 )
             })?;
-        let retained = ordinary_samples
-            .saturating_add(self.workspace.samples.len())
-            .min(self.workspace.cap);
-        Ok((errors, retained))
-    }
-
-    pub(crate) fn add_capacities(&self, output: &Bound<'_, PyDict>) -> PyResult<()> {
         let capacity = self.workspace.capacity;
-        output.set_item("dataset_bytes", capacity.state)?;
-        for (name, extra) in [
-            ("managed_bytes", capacity.total),
-            ("sample_bytes", capacity.samples),
-            ("summary_bytes", capacity.summary),
-        ] {
-            if extra != 0 {
-                let base = output
-                    .get_item(name)?
-                    .map_or(Ok(0), |value| value.extract::<usize>())?;
-                output.set_item(name, base + extra)?;
-            }
-        }
+        // The execution reservation already checked the combined byte ceiling.
+        report.managed += capacity.total;
+        report.capacities.samples += capacity.samples;
+        report.capacities.summary += capacity.summary;
+        report.capacities.dataset = capacity.state;
         Ok(())
     }
 

@@ -12,8 +12,7 @@ mod errors;
 mod schema;
 
 mod reports {
-    pub use crate::arrow_report::*;
-    pub use licanius_pyo3::report::set_validation_report_summary;
+    pub(crate) use crate::arrow_report::*;
 }
 
 use errors::{NativeProducerError, NativeSchemaMismatchError, NativeUnsupportedInputError};
@@ -21,10 +20,6 @@ use errors::{NativeProducerError, NativeSchemaMismatchError, NativeUnsupportedIn
 #[pymodule]
 fn _arrow_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<binding::ArrowPlan>()?;
-    module.add_function(wrap_pyfunction!(
-        licanius_pyo3::wire::validation_data,
-        module
-    )?)?;
     module.add_function(wrap_pyfunction!(
         licanius_pyo3::wire::workspace_data,
         module

@@ -11,7 +11,7 @@ use licanius_core::{
     ArrowExecution, ArrowStorage, CompiledSchema, CoreError, PrimitiveType, WorkspacePlan,
 };
 use pyo3::exceptions::PyImportError;
-use pyo3::types::{PyDict, PyString};
+use pyo3::types::{PyDict, PyString, PyTuple};
 use pyo3::{intern, prelude::*};
 
 use super::{
@@ -22,7 +22,7 @@ use crate::errors::{
     InputLimit, NativeCountOverflowError, NativeInvalidOptionError, NativeProducerError,
     NativeUnsupportedInputError, invalid_option, map_core_error,
 };
-use crate::{protocol::optional_protocol, reports::validation_report_to_dict, validate_count};
+use crate::{protocol::optional_protocol, reports::render_validation_report, validate_count};
 
 mod output;
 
@@ -270,7 +270,7 @@ pub(crate) fn run(
     source: &Bound<'_, PyAny>,
     request: ArrowRequest,
     max_output_bytes: Option<usize>,
-) -> PyResult<(Py<PyDict>, Option<Py<PyAny>>)> {
+) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
     let py = source.py();
     let cap = request.metadata.max_errors;
     let budget = request.metadata.memory_budget;
@@ -337,7 +337,7 @@ pub(crate) fn run(
         None
     };
     Ok((
-        validation_report_to_dict(
+        render_validation_report(
             py,
             report,
             schema.fields(),

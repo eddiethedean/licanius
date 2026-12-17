@@ -50,12 +50,10 @@ def _prepare(schema, options, operation, *, text=False):
         if operation == "check_schema":
             return _native.schema_data(result)
         if operation == "arrow_text":
-            data, table = result
-            report = _native.validation_data(data, "arrow")
             if "max_output_bytes" in kwargs:
-                return report, table
-            return report
-        return _native.validation_data(result, "arrow")
+                return result
+            return result[0]
+        return result
 
     return run
 

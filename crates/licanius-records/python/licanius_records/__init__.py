@@ -5,6 +5,7 @@ from . import _records_native as _native
 check_schema_description = _native.check_schema_description
 render_issue_path = _native.render_issue_path
 check_issue_prefix = _native.check_issue_prefix
+check_validation_wire = _native.check_validation_wire
 
 
 def _rejection(feature, path=None, rule_id=None):
@@ -43,10 +44,7 @@ def _prepare(schema, options, name, interval_types):
             return _native.failure_data(error)
         if name == "estimate_workspace":
             return _native.workspace_data(result, "rows")
-        if name == "coerce_rows":
-            data, output = result
-            return _native.validation_data(data, "rows"), output
-        return _native.validation_data(result, "rows")
+        return result
 
     return run
 

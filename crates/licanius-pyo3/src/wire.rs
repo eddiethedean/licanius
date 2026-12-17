@@ -16,101 +16,166 @@ fn capacity(data: &Bound<'_, PyDict>, name: &'static str) -> PyResult<usize> {
     data.get_item(name)?.map_or(Ok(0), |item| item.extract())
 }
 
-fn capacities<'py>(data: &Bound<'py, PyDict>, mode: &str) -> PyResult<Bound<'py, PyTuple>> {
-    let rows = !mode.starts_with("arrow");
-    let field_kind = if mode.starts_with("json") {
-        "json_field_state"
-    } else if rows {
-        "row_field_slots"
-    } else {
-        "primitive_field_views"
-    };
-    let mut values = Vec::new();
-    values.try_reserve_exact(24).map_err(|_| {
-        pyo3::exceptions::PyMemoryError::new_err("could not reserve adapter capacity entries")
-    })?;
-    for (name, key) in [
-        ("report", "report_bytes"),
-        (field_kind, "field_view_bytes"),
-        ("sample_records", "sample_bytes"),
-    ] {
-        values.push((name, capacity(data, key)?));
-    }
-    if rows {
-        values.push(("extra_key_samples", capacity(data, "extra_sample_bytes")?));
-        let conversion = capacity(data, "conversion_bytes")?;
-        if conversion != 0 {
-            values.push(("conversion_values", conversion));
-        }
-    }
-    values.push(("schema_compatibility", capacity(data, "schema_bytes")?));
-    let partitions = capacity(data, "partition_bytes")?;
-    if partitions != 0 {
-        values.push(("worker_partitions", partitions));
-        values.push(("worker_handles", capacity(data, "scheduler_bytes")?));
-    }
-    for (name, key) in [
-        ("dataset_rules", "dataset_bytes"),
-        ("predicates", "predicate_bytes"),
-        ("failure_summary", "summary_bytes"),
-        ("exact_arithmetic", "exact_arithmetic_bytes"),
-        ("text_scratch", "text_scratch_bytes"),
-        ("json_string_scratch", "json_string_scratch_bytes"),
-        ("json_duplicate_keys", "json_duplicate_key_bytes"),
-        ("json_parser_state", "json_parser_state_bytes"),
-        ("dictionary_cache", "dictionary_cache_bytes"),
-        ("report_fill", "report_fill_bytes"),
-    ] {
-        let value = capacity(data, key)?;
-        if value != 0 {
-            values.push((name, value));
-        }
-    }
-    let path = capacity(data, "nested_path_bytes")?;
-    let spans = capacity(data, "json_member_span_bytes")?;
-    if path != 0 || spans != 0 {
-        values.push(("nested_path", path));
-    }
-    if spans != 0 {
-        values.push(("json_member_spans", spans));
-    }
-    PyTuple::new(data.py(), values)
+#[derive(Clone, Copy)]
+pub enum ValidationLayout {
+    Records,
+    Json,
+    Arrow,
 }
 
-#[pyfunction]
-pub fn validation_data<'py>(raw: &Bound<'py, PyDict>, mode: &str) -> PyResult<Bound<'py, PyDict>> {
-    let py = raw.py();
-    let report = PyDict::new(py);
-    for name in [
-        "rows_examined",
-        "error_count",
-        "managed_bytes",
-        "effective_workers",
-    ] {
-        report.set_item(name, required(raw, name)?)?;
+#[derive(Default)]
+pub struct ReportCapacities {
+    pub report: usize,
+    pub fields: usize,
+    pub samples: usize,
+    pub extra_samples: usize,
+    pub conversion: usize,
+    pub schema: usize,
+    pub partitions: usize,
+    pub scheduler: usize,
+    pub dataset: usize,
+    pub predicates: usize,
+    pub summary: usize,
+    pub exact_arithmetic: usize,
+    pub text: usize,
+    pub json_strings: usize,
+    pub json_keys: usize,
+    pub json_parser: usize,
+    pub dictionary_cache: usize,
+    pub report_fill: usize,
+    pub nested_path: usize,
+    pub json_members: usize,
+}
+
+impl ReportCapacities {
+    fn from_estimate(data: &Bound<'_, PyDict>) -> PyResult<Self> {
+        Ok(Self {
+            report: capacity(data, "report_bytes")?,
+            fields: capacity(data, "field_view_bytes")?,
+            samples: capacity(data, "sample_bytes")?,
+            extra_samples: capacity(data, "extra_sample_bytes")?,
+            conversion: capacity(data, "conversion_bytes")?,
+            schema: capacity(data, "schema_bytes")?,
+            partitions: capacity(data, "partition_bytes")?,
+            scheduler: capacity(data, "scheduler_bytes")?,
+            dataset: capacity(data, "dataset_bytes")?,
+            predicates: capacity(data, "predicate_bytes")?,
+            summary: capacity(data, "summary_bytes")?,
+            exact_arithmetic: capacity(data, "exact_arithmetic_bytes")?,
+            text: capacity(data, "text_scratch_bytes")?,
+            json_strings: capacity(data, "json_string_scratch_bytes")?,
+            json_keys: capacity(data, "json_duplicate_key_bytes")?,
+            json_parser: capacity(data, "json_parser_state_bytes")?,
+            dictionary_cache: capacity(data, "dictionary_cache_bytes")?,
+            report_fill: capacity(data, "report_fill_bytes")?,
+            nested_path: capacity(data, "nested_path_bytes")?,
+            json_members: capacity(data, "json_member_span_bytes")?,
+        })
     }
-    let issues = required(raw, "errors")?;
-    report.set_item("errors", PyTuple::new(py, issues.cast::<PyList>()?.iter())?)?;
-    report.set_item("capacities", capacities(raw, mode)?)?;
-    report.set_item(
-        "requested_workers",
-        raw.get_item("requested_workers")?
-            .map_or(Ok(1), |value| value.extract::<usize>())?,
-    )?;
-    report.set_item(
-        "simd_backends",
-        raw.get_item("simd_backends")?
-            .unwrap_or_else(|| PyTuple::empty(py).into_any()),
-    )?;
-    if let Some(summary) = raw.get_item("failure_summary")? {
-        report.set_item(
-            "failure_summary",
-            PyTuple::new(py, summary.cast::<PyList>()?.iter())?,
-        )?;
-    } else {
-        report.set_item("failure_summary", py.None())?;
+
+    pub fn pack<'py>(
+        &self,
+        py: Python<'py>,
+        layout: ValidationLayout,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        let rows = !matches!(layout, ValidationLayout::Arrow);
+        let fields = match layout {
+            ValidationLayout::Records => "row_field_slots",
+            ValidationLayout::Json => "json_field_state",
+            ValidationLayout::Arrow => "primitive_field_views",
+        };
+        let entries = [
+            ("report", self.report, true),
+            (fields, self.fields, true),
+            ("sample_records", self.samples, true),
+            ("extra_key_samples", self.extra_samples, rows),
+            (
+                "conversion_values",
+                self.conversion,
+                rows && self.conversion != 0,
+            ),
+            ("schema_compatibility", self.schema, true),
+            ("worker_partitions", self.partitions, self.partitions != 0),
+            ("worker_handles", self.scheduler, self.partitions != 0),
+            ("dataset_rules", self.dataset, self.dataset != 0),
+            ("predicates", self.predicates, self.predicates != 0),
+            ("failure_summary", self.summary, self.summary != 0),
+            (
+                "exact_arithmetic",
+                self.exact_arithmetic,
+                self.exact_arithmetic != 0,
+            ),
+            ("text_scratch", self.text, self.text != 0),
+            (
+                "json_string_scratch",
+                self.json_strings,
+                self.json_strings != 0,
+            ),
+            ("json_duplicate_keys", self.json_keys, self.json_keys != 0),
+            ("json_parser_state", self.json_parser, self.json_parser != 0),
+            (
+                "dictionary_cache",
+                self.dictionary_cache,
+                self.dictionary_cache != 0,
+            ),
+            ("report_fill", self.report_fill, self.report_fill != 0),
+            (
+                "nested_path",
+                self.nested_path,
+                self.nested_path != 0 || self.json_members != 0,
+            ),
+            (
+                "json_member_spans",
+                self.json_members,
+                self.json_members != 0,
+            ),
+        ];
+        // A fixed stack buffer supplies PyTuple::new's exact iterator length.
+        let mut retained = [("", 0); 20];
+        let mut length = 0;
+        for (name, bytes, include) in entries {
+            if include {
+                retained[length] = (name, bytes);
+                length += 1;
+            }
+        }
+        PyTuple::new(py, retained[..length].iter().copied())
     }
-    Ok(report)
+}
+
+pub struct ValidationWire {
+    pub rows: u64,
+    pub count: u64,
+    pub managed: usize,
+    pub requested: usize,
+    pub effective: usize,
+    pub capacities: ReportCapacities,
+    pub layout: ValidationLayout,
+}
+
+impl ValidationWire {
+    pub fn pack<'py>(
+        &self,
+        issues: Bound<'py, PyList>,
+        backends: &[&str],
+        summary: Option<Bound<'py, PyList>>,
+    ) -> PyResult<Py<PyTuple>> {
+        let py = issues.py();
+        let report = (
+            self.rows,
+            self.count,
+            PyTuple::new(py, issues.iter())?,
+            self.managed,
+            self.capacities.pack(py, self.layout)?,
+            self.requested,
+            self.effective,
+            PyTuple::new(py, backends.iter().copied())?,
+            summary
+                .map(|items| PyTuple::new(py, items.iter()))
+                .transpose()?,
+        );
+        Ok(report.into_pyobject(py)?.unbind())
+    }
 }
 
 #[pyfunction]
@@ -123,7 +188,15 @@ pub fn workspace_data<'py>(raw: &Bound<'py, PyDict>, mode: &str) -> PyResult<Bou
     ] {
         result.set_item(name, required(raw, name)?)?;
     }
-    result.set_item("capacities", capacities(raw, mode)?)?;
+    let layout = match mode {
+        "arrow" => ValidationLayout::Arrow,
+        "json" => ValidationLayout::Json,
+        _ => ValidationLayout::Records,
+    };
+    result.set_item(
+        "capacities",
+        ReportCapacities::from_estimate(raw)?.pack(raw.py(), layout)?,
+    )?;
     Ok(result)
 }
 
@@ -203,6 +276,75 @@ pub fn failure_data<'py>(cause: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDic
     Ok(result)
 }
 
+/// Validate the complete-report header and retained findings without constructing
+/// any public Python objects. Summary totals are checked by the interface.
+#[pyfunction]
+pub fn check_validation_wire(
+    data: &Bound<'_, PyTuple>,
+    cap: u64,
+) -> PyResult<Option<&'static str>> {
+    if data.len() != 9 {
+        return Ok(Some("fields"));
+    }
+    let (Some(rows), Some(count)) = (
+        unsigned::<u64>(&*data.get_borrowed_item(0)?),
+        unsigned::<u64>(&*data.get_borrowed_item(1)?),
+    ) else {
+        return Ok(Some("counts"));
+    };
+    let items = data.get_borrowed_item(2)?;
+    let Ok(items) = items.cast_exact::<PyTuple>() else {
+        return Ok(Some("diagnostic prefix"));
+    };
+    if items.len() as u64 != cap.min(count) {
+        return Ok(Some("diagnostic prefix"));
+    }
+    if let Some(reason) = check_issue_prefix(&items, rows)? {
+        return Ok(Some(reason));
+    }
+    let capacities = data.get_borrowed_item(4)?;
+    let Ok(capacities) = capacities.cast_exact::<PyTuple>() else {
+        return Ok(Some("capacities"));
+    };
+    if capacities.len() > 64 {
+        return Ok(Some("capacities"));
+    }
+    for item in capacities.iter_borrowed() {
+        let Ok(entry) = item.cast_exact::<PyTuple>() else {
+            return Ok(Some("capacities"));
+        };
+        if entry.len() != 2
+            || !identifier(&*entry.get_borrowed_item(0)?, false)
+            || unsigned::<isize>(&*entry.get_borrowed_item(1)?).is_none_or(|bytes| bytes < 0)
+        {
+            return Ok(Some("capacities"));
+        }
+    }
+    let (Some(managed), Some(requested), Some(effective)) = (
+        unsigned::<isize>(&*data.get_borrowed_item(3)?),
+        unsigned::<u8>(&*data.get_borrowed_item(5)?),
+        unsigned::<u8>(&*data.get_borrowed_item(6)?),
+    ) else {
+        return Ok(Some("runtime metadata"));
+    };
+    if managed < 0 || !(1..=64).contains(&requested) || effective > requested {
+        return Ok(Some("runtime metadata"));
+    }
+    let backends = data.get_borrowed_item(7)?;
+    let Ok(backends) = backends.cast_exact::<PyTuple>() else {
+        return Ok(Some("runtime metadata"));
+    };
+    if backends.len() > 3
+        || !backends.iter_borrowed().all(|name| {
+            name.cast_exact::<pyo3::types::PyString>()
+                .is_ok_and(|text| matches!(text.to_str(), Ok("portable" | "neon" | "avx2")))
+        })
+    {
+        return Ok(Some("runtime metadata"));
+    }
+    Ok(None)
+}
+
 /// Check a diagnostic payload as plain Python values. The interface keeps
 /// ownership of its public issue types and constructs them after this check.
 #[pyfunction]
@@ -211,7 +353,9 @@ pub fn check_issue_prefix(
     rows: u64,
 ) -> PyResult<Option<&'static str>> {
     let mut previous = 0;
-    for item in issues.iter() {
+    let mut last_name: Option<Bound<'_, PyAny>> = None;
+    let mut last_code: Option<Bound<'_, PyAny>> = None;
+    for item in issues.iter_borrowed() {
         let Ok(item) = item.cast_exact::<PyTuple>() else {
             return Ok(Some("issue fields"));
         };
@@ -219,7 +363,7 @@ pub fn check_issue_prefix(
         if !matches!(width, 4 | 6 | 7 | 8) {
             return Ok(Some("issue fields"));
         }
-        let row = item.get_item(0)?;
+        let row = item.get_borrowed_item(0)?;
         let Some(row) = unsigned::<u64>(&row) else {
             return Ok(Some("issue row"));
         };
@@ -227,24 +371,34 @@ pub fn check_issue_prefix(
             return Ok(Some("issue row"));
         }
         previous = row;
-        let field = item.get_item(1)?;
-        let name = item.get_item(2)?;
-        if (!field.is_none() && unsigned::<u32>(&field).is_none())
-            || (!name.is_none() && !bounded_text(&name, 256))
-            || !identifier(&item.get_item(3)?, false)
-        {
+        let field = item.get_borrowed_item(1)?;
+        let name = item.get_borrowed_item(2)?;
+        if !field.is_none() && unsigned::<u32>(&field).is_none() {
             return Ok(Some("issue coordinates"));
+        }
+        if !name.is_none() && last_name.as_ref().is_none_or(|cached| !cached.is(&*name)) {
+            if !bounded_text(&name, 256) {
+                return Ok(Some("issue coordinates"));
+            }
+            last_name = Some(name.to_owned());
+        }
+        let code = item.get_borrowed_item(3)?;
+        if last_code.as_ref().is_none_or(|cached| !cached.is(&*code)) {
+            if !identifier(&code, false) {
+                return Ok(Some("issue coordinates"));
+            }
+            last_code = Some(code.to_owned());
         }
         if width == 4 {
             continue;
         }
-        let path = item.get_item(4)?;
+        let path = item.get_borrowed_item(4)?;
         if !path.is_none() {
             let Ok(path) = path.cast_exact::<PyTuple>() else {
                 return Ok(Some("issue coordinates"));
             };
             if path.len() > 16
-                || !path.iter().all(|segment| {
+                || !path.iter_borrowed().all(|segment| {
                     unsigned::<usize>(&segment).is_some_and(|value| value <= isize::MAX as usize)
                         || bounded_text(&segment, 256)
                 })
@@ -253,18 +407,18 @@ pub fn check_issue_prefix(
             }
         }
         if !item
-            .get_item(5)?
+            .get_borrowed_item(5)?
             .is_exact_instance_of::<pyo3::types::PyBool>()
         {
             return Ok(Some("issue coordinates"));
         }
         if width >= 7 {
-            let component = item.get_item(6)?;
+            let component = item.get_borrowed_item(6)?;
             if !component.is_none() && (width == 8 || !identifier(&component, false)) {
                 return Ok(Some("issue coordinates"));
             }
         }
-        if width == 8 && !identifier(&item.get_item(7)?, true) {
+        if width == 8 && !identifier(&*item.get_borrowed_item(7)?, true) {
             return Ok(Some("issue coordinates"));
         }
     }
@@ -281,13 +435,16 @@ fn bounded_text(value: &Bound<'_, PyAny>, limit: usize) -> bool {
 }
 
 fn identifier(value: &Bound<'_, PyAny>, rule: bool) -> bool {
-    if !bounded_text(value, 64) {
+    let Ok(text) = value.cast_exact::<pyo3::types::PyString>() else {
+        return false;
+    };
+    if !text.len().is_ok_and(|len| len <= 64) {
         return false;
     }
-    let text = value
-        .cast_exact::<pyo3::types::PyString>()
-        .expect("checked string type");
-    let bytes = text.to_str().expect("checked UTF-8").as_bytes();
+    let Ok(text) = text.to_str() else {
+        return false;
+    };
+    let bytes = text.as_bytes();
     !bytes.is_empty()
         && (!rule || !bytes[0].is_ascii_digit())
         && bytes

@@ -4,71 +4,57 @@ use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 
 use crate::NativeSchemaMismatchError;
 
-pub use licanius_pyo3::report::set_validation_report_summary;
+use licanius_pyo3::wire::{ReportCapacities, ValidationLayout, ValidationWire};
 
-pub(crate) fn validation_report_to_dict(
+pub(crate) fn render_validation_report(
     py: Python<'_>,
     report: licanius_core::ValidationReport,
     fields: &[FieldSpec],
     report_names: &[Py<PyString>],
     predicates: Option<&licanius_core::predicate::Plan>,
     dataset: Option<crate::arrow::dataset::DatasetScan<'_>>,
-) -> PyResult<Py<PyDict>> {
-    let output = PyDict::new(py);
+) -> PyResult<Py<PyTuple>> {
     use crate::arrow::dataset::DatasetScan;
-    let totals = (report.error_count, report.samples.len());
-    let (error_count, retained) = dataset
-        .as_ref()
-        .map_or(Ok(totals), |state| state.report_totals(totals.0, totals.1))?;
-    set_validation_report_summary(&output, report.rows_examined, error_count, retained)?;
     let plan = report.plan;
-    output.set_item("managed_bytes", plan.required_bytes)?;
-    output.set_item("report_bytes", plan.report_bytes)?;
-    output.set_item("field_view_bytes", plan.field_view_bytes)?;
-    if plan.report_fill_bytes != 0 {
-        output.set_item("report_fill_bytes", plan.report_fill_bytes)?;
+    let mut wire = ValidationWire {
+        rows: report.rows_examined,
+        count: report.error_count,
+        managed: plan.required_bytes,
+        requested: plan.requested_workers,
+        effective: report.effective_workers,
+        layout: ValidationLayout::Arrow,
+        capacities: ReportCapacities {
+            report: plan.report_bytes,
+            fields: plan.field_view_bytes,
+            samples: plan.sample_bytes,
+            report_fill: plan.report_fill_bytes,
+            schema: plan.schema_bytes,
+            partitions: plan.partition_bytes,
+            scheduler: plan.scheduler_bytes,
+            predicates: plan.predicate_bytes,
+            summary: plan.summary_bytes,
+            exact_arithmetic: plan.exact_arithmetic_bytes,
+            text: plan.pattern_bytes,
+            dictionary_cache: plan.dictionary_cache_bytes,
+            ..Default::default()
+        },
+    };
+    if let Some(state) = &dataset {
+        state.extend_report(&mut wire)?;
     }
-    output.set_item("sample_bytes", plan.sample_bytes)?;
-    if plan.predicate_bytes != 0 {
-        output.set_item("predicate_bytes", plan.predicate_bytes)?;
-    }
-    output.set_item("schema_bytes", plan.schema_bytes)?;
-    if plan.exact_arithmetic_bytes != 0 {
-        output.set_item("exact_arithmetic_bytes", plan.exact_arithmetic_bytes)?;
-    }
-    if plan.pattern_bytes != 0 {
-        output.set_item("text_scratch_bytes", plan.pattern_bytes)?;
-    }
-    if plan.dictionary_cache_bytes != 0 {
-        output.set_item("dictionary_cache_bytes", plan.dictionary_cache_bytes)?;
-    }
-    if plan.partition_bytes != 0 {
-        output.set_item("partition_bytes", plan.partition_bytes)?;
-        output.set_item("scheduler_bytes", plan.scheduler_bytes)?;
-    }
-    if plan.requested_workers != 1 {
-        output.set_item("requested_workers", plan.requested_workers)?;
-    }
-    output.set_item("effective_workers", report.effective_workers)?;
     let backends = report.simd_backends();
-    if !backends.is_empty() {
-        output.set_item("simd_backends", PyTuple::new(py, backends.iter().copied())?)?;
-    }
-    if let Some(summary) = &report.summary {
-        output.set_item("summary_bytes", plan.summary_bytes)?;
-        output.set_item(
-            "failure_summary",
+    let summary = report
+        .summary
+        .as_ref()
+        .map(|summary| {
             render_combined_summary(
                 py,
                 summary,
                 dataset.as_ref().and_then(DatasetScan::summary),
                 |index| fields.get(index).map(|field| field.name.as_str()),
-            )?,
-        )?;
-    }
-    if let Some(state) = &dataset {
-        state.add_capacities(&output)?;
-    }
+            )
+        })
+        .transpose()?;
     let mut details = dataset.as_ref().map(DatasetScan::details);
     let field_name = |index: usize| fields.get(index).map(|field| field.name.as_str());
     let errors = PyList::empty(py);
@@ -114,8 +100,7 @@ pub(crate) fn validation_report_to_dict(
     if let Some(details) = &mut details {
         details.emit_before(&errors, None, field_name)?;
     }
-    output.set_item("errors", errors)?;
-    Ok(output.into())
+    wire.pack(errors, backends, summary)
 }
 
 pub(crate) fn render_combined_summary<'py, 'name>(

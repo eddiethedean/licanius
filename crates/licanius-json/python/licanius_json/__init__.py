@@ -39,10 +39,7 @@ def _prepare(schema, options, operation, coerce):
             return _native.failure_data(error)
         if operation == "estimate_workspace":
             return _native.workspace_data(result, "json")
-        if operation == "coerce_json":
-            data, output = result
-            return _native.validation_data(data, "json"), output
-        return _native.validation_data(result, "json")
+        return result
 
     return run
 

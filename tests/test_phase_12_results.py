@@ -1,6 +1,7 @@
 """The common result contract rejects malformed adapter data."""
 
 import pickle
+import sys
 
 import licanius as lc
 import pytest
@@ -61,11 +62,32 @@ def test_supported_and_unsupported_results_share_report_class():
         ("simd_backends", ("unsupported",)),
     ],
 )
-def test_bad_counts_shape_and_detail_cap_fail(key, value):
+@pytest.mark.parametrize("compact", [False, True])
+def test_bad_counts_shape_and_detail_cap_fail(key, value, compact):
     case = payload()
     case[key] = value
     with pytest.raises(TypeError, match="invalid adapter report"):
-        report_from_payload(case, 1)
+        report_from_payload(tuple(case.values()) if compact else case, 1)
+
+
+def test_compact_report_with_and_without_native_checker(monkeypatch):
+    import licanius_records
+
+    case = payload()
+    expected = report_from_payload(case, 1)
+    assert report_from_payload(tuple(case.values()), 1) == expected
+    with monkeypatch.context() as patch:
+        patch.delitem(sys.modules, licanius_records.__name__)
+        assert report_from_payload(tuple(case.values()), 1) == expected
+
+    field, = case["errors"]
+    case["errors"] = ((*field, (), False, None, None),)
+    with pytest.raises(TypeError, match="issue coordinates"):
+        report_from_payload(tuple(case.values()), 1)
+    with monkeypatch.context() as patch:
+        patch.delitem(sys.modules, licanius_records.__name__)
+        with pytest.raises(TypeError, match="issue coordinates"):
+            report_from_payload(tuple(case.values()), 1)
 
 
 def test_detail_text_and_typed_path_are_bounded():

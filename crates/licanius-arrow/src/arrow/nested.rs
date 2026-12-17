@@ -9,9 +9,10 @@ use licanius_core::{
     BoundedText, CompiledSchema, CoreError, SchemaBudget, SchemaFields, SchemaIssue, SchemaPlan,
     SchemaReport, compare_field_layouts, reserve_schema_issues,
 };
+use licanius_pyo3::wire::{ReportCapacities, ValidationLayout, ValidationWire};
 use pyo3::exceptions::PyMemoryError;
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyDict, PyList};
+use pyo3::types::{PyAny, PyDict, PyList, PyTuple};
 
 use crate::diagnostic_path::path_to_tuple;
 use crate::errors::{
@@ -20,9 +21,7 @@ use crate::errors::{
     memory_budget_error,
 };
 use crate::protocol::optional_protocol;
-use crate::reports::{
-    render_combined_summary, schema_mismatch, schema_report_to_dict, set_validation_report_summary,
-};
+use crate::reports::{render_combined_summary, schema_mismatch, schema_report_to_dict};
 use crate::validate_count;
 use licanius_core::nested::NestedSchema;
 
@@ -97,7 +96,7 @@ pub(super) fn validate_many(
     arrow_state: &ArrowSchemaState,
     source: &Bound<'_, PyAny>,
     request: ArrowRequest,
-) -> PyResult<Py<PyDict>> {
+) -> PyResult<Py<PyTuple>> {
     let py = source.py();
     validate_count(request.metadata.max_errors)?;
     if !(1..=64).contains(&request.workers) {
@@ -184,7 +183,7 @@ fn validate_array(
     issues: Vec<SchemaIssue>,
     workspace: &mut Workspace,
     mut dataset: Option<DatasetScan<'_>>,
-) -> PyResult<Py<PyDict>> {
+) -> PyResult<Py<PyTuple>> {
     let (schema_capsule, array_capsule) = unpack_capsule_pair(pair)?;
     let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
     let actual = RecordSchema::new(&ffi_schema)
@@ -247,7 +246,7 @@ fn validate_stream(
     issues: Vec<SchemaIssue>,
     workspace: &mut Workspace,
     mut dataset: Option<DatasetScan<'_>>,
-) -> PyResult<Py<PyDict>> {
+) -> PyResult<Py<PyTuple>> {
     let stream = take_stream_capsule(py, capsule)?;
     let mut reader = RecordStream::try_new(stream)?;
     let ffi_schema = reader.read_schema()?;
@@ -461,48 +460,42 @@ fn render_report(
     exact_arithmetic_bytes: usize,
     predicates: Option<&licanius_core::predicate::Plan>,
     dataset: Option<DatasetScan<'_>>,
-) -> PyResult<Py<PyDict>> {
-    let report = PyDict::new(py);
-    let totals = (workspace.error_count, workspace.issues.len());
-    let (error_count, retained) = dataset
-        .as_ref()
-        .map_or(Ok(totals), |state| state.report_totals(totals.0, totals.1))?;
-    set_validation_report_summary(&report, workspace.rows_examined, error_count, retained)?;
+) -> PyResult<Py<PyTuple>> {
     let capacity = workspace.capacity;
-    report.set_item("managed_bytes", capacity.required_bytes)?;
-    report.set_item("report_bytes", capacity.report_bytes)?;
-    report.set_item("sample_bytes", capacity.sample_bytes)?;
-    report.set_item("predicate_bytes", capacity.predicate_bytes)?;
-    report.set_item("nested_path_bytes", capacity.path_bytes)?;
-    report.set_item("field_view_bytes", 0)?;
-    report.set_item("extra_sample_bytes", 0)?;
-    report.set_item("conversion_bytes", 0)?;
-    report.set_item("schema_bytes", capacity.schema_bytes)?;
-    report.set_item("text_scratch_bytes", capacity.text_bytes)?;
-    if exact_arithmetic_bytes != 0 {
-        report.set_item("exact_arithmetic_bytes", exact_arithmetic_bytes)?;
+    let mut wire = ValidationWire {
+        rows: workspace.rows_examined,
+        count: workspace.error_count,
+        managed: capacity.required_bytes,
+        requested: requested_workers,
+        effective: usize::from(workspace.rows_examined != 0),
+        layout: ValidationLayout::Arrow,
+        capacities: ReportCapacities {
+            report: capacity.report_bytes,
+            samples: capacity.sample_bytes,
+            predicates: capacity.predicate_bytes,
+            nested_path: capacity.path_bytes,
+            schema: capacity.schema_bytes,
+            text: capacity.text_bytes,
+            exact_arithmetic: exact_arithmetic_bytes,
+            summary: capacity.summary_bytes,
+            ..Default::default()
+        },
+    };
+    if let Some(state) = &dataset {
+        state.extend_report(&mut wire)?;
     }
-    report.set_item("row_mode", false)?;
-    report.set_item("requested_workers", requested_workers)?;
-    report.set_item(
-        "effective_workers",
-        usize::from(workspace.rows_examined != 0),
-    )?;
-    if let Some(summary) = &workspace.counts {
-        report.set_item("summary_bytes", capacity.summary_bytes)?;
-        report.set_item(
-            "failure_summary",
+    let summary = workspace
+        .counts
+        .as_ref()
+        .map(|summary| {
             render_combined_summary(
                 py,
                 summary,
                 dataset.as_ref().and_then(DatasetScan::summary),
                 |index| nested.root_field_name(index),
-            )?,
-        )?;
-    }
-    if let Some(state) = &dataset {
-        state.add_capacities(&report)?;
-    }
+            )
+        })
+        .transpose()?;
     let mut details = dataset.as_ref().map(DatasetScan::details);
     let field_name = |index| nested.root_field_name(index);
     let errors = PyList::empty(py);
@@ -556,6 +549,5 @@ fn render_report(
     if let Some(details) = &mut details {
         details.emit_before(&errors, None, field_name)?;
     }
-    report.set_item("errors", errors)?;
-    Ok(report.into())
+    wire.pack(errors, &[], summary)
 }

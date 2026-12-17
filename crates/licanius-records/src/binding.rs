@@ -103,7 +103,7 @@ impl RecordPlan {
         max_rows: Option<usize>,
         coerce: bool,
         summarize: bool,
-    ) -> PyResult<Py<PyDict>> {
+    ) -> PyResult<Py<PyTuple>> {
         self.validate(
             rows::RowInput::Many { rows, max_rows },
             RowRequest {
@@ -124,7 +124,7 @@ impl RecordPlan {
         memory_budget: usize,
         coerce: bool,
         summarize: bool,
-    ) -> PyResult<Py<PyDict>> {
+    ) -> PyResult<Py<PyTuple>> {
         self.validate(
             rows::RowInput::Single(row),
             RowRequest {
@@ -145,7 +145,7 @@ impl RecordPlan {
         memory_budget: usize,
         max_rows: Option<usize>,
         summarize: bool,
-    ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+    ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
         let request = RowRequest {
             max_errors,
             memory_budget,
@@ -239,7 +239,11 @@ impl RecordPlan {
         )
     }
 
-    fn validate(&self, input: rows::RowInput<'_, '_>, request: RowRequest) -> PyResult<Py<PyDict>> {
+    fn validate(
+        &self,
+        input: rows::RowInput<'_, '_>,
+        request: RowRequest,
+    ) -> PyResult<Py<PyTuple>> {
         validate_count(request.max_errors)?;
         self.row_schema.require_supported_rows()?;
         let config = self.config(request);

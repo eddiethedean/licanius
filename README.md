@@ -15,6 +15,8 @@ Validate flat and nested records in Arrow, Python, and UTF-8 JSON. Reuse a compi
 
 Licanius 0.11.0 adds [model inheritance](#reuse-fields-with-model-inheritance) and [ordered dataset rules](#check-a-sequence-across-arrow-batches). Share fields across schemas, catch gaps between batches, and verify counts and totals for each group. Use [typed predicates](#compare-fields-in-an-order) for comparisons within a record or list item. [Release notes](https://licanius.readthedocs.io/en/v0.11.0/docs/releases/0.11.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.11.0/docs/BENCHMARKS/)
 
+The 0.12 candidate packages the Python interface and each format adapter separately. Records install by default. The JSON and Arrow extras enable those formats. [Candidate evidence and migration guide](https://github.com/eddiethedean/licanius/blob/release/0.12.0/docs/releases/0.12.0-candidate.md)
+
 ## Install
 
 Check [PyPI](https://pypi.org/project/licanius/) for the 0.11.0 wheel for your platform. [Publication status](https://licanius.readthedocs.io/en/v0.11.0/docs/releases/0.11.0/#publication) · [Platform support](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/INSTALL/#tested-compatibility)

@@ -281,7 +281,10 @@ def wheel_inventory(directory, installed):
         artifacts.append({
             "filename": wheel.name, "download_bytes": wheel.stat().st_size,
             "wheel_uncompressed_bytes": sum(item.file_size for item in files),
-            "installed_import_package_bytes": sum(path.stat().st_size for path in root.rglob("*") if path.is_file()),
+            "installed_import_package_bytes": sum(
+                path.stat().st_size for path in root.rglob("*")
+                if path.is_file() and path.suffix != ".pyc"
+            ),
             "sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
         })
     return artifacts

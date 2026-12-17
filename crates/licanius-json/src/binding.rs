@@ -7,7 +7,7 @@ use licanius_pyo3::{
 use pyo3::{
     exceptions::PyValueError,
     prelude::*,
-    types::{PyDict, PyList, PyString},
+    types::{PyDict, PyList, PyString, PyTuple},
 };
 
 use crate::{
@@ -99,7 +99,7 @@ impl JsonPlan {
         memory_budget: usize,
         max_rows: Option<usize>,
         coerce: bool,
-    ) -> PyResult<Py<PyDict>> {
+    ) -> PyResult<Py<PyTuple>> {
         validate_count(max_errors)?;
         json::validate(
             &self.schema,
@@ -126,7 +126,7 @@ impl JsonPlan {
         memory_budget: usize,
         max_rows: Option<usize>,
         large_string_cache: bool,
-    ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+    ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
         validate_count(max_errors)?;
         if large_string_cache && !self.has_nested_schema {
             return Err(json::large_string_cache_unavailable());

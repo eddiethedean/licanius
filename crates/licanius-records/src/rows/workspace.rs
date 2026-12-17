@@ -5,14 +5,15 @@ use licanius_core::{
     prefix_has_room,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyString};
+use pyo3::types::{PyList, PyString, PyTuple};
 use std::mem::size_of;
 
 use super::text::TextScratch;
-use crate::reports::{render_failure_summary, set_validation_report_summary};
+use crate::reports::render_failure_summary;
 use licanius_core::exact::{Component, Finding};
 use licanius_core::nested::CapturedName;
 use licanius_core::text_conversion::HostConverted;
+use licanius_pyo3::wire::{ReportCapacities, ValidationLayout, ValidationWire};
 
 #[derive(Clone, Copy)]
 pub(crate) enum RowWorkspaceMode {
@@ -320,13 +321,12 @@ pub(super) fn bounded_extra_name(key: &Bound<'_, PyString>) -> PyResult<(Capture
     Ok((CapturedName::new(text), lossy))
 }
 
-pub(super) fn row_report_to_dict(
+pub(super) fn render_row_report(
     py: Python<'_>,
     workspace: &RowWorkspace,
     schema: &CompiledSchema,
     managed_bytes: usize,
-) -> PyResult<Py<PyDict>> {
-    let output = PyDict::new(py);
+) -> PyResult<Py<PyTuple>> {
     let errors = PyList::empty(py);
     for issue in &workspace.samples {
         if let Some(index) = issue.field_index {
@@ -361,55 +361,37 @@ pub(super) fn row_report_to_dict(
             ))?;
         }
     }
-    set_validation_report_summary(
-        &output,
-        workspace.counters.rows_examined,
-        workspace.counters.error_count,
-        workspace.samples.len(),
-    )?;
-    output.set_item("errors", errors)?;
-    output.set_item("managed_bytes", managed_bytes)?;
-    output.set_item("report_bytes", size_of::<RowWorkspace>())?;
-    output.set_item(
-        "field_view_bytes",
-        workspace.codes.capacity() * size_of::<FieldFinding>(),
-    )?;
-    output.set_item(
-        "sample_bytes",
-        workspace.samples.capacity() * size_of::<RowIssue>(),
-    )?;
-    output.set_item(
-        "extra_sample_bytes",
-        workspace.extras.capacity() * size_of::<RowIssue>()
-            + workspace.extra_names.capacity() * size_of::<BoundedText<256>>(),
-    )?;
-    output.set_item(
-        "conversion_bytes",
-        workspace.conversions.capacity() * size_of::<Option<HostConverted>>(),
-    )?;
-    output.set_item("schema_bytes", 0)?;
-    if schema.has_exact_rules() {
-        output.set_item(
-            "exact_arithmetic_bytes",
-            licanius_core::exact::ARITHMETIC_BYTES,
-        )?;
-    }
-    output.set_item("row_mode", true)?;
-    if workspace.text.bytes() != 0 {
-        output.set_item("text_scratch_bytes", workspace.text.bytes())?;
-    }
-    output.set_item(
-        "effective_workers",
-        usize::from(workspace.counters.rows_examined != 0),
-    )?;
-    if let Some(summary) = &workspace.summary {
-        output.set_item("summary_bytes", summary.bytes())?;
-        output.set_item(
-            "failure_summary",
+    let summary = workspace
+        .summary
+        .as_ref()
+        .map(|summary| {
             render_failure_summary(py, summary, |index| {
                 schema.fields().get(index).map(|field| field.name.as_str())
-            })?,
-        )?;
+            })
+        })
+        .transpose()?;
+    ValidationWire {
+        rows: workspace.counters.rows_examined,
+        count: workspace.counters.error_count,
+        managed: managed_bytes,
+        requested: 1,
+        effective: usize::from(workspace.counters.rows_examined != 0),
+        layout: ValidationLayout::Records,
+        capacities: ReportCapacities {
+            report: size_of::<RowWorkspace>(),
+            fields: workspace.codes.capacity() * size_of::<FieldFinding>(),
+            samples: workspace.samples.capacity() * size_of::<RowIssue>(),
+            extra_samples: workspace.extras.capacity() * size_of::<RowIssue>()
+                + workspace.extra_names.capacity() * size_of::<BoundedText<256>>(),
+            conversion: workspace.conversions.capacity() * size_of::<Option<HostConverted>>(),
+            exact_arithmetic: licanius_core::exact::arithmetic_bytes(schema),
+            text: workspace.text.bytes(),
+            summary: workspace
+                .summary
+                .as_ref()
+                .map_or(0, |counts| counts.bytes()),
+            ..Default::default()
+        },
     }
-    Ok(output.into())
+    .pack(errors, &[], summary)
 }

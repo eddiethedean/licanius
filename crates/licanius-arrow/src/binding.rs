@@ -2,7 +2,7 @@ use licanius_core::{BoundedText, CompiledSchema, nested::NestedSchema};
 use licanius_pyo3::estimate::workspace_estimate_to_dict;
 use pyo3::{
     prelude::*,
-    types::{PyDict, PyList},
+    types::{PyDict, PyList, PyTuple},
 };
 
 use crate::{
@@ -63,7 +63,7 @@ impl ArrowPlan {
         max_batches: Option<usize>,
         workers: usize,
         summarize: bool,
-    ) -> PyResult<Py<PyDict>> {
+    ) -> PyResult<Py<PyTuple>> {
         arrow::validate_many(
             &self.schema,
             self.nested.as_ref(),
@@ -132,7 +132,7 @@ impl ArrowPlan {
         workers: usize,
         summarize: bool,
         max_output_bytes: Option<usize>,
-    ) -> PyResult<(Py<PyDict>, Option<Py<PyAny>>)> {
+    ) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
         self.require_no_dataset_rules()?;
         let selection =
             arrow::text::Selection::new(&self.schema, self.nested.is_some(), text_sources)?;

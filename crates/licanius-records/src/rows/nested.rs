@@ -7,7 +7,7 @@ use licanius_core::nested::{MAX_SCHEMA_DEPTH, NestedIssue, NestedSchema, Node, S
 use licanius_core::predicate::{Capture, Operand, Scope, representation_failure};
 use licanius_core::{CompiledSchema, ErrorCode, FailureCounts, ScalarValue};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyDict, PyList, PyString};
+use pyo3::types::{PyAny, PyDict, PyList, PyString, PyTuple};
 use std::cmp::Ordering;
 
 use super::text::TextScratch;
@@ -16,8 +16,9 @@ use super::{RowInput, RowRule, RowValidationConfig, lookup_key};
 use crate::errors::{
     NativeCountOverflowError, NativeUnsupportedInputError, internal_error, memory_budget_error,
 };
-use crate::reports::{render_nested_issues, set_validation_report_summary};
+use crate::reports::render_nested_issues;
 use licanius_core::exact::Finding;
+use licanius_pyo3::wire::{ReportCapacities, ValidationLayout, ValidationWire};
 
 const PATH_CAPACITY: usize = MAX_SCHEMA_DEPTH;
 
@@ -75,7 +76,7 @@ impl NestedRows<'_> {
         input: RowInput<'_, '_>,
         config: RowValidationConfig<'_>,
         coerce: bool,
-    ) -> PyResult<Py<PyDict>> {
+    ) -> PyResult<Py<PyTuple>> {
         self.run(input, config, coerce, None)
             .map(|(report, _)| report)
     }
@@ -85,7 +86,7 @@ impl NestedRows<'_> {
         rows: &Bound<'py, PyList>,
         max_rows: Option<usize>,
         config: RowValidationConfig<'_>,
-    ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+    ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
         self.run(
             RowInput::Many {
                 rows: rows.as_any(),
@@ -174,7 +175,7 @@ impl NestedRows<'_> {
         config: RowValidationConfig<'_>,
         coerce: bool,
         output_source: Option<&Bound<'py, PyList>>,
-    ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+    ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
         let output = output_source.is_some();
         let py = input.source().py();
         let exact_list = input.preflight()?;
@@ -681,56 +682,38 @@ impl NestedRows<'_> {
         py: Python<'_>,
         workspace: &Workspace,
         schema: &CompiledSchema,
-    ) -> PyResult<Py<PyDict>> {
-        let exact_arithmetic_bytes = licanius_core::exact::arithmetic_bytes(schema);
-        let report = PyDict::new(py);
-        set_validation_report_summary(
-            &report,
-            workspace.rows_examined,
-            workspace.error_count,
-            workspace.issues.len(),
-        )?;
-        report.set_item("managed_bytes", workspace.managed_bytes)?;
-        report.set_item("report_bytes", size_of::<Workspace>())?;
-        report.set_item(
-            "field_view_bytes",
-            workspace.slots.capacity() * size_of::<Option<DictEntry>>(),
-        )?;
-        report.set_item(
-            "sample_bytes",
-            workspace.issues.capacity() * size_of::<NestedIssue>()
-                + workspace.path.capacity() * size_of::<Segment>(),
-        )?;
-        report.set_item(
-            "extra_sample_bytes",
-            workspace.pending.capacity() * size_of::<PendingExtra>(),
-        )?;
-        report.set_item("conversion_bytes", 0)?;
-        report.set_item("schema_bytes", 0)?;
-        if exact_arithmetic_bytes != 0 {
-            report.set_item("exact_arithmetic_bytes", exact_arithmetic_bytes)?;
-        }
-        report.set_item("text_scratch_bytes", workspace.text.bytes())?;
-        report.set_item("predicate_bytes", workspace.predicate_bytes)?;
-        report.set_item("row_mode", true)?;
-        report.set_item(
-            "effective_workers",
-            usize::from(workspace.rows_examined != 0),
-        )?;
-        report.set_item(
-            "errors",
-            render_nested_issues(py, self.0, &workspace.issues, schema.predicates())?,
-        )?;
-        if let Some(summary) = &workspace.counts {
-            report.set_item(
-                "failure_summary",
+    ) -> PyResult<Py<PyTuple>> {
+        let errors = render_nested_issues(py, self.0, &workspace.issues, schema.predicates())?;
+        let summary = workspace
+            .counts
+            .as_ref()
+            .map(|summary| {
                 crate::reports::render_failure_summary(py, summary, |index| {
                     self.0.root_field_name(index)
-                })?,
-            )?;
-            report.set_item("summary_bytes", summary.bytes())?;
+                })
+            })
+            .transpose()?;
+        ValidationWire {
+            rows: workspace.rows_examined,
+            count: workspace.error_count,
+            managed: workspace.managed_bytes,
+            requested: 1,
+            effective: usize::from(workspace.rows_examined != 0),
+            layout: ValidationLayout::Records,
+            capacities: ReportCapacities {
+                report: size_of::<Workspace>(),
+                fields: workspace.slots.capacity() * size_of::<Option<DictEntry>>(),
+                samples: workspace.issues.capacity() * size_of::<NestedIssue>()
+                    + workspace.path.capacity() * size_of::<Segment>(),
+                extra_samples: workspace.pending.capacity() * size_of::<PendingExtra>(),
+                exact_arithmetic: licanius_core::exact::arithmetic_bytes(schema),
+                text: workspace.text.bytes(),
+                predicates: workspace.predicate_bytes,
+                summary: workspace.counts.as_ref().map_or(0, |counts| counts.bytes()),
+                ..Default::default()
+            },
         }
-        Ok(report.into())
+        .pack(errors, &[], summary)
     }
 }
 

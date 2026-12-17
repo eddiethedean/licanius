@@ -81,6 +81,15 @@ def test_interface_checks_identity_lazily_and_preserves_import_errors(substitute
     assert imports == ["licanius_json", "licanius_arrow"]
 
 
+def test_invalid_options_cannot_reuse_the_default_plan(substitute):
+    schema = Model.compile()
+    assert schema.records.validate([]).valid
+    with pytest.raises(lc.InvalidOptionError, match="coerce"):
+        schema.records.validate([], coerce=0)
+    with pytest.raises(lc.InvalidOptionError, match="max_errors"):
+        schema.records.validate([], max_errors=100.0)
+
+
 @pytest.mark.parametrize(("name", "version", "message"), [
     ("json", ADAPTER_PROTOCOL, "expected Licanius adapter"),
     ("arrow", ADAPTER_PROTOCOL + 1, "requires version"),

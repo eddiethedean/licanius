@@ -3,22 +3,7 @@ use licanius_engine::{
     nested::{LogicalSchema, NestedIssue},
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
-
-/// Render the common exact counters and truncation state for validation routes.
-/// Sampling buffers and ordering remain owned by each route's report adapter.
-pub fn set_validation_report_summary(
-    output: &Bound<'_, PyDict>,
-    rows_examined: u64,
-    error_count: u64,
-    retained_errors: usize,
-) -> PyResult<()> {
-    output.set_item("rows_examined", rows_examined)?;
-    output.set_item("error_count", error_count)?;
-    output.set_item("valid", error_count == 0)?;
-    output.set_item("truncated", error_count > retained_errors as u64)?;
-    Ok(())
-}
+use pyo3::types::PyList;
 
 /// Pack one flat finding in the common native tuple shape.
 pub fn append_flat_issue(

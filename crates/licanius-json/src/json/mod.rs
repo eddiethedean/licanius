@@ -23,7 +23,7 @@ use std::mem::size_of;
 
 use licanius_core::{ArrowStorage, CompiledSchema, CoreError, PrimitiveType};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyString};
+use pyo3::types::{PyAny, PyBytes, PyList, PyString, PyTuple};
 
 use crate::errors::{
     NativeCountOverflowError, NativeInvalidOptionError, NativeJsonDocumentError,
@@ -159,7 +159,7 @@ pub(super) fn validate(
     field_keys: &[Py<PyString>],
     source: &Bound<'_, PyAny>,
     options: JsonOptions,
-) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
     if let Some(nested_schema) = nested_schema {
         return validate_nested(schema, nested_schema, source, options);
     }
@@ -219,7 +219,7 @@ fn validate_nested(
     declaration: &NestedDeclaration,
     source: &Bound<'_, PyAny>,
     options: JsonOptions,
-) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
     let nested = &declaration.logical;
     let py = source.py();
     let bytes = source.cast_exact::<PyBytes>().map_err(|_| {

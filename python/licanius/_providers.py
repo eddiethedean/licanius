@@ -4,20 +4,18 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Callable
-from dataclasses import dataclass
 from functools import cache
 from importlib import import_module
 from types import ModuleType
 from threading import RLock
-from typing import TypeVar, cast
+from typing import NamedTuple, ParamSpec, TypeVar, cast
 
 from ._adapter_protocol import (
     Adapter, AdapterName, Failure, OptionValue, Path, SchemaChecker, SchemaDescription,
     incompatible_adapter,
 )
 
-@dataclass(frozen=True, slots=True)
-class PlanKey:
+class PlanKey(NamedTuple):
     provider: str
     version: int
     operation: str
@@ -25,7 +23,9 @@ class PlanKey:
 
 
 _Plan = TypeVar("_Plan")
+_Params = ParamSpec("_Params")
 PLAN_CACHE_SIZE = 8
+_MISSING = object()
 
 
 class PlanCache:
@@ -35,12 +35,16 @@ class PlanCache:
         self._plans: OrderedDict[PlanKey, object] = OrderedDict()
         self._lock = RLock()
 
-    def get(self, key: PlanKey, factory: Callable[[], _Plan]) -> _Plan:
+    def get(
+        self, key: PlanKey, factory: Callable[_Params, _Plan], /,
+        *args: _Params.args, **kwargs: _Params.kwargs,
+    ) -> _Plan:
         with self._lock:
-            if key in self._plans:
+            cached = self._plans.get(key, _MISSING)
+            if cached is not _MISSING:
                 self._plans.move_to_end(key)
-                return cast(_Plan, self._plans[key])
-            plan = factory()
+                return cast(_Plan, cached)
+            plan = factory(*args, **kwargs)
             self._plans[key] = plan
             if len(self._plans) > PLAN_CACHE_SIZE:
                 self._plans.popitem(last=False)

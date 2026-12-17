@@ -11,6 +11,7 @@ import licanius as lc
 from . import FailureCount, UnsupportedReason, ValidationIssue, ValidationReport
 from ._adapter_protocol import (
     AdapterName,
+    CompactValidationData,
     Failure,
     FailurePayload,
     IssueData,
@@ -80,7 +81,7 @@ def _detail_issue(item: tuple[object, ...]) -> ValidationIssue:
         (path is None or _path(path))
         and type(truncated) is bool
         and (component is None or _code(component))
-        and (rule is None or _rule_id(rule))
+        and (len(item) != 8 or _rule_id(rule))
         and (component is None or rule is None)
     ):
         _invalid("issue coordinates")
@@ -150,36 +151,46 @@ def _validation_issues(items: tuple[IssueData, ...], rows: int) -> tuple[Validat
 
 
 def report_from_payload(value: object, cap: int) -> ValidationReport:
-    if type(value) is not dict or value.keys() != ValidationData.__required_keys__:
+    checker = None
+    if type(value) is tuple and len(value) == 9:
+        checker = getattr(modules.get("licanius_records"), "check_validation_wire", None)
+        rows, count, items, managed, capacities, requested, effective, backends, summary = cast(
+            CompactValidationData, value,
+        )
+    elif type(value) is dict and value.keys() == ValidationData.__required_keys__:
+        payload = cast(ValidationData, value)
+        rows, count, items = payload["rows_examined"], payload["error_count"], payload["errors"]
+        managed, capacities = payload["managed_bytes"], payload["capacities"]
+        requested, effective = payload["requested_workers"], payload["effective_workers"]
+        backends, summary = payload["simd_backends"], payload["failure_summary"]
+    else:
         _invalid("fields")
-    payload = cast(ValidationData, value)
-    rows, count = payload["rows_examined"], payload["error_count"]
-    if not _integer(rows, COUNT_MAX) or not _integer(count, COUNT_MAX):
-        _invalid("counts")
-    items = payload["errors"]
-    if type(items) is not tuple or len(items) != min(cap, count):
-        _invalid("diagnostic prefix")
-    issues = _validation_issues(items, rows)
-    capacities = payload["capacities"]
-    if not _capacities(capacities):
-        _invalid("capacities")
-    managed = payload["managed_bytes"]
-    requested, effective = payload["requested_workers"], payload["effective_workers"]
-    backends = payload["simd_backends"]
-    if not (
-        _integer(managed, maxsize)
-        and _integer(requested, 64)
-        and requested >= 1
-        and _integer(effective, requested)
-        and type(backends) is tuple
-        and len(backends) <= 3
-        and all(type(name) is str and name in ("portable", "neon", "avx2") for name in backends)
-    ):
-        _invalid("runtime metadata")
+    if checker is not None:
+        invalid = checker(value, cap)
+        if invalid is not None:
+            _invalid(invalid)
+        issues = tuple(starmap(_issue_factory(), items)) if items else ()
+    else:
+        if not _integer(rows, COUNT_MAX) or not _integer(count, COUNT_MAX):
+            _invalid("counts")
+        if type(items) is not tuple or len(items) != min(cap, count):
+            _invalid("diagnostic prefix")
+        issues = _validation_issues(items, rows)
+        if not _capacities(capacities):
+            _invalid("capacities")
+        if not (
+            _integer(managed, maxsize)
+            and _integer(requested, 64)
+            and requested >= 1
+            and _integer(effective, requested)
+            and type(backends) is tuple
+            and len(backends) <= 3
+            and all(type(name) is str and name in ("portable", "neon", "avx2") for name in backends)
+        ):
+            _invalid("runtime metadata")
     return ValidationReport(
         rows, count, issues, count == 0, count > cap, managed, capacities,
-        requested_workers=requested, effective_workers=effective, simd_backends=backends,
-        failure_summary=_summary(payload["failure_summary"], count),
+        requested, effective, backends, _summary(summary, count),
     )
 
 

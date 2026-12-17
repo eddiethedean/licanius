@@ -22,8 +22,6 @@ mod reports {
     };
     use pyo3::{prelude::*, types::PyList};
 
-    pub use licanius_pyo3::report::set_validation_report_summary;
-
     pub fn insert_scope_issues(
         issues: &mut Vec<NestedIssue>,
         position: usize,
@@ -57,10 +55,6 @@ mod reports {
 
 #[pymodule]
 fn _json_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(
-        licanius_pyo3::wire::validation_data,
-        module
-    )?)?;
     module.add_function(wrap_pyfunction!(
         licanius_pyo3::wire::workspace_data,
         module
