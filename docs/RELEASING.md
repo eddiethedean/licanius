@@ -31,7 +31,27 @@ The release workflow performs build, test, package and version checks. It does n
 
 The [adapter redesign](ADAPTERS.md#migration-and-acceptance-gates) changes the distribution set. Before 0.12 release approval, rehearse a coordinated build from one commit for the pure Python interface, the three adapters and the shared Rust libraries. Verify the exact wheels, source distributions and packaged crates in clean environments. Include records-only, each extra, combined extras and direct Arrow installation without PyArrow. Record supported platforms and hashes per distribution.
 
-Rehearse dependency order and recovery from interrupted publication. Verify shared crates before dependent crates, then adapters before the interface. Verify each accepted artifact before resuming missing uploads. The current single-package workflow does not establish this evidence. All U1–U9 gates still apply.
+Run the credential-free CI workflow on the candidate PR. It builds three native wheels for each of the eight declared targets, one pure interface wheel, four source distributions and three Cargo archives. It tests installed distribution selections and rebuilds the Python wheels from their source archives. Windows ARM64 also runs the raw C producer cases in an installation without PyArrow. The `release-distributions` artifact carries the checked manifest and all files.
+
+On a matching local host, build or collect the files in `dist`, then verify the appropriate target. A full matrix manifest checks all eight targets by default.
+
+```sh
+python scripts/build_adapter_wheels.py --out dist
+python scripts/build_adapter_wheels.py --sdist --out dist
+cargo package --locked -p licanius-engine -p licanius-core -p licanius-pyo3
+cp target/package/*.crate dist/
+python scripts/adapter_release.py check dist --target macos-aarch64 --out dist/manifest.json
+```
+
+Rehearse dependency order and recovery in a new local directory. The script verifies every previously copied hash before writing anything else. An interrupted rehearsal resumes only missing files. Hash divergence halts the rehearsal. A changed artifact set requires a new version. Use the same artifact order for an authorized publication.
+
+```sh
+registry=$(mktemp -d)
+python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry" --stop-after 5
+python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry"
+```
+
+The legacy tag workflow blocks 0.12 while the coordinated candidate is under review. Separate authorization must identify the exact revision, version and manifest before publication. All U1–U9 gates still apply.
 
 ## Planned npm release gates
 

@@ -8,9 +8,11 @@ version = "0.12.0.dev0"
 description = "Native validation of Python records for Licanius"
 requires-python = ">=3.11"
 license = "MIT"
+license-files = ["LICENSES/LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md", "LICENSES/third_party/*"]
 dependencies = []
 
 [tool.maturin]
 python-source = "python"
 module-name = "licanius_records._records_native"
 features = ["pyo3/abi3-py311"]
+include = [{ path = "LICENSES/**/*", format = "sdist" }]

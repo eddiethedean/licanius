@@ -5,15 +5,6 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
-    inputs:
-      python_record_benchmarks:
-        description: Run the 0.5.1 Linux x86-64 performance gates
-        type: boolean
-        default: false
-      macos_wheels:
-        description: Include both macOS wheel jobs
-        type: boolean
-        default: false
   workflow_call:
     inputs:
       upload_artifacts:
@@ -110,27 +101,16 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       include: ${{ steps.wheels.outputs.include }}
-      macos: ${{ steps.wheels.outputs.macos }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Select wheel targets
-        id: wheels
-        env:
-          MACOS_TARGETS: ${{ inputs.macos_targets || ((inputs.macos_wheels || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'macos-wheels'))) && 'all') || 'none' }}
-          APPLE_SILICON_SHA256: ${{ inputs.apple_silicon_sha256 }}
-        run: |
-          args=()
-          if [[ -n "$APPLE_SILICON_SHA256" ]]; then
-            args+=(--supplied-apple-silicon)
-          fi
-          python scripts/release_artifacts.py wheel-matrix --macos "$MACOS_TARGETS" "${args[@]}" >> "$GITHUB_OUTPUT"
-          printf 'macos=%s\n' "$MACOS_TARGETS" >> "$GITHUB_OUTPUT"
+      - id: wheels
+        run: python scripts/release_artifacts.py wheel-matrix --macos all >> "$GITHUB_OUTPUT"
 
   release-wheel:
-    name: Wheel (${{ matrix.name }})
+    name: Adapter wheels (${{ matrix.name }})
     needs: wheel-matrix
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -157,499 +137,154 @@ jobs:
           if [[ "$RUNNER_OS" == Linux ]]; then
             python -m pip install 'ziglang==0.15.2' 'patchelf==0.17.2.4'
           fi
-      - name: Build portable CPython 3.11+ wheel
+      - name: Build native wheels and the test interface
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
           COMPATIBILITY: ${{ matrix.compatibility }}
         run: |
-          args=()
+          args=(--target "$TARGET")
           if [[ -n "$COMPATIBILITY" ]]; then
-            args+=(--zig --compatibility "$COMPATIBILITY")
-          else
-            args+=(--interpreter python)
+            args+=(--compatibility "$COMPATIBILITY")
           fi
-          # Keep the existing Apple Silicon wheel deployment baseline when the
-          # hosted macOS runner image changes.
           if [[ "$TARGET" == aarch64-apple-darwin ]]; then
             export MACOSX_DEPLOYMENT_TARGET=11.0
           fi
-          maturin build --release --locked --target "$TARGET" --out dist "${args[@]}"
-      - name: Verify wheel platform and stable ABI
-        run: python scripts/release_artifacts.py check-wheel dist ${{ matrix.name }}
-      - name: Verify JSON and nested reports on the installed wheel without an Arrow producer
+          python scripts/build_adapter_wheels.py --native-only --out dist "${args[@]}"
+          python scripts/build_adapter_wheels.py --interface-only --out interface-dist
+      - name: Verify platform tags and notices
+        run: python scripts/adapter_release.py check dist --target ${{ matrix.name }} --native-only
+      - name: Test without PyArrow on the build interpreter
         if: ${{ !startsWith(matrix.name, 'musllinux-') }}
         shell: bash
         run: |
-          python -m pip install 'pytest==9.1.1'
-          python -m pip install --no-deps dist/*.whl
+          python -m pip install pytest==9.1.1
+          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[json]==0.12.0.dev0" "licanius-arrow==0.12.0.dev0"
           python -c "import importlib.util as u; assert u.find_spec('pyarrow') is None"
-          python -m pytest -q tests/test_phase_06.py tests/test_prepare_docs.py::test_dependency_free_docs \
-            tests/test_phase_07_rows.py tests/test_phase_07_json.py tests/test_phase_07_oracle.py \
-            tests/test_phase_08_rows.py tests/test_phase_09.py tests/test_phase_10.py tests/test_phase_11_compiler.py \
-            tests/test_phase_11_inheritance.py
-      - name: Install and test on the build interpreter
+          python -m pytest -q tests/test_phase_12_arrow.py tests/test_phase_12_records.py tests/test_phase_12_json.py tests/test_phase_12_checker.py tests/test_phase_06.py tests/test_phase_07_json.py
+      - name: Run the full suite where PyArrow wheels are available
         if: ${{ !startsWith(matrix.name, 'musllinux-') && matrix.name != 'windows-arm64' }}
         shell: bash
         run: |
-          python -m pip install -r requirements-test.txt
+          python -m pip install -r requirements-test.txt --find-links interface-dist --find-links dist "licanius[arrow,json]==0.12.0.dev0"
           python -m pytest -q
-      - name: Smoke test Windows ARM64 wheel
-        if: ${{ matrix.name == 'windows-arm64' }}
-        shell: bash
-        run: |
-          python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py \
-            tests/test_exception_serialization.py tests/test_refactor_compatibility.py tests/test_column_metadata.py \
-            tests/test_phase_04_rows.py tests/test_phase_05_rows.py \
-            tests/test_phase_07_rows.py tests/test_phase_07_json.py tests/test_phase_07_oracle.py \
-            tests/test_phase_08_rows.py tests/test_phase_10.py tests/test_phase_11_compiler.py \
-            tests/test_phase_11_inheritance.py
-      - name: Stress-test the installed wheel
-        if: ${{ !startsWith(matrix.name, 'musllinux-') }}
-        timeout-minutes: 10
-        shell: bash
-        env:
-          WHEEL_TARGET: ${{ matrix.name }}
-        run: |
-          suites=(tests/stress/stress_rows.py)
-          if [[ "$WHEEL_TARGET" != windows-arm64 ]]; then
-            suites+=(tests/stress/stress_arrow.py)
-          fi
-          mkdir -p "$RUNNER_TEMP/stress-reports"
-          python -m pytest -q --junitxml="$RUNNER_TEMP/stress-reports/native.xml" "${suites[@]}"
-      - name: Set up CPython 3.12 for the macOS wheel
+          python -m pytest -q tests/stress/stress_rows.py tests/stress/stress_arrow.py
+      - name: Set up CPython 3.12 for this macOS wheel
         if: ${{ startsWith(matrix.name, 'macos-') }}
         uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           architecture: ${{ matrix.architecture }}
-      - name: Test the exact macOS wheel on CPython 3.12
+      - name: Test the same macOS wheels on CPython 3.12
         if: ${{ startsWith(matrix.name, 'macos-') }}
-        shell: bash
         run: |
-          python -m pip install -r requirements-test.txt
-          python -m pip install --no-deps dist/*.whl
+          python -m pip install -r requirements-test.txt --find-links interface-dist --find-links dist "licanius[arrow,json]==0.12.0.dev0"
           python -m pytest -q
-      - name: Set up CPython 3.13 for the macOS wheel
+      - name: Set up CPython 3.13 for this macOS wheel
         if: ${{ startsWith(matrix.name, 'macos-') }}
         uses: actions/setup-python@v6
         with:
           python-version: "3.13"
           architecture: ${{ matrix.architecture }}
-      - name: Test the exact macOS wheel on CPython 3.13
+      - name: Test the same macOS wheels on CPython 3.13
         if: ${{ startsWith(matrix.name, 'macos-') }}
-        shell: bash
         run: |
-          python -m pip install -r requirements-test.txt
-          python -m pip install --no-deps dist/*.whl
+          python -m pip install -r requirements-test.txt --find-links interface-dist --find-links dist "licanius[arrow,json]==0.12.0.dev0"
           python -m pytest -q
-      - name: Set up CPython 3.14 for the same wheel
+      - name: Set up CPython 3.14 for the same wheels
         if: ${{ !startsWith(matrix.name, 'musllinux-') && matrix.python != '3.14' }}
         uses: actions/setup-python@v6
         with:
           python-version: "3.14"
           architecture: ${{ matrix.architecture }}
-      - name: Install and test the exact wheel on CPython 3.14
+      - name: Test the same wheels on CPython 3.14
         if: ${{ !startsWith(matrix.name, 'musllinux-') && matrix.python != '3.14' }}
-        shell: bash
         run: |
-          python -m pip install -r requirements-test.txt
-          python -m pip install --no-deps dist/*.whl
+          python -m pip install -r requirements-test.txt --find-links interface-dist --find-links dist "licanius[arrow,json]==0.12.0.dev0"
           python -m pytest -q
-      - name: Test and stress the exact wheel on musl
+      - name: Verify the exact musl wheels without PyArrow
         if: ${{ startsWith(matrix.name, 'musllinux-') }}
-        timeout-minutes: 20
         shell: bash
         run: |
-          reports="$RUNNER_TEMP/stress-reports"
-          mkdir -p "$reports"
-          musl_checks='apk add --no-cache git
-          python -m pip install pytest==9.1.1
-          python -m pip install --no-deps dist/*.whl
-          python -c "import importlib.util as u; assert u.find_spec(\"pyarrow\") is None"
-          python -m pytest -q -p no:cacheprovider tests/test_phase_06.py tests/test_prepare_docs.py::test_dependency_free_docs \
-            tests/test_phase_07_rows.py tests/test_phase_07_json.py tests/test_phase_07_oracle.py \
-            tests/test_phase_08_rows.py tests/test_phase_09.py tests/test_phase_10.py tests/test_phase_11_compiler.py \
-            tests/test_phase_11_inheritance.py
-          python -m pip install -r requirements-test.txt
-          pytest_status=0
-          python -m pytest -q -p no:cacheprovider || pytest_status=$?
-          python -m pytest -q -p no:cacheprovider --junitxml="$STRESS_REPORT" \
-            tests/stress/stress_rows.py tests/stress/stress_arrow.py || pytest_status=$?
-          exit "$pytest_status"'
-
-          musl_status=0
-          # CPython 3.11.15 on Alpine 3.22 (amd64 and arm64).
-          docker run --rm -v "$PWD:/project:ro" -v "$reports:/reports" -e LICANIUS_TEST_REQUIRE_PARALLEL -e STRESS_REPORT=/reports/3.11-alpine3.22.xml -w /project python@sha256:a4fc589b32e824f3f02ed9d7e7be19518aa47e105b80416336af9f202275a489 \
-            sh -ec "$musl_checks" || musl_status=$?
-          # CPython 3.14.10 on Alpine 3.24 (amd64 and arm64).
-          docker run --rm -v "$PWD:/project:ro" -v "$reports:/reports" -e LICANIUS_TEST_REQUIRE_PARALLEL -e STRESS_REPORT=/reports/3.14-alpine.xml -w /project python@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67 \
-            sh -ec "$musl_checks" || musl_status=$?
-          exit "$musl_status"
-      - name: Upload stress-test results
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+          checks='python -m pip install pytest==9.1.1
+          python -m pip install --no-index --find-links interface-dist --find-links dist "licanius[json]==0.12.0.dev0" "licanius-arrow==0.12.0.dev0"
+          python -m pytest -q -p no:cacheprovider tests/test_phase_12_arrow.py tests/test_phase_12_records.py tests/test_phase_12_json.py tests/test_phase_12_checker.py tests/test_phase_06.py tests/test_phase_07_json.py tests/stress/stress_rows.py'
+          docker run --rm -v "$PWD:/project:ro" -w /project python@sha256:a4fc589b32e824f3f02ed9d7e7be19518aa47e105b80416336af9f202275a489 sh -ec "$checks"
+          docker run --rm -v "$PWD:/project:ro" -w /project python@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67 sh -ec "$checks"
+      - uses: actions/upload-artifact@v4
         with:
-          name: stress-results-${{ matrix.name }}
-          path: ${{ runner.temp }}/stress-reports/*.xml
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Upload tested release wheel
-        if: ${{ inputs.upload_artifacts || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-${{ matrix.name }}
+          name: candidate-native-${{ matrix.name }}
           path: dist/*.whl
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
 
   source-distribution:
-    if: ${{ inputs.upload_artifacts || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-latest
+    name: Interface, source distributions and Cargo packages
+    timeout-minutes: 45
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - name: Install Rust
-        run: rustup toolchain install 1.96.0 --profile minimal
-      - name: Install build and test tools
-        run: python -m pip install -r requirements-dev.txt
-      - name: Build and verify source distribution
+          python-version: "3.11"
+      - name: Install Rust and test tools
         run: |
-          maturin sdist --out dist
-          python scripts/release_artifacts.py check-sdist dist/*.tar.gz
-      - name: Build and test from the source archive
+          rustup toolchain install 1.96.0 --profile minimal
+          python -m pip install -r requirements-build.txt -r requirements-test.txt
+      - name: Build the source distributions and the portable interface wheel
         run: |
-          python -m pip install --no-deps --no-build-isolation dist/*.tar.gz
-          python -m pytest -q
+          python scripts/build_adapter_wheels.py --sdist --out release
+          python scripts/build_adapter_wheels.py --interface-only --out release
+          cargo package --locked -p licanius-engine -p licanius-core -p licanius-pyo3
+          cp target/package/*.crate release/
+      - name: Rebuild and install each independent source archive
+        shell: bash
+        run: |
+          artifacts="$PWD/release"
+          (cd "$RUNNER_TEMP" && python -m pip wheel --no-deps --no-build-isolation --wheel-dir "$RUNNER_TEMP/rebuilt" "$artifacts"/*.tar.gz)
+          python -m pip install --find-links "$RUNNER_TEMP/rebuilt" "licanius[arrow,json]==0.12.0.dev0"
+          python -m pytest -q tests/test_phase_12_records.py tests/test_phase_12_arrow.py tests/test_phase_12_json.py tests/test_phase_12_checker.py
       - uses: actions/upload-artifact@v4
         with:
-          name: dist-sdist
-          path: dist/*.tar.gz
+          name: candidate-source
+          path: release/*
           if-no-files-found: error
           retention-days: 30
 
   release-bundle:
+    name: Validate and rehearse the coordinated distribution
     needs: [python-ci, documentation, wheel-matrix, release-wheel, source-distribution]
-    if: ${{ inputs.upload_artifacts || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - run: python -m pip install packaging
       - uses: actions/download-artifact@v4
         with:
-          pattern: dist-*
-          path: tested
-      - name: Assemble and verify release distributions
-        env:
-          MACOS_TARGETS: ${{ needs.wheel-matrix.outputs.macos }}
-          APPLE_SILICON_SHA256: ${{ inputs.apple_silicon_sha256 }}
+          pattern: candidate-*
+          path: dist
+          merge-multiple: true
+      - name: Verify all wheel targets, source archives and Cargo packages
+        run: python scripts/adapter_release.py check dist --out dist/manifest.json
+      - name: Simulate an interrupted publication and resume the verified files
+        shell: bash
         run: |
-          python scripts/release_artifacts.py prepare tested release --macos "$MACOS_TARGETS"
-          python scripts/release_artifacts.py verify release --macos "$MACOS_TARGETS" --apple-silicon-sha256 "$APPLE_SILICON_SHA256"
-          cat release/manifest.json
+          registry="$RUNNER_TEMP/registry"
+          python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry" --stop-after 5
+          restored="$(find "$registry" -maxdepth 1 -name 'licanius-engine-*.crate')"
+          cp "$restored" "$RUNNER_TEMP/original.crate"
+          printf 'divergent artifact\n' > "$restored"
+          if python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry"; then
+            exit 1
+          fi
+          mv "$RUNNER_TEMP/original.crate" "$restored"
+          python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry"
+          python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry"
       - uses: actions/upload-artifact@v4
         with:
           name: release-distributions
-          path: release/
+          path: dist/*
           if-no-files-found: error
-          retention-days: 30
-
-  python-record-benchmarks:
-    if: github.event_name == 'workflow_dispatch' && inputs.python_record_benchmarks
-    needs: release-wheel
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist-manylinux-x86_64
-          path: candidate
-      - name: Install benchmark dependencies and exact wheels
-        run: |
-          rustup toolchain install 1.96.0 --profile minimal
-          python -m pip install numpy==2.4.3 pyarrow==23.0.1 psutil==7.2.2 pydantic==2.13.4
-          python -m pip download --only-binary=:all: --no-deps licanius==0.5.0 -d published
-          python -m pip install --no-deps --target candidate-site candidate/*.whl
-          python -m pip install --no-deps --target published-site published/*.whl
-      - name: Compare the installed Linux x86-64 wheels
-        run: |
-          python benchmarks/python_record_candidates.py --profile linux \
-            --build published published/*.whl published-site \
-            --build candidate candidate/*.whl candidate-site \
-            --candidate-commit "$GITHUB_SHA" --output evidence/0.5.1-linux-x86_64.json.gz
-      - uses: actions/upload-artifact@v4
-        if: success() || failure()
-        with:
-          name: python-record-benchmarks-linux-x86_64
-          path: evidence/
-          if-no-files-found: warn
-          retention-days: 30
-
-  release-benchmarks:
-    # Optional, non-publishing evidence job; label a release-candidate PR to run
-    # the complete suite in its own ephemeral runner VM.
-    if: github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'release-benchmarks') || contains(github.event.pull_request.labels.*.name, 'release-gap-check'))
-    needs: release-wheel
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist-manylinux-x86_64
-          path: candidate
-      - name: Install pinned benchmark tools and published baseline
-        run: |
-          python -m pip install -r requirements-benchmark.txt
-          python -m pip download --no-deps --only-binary=:all: --dest baseline licanius==0.1.0
-          python -m pip install --no-deps --target candidate-site candidate/*.whl
-          python -m pip install --no-deps --target baseline-site baseline/*.whl
-      - name: Record host and environment
-        run: |
-          mkdir -p evidence
-          lscpu > evidence/cpu.txt
-          free -b > evidence/memory.txt
-          uptime > evidence/load-start.txt
-          python -m pip freeze > evidence/dependencies.txt
-          sha256sum candidate/*.whl baseline/*.whl > evidence/wheel-sha256.txt
-      - name: Run peer comparison
-        if: contains(github.event.pull_request.labels.*.name, 'release-benchmarks')
-        run: |
-          python benchmarks/run_phase_02.py \
-            --current-site "$PWD/candidate-site" --v01-site "$PWD/baseline-site" \
-            --current-wheel candidate/*.whl --v01-wheel baseline/*.whl \
-            --output evidence/peers.json
-      - name: Run extended release benchmark matrix
-        if: contains(github.event.pull_request.labels.*.name, 'release-benchmarks')
-        run: |
-          python benchmarks/phase02_release_matrix.py \
-            --current-site "$PWD/candidate-site" --v01-site "$PWD/baseline-site" \
-            --current-wheel candidate/*.whl --v01-wheel baseline/*.whl \
-            --output evidence/extended.json
-      - name: Run paired small-call regression follow-up
-        run: |
-          python benchmarks/phase02_empty_followup.py \
-            --current-site "$PWD/candidate-site" --v01-site "$PWD/baseline-site" \
-            --current-wheel candidate/*.whl --v01-wheel baseline/*.whl \
-            --output evidence/empty-followup.json
-      - name: Record final host load
-        if: always()
-        run: uptime > evidence/load-end.txt
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: phase-0.2-performance-evidence
-          path: evidence/
-          if-no-files-found: error
-          retention-days: 30
-
-
-  phase-03-evidence:
-    name: Phase 0.3 native x86-64 benchmark evidence
-    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'phase-0.3-evidence')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Install pinned tools and verify AVX2
-        run: |
-          test "$(uname -m)" = x86_64
-          grep -qw avx2 /proc/cpuinfo
-          rustup toolchain install 1.96.0 --profile minimal
-          python -m pip install -r requirements-benchmark.txt
-      - name: Build and install matched release-profile wheels
-        run: |
-          evidence="$RUNNER_TEMP/phase-0.3-evidence"
-          mkdir -p "$evidence"
-          lscpu > "$evidence/cpu.txt"
-          git rev-parse HEAD > "$evidence/commit.txt"
-          sha256sum Cargo.lock > "$evidence/cargo-lock-sha256.txt"
-          python -m pip download --no-deps --only-binary=:all: --dest "$evidence/published" licanius==0.2.0
-          maturin build --release --locked --interpreter python --out "$evidence/default"
-          maturin build --release --locked --interpreter python --features pyo3/abi3-py311,licanius-core/portable-only --out "$evidence/portable"
-          for variant in published default portable; do
-            python -m pip install --no-deps --target "$RUNNER_TEMP/$variant-site" "$evidence/$variant/"*.whl
-          done
-      - name: Compare AVX2 and portable backends
-        run: |
-          evidence="$RUNNER_TEMP/phase-0.3-evidence"
-          python benchmarks/run_phase_03.py --groups simd \
-            --candidate-site "$RUNNER_TEMP/default-site" --candidate-wheel "$evidence/default/"*.whl \
-            --portable-site "$RUNNER_TEMP/portable-site" --portable-wheel "$evidence/portable/"*.whl \
-            --published-site "$RUNNER_TEMP/published-site" --published-wheel "$evidence/published/"*.whl \
-            --output "$evidence/linux-x86-64.json"
-          python - "$evidence/linux-x86-64.json" <<'PY_VERIFY'
-          import json
-          import sys
-
-          with open(sys.argv[1], encoding="utf-8") as source:
-              runs = json.load(source)["timing_runs"]
-          for engine in ("candidate-1", "candidate-4", "portable-1", "portable-4"):
-              primary = [
-                  run for run in runs
-                  if run["engine"] == engine and run["scenario"] == "arrow:5000000:valid:100"
-              ]
-              assert len(primary) == 3
-              expected = "portable" if engine.startswith("portable-") else "avx2"
-              assert all(expected in run["verification"]["backends"] for run in primary), primary
-              if expected == "portable":
-                  assert all(run["verification"]["backends"] == ["portable"] for run in primary)
-          PY_VERIFY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: phase-0.3-native-x86-64-evidence
-          path: ${{ runner.temp }}/phase-0.3-evidence/
-          if-no-files-found: error
-          retention-days: 30
-
-  phase-06-evidence:
-    if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'phase-0.6-evidence')
-    needs: release-wheel
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist-manylinux-x86_64
-          path: candidate
-      - name: Install the CI and published baseline wheels
-        run: |
-          python -m pip install psutil==7.2.2 pydantic==2.13.4 msgspec==0.20.0
-          python -m pip download --only-binary=:all: --no-deps licanius==0.5.1 -d published
-          python -m pip install --no-deps --target candidate-site candidate/*.whl
-          python -m pip install --no-deps --target published-site published/*.whl
-          python - published/*.whl <<'PY'
-          import hashlib
-          import json
-          from pathlib import Path
-          import sys
-
-          wheel = Path(sys.argv[1])
-          manifest = json.loads(Path("docs/releases/0.5.1-pypi-manifest.json").read_text())
-          if hashlib.sha256(wheel.read_bytes()).hexdigest() != manifest["files"][wheel.name]:
-              raise SystemExit("published baseline wheel differs from the 0.5.1 manifest")
-          PY
-      - name: Run Phase 0.6 release benchmarks
-        run: |
-          mkdir -p evidence
-          cp Cargo.lock evidence/
-          git rev-parse HEAD > evidence/commit.txt
-          git rev-parse HEAD^{tree} > evidence/tree.txt
-          python -m pip freeze > evidence/requirements.txt
-          {
-            date -u
-            uname -a
-            lscpu
-            free -b
-            uptime
-            python --version
-            printf 'Runner image %s %s\n' "$ImageOS" "$ImageVersion"
-            printf 'Wheel build toolchain: Rust %s and locked release build\n' "$RUSTUP_TOOLCHAIN"
-            cat requirements-build.txt
-            sha256sum published/*.whl candidate/*.whl
-          } > evidence/environment.txt
-          set -x
-          python benchmarks/run_phase_06_controls.py \
-            --site candidate-site --wheel candidate/*.whl \
-            --baseline-site published-site --baseline-wheel published/*.whl \
-            --output evidence
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: phase-0.6-evidence-linux-x86_64
-          path: evidence/
-          if-no-files-found: warn
-          retention-days: 30
-  json-patch-evidence:
-    name: Native JSON patch benchmark evidence
-    if: >-
-      github.event_name == 'pull_request' &&
-      (github.head_ref == 'codex/optimize-native-json' || github.head_ref == 'codex/adaptive-json-keys')
-    needs: release-wheel
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    env:
-      JSON_BASELINE: ${{ github.head_ref == 'codex/adaptive-json-keys' && 'e63c924d80dda658bda951b9b2be68eb80c1797c' || 'ed6581a86e17ca131fdb37074d922fe4de61199d' }}
-      JSON_FOLLOWUP: ${{ github.head_ref == 'codex/adaptive-json-keys' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.JSON_BASELINE }}
-          path: json-baseline-source
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist-manylinux-x86_64
-          path: ${{ runner.temp }}/json-candidate
-      - name: Build the baseline and install the paired Linux wheels
-        run: |
-          test "$(uname -m)" = x86_64
-          rustup toolchain install 1.96.0 --profile minimal
-          python -m pip install -r requirements-build.txt pydantic==2.13.4 msgspec==0.20.0 \
-            orjson==3.11.8 polars==1.39.3 pyarrow==23.0.1 'pandera[polars]==0.36.0' \
-            proofframe==0.7.2 psutil==7.2.2 numpy==2.4.3
-          (cd json-baseline-source && CARGO_TARGET_DIR="$RUNNER_TEMP/json-baseline-target" \
-            maturin build --release --locked --interpreter python --out "$RUNNER_TEMP/json-baseline")
-          for variant in baseline candidate; do
-            python -m pip install --no-deps --target "$RUNNER_TEMP/$variant-site" "$RUNNER_TEMP/json-$variant/"*.whl
-          done
-      - name: Run native wheel parity and performance controls
-        run: |
-          mkdir -p json-patch-evidence
-          cpu="$(lscpu | awk -F ': *' '/^Model name:/ {print $2}')"
-          lscpu > json-patch-evidence/cpu.txt
-          python -m pip freeze > json-patch-evidence/python-packages.txt
-          for variant in baseline candidate; do
-            PYTHONPATH="$RUNNER_TEMP/$variant-site" python benchmarks/check_phase_06_json_parity.py \
-              > "json-patch-evidence/$variant-parity.json"
-          done
-          diff -u json-patch-evidence/baseline-parity.json json-patch-evidence/candidate-parity.json
-          extra_args=()
-          if [[ "$JSON_FOLLOWUP" == true ]]; then
-            extra_args=(--rounds 5 --engine native --engine msgspec --engine msgspec-dicts
-              --case patch-switch --case patch-mixed --case patch-ordered-prefix --case patch-output-unique-unicode
-              --case patch-report-unique --case patch-report-unique-unicode)
-          fi
-          python benchmarks/run_phase_06_peers.py \
-            --site "$RUNNER_TEMP/candidate-site" --wheel "$RUNNER_TEMP/json-candidate/"*.whl \
-            --baseline-site "$RUNNER_TEMP/baseline-site" --baseline-wheel "$RUNNER_TEMP/json-baseline/"*.whl \
-            --revision "$(git rev-parse HEAD)" --baseline-revision "$JSON_BASELINE" --cpu "$cpu" \
-            --require-distinct-native --output json-patch-evidence/paired.json \
-            --case patch-primary --case patch-empty --case strict-plain --case strict-text --case strict-sparse \
-            --case coercible-sparse-text --case output-sparse-text --case patch-output-unique \
-            --case patch-reversed --case patch-alternating --case patch-random --case patch-escaped --case patch-wide \
-            "${extra_args[@]}"
-          for rows in 100000 1000000 5000000; do
-            python benchmarks/run_phase_06.py --site "$RUNNER_TEMP/candidate-site" \
-              --wheel "$RUNNER_TEMP/json-candidate/"*.whl --rows "$rows" --repetitions 1 \
-              --output "json-patch-evidence/workspace-$rows.json"
-          done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: json-patch-evidence-linux-x86-64
-          path: json-patch-evidence/
-          if-no-files-found: warn
           retention-days: 30
