@@ -1,0 +1,8 @@
+{
+  "commit": "255dfcc82d2b9b2b0ad395a5005bb194f24f1887",
+  "files": {
+    "licanius-core-0.10.0.crate": "248ce58a16feae79c6a2191e02307a6af0f7773ea74874980066af22a0c5d391",
+    "licanius-python-0.10.0.crate": "58bbe6f813f08ee5d6e882cef0d33fae2bdd5af24ef0a49b5c3d4fccbe22ad92"
+  },
+  "version": "0.10.0"
+}
