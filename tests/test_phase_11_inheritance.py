@@ -404,6 +404,43 @@ def test_child_uses_only_live_declaring_invocation():
         Expired.compile()
 
 
+@pytest.mark.parametrize("cooperative", [False, True])
+def test_custom_subclass_hook_preserves_verified_annotation_scope(monkeypatch, cooperative):
+    monkeypatch.setitem(globals(), "HookWidth", lc.UInt64)
+
+    class Hook(lc.ValidationModel):
+        def __init_subclass__(cls):
+            if cooperative:
+                super().__init_subclass__()
+
+    def factory():
+        HookWidth = lc.UInt8
+
+        class Parent(Hook):
+            value: HookWidth
+
+        class Child(Parent):
+            pass
+
+        class Evaluated(Hook):
+            __annotations__ = {"value": HookWidth}
+
+        if cooperative:
+            schema = Child.compile()
+            assert schema.validate_row({"value": 255}).valid
+            assert schema.validate_row({"value": 256}).errors[0].code == "out_of_range"
+        else:
+            with pytest.raises(lc.SchemaError, match="declaration scope"):
+                Child.compile()
+        return Child, Evaluated
+
+    child, evaluated = factory()
+    child.clear_schema_cache()
+    with pytest.raises(lc.SchemaError, match="declaration scope"):
+        child.compile()
+    assert evaluated.compile().validate_row({"value": 256}).errors[0].code == "out_of_range"
+
+
 def test_expired_local_enclosing_class_cannot_redirect_a_late_base_binding(monkeypatch):
     monkeypatch.setitem(globals(), "LateWidth", lc.UInt64)
 

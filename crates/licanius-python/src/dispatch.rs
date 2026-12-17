@@ -656,9 +656,9 @@ impl NativeSchema {
         input: RowInput<'_, '_>,
         request: RowRequest,
     ) -> PyResult<Py<PyDict>> {
+        self.require_no_dataset_rules()?;
         self.row_schema.require_supported_rows()?;
         let config = self.row_config(request);
-        self.require_no_dataset_rules()?;
         match self.host_tree() {
             Some(nested) => {
                 rows::nested::NestedRows(&nested.logical).validate(input, config, request.coerce)

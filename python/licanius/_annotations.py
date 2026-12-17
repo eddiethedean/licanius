@@ -341,6 +341,12 @@ def _resolved_type_hints(
     localns: dict[str, object] = {}
     if len(scopes) > 1:
         registered = _DECLARATION_SCOPES.get(_ModelRef(model))
+        if registered is None and own_annotations is not None and any(
+            _has_deferred_type(annotation) for annotation in own_annotations.values()
+        ):
+            # A non-cooperative __init_subclass__ can bypass scope registration.
+            # Without that record, a global may hide an expired local binding.
+            raise SchemaError("cannot resolve annotations without a verified declaration scope")
         if registered is not None:
             unavailable.update(registered.names)
         function_namespace: typing.Mapping[str, object] | None = None

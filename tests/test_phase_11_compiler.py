@@ -1,5 +1,6 @@
 """Phase 0.11 compilation and preflight work without an Arrow producer."""
 
+from datetime import datetime
 from decimal import Decimal
 import sys
 from typing import Annotated
@@ -89,6 +90,29 @@ def test_field_binding_and_scope_collisions():
 
     with pytest.raises(lc.SchemaError):
         Ambiguous.compile(dataset_rules=(lc.Monotonic("order", ref("x")),))
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize("coerce", [False, True])
+def test_dataset_route_rejection_precedes_python_timestamp_compatibility(nested, coerce):
+    class Event(lc.ValidationModel):
+        time: Annotated[datetime, lc.Timestamp("ms", timezone="Europe/London")]
+
+    class NestedEvent(Event):
+        payload: list[int]
+
+    class Untouched:
+        def __iter__(self):
+            pytest.fail("iterated an unsupported dataset input")
+
+    model = NestedEvent if nested else Event
+    with pytest.raises(lc.SchemaError, match="Python row timestamps"):
+        model.compile().validate_row({})
+
+    schema = model.compile(dataset_rules=(lc.Monotonic("clock", ref("time")),))
+    for method, source in ((schema.validate_row, {}), (schema.validate_rows, Untouched())):
+        with pytest.raises(lc.UnsupportedInputError, match="dataset rules require strict Arrow"):
+            method(source, coerce=coerce)
 
 
 @pytest.mark.parametrize("nested", [False, True])
