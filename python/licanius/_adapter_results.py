@@ -197,7 +197,12 @@ def report_from_payload(value: object, cap: int) -> ValidationReport:
 def unsupported_reason(
     adapter: AdapterName, operation: OperationName, reason: Unsupported,
 ) -> UnsupportedReason:
-    if not _code(reason.feature) or (reason.path is not None and not _path(reason.path)):
+    path = reason.path
+    if not _code(reason.feature) or (
+        path is not None and (
+            not _path(path) or sum(len(seg.encode("utf-8")) if type(seg) is str else len(str(seg)) for seg in path) > 256
+        )
+    ):
         _invalid("unsupported reason")
     if reason.rule_id is not None and not _rule_id(reason.rule_id):
         _invalid("unsupported rule ID")

@@ -1,5 +1,7 @@
 """Internal provider for exact Python records."""
 
+from functools import cache
+
 from . import _records_native as _native
 
 check_schema_description = _native.check_schema_description
@@ -24,10 +26,10 @@ def _plan(schema, interval_types):
     )
 
 
-def _prepare(schema, options, name, interval_types):
+def _prepare(schema, options, name, get_plan):
     if schema.dataset_rules:
         return _rejection("ordered_dataset", rule_id=schema.dataset_rules[0][1])
-    plan = _plan(schema, interval_types)
+    plan = get_plan(schema)
     rejection = plan.capability()
     if rejection is not None:
         feature, path = rejection
@@ -53,24 +55,39 @@ class _Provider:
     name = "records"
     version = 1
 
-    def __init__(self, interval_types=None):
+    def __init__(self, interval_types=None, schema=None):
         self._interval_types = interval_types
+        self._bound_plan = cache(lambda: _plan(schema, interval_types)) if schema is not None else None
+
+    def bind_schema(self, schema):
+        return type(self)(self._interval_types, schema)
+
+    def _get_plan(self, schema):
+        if self._bound_plan is not None:
+            return self._bound_plan()
+        return _plan(schema, self._interval_types)
+
+    def retained_rule_bytes(self):
+        plan = self._bound_plan
+        if plan is None or plan.cache_info().currsize == 0:
+            return 0
+        return plan().retained_rule_bytes
 
     def bind_interval_types(self, interval_types):
         return type(self)(interval_types)
 
     def validate(self, schema, options):
-        return _prepare(schema, options, "validate_rows", self._interval_types)
+        return _prepare(schema, options, "validate_rows", self._get_plan)
 
     def validate_one(self, schema, options):
-        return _prepare(schema, options, "validate_row", self._interval_types)
+        return _prepare(schema, options, "validate_row", self._get_plan)
 
     def coerce(self, schema, options):
-        return _prepare(schema, options, "coerce_rows", self._interval_types)
+        return _prepare(schema, options, "coerce_rows", self._get_plan)
 
     def estimate_workspace(self, schema, options):
         row_options = {key: options[key] for key in ("mode", "max_errors", "summarize")}
-        return _prepare(schema, row_options, "estimate_workspace", self._interval_types)
+        return _prepare(schema, row_options, "estimate_workspace", self._get_plan)
 
 
 ADAPTER = _Provider()

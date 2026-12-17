@@ -1,4 +1,5 @@
-use licanius_core::{BoundedText, CompiledSchema, nested::NestedSchema};
+use licanius_core::{CompiledSchema, nested::NestedSchema};
+use licanius_pyo3::diagnostic_path::capability_path;
 use licanius_pyo3::estimate::workspace_estimate_to_dict;
 use pyo3::{
     prelude::*,
@@ -100,12 +101,25 @@ impl ArrowPlan {
         )
     }
 
+    #[getter]
+    fn retained_rule_bytes(&self) -> usize {
+        self.schema.prepared_scalar_bytes()
+            + self
+                .schema
+                .predicates()
+                .map_or(0, licanius_core::predicate::Plan::retained_bytes)
+            + self
+                .schema
+                .dataset()
+                .map_or(0, licanius_core::dataset::Plan::retained_bytes)
+    }
+
     fn text_capability(
         &self,
         text_sources: &Bound<'_, PyDict>,
-    ) -> PyResult<Option<(&'static str, Option<String>)>> {
+    ) -> PyResult<Option<(&'static str, Vec<String>)>> {
         if self.nested.is_some() {
-            return Ok(Some(("nested_arrow_text", None)));
+            return Ok(Some(("nested_arrow_text", Vec::new())));
         }
         for (index, field) in self.schema.fields().iter().enumerate() {
             if let Some(feature) = arrow::text::column_blocker(
@@ -113,8 +127,10 @@ impl ArrowPlan {
                 index,
                 text_sources.contains(field.name.as_str())?,
             ) {
-                let name = BoundedText::<256>::new(&field.name);
-                return Ok(Some((feature, Some(name.as_str().to_owned()))));
+                return Ok(Some((
+                    feature,
+                    capability_path(std::iter::once(field.name.as_str())),
+                )));
             }
         }
         Ok(None)

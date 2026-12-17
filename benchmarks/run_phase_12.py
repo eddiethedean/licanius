@@ -223,6 +223,7 @@ def worker(args):
         "prewarm_ns": prewarm, "warm_ns": warm,
         "managed_bytes": report.managed_bytes, "categories": report.capacities,
         "output_bytes": output_bytes, "retained_python_cache_shallow_bytes": retained if split_plans is not None else None,
+        "retained_native_rule_bytes": split_plans.retained_rule_bytes() if split_plans is not None else None,
         "baseline_reported_scalar_predicate_plan_bytes": retained if split_plans is None else None,
         "rows": count, "error_count": report.error_count, "prefix": expected_prefix,
         "budget_checks": ["exact_fit", "one_byte_short", "detail_count_overflow"],

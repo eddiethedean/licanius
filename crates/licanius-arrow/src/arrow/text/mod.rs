@@ -26,6 +26,8 @@ use crate::{protocol::optional_protocol, reports::render_validation_report, vali
 
 mod output;
 
+pub(crate) use output::import_pyarrow;
+
 pub(crate) struct Selection {
     fields: Vec<Option<PrimitiveType>>,
     scratch: usize,

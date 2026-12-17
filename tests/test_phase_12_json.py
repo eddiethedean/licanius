@@ -45,3 +45,21 @@ def test_json_can_report_precision_loss_and_preserve_a_late_document_error():
         schema.json.coerce(rows + b"x", max_errors=0)
     assert error.value.code == "trailing_input" and error.value.byte_offset == len(rows)
     assert error.value.__cause__ is not None
+
+
+def test_nested_capability_path_uses_one_diagnostic_budget():
+    outer = "é" * 110
+    inner = '"' * 220
+
+    class Detail(lc.ValidationModel):
+        value: Annotated[lc.Binary, lc.Column(inner)]
+
+    class Envelope(lc.ValidationModel):
+        child: Annotated[Detail, lc.Column(outer)]
+
+    schema = Envelope.compile()
+    reason = schema.check_support(adapter="json").reason
+    assert schema.json.validate(object(), max_errors=0).unsupported == reason
+    first, second = reason.path
+    assert first == outer and 0 < len(second) < len(inner)
+    assert len(first.encode() + b'["' + rb'\"' * len(second) + b'"]') <= 256

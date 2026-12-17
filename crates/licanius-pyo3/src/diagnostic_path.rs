@@ -92,6 +92,21 @@ fn write_path<'a>(
     (output, false)
 }
 
+/// Keep only the prefix that fits the same escaped display budget as an issue path.
+pub fn capability_path<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut path = Vec::new();
+    write_path(
+        names.map(|name| Part::Name(name, false)),
+        PATH_BYTES,
+        |part| {
+            if let Part::Name(name, _) = part {
+                path.push(name.to_owned());
+            }
+        },
+    );
+    path
+}
+
 pub fn path_to_tuple<'a, 'py>(
     py: Python<'py>,
     segments: &[Segment],

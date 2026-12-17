@@ -85,6 +85,11 @@ impl RecordPlan {
                 .map_or(0, LogicalSchema::flat_host_heap_bytes)
     }
 
+    #[getter]
+    fn retained_rule_bytes(&self) -> usize {
+        self.schema.retained_scalar_rule_bytes() + self.prepared_predicate_bytes()
+    }
+
     fn capability(&self) -> Option<(&'static str, Vec<String>)> {
         first_leaf_blocker(&self.schema, self.schema.nested(), |index| {
             let layout = self.schema.exact_rules(index)?.layout();

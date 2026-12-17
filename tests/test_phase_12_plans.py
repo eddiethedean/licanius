@@ -34,15 +34,15 @@ def test_compile_checks_declaration_and_defers_execution(monkeypatch):
     assert schema.validate_row({"qty": 3}).valid
     assert not schema.validate_row({"qty": "3"}).valid
     assert schema.validate_row({"qty": "3"}, coerce=True).valid
-    assert len(prepared) == 2
+    assert len(prepared) == 1
     assert schema.validate_row({"qty": 3}).valid
-    assert len(prepared) == 2
+    assert len(prepared) == 1
     Order.clear_schema_cache()
     replacement = Order.compile()
     assert replacement is not schema
-    assert len(prepared) == 2
+    assert len(prepared) == 1
     assert replacement.validate_row({"qty": 3}).valid
-    assert len(prepared) == 3
+    assert len(prepared) == 2
 
 
 def test_preparation_retries_and_snapshot_releases(monkeypatch):
@@ -90,3 +90,29 @@ def test_plan_cache_is_bounded_and_versioned():
     assert sum(ref() is not None for ref in refs) == _providers.PLAN_CACHE_SIZE
     assert plans.get(_providers.PlanKey("arrow", 2, "validate", key.options), Marker) is not marker
     assert plans.get(_providers.PlanKey("arrow", 1, "coerce", key.options), Marker) is not marker
+
+@pytest.mark.parametrize("adapter", ["records", "json", "arrow"])
+def test_native_schema_is_shared_across_operation_cache_eviction(monkeypatch, adapter):
+    from importlib import import_module
+
+    provider = import_module(f"licanius_{adapter}")
+    prepare = provider._plan
+    prepared = []
+
+    def track(*args):
+        plan = prepare(*args)
+        prepared.append(plan)
+        return plan
+
+    monkeypatch.setattr(provider, "_plan", track)
+
+    class Label(lc.ValidationModel):
+        name: Annotated[str, lc.Pattern("[a-z]+")]
+
+    schema = Label.compile()
+    mode = "rows" if adapter == "records" else adapter
+    for cap in range(_providers.PLAN_CACHE_SIZE + 2):
+        assert schema.check_support(adapter=adapter, max_errors=cap).supported
+    schema.estimate_workspace(mode=mode)
+    assert len(prepared) == 1
+    assert schema._plans.retained_rule_bytes() == prepared[0].retained_rule_bytes > 0

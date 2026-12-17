@@ -30,7 +30,7 @@ pub(super) struct Table<'py> {
     charged: usize,
 }
 
-fn import_pyarrow(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
+pub(crate) fn import_pyarrow(py: Python<'_>) -> PyResult<Bound<'_, PyModule>> {
     use pyo3::exceptions::{PyImportError, PyModuleNotFoundError};
 
     py.import("pyarrow").map_err(|error| {

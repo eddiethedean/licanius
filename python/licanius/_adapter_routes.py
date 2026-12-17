@@ -167,7 +167,7 @@ def _build_plan(
     options: dict[str, OptionValue],
 ) -> Callable[..., object] | Unsupported:
     # Resolution checks this route and protocol version before preparing the plan.
-    provider = _providers.adapter_for(adapter)
+    provider = schema._plans.bind_adapter(_providers.adapter_for(adapter), schema._description)
     factory = getattr(provider, operation, None)
     if factory is None:
         return Unsupported("operation")
@@ -376,4 +376,3 @@ class JsonOperations(_Operations):
             self._schema, "json", "coerce",
             dict(max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, large_string_cache=large_string_cache), source,
         ))
-

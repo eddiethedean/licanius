@@ -34,6 +34,7 @@ class PlanCache:
     def __init__(self) -> None:
         self._plans: OrderedDict[PlanKey, object] = OrderedDict()
         self._lock = RLock()
+        self._bound_adapters: dict[tuple[AdapterName, int], Adapter] = {}
 
     def get(
         self, key: PlanKey, factory: Callable[_Params, _Plan], /,
@@ -49,6 +50,28 @@ class PlanCache:
             if len(self._plans) > PLAN_CACHE_SIZE:
                 self._plans.popitem(last=False)
             return plan
+
+    def bind_adapter(self, provider: Adapter, description: SchemaDescription) -> Adapter:
+        """Reuse a provider's native schema across prepared operations."""
+        bind = getattr(provider, "bind_schema", None)
+        if bind is None:
+            return provider
+        key = provider.name, provider.version
+        with self._lock:
+            bound = self._bound_adapters.get(key)
+            if bound is None:
+                bound = cast(Adapter, bind(description))
+                self._bound_adapters[key] = bound
+            return bound
+
+    def retained_rule_bytes(self) -> int:
+        """Measure instrumented native allocations, excluding the Python cache."""
+        with self._lock:
+            return sum(
+                measure()
+                for adapter in self._bound_adapters.values()
+                if (measure := getattr(adapter, "retained_rule_bytes", None)) is not None
+            )
 
 
 def _invoke_with_description(

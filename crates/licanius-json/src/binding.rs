@@ -65,6 +65,20 @@ impl JsonPlan {
         })
     }
 
+    #[getter]
+    fn retained_rule_bytes(&self) -> usize {
+        self.schema.retained_scalar_rule_bytes()
+            + self
+                .schema
+                .predicates()
+                .map_or(0, licanius_engine::predicate::Plan::retained_bytes)
+            + self.prepared_nested_json_bytes()
+            + self
+                .nested
+                .as_ref()
+                .map_or(0, |tree| tree.logical.flat_host_heap_bytes())
+    }
+
     fn capability(&self, coerce: bool) -> Option<(&'static str, Vec<String>)> {
         use licanius_engine::{ScalarType, text_conversion::supports_rich};
         use licanius_pyo3::declarations::Storage;

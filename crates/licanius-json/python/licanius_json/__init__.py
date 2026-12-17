@@ -1,5 +1,7 @@
 """Internal provider for raw UTF-8 JSON documents."""
 
+from functools import cache
+
 from . import _json_native as _native
 
 
@@ -19,10 +21,10 @@ def _plan(schema):
     )
 
 
-def _prepare(schema, options, operation, coerce):
+def _prepare(schema, options, operation, coerce, get_plan):
     if schema.dataset_rules:
         return _rejection("ordered_dataset", rule_id=schema.dataset_rules[0][1])
-    plan = _plan(schema)
+    plan = get_plan(schema)
     rejection = plan.capability(coerce)
     if rejection is not None:
         feature, path = rejection
@@ -48,18 +50,32 @@ class _Provider:
     name = "json"
     version = 1
 
-    @staticmethod
-    def validate(schema, options):
-        return _prepare(schema, options, "validate_json", options["coerce"])
+    def __init__(self, schema=None):
+        self._bound_plan = cache(lambda: _plan(schema)) if schema is not None else None
 
-    @staticmethod
-    def coerce(schema, options):
-        return _prepare(schema, options, "coerce_json", True)
+    def bind_schema(self, schema):
+        return type(self)(schema)
 
-    @staticmethod
-    def estimate_workspace(schema, options):
+    def _get_plan(self, schema):
+        if self._bound_plan is not None:
+            return self._bound_plan()
+        return _plan(schema)
+
+    def retained_rule_bytes(self):
+        plan = self._bound_plan
+        if plan is None or plan.cache_info().currsize == 0:
+            return 0
+        return plan().retained_rule_bytes
+
+    def validate(self, schema, options):
+        return _prepare(schema, options, "validate_json", options["coerce"], self._get_plan)
+
+    def coerce(self, schema, options):
+        return _prepare(schema, options, "coerce_json", True, self._get_plan)
+
+    def estimate_workspace(self, schema, options):
         json_options = {key: options[key] for key in ("mode", "max_errors", "large_string_cache")}
-        return _prepare(schema, json_options, "estimate_workspace", options["mode"] != "json")
+        return _prepare(schema, json_options, "estimate_workspace", options["mode"] != "json", self._get_plan)
 
 
 ADAPTER = _Provider()

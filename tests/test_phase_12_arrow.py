@@ -220,9 +220,12 @@ def test_missing_pyarrow_for_text_output_is_reported_before_export():
     if find_spec("pyarrow") is not None:
         pytest.skip("requires an installation without PyArrow")
     source = TextBatch(False)
+    schema = Order.compile()
+    options = dict(text_sources={"qty": lc.Utf8}, max_batches=1, max_output_bytes=1024)
     with pytest.raises(ImportError, match=r"install licanius\[arrow\]") as error:
-        Order.compile().arrow.coerce_text(
-            source, text_sources={"qty": lc.Utf8}, max_batches=1, max_output_bytes=1024,
-        )
+        schema.check_support(adapter="arrow", operation="coerce_text", **options)
+    assert isinstance(error.value.__cause__, ModuleNotFoundError)
+    with pytest.raises(ImportError, match=r"install licanius\[arrow\]") as error:
+        schema.arrow.coerce_text(source, **options)
     assert isinstance(error.value.__cause__, ModuleNotFoundError)
     assert source.exports == {} and source.releases == {}

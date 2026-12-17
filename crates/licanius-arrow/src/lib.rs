@@ -17,9 +17,15 @@ mod reports {
 
 use errors::{NativeProducerError, NativeSchemaMismatchError, NativeUnsupportedInputError};
 
+#[pyfunction]
+fn require_pyarrow(py: Python<'_>) -> PyResult<()> {
+    arrow::text::import_pyarrow(py).map(drop)
+}
+
 #[pymodule]
 fn _arrow_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<binding::ArrowPlan>()?;
+    module.add_function(wrap_pyfunction!(require_pyarrow, module)?)?;
     module.add_function(wrap_pyfunction!(
         licanius_pyo3::wire::workspace_data,
         module

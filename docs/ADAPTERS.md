@@ -63,7 +63,7 @@ Expose typed accessors on a compiled schema. Their signatures expose only the op
 
 Use `schema.check_support(adapter="json")` to query strict validation by default. For another operation, pass its name and relevant options, for example `schema.check_support(adapter="records", operation="validate", coerce=True)`. Return an immutable result with `supported` and a bounded `reason` shared with the unsupported report. A positive answer covers schema, operation and options only. It cannot certify physical buffers, source values or an available workspace budget.
 
-Use the same preparation logic for inspection and execution. Validation always checks support even if the caller omitted the query. A missing package raises an installation error. Never probe an iterator to pick a format, parse through another adapter, or silently change modes. Require an explicit `mode` for `estimate_workspace` so a bare estimate cannot silently select an optional package.
+Use the same preparation logic for inspection and execution. Validation always checks support even if the caller omitted the query. A missing package raises an installation error during preparation, including missing PyArrow when inspecting support for typed Arrow output. Never probe an iterator to pick a format, parse through another adapter, or silently change modes. Require an explicit `mode` for `estimate_workspace` so a bare estimate cannot silently select an optional package.
 
 ## One validation report
 
@@ -106,7 +106,7 @@ A valid schema can ask for something a particular adapter cannot do. In 0.12, va
 | `invalid` | `False` | Exact positive integer | Complete scan with data findings |
 | `unsupported` | `False` | `None` | The adapter could not run the requested checks |
 
-For `unsupported`, set `rows_examined=0`, `errors=()`, `truncated=False` and `failure_summary=None`. Report zero scan workers and zero reserved scan bytes. Carry one bounded, value-free reason in `report.unsupported` with adapter, operation, stable feature code and optional schema path or rule ID. Check operation-wide restrictions first, including ordered rules in declaration order. Check field restrictions in schema order, visiting nested leaves depth first. The first blocker is independent of `max_errors`. A capability gap never consumes a data finding slot. `raise_for_errors()` raises a dedicated subclass of `UnsupportedInputError` carrying this report. Normalization returns `(report, None)`.
+For `unsupported`, set `rows_examined=0`, `errors=()`, `truncated=False` and `failure_summary=None`. Report zero scan workers and zero reserved scan bytes. Carry one bounded, value-free reason in `report.unsupported` with adapter, operation, stable feature code and optional schema path or rule ID. A long schema path is clipped to a prefix within the 256-byte escaped display budget. Check operation-wide restrictions first, including ordered rules in declaration order. Check field restrictions in schema order, visiting nested leaves depth first. The first blocker is independent of `max_errors`. A capability gap never consumes a data finding slot. `raise_for_errors()` raises a dedicated subclass of `UnsupportedInputError` carrying this report. Normalization returns `(report, None)`.
 
 Run the planned 0.12 workflow below with the model above. Check a successful record, the same invalid orders on each adapter and an unsupported request with a zero detail cap.
 

@@ -1,6 +1,6 @@
 //! Prepared scalar and predicate rules for record and document traversal.
 use licanius_engine::{
-    BoundedText, ErrorCode, PreparedRule,
+    ErrorCode, PreparedRule,
     exact_rules::{ARITHMETIC_BYTES, ExactRules},
     nested::{Field, LogicalSchema, Node},
     numeric::ScalarValue,
@@ -89,6 +89,17 @@ impl HostSchema {
 
     pub fn prepared_scalar_bytes(&self) -> usize {
         self.scalar.prepared_scalar_bytes()
+    }
+
+    pub fn retained_scalar_rule_bytes(&self) -> usize {
+        self.prepared_scalar_bytes()
+            + self.exact.capacity() * size_of::<Option<Box<ExactRules>>>()
+            + self
+                .exact
+                .iter()
+                .flatten()
+                .map(|rule| size_of::<ExactRules>() + rule.retained_bytes())
+                .sum::<usize>()
     }
 
     pub fn max_pattern_states(&self) -> usize {
@@ -203,7 +214,7 @@ pub fn first_leaf_blocker(
         }
     }
 
-    let bounded = |name| BoundedText::<256>::new(name).as_str().to_owned();
+    use crate::diagnostic_path::capability_path;
     if let Some(tree) = tree {
         let mut path = Vec::new();
         let feature = visit(
@@ -213,14 +224,19 @@ pub fn first_leaf_blocker(
             &mut path,
             &mut blocker,
         )?;
-        Some((feature, path.into_iter().take(16).map(bounded).collect()))
+        Some((feature, capability_path(path.into_iter().take(16))))
     } else {
         schema
             .fields()
             .iter()
             .enumerate()
             .find_map(|(index, field)| {
-                blocker(index).map(|feature| (feature, vec![bounded(field.name.as_str())]))
+                blocker(index).map(|feature| {
+                    (
+                        feature,
+                        capability_path(std::iter::once(field.name.as_str())),
+                    )
+                })
             })
     }
 }
