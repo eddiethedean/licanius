@@ -1,0 +1,240 @@
+{
+  "version": "0.12.0",
+  "commit": "0887424a1352e82e04b1f0d89cb769598dab302e",
+  "targets": [
+    "macos-aarch64",
+    "macos-x86_64",
+    "manylinux-aarch64",
+    "manylinux-x86_64",
+    "musllinux-aarch64",
+    "musllinux-x86_64",
+    "windows-arm64",
+    "windows-x86_64"
+  ],
+  "files": {
+    "licanius-0.12.0-py3-none-any.whl": {
+      "project": "licanius",
+      "kind": "wheel",
+      "target": "any",
+      "sha256": "353a0e33c788ad4a26c56567213996124405723669891fda2d110732659b691e",
+      "bytes": 159823
+    },
+    "licanius-0.12.0.tar.gz": {
+      "project": "licanius",
+      "kind": "sdist",
+      "target": null,
+      "sha256": "8bc94971edd00a62c2a1219777b3c8d04059856fb2ab3a4ea5459cd716146369",
+      "bytes": 271173
+    },
+    "licanius-core-0.12.0.crate": {
+      "project": "licanius-core",
+      "kind": "crate",
+      "target": null,
+      "sha256": "956ad19e5701465545cba092ac13f284120e3696b9003191e00da8aa8f6c6eab",
+      "bytes": 72916
+    },
+    "licanius-engine-0.12.0.crate": {
+      "project": "licanius-engine",
+      "kind": "crate",
+      "target": null,
+      "sha256": "fb8a11de687bcc3042394021c8bfa30f3b677eaabdaba82f977a50d8b4a080ba",
+      "bytes": 49370
+    },
+    "licanius-pyo3-0.12.0.crate": {
+      "project": "licanius-pyo3",
+      "kind": "crate",
+      "target": null,
+      "sha256": "cbc274de1c04142eac12c0bc75758c8ae3a8825bc663e597f1d83b9a27263163",
+      "bytes": 23230
+    },
+    "licanius_arrow-0.12.0-cp311-abi3-macosx_10_12_x86_64.whl": {
+      "project": "licanius-arrow",
+      "kind": "wheel",
+      "target": "macos-x86_64",
+      "sha256": "3b69840551d9e9d089789c9f548fb54c689cd7707326b01e979d4daa6fdd8c6a",
+      "bytes": 1426118
+    },
+    "licanius_arrow-0.12.0-cp311-abi3-macosx_11_0_arm64.whl": {
+      "project": "licanius-arrow",
+      "kind": "wheel",
+      "target": "macos-aarch64",
+      "sha256": "f82f404b82f95cca3eaafc7c26816fde5c00050269509f5538bfd577f2cabd8d",
+      "bytes": 1340998
+    },
+    "licanius_arrow-0.12.0-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": {
+      "project": "licanius-arrow",
+      "kind": "wheel",
+      "target": "manylinux-x86_64",
+      "sha256": "06fcf45c01f4f7ee534978e59ded8f6727c730ceba48256fcf460fa2e8bc42a2",
+      "bytes": 1415306
+    },
+    "licanius_arrow-0.12.0-cp311-abi3-manylinux_2_28_aarch64.whl": {
+      "project": "licanius-arrow",
+      "kind": "wheel",
+      "target": "manylinux-aarch64",
+      "sha256": "faf3d3afc1aef10381351f37ae330fc5288e2d4c234fed39e8eac3848336a351",
+      "bytes": 1312598
+    },
+    "licanius_arrow-0.12.0-cp311-abi3-musllinux_1_2_aarch64.whl": {
+      "project": "licanius-arrow",
+      "kind": "wheel",
+      "target": "musllinux-aarch64",
+      "sha256": "df46c3513e37f276f8f2c59b38102ecbe445d15c4ac810b51ab9e71ddc3ac04a",
+      "bytes": 1310442
+    },
+    "licanius_arrow-0.12.0-cp311-abi3-musllinux_1_2_x86_64.whl": {
+      "project": "licanius-arrow",
+      "kind": "wheel",
+      "target": "musllinux-x86_64",
+      "sha256": "1fa1a54092d850be60552a31eb3672abac88ed4df99654562ef1eefd1b1d868b",
+      "bytes": 1413905
+    },
+    "licanius_arrow-0.12.0-cp311-abi3-win_amd64.whl": {
+      "project": "licanius-arrow",
+      "kind": "wheel",
+      "target": "windows-x86_64",
+      "sha256": "b40ffba8067703c8240b082142112d44d484a0f421ce58177f2981d4f1b417b8",
+      "bytes": 1343986
+    },
+    "licanius_arrow-0.12.0-cp311-abi3-win_arm64.whl": {
+      "project": "licanius-arrow",
+      "kind": "wheel",
+      "target": "windows-arm64",
+      "sha256": "bb4c1ad8ccaa3d5716c5ca09250dd1a21f05af2aad6a5adac7509d08b3521888",
+      "bytes": 1226698
+    },
+    "licanius_arrow-0.12.0.tar.gz": {
+      "project": "licanius-arrow",
+      "kind": "sdist",
+      "target": null,
+      "sha256": "92c980bc5f4c02ce563325b6e7f97a15bb51b7662bebf71ef4f371f90595aea7",
+      "bytes": 235600
+    },
+    "licanius_json-0.12.0-cp311-abi3-macosx_10_12_x86_64.whl": {
+      "project": "licanius-json",
+      "kind": "wheel",
+      "target": "macos-x86_64",
+      "sha256": "f58c9a3b8c925f750dcd96ded26e173a4ef65e624c588b174daec7dfa9ab9f4c",
+      "bytes": 896544
+    },
+    "licanius_json-0.12.0-cp311-abi3-macosx_11_0_arm64.whl": {
+      "project": "licanius-json",
+      "kind": "wheel",
+      "target": "macos-aarch64",
+      "sha256": "bf4431a1284eba3a08a6f8b6b0b1856180563d4e925adbfd21e576b521d616a3",
+      "bytes": 872568
+    },
+    "licanius_json-0.12.0-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": {
+      "project": "licanius-json",
+      "kind": "wheel",
+      "target": "manylinux-x86_64",
+      "sha256": "fa1587f3393830ffe1c549b4ea25ca8e937089496cf6d6387eb2b2aaaedd1821",
+      "bytes": 900854
+    },
+    "licanius_json-0.12.0-cp311-abi3-manylinux_2_28_aarch64.whl": {
+      "project": "licanius-json",
+      "kind": "wheel",
+      "target": "manylinux-aarch64",
+      "sha256": "00e06f0a183993ea832a907250d90495e3bd74e1887b85a2f499ee3e2d526240",
+      "bytes": 865222
+    },
+    "licanius_json-0.12.0-cp311-abi3-musllinux_1_2_aarch64.whl": {
+      "project": "licanius-json",
+      "kind": "wheel",
+      "target": "musllinux-aarch64",
+      "sha256": "4d4e8ef04337bb3c41e50e7b15cee88ebcf9ed95f652d0afa861778307625544",
+      "bytes": 863542
+    },
+    "licanius_json-0.12.0-cp311-abi3-musllinux_1_2_x86_64.whl": {
+      "project": "licanius-json",
+      "kind": "wheel",
+      "target": "musllinux-x86_64",
+      "sha256": "b2dd0dafff2ce99abcadd1775102c3ba8d885207a1127e0e59e0c797bacc8b28",
+      "bytes": 899736
+    },
+    "licanius_json-0.12.0-cp311-abi3-win_amd64.whl": {
+      "project": "licanius-json",
+      "kind": "wheel",
+      "target": "windows-x86_64",
+      "sha256": "a656c0b2cbc996485e3942444dcc6faa17dcdeb1c4402bdb2c2897d0935851e8",
+      "bytes": 817823
+    },
+    "licanius_json-0.12.0-cp311-abi3-win_arm64.whl": {
+      "project": "licanius-json",
+      "kind": "wheel",
+      "target": "windows-arm64",
+      "sha256": "4364ac1c665f4bec64826d7ba461b824c9762b687f4b99ab0daa01b9a631eb01",
+      "bytes": 780829
+    },
+    "licanius_json-0.12.0.tar.gz": {
+      "project": "licanius-json",
+      "kind": "sdist",
+      "target": null,
+      "sha256": "5992f68931691bf45b066947e3f0afaea80eecc1e5315d7a9b9b5e534851ac57",
+      "bytes": 175975
+    },
+    "licanius_records-0.12.0-cp311-abi3-macosx_10_12_x86_64.whl": {
+      "project": "licanius-records",
+      "kind": "wheel",
+      "target": "macos-x86_64",
+      "sha256": "4fae05d733d2a9f119cc87903986301c9035f5a7c642011f34422aecb89a0366",
+      "bytes": 908273
+    },
+    "licanius_records-0.12.0-cp311-abi3-macosx_11_0_arm64.whl": {
+      "project": "licanius-records",
+      "kind": "wheel",
+      "target": "macos-aarch64",
+      "sha256": "39317a428957019c9c8edfd756985dbcdbb827c57b89f4c5cec2d79b8de759fc",
+      "bytes": 890476
+    },
+    "licanius_records-0.12.0-cp311-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": {
+      "project": "licanius-records",
+      "kind": "wheel",
+      "target": "manylinux-x86_64",
+      "sha256": "ff6ced69ab64e0ecb2e0c1f0e045db80db1b6bb53395d5bb4356c89ba5fc3c06",
+      "bytes": 917131
+    },
+    "licanius_records-0.12.0-cp311-abi3-manylinux_2_28_aarch64.whl": {
+      "project": "licanius-records",
+      "kind": "wheel",
+      "target": "manylinux-aarch64",
+      "sha256": "8f941667709df6841e165f0389338867ffe31a9e7a5dd7fe6e0d18d40174b610",
+      "bytes": 877985
+    },
+    "licanius_records-0.12.0-cp311-abi3-musllinux_1_2_aarch64.whl": {
+      "project": "licanius-records",
+      "kind": "wheel",
+      "target": "musllinux-aarch64",
+      "sha256": "322b7a3fe2d6f35a4ed4889015f840124b5b3cbcfb157e0e92c410cf44c7c6d5",
+      "bytes": 876817
+    },
+    "licanius_records-0.12.0-cp311-abi3-musllinux_1_2_x86_64.whl": {
+      "project": "licanius-records",
+      "kind": "wheel",
+      "target": "musllinux-x86_64",
+      "sha256": "4a8506c4b83651b0f3da5265571b7850946c72de9426cabeb84cdf0c3dd3dc80",
+      "bytes": 915734
+    },
+    "licanius_records-0.12.0-cp311-abi3-win_amd64.whl": {
+      "project": "licanius-records",
+      "kind": "wheel",
+      "target": "windows-x86_64",
+      "sha256": "a1f6799f14f81ebf0d7ba19eb9f4f8b3da0551fd68c6616f6e8ec3983a7182da",
+      "bytes": 835175
+    },
+    "licanius_records-0.12.0-cp311-abi3-win_arm64.whl": {
+      "project": "licanius-records",
+      "kind": "wheel",
+      "target": "windows-arm64",
+      "sha256": "73757a9235d734278816a7ba5975ccc3cca4faaf422d281cdff6a003ec3ee9c2",
+      "bytes": 801469
+    },
+    "licanius_records-0.12.0.tar.gz": {
+      "project": "licanius-records",
+      "kind": "sdist",
+      "target": null,
+      "sha256": "0ad2d774c96e8282ad849030720b5eb55d54cd3eb61214928cea255ecd80ecf3",
+      "bytes": 161958
+    }
+  }
+}
