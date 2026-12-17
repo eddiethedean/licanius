@@ -125,3 +125,45 @@ def test_empty_keys_and_declared_rule_ids_are_preserved():
 def test_rule_ids_must_match_the_declaration_grammar():
     with pytest.raises(TypeError, match="rule ID"):
         unsupported_report("records", "validate", Unsupported("ordered_dataset", rule_id="1.rule"))
+
+
+@pytest.mark.parametrize(("path", "fits"), [
+    (('"' * 126,), True),
+    (('"' * 127,), False),
+    (("a" * 128, "b" * 127), True),
+    (("a" * 128, "b" * 128), False),
+    (("é" * 126, 10), True),
+    (("é" * 126, 100), False),
+])
+def test_unsupported_payload_uses_escaped_path_budget(path, fits):
+    reason = Unsupported("binary_json_field", path)
+    if fits:
+        assert unsupported_report("json", "validate", reason).unsupported.path == path
+    else:
+        with pytest.raises(TypeError, match="unsupported reason"):
+            unsupported_report("json", "validate", reason)
+
+
+def test_substitute_adapter_cannot_expose_an_oversized_capability_path(monkeypatch):
+    from types import SimpleNamespace
+    from licanius import _providers
+
+    class Order(lc.ValidationModel):
+        qty: int
+
+    schema = Order.compile()
+    adapter_for = _providers.adapter_for
+    provider = SimpleNamespace(
+        name="json", version=1,
+        validate=lambda *_: {
+            "unsupported": "binary_json_field", "path": ('"' * 200,), "rule_id": None,
+        },
+    )
+    monkeypatch.setattr(
+        _providers, "adapter_for",
+        lambda name: provider if name == "json" else adapter_for(name),
+    )
+    with pytest.raises(TypeError, match="unsupported reason"):
+        schema.check_support(adapter="json")
+    with pytest.raises(TypeError, match="unsupported reason"):
+        schema.json.validate(object())

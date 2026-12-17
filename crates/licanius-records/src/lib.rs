@@ -90,6 +90,10 @@ fn _records_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         licanius_pyo3::diagnostic_path::render_issue_path,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        licanius_pyo3::diagnostic_path::capability_path_fits,
+        module
+    )?)?;
     module.add(
         "NativeInvalidOptionError",
         module.py().get_type::<NativeInvalidOptionError>(),

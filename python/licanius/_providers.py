@@ -138,6 +138,11 @@ def _checker_module() -> ModuleType:
     return _provider_module("records")
 
 
+def capability_path_fits(path: Path) -> bool:
+    fits = getattr(_checker_module(), "capability_path_fits")
+    return cast(bool, fits(path))
+
+
 def render_issue_path(path: Path, truncated: bool) -> str:
     renderer = getattr(_checker_module(), "render_issue_path")
     return cast(str, renderer(path, truncated))

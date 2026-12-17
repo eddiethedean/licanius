@@ -24,6 +24,7 @@ from ._adapter_protocol import (
     WorkspaceData,
 )
 from ._bridge import _issue_factory
+from ._providers import capability_path_fits
 
 COUNT_MAX = (1 << 64) - 1
 FIELD_MAX = (1 << 32) - 1
@@ -199,9 +200,7 @@ def unsupported_reason(
 ) -> UnsupportedReason:
     path = reason.path
     if not _code(reason.feature) or (
-        path is not None and (
-            not _path(path) or sum(len(seg.encode("utf-8")) if type(seg) is str else len(str(seg)) for seg in path) > 256
-        )
+        path is not None and (not _path(path) or not capability_path_fits(path))
     ):
         _invalid("unsupported reason")
     if reason.rule_id is not None and not _rule_id(reason.rule_id):

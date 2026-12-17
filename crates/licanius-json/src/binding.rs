@@ -76,7 +76,7 @@ impl JsonPlan {
             + self
                 .nested
                 .as_ref()
-                .map_or(0, |tree| tree.logical.flat_host_heap_bytes())
+                .map_or(0, |tree| tree.logical.heap_bytes())
     }
 
     fn capability(&self, coerce: bool) -> Option<(&'static str, Vec<String>)> {

@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use pyo3::prelude::*;
 use pyo3::types::{PyInt, PyString, PyTuple};
 
-use licanius_engine::nested::{CapturedName, PATH_BYTES, Segment};
+use licanius_engine::nested::{CapturedName, MAX_SCHEMA_DEPTH, PATH_BYTES, Segment};
 const MARKER: &str = "…";
 
 #[derive(Clone, Copy)]
@@ -152,19 +152,34 @@ pub fn path_to_tuple<'a, 'py>(
     Ok((PyTuple::new(py, objects)?, truncated))
 }
 
-#[pyfunction]
-pub fn render_issue_path(path: &Bound<'_, PyTuple>, truncated: bool) -> PyResult<String> {
-    // Native paths contain at most 16 segments. Bound the work for manually
-    // built or deserialized issue instances too.
-    let mut parts = Vec::new();
-    let objects: Vec<_> = path.iter().take(PATH_BYTES).collect();
-    for segment in &objects {
+fn path_parts<'a>(objects: &'a [Bound<'_, PyAny>]) -> PyResult<Vec<Part<'a>>> {
+    let mut parts = Vec::with_capacity(objects.len());
+    for segment in objects {
         if let Ok(name) = segment.cast_exact::<PyString>() {
             parts.push(Part::Name(name.to_str()?, false));
         } else {
             parts.push(Part::Index(segment.cast_exact::<PyInt>()?.extract()?));
         }
     }
+    Ok(parts)
+}
+
+#[pyfunction]
+pub fn capability_path_fits(path: &Bound<'_, PyTuple>) -> PyResult<bool> {
+    if path.len() > MAX_SCHEMA_DEPTH {
+        return Ok(false);
+    }
+    let objects: Vec<_> = path.iter().collect();
+    let (_, clipped) = write_path(path_parts(&objects)?.into_iter(), PATH_BYTES, |_| {});
+    Ok(!clipped)
+}
+
+#[pyfunction]
+pub fn render_issue_path(path: &Bound<'_, PyTuple>, truncated: bool) -> PyResult<String> {
+    // Native paths contain at most 16 segments. Bound the work for manually
+    // built or deserialized issue instances too.
+    let objects: Vec<_> = path.iter().take(PATH_BYTES).collect();
+    let parts = path_parts(&objects)?;
     let truncated = truncated || path.len() > parts.len();
     let (mut display, clipped) = write_path(parts.iter().copied(), PATH_BYTES, |_| {});
     if truncated || clipped {

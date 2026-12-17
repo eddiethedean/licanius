@@ -1,5 +1,9 @@
 //! Bounded logical nested schemas and diagnostic coordinates.
-use std::{collections::HashMap, mem::size_of, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    mem::size_of,
+    sync::Arc,
+};
 
 use crate::{BoundedText, EngineError, ErrorCode};
 
@@ -118,15 +122,35 @@ impl LogicalSchema {
     /// Estimate owned heap bytes for the synthetic flat host tree.
     #[doc(hidden)]
     pub fn flat_host_heap_bytes(&self) -> usize {
-        let Node::Struct { fields, lookup, .. } = self.root() else {
-            unreachable!("flat host root is a record");
-        };
-        let node_bytes = size_of::<Node>() + 2 * size_of::<usize>();
-        node_bytes
-            + fields.capacity() * size_of::<Field>()
-            + fields.len() * 2 * node_bytes
-            + crate::workspace::map_bytes(lookup)
-            + lookup.keys().map(String::capacity).sum::<usize>()
+        self.heap_bytes()
+    }
+
+    /// Estimate retained heap bytes, counting each shared node once.
+    #[doc(hidden)]
+    pub fn heap_bytes(&self) -> usize {
+        fn node_bytes(node: &Node, seen: &mut HashSet<*const Node>) -> usize {
+            if !seen.insert(std::ptr::from_ref(node)) {
+                return 0;
+            }
+            let children = match node {
+                Node::Struct { fields, lookup, .. } => {
+                    fields.capacity() * size_of::<Field>()
+                        + crate::workspace::map_bytes(lookup)
+                        + lookup.keys().map(String::capacity).sum::<usize>()
+                        + fields
+                            .iter()
+                            .map(|field| node_bytes(&field.node, seen))
+                            .sum::<usize>()
+                }
+                Node::List { item, .. } => node_bytes(item, seen),
+                Node::Nullable { inner, .. } => node_bytes(inner, seen),
+                Node::Scalar { .. } => 0,
+            };
+            // Each Arc allocation includes two reference counts.
+            size_of::<Node>() + 2 * size_of::<usize>() + children
+        }
+
+        node_bytes(&self.root, &mut HashSet::new())
             + self.names.capacity() * size_of::<String>()
             + self.names.iter().map(String::capacity).sum::<usize>()
     }
@@ -218,4 +242,47 @@ fn definition_bounds(
     check_depth(bounds.0)?;
     memo.insert(address, bounds);
     Ok(bounds)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn heap_bytes_counts_a_shared_nested_definition_once() {
+        let child = Arc::new(Node::List {
+            minimum: None,
+            maximum: None,
+            item: Arc::new(Node::Nullable {
+                nullable: false,
+                inner: Arc::new(Node::Scalar { index: 0 }),
+            }),
+        });
+        let schema = |second: Arc<Node>| {
+            LogicalSchema::new(
+                Arc::new(Node::Struct {
+                    fields: vec![
+                        Field {
+                            name_id: 0,
+                            node: Arc::clone(&child),
+                        },
+                        Field {
+                            name_id: 1,
+                            node: second,
+                        },
+                    ],
+                    lookup: [("left".to_owned(), 0), ("right".to_owned(), 1)].into(),
+                    max_key_chars: 5,
+                }),
+                vec!["left".to_owned(), "right".to_owned()],
+            )
+            .unwrap()
+        };
+        let shared = schema(Arc::clone(&child));
+        let separate = schema(Arc::new(child.as_ref().clone()));
+        assert_eq!(
+            separate.heap_bytes() - shared.heap_bytes(),
+            size_of::<Node>() + 2 * size_of::<usize>()
+        );
+    }
 }

@@ -63,3 +63,16 @@ def test_nested_capability_path_uses_one_diagnostic_budget():
     first, second = reason.path
     assert first == outer and 0 < len(second) < len(inner)
     assert len(first.encode() + b'["' + rb'\"' * len(second) + b'"]') <= 256
+
+
+def test_retained_json_bytes_include_nested_list_nodes():
+    class Shallow(lc.ValidationModel):
+        items: list[int]
+
+    class Deep(lc.ValidationModel):
+        items: list[list[int]]
+
+    shallow, deep = Shallow.compile(), Deep.compile()
+    for schema in (shallow, deep):
+        assert schema.check_support(adapter="json").supported
+    assert deep._plans.retained_rule_bytes() > shallow._plans.retained_rule_bytes() > 0
