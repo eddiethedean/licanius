@@ -40,10 +40,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "https://licanius.readthedocs.io/en/" not in home
     package_version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     version = documentation_version(ROOT)
-    if version != package_version:
-        # Only the pending 0.11 documentation preview can precede the package stamp.
-        assert (package_version, version) == ("0.10.0", "0.11.0")
-        assert "Publication is pending" in (destination / f"docs/releases/{version}.md").read_text(encoding="utf-8")
+    assert version == package_version
     versioned_docs = f"https://licanius.readthedocs.io/en/v{version}/"
     readme_links = re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", original_readme.decode())
     assert readme_links and all(link.startswith(versioned_docs) for link in readme_links)

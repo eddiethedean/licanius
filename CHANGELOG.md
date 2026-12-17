@@ -1,8 +1,6 @@
 # Changelog
 
-## Unreleased
-
-### 0.11.0
+## 0.11.0
 
 - Add `Monotonic`, `SequenceStep`, `GroupCount` and `GroupSum` to strict Arrow validation. A single call checks adjacent rows and contiguous groups across batch boundaries.
 - Include the declared rule ID in dataset findings and the fixed dataset state in workspace estimates. Existing calls with no dataset rules keep their behavior.
