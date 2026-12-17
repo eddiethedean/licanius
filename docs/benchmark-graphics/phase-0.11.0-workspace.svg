@@ -17,13 +17,13 @@
   </g>
   <path stroke="#cad9df" d="M28 122H818 M28 252H818"/>
   <g fill="#0c8185">
-    <rect x="113" y="139" width="8.01" height="17" rx="3"/>
-    <rect x="113" y="179" width="79.34" height="17" rx="3"/>
+    <rect x="113" y="139" width="7.95" height="17" rx="3"/>
+    <rect x="113" y="179" width="81.08" height="17" rx="3"/>
     <rect x="113" y="219" width="400" height="17" rx="3"/>
   </g>
-  <text x="28" y="153">100K</text><text x="132" y="153">4.214 ms</text>
-  <text x="28" y="193">1M</text><text x="203" y="193">41.721 ms</text>
-  <text x="28" y="233">5M</text><text x="524" y="233">210.358 ms</text>
+  <text x="28" y="153">100K</text><text x="132" y="153">4.240 ms</text>
+  <text x="28" y="193">1M</text><text x="203" y="193">43.258 ms</text>
+  <text x="28" y="233">5M</text><text x="524" y="233">213.415 ms</text>
   <g text-anchor="end">
     <text class="bytes" x="815" y="153">61,368 bytes</text>
     <text class="bytes" x="815" y="193">61,368 bytes</text>

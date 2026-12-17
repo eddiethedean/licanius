@@ -4,9 +4,9 @@ Compare validation calls on Arrow data, Python records, and JSON. Each table ide
 
 ## 0.11.0 ordered Arrow datasets
 
-The macOS ARM64 development build checked 1M ordered events in **41.721 ms** with one worker. The call checked sequence continuity and the count and sum for each of 1,000 groups. It reported 259 issues and retained the first 100. The same schema reserved **61,368 managed bytes** at 100K, 1M and 5M rows. [Timing and RSS methodology](releases/0.11.0.md#benchmark-evidence) · [Raw measurements](benchmark-results/phase-0.11-review-macos-arm64.json) · [Reproduction commands](../benchmarks/README.md#phase-011-ordered-arrow-datasets)
+The installed macOS ARM64 candidate checked 1M ordered events in **43.258 ms** with one worker. The call checked sequence continuity and the count and sum for each of 1,000 groups. It reported 259 issues and retained the first 100. The same schema reserved **61,368 managed bytes** at 100K, 1M and 5M rows. [Timing and RSS methodology](releases/0.11.0.md#benchmark-evidence) · [Raw measurements](benchmark-results/phase-0.11.0-qualification-macos-arm64.json) · [Reproduction commands](../benchmarks/README.md#phase-011-ordered-arrow-datasets)
 
-![Ordered Arrow scan times at 100K, 1M and 5M rows were 4.214, 41.721 and 210.358 milliseconds. Managed workspace stayed at 61,368 bytes.](benchmark-graphics/phase-0.11.0-workspace.svg)
+![Ordered Arrow scan times at 100K, 1M and 5M rows were 4.240, 43.258 and 213.415 milliseconds. Managed workspace stayed at 61,368 bytes.](benchmark-graphics/phase-0.11.0-workspace.svg)
 
 ## Phase 0.10 typed predicates
 

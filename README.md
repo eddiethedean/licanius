@@ -351,7 +351,7 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-The 0.11 development build checked **1 million ordered Arrow events in 41.721 ms** on macOS ARM64. It found 244 sequence gaps and 15 incorrect group totals and retained the first 100 issues. With one worker and the same cap, the scan reserved **61,368 managed bytes** at 100K, 1M, and 5M rows. [Workload and measurements](https://licanius.readthedocs.io/en/v0.11.0/docs/releases/0.11.0/#benchmark-evidence) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.11.0/benchmarks/#phase-011-ordered-arrow-datasets)
+The source-built 0.11.0 candidate checked **1 million ordered Arrow events in 43.258 ms** on macOS ARM64. It found 244 sequence gaps and 15 incorrect group totals and retained the first 100 issues. With one worker and the same cap, the scan reserved **61,368 managed bytes** at 100K, 1M, and 5M rows. [Workload and measurements](https://licanius.readthedocs.io/en/v0.11.0/docs/releases/0.11.0/#benchmark-evidence) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.11.0/benchmarks/#phase-011-ordered-arrow-datasets)
 
 | 0.9.0 UTF-8 to UInt64 workload | Median |
 | --- | ---: |

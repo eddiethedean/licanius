@@ -189,12 +189,18 @@ def test_ordered_dataset_docs_match_measured_sweep():
     benchmark = homepage_benchmark(ROOT, "0.11.0")
     assert benchmark["evidence"] == "docs/releases/0.11.0/#benchmark-evidence"
     assert "counted 259 findings and retained the first 100" in benchmark["context"]
-    assert [card["value"] for card in benchmark["cards"]] == ["41.721 ms", "61,368 bytes"]
+    selection = tomllib.loads((ROOT / "docs/site-benchmarks.toml").read_text(encoding="utf-8"))["0.11.0"]
+    evidence = json.loads((ROOT / selection["record"]).read_text(encoding="utf-8"))
+    assert evidence["artifact_version"] == "0.11.0"
+    cases = evidence["cases"]
+    primary = cases["ordered-100"]
+    elapsed = f"{median(map(median, primary['times_ns'])) / 1e6:.3f} ms"
+    workspace = f"{primary['managed_bytes']:,}"
+    assert [card["value"] for card in benchmark["cards"]] == [elapsed, f"{workspace} bytes"]
     for filename in ("README.md", "docs/BENCHMARKS.md", "docs/releases/0.11.0.md"):
         text = (ROOT / filename).read_text(encoding="utf-8")
-        assert "41.721 ms" in text and "61,368" in text
+        assert elapsed in text and workspace in text
     chart = (ROOT / "docs/benchmark-graphics/phase-0.11.0-workspace.svg").read_text(encoding="utf-8")
-    cases = json.loads((ROOT / "docs/benchmark-results/phase-0.11-review-macos-arm64.json").read_text())["cases"]
     for key in ("ordered-100000", "ordered-100", "ordered-5000000"):
         case = cases[key]
         assert f"{median(map(median, case['times_ns'])) / 1e6:.3f} ms" in chart

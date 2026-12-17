@@ -753,7 +753,9 @@ python benchmarks/run_phase_11.py --variant decimal --cap 0 --workers 4 --batch 
 
 The default reader yields 4,096-row slices and one empty batch after the first. The harness checks for 244 sequence gaps and 15 incorrect group totals on 1M rows, plus the ordered prefix at cap 100. It times the complete validation call on a fresh reader. It records raw samples, throughput, managed bytes and externally sampled RSS after warmup.
 
-Use `--variant valid`, `dense`, `nullable` or `decimal` to vary the data. Use `one` and `many` for the group cardinality extremes. Repeat `plain`, `nested` and `predicate` on the published 0.10.0 wheel for controls without dataset rules. The optional `duckdb` case requires DuckDB 1.5.1 and covers the integer workload's count and ordered prefix. [All measured configurations](../docs/benchmark-results/phase-0.11-review-macos-arm64.json) · [Benchmark results](../docs/releases/0.11.0.md#benchmark-evidence)
+Use `--variant valid`, `dense`, `nullable` or `decimal` to vary the data. Use `one` and `many` for the group cardinality extremes. Repeat `plain`, `nested` and `predicate` on the published 0.10.0 wheel for controls without dataset rules. The optional `duckdb` case requires DuckDB 1.5.1 and covers the integer workload's count and ordered prefix. [All measured configurations](../docs/benchmark-results/phase-0.11.0-qualification-macos-arm64.json) · [Benchmark results](../docs/releases/0.11.0.md#benchmark-evidence)
+
+Run `python benchmarks/compile_phase_11.py` in three fresh processes on the installed candidate to measure cold compilation, warm cache hits, and rule binding for direct, inherited, and repeated diamond declarations. Run with `--baseline` in three fresh processes on the verified 0.10.0 wheel to compare the direct declaration. The compilation harness records Python allocations separately with `tracemalloc`.
 
 ## Phase 0.10 typed predicates
 

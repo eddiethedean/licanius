@@ -36,6 +36,6 @@ host = "macOS ARM64"
 
 ["0.11.0"]
 kind = "ordered_arrow"
-record = "docs/benchmark-results/phase-0.11-review-macos-arm64.json"
+record = "docs/benchmark-results/phase-0.11.0-qualification-macos-arm64.json"
 release_section = "docs/releases/0.11.0/#benchmark-evidence"
 host = "macOS ARM64"

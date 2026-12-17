@@ -112,7 +112,7 @@ def ordered_arrow_benchmark(release_version: str, selection: dict, evidence: dic
             {"label": "Managed workspace", "value": f"{case['managed_bytes']:,} bytes"},
         ],
         "context": (
-            f"Development build on {selection['host']}, one worker. "
+            f"Installed candidate on {selection['host']}, one worker. "
             f"The scan checked {case['rows']:,} events in {case['batch_count']} batches, "
             f"counted {case['error_count']} findings and retained the first {case['cap']}. "
             "Process RSS is reported separately."
