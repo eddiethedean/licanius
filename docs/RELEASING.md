@@ -2,7 +2,9 @@
 
 The current Python and Rust release path starts by merging a finished version to `main` and pushing its version tag. GitHub Actions tests, builds, verifies and publishes that exact commit. The protected tag identifies the approved commit directly. The same commit approval applies to the [planned npm release](#planned-npm-release-gates).
 
-## Release steps
+## Release steps for 0.11 and earlier
+
+For the split 0.12 candidate, use the [coordinated distribution gates](#planned-012-adapter-distribution-gates).
 
 1. Finish the phase or patch plan and its required checks. Update the changelog and set the same final numeric version in `pyproject.toml`, `Cargo.toml`, and `Cargo.lock`. Use `0.x.0` for a completed feature phase and increment the patch component for an approved follow-up within that phase. Update the exact `licanius-core` dependency version in `crates/licanius-python/Cargo.toml` to match. Point the README's hosted documentation links and the package's `Documentation` and `Changelog` URLs at the same Read the Docs version. Before tagging, add the new version's `#publication` link to the release index and the compatibility guide. Use the [release record template](releases/TEMPLATE.md) for the version's evidence page. In PR CI, verify the selected wheel targets, the source-archive rebuild, the assembled distribution bundle, and the Cargo package dry run. For Phase 0.2 candidate evidence, the optional `release-benchmarks` PR label runs the benchmark suite on its own ephemeral Ubuntu runner, independently of the build/test jobs. PR checks use no publishing credentials. Merge to `main` only after gates and CI pass.
 2. Once per repository, create the PyPI project and add a project-scoped token as the repository Actions secret `PYPI_API_TOKEN`. Add a crates.io API token as repository Actions secret `CARGO_REGISTRY_TOKEN` with permission to publish `licanius-core` and `licanius-python`, including first publication when applicable. Set the Actions variable `RELEASE_MAINTAINERS` to a comma-separated list of GitHub usernames allowed to publish by tagging; if unset, only the repository owner is allowed. Protect `v*` tags so only release maintainers can create them. The active [Maintainer release tags ruleset](https://github.com/eddiethedean/licanius/rules/28511381) limits creation to the owner, matching the default workflow allowlist; if maintainers are added, update both this ruleset and the variable.
@@ -31,7 +33,18 @@ The release workflow performs build, test, package and version checks. It does n
 
 The [adapter redesign](ADAPTERS.md#migration-and-acceptance-gates) changes the distribution set. Before 0.12 release approval, rehearse a coordinated build from one commit for the pure Python interface, the three adapters and the shared Rust libraries. Verify the exact wheels, source distributions and packaged crates in clean environments. Include records-only, each extra, combined extras and direct Arrow installation without PyArrow. Record supported platforms and hashes per distribution.
 
-Run the credential-free CI workflow on the candidate PR. It builds three native wheels for each of the eight declared targets, one pure interface wheel, four source distributions and three Cargo archives. It tests installed distribution selections and rebuilds the Python wheels from their source archives. Windows ARM64 also runs the raw C producer cases in an installation without PyArrow. The `release-distributions` artifact carries the checked manifest and all files.
+Run the credential-free CI workflow on the candidate PR. It builds three native wheels for each of the eight declared targets, one pure interface wheel, four source distributions and three Cargo archives. It tests installed distribution selections and rebuilds the Python wheels from their source archives. Windows ARM64 also runs the raw C producer cases in an installation without PyArrow. The `release-distributions` artifact carries the checked manifest and all files. For the split candidate, the Apple Silicon job runs on `macos-26` and builds wheels with a macOS 11.0 deployment target. [Hosted runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+
+Download the `release-distributions` artifact from the candidate's CI run. From the matching checkout, regenerate the manifest using the downloaded files and compare the file records with the artifact manifest. A pull request run records the tested merge commit, so compare that field with the Actions checkout log.
+
+```sh
+python scripts/adapter_release.py check ./release-distributions --out ./review-manifest.json
+python -m venv .venv
+.venv/bin/python -m pip install --no-index --find-links ./release-distributions 'licanius[json]==0.12.0.dev0'
+```
+
+Use `.venv\Scripts\python.exe` on Windows. For an Arrow producer that uses the C Data or C Stream interface, add the matching `licanius-arrow` wheel. Before installing the combined extra offline, add the PyArrow wheel for the review interpreter and platform. [Adapter installation selections](guide/MIGRATIONS.md#upgrade-from-0110)
+
 
 On a matching local host, build or collect the files in `dist`, then verify the appropriate target. A full matrix manifest checks all eight targets by default.
 
@@ -162,7 +175,7 @@ Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.1
 | Windows x86_64 | x86_64-pc-windows-msvc | windows-2022 | win_amd64 |
 | Windows ARM64 | aarch64-pc-windows-msvc | windows-11-arm | win_arm64 |
 
-Regular commit and PR CI run the six Linux and Windows wheel jobs by default. Use the `macos-wheels` label on a PR or the `macos_wheels` input on a manual CI run to include both Mac jobs. Tagged release CI always requires the Apple Silicon job. Set the repository Actions variable `RELEASE_MACOS_INTEL` to `true` before tagging to require the Intel job as well. The publish job verifies the selected wheels before uploading to PyPI. Intel Mac users can [build from source](guide/INSTALL.md#build-from-source) if their release has no wheel. The manifest lists the files built and tested in that run.
+For releases through 0.11, regular commit and PR CI run the six Linux and Windows wheel jobs by default. Use the `macos-wheels` label on a PR or the `macos_wheels` input on a manual CI run to include both Mac jobs. Tagged release CI always requires the Apple Silicon job. Set the repository Actions variable `RELEASE_MACOS_INTEL` to `true` before tagging to require the Intel job as well. The publish job verifies the selected wheels before uploading to PyPI. Intel Mac users can [build from source](guide/INSTALL.md#build-from-source) if their release has no wheel. The manifest lists the files built and tested in that run.
 
 The macOS Apple Silicon job uses the standard ARM64 hosted `macos-15` runner. The wheel targets macOS 11.0 and later through `MACOSX_DEPLOYMENT_TARGET=11.0`. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
 

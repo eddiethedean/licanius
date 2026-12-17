@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.11.0 to 0.12.0 | [Select format adapters and handle unsupported reports](#upgrade-from-0110). |
 | 0.10.0 to 0.11.0 | [Check ordered Arrow datasets and reuse model fields](#upgrade-from-0100). |
 | 0.9.0 to 0.10.0 | [Add typed predicates and handle their findings](#upgrade-from-090). |
 | 0.8.1 to 0.9.0 | [Opt into Arrow text conversion and exact host text conversion](#upgrade-from-081). |
@@ -14,6 +15,68 @@ Pin the installed version and compare reports on representative input before cha
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+## Upgrade from 0.11.0
+
+The 0.12 candidate installs the pure Python interface and the native records adapter together. Select the extras that match your inputs and regenerate your lockfile. Use the same candidate version for all Licanius distributions.
+
+| Inputs or output | Requirement |
+|---|---|
+| Exact Python dictionaries | `licanius` |
+| Raw UTF-8 JSON | `licanius[json]` |
+| PyArrow input or typed Arrow table output | `licanius[arrow]` |
+| All three formats | `licanius[arrow,json]` |
+| Direct Arrow C Data or C Stream producer | Matching `licanius` and `licanius-arrow` |
+
+Test in a clean environment. Place the four Licanius wheels for your platform and a compatible PyArrow wheel in the verified wheel directory before installing.
+
+```bash
+python -m pip install --no-index --find-links ./candidate-wheels 'licanius[arrow,json]==0.12.0.dev0'
+```
+
+Your existing format-specific methods delegate to the corresponding typed accessors. Pass an explicit mode when estimating workspace. For an old call to `schema.estimate_workspace()`, use `schema.estimate_workspace(mode="arrow")`. Use the same cap, worker and conversion options as the scan.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+
+
+class Order(lc.ValidationModel):
+    qty: Annotated[lc.Int64, lc.Ge(1)]
+
+
+schema = Order.compile()
+estimate = schema.estimate_workspace(mode="rows", max_errors=1)
+report = schema.records.validate(
+    [{"qty": 3}, {"qty": 0}],
+    max_errors=1,
+    memory_budget=estimate.required_bytes,
+)
+assert report.status == "invalid"
+assert report.error_count == 1
+assert report.errors[0].code == "lower_bound"
+
+ordered = Order.compile(dataset_rules=(lc.Monotonic("order", lc.FieldRef("qty")),))
+source = iter([{"qty": 3}])
+decision = ordered.check_support(adapter="records")
+report = ordered.records.validate(source, max_errors=0)
+assert report.status == "unsupported"
+assert report.unsupported == decision.reason
+assert report.error_count is None
+assert next(source) == {"qty": 3}
+```
+
+Use `report.valid` when accepting completed validation. Use `report.raise_for_errors()` to raise `ValidationError` for findings or `UnsupportedOperationError` for a capability gap. Both exceptions carry the report. A missing package raises `ImportError` and names its extra. Dropping an optional adapter leaves the other installed routes available after restarting the application.
+
+The interface restores trusted reports saved with 0.11. To roll back in a fresh environment, install your pinned 0.11.0 wheel. For an environment that already contains the candidate, remove the split distributions before installing the older version.
+
+```bash
+python -m pip uninstall licanius licanius-records licanius-json licanius-arrow
+python -m pip install 'licanius==0.11.0'
+```
+
+[Adapter contract and method mapping](../ADAPTERS.md) · [0.12 candidate evidence](../releases/0.12.0-candidate.md)
 
 ## Upgrade from 0.10.0
 

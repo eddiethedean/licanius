@@ -450,6 +450,18 @@ import pyarrow as pa
 assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
 ```
 
+### Typed adapters in 0.12
+
+| Accessor | Operations |
+|---|---|
+| `schema.records` | `validate_one`, `validate`, `coerce` |
+| `schema.json` | `validate`, `coerce` |
+| `schema.arrow` | `validate`, `check_schema`, `validate_text`, `coerce_text` |
+
+Use `schema.check_support(adapter="records", operation="validate")` without a source. Its `SupportResult` exposes `supported: bool` and `reason: UnsupportedReason | None`. Use the same options you intend to pass to the selected operation. The check covers the schema and options. Buffer validity, producer failures and available memory are determined during execution.
+
+The existing format-specific methods retain their keyword defaults and delegate to these accessors. Every validation route returns the same `ValidationReport` class. [Adapter method mapping](ADAPTERS.md#typed-adapters-and-capability-checks) · [Upgrade from 0.11.0](guide/MIGRATIONS.md#upgrade-from-0110)
+
 ### estimate_workspace
 
 In 0.12, pass `mode` explicitly. For example, pass `mode="arrow"` for strict Arrow validation. The 0.12 `CompiledSchema.check_support()` method returns a frozen `SupportResult` with a capability decision and an optional `UnsupportedReason`. It uses the same preparation path as the typed adapters. See [adapter operations and capability checks](ADAPTERS.md#typed-adapters-and-capability-checks).
