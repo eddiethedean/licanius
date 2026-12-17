@@ -6,7 +6,7 @@ use arrow_schema::{DataType as ArrowDataType, Field as ArrowField, Schema as Arr
 
 use crate::{BoundedText, CompiledSchema, CoreError, ErrorCode};
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Segment {
     #[default]
     Empty,

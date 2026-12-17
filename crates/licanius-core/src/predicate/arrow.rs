@@ -57,7 +57,8 @@ impl Row<'_> {
         array: &'a dyn Array,
     ) -> Result<Operand<&'a [u8]>, CoreError> {
         let exact = self.schema.exact_rules(leaf);
-        let primitive = self.schema.fields()[leaf].primitive;
+        let field = self.schema.field(leaf).expect("compiled predicate leaf");
+        let primitive = field.spec().primitive;
         if self.mapped.get(leaf).is_some_and(Option::is_some) {
             let text = crate::execution::text::text_at(array, self.index)?;
             return Ok(if let Some(exact) = exact {
@@ -65,7 +66,7 @@ impl Row<'_> {
                     .map_or(Operand::Unavailable, |value| Operand::Exact(value.into()))
             } else {
                 crate::scalar_conversion::parse_text_value(text, primitive)
-                    .map_or(Operand::Unavailable, Operand::Scalar)
+                    .map_or(Operand::Unavailable, |value| Operand::scalar(field, value))
             });
         }
         if let Some(exact) = exact {

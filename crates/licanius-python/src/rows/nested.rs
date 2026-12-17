@@ -3,7 +3,7 @@
 use std::mem::size_of;
 
 use licanius_core::nested::{MAX_SCHEMA_DEPTH, NestedIssue, NestedSchema, Node, Segment};
-use licanius_core::predicate::{Operand, Reference, representation_failure};
+use licanius_core::predicate::{Capture, Operand, Scope, representation_failure};
 use licanius_core::{CompiledSchema, ErrorCode, FailureCounts, ScalarValue};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyString};
@@ -30,11 +30,16 @@ struct DictEntry {
     replacement: Option<Py<PyAny>>,
 }
 
+type RowOperand = Operand<Py<PyAny>>;
+
 struct Workspace {
     issues: Vec<NestedIssue>,
     path: Vec<Segment>,
     pending: Vec<PendingExtra>,
     slots: Vec<Option<DictEntry>>,
+    row_operands: Vec<RowOperand>,
+    item_operands: Vec<RowOperand>,
+    predicate_bytes: usize,
     counts: Option<FailureCounts>,
     text: TextScratch,
     error_count: u64,
@@ -58,6 +63,7 @@ pub(crate) struct WorkspaceLayout {
     path_capacity: usize,
     extra_capacity: usize,
     field_capacity: usize,
+    operand_slots: (usize, usize),
 }
 
 pub(crate) struct NestedRows<'a>(pub(crate) &'a NestedSchema);
@@ -124,7 +130,11 @@ impl NestedRows<'_> {
         let text = TextScratch::required_bytes(compiled)
             .ok_or_else(|| schema_error("nested text workspace size overflow"))?;
         let exact_arithmetic = licanius_core::exact::arithmetic_bytes(compiled);
-        let predicate_bytes = licanius_core::predicate::stack_bytes(compiled);
+        let operand_slots = compiled
+            .predicates()
+            .map_or((0, 0), |plan| plan.host_operand_slots());
+        let predicate_bytes = operand_bytes(compiled, operand_slots)
+            .ok_or_else(|| schema_error("nested predicate workspace size overflow"))?;
         let required = [
             report,
             samples,
@@ -152,6 +162,7 @@ impl NestedRows<'_> {
             path_capacity,
             extra_capacity,
             field_capacity,
+            operand_slots,
         })
     }
 
@@ -355,61 +366,14 @@ impl NestedRows<'_> {
                 valid = false;
             }
         }
-        if let Some(plan) = config.schema.predicates() {
-            let scope = if path_len == 0 {
+        let scope = config.schema.predicates().and_then(|plan| {
+            if path_len == 0 {
                 Some(plan.row())
             } else {
                 plan.item(&workspace.path[..path_len])
-            };
-            if let Some(scope) = scope {
-                // The collected exact-key slots avoid dict lookups that could
-                // dispatch equality on an untrusted colliding Python key.
-                let slots = &workspace.slots[slot_start..slot_start + fields.len()];
-                let scratch = &mut workspace.text;
-                let mut findings = [None; 128];
-                let mut count = 0;
-                scope.evaluate(
-                    |op, left, right| {
-                        let get = |index| {
-                            scope
-                                .references()
-                                .get(index)
-                                .ok_or_else(|| internal_error("unknown predicate reference"))
-                        };
-                        let left =
-                            self.operand::<COERCE>(value.py(), slots, get(left)?, config, scratch)?;
-                        let right = self.operand::<COERCE>(
-                            value.py(),
-                            slots,
-                            get(right)?,
-                            config,
-                            scratch,
-                        )?;
-                        left.compare(right, op, |left, right| -> PyResult<Ordering> {
-                            Ok(if left.eq(right)? {
-                                Ordering::Equal
-                            } else {
-                                Ordering::Less
-                            })
-                        })
-                    },
-                    |id, code| {
-                        findings[count] = Some((id, code));
-                        count += 1;
-                        Ok(())
-                    },
-                )?;
-                for (id, code) in findings.into_iter().flatten() {
-                    workspace.count(root_field, code)?;
-                    if workspace.can_retain() {
-                        let mut issue = workspace.issue(root_field, code, path_len);
-                        issue.rule = Some(id);
-                        workspace.issues.push(issue);
-                    }
-                    valid = false;
-                }
             }
-        }
+        });
+        let position = workspace.issues.len();
         let mut any_changed = false;
         for (index, field) in fields.iter().enumerate() {
             workspace.descend(path_len, Segment::Field(field.name_id))?;
@@ -420,6 +384,36 @@ impl NestedRows<'_> {
                 valid = false;
                 continue;
             };
+            if let Some(plan) = config.schema.predicates()
+                && let Some((is_row, capture)) = plan.capture(&workspace.path[..=path_len])
+            {
+                let value = entry.value.bind(value.py());
+                match capture {
+                    Capture::Leaf {
+                        slot,
+                        leaf,
+                        nullable,
+                    } => {
+                        let operand = if value.is_none() {
+                            if *nullable {
+                                Operand::Null
+                            } else {
+                                Operand::Unavailable
+                            }
+                        } else {
+                            Self::operand::<COERCE>(value, *leaf, config, &mut workspace.text)?
+                        };
+                        workspace.operands_mut(is_row)[*slot] = operand;
+                    }
+                    Capture::NullableStruct(slots) if value.is_none() => {
+                        let operands = workspace.operands_mut(is_row);
+                        for &slot in slots {
+                            operands[slot] = Operand::Null;
+                        }
+                    }
+                    Capture::NullableStruct(_) => {}
+                }
+            }
             let (child_valid, replacement) = self.scan_node::<COERCE, OUTPUT>(
                 &field.node,
                 entry.value.bind(value.py()),
@@ -439,6 +433,10 @@ impl NestedRows<'_> {
             workspace.slots[slot_index] = Some(entry);
         }
         workspace.retain_extras(pending_start, root_field, path_len, value.py())?;
+        if let Some(scope) = scope {
+            valid &=
+                workspace.finish_predicates(value.py(), scope, root_field, path_len, position)?;
+        }
         leave_container(active, path_len);
         if !valid || !build_output || !any_changed {
             return Ok((valid, None));
@@ -623,61 +621,12 @@ impl NestedRows<'_> {
         }
     }
 
-    fn operand<'py, const COERCE: bool>(
-        &self,
-        py: Python<'py>,
-        slots: &[Option<DictEntry>],
-        reference: &Reference,
+    fn operand<const COERCE: bool>(
+        value: &Bound<'_, PyAny>,
+        index: usize,
         config: RowValidationConfig<'_>,
         scratch: &mut TextScratch,
-    ) -> PyResult<Operand<Bound<'py, PyAny>>> {
-        let Some((first, rest)) = reference.steps.split_first() else {
-            return Err(internal_error("empty compiled predicate reference"));
-        };
-        let mut value = slots[first.index]
-            .as_ref()
-            .map(|entry| entry.value.bind(py).clone());
-        let mut nullable = first.nullable;
-        for step in rest {
-            let Some(current) = value else {
-                return Ok(Operand::Unavailable);
-            };
-            if current.is_none() {
-                return Ok(if nullable {
-                    Operand::Null
-                } else {
-                    Operand::Unavailable
-                });
-            }
-            let Ok(record) = current.cast_exact::<PyDict>() else {
-                return Ok(Operand::Unavailable);
-            };
-            let name = self.0.name(step.name);
-            value = None;
-            for (key, child) in record.iter() {
-                if let Ok(key) = key.cast_exact::<PyString>()
-                    && lookup_key(key, name.len(), |candidate| {
-                        (candidate == name).then_some(0)
-                    })?
-                    .is_some()
-                {
-                    value = Some(child);
-                    break;
-                }
-            }
-            nullable = step.nullable;
-        }
-        let Some(value) = value else {
-            return Ok(Operand::Unavailable);
-        };
-        if value.is_none() {
-            return Ok(if nullable {
-                Operand::Null
-            } else {
-                Operand::Unavailable
-            });
-        }
-        let index = reference.leaf;
+    ) -> PyResult<RowOperand> {
         let field = config
             .schema
             .field(index)
@@ -698,35 +647,28 @@ impl NestedRows<'_> {
                 .as_ref()
                 .ok_or_else(|| internal_error("missing exact predicate representation"))?;
             return Ok(prepared
-                .predicate_value(&value, exact)?
+                .predicate_value(value, exact)?
                 .map_or(Operand::Unavailable, Operand::Exact));
         }
         let primitive = field.spec().primitive;
         if primitive.is_variable() {
             return Ok(
                 if scratch
-                    .validate(&value, field)?
+                    .validate(value, field)?
                     .is_some_and(representation_failure)
                 {
                     Operand::Unavailable
                 } else {
-                    Operand::Text(value)
+                    Operand::Text(value.clone().unbind())
                 },
             );
         }
         let extracted = if COERCE && let Ok(string) = value.cast_exact::<PyString>() {
             super::scalar::parse_text_string(string, primitive)
         } else {
-            super::scalar::extract_python_scalar(&value, primitive, COERCE).map(|(value, _)| value)
+            super::scalar::extract_python_scalar(value, primitive, COERCE).map(|(value, _)| value)
         };
-        Ok(extracted
-            .ok()
-            .filter(|&value| {
-                !field
-                    .check_scalar(value)
-                    .is_some_and(representation_failure)
-            })
-            .map_or(Operand::Unavailable, Operand::Scalar))
+        Ok(extracted.map_or(Operand::Unavailable, |value| Operand::scalar(field, value)))
     }
 
     fn report(
@@ -764,10 +706,7 @@ impl NestedRows<'_> {
             report.set_item("exact_arithmetic_bytes", exact_arithmetic_bytes)?;
         }
         report.set_item("text_scratch_bytes", workspace.text.bytes())?;
-        report.set_item(
-            "predicate_bytes",
-            licanius_core::predicate::stack_bytes(schema),
-        )?;
+        report.set_item("predicate_bytes", workspace.predicate_bytes)?;
         report.set_item("row_mode", true)?;
         report.set_item(
             "effective_workers",
@@ -792,6 +731,12 @@ impl NestedRows<'_> {
 
 fn path_slots(max_errors: usize) -> usize {
     if max_errors == 0 { 0 } else { PATH_CAPACITY }
+}
+
+fn operand_bytes(schema: &CompiledSchema, (row, item): (usize, usize)) -> Option<usize> {
+    row.checked_add(item)?
+        .checked_mul(size_of::<RowOperand>())?
+        .checked_add(licanius_core::predicate::stack_bytes(schema))
 }
 
 impl Workspace {
@@ -836,11 +781,29 @@ impl Workspace {
         let text = TextScratch::try_new(config.schema).map_err(|_| {
             pyo3::exceptions::PyMemoryError::new_err("could not reserve nested scalar text scratch")
         })?;
+        let reserve_operands = |count| {
+            let mut slots = Vec::new();
+            slots
+                .try_reserve_exact(count)
+                .map_err(|_| memory_budget_error(py, plan.required_bytes, config.memory_budget))?;
+            slots.resize_with(count, || Operand::Unavailable);
+            Ok::<_, PyErr>(slots)
+        };
+        let row_operands = reserve_operands(plan.operand_slots.0)?;
+        let item_operands = reserve_operands(plan.operand_slots.1)?;
+        let predicate_bytes = operand_bytes(
+            config.schema,
+            (row_operands.capacity(), item_operands.capacity()),
+        )
+        .ok_or_else(|| schema_error("nested predicate workspace size overflow"))?;
         let mut workspace = Self {
             issues,
             path,
             pending,
             slots,
+            row_operands,
+            item_operands,
+            predicate_bytes,
             counts,
             text,
             error_count: 0,
@@ -850,7 +813,7 @@ impl Workspace {
             predicates: config.schema.predicates().is_some(),
         };
         workspace.managed_bytes = workspace
-            .checked_bytes(plan.exact_arithmetic_bytes, plan.predicate_bytes)
+            .checked_bytes(plan.exact_arithmetic_bytes)
             .ok_or_else(|| schema_error("nested workspace size overflow"))?;
         if workspace.managed_bytes > config.memory_budget {
             return Err(memory_budget_error(
@@ -862,11 +825,7 @@ impl Workspace {
         Ok(workspace)
     }
 
-    fn checked_bytes(
-        &self,
-        exact_arithmetic_bytes: usize,
-        predicate_bytes: usize,
-    ) -> Option<usize> {
+    fn checked_bytes(&self, exact_arithmetic_bytes: usize) -> Option<usize> {
         size_of::<Self>()
             .checked_add(
                 self.issues
@@ -887,7 +846,65 @@ impl Workspace {
             .checked_add(self.counts.as_ref().map_or(0, FailureCounts::bytes))?
             .checked_add(self.text.bytes())?
             .checked_add(exact_arithmetic_bytes)?
-            .checked_add(predicate_bytes)
+            .checked_add(self.predicate_bytes)
+    }
+
+    fn operands_mut(&mut self, is_row: bool) -> &mut [RowOperand] {
+        if is_row {
+            &mut self.row_operands
+        } else {
+            &mut self.item_operands
+        }
+    }
+
+    fn clear_operands(&mut self, scope: &Scope, is_row: bool) {
+        self.operands_mut(is_row)[..scope.references().len()].fill_with(|| Operand::Unavailable);
+    }
+
+    fn finish_predicates(
+        &mut self,
+        py: Python<'_>,
+        scope: &Scope,
+        field: Option<u32>,
+        depth: usize,
+        mut position: usize,
+    ) -> PyResult<bool> {
+        let is_row = depth == 0;
+        let operands = self.operands_mut(is_row);
+        let mut findings = [None; 128];
+        let mut count = 0;
+        scope.evaluate(
+            |op, a, b| {
+                operands[a]
+                    .as_ref()
+                    .compare(operands[b].as_ref(), op, |left, right| {
+                        Ok::<_, PyErr>(if left.bind(py).eq(right.bind(py))? {
+                            Ordering::Equal
+                        } else {
+                            Ordering::Less
+                        })
+                    })
+            },
+            |id, code| {
+                findings[count] = Some((id, code));
+                count += 1;
+                Ok(())
+            },
+        )?;
+        self.clear_operands(scope, is_row);
+        for (id, code) in findings.into_iter().flatten() {
+            self.count(field, code)?;
+            if position < self.max_errors {
+                let mut issue = self.issue(field, code, depth);
+                issue.rule = Some(id);
+                if !self.can_retain() {
+                    self.issues.pop();
+                }
+                self.issues.insert(position, issue);
+                position += 1;
+            }
+        }
+        Ok(count == 0)
     }
 
     fn count(&mut self, field: Option<u32>, code: ErrorCode) -> PyResult<()> {

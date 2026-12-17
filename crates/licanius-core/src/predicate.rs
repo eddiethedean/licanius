@@ -1,10 +1,10 @@
 //! Compiled row and list-item comparisons.
 pub(crate) mod arrow;
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, collections::HashMap, mem::size_of};
 
 use crate::nested::{MAX_SCHEMA_DEPTH, NestedSchema, Node, Segment};
-use crate::{ArrowStorage, CompiledSchema, ErrorCode, ScalarValue};
+use crate::{ArrowStorage, CompiledField, CompiledSchema, ErrorCode, ScalarValue};
 
 // Bounded expression recursion and temporary canonical operands.
 pub const STACK_BYTES: usize = 8192;
@@ -24,13 +24,25 @@ pub type Declaration<'a> = (&'a str, Vec<&'a str>, bool, Vec<Instruction<'a>>);
 pub struct Plan {
     ids: Vec<String>,
     row: Scope,
-    items: Vec<(Vec<u32>, Scope)>,
+    items: HashMap<Vec<Segment>, Scope>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scope {
     references: Vec<Reference>,
     rules: Vec<Rule>,
+    captures: HashMap<Vec<Segment>, Capture>,
+}
+
+/// The compiled operand slots reached at a host field path.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Capture {
+    Leaf {
+        slot: usize,
+        leaf: usize,
+        nullable: bool,
+    },
+    NullableStruct(Vec<usize>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -93,7 +105,7 @@ impl Plan {
         let mut plan = Self {
             ids: Vec::new(),
             row: Scope::default(),
-            items: Vec::new(),
+            items: HashMap::new(),
         };
         if declarations.len() > 128 {
             return Err("too many predicate declarations (maximum 128)");
@@ -126,16 +138,8 @@ impl Plan {
                 if !matches!(item, Node::Struct { .. }) {
                     return Err("item predicate scope must contain structs");
                 }
-                let key: Vec<_> = steps.iter().map(|step| step.name).collect();
-                let index = plan
-                    .items
-                    .iter()
-                    .position(|(scope, _)| scope == &key)
-                    .unwrap_or_else(|| {
-                        plan.items.push((key, Scope::default()));
-                        plan.items.len() - 1
-                    });
-                (&mut plan.items[index].1, Some(item))
+                let key = steps.iter().map(|step| Segment::Field(step.name)).collect();
+                (plan.items.entry(key).or_default(), Some(item))
             };
             let mut stack = Vec::new();
             for (op, arity, left, right) in instructions {
@@ -185,6 +189,10 @@ impl Plan {
                 expression,
             });
         }
+        plan.row.index_captures();
+        for scope in plan.items.values_mut() {
+            scope.index_captures();
+        }
         Ok(plan)
     }
 
@@ -196,35 +204,47 @@ impl Plan {
         let (Segment::Index(_), fields) = path.split_last()? else {
             return None;
         };
-        self.items.iter().find_map(|(key, scope)| {
-            (fields.len() == key.len()
-                && fields.iter().zip(key).all(
-                    |(segment, name)| matches!(segment, Segment::Field(field) if field == name),
-                ))
-            .then_some(scope)
-        })
+        self.items.get(fields)
     }
 
-    pub fn max_item_references(&self) -> usize {
-        self.items
+    pub fn capture(&self, path: &[Segment]) -> Option<(bool, &Capture)> {
+        if let Some(index) = path
             .iter()
-            .map(|(_, scope)| scope.references.len())
+            .position(|step| matches!(step, Segment::Index(_)))
+        {
+            let scope = self.item(&path[..=index])?;
+            scope
+                .captures
+                .get(&path[index + 1..])
+                .map(|capture| (false, capture))
+        } else {
+            self.row.captures.get(path).map(|capture| (true, capture))
+        }
+    }
+
+    pub fn host_operand_slots(&self) -> (usize, usize) {
+        let max_item = self
+            .items
+            .values()
+            .map(|scope| scope.references.len())
             .max()
-            .unwrap_or(0)
+            .unwrap_or(0);
+        (self.row.references.len(), max_item)
     }
 
     /// Bytes owned by the compiled rule snapshot, separate from call scratch.
     pub fn retained_bytes(&self) -> usize {
-        use std::mem::size_of;
         size_of::<Self>()
             + self.ids.capacity() * size_of::<String>()
             + self.ids.iter().map(String::capacity).sum::<usize>()
             + self.row.retained_bytes()
-            + self.items.capacity() * size_of::<(Vec<u32>, Scope)>()
+            + map_bytes(&self.items)
             + self
                 .items
                 .iter()
-                .map(|(path, scope)| path.capacity() * size_of::<u32>() + scope.retained_bytes())
+                .map(|(path, scope)| {
+                    path.capacity() * size_of::<Segment>() + scope.retained_bytes()
+                })
                 .sum::<usize>()
     }
 
@@ -233,10 +253,61 @@ impl Plan {
     }
 }
 
+// Include spare buckets and control bytes in the compiled metadata estimate.
+fn map_bytes<K, V>(map: &HashMap<K, V>) -> usize {
+    let capacity = map.capacity();
+    if capacity == 0 {
+        0
+    } else {
+        capacity * 2 * (size_of::<(K, V)>() + 1) + 16
+    }
+}
+
 impl Scope {
+    fn index_captures(&mut self) {
+        for (slot, reference) in self.references.iter().enumerate() {
+            let mut path = Vec::with_capacity(reference.steps.len());
+            for (index, step) in reference.steps.iter().enumerate() {
+                path.push(Segment::Field(step.name));
+                if index + 1 == reference.steps.len() {
+                    self.captures.insert(
+                        path,
+                        Capture::Leaf {
+                            slot,
+                            leaf: reference.leaf,
+                            nullable: step.nullable,
+                        },
+                    );
+                    break;
+                }
+                if step.nullable {
+                    let capture = self
+                        .captures
+                        .entry(path.clone())
+                        .or_insert_with(|| Capture::NullableStruct(Vec::new()));
+                    let Capture::NullableStruct(slots) = capture else {
+                        unreachable!("compiled path cannot be both a scalar and a struct");
+                    };
+                    slots.push(slot);
+                }
+            }
+        }
+    }
+
     fn retained_bytes(&self) -> usize {
-        use std::mem::size_of;
-        self.references.capacity() * size_of::<Reference>()
+        map_bytes(&self.captures)
+            + self
+                .captures
+                .iter()
+                .map(|(path, capture)| {
+                    path.capacity() * size_of::<Segment>()
+                        + match capture {
+                            Capture::Leaf { .. } => 0,
+                            Capture::NullableStruct(slots) => slots.capacity() * size_of::<usize>(),
+                        }
+                })
+                .sum::<usize>()
+            + self.references.capacity() * size_of::<Reference>()
             + self
                 .references
                 .iter()
@@ -288,7 +359,6 @@ impl Scope {
 
 impl Expression {
     fn retained_bytes(&self) -> usize {
-        use std::mem::size_of;
         match self {
             Self::Compare(..) => 0,
             Self::All(children) | Self::Any(children) => {
@@ -489,6 +559,27 @@ pub enum Operand<T> {
 }
 
 impl<T> Operand<T> {
+    pub fn scalar(field: CompiledField<'_>, value: ScalarValue) -> Self {
+        if field
+            .check_scalar(value)
+            .is_some_and(representation_failure)
+        {
+            Self::Unavailable
+        } else {
+            Self::Scalar(value)
+        }
+    }
+
+    pub fn as_ref(&self) -> Operand<&T> {
+        match self {
+            Self::Unavailable => Operand::Unavailable,
+            Self::Null => Operand::Null,
+            Self::Scalar(value) => Operand::Scalar(*value),
+            Self::Exact(value) => Operand::Exact(*value),
+            Self::Text(value) => Operand::Text(value),
+        }
+    }
+
     pub fn compare<E>(
         self,
         other: Self,

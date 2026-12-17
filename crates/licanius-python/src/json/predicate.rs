@@ -1,7 +1,7 @@
 use std::{cmp::Ordering, convert::Infallible};
 
 use licanius_core::CompiledSchema;
-use licanius_core::predicate::{Operand, Reference, Truth, representation_failure};
+use licanius_core::predicate::{Operand, Reference, Truth};
 use licanius_core::scalar_conversion::{
     JsonNumberKind, MAX_TEXT_TOKEN_CHARS, parse_json_number, parse_text_value,
 };
@@ -99,14 +99,7 @@ fn operand<'a>(
         }
         _ => return Operand::Unavailable,
     };
-    scalar
-        .ok()
-        .filter(|&value| {
-            !field
-                .check_scalar(value)
-                .is_some_and(representation_failure)
-        })
-        .map_or(Operand::Unavailable, Operand::Scalar)
+    scalar.map_or(Operand::Unavailable, |value| Operand::scalar(field, value))
 }
 
 // A borrowed, syntactically checked JSON string body. The reader reports

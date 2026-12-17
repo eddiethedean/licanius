@@ -459,3 +459,145 @@ def test_flat_predicate_keeps_json_cache_option_and_encoding_boundaries():
     extra = pa.DictionaryArray.from_arrays(pa.array([0], type=pa.int16()), pa.array([2]))
     batch = pa.record_batch([pa.array([1]), pa.array([2]), extra], names=["a", "b", "extra"])
     assert details(compiled.validate_many(batch)) == [(0, (), "predicate_failed", "same")]
+
+
+@pytest.mark.parametrize(
+    ("descriptor", "physical", "outside_domain"),
+    [
+        (lc.Int8, "int8", -129),
+        (lc.Int16, "int16", 2**15),
+        (lc.Int32, "int32", 2**31),
+        (lc.UInt8, "uint8", 2**8),
+        (lc.UInt16, "uint16", 2**16),
+        (lc.UInt32, "uint32", 2**32),
+    ],
+)
+def test_arrow_text_checks_target_width_before_predicates(descriptor, physical, outside_domain):
+    pa = pytest.importorskip("pyarrow")
+
+    class Model(lc.ValidationModel):
+        a: Annotated[descriptor, lc.Ge(1)]
+        b: descriptor | None
+
+    schema = Model.compile(predicates=(lc.RowPredicate(
+        "equal", compare("a", "==", "b"), on_null="fail",
+    ),))
+    rows = [
+        {"a": str(outside_domain), "b": 1},
+        {"a": str(outside_domain), "b": None},
+        {"a": "0", "b": 1},
+        {"a": "1", "b": None},
+    ]
+    expected = [
+        (0, (), "out_of_range", None),
+        (1, (), "out_of_range", None),
+        (2, (), "predicate_failed", "equal"),
+        (2, (), "lower_bound", None),
+        (3, (), "predicate_null", "equal"),
+    ]
+    batch = pa.record_batch(
+        [pa.array([row["a"] for row in rows]), pa.array([row["b"] for row in rows], type=pa.type_for_alias(physical))],
+        names=["a", "b"],
+    )
+    source = json.dumps(rows).encode()
+    mapping = {"a": lc.Utf8}
+    for cap in (0, 1, 2, 100):
+        arrow_out, output = schema.coerce_arrow_text(
+            batch, text_sources=mapping, max_batches=1, max_output_bytes=128, max_errors=cap,
+            summarize=True,
+        )
+        python_out, py_rows = schema.coerce_rows(rows, max_errors=cap, summarize=True)
+        json_out, json_rows = schema.coerce_json(source, max_errors=cap)
+        assert output is py_rows is json_rows is None
+        for report in (
+            schema.validate_arrow_text(batch, text_sources=mapping, max_errors=cap, summarize=True),
+            schema.validate_rows(rows, coerce=True, max_errors=cap, summarize=True),
+            schema.validate_json(source, coerce=True, max_errors=cap),
+            arrow_out, python_out, json_out,
+        ):
+            assert report.error_count == len(expected)
+            assert report.truncated == (cap < len(expected))
+            assert details(report) == expected[:cap]
+            if report.failure_summary is not None:
+                assert [(e.field_index, e.code, e.count) for e in report.failure_summary] == [
+                    (0, "lower_bound", 1), (0, "out_of_range", 2),
+                    (None, "predicate_failed", 1), (None, "predicate_null", 1),
+                ]
+
+
+def test_shared_operands_at_nullable_paths_are_isolated_by_scope():
+    class Quantities(lc.ValidationModel):
+        ordered: Annotated[int, lc.Column("qty.ordered")]
+        shipped: Annotated[int, lc.Ge(0)]
+
+    class Product(lc.ValidationModel):
+        quantity: Quantities | None
+
+    class Model(lc.ValidationModel):
+        header: Quantities | None
+        products: Annotated[list[Product], lc.MaxLength(2)]
+        backup: list[Product]
+
+    def expression(parent):
+        ordered = lc.FieldRef(parent, "qty.ordered")
+        shipped = lc.FieldRef(parent, "shipped")
+        atom = lc.Compare(shipped, "<=", ordered)
+        return lc.AllOf(*([atom] * 128))
+
+    item_expression = expression("quantity")
+    schema = Model.compile(predicates=(
+        lc.RowPredicate("header", expression("header"), on_null="fail"),
+        lc.ItemPredicate("primary", lc.FieldRef("products"), item_expression, on_null="fail"),
+        lc.ItemPredicate("backup", lc.FieldRef("backup"), item_expression, on_null="fail"),
+    ))
+    extra = {str(i): 0 for i in range(2048)}
+    invalid = {"quantity": extra | {"shipped": "-1", "qty.ordered": -2}}
+    shared = {"quantity": {"shipped": "2", "qty.ordered": 1}}
+    rows = [
+        {"backup": [shared], "products": [invalid, {"quantity": None}, {"quantity": {"shipped": 2}}],
+         "header": None},
+        {"products": [{"quantity": None}], "header": {"shipped": 2, "qty.ordered": 1}, "backup": []},
+        {"header": {}, "backup": [], "products": [shared]},
+    ]
+    expected = [
+        (0, (), "predicate_null", "header"),
+        (0, ("products",), "max_length", None),
+        (0, ("products", 0), "predicate_failed", "primary"),
+        (0, ("products", 0, "quantity", "shipped"), "lower_bound", None),
+        *((0, ("products", 0, "quantity", key), "extra_field", None) for key in extra),
+        (0, ("products", 1), "predicate_null", "primary"),
+        (0, ("products", 2, "quantity", "qty.ordered"), "missing_field", None),
+        (0, ("backup", 0), "predicate_failed", "backup"),
+        (1, (), "predicate_failed", "header"),
+        (1, ("products", 0), "predicate_null", "primary"),
+        (2, ("header", "qty.ordered"), "missing_field", None),
+        (2, ("header", "shipped"), "missing_field", None),
+        (2, ("products", 0), "predicate_failed", "primary"),
+    ]
+    source = json.dumps(rows).encode()
+    for cap in (0, 1, 4, 2100):
+        py_report, py_output = schema.coerce_rows(rows, max_errors=cap)
+        json_report, json_output = schema.coerce_json(source, max_errors=cap)
+        assert py_output is json_output is None
+        for report in (py_report, json_report):
+            assert report.error_count == len(expected)
+            assert details(report) == expected[:cap]
+
+
+def test_wide_json_captures_only_declared_operands_in_schema_order():
+    fields = {f"f{i}": int for i in range(2048)}
+    model = type("Wide", (lc.ValidationModel,), {"__annotations__": fields})
+    comparisons = [compare(f"f{i}", "==", f"f{i + 1}") for i in range(0, 2046, 2)]
+    schema = model.compile(predicates=(lc.RowPredicate("pairs", lc.AllOf(*comparisons)),))
+    valid = dict.fromkeys(fields, 1)
+    false = dict(reversed(list((valid | {"f2045": 2}).items())))
+    missing = {name: value for name, value in false.items() if name != "f0"}
+    source = json.dumps([valid, false, missing, valid]).encode()
+    expected = [(1, (), "predicate_failed", "pairs"), (2, (), "missing_field", None)]
+    for cap in (0, 1, 2):
+        estimate = schema.estimate_workspace(mode="json", max_errors=cap)
+        report = schema.validate_json(source, max_errors=cap, memory_budget=estimate.required_bytes)
+        assert report.rows_examined == 4
+        assert report.managed_bytes == estimate.required_bytes
+        assert report.error_count == 2
+        assert details(report) == expected[:cap]

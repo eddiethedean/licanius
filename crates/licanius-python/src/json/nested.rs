@@ -12,6 +12,7 @@ use licanius_core::nested::{
     CapturedName, Field, MAX_SCHEMA_DEPTH as MAX_PATH, NestedIssue, NestedSchema, Node,
     Segment as PathSegment,
 };
+use licanius_core::predicate::Capture;
 use licanius_core::scalar_conversion::{parse_json_number, parse_text_value};
 
 use super::predicate::Captured;
@@ -96,9 +97,15 @@ fn path_segments(schema: &CompiledSchema, max_errors: usize) -> usize {
 }
 
 fn operand_slots(schema: &CompiledSchema) -> (usize, usize) {
-    schema.predicates().map_or((0, 0), |plan| {
-        (plan.row().references().len(), plan.max_item_references())
-    })
+    schema
+        .predicates()
+        .map_or((0, 0), |plan| plan.host_operand_slots())
+}
+
+fn operand_bytes(stack: usize, (row, item): (usize, usize)) -> Option<usize> {
+    row.checked_add(item)?
+        .checked_mul(size_of::<Captured>())?
+        .checked_add(stack)
 }
 
 pub(super) fn estimate_workspace(
@@ -125,7 +132,6 @@ pub(super) fn estimate_workspace(
     let extra_bytes = MAX_RECORD_MEMBERS
         .checked_mul(size_of::<u32>())
         .ok_or("nested extra workspace size overflow")?;
-    let (row_slots, item_slots) = operand_slots(schema);
     let member_span_bytes = field_capacity
         .checked_mul(size_of::<Option<ValueSpan>>())
         .and_then(|slots| slots.checked_add(extra_bytes))
@@ -152,8 +158,11 @@ pub(super) fn estimate_workspace(
             .ok_or("nested JSON arithmetic workspace size overflow")?,
         nested_path_bytes,
         member_span_bytes,
-        predicate_bytes: licanius_core::predicate::stack_bytes(schema)
-            + (row_slots + item_slots) * size_of::<Captured>(),
+        predicate_bytes: operand_bytes(
+            licanius_core::predicate::stack_bytes(schema),
+            operand_slots(schema),
+        )
+        .ok_or("nested JSON predicate workspace size overflow")?,
         text_scratch,
     };
     plan.total().ok_or("managed JSON workspace size overflow")?;
@@ -236,7 +245,7 @@ impl Workspace {
                 .checked_mul(size_of::<NestedIssue>())?,
             self.path.capacity().checked_mul(size_of::<PathSegment>())?,
             self.member_span_bytes()?,
-            self.predicate_bytes(),
+            self.predicate_bytes()?,
             self.reader.managed_bytes(),
             self.exact_bytes,
             self.pattern.bytes(),
@@ -262,9 +271,11 @@ impl Workspace {
             .checked_add(self.extras.capacity().checked_mul(size_of::<u32>())?)
     }
 
-    pub(super) fn predicate_bytes(&self) -> usize {
-        self.predicate_stack_bytes
-            + (self.row_operands.capacity() + self.item_operands.capacity()) * size_of::<Captured>()
+    pub(super) fn predicate_bytes(&self) -> Option<usize> {
+        operand_bytes(
+            self.predicate_stack_bytes,
+            (self.row_operands.capacity(), self.item_operands.capacity()),
+        )
     }
 
     fn open_slots(&mut self, width: usize) -> Result<usize, ReadError> {
@@ -520,11 +531,13 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                     }
                 });
                 let position = self.workspace.issues.len();
-                if let Some((_, row)) = scope {
+                if let Some((scope, row)) = scope {
                     if row {
-                        self.workspace.row_operands.fill(Captured::Missing);
+                        self.workspace.row_operands[..scope.references().len()]
+                            .fill(Captured::Missing);
                     } else {
-                        self.workspace.item_operands.fill(Captured::Missing);
+                        self.workspace.item_operands[..scope.references().len()]
+                            .fill(Captured::Missing);
                     }
                 }
                 let value = self.scan_struct(
@@ -967,33 +980,33 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
     ) -> Result<Option<O::Value>, JsonError<O::Error>> {
         let start = self.reader.cursor();
         let value = self.scan_field(node, location)?;
-        if let Some(plan) = self.schema.predicates() {
-            let path = &self.workspace.path[..usize::from(location.depth)];
-            let root = path
-                .iter()
-                .position(|segment| matches!(segment, PathSegment::Index(_)));
-            let (scope, relative, operands) = if let Some(index) = root {
-                let Some(scope) = plan.item(&path[..=index]) else {
-                    return Ok(value);
-                };
-                (scope, &path[index + 1..], &mut self.workspace.item_operands)
+        if let Some(plan) = self.schema.predicates()
+            && let Some((row, capture)) =
+                plan.capture(&self.workspace.path[..usize::from(location.depth)])
+        {
+            let operands = if row {
+                &mut self.workspace.row_operands
             } else {
-                (plan.row(), path, &mut self.workspace.row_operands)
+                &mut self.workspace.item_operands
             };
             let end = self.reader.cursor();
-            let null = self.reader.source().get(start..end) == Some(&b"null"[..]);
-            for (slot, reference) in operands.iter_mut().zip(scope.references()) {
-                if relative.len() <= reference.steps.len()
-                    && (null || relative.len() == reference.steps.len())
-                    && relative.iter().zip(&reference.steps).all(|(segment, step)| {
-                        matches!(segment, PathSegment::Field(name) if *name == step.name)
-                    })
-                {
-                    *slot = if null {
-                        if reference.steps[relative.len() - 1].nullable { Captured::Null }
-                        else { Captured::Missing }
-                    } else { Captured::Span(start, end) };
+            let null = self.reader.source().get(start..end) == Some(b"null");
+            match capture {
+                Capture::Leaf { slot, nullable, .. } => {
+                    operands[*slot] = if !null {
+                        Captured::Span(start, end)
+                    } else if *nullable {
+                        Captured::Null
+                    } else {
+                        Captured::Missing
+                    };
                 }
+                Capture::NullableStruct(slots) if null => {
+                    for &slot in slots {
+                        operands[slot] = Captured::Null;
+                    }
+                }
+                Capture::NullableStruct(_) => {}
             }
         }
         Ok(value)
