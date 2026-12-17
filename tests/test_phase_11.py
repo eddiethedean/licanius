@@ -537,3 +537,12 @@ def test_256_rule_ids_on_the_nested_route():
     assert [e.rule_id for e in report.errors] == [r.rule_id for r in (*predicates, *datasets)]
     assert [e.field_index for e in report.errors] == [None] * 128 + [0] * 128
     assert all(e.path == () for e in report.errors)
+
+
+def test_nested_nullable_key_is_rejected():
+    class Grouped(lc.ValidationModel):
+        key: int | None
+        items: list[int]
+
+    with pytest.raises(lc.SchemaError, match="nonnullable"):
+        Grouped.compile(dataset_rules=(lc.GroupCount("count", by=(ref("key"),), lower=1),))
