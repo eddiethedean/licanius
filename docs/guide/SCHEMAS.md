@@ -41,7 +41,9 @@ assert schema.fields == ("account", "sequence", "cents")
 assert schema.validate_row({"account.id": 9, "sequence": 1, "cents": 25}).valid
 ```
 
-Inherited fields keep their positions and metadata. An override keeps the position and replaces the entire annotation. Repeat any alias or constraint you want to retain. Use `ClassVar` to exclude a field. New fields append in declaration order for a single base. For multiple bases, field order follows reverse Python method resolution order and the first direct base exposing a field supplies its inherited definition. See the exact precedence rules and examples in the [Phase 0.11 contract](../phases/0.11.md#field-resolution).
+Inherited fields keep their positions and metadata. An override keeps the position and replaces the entire annotation. Repeat any alias or constraint you want to retain. Use `ClassVar` to exclude a field, including when wrapped in `Annotated`. A descendant can restore it with a new annotation in the original position. New fields append in declaration order for a single base. For multiple bases, field order follows reverse Python method resolution order and the first direct base exposing a field supplies its inherited definition. See the exact precedence rules and examples in the [Phase 0.11 contract](../phases/0.11.md#field-resolution).
+
+Each annotation resolves in the scope of the class that declares it. Compile while the declaring function is active if a field depends on a local binding. All ancestor annotations must resolve, including those replaced in the child. An unannotated value, method or descriptor that shadows an inherited field raises `SchemaError`, including a conflict between bases.
 
 A subclass can serve as a nested struct or list item. A field typed as the base uses the base schema. Pass predicates and ordered dataset rules to the compilation that uses them. Each model has its own cache. After editing a shared annotation, clear the cache of each model you plan to recompile, including enclosing models.
 

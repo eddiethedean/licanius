@@ -9,7 +9,7 @@ import typing
 import weakref
 from typing import Annotated, NamedTuple, get_args, get_origin, get_type_hints
 
-from . import SchemaError
+from . import SchemaError, ValidationModel
 from ._schema_cache import _ModelRef
 
 
@@ -354,7 +354,13 @@ def _resolved_type_hints(
                 # Enclosing frames may belong to a different closure. Their
                 # names can warn of shadowing but cannot supply the values.
                 unavailable.update(_frame_names(frame))
-        if function_namespace is not None and len(class_path) > 1:
+        if function_namespace is None and len(class_path) > 1:
+            # A surrounding class can bind names after the nested model was
+            # created. Its completed namespace was recorded by __set_name__.
+            # Once the factory exits, those names must never fall back to globals.
+            for scope in _ENCLOSING_SCOPES.get(_ModelRef(model), {}).values():
+                unavailable.update(scope.names)
+        elif function_namespace is not None and len(class_path) > 1:
             enclosing_scope = _verified_enclosing_bindings(model, function_namespace, class_path)
             if enclosing_scope is None:
                 declared = (
@@ -396,9 +402,14 @@ def _resolved_type_hints(
         for name in blocked:
             localns[name] = typing.ForwardRef(f"{helper}({name!r})")
     target = model
-    if own_annotations is not None:
+    if own_annotations is not None and (
+        model.__bases__[0] is not ValidationModel
+        or type(model) is not type
+        or "__no_type_check__" in vars(model)
+    ):
         # Use a class to retain typing's class annotation semantics, including
         # ClassVar. A base-free carrier prevents get_type_hints from evaluating
-        # inherited annotations in this class's namespace.
+        # inherited annotations in this class's namespace or skipping fields
+        # due to a class or metaclass __no_type_check__ marker.
         target = type("_Annotations", (), {"__annotations__": own_annotations})
     return get_type_hints(target, globalns=globalns, localns=localns, include_extras=True)

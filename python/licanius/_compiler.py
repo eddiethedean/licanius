@@ -301,6 +301,8 @@ def _scalar_alias(primitive: object) -> str | None:
 
 
 def _is_class_variable(annotation: object) -> bool:
+    if get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
     return annotation is ClassVar or get_origin(annotation) is ClassVar
 
 
@@ -327,20 +329,21 @@ class _ModelFields:
     def __init__(self, base: type):
         self.base = base
         self.declarations: dict[int, dict[str, object]] = {}
-        self.effective: dict[int, dict[str, object]] = {id(base): {}}
+        # Keep excluded ClassVar slots until the requested schema is complete.
+        self.slots: dict[int, dict[str, object]] = {id(base): {}}
 
     def fields(self, model: type) -> dict[str, object]:
         if model is self.base:
             raise SchemaError("ValidationModel itself has no fields")
         for owner in reversed(model.__mro__):
-            if owner is object or id(owner) in self.effective:
+            if owner is object or id(owner) in self.slots:
                 continue
             namespace = vars(owner)
             if owner is typing.Generic or namespace.get("__type_params__") or any(
                 get_origin(parent) is not None for parent in namespace.get("__orig_bases__", ())
             ):
                 raise SchemaError("generic ValidationModel declarations are not supported")
-            if not all(id(parent) in self.effective for parent in owner.__bases__):
+            if not all(id(parent) in self.slots for parent in owner.__bases__):
                 raise SchemaError("ValidationModel bases must themselves derive from ValidationModel")
 
             own = _own_model_annotations(owner)
@@ -349,24 +352,44 @@ class _ModelFields:
                 if name in namespace and not _is_class_variable(annotation):
                     raise SchemaError(f"defaults are not supported for validation field {name!r}")
 
-            inherited: dict[str, object] = {}
-            for parent in reversed(owner.__bases__):
-                inherited.update(self.effective[id(parent)])
-            for name in inherited:
-                if name in namespace and name not in own:
-                    raise SchemaError(f"unannotated shadowing of inherited validation field {name!r}")
+            if len(owner.__bases__) == 1:
+                inherited = self.slots[id(owner.__bases__[0])]
+                self._check_shadowing(owner, inherited)
+                # Both inherited positions and hidden slots carry straight
+                # through a single base, including a pass-through subclass.
+                self.slots[id(owner)] = inherited | own if own else inherited
+            else:
+                self.slots[id(owner)] = self._merge_bases(owner)
+        return {
+            name: annotation for name, annotation in self.slots[id(model)].items()
+            if not _is_class_variable(annotation)
+        }
 
-            # Later updates replace the annotation without moving its slot.
-            # This gives the nearest explicit annotation in Python's MRO.
-            nearest: dict[str, object] = {}
-            for ancestor in reversed(owner.__mro__):
-                nearest.update(self.declarations.get(id(ancestor), {}))
-            self.effective[id(owner)] = {
-                name: own.get(name, inherited.get(name, annotation))
-                for name, annotation in nearest.items()
-                if not _is_class_variable(annotation)
-            }
-        return self.effective[id(model)]
+    def _merge_bases(self, owner: type) -> dict[str, object]:
+        # Reverse MRO determines positions and ClassVar exclusion. The first
+        # direct base exposing a field supplies its inherited metadata.
+        nearest: dict[str, object] = {}
+        for ancestor in reversed(owner.__mro__):
+            if ancestor is object or ancestor is self.base:
+                continue
+            self._check_shadowing(ancestor, nearest)
+            nearest.update(self.declarations[id(ancestor)])
+
+        own = self.declarations[id(owner)]
+        for parent in reversed(owner.__bases__):
+            for name, annotation in self.slots[id(parent)].items():
+                if name in own or _is_class_variable(nearest[name]) or _is_class_variable(annotation):
+                    continue
+                nearest[name] = annotation
+        return nearest
+
+    def _check_shadowing(self, owner: type, inherited: dict[str, object]) -> None:
+        # Read class dictionaries directly so properties and descriptors
+        # cannot run. In a diamond, a sibling can also introduce a shadow.
+        own = self.declarations[id(owner)]
+        for name in vars(owner):
+            if name in inherited and name not in own and not _is_class_variable(inherited[name]):
+                raise SchemaError(f"unannotated shadowing of inherited validation field {name!r}")
 
 
 def compile_model(

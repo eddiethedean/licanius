@@ -9,7 +9,7 @@ import types
 import weakref
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Annotated, ClassVar, Generic, TypeVar
+from typing import Annotated, ClassVar, Generic, TypeVar, no_type_check
 
 import pytest
 
@@ -42,7 +42,8 @@ class DirectEnvelope(lc.ValidationModel):
     payments: list[DirectPayment]
 
 
-def test_multiple_inheritance_annotations_and_metadata():
+@pytest.mark.parametrize("nested", [False, True])
+def test_multiple_inheritance_annotations_and_metadata(nested):
     class Root(lc.ValidationModel):
         id: Annotated[int, lc.Column("account.id"), lc.Ge(1)]
 
@@ -93,17 +94,56 @@ def test_multiple_inheritance_annotations_and_metadata():
         schema = model.compile()
         assert schema.model_name == model.__name__
         assert schema.fields == fields
-        assert schema.validate_row(row).valid
+        if nested:
+            class Wrapper(lc.ValidationModel):
+                items: list[model]
+
+            assert Wrapper.compile().validate_row({"items": [row]}).valid
+        else:
+            assert schema.validate_row(row).valid
 
     both = Both.compile()
     row = {"account.id": 0, "source": "s", "region": "r"}
     assert both.validate_row(row).errors[0].code == "lower_bound"
 
 
+def test_annotated_classvar_preserves_its_slot_for_reintroduction():
+    class Hidden(Payment):
+        sequence: Annotated[ClassVar[int], "metadata"] = 3
+
+    class Restored(Hidden):
+        sequence: int
+
+    assert Hidden.compile().fields == ("account", "cents")
+    assert Hidden.compile().validate_row({"account.id": 1, "cents": 1}).valid
+    restored = Restored.compile()
+    assert restored.fields == ("account", "sequence", "cents")
+    report = restored.validate_row({"account.id": 1, "cents": 1})
+    assert [(e.field_index, e.code) for e in report.errors] == [(1, "missing_field")]
+
+
+def test_earlier_base_descriptor_cannot_shadow_a_later_base_field():
+    class Descriptor:
+        def __get__(self, instance, owner):
+            pytest.fail("descriptor invoked during compilation")
+
+    class Helpers(lc.ValidationModel):
+        sequence = Descriptor()
+
+    class Ambiguous(Helpers, Payment):
+        pass
+
+    class Descendant(Ambiguous):
+        sequence: int
+
+    for model in (Ambiguous, Descendant):
+        with pytest.raises(lc.SchemaError, match="shadowing.*sequence"):
+            model.compile()
+
 
 @pytest.mark.parametrize("cap", [0, 1, 2, 3, 100])
-def test_nested_base_and_child_bind_predicates(cap):
-    pa = pytest.importorskip("pyarrow")
+@pytest.mark.parametrize("route", ["rows", "json", "batch", "stream"])
+def test_nested_base_and_child_bind_predicates(cap, route):
     predicates = (
         lc.RowPredicate("header_order", lc.Compare(
             lc.FieldRef("header", "account.id"), "<=", lc.FieldRef("header", "sequence"),
@@ -119,40 +159,101 @@ def test_nested_base_and_child_bind_predicates(cap):
             {"account.id": 7, "sequence": None, "cents": 5},
         ],
     }]
-    fields = [("account.id", pa.uint64()), ("sequence", pa.uint64())]
-    layout = pa.schema([
-        ("header", pa.struct(fields)),
-        ("payments", pa.list_(pa.struct([*fields, ("cents", pa.int64())]))),
-    ])
-    batch = pa.RecordBatch.from_pylist(rows, schema=layout)
+    valid = [{
+        "header": {"account.id": 7, "sequence": 7},
+        "payments": [
+            {"account.id": 7, "sequence": 7, "cents": 4},
+            {"account.id": 7, "sequence": 8, "cents": 5},
+        ],
+    }]
     expected = [
         (0, None, (), "predicate_null", "header_order"),
         (0, 1, ("payments", 0), "predicate_failed", "payment_order"),
         (0, 1, ("payments", 1, "sequence"), "null_not_allowed", None),
     ]
+
+    def validate(schema, data):
+        if route == "rows":
+            return schema.validate_rows(data, max_errors=cap, summarize=True)
+        if route == "json":
+            return schema.validate_json(json.dumps(data).encode(), max_errors=cap)
+        pa = pytest.importorskip("pyarrow")
+        fields = [("account.id", pa.uint64()), ("sequence", pa.uint64())]
+        layout = pa.schema([
+            ("header", pa.struct(fields)),
+            ("payments", pa.list_(pa.struct([*fields, ("cents", pa.int64())]))),
+        ])
+        assert schema.check_schema(layout).valid
+        batch = pa.RecordBatch.from_pylist(data, schema=layout)
+        source = batch if route == "batch" else pa.RecordBatchReader.from_batches(layout, [batch])
+        return schema.validate_many(source, max_errors=cap, summarize=True)
+
     for model in (Envelope, DirectEnvelope):
         schema = model.compile(predicates=predicates)
-        assert schema.check_schema(layout).valid
-        for report in (
-            schema.validate_rows(rows, max_errors=cap, summarize=True),
-            schema.validate_json(json.dumps(rows).encode(), max_errors=cap),
-            schema.validate_many(batch, max_errors=cap, summarize=True),
-            schema.validate_many(pa.RecordBatchReader.from_batches(layout, [batch]),
-                                 max_errors=cap, summarize=True),
-        ):
-            assert report.error_count == 3 and report.truncated == (cap < 3)
-            assert [(e.row, e.field_index, e.path, e.code, e.rule_id)
-                    for e in report.errors] == expected[:cap]
-            if report.failure_summary is not None:
-                assert [(f.field, f.code, f.count) for f in report.failure_summary] == [
-                    ("payments", "null_not_allowed", 1), ("payments", "predicate_failed", 1),
-                    (None, "predicate_null", 1),
-                ]
+        assert validate(schema, valid).valid
+        report = validate(schema, rows)
+        assert report.error_count == 3 and report.truncated == (cap < 3)
+        assert [(e.row, e.field_index, e.path, e.code, e.rule_id)
+                for e in report.errors] == expected[:cap]
+        if route == "json":
+            assert report.failure_summary is None
+        else:
+            assert [(f.field, f.code, f.count) for f in report.failure_summary] == [
+                ("payments", "null_not_allowed", 1), ("payments", "predicate_failed", 1),
+                (None, "predicate_null", 1),
+            ]
+
+
+def test_excluded_slots_and_overrides_align_arrow_diagnostics():
+    pa = pytest.importorskip("pyarrow")
+
+    class Parent(lc.ValidationModel):
+        removed: float
+        count: Annotated[int, lc.Column("old.count")]
+        label: Annotated[str, lc.Column("external.label")]
+
+    class Child(Parent):
+        removed: ClassVar[float] = 1.0
+        count: float
+        active: bool
+
+    class Direct(lc.ValidationModel):
+        count: float
+        label: Annotated[str, lc.Column("external.label")]
+        active: bool
+
+    metadata = pa.schema([
+        ("count", pa.int64()), ("external.label", pa.large_string()), ("active", pa.int8()),
+    ])
+    expected = [(0, "count", "float"), (1, "external.label", "str"), (2, "active", "bool")]
+    for cap in (0, 1, 3, 100):
+        report = Child.compile().check_schema(metadata, max_errors=cap)
+        assert report == Direct.compile().check_schema(metadata, max_errors=cap)
+        assert report.issue_count == 3 and report.truncated == (cap < 3)
+        assert [(i.declaration_index, i.name, i.annotation_alias) for i in report.issues] == expected[:cap]
+
+
+def test_failed_child_compile_can_retry_without_clearing_any_cache():
+    @no_type_check
+    class Parent(lc.ValidationModel):
+        original: int
+
+    class Child(Parent):
+        extra: Annotated[str, lc.Column("original")]
+
+    with pytest.raises(lc.SchemaError, match="duplicate field"):
+        Child.compile()
+    Child.__annotations__["extra"] = str
+    schema = Child.compile()
+    assert schema.fields == ("original", "extra")
+    assert schema.validate_row({"original": 1, "extra": "x"}).valid
+    assert Child.compile() is schema
 
 
 def test_compiled_example_ordered_rules_and_workspace():
     pa = pytest.importorskip("pyarrow")
     plan = (Path(__file__).resolve().parents[1] / "docs/phases/0.11.md").read_text()
+
     def example(section):
         return plan.split(section, 1)[1].split("```python\n", 1)[1].split("```", 1)[0]
 
@@ -303,7 +404,33 @@ def test_child_uses_only_live_declaring_invocation():
         Expired.compile()
 
 
-def test_snapshot_identity_and_lifetime():
+def test_expired_local_enclosing_class_cannot_redirect_a_late_base_binding(monkeypatch):
+    monkeypatch.setitem(globals(), "LateWidth", lc.UInt64)
+
+    def factory():
+        class Group:
+            class Parent(lc.ValidationModel):
+                value: LateWidth
+
+            LateWidth = lc.UInt8
+
+        class Child(Group.Parent):
+            pass
+
+        schema = Child.compile()
+        assert schema.validate_row({"value": 256}).errors[0].code == "out_of_range"
+        return Group.Parent, Child
+
+    parent, child = factory()
+    gc.collect()
+    child.clear_schema_cache()
+    for model in (parent, child):
+        with pytest.raises(lc.SchemaError, match="live declaration scope"):
+            model.compile()
+
+
+@pytest.mark.parametrize("parent_first", [True, False])
+def test_snapshot_identity_and_lifetime(parent_first):
     class Equal(type):
         __hash__ = None
 
@@ -314,6 +441,9 @@ def test_snapshot_identity_and_lifetime():
         parent = Equal("Parent", (lc.ValidationModel,), {"__annotations__": {"id": lc.UInt8}})
         child = Equal("Child", (parent,), {})
         sibling = Equal("Sibling", (parent,), {})
+        if not parent_first:
+            child.compile()
+            sibling.compile()
         cached = parent.compile(), child.compile(), sibling.compile()
         with ThreadPoolExecutor(max_workers=4) as pool:
             assert all(schema is cached[1] for schema in pool.map(lambda _: child.compile(), range(16)))
