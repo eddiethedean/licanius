@@ -256,7 +256,7 @@ Carry bounded state across strict CPU Arrow batches for monotonicity, exact inte
 
 > **User story** As a schema author, I want to subclass a shared event model, keep its aliases and constraints, and override or add fields without repeating the whole schema.
 
-- **11C — model inheritance (open).** Follow the [planned field resolution and workflow](docs/phases/0.11.md#model-inheritance-planned) for root and nested models. Verify [multiple inheritance and field precedence](docs/phases/0.11.md#multiple-inheritance-fixtures), independent snapshots and equivalent validation against a hand-written direct schema. The current candidate supports direct subclasses only. Implementation requires separate approval. Release qualification requires fresh evidence for 11C alongside 11A and 11B.
+- **11C — model inheritance (open).** The current candidate supports direct subclasses only. After implementation approval, follow the [four steps](docs/phases/0.11.md#implementation-sequence-after-approval) to verify [field precedence](docs/phases/0.11.md#multiple-inheritance-fixtures), independent snapshots and equivalent validation against direct declarations. Test a [base and child together](docs/phases/0.11.md#nested-envelope) on Python, JSON and Arrow. Release qualification requires fresh evidence for 11C alongside 11A and 11B.
 
 ## 0.12.0 — portable validation contracts
 
