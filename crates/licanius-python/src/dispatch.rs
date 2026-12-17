@@ -11,6 +11,9 @@ use crate::native_schema::{
 use crate::rows::{self, RowInput, RowValidationConfig, RowWorkspaceLayout, RowWorkspaceMode};
 use crate::{arrow, json, validate_count};
 
+#[cfg(test)]
+pub(crate) mod predicate_tests;
+
 #[derive(Default)]
 struct EstimateFields {
     required_bytes: usize,

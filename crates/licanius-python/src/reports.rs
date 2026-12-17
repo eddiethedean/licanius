@@ -1,3 +1,4 @@
+use licanius_core::nested::NestedIssue;
 use licanius_core::{BoundedText, ErrorCode, FailureCounts, FieldSpec};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString, PyTuple};
@@ -17,6 +18,37 @@ pub(crate) fn set_validation_report_summary(
     output.set_item("valid", error_count == 0)?;
     output.set_item("truncated", error_count > retained_errors as u64)?;
     Ok(())
+}
+
+/// Insert the retained findings for one scope ahead of its descendants.
+pub(crate) fn insert_scope_issues(
+    issues: &mut Vec<NestedIssue>,
+    position: usize,
+    cap: usize,
+    template: &NestedIssue,
+    findings: &[(u8, ErrorCode)],
+) {
+    let retained = findings.len().min(cap - position);
+    if retained == 0 {
+        return;
+    }
+    // Free space at the end of the prefix, then move the kept descendants once.
+    // The vector already reserves the full cap.
+    issues.truncate(cap - retained);
+    let has_descendants = issues.len() > position;
+    #[cfg(test)]
+    let descendants = issues.len() - position;
+    issues.extend(findings[..retained].iter().map(|&(id, code)| {
+        let mut issue = template.clone();
+        issue.rule = Some(id);
+        issue.code = code;
+        issue
+    }));
+    if has_descendants {
+        #[cfg(test)]
+        crate::dispatch::predicate_tests::count_reorder(descendants);
+        issues[position..].rotate_right(retained);
+    }
 }
 
 pub(super) fn render_nested_issues<'py>(

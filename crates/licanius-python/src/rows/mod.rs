@@ -30,6 +30,8 @@ fn lookup_key(
     max_chars: usize,
     lookup: impl FnOnce(&str) -> Option<usize>,
 ) -> PyResult<Option<usize>> {
+    #[cfg(test)]
+    crate::dispatch::predicate_tests::count_python_key();
     // The caller established the exact str type, so len cannot dispatch to user code.
     if key.as_any().len()? > max_chars {
         return Ok(None);

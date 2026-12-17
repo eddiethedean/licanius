@@ -601,3 +601,43 @@ def test_wide_json_captures_only_declared_operands_in_schema_order():
         assert report.managed_bytes == estimate.required_bytes
         assert report.error_count == 2
         assert details(report) == expected[:cap]
+
+
+def test_large_predicate_prefix_preserves_previous_rows_and_descendant_order():
+    class Model(lc.ValidationModel):
+        a: int
+        b: int
+        lead: Annotated[int, lc.Ge(0)]
+        items: list[Annotated[int, lc.Ge(0)]]
+
+    atom = compare("a", "==", "b")
+    rule_ids = [f"same_{i}" for i in range(128)]
+    schema = Model.compile(predicates=tuple(lc.RowPredicate(name, atom) for name in rule_ids))
+    descendants = 50_000
+    rows = [
+        {"a": 1, "b": 1, "lead": -1, "items": []},
+        {"a": 1, "b": 2, "lead": 0, "items": [-1] * descendants},
+    ]
+    source = json.dumps(rows).encode()
+    expected = [
+        (0, ("lead",), "lower_bound", None),
+        *((1, (), "predicate_failed", name) for name in rule_ids),
+        *((1, ("items", i), "lower_bound", None) for i in range(descendants)),
+    ]
+    for cap in (0, 1, 100, 129, 50_000, len(expected) + 1):
+        for mode, call, data, options in (
+            ("rows", schema.validate_rows, rows, {"summarize": True}),
+            ("json", schema.validate_json, source, {}),
+        ):
+            estimate = schema.estimate_workspace(mode=mode, max_errors=cap, **options)
+            report = call(data, max_errors=cap, memory_budget=estimate.required_bytes, **options)
+            assert report.managed_bytes == estimate.required_bytes
+            assert report.error_count == len(expected)
+            assert report.truncated == (cap < len(expected))
+            assert details(report) == expected[:cap]
+            if report.failure_summary is not None:
+                assert [(entry.field_index, entry.code, entry.count) for entry in report.failure_summary] == [
+                    (2, "lower_bound", 1),
+                    (3, "lower_bound", descendants),
+                    (None, "predicate_failed", len(rule_ids)),
+                ]

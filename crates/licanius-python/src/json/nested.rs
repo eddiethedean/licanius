@@ -980,10 +980,14 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
     ) -> Result<Option<O::Value>, JsonError<O::Error>> {
         let start = self.reader.cursor();
         let value = self.scan_field(node, location)?;
-        if let Some(plan) = self.schema.predicates()
-            && let Some((row, capture)) =
+        if let Some(plan) = self.schema.predicates() {
+            #[cfg(test)]
+            crate::dispatch::predicate_tests::count_json_capture_lookup();
+            let Some((row, capture)) =
                 plan.capture(&self.workspace.path[..usize::from(location.depth)])
-        {
+            else {
+                return Ok(value);
+            };
             let operands = if row {
                 &mut self.workspace.row_operands
             } else {
@@ -1017,14 +1021,14 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
         scope: &licanius_core::predicate::Scope,
         row: bool,
         location: Location,
-        mut position: usize,
+        position: usize,
     ) -> Result<bool, JsonError<O::Error>> {
         let operands = if row {
             &self.workspace.row_operands
         } else {
             &self.workspace.item_operands
         };
-        let mut findings = [None; 128];
+        let mut findings = [(0, ErrorCode::PredicateFailed); 128];
         let mut count = 0;
         scope.evaluate(
             |op, a, b| {
@@ -1038,21 +1042,25 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 ))
             },
             |id, code| {
-                findings[count] = Some((id, code));
+                findings[count] = (id, code);
                 count += 1;
                 Ok(())
             },
         )?;
-        for (id, code) in findings.into_iter().flatten() {
-            self.count_finding()?;
+        if count != 0 {
+            self.workspace.error_count =
+                checked_count_add(self.workspace.error_count, count as u64)
+                    .ok_or(JsonError::CountOverflow)?;
+            self.discard_output();
             if position < self.workspace.max_errors {
-                let mut issue = self.issue(location, code);
-                issue.rule = Some(id);
-                if !self.workspace.can_retain() {
-                    self.workspace.issues.pop();
-                }
-                self.workspace.issues.insert(position, issue);
-                position += 1;
+                let template = self.issue(location, findings[0].1);
+                crate::reports::insert_scope_issues(
+                    &mut self.workspace.issues,
+                    position,
+                    self.workspace.max_errors,
+                    &template,
+                    &findings[..count],
+                );
             }
         }
         Ok(count != 0)

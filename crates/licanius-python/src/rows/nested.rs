@@ -627,6 +627,8 @@ impl NestedRows<'_> {
         config: RowValidationConfig<'_>,
         scratch: &mut TextScratch,
     ) -> PyResult<RowOperand> {
+        #[cfg(test)]
+        crate::dispatch::predicate_tests::count_python_operand();
         let field = config
             .schema
             .field(index)
@@ -867,11 +869,11 @@ impl Workspace {
         scope: &Scope,
         field: Option<u32>,
         depth: usize,
-        mut position: usize,
+        position: usize,
     ) -> PyResult<bool> {
         let is_row = depth == 0;
         let operands = self.operands_mut(is_row);
-        let mut findings = [None; 128];
+        let mut findings = [(0, ErrorCode::PredicateFailed); 128];
         let mut count = 0;
         scope.evaluate(
             |op, a, b| {
@@ -886,23 +888,24 @@ impl Workspace {
                     })
             },
             |id, code| {
-                findings[count] = Some((id, code));
+                findings[count] = (id, code);
                 count += 1;
                 Ok(())
             },
         )?;
         self.clear_operands(scope, is_row);
-        for (id, code) in findings.into_iter().flatten() {
+        for &(_, code) in &findings[..count] {
             self.count(field, code)?;
-            if position < self.max_errors {
-                let mut issue = self.issue(field, code, depth);
-                issue.rule = Some(id);
-                if !self.can_retain() {
-                    self.issues.pop();
-                }
-                self.issues.insert(position, issue);
-                position += 1;
-            }
+        }
+        if count != 0 && position < self.max_errors {
+            let template = self.issue(field, findings[0].1, depth);
+            crate::reports::insert_scope_issues(
+                &mut self.issues,
+                position,
+                self.max_errors,
+                &template,
+                &findings[..count],
+            );
         }
         Ok(count == 0)
     }
