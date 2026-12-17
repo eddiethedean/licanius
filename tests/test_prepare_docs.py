@@ -381,12 +381,12 @@ def test_reference_documents_all_public_names_and_report_fields():
             assert len(blocks) == 2
             assert "large_string_cache" not in blocks[1]
         elif name == "estimate_workspace":
-            assert tabs == ["0.11.0 / 0.10.0 / 0.9.0", "0.8.0 / 0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
-            assert len(blocks) == 4
-            assert all("text_sources" not in block for block in blocks[1:])
-            assert all("large_string_cache" not in block for block in blocks[2:])
-            assert "workers=" not in blocks[3]
-            assert "summarize=" not in blocks[3]
+            assert tabs == ["0.12.0", "0.11.0 / 0.10.0 / 0.9.0", "0.8.0 / 0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
+            assert len(blocks) == 5
+            assert all("text_sources" not in block for block in blocks[2:])
+            assert all("large_string_cache" not in block for block in blocks[3:])
+            assert "workers=" not in blocks[4]
+            assert "summarize=" not in blocks[4]
         else:
             assert tabs == ["0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
             assert len(blocks) == 2

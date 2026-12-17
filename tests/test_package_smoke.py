@@ -17,7 +17,7 @@ def test_installed_wheel_imports_and_compiles_schema():
         reading: Annotated[float, Ge(0.0)]
 
     compiled = Sample.compile()
-    estimate = compiled.estimate_workspace(max_errors=0)
+    estimate = compiled.estimate_workspace(mode="arrow", max_errors=0)
 
     assert compiled.fields == ("reading",)
     assert estimate.required_bytes > 0
@@ -62,7 +62,7 @@ def test_phase_02_fixed_width_schema_and_python_aliases_compile():
     compiled = Numeric.compile()
     assert compiled.fields == ("u8", "u16", "u32", "u64", "i8", "i64", "f32", "f64", "flag")
     assert Numeric.compile() is compiled
-    assert compiled.estimate_workspace().required_bytes > 0
+    assert compiled.estimate_workspace(mode="arrow").required_bytes > 0
 
 
 def test_schema_cache_can_be_cleared_without_invalidating_snapshot():

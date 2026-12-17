@@ -140,7 +140,7 @@ def prepare(method, workers):
             salary: Annotated[Float64, Range(0.0, 1e9)]
 
         model = Employee.compile()
-        managed = model.estimate_workspace(max_errors=100).required_bytes
+        managed = model.estimate_workspace(mode="arrow", max_errors=100).required_bytes
 
         def run(x):
             r = model.validate_many(x, max_errors=100)

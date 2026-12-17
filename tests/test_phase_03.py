@@ -70,7 +70,7 @@ def test_parallel_arrow_matches_independent_ordered_oracle(parallel_data, worker
     batch, prefix, summary = parallel_data
     schema = Primitive.compile()
     for summarize in (False, True):
-        estimate = schema.estimate_workspace(workers=workers, max_errors=cap, summarize=summarize)
+        estimate = schema.estimate_workspace(mode="arrow", workers=workers, max_errors=cap, summarize=summarize)
         report = schema.validate_many(
             batch, workers=workers, max_errors=cap, summarize=summarize,
             memory_budget=estimate.required_bytes,
@@ -147,7 +147,7 @@ def test_masked_ranges_preserve_sliced_summary_and_workspace(nullable, fragmente
     for workers in (1, 4):
         for cap in (0, 1, 100, 1025):
             options = {"workers": workers, "max_errors": cap, "summarize": True}
-            plan = schema.estimate_workspace(**options)
+            plan = schema.estimate_workspace(mode="arrow", **options)
             with pytest.raises(MemoryBudgetError):
                 schema.validate_many(batch, memory_budget=plan.required_bytes - 1, **options)
             report = schema.validate_many(batch, memory_budget=plan.required_bytes, **options)
@@ -201,13 +201,13 @@ def test_invalid_options_leave_producer_untouched(options):
     with pytest.raises(InvalidOptionError):
         schema.validate_many(Producer(), **options)
     with pytest.raises(InvalidOptionError):
-        schema.estimate_workspace(**options)
+        schema.estimate_workspace(mode="arrow", **options)
 
 
 @pytest.mark.parametrize("cap", [0, 100, 1025])
 def test_arrow_workspace_preflight_and_stable_empty_capacity(cap):
     schema = Primitive.compile()
-    estimate = schema.estimate_workspace(workers=8, summarize=True, max_errors=cap)
+    estimate = schema.estimate_workspace(mode="arrow", workers=8, summarize=True, max_errors=cap)
     assert estimate.effective_workers_upper_bound == 8
     assert "conservative" in estimate.estimate
 

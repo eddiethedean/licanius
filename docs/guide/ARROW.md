@@ -111,7 +111,7 @@ class Event(ValidationModel):
 
 schema = Event.compile()
 table = pa.table({"id": pa.array([1, 0, 1001], type=pa.uint64())})
-capacity = schema.estimate_workspace(workers=4, max_errors=0, summarize=True)
+capacity = schema.estimate_workspace(mode="arrow", workers=4, max_errors=0, summarize=True)
 report = schema.validate_many(table, workers=4, max_errors=0, summarize=True,
                               memory_budget=capacity.required_bytes)
 assert report.requested_workers == 4 and report.effective_workers == 1

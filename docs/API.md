@@ -452,6 +452,22 @@ assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
 
 ### estimate_workspace
 
+In 0.12, pass `mode` explicitly. For example, pass `mode="arrow"` for strict Arrow validation. The 0.12 `CompiledSchema.check_support()` method returns a frozen `SupportResult` with a capability decision and an optional `UnsupportedReason`. It uses the same preparation path as the typed adapters. See [adapter operations and capability checks](ADAPTERS.md#typed-adapters-and-capability-checks).
+
+=== "0.12.0"
+
+    ```text
+    estimate_workspace(
+        *,
+        mode,
+        max_errors=100,
+        workers=1,
+        summarize=False,
+        large_string_cache=False,
+        text_sources=None,
+    ) -> WorkspaceEstimate
+    ```
+
 === "0.11.0 / 0.10.0 / 0.9.0"
 
     ```text

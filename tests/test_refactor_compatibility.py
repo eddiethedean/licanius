@@ -37,7 +37,7 @@ def test_public_types_support_source_lookup_and_original_pickle_names():
         *PHASE_03_EXPORTS, "Dictionary", "RunEndEncoded", "Utf8", "LargeUtf8", "Binary", "LargeBinary",
         "MinLength", "MaxLength", "ExactLength", "MinByteLength", "MaxByteLength", "ExactByteLength",
         "StartsWith", "EndsWith", "Contains", "NonEmptyStr", "NotBlank", "Pattern", "OneOf",
-        "Email", "Url", "Uuid", "JsonDocumentError", "UnsupportedOperationError", "UnsupportedReason",
+        "Email", "Url", "Uuid", "JsonDocumentError", "UnsupportedOperationError", "UnsupportedReason", "SupportResult",
     )
     exact_exports = (
         "Date32", "Date64", "Time32", "Time64", "Timestamp", "Duration",
@@ -119,7 +119,7 @@ SUMMARY = ("summarize", False)
     [
         ("compile", None, (("predicates", ()), ("dataset_rules", ()))),
         ("clear_schema_cache", None, ()),
-        ("estimate_workspace", None, (("max_errors", 100), ("mode", "arrow"), ("workers", 1), SUMMARY, ("large_string_cache", False), ("text_sources", None))),
+        ("estimate_workspace", None, (("mode", Parameter.empty), ("max_errors", 100), ("workers", 1), SUMMARY, ("large_string_cache", False), ("text_sources", None))),
         ("check_schema", "metadata", BASE_OPTIONS),
         ("validate_many", "source", (*BASE_OPTIONS, ("max_batches", None), ("workers", 1), SUMMARY)),
         ("validate_arrow_text", "source", (("text_sources", Parameter.empty), *BASE_OPTIONS, ("max_batches", None), ("workers", 1), SUMMARY)),
@@ -227,7 +227,7 @@ def test_short_workspace_fails_before_row_iteration_or_arrow_export():
     assert not rows.iterated
 
     pa = pytest.importorskip("pyarrow")
-    arrow_estimate = schema.estimate_workspace(max_errors=1)
+    arrow_estimate = schema.estimate_workspace(mode="arrow", max_errors=1)
 
     class ArrowSource:
         exported = False
@@ -249,7 +249,7 @@ def test_arrow_workspace_plan_matches_reserved_prefix_at_cap_boundaries(cap):
     schema = PositiveValue.compile()
     rows = 1_300
     source = pa.table({"x": pa.array([0] * rows, type=pa.uint8())})
-    estimate = schema.estimate_workspace(max_errors=cap)
+    estimate = schema.estimate_workspace(mode="arrow", max_errors=cap)
     report = schema.validate_many(source, max_errors=cap, memory_budget=estimate.required_bytes)
     assert report.managed_bytes == estimate.required_bytes
     assert report.capacities == estimate.categories
@@ -389,7 +389,7 @@ def test_json_workspace_modes_and_normalized_output_are_pinned():
 def test_arrow_report_and_estimate_stay_on_the_public_baseline():
     pa = pytest.importorskip("pyarrow")
     schema = JsonRecord.compile()
-    estimate = schema.estimate_workspace(max_errors=3, summarize=True)
+    estimate = schema.estimate_workspace(mode="arrow", max_errors=3, summarize=True)
     source = pa.table({
         "ident": pa.array([9007199254740993, 9007199254740994], type=pa.uint64()),
         "quantity": pa.array([0, 1], type=pa.uint16()),

@@ -192,7 +192,7 @@ def test_arrow_workspace_reserves_before_export(mixed_oracle):
             pytest.fail("preflight budget rejection must precede export")
 
     for cap in [0, 100, 1025]:
-        plan = schema.estimate_workspace(max_errors=cap, workers=4, summarize=True)
+        plan = schema.estimate_workspace(mode="arrow", max_errors=cap, workers=4, summarize=True)
         assert dict(plan.categories)["text_scratch"] > 0
         with pytest.raises(MemoryBudgetError):
             schema.validate_many(Untouched(), max_errors=cap, workers=4, summarize=True, memory_budget=plan.required_bytes - 1)

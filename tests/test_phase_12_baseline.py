@@ -2,7 +2,6 @@
 
 import base64
 import pickle
-from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated
 
@@ -66,7 +65,7 @@ def test_ordered_migration_and_source_access():
     pa = pytest.importorskip("pyarrow")
     schema = Quantity.compile(dataset_rules=(lc.Monotonic("sequence", lc.FieldRef("qty")),))
     source = iter([{"qty": 3}, {"qty": 0}, {"qty": -1}])
-    if version("licanius").startswith("0.11."):
+    if not hasattr(schema, "check_support"):
         with pytest.raises(lc.UnsupportedInputError):
             schema.validate_rows(source, max_errors=0)
     else:

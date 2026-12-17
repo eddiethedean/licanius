@@ -100,7 +100,7 @@ def test_seeded_oracle_across_transports(cap, workers):
     expected = oracle(rows)
     schema = Event.compile(dataset_rules=RULES)
     opts = dict(max_errors=cap, workers=workers, summarize=True)
-    estimate = schema.estimate_workspace(**opts)
+    estimate = schema.estimate_workspace(mode="arrow", **opts)
     whole = batch([(0, 0, 0), *rows]).slice(1)
     parts = [whole.slice(i, 17) for i in range(0, len(rows), 17)]
     parts.insert(2, batch([]))
@@ -239,7 +239,7 @@ def test_preflight_limits_and_concurrent_reuse():
         def __arrow_c_stream__(self):
             pytest.fail("exported source during preflight")
 
-    estimate = schema.estimate_workspace(max_errors=0)
+    estimate = schema.estimate_workspace(mode="arrow", max_errors=0)
     with pytest.raises(lc.MemoryBudgetError) as err:
         schema.validate_many(Untouched(), max_errors=0, memory_budget=estimate.required_bytes - 1)
     assert (err.value.required_bytes, err.value.budget_bytes) == (
@@ -251,9 +251,14 @@ def test_preflight_limits_and_concurrent_reuse():
         (schema.coerce_json, b"", {}), (schema.validate_arrow_text, Untouched(), {"text_sources": {"seq": lc.Utf8}}),
         (schema.coerce_arrow_text, Untouched(), {"text_sources": {"seq": lc.Utf8}, "max_output_bytes": 0, "max_batches": 1}),
     ):
-        with pytest.raises(lc.UnsupportedInputError):
-            method(source, **opts)
-    with pytest.raises(lc.InvalidOptionError):
+        result = method(source, **opts)
+        if isinstance(result, tuple):
+            report, output = result
+            assert output is None
+        else:
+            report = result
+        assert report.unsupported.feature == "ordered_dataset"
+    with pytest.raises(lc.UnsupportedOperationError):
         schema.estimate_workspace(mode="rows")
     assert schema.check_schema(LAYOUT).valid
     with pytest.raises(lc.SchemaMismatchError):
@@ -620,7 +625,7 @@ def test_decimal_keys_and_sums_against_seeded_integer_oracle(width, precision):
         for workers, source in ((1, ArrayOnly(whole)), (64, StreamOnly(
                 pa.RecordBatchReader.from_batches(whole.schema, parts)))):
             options = dict(workers=workers, max_errors=cap, summarize=True)
-            estimate = schema.estimate_workspace(**options)
+            estimate = schema.estimate_workspace(mode="arrow", **options)
             report = schema.validate_many(source, memory_budget=estimate.required_bytes, **options)
             assert report.rows_examined == len(keys) and report.error_count == len(expected)
             assert not report.valid and report.truncated == (cap < len(expected))

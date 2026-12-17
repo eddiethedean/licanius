@@ -436,7 +436,7 @@ def test_large_cap_exact_budget_and_million_row_prefix(workers):
         pa.DictionaryArray.from_arrays(pa.repeat(pa.scalar(0, type=pa.int16()), rows), pa.array([0], type=pa.uint8())),
         runs([rows], [8.0], value_type=pa.float64()),
     ], names=["number", "age", "score"])
-    estimate = schema.estimate_workspace(workers=workers, max_errors=cap, summarize=True)
+    estimate = schema.estimate_workspace(mode="arrow", workers=workers, max_errors=cap, summarize=True)
     report = schema.validate_many(encoded, workers=workers, max_errors=cap, summarize=True,
                                   memory_budget=estimate.required_bytes)
     assert report.error_count == 3 * rows and report.truncated
@@ -458,7 +458,7 @@ def test_large_cap_exact_budget_and_million_row_prefix(workers):
 
     short = encoded.slice(0, 100)
     cap = 1_000_000
-    estimate = schema.estimate_workspace(workers=workers, max_errors=cap)
+    estimate = schema.estimate_workspace(mode="arrow", workers=workers, max_errors=cap)
     assert estimate.required_bytes < 64 * 1024**2
 
     class Unavailable:
@@ -546,7 +546,7 @@ def test_large_cap_structural_report_keeps_exact_count_and_detail():
     schema = model(Annotated[UInt8, Dictionary(Int16)]).compile()
     cap = 1_000_000
     wrong = batch(dictionary([0], [1], pa.int32()))
-    estimate = schema.estimate_workspace(max_errors=cap)
+    estimate = schema.estimate_workspace(mode="arrow", max_errors=cap)
     with pytest.raises(MemoryBudgetError) as error:
         schema.validate_many(wrong, max_errors=cap, memory_budget=estimate.required_bytes)
     with pytest.raises(SchemaMismatchError) as mismatch:

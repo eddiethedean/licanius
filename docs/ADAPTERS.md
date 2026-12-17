@@ -106,7 +106,7 @@ A valid schema can ask for something a particular adapter cannot do. In 0.12, va
 | `invalid` | `False` | Exact positive integer | Complete scan with data findings |
 | `unsupported` | `False` | `None` | The adapter could not run the requested checks |
 
-For `unsupported`, set `rows_examined=0`, `errors=()`, `truncated=False` and `failure_summary=None`. Report zero scan workers and zero reserved scan bytes. Carry one bounded, value-free reason in `report.unsupported` with adapter, operation, stable feature code and optional schema path or rule ID. Choose the first blocker in documented declaration order, independently of `max_errors`. A capability gap never consumes a data finding slot. `raise_for_errors()` raises a dedicated subclass of `UnsupportedInputError` carrying this report. Normalization returns `(report, None)`.
+For `unsupported`, set `rows_examined=0`, `errors=()`, `truncated=False` and `failure_summary=None`. Report zero scan workers and zero reserved scan bytes. Carry one bounded, value-free reason in `report.unsupported` with adapter, operation, stable feature code and optional schema path or rule ID. Check operation-wide restrictions first, including ordered rules in declaration order. Check field restrictions in schema order, visiting nested leaves depth first. The first blocker is independent of `max_errors`. A capability gap never consumes a data finding slot. `raise_for_errors()` raises a dedicated subclass of `UnsupportedInputError` carrying this report. Normalization returns `(report, None)`.
 
 Run the planned 0.12 workflow below with the model above. Check a successful record, the same invalid orders on each adapter and an unsupported request with a zero detail cap.
 

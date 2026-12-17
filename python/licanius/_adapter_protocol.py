@@ -141,6 +141,18 @@ class WorkspaceData(TypedDict):
     effective_workers_upper_bound: int
 
 
+class UnsupportedPayload(TypedDict):
+    unsupported: str
+    path: Path | None
+    rule_id: str | None
+
+
+class FailurePayload(TypedDict):
+    failure: str
+    detail: SchemaData | tuple[int | None, int] | tuple[str, int] | str | None
+    cause: BaseException | None
+
+
 @dataclass(frozen=True, slots=True)
 class Failure:
     """An operational failure with typed details, independent of the caller's exceptions."""
@@ -160,7 +172,7 @@ _Result_co = TypeVar("_Result_co", covariant=True)
 class Prepare(Protocol[_Result_co]):
     def __call__(
         self, schema: SchemaDescription, options: Mapping[str, OptionValue], /
-    ) -> _Result_co | Unsupported | Failure: ...
+    ) -> _Result_co | Unsupported | UnsupportedPayload | Failure | FailurePayload: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,13 +181,13 @@ class Adapter:
 
     name: AdapterName
     version: int
-    validate: Prepare[Callable[[object], ValidationData | Failure]]
-    validate_one: Prepare[Callable[[object], ValidationData | Failure]] | None = None
-    coerce: Prepare[Callable[[object], tuple[ValidationData, object | None] | Failure]] | None = None
-    validate_text: Prepare[Callable[[object], ValidationData | Failure]] | None = None
-    coerce_text: Prepare[Callable[[object], tuple[ValidationData, object | None] | Failure]] | None = None
-    check_schema: Prepare[Callable[[object], SchemaData | Failure]] | None = None
-    estimate_workspace: Prepare[Callable[[], WorkspaceData | Failure]] | None = None
+    validate: Prepare[Callable[[object], ValidationData | Failure | FailurePayload]]
+    validate_one: Prepare[Callable[[object], ValidationData | Failure | FailurePayload]] | None = None
+    coerce: Prepare[Callable[[object], tuple[ValidationData, object | None] | Failure | FailurePayload]] | None = None
+    validate_text: Prepare[Callable[[object], ValidationData | Failure | FailurePayload]] | None = None
+    coerce_text: Prepare[Callable[[object], tuple[ValidationData, object | None] | Failure | FailurePayload]] | None = None
+    check_schema: Prepare[Callable[[object], SchemaData | Failure | FailurePayload]] | None = None
+    estimate_workspace: Prepare[Callable[[], WorkspaceData | Failure | FailurePayload]] | None = None
 
 
 def incompatible_adapter(adapter: Adapter, expected: AdapterName) -> str | None:

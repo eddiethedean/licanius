@@ -95,7 +95,7 @@ def test_installed_ledger_and_both_protocols(protocol, cap):
     batch = ledger([0, 0, -1, 1], [125, 125, 3, 2]).slice(1)
     empty = batch.slice(0, 0)
     source = source_for(protocol, [batch] if protocol == "array" else [batch.slice(0, 1), empty, batch.slice(1)])
-    plan = schema.estimate_workspace(max_errors=cap, summarize=True)
+    plan = schema.estimate_workspace(mode="arrow", max_errors=cap, summarize=True)
     report = schema.validate_many(source, max_errors=cap, summarize=True, memory_budget=plan.required_bytes)
     assert report.rows_examined == report.error_count == 3
     assert report.managed_bytes == plan.required_bytes == sum(dict(report.capacities).values())
@@ -315,7 +315,7 @@ def test_exact_metadata_mismatch_before_pulling_rows(protocol, actual):
 def test_date_alias_hint_and_domain_parity():
     wrong = pa.schema([("value", pa.date64())])
     alias, explicit = schema_for(date), schema_for(lc.Date32)
-    assert alias.estimate_workspace() == explicit.estimate_workspace()
+    assert alias.estimate_workspace(mode="arrow") == explicit.estimate_workspace(mode="arrow")
     assert alias.check_schema(wrong).issues[0].annotation_alias == "date"
     assert explicit.check_schema(wrong).issues[0].annotation_alias is None
     batch = pa.record_batch([pa.array([date(2000, 2, 29)], type=pa.date32())], names=["value"])
@@ -405,7 +405,7 @@ def test_slices_parallel_prefix_caps_and_concurrent_calls():
     ) if i % divisor == 0]
     for workers in (1, 2, 4, 8):
         for cap in (0, 1, 100, 1024, 1025):
-            plan = schema.estimate_workspace(workers=workers, max_errors=cap, summarize=True)
+            plan = schema.estimate_workspace(mode="arrow", workers=workers, max_errors=cap, summarize=True)
             report = schema.validate_many(data, workers=workers, summarize=True, max_errors=cap,
                                           memory_budget=plan.required_bytes)
             assert report.error_count == len(expected)
@@ -436,7 +436,7 @@ def test_mixed_encoded_sibling_and_budget_before_export():
         pa.DictionaryArray.from_arrays(pa.array([0], type=pa.int16()), pa.array([-1], type=pa.int64())),
     ], names=["date", "name_id"])
     schema = Mixed.compile()
-    plan = schema.estimate_workspace()
+    plan = schema.estimate_workspace(mode="arrow")
 
     class Uncalled:
         def __arrow_c_array__(self):
@@ -611,7 +611,7 @@ def test_sliced_tick_ranges_with_and_without_summary(cap):
     schema = Ranges.compile()
     for summarize in (False, True):
         source = source_for("stream", [batch.slice(0, 290), batch.slice(290, 0), batch.slice(290)])
-        estimate = schema.estimate_workspace(max_errors=cap, summarize=summarize)
+        estimate = schema.estimate_workspace(mode="arrow", max_errors=cap, summarize=summarize)
         report = schema.validate_many(source, max_errors=cap, summarize=summarize,
                                       memory_budget=estimate.required_bytes)
         assert report.error_count == len(expected)

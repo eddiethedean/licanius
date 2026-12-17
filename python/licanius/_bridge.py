@@ -7,7 +7,8 @@ import typing
 
 import licanius as _api
 
-from . import _native
+if typing.TYPE_CHECKING:
+    from . import _native
 
 
 def _option_int(name: str, value: object) -> int:
@@ -76,28 +77,30 @@ def _capacities(
     return tuple(capacities)
 
 
-def _workspace_estimate_from_native(data: _native._WorkspaceData, mode: str, workers: int) -> _api.WorkspaceEstimate:
-    bound = data["effective_workers_upper_bound"]
-    assumptions: tuple[str, ...]
+def _workspace_assumptions(mode: str, workers: int, estimate: str, ordered: bool) -> tuple[str, ...]:
     if mode.startswith("json"):
-        assumptions = ("Native JSON scanning is serial",)
-    elif not mode.startswith("arrow"):
-        assumptions = ("Python record traversal is serial",)
-    elif data.get("dataset_bytes"):
-        assumptions = ("Ordered dataset validation is serial for every requested worker count",)
-    elif data["estimate"] == "exact_for_nested_serial_traversal":
-        assumptions = ("Nested Arrow traversal is serial for every requested worker count",)
-    elif workers == 1:
-        assumptions = ("One requested Arrow partition",)
-    else:
-        assumptions = (
-            "Reserve for the requested maximum before Arrow export",
-            "Effective Arrow partitions depend on host availability and per-batch work",
-        )
+        return ("Native JSON scanning is serial",)
+    if not mode.startswith("arrow"):
+        return ("Python record traversal is serial",)
+    if ordered:
+        return ("Ordered dataset validation is serial for every requested worker count",)
+    if estimate == "exact_for_nested_serial_traversal":
+        return ("Nested Arrow traversal is serial for every requested worker count",)
+    if workers == 1:
+        return ("One requested Arrow partition",)
+    return (
+        "Reserve for the requested maximum before Arrow export",
+        "Effective Arrow partitions depend on host availability and per-batch work",
+    )
+
+
+def _workspace_estimate_from_native(data: _native._WorkspaceData, mode: str, workers: int) -> _api.WorkspaceEstimate:
+    estimate = data["estimate"]
     return _api.WorkspaceEstimate(
         data["required_bytes"],
         _capacities(data, rows=not mode.startswith("arrow"), json_mode=mode.startswith("json")),
-        data["estimate"], workers, bound, assumptions,
+        estimate, workers, data["effective_workers_upper_bound"],
+        _workspace_assumptions(mode, workers, estimate, bool(data.get("dataset_bytes"))),
     )
 
 
@@ -216,6 +219,8 @@ def _bounded_error_text(error: BaseException) -> str:
 def _translate_native_error(
     error: BaseException, *, annotation_aliases: tuple[str | None, ...] = (),
 ) -> _api.LicaniusError:
+    from . import _native
+
     if isinstance(error, _native.NativeJsonDocumentError):
         return _api.JsonDocumentError(
             getattr(error, "code", "invalid_json"),

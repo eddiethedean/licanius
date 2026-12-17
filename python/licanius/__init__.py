@@ -8,8 +8,9 @@ from typing import TYPE_CHECKING, Annotated, Literal, cast
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-from . import _native as _native
+    from . import _native
 from . import _providers, _schema_cache
+from . import _adapter_routes
 from ._adapter_protocol import AdapterName, OperationName, SchemaDescription
 from ._dataset import DatasetRule, GroupCount, GroupSum, Monotonic, SequenceStep, lower_dataset_rules
 from ._predicates import AllOf, AnyOf, Compare, FieldRef, ItemPredicate, Not, RowPredicate, lower_predicates
@@ -165,6 +166,12 @@ class UnsupportedReason:
 
 
 @dataclass(frozen=True, slots=True)
+class SupportResult:
+    supported: bool
+    reason: UnsupportedReason | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ValidationIssue:
     row: int
     field_index: int | None
@@ -196,7 +203,9 @@ class ValidationIssue:
 
     def render_path(self) -> str:
         """Render the typed path with escaping and a 256-byte UTF-8 limit."""
-        return _native.render_issue_path(self.path, self.path_truncated)
+        from ._providers import render_issue_path
+
+        return render_issue_path(self.path, self.path_truncated)
 
 
 @dataclass(frozen=True, slots=True)
@@ -607,11 +616,124 @@ class CompiledSchema:
     def __delattr__(self, name: str) -> None:
         raise AttributeError("CompiledSchema instances are immutable")
 
+    @property
+    def records(self) -> _adapter_routes.RecordsOperations:
+        return _adapter_routes.RecordsOperations(self)
+
+    @property
+    def arrow(self) -> _adapter_routes.ArrowOperations:
+        return _adapter_routes.ArrowOperations(self)
+
+    @property
+    def json(self) -> _adapter_routes.JsonOperations:
+        return _adapter_routes.JsonOperations(self)
+
+    def check_support(
+        self, *, adapter: AdapterName, operation: OperationName = "validate", **options: object,
+    ) -> SupportResult:
+        """Check schema and operation support without consulting any source."""
+        return _adapter_routes.check_support(self, adapter, operation, options)
+
     def estimate_workspace(
         self,
         *,
+        mode: str,
         max_errors: int = 100,
-        mode: str = "arrow",
+        workers: int = 1,
+        summarize: bool = False,
+        large_string_cache: bool = False,
+        text_sources: dict[str, type[Utf8] | type[LargeUtf8]] | None = None,
+    ) -> WorkspaceEstimate:
+        return _adapter_routes.estimate_workspace(
+            self, mode, max_errors, workers, summarize, large_string_cache, text_sources,
+        )
+
+    def check_schema(
+        self,
+        metadata: object,
+        *,
+        max_errors: int = 100,
+        memory_budget: int = 64 * 1024**2,
+    ) -> SchemaReport:
+        return self.arrow.check_schema(metadata, max_errors=max_errors, memory_budget=memory_budget)
+
+    def validate_many(
+        self,
+        source: object,
+        *,
+        max_errors: int = 100,
+        memory_budget: int = 64 * 1024**2,
+        max_batches: int | None = None,
+        workers: int = 1,
+        summarize: bool = False,
+    ) -> ValidationReport:
+        return self.arrow.validate(source, max_errors=max_errors, memory_budget=memory_budget, max_batches=max_batches, workers=workers, summarize=summarize)
+
+    def validate_arrow_text(
+        self,
+        source: object,
+        *,
+        text_sources: dict[str, type[Utf8] | type[LargeUtf8]],
+        max_errors: int = 100,
+        memory_budget: int = 64 * 1024**2,
+        max_batches: int | None = None,
+        workers: int = 1,
+        summarize: bool = False,
+    ) -> ValidationReport:
+        """Check explicitly selected Arrow text columns without materializing output."""
+        return self.arrow.validate_text(source, text_sources=text_sources, max_errors=max_errors, memory_budget=memory_budget, max_batches=max_batches, workers=workers, summarize=summarize)
+
+    def coerce_arrow_text(
+        self,
+        source: object,
+        *,
+        text_sources: dict[str, type[Utf8] | type[LargeUtf8]],
+        max_output_bytes: int,
+        max_batches: int,
+        max_errors: int = 100,
+        memory_budget: int = 64 * 1024**2,
+        workers: int = 1,
+        summarize: bool = False,
+    ) -> tuple[ValidationReport, object | None]:
+        """Return a report and an atomically validated PyArrow table, or None on findings."""
+        return self.arrow.coerce_text(source, text_sources=text_sources, max_output_bytes=max_output_bytes, max_batches=max_batches, max_errors=max_errors, memory_budget=memory_budget, workers=workers, summarize=summarize)
+
+    def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False, summarize: bool = False) -> ValidationReport:
+        return self.records.validate_one(row, max_errors=max_errors, memory_budget=memory_budget, coerce=coerce, summarize=summarize)
+
+    def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> ValidationReport:
+        return self.records.validate(rows, max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, coerce=coerce, summarize=summarize)
+
+    def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, summarize: bool = False) -> tuple[ValidationReport, list[dict[str, object]] | None]:
+        return self.records.coerce(rows, max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, summarize=summarize)
+
+    def validate_json(
+        self,
+        source: object,
+        *,
+        max_errors: int = 100,
+        memory_budget: int = 64 * 1024**2,
+        max_rows: int | None = None,
+        coerce: bool = False,
+    ) -> ValidationReport:
+        return self.json.validate(source, max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, coerce=coerce)
+
+    def coerce_json(
+        self,
+        source: object,
+        *,
+        max_errors: int = 100,
+        memory_budget: int = 64 * 1024**2,
+        max_rows: int | None = None,
+        large_string_cache: bool = False,
+    ) -> tuple[ValidationReport, list[dict[str, object]] | None]:
+        return self.json.coerce(source, max_errors=max_errors, memory_budget=memory_budget, max_rows=max_rows, large_string_cache=large_string_cache)
+
+    def _combined_estimate_workspace(
+        self,
+        *,
+        max_errors: int = 100,
+        mode: str,
         workers: int = 1,
         summarize: bool = False,
         large_string_cache: bool = False,
@@ -655,7 +777,7 @@ class CompiledSchema:
             raise _translate_native_error(error) from error
         return _workspace_estimate_from_native(data, mode, workers)
 
-    def check_schema(
+    def _combined_check_schema(
         self,
         metadata: object,
         *,
@@ -674,7 +796,7 @@ class CompiledSchema:
         except Exception as error:
             raise _translate_native_error(error, annotation_aliases=self._annotation_aliases) from error
 
-    def validate_many(
+    def _combined_validate_many(
         self,
         source: object,
         *,
@@ -701,7 +823,7 @@ class CompiledSchema:
             raise _translate_native_error(error, annotation_aliases=self._annotation_aliases) from error
         return _report_from_native(data)
 
-    def validate_arrow_text(
+    def _combined_validate_arrow_text(
         self,
         source: object,
         *,
@@ -718,7 +840,7 @@ class CompiledSchema:
         )
         return report
 
-    def coerce_arrow_text(
+    def _combined_coerce_arrow_text(
         self,
         source: object,
         *,
@@ -765,7 +887,7 @@ class CompiledSchema:
             raise _translate_native_error(error, annotation_aliases=self._annotation_aliases) from error
         return _report_from_native(data), output
 
-    def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False, summarize: bool = False) -> ValidationReport:
+    def _combined_validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, coerce: bool = False, summarize: bool = False) -> ValidationReport:
         _summary_option(summarize)
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
@@ -781,7 +903,7 @@ class CompiledSchema:
             raise _translate_native_error(error) from error
         return _report_from_native(data)
 
-    def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> ValidationReport:
+    def _combined_validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> ValidationReport:
         _summary_option(summarize)
         cap = _option_int("max_errors", max_errors)
         budget = _option_int("memory_budget", memory_budget)
@@ -804,7 +926,7 @@ class CompiledSchema:
             raise _translate_native_error(error) from error
         return _report_from_native(data)
 
-    def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, summarize: bool = False) -> tuple[ValidationReport, list[dict[str, object]] | None]:
+    def _combined_coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = 64 * 1024**2, max_rows: int | None = None, summarize: bool = False) -> tuple[ValidationReport, list[dict[str, object]] | None]:
         if type(rows) is not list:
             raise UnsupportedInputError("coerce_rows requires an exact list of dictionaries")
         _summary_option(summarize)
@@ -826,7 +948,7 @@ class CompiledSchema:
             raise _translate_native_error(error) from error
         return _report_from_native(data), output
 
-    def validate_json(
+    def _combined_validate_json(
         self,
         source: object,
         *,
@@ -855,7 +977,7 @@ class CompiledSchema:
             raise _translate_native_error(error) from error
         return _report_from_native(data)
 
-    def coerce_json(
+    def _combined_coerce_json(
         self,
         source: object,
         *,
@@ -952,6 +1074,6 @@ __all__ = [
     "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat", "PositiveInt", "NonNegativeInt",
     "NegativeInt", "NonPositiveInt", "ValidationReport",
     "ValidationIssue", "FailureCount", "SchemaReport", "SchemaIssue", "WorkspaceEstimate", "LicaniusError",
-    "SchemaError", "InvalidOptionError", "UnsupportedInputError", "UnsupportedOperationError", "UnsupportedReason", "SchemaMismatchError",
+    "SchemaError", "InvalidOptionError", "UnsupportedInputError", "UnsupportedOperationError", "UnsupportedReason", "SupportResult", "SchemaMismatchError",
     "MemoryBudgetError", "CountOverflowError", "ProducerError", "ValidationError", "LimitExceededError",
 ]

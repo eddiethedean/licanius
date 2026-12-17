@@ -249,7 +249,7 @@ def prepare_case(args):
             from importlib.metadata import version
 
             metadata["licanius_version"] = version("licanius")
-            estimate = schema.estimate_workspace(max_errors=100)
+            estimate = schema.estimate_workspace(mode="arrow", max_errors=100)
             metadata["managed_bytes"] = estimate.required_bytes
             metadata["managed_capacities"] = dict(estimate.categories)
         return check, expected, metadata

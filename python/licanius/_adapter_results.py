@@ -5,13 +5,21 @@ from __future__ import annotations
 from sys import maxsize
 from typing import NoReturn, TypeGuard, cast
 
+import licanius as lc
+
 from . import FailureCount, UnsupportedReason, ValidationIssue, ValidationReport
 from ._adapter_protocol import (
     AdapterName,
+    Failure,
+    FailurePayload,
     IssueData,
     OperationName,
+    SchemaData,
+    SchemaIssueData,
     Unsupported,
+    UnsupportedPayload,
     ValidationData,
+    WorkspaceData,
 )
 from ._bridge import _issue_factory
 
@@ -122,11 +130,7 @@ def report_from_payload(value: object, cap: int) -> ValidationReport:
         issues.append(issue)
         previous = issue.row
     capacities = payload["capacities"]
-    if type(capacities) is not tuple or len(capacities) > 64 or any(
-        type(item) is not tuple or len(item) != 2
-        or not _code(item[0]) or not _integer(item[1], maxsize)
-        for item in capacities
-    ):
+    if not _capacities(capacities):
         _invalid("capacities")
     managed = payload["managed_bytes"]
     requested, effective = payload["requested_workers"], payload["effective_workers"]
@@ -148,17 +152,23 @@ def report_from_payload(value: object, cap: int) -> ValidationReport:
     )
 
 
-def unsupported_report(
+def unsupported_reason(
     adapter: AdapterName, operation: OperationName, reason: Unsupported,
-) -> ValidationReport:
+) -> UnsupportedReason:
     if not _code(reason.feature) or (reason.path is not None and not _path(reason.path)):
         _invalid("unsupported reason")
     if reason.rule_id is not None and not _rule_id(reason.rule_id):
         _invalid("unsupported rule ID")
+    return UnsupportedReason(adapter, operation, reason.feature, reason.path, reason.rule_id)
+
+
+def unsupported_report(
+    adapter: AdapterName, operation: OperationName, reason: Unsupported,
+) -> ValidationReport:
     return ValidationReport(
         0, None, (), False, False, 0, (),
         requested_workers=0, effective_workers=0,
-        unsupported=UnsupportedReason(adapter, operation, reason.feature, reason.path, reason.rule_id),
+        unsupported=unsupported_reason(adapter, operation, reason),
     )
 
 
@@ -170,3 +180,120 @@ def normalized_from_payload(value: object, cap: int) -> tuple[ValidationReport, 
     if (output is not None) != scanned.valid:
         _invalid("normalization output")
     return scanned, output
+
+
+def _capacities(value: object) -> TypeGuard[tuple[tuple[str, int], ...]]:
+    return type(value) is tuple and len(value) <= 64 and all(
+        type(item) is tuple and len(item) == 2
+        and _code(item[0]) and _integer(item[1], maxsize)
+        for item in value
+    )
+
+
+def schema_report_from_payload(
+    value: object, cap: int, aliases: tuple[str | None, ...],
+) -> lc.SchemaReport:
+    if type(value) is not dict or value.keys() != SchemaData.__required_keys__:
+        _invalid("schema report fields")
+    data = cast(SchemaData, value)
+    count, items = data["issue_count"], data["issues"]
+    if (
+        not _integer(count, COUNT_MAX) or type(items) is not tuple
+        or len(items) > count or len(items) > cap
+        or not _integer(data["managed_bytes"], maxsize)
+        or not _capacities(data["capacities"])
+    ):
+        _invalid("schema report counts")
+    issues = []
+    for item in items:
+        if type(item) is not dict or item.keys() != SchemaIssueData.__required_keys__:
+            _invalid("schema issue fields")
+        index = item["declaration_index"]
+        if not (
+            _coordinates(index, item["name"], item["code"])
+            and (item["source_index"] is None or _integer(item["source_index"], FIELD_MAX))
+            and all(name is None or _text(name, 1024) for name in (item["expected_type"], item["actual_type"]))
+        ):
+            _invalid("schema issue coordinates")
+        alias = (
+            aliases[index] if index is not None and index < len(aliases)
+            and item["code"] == "physical_type" else None
+        )
+        issues.append(lc.SchemaIssue(**item, annotation_alias=alias))
+    return lc.SchemaReport(count, tuple(issues), count == 0, count > len(issues), data["managed_bytes"], data["capacities"])
+
+
+def workspace_from_payload(value: object, mode: str, workers: int) -> lc.WorkspaceEstimate:
+    from ._bridge import _workspace_assumptions
+
+    if type(value) is not dict or value.keys() != WorkspaceData.__required_keys__:
+        _invalid("workspace fields")
+    data = cast(WorkspaceData, value)
+    bound = data["effective_workers_upper_bound"]
+    if (
+        not _integer(data["required_bytes"], maxsize)
+        or not _integer(bound, workers) or bound < 1
+        or not _capacities(data["capacities"])
+        or not _code(data["estimate"])
+    ):
+        _invalid("workspace counts")
+    return lc.WorkspaceEstimate(
+        data["required_bytes"], data["capacities"], data["estimate"], workers, bound,
+        _workspace_assumptions(mode, workers, data["estimate"], "dataset_rules" in dict(data["capacities"])),
+    )
+
+
+def raise_failure(failure: Failure, cap: int = 0, aliases: tuple[str | None, ...] = ()) -> NoReturn:
+    from ._bridge import _bounded_error_text
+
+    code, detail = failure.code, failure.detail
+    error: BaseException
+    text = _bounded_error_text(Exception(detail)) if type(detail) is str else code
+    if code == "unsupported_input":
+        error = lc.UnsupportedInputError(text)
+    elif code == "invalid_option":
+        error = lc.InvalidOptionError(text)
+    elif code == "invalid_schema":
+        error = lc.SchemaError(text)
+    elif code == "producer":
+        error = lc.ProducerError(text)
+    elif code == "count_overflow":
+        error = lc.CountOverflowError(text)
+    elif code == "schema_mismatch":
+        error = lc.SchemaMismatchError(schema_report_from_payload(detail, cap, aliases))
+    elif code == "memory_budget" and type(detail) is tuple and len(detail) == 2 and (
+        detail[0] is None or _integer(detail[0], maxsize)
+    ) and _integer(detail[1], maxsize):
+        error = lc.MemoryBudgetError(detail[0], detail[1])
+    elif code in ("limit", "json_document") and type(detail) is tuple and len(detail) == 2 and (
+        _code(detail[0]) and _integer(detail[1], maxsize)
+    ):
+        error = (
+            lc.LimitExceededError(detail[0], detail[1]) if code == "limit"
+            else lc.JsonDocumentError(detail[0], detail[1])
+        )
+    else:
+        error = TypeError("invalid adapter failure")
+    raise error from failure.cause
+
+
+
+def preparation_rejection(value: object) -> Unsupported | None:
+    if isinstance(value, Unsupported):
+        return value
+    if type(value) is dict and value.keys() == UnsupportedPayload.__required_keys__:
+        payload = cast(UnsupportedPayload, value)
+        return Unsupported(payload["unsupported"], payload["path"], payload["rule_id"])
+    return None
+
+
+def operational_failure(value: object) -> Failure | None:
+    if isinstance(value, Failure):
+        return value
+    if type(value) is dict and value.keys() == FailurePayload.__required_keys__:
+        payload = cast(FailurePayload, value)
+        code, detail, cause = payload["failure"], payload["detail"], payload["cause"]
+        if not _code(code) or (cause is not None and not isinstance(cause, BaseException)):
+            _invalid("failure fields")
+        return Failure(code, detail, cause)
+    return None
