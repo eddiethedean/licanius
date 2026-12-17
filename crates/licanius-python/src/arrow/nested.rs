@@ -109,13 +109,11 @@ pub(super) fn validate_many(
         request.metadata.max_errors,
         request.summarize,
     )?;
-    let required = workspace_estimate.required_bytes;
+    let base = workspace_estimate.required_bytes;
     let budget = request.metadata.memory_budget;
-    if required > budget {
-        return Err(memory_budget_error(py, required, budget));
-    }
-    let dataset =
-        DatasetScan::reserve(py, compiled, nested.root_field_count(), required, &request)?;
+    // Even a budget below the base reservation must report the full call size.
+    let dataset = DatasetScan::reserve(py, compiled, nested.root_field_count(), base, &request)?;
+    let required = DatasetScan::combined_capacity(py, dataset.as_ref(), base, budget)?;
     let schema_issues = reserve_schema_issues(request.metadata.max_errors)
         .map_err(|_| memory_budget_error(py, required, budget))?;
     let mut workspace = Workspace::new(

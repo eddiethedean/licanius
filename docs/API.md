@@ -132,8 +132,11 @@ A false predicate reports `predicate_failed`. A final unknown with the fail poli
 
 ## Ordered dataset rules in the 0.11 candidate
 
-Pass an ordered tuple to `Model.compile(dataset_rules=...)` and validate with
-`validate_many` over a CPU Arrow batch, table or stream. Rules apply to the
+The candidate adds `Model.compile(*, predicates=(), dataset_rules=())`.
+Pass an ordered tuple of up to 128 dataset rules. A nonempty tuple creates
+a separate snapshot. Rule IDs must be unique across all three scopes.
+
+Use `validate_many` over a CPU Arrow batch, table or stream. Rules apply to the
 producer's logical order across batch boundaries. Use one-segment `FieldRef`
 references with the external Arrow field names. Group declarations take an
 ordered tuple of distinct nonnullable keys.
@@ -145,10 +148,19 @@ ordered tuple of distinct nonnullable keys.
 | `GroupCount(rule_id, *, by, lower=None, upper=None)` | Check inclusive group size bounds on the group's final row. |
 | `GroupSum(rule_id, field, *, by, lower=None, upper=None, on_null="skip")` | Check inclusive exact totals on the group's final row. Use `Coefficient` for decimal bounds at the column's scale. |
 
-Read `ValidationIssue.rule_id` for the failed declaration. Use
-`estimate_workspace(mode="arrow")` with the same cap and summary settings as
-validation. Dataset rules reserve one serial scan. See the supported types,
-null policies, and cross-batch example in the [ordered dataset plan](phases/0.11.md).
+Read `ValidationIssue.rule_id` for the failed declaration. A missing or invalid
+key or a decrease in key order discards the open group and disables checks
+for that key tuple for the rest of the call. Earlier findings remain in the
+report. See the [ordered dataset plan](phases/0.11.md) for the supported
+types, null policies, diagnostic order and cross-batch example.
+
+With dataset rules, `check_schema` only verifies metadata. Record, JSON and
+Arrow text routes raise `UnsupportedInputError`. Only the `arrow` workspace
+mode is available. Use the same cap and summary settings as validation.
+The estimate includes fixed state under `dataset_rules`, both detail buffers
+under `sample_records` and summary counters under `failure_summary` when enabled.
+Execution is serial at every cap. The report preserves the requested worker
+ceiling and shows one effective worker for nonempty input or zero for empty input.
 
 ## CompiledSchema
 

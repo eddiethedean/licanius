@@ -89,7 +89,7 @@ def oracle(rows):
     return [(row, field, code, rule) for row, _, field, code, rule in sorted(findings, key=lambda item: item[:2])]
 
 
-@pytest.mark.parametrize("cap", [0, 1, 100, 1024, 1025])
+@pytest.mark.parametrize("cap", [0, 1, 100, 1024, 1025, 4096])
 @pytest.mark.parametrize("workers", [1, 4, 64])
 def test_seeded_oracle_across_transports(cap, workers):
     randomizer = random.Random(116)
@@ -145,6 +145,8 @@ def test_wide_integer_differences_and_totals():
     batches = [batch([(1, maximum, 0), (1, maximum, 0)]), batch([(1, 0, 0)])]
     report = schema.validate_many(pa.RecordBatchReader.from_batches(LAYOUT, batches))
     assert [(e.row, e.rule_id) for e in report.errors] == [(1, "negative"), (1, "plus"), (2, "plus")]
+    below = Event.compile(dataset_rules=(lc.GroupSum("sum", ref("seq"), by=KEY, upper=2 * maximum - 1),))
+    assert observed(below.validate_many(batches[0])) == [(1, None, "group_sum_bounds", "sum")]
 
 
 @pytest.mark.parametrize("scale", [2, -2])
@@ -170,6 +172,9 @@ def test_decimal256_widening_and_cancellation(scale, sign):
 
     assert schema(coefficient).validate_many(arrow).valid
     assert schema(2 * coefficient).validate_many(arrow.slice(0, 2)).valid
+    assert observed(schema(2 * coefficient - 1).validate_many(arrow.slice(0, 2))) == [
+        (1, None, "group_sum_bounds", "total"),
+    ]
     assert observed(schema(coefficient + 1).validate_many(arrow)) == [(2, None, "group_sum_bounds", "total")]
 
 
@@ -213,10 +218,12 @@ def test_mixed_scopes_and_closure_order():
     report = schema.validate_many(first)
     assert observed(report) == expected
     assert [e.path for e in report.errors] == [(), ("products", 0), ("products", 0, "price"), (), (), (), ()]
+    passing = pa.RecordBatch.from_pylist([dict(key=2, seq=10, limit=10, products=[])], schema=layout)
+    assert observed(schema.validate_many(pa.RecordBatchReader.from_batches(layout, [first, passing]))) == expected
     for cap in (0, 1, 7, 8, 100):
         report = schema.validate_many(pa.RecordBatchReader.from_batches(layout, [first, next_batch]),
                                       max_errors=cap, summarize=True)
-        assert report.error_count == 8
+        assert report.error_count == 8 and report.truncated == (cap < 8)
         assert observed(report) == (expected + [(2, None, "predicate_failed", "limit")])[:cap]
         assert sum(f.count for f in report.failure_summary) == 8
     assert pickle.loads(pickle.dumps(report)) == report
@@ -292,6 +299,9 @@ def test_256_distinct_rule_ids():
     assert report.error_count == 256
     assert [e.rule_id for e in report.errors] == [r.rule_id for r in (*predicates, *datasets)]
     assert [e.field_index for e in report.errors] == [None] * 128 + [1] * 128
+    assert [(f.field_index, f.code, f.count) for f in report.failure_summary] == [
+        (1, "dataset_null", 128), (None, "predicate_failed", 128),
+    ]
     assert pickle.loads(pickle.dumps(report)) == report
     with pytest.raises(lc.SchemaError):
         Event.compile(predicates=predicates, dataset_rules=(lc.SequenceStep("p0", ref("seq")),))
@@ -302,10 +312,24 @@ def test_256_distinct_rule_ids():
 def test_installed_example():
     plan = Path(__file__).resolve().parents[1] / "docs" / "phases" / "0.11.md"
     example = plan.read_text().split("```python\n", 1)[1].split("```", 1)[0]
-    exec(compile(example, str(plan), "exec"), {})
+    namespace = {}
+    exec(compile(example, str(plan), "exec"), namespace)
+    schema, make_batch = namespace["schema"], namespace["batch"]
+    whole = make_batch((0, 0, 0), (7, 10, 4), (7, 11, 6), (7, 13, 1), (8, 14, 5)).slice(1)
+    parts = [whole.slice(0, 3), whole.slice(3, 0), whole.slice(3)]
+    for cap in (0, 1, 2, 100):
+        for source in (whole, ArrayOnly(whole), pa.Table.from_batches(parts),
+                       StreamOnly(namespace["reader"](*parts))):
+            report = schema.validate_many(source, max_errors=cap, summarize=True)
+            assert report.error_count == 3 and report.truncated == (cap < 3)
+            assert [(e.row, e.field_index, e.field, e.code, e.rule_id)
+                    for e in report.errors] == namespace["expected"][:cap]
+            assert [(f.field_index, f.field, f.code, f.count)
+                    for f in report.failure_summary] == namespace["summary"]
 
 
-def test_composite_keys_validate_every_component_and_keep_other_tuples():
+@pytest.mark.parametrize("second", [None, 9])
+def test_composite_keys_validate_every_component_and_keep_other_tuples(second):
     class Buckets(lc.ValidationModel):
         first: int
         second: int
@@ -318,32 +342,37 @@ def test_composite_keys_validate_every_component_and_keep_other_tuples():
         lc.GroupSum("total", ref("amount"), by=(ref("first"), ref("second")), upper=0, on_null="fail"),
     ))
     data = pa.record_batch(
-        [pa.array([1, 2, 1, 3]), pa.array([9, 0, None, 0]), pa.array([1, 1, 2, 3]),
+        [pa.array([1, 2, 1, 3]), pa.array([9, 0, second, 0]), pa.array([1, 1, 2, 3]),
          pa.array([1, 1, None, None])],
         names=["first", "second", "independent", "amount"],
     )
+    key_errors = [(2, 1, "null_not_allowed", None)] if second is None else [
+        (2, None, "group_key_order", "first"), (2, None, "group_key_order", "total"),
+    ]
     assert observed(schema.validate_many(data)) == [
         (0, None, "group_count_bounds", "first"),
         (0, None, "group_sum_bounds", "total"),
-        (2, 1, "null_not_allowed", None),
+        *key_errors,
         (2, None, "group_count_bounds", "independent"),
         (3, None, "group_count_bounds", "independent"),
     ]
 
 
-def test_native_temporal_ticks_and_float_zero():
+@pytest.mark.parametrize("float_type,dtype", [(lc.Float32, pa.float32()), (lc.Float64, pa.float64())])
+def test_native_temporal_ticks_and_float_zero(float_type, dtype):
     from datetime import datetime
     class Reading(lc.ValidationModel):
         time: Annotated[datetime, lc.Timestamp("ns")]
-        degree: float | None
+        degree: float_type | None
 
     schema = Reading.compile(dataset_rules=(
         lc.Monotonic("time", ref("time"), strict=True),
         lc.Monotonic("degree", ref("degree"), strict=True, on_null="fail"),
+        lc.Monotonic("nondecreasing", ref("degree")),
     ))
     data = pa.record_batch(
         [pa.array([-2**63, -2**63 + 1, 2**63 - 1, 2**63 - 2, 0], type=pa.timestamp("ns")),
-         pa.array([-0.0, 0.0, float("nan"), -5.0, None])],
+         pa.array([-0.0, 0.0, float("nan"), -5.0, None], type=dtype)],
         names=["time", "degree"],
     )
     assert observed(schema.validate_many(data)) == [
@@ -384,7 +413,7 @@ def test_batch_owners_released_on_success_failure_and_limit():
 
     for malformed, limit, exception in [
         (False, None, None), (False, 2, lc.LimitExceededError),
-        (True, None, lc.UnsupportedInputError),
+        (True, None, lc.UnsupportedInputError), (True, 2, lc.LimitExceededError),
     ]:
         source = TrackedStream(batches, patch_batch=malform if malformed else None, bad_batch=3)
         raw = _CArrowArrayStream.from_address(GET_POINTER(source.capsule, b"arrow_array_stream"))
@@ -537,6 +566,10 @@ def test_256_rule_ids_on_the_nested_route():
     assert [e.rule_id for e in report.errors] == [r.rule_id for r in (*predicates, *datasets)]
     assert [e.field_index for e in report.errors] == [None] * 128 + [0] * 128
     assert all(e.path == () for e in report.errors)
+    assert [(f.field_index, f.code, f.count) for f in report.failure_summary] == [
+        (0, "dataset_null", 128), (None, "predicate_failed", 128),
+    ]
+    assert pickle.loads(pickle.dumps(report)) == report
 
 
 def test_nested_nullable_key_is_rejected():
@@ -546,3 +579,161 @@ def test_nested_nullable_key_is_rejected():
 
     with pytest.raises(lc.SchemaError, match="nonnullable"):
         Grouped.compile(dataset_rules=(lc.GroupCount("count", by=(ref("key"),), lower=1),))
+
+
+@pytest.mark.parametrize("width,precision", [(32, 9), (64, 18), (128, 38), (256, 76)])
+def test_decimal_keys_and_sums_against_seeded_integer_oracle(width, precision):
+    from collections import Counter
+    from test_phase_08_arrow import arrow_bytes
+
+    marker = getattr(lc, f"Decimal{width}")(precision, -2)
+    dtype = getattr(pa, f"decimal{width}")(precision, -2)
+
+    class Ledger(lc.ValidationModel):
+        key: Annotated[Decimal, marker]
+        amount: Annotated[Decimal, marker]
+
+    maximum = 10**precision - 1
+    schema = Ledger.compile(dataset_rules=(
+        lc.GroupCount("pairs", by=(ref("key"),), lower=2, upper=2),
+        lc.Monotonic("ascending", ref("amount")),
+        lc.GroupSum("total", ref("amount"), by=(ref("key"),),
+                    lower=lc.Coefficient(-maximum), upper=lc.Coefficient(maximum)),
+    ))
+    rng = random.Random(1100 + width)
+    keys = [maximum - 199 + i // 2 for i in range(400)]
+    values = [rng.randint(-maximum, maximum) for _ in keys]
+    expected = []
+    for i, value in enumerate(values):
+        if i and value < values[i - 1]:
+            expected.append((i, 1, "not_monotonic", "ascending"))
+        if i % 2 and abs(values[i - 1] + value) > maximum:
+            expected.append((i, None, "group_sum_bounds", "total"))
+    counts = Counter((field, code) for _, field, code, _ in expected)
+    whole = pa.record_batch(
+        [arrow_bytes(dtype, [0, *column], width // 8) for column in (keys, values)],
+        names=["key", "amount"],
+    ).slice(1)
+    parts = [whole.slice(i, 13) for i in range(0, len(keys), 13)]
+    parts.insert(1, whole.slice(0, 0))
+    for cap in (0, 1, 100, len(expected) + 1):
+        for workers, source in ((1, ArrayOnly(whole)), (64, StreamOnly(
+                pa.RecordBatchReader.from_batches(whole.schema, parts)))):
+            options = dict(workers=workers, max_errors=cap, summarize=True)
+            estimate = schema.estimate_workspace(**options)
+            report = schema.validate_many(source, memory_budget=estimate.required_bytes, **options)
+            assert report.rows_examined == len(keys) and report.error_count == len(expected)
+            assert not report.valid and report.truncated == (cap < len(expected))
+            assert observed(report) == expected[:cap]
+            assert [(f.field_index, f.code, f.count) for f in report.failure_summary] == [
+                (1, "not_monotonic", counts[1, "not_monotonic"]),
+                (None, "group_sum_bounds", counts[None, "group_sum_bounds"]),
+            ]
+            assert report.managed_bytes == estimate.required_bytes
+            assert report.requested_workers == workers and report.effective_workers == 1
+
+
+def test_unavailable_exact_values_break_adjacency_and_invalidate_only_affected_totals():
+    from datetime import time
+    from test_phase_08_arrow import arrow_bytes
+
+    class Tick(lc.ValidationModel):
+        clock: Annotated[time, lc.Time32("s")]
+        amount: Annotated[Decimal, lc.Decimal32(2, 0)]
+        key: int
+
+    keys = (ref("key"),)
+    schema = Tick.compile(dataset_rules=(
+        lc.Monotonic("clock", ref("clock")),
+        lc.Monotonic("amount", ref("amount")),
+        lc.GroupCount("clock_group", by=(ref("clock"),), lower=2),
+        lc.GroupSum("sum", ref("amount"), by=keys, lower=lc.Coefficient(99)),
+        lc.GroupCount("count", by=keys, lower=4),
+    ))
+    record = pa.record_batch([
+        arrow_bytes(pa.time32("s"), [5, 86400, 1, 2], 4),
+        arrow_bytes(pa.decimal32(2, 0), [9, 100, 1, 2], 4),
+        pa.array([1, 1, 1, 2]),
+    ], names=["clock", "amount", "key"])
+    assert observed(schema.validate_many(record)) == [
+        (1, 0, "out_of_range", None), (1, 1, "out_of_range", None),
+        (2, None, "group_count_bounds", "count"),
+        (3, None, "group_sum_bounds", "sum"), (3, None, "group_count_bounds", "count"),
+    ]
+
+
+def test_shared_key_null_policies_and_required_sum_reset_at_closure():
+    class Account(lc.ValidationModel):
+        key: int
+        amount: int | None
+        other: int
+
+    keys = (ref("key"),)
+    schema = Account.compile(dataset_rules=(
+        lc.GroupCount("count", by=keys, lower=2, upper=2),
+        lc.GroupSum("skip", ref("amount"), by=keys, lower=2),
+        lc.GroupSum("fail", ref("amount"), by=keys, lower=2, on_null="fail"),
+        lc.GroupSum("other", ref("other"), by=keys, lower=2, on_null="fail"),
+    ))
+    record = pa.record_batch([[1, 1, 2], [None, None, 1], [None, 1, 1]], names=["key", "amount", "other"])
+    assert observed(schema.validate_many(record)) == [
+        (0, 2, "null_not_allowed", None), (0, 1, "dataset_null", "fail"),
+        (1, 1, "dataset_null", "fail"), (1, None, "group_sum_bounds", "skip"),
+        (2, None, "group_count_bounds", "count"), (2, None, "group_sum_bounds", "skip"),
+        (2, None, "group_sum_bounds", "fail"), (2, None, "group_sum_bounds", "other"),
+    ]
+
+
+def test_leaf_constraint_failure_participates_in_adjacent_and_group_checks():
+    class Amount(lc.ValidationModel):
+        key: int
+        value: Annotated[int, lc.Ge(0)]
+
+    schema = Amount.compile(dataset_rules=(
+        lc.GroupSum("sum", ref("value"), by=(ref("key"),), lower=5, upper=5),
+        lc.SequenceStep("step", ref("value"), step=4),
+    ))
+    record = pa.record_batch([[1, 1, 1], [5, -2, 2]], names=["key", "value"])
+    assert observed(schema.validate_many(record)) == [
+        (1, 1, "lower_bound", None), (1, 1, "sequence_step", "step"),
+    ]
+
+
+def test_ties_and_failed_comparisons_update_the_predecessor():
+    schema = Event.compile(dataset_rules=(
+        lc.Monotonic("ascending", ref("seq")),
+        lc.Monotonic("strict", ref("seq"), strict=True),
+        lc.SequenceStep("step", ref("seq")),
+    ))
+    parts = [batch([(1, value, 0)]) for value in (1, 1, 0, 2)]
+    report = schema.validate_many(pa.RecordBatchReader.from_batches(LAYOUT, parts))
+    assert [(e.row, e.rule_id) for e in report.errors] == [
+        (1, "strict"), (1, "step"), (2, "ascending"), (2, "strict"), (2, "step"), (3, "step"),
+    ]
+
+
+def test_terminal_probe_closes_group_only_on_clean_exhaustion():
+    import ctypes as c
+    from test_phase_04_ffi import CALL, GET_POINTER, TrackedStream, _CArrowArrayStream
+
+    schema = Event.compile(dataset_rules=RULES)
+    for failed in (False, True):
+        source = TrackedStream([batch([(1, None, 1)]), batch([])])
+        raw = _CArrowArrayStream.from_address(GET_POINTER(source.capsule, b"arrow_array_stream"))
+        pull = CALL(raw.get_next)
+
+        @CALL
+        def probe(stream, out):
+            if failed and source.pulls == 2:
+                return 5
+            return pull(stream, out)
+
+        raw.get_next = c.cast(probe, c.c_void_p).value
+        if failed:
+            with pytest.raises(lc.ProducerError):
+                schema.validate_many(source, max_errors=1, max_batches=2)
+        else:
+            report = schema.validate_many(source, max_errors=1, max_batches=2)
+            assert report.error_count == 2 and report.truncated
+            assert observed(report) == [(0, 1, "dataset_null", "step")]
+        assert source.released == {"schema": 1, "batch": 2, "stream": 1}

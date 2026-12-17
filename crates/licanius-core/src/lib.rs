@@ -6,6 +6,7 @@
 
 mod arrow_kernels;
 mod arrow_layout;
+#[doc(hidden)]
 pub mod dataset;
 mod diagnostics;
 mod dictionary_cache;

@@ -844,6 +844,48 @@ mod tests {
     }
 
     #[test]
+    fn row_group_and_capacity_overflow_are_distinct() {
+        use arrow_array::{ArrayRef, Int64Array};
+        use std::sync::Arc;
+
+        let schema = CompiledSchema::new(vec![crate::FieldSpec {
+            name: "key".into(),
+            primitive: PrimitiveType::Int64,
+            nullable: false,
+            lower: None,
+            upper: None,
+            rules: crate::FieldRules::default(),
+        }])
+        .unwrap();
+        let plan = Plan {
+            fields: vec![Field::bind(&schema, None, "key").unwrap()],
+            groups: vec![vec![0]],
+            ..Plan::default()
+        };
+        let values: ArrayRef = Arc::new(Int64Array::from(vec![7]));
+        let batch = RecordBatch::try_from_iter([("key", values)]).unwrap();
+        let mut workspace = Workspace::new(&plan, 1, 0, false).unwrap();
+        workspace.rows = u64::MAX;
+        assert!(matches!(
+            workspace.scan(&plan, &schema, &batch, &mut || true),
+            Err(CoreError::CountOverflow("dataset row count overflow"))
+        ));
+        workspace.groups[0].count = u64::MAX;
+        assert!(matches!(
+            workspace.scan(&plan, &schema, &batch, &mut || true),
+            Err(CoreError::CountOverflow("dataset group count overflow"))
+        ));
+        assert!(matches!(
+            plan.capacity(1, usize::MAX, false),
+            Err(CoreError::WorkspaceOverflow)
+        ));
+        assert!(matches!(
+            plan.capacity(usize::MAX, 0, true),
+            Err(CoreError::WorkspaceOverflow)
+        ));
+    }
+
+    #[test]
     fn fixed_report_and_summary_counts_fail_on_overflow() {
         let mut workspace = Workspace::new(&Plan::default(), 1, 0, true).unwrap();
         workspace.error_count = u64::MAX;

@@ -140,7 +140,7 @@ impl NativeSchema {
         nested_tree: Option<&Bound<'_, PyAny>>,
         exact_rules: Option<&Bound<'_, PyList>>,
         predicates: Option<Vec<NativePredicate<'_>>>,
-        dataset_rules: Option<Vec<NativeDatasetRule>>,
+        dataset_rules: Option<Vec<NativeDatasetRule<'_>>>,
     ) -> PyResult<Self> {
         Self::from_declarations(
             py,

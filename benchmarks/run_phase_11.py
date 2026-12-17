@@ -184,6 +184,11 @@ def measure(args):
         report = schema.validate_many(source, max_errors=args.cap, workers=args.workers)
         elapsed = time.perf_counter_ns() - start
         assert report.rows_examined == args.rows and report.error_count == expected_count
+        assert report.valid == (expected_count == 0)
+        assert report.truncated == (expected_count > args.cap)
+        assert report.requested_workers == args.workers and report.failure_summary is None
+        if args.variant not in {"plain", "nested", "predicate"}:
+            assert report.effective_workers == 1
         assert [(e.row, e.code, e.rule_id) for e in report.errors] == expected
         return elapsed, report
 
@@ -191,10 +196,15 @@ def measure(args):
         run()
     print("ready", flush=True)
     sys.stdin.readline()
-    samples = [run() for _ in range(args.calls)]
-    report = samples[-1][1]
+    # Keep only the final report for metadata. Retaining every timed report
+    # would inflate sampled RSS in proportion to the number of repetitions.
+    times = []
+    for _ in range(args.calls):
+        report = None
+        elapsed, report = run()
+        times.append(elapsed)
     print(json.dumps({
-        "times_ns": [elapsed for elapsed, _ in samples],
+        "times_ns": times,
         "rows": args.rows, "groups": (args.rows + group_size - 1) // group_size,
         "batch_count": len(parts), "batch_size": args.batch,
         "managed_bytes": report.managed_bytes if report is not None else None,
@@ -232,11 +242,14 @@ def sample(args):
             result = json.loads(worker.stdout.readline())
             result.update(rss_baseline=baseline, rss_peak=peak, rss_delta=peak - baseline, rss_samples=samples)
             results.append(result)
+    elapsed_ns = median(median(run["times_ns"]) for run in results)
     print(json.dumps({
         "configuration": args.variant, "platform": platform.platform(),
         "python": platform.python_version(), "host_cpu_count": os.cpu_count(),
         "sampler_interval_ms": 1, "runs": results,
-        "median_process_medians_ms": median(median(run["times_ns"]) for run in results) / 1e6,
+        "median_process_medians_ms": elapsed_ns / 1e6,
+        "rows_per_second": args.rows * 1e9 / elapsed_ns,
+        "groups_per_second": results[0]["groups"] * 1e9 / elapsed_ns,
     }, indent=2))
 
 
@@ -245,7 +258,7 @@ def main():
     parser.add_argument("--rows", type=int, default=1_000_000)
     parser.add_argument("--batch", type=int, default=4096)
     parser.add_argument("--cap", type=int, default=100)
-    parser.add_argument("--variant", choices=["ordered", "duckdb", "one", "many", "plain", "nested", "predicate", "dense", "nullable", "decimal"], default="ordered")
+    parser.add_argument("--variant", choices=["ordered", "valid", "duckdb", "one", "many", "plain", "nested", "predicate", "dense", "nullable", "decimal"], default="ordered")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--calls", type=int, default=5)
     parser.add_argument("--processes", type=int, default=3)
@@ -253,7 +266,7 @@ def main():
     args = parser.parse_args()
     if min(args.rows, args.batch, args.calls, args.processes) <= 0 or args.cap < 0:
         parser.error("positive row, batch and repetition counts and a nonnegative cap are required")
-    if args.variant in {"ordered", "duckdb", "dense", "nullable", "decimal"} and args.rows % 1000:
+    if args.variant in {"ordered", "valid", "duckdb", "dense", "nullable", "decimal"} and args.rows % 1000:
         parser.error("the ordered fixture requires a full final group")
     if not 1 <= args.workers <= 64 or args.variant == "duckdb" and args.workers != 1:
         parser.error("worker count must be 1 through 64, with one worker for DuckDB")
