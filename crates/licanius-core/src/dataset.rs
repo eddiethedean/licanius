@@ -92,22 +92,22 @@ impl Field {
         nested: Option<&NestedSchema>,
         name: &str,
     ) -> Result<Self, &'static str> {
-        let (column, leaf) = if let Some(tree) = nested {
+        let (column, leaf, nullable) = if let Some(tree) = nested {
             let column = tree.root_field_index(name).ok_or("unknown dataset field")?;
             let Node::Struct { fields, .. } = tree.root() else {
                 return Err("invalid dataset record root");
             };
-            let mut node = fields[column].node.as_ref();
-            if let Node::Nullable { inner, .. } = node {
-                node = inner;
-            }
+            let (node, nullable) = match fields[column].node.as_ref() {
+                Node::Nullable { inner, nullable } => (inner.as_ref(), *nullable),
+                node => (node, false),
+            };
             let Node::Scalar { index } = node else {
                 return Err("dataset operands require top-level scalar fields");
             };
-            (column, *index)
+            (column, *index, nullable)
         } else {
             let column = schema.field_index(name).ok_or("unknown dataset field")?;
-            (column, column)
+            (column, column, schema.fields()[column].nullable)
         };
         if schema.arrow_storage(leaf) != ArrowStorage::Flat {
             return Err("dataset operands require unencoded fields");
@@ -142,7 +142,7 @@ impl Field {
         Ok(Self {
             column,
             leaf,
-            nullable: spec.nullable,
+            nullable,
             domain,
         })
     }

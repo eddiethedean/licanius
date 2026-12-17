@@ -494,3 +494,46 @@ def test_simultaneous_group_closures_follow_rule_declaration_order():
     assert [(f.field_index, f.code, f.count) for f in report.failure_summary] == [
         (None, "group_count_bounds", 6),
     ]
+
+
+@pytest.mark.parametrize("dtype, descriptor, low, high", [
+    (pa.int64(), lc.Int64, -2**63, 2**63 - 1),
+    (pa.uint64(), lc.UInt64, 0, 2**64 - 1),
+])
+def test_valid_endpoint_steps_and_mathematical_wraparound(dtype, descriptor, low, high):
+    class Counter(lc.ValidationModel):
+        value: descriptor
+
+    schema = Counter.compile(dataset_rules=(
+        lc.SequenceStep("plus", ref("value")),
+        lc.SequenceStep("wide", ref("value"), step=low - high),
+    ))
+    head = pa.record_batch([pa.array([high - 1, high], type=dtype)], names=["value"])
+    tail = pa.record_batch([pa.array([low, low + 1], type=dtype)], names=["value"])
+    report = schema.validate_many(pa.RecordBatchReader.from_batches(head.schema, [head, tail]))
+    assert observed(report) == [
+        (1, 0, "sequence_step", "wide"), (2, 0, "sequence_step", "plus"),
+        (3, 0, "sequence_step", "wide"),
+    ]
+
+
+def test_256_rule_ids_on_the_nested_route():
+    class Item(lc.ValidationModel):
+        count: int
+
+    class Document(lc.ValidationModel):
+        seq: int | None
+        a: int
+        items: list[Item]
+
+    predicates = tuple(lc.RowPredicate(f"p{i}", lc.Compare(ref("a"), "!=", ref("a"))) for i in range(128))
+    datasets = tuple(lc.SequenceStep(f"d{i}", ref("seq"), on_null="fail") for i in range(128))
+    schema = Document.compile(predicates=predicates, dataset_rules=datasets)
+    layout = pa.schema([("seq", pa.int64()), ("a", pa.int64()),
+                        ("items", pa.list_(pa.struct([("count", pa.int64())])))])
+    batch = pa.RecordBatch.from_pylist([dict(seq=None, a=1, items=[])], schema=layout)
+    report = schema.validate_many(batch, max_errors=256, summarize=True)
+    assert report.error_count == 256
+    assert [e.rule_id for e in report.errors] == [r.rule_id for r in (*predicates, *datasets)]
+    assert [e.field_index for e in report.errors] == [None] * 128 + [0] * 128
+    assert all(e.path == () for e in report.errors)
