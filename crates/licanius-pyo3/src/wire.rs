@@ -89,31 +89,8 @@ pub fn validation_data<'py>(raw: &Bound<'py, PyDict>, mode: &str) -> PyResult<Bo
     ] {
         report.set_item(name, required(raw, name)?)?;
     }
-    let errors = PyList::empty(py);
-    let none = py.None().into_bound(py);
-    for item in required(raw, "errors")?.cast::<PyList>()?.iter() {
-        let item = item.cast::<PyTuple>()?;
-        let issue = PyDict::new(py);
-        for (index, name) in ["row", "field_index", "field", "code"]
-            .into_iter()
-            .enumerate()
-        {
-            issue.set_item(name, item.get_item(index)?)?;
-        }
-        issue.set_item("path", item.get_item(4).unwrap_or_else(|_| none.clone()))?;
-        issue.set_item(
-            "path_truncated",
-            item.get_item(5)
-                .map_or(Ok(false), |value| value.extract())?,
-        )?;
-        issue.set_item(
-            "component",
-            item.get_item(6).unwrap_or_else(|_| none.clone()),
-        )?;
-        issue.set_item("rule_id", item.get_item(7).unwrap_or_else(|_| none.clone()))?;
-        errors.append(issue)?;
-    }
-    report.set_item("errors", PyTuple::new(py, errors.iter())?)?;
+    let issues = required(raw, "errors")?;
+    report.set_item("errors", PyTuple::new(py, issues.cast::<PyList>()?.iter())?)?;
     report.set_item("capacities", capacities(raw, mode)?)?;
     report.set_item(
         "requested_workers",
@@ -131,7 +108,7 @@ pub fn validation_data<'py>(raw: &Bound<'py, PyDict>, mode: &str) -> PyResult<Bo
             PyTuple::new(py, summary.cast::<PyList>()?.iter())?,
         )?;
     } else {
-        report.set_item("failure_summary", &none)?;
+        report.set_item("failure_summary", py.None())?;
     }
     Ok(report)
 }
@@ -224,4 +201,104 @@ pub fn failure_data<'py>(cause: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDic
     result.set_item("failure", code)?;
     result.set_item("cause", cause)?;
     Ok(result)
+}
+
+/// Check a diagnostic payload as plain Python values. The interface keeps
+/// ownership of its public issue types and constructs them after this check.
+#[pyfunction]
+pub fn check_issue_prefix(
+    issues: &Bound<'_, PyTuple>,
+    rows: u64,
+) -> PyResult<Option<&'static str>> {
+    let mut previous = 0;
+    for item in issues.iter() {
+        let Ok(item) = item.cast_exact::<PyTuple>() else {
+            return Ok(Some("issue fields"));
+        };
+        let width = item.len();
+        if !matches!(width, 4 | 6 | 7 | 8) {
+            return Ok(Some("issue fields"));
+        }
+        let row = item.get_item(0)?;
+        let Some(row) = unsigned::<u64>(&row) else {
+            return Ok(Some("issue row"));
+        };
+        if row < previous || row >= rows {
+            return Ok(Some("issue row"));
+        }
+        previous = row;
+        let field = item.get_item(1)?;
+        let name = item.get_item(2)?;
+        if (!field.is_none() && unsigned::<u32>(&field).is_none())
+            || (!name.is_none() && !bounded_text(&name, 256))
+            || !identifier(&item.get_item(3)?, false)
+        {
+            return Ok(Some("issue coordinates"));
+        }
+        if width == 4 {
+            continue;
+        }
+        let path = item.get_item(4)?;
+        if !path.is_none() {
+            let Ok(path) = path.cast_exact::<PyTuple>() else {
+                return Ok(Some("issue coordinates"));
+            };
+            if path.len() > 16
+                || !path.iter().all(|segment| {
+                    unsigned::<usize>(&segment).is_some_and(|value| value <= isize::MAX as usize)
+                        || bounded_text(&segment, 256)
+                })
+            {
+                return Ok(Some("issue coordinates"));
+            }
+        }
+        if !item
+            .get_item(5)?
+            .is_exact_instance_of::<pyo3::types::PyBool>()
+        {
+            return Ok(Some("issue coordinates"));
+        }
+        if width >= 7 {
+            let component = item.get_item(6)?;
+            if !component.is_none() && (width == 8 || !identifier(&component, false)) {
+                return Ok(Some("issue coordinates"));
+            }
+        }
+        if width == 8 && !identifier(&item.get_item(7)?, true) {
+            return Ok(Some("issue coordinates"));
+        }
+    }
+    Ok(None)
+}
+
+fn bounded_text(value: &Bound<'_, PyAny>, limit: usize) -> bool {
+    value
+        .cast_exact::<pyo3::types::PyString>()
+        .is_ok_and(|text| {
+            text.len().is_ok_and(|len| len <= limit)
+                && text.to_str().is_ok_and(|text| text.len() <= limit)
+        })
+}
+
+fn identifier(value: &Bound<'_, PyAny>, rule: bool) -> bool {
+    if !bounded_text(value, 64) {
+        return false;
+    }
+    let text = value
+        .cast_exact::<pyo3::types::PyString>()
+        .expect("checked string type");
+    let bytes = text.to_str().expect("checked UTF-8").as_bytes();
+    !bytes.is_empty()
+        && (!rule || !bytes[0].is_ascii_digit())
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+}
+
+fn unsigned<'py, T: FromPyObject<'py, 'py>>(value: &'py Bound<'py, PyAny>) -> Option<T> {
+    value
+        .cast_exact::<pyo3::types::PyInt>()
+        .ok()?
+        .extract()
+        .ok()
 }

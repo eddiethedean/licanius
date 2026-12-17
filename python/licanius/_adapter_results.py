@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from sys import maxsize
+from itertools import starmap
+from sys import maxsize, modules
 from typing import NoReturn, TypeGuard, cast
 
 import licanius as lc
@@ -45,8 +46,9 @@ def _text(value: object, limit: int, *, allow_empty: bool = False) -> TypeGuard[
 
 
 def _code(value: object) -> TypeGuard[str]:
-    return _text(value, 64) and value.isascii() and all(
-        char.isalnum() or char == "_" for char in value
+    return (
+        type(value) is str and 0 < len(value) <= 64
+        and value.isascii() and value.replace("_", "a").isalnum()
     )
 
 
@@ -68,29 +70,21 @@ def _coordinates(index: object, name: object, code: object) -> bool:
     )
 
 
-def _issue(value: object, rows: int, previous: int) -> ValidationIssue:
-    if type(value) is not dict or value.keys() != IssueData.__required_keys__:
-        _invalid("issue fields")
-    item = cast(IssueData, value)
-    row = item["row"]
-    if not _integer(row, COUNT_MAX) or not previous <= row < rows:
-        _invalid("issue row")
-    path = item["path"]
-    component, rule = item["component"], item["rule_id"]
+def _detail_issue(item: tuple[object, ...]) -> ValidationIssue:
+    row, field_index, field, code = item[:4]
+    path = item[4]
+    truncated = item[5]
+    component = item[6] if len(item) >= 7 else None
+    rule = item[7] if len(item) == 8 else None
     if not (
-        _coordinates(item["field_index"], item["field"], item["code"])
-        and (path is None or _path(path))
-        and type(item["path_truncated"]) is bool
+        (path is None or _path(path))
+        and type(truncated) is bool
         and (component is None or _code(component))
         and (rule is None or _rule_id(rule))
         and (component is None or rule is None)
     ):
         _invalid("issue coordinates")
-    return _issue_factory()(
-        row, item["field_index"], item["field"], item["code"],
-        path,
-        item["path_truncated"], component, rule,
-    )
+    return _issue_factory()(row, field_index, field, code, path, truncated, component, rule)
 
 
 def _summary(value: object, errors: int) -> tuple[FailureCount, ...] | None:
@@ -113,6 +107,48 @@ def _summary(value: object, errors: int) -> tuple[FailureCount, ...] | None:
     return tuple(counts)
 
 
+def _validation_issues(items: tuple[IssueData, ...], rows: int) -> tuple[ValidationIssue, ...]:
+    if not items:
+        return ()
+    checker = getattr(modules.get("licanius_records"), "check_issue_prefix", None)
+    if checker is not None:
+        invalid = checker(items, rows)
+        if invalid is not None:
+            _invalid(invalid)
+        return tuple(starmap(_issue_factory(), items))
+
+    # A substitute provider in a pure Python installation has no native checker.
+    issues = []
+    previous = 0
+    factory = _issue_factory()
+    valid_fields: set[str] = set()
+    valid_codes: set[str] = set()
+    for item in items:
+        if type(item) is not tuple or len(item) not in (4, 6, 7, 8):
+            _invalid("issue fields")
+        row, index, name, code = item[:4]
+        if type(row) is not int or not previous <= row < rows:
+            _invalid("issue row")
+        if index is not None and not _integer(index, FIELD_MAX):
+            _invalid("issue coordinates")
+        if name is not None:
+            if type(name) is not str:
+                _invalid("issue coordinates")
+            if name not in valid_fields:
+                if not _text(name, 256, allow_empty=True):
+                    _invalid("issue coordinates")
+                valid_fields.add(name)
+        if type(code) is not str:
+            _invalid("issue coordinates")
+        if code not in valid_codes:
+            if not _code(code):
+                _invalid("issue coordinates")
+            valid_codes.add(code)
+        issues.append(factory(row, index, name, code) if len(item) == 4 else _detail_issue(item))
+        previous = row
+    return tuple(issues)
+
+
 def report_from_payload(value: object, cap: int) -> ValidationReport:
     if type(value) is not dict or value.keys() != ValidationData.__required_keys__:
         _invalid("fields")
@@ -123,12 +159,7 @@ def report_from_payload(value: object, cap: int) -> ValidationReport:
     items = payload["errors"]
     if type(items) is not tuple or len(items) != min(cap, count):
         _invalid("diagnostic prefix")
-    issues = []
-    previous = 0
-    for item in items:
-        issue = _issue(item, rows, previous)
-        issues.append(issue)
-        previous = issue.row
+    issues = _validation_issues(items, rows)
     capacities = payload["capacities"]
     if not _capacities(capacities):
         _invalid("capacities")
@@ -146,7 +177,7 @@ def report_from_payload(value: object, cap: int) -> ValidationReport:
     ):
         _invalid("runtime metadata")
     return ValidationReport(
-        rows, count, tuple(issues), count == 0, count > cap, managed, capacities,
+        rows, count, issues, count == 0, count > cap, managed, capacities,
         requested_workers=requested, effective_workers=effective, simd_backends=backends,
         failure_summary=_summary(payload["failure_summary"], count),
     )

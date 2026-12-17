@@ -13,16 +13,7 @@ from licanius._adapter_results import (
 
 
 def payload(count=1, cap=1):
-    issue = {
-        "row": 0,
-        "field_index": 0,
-        "field": "qty",
-        "code": "lower_bound",
-        "path": (),
-        "path_truncated": False,
-        "component": None,
-        "rule_id": None,
-    }
+    issue = (0, 0, "qty", "lower_bound")
     return {
         "rows_examined": 1,
         "error_count": count,
@@ -79,12 +70,12 @@ def test_bad_counts_shape_and_detail_cap_fail(key, value):
 
 def test_detail_text_and_typed_path_are_bounded():
     case = payload()
-    case["errors"][0]["path"] = ("products", 4, "qty")
-    case["errors"][0]["path_truncated"] = True
+    item, = case["errors"]
+    case["errors"] = ((*item, ("products", 4, "qty"), True),)
     report = report_from_payload(case, 1)
     assert report.errors[0].path == ("products", 4, "qty")
     assert report.errors[0].path_truncated
-    case["errors"][0]["path"] = ("é" * 129,)
+    case["errors"] = ((*item, ("é" * 129,), False),)
     with pytest.raises(TypeError, match="issue coordinates"):
         report_from_payload(case, 1)
     with pytest.raises(TypeError, match="unsupported reason"):
@@ -102,7 +93,7 @@ def test_normalization_does_not_expose_partial_output():
 
 def test_empty_keys_and_declared_rule_ids_are_preserved():
     case = payload()
-    case["errors"][0].update(field="", path=("",), rule_id="order_qty")
+    case["errors"] = ((0, 0, "", "lower_bound", ("",), False, None, "order_qty"),)
     report = report_from_payload(case, 1)
     assert report.errors[0].field == ""
     assert report.errors[0].path == ("",)

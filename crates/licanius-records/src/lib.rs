@@ -70,6 +70,10 @@ mod reports {
 #[pymodule]
 fn _records_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(
+        licanius_pyo3::wire::check_issue_prefix,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         licanius_pyo3::wire::validation_data,
         module
     )?)?;

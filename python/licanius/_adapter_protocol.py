@@ -95,15 +95,14 @@ class Unsupported:
     rule_id: str | None = None
 
 
-class IssueData(TypedDict):
-    row: int
-    field_index: int | None
-    field: str | None
-    code: str
-    path: Path | None
-    path_truncated: bool
-    component: str | None
-    rule_id: str | None
+# Most findings carry only row, field index, name and code. Nested details
+# extend that prefix with a path, its truncation flag, component and rule ID.
+IssueData: TypeAlias = (
+    tuple[int, int | None, str | None, str]
+    | tuple[int, int | None, str | None, str, Path | None, bool]
+    | tuple[int, int | None, str | None, str, Path | None, bool, str | None]
+    | tuple[int, int | None, str | None, str, Path | None, bool, str | None, str]
+)
 
 
 class ValidationData(TypedDict):

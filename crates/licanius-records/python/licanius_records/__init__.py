@@ -4,6 +4,7 @@ from . import _records_native as _native
 
 check_schema_description = _native.check_schema_description
 render_issue_path = _native.render_issue_path
+check_issue_prefix = _native.check_issue_prefix
 
 
 def _rejection(feature, path=None, rule_id=None):

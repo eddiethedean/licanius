@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cache
 from importlib import import_module
 from types import ModuleType
 from threading import RLock
@@ -78,6 +79,7 @@ def _provider_module(name: AdapterName) -> ModuleType:
         raise ImportError(f"Licanius adapter {module_name!r} is missing; {help_text}") from error
 
 
+@cache
 def adapter_for(name: AdapterName) -> Adapter:
     provider = getattr(_provider_module(name), "ADAPTER", None)
     route = getattr(provider, "name", None)

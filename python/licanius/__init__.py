@@ -9,7 +9,6 @@ if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
 from . import _providers, _schema_cache
-from . import _adapter_routes
 from ._adapter_protocol import AdapterName, OperationName, SchemaDescription
 from ._dataset import DatasetRule, GroupCount, GroupSum, Monotonic, SequenceStep, lower_dataset_rules
 from ._predicates import AllOf, AnyOf, Compare, FieldRef, ItemPredicate, Not, RowPredicate, lower_predicates
@@ -561,6 +560,9 @@ def _text_source_layouts(mapping: object, field_count: int) -> dict[str, str]:
             raise InvalidOptionError("text_sources requires exact field names and Utf8 or LargeUtf8")
         layouts[key] = "Utf8" if descriptor is Utf8 else "LargeUtf8"
     return layouts
+
+
+from . import _adapter_routes
 
 
 class CompiledSchema:

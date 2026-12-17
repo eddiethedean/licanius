@@ -4,15 +4,20 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
-from typing import NoReturn, cast
+from typing import cast
 
 import licanius as lc
 
 from . import _providers
 from ._adapter_protocol import (
-    AdapterName, Failure, OperationName, OptionValue, Unsupported,
+    AdapterName, OperationName, OptionValue, Unsupported,
 )
 from ._bridge import _option_int, _workers_option
+from ._adapter_results import (
+    normalized_from_payload, operational_failure, preparation_rejection, raise_failure,
+    report_from_payload, schema_report_from_payload, unsupported_reason, unsupported_report,
+    workspace_from_payload,
+)
 
 _BUDGET = 64 * 1024**2
 _COMMON: dict[str, OptionValue] = {"max_errors": 100, "memory_budget": _BUDGET}
@@ -135,12 +140,10 @@ def _prepare(
         provider.name, provider.version, operation, tuple(sorted(options.items())),
     )
     def prepare() -> Callable[..., object] | Unsupported:
-        from ._adapter_results import operational_failure, preparation_rejection
-
         result = cast(object, factory(schema._description, MappingProxyType(options)))
         failure = operational_failure(result)
         if failure is not None:
-            _raise_failure(failure)
+            raise_failure(failure)
         rejection = preparation_rejection(result)
         if rejection is not None:
             return rejection
@@ -149,14 +152,6 @@ def _prepare(
         raise TypeError("invalid adapter preparation result")
 
     return schema._plans.get(key, prepare)
-
-
-def _raise_failure(
-    failure: Failure, cap: int = 0, aliases: tuple[str | None, ...] = (),
-) -> NoReturn:
-    from ._adapter_results import raise_failure
-
-    raise_failure(failure, cap, aliases)
 
 
 def check_support(
@@ -170,8 +165,6 @@ def check_support(
     options = _options(schema, adapter, operation, supplied)
     prepared = _prepare(schema, adapter, operation, options)
     if isinstance(prepared, Unsupported):
-        from ._adapter_results import unsupported_reason
-
         return lc.SupportResult(False, unsupported_reason(adapter, operation, prepared))
     return lc.SupportResult(True)
 
@@ -180,11 +173,6 @@ def _run(
     schema: lc.CompiledSchema, adapter: AdapterName, operation: OperationName,
     supplied: dict[str, object], source: object = None,
 ) -> object:
-    from ._adapter_results import (
-        normalized_from_payload, operational_failure, report_from_payload, schema_report_from_payload,
-        unsupported_report, workspace_from_payload,
-    )
-
     options = _options(schema, adapter, operation, supplied)
     prepared = _prepare(schema, adapter, operation, options)
     output = operation in ("coerce", "coerce_text")
@@ -197,7 +185,7 @@ def _run(
     cap = cast(int, options["max_errors"])
     failure = operational_failure(data)
     if failure is not None:
-        _raise_failure(failure, cap, schema._annotation_aliases)
+        raise_failure(failure, cap, schema._annotation_aliases)
     if output:
         return normalized_from_payload(data, cap)
     if operation == "estimate_workspace":

@@ -34,11 +34,13 @@ def substitute(monkeypatch):
         module.ADAPTER = SimpleNamespace(name=name, version=ADAPTER_PROTOCOL, validate=validate, **operations)
         module.check_schema_description = lambda *args: None
         monkeypatch.setitem(sys.modules, module.__name__, module)
+        _providers.adapter_for.cache_clear()
         return module
 
     install("records", lambda *_: lambda source: _validation())
     Model.clear_schema_cache()
     yield install
+    _providers.adapter_for.cache_clear()
     Model.clear_schema_cache()
 
 
