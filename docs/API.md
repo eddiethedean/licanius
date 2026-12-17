@@ -534,12 +534,15 @@ Reports, issues and estimates are frozen dataclasses. Tuples are immutable; no r
 | `ValidationReport` field | Meaning |
 |---|---|
 | `rows_examined: int` | Number of rows examined across the full completed input |
-| `error_count: int` | Exact total issues, not just the retained detail count |
+| `error_count: int \| None` | Exact total issues for a completed scan. An unsupported outcome has no count. |
 | `errors: tuple[ValidationIssue, ...]` | Deterministic prefix of retained details |
 | `valid: bool` | True if `error_count == 0` |
-| `truncated: bool` | True if `error_count > len(errors)` |
+| `truncated: bool` | True when a completed scan has more findings than retained details |
+| `unsupported: UnsupportedReason \| None` | Records a capability gap on the planned 0.12 adapter routes. Completed reports carry `None`. |
 | `managed_bytes: int` | Accounted native workspace capacity in bytes |
 | `capacities: tuple[tuple[str, int], ...]` | Itemized managed byte categories |
+
+For the planned 0.12 adapter routes, `report.status` is `valid`, `invalid` or `unsupported`. An `UnsupportedReason` includes the adapter, operation, stable feature code and optional path and rule ID. `UnsupportedOperationError` carries the original unsupported report when the raising helper is called.
 
 `str(report)` summarizes `rows_examined`, `error_count`, `retained_errors` (the length of `report.errors`), `truncated`, and `managed_bytes`. Read `report.errors` for the individual retained issues.
 

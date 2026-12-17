@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import MISSING, dataclass, field, fields
-from typing import TYPE_CHECKING, Annotated, cast
+from typing import TYPE_CHECKING, Annotated, Literal, cast
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
 from . import _native as _native
 from . import _providers, _schema_cache
-from ._adapter_protocol import SchemaDescription
+from ._adapter_protocol import AdapterName, OperationName, SchemaDescription
 from ._dataset import DatasetRule, GroupCount, GroupSum, Monotonic, SequenceStep, lower_dataset_rules
 from ._predicates import AllOf, AnyOf, Compare, FieldRef, ItemPredicate, Not, RowPredicate, lower_predicates
 from ._exact import (
@@ -143,6 +143,27 @@ class ValidationError(LicaniusError):
         return type(self), (self.report,), state
 
 
+class UnsupportedOperationError(UnsupportedInputError):
+    """Raised when a report records an adapter capability gap."""
+
+    def __init__(self, report: ValidationReport):
+        self.report = report
+        reason = report.unsupported
+        super().__init__("validation unsupported" if reason is None else f"{reason.adapter} does not support {reason.feature}")
+
+    def __reduce__(self) -> tuple[type[object], tuple[object, ...], dict[str, object]]:
+        return type(self), (self.report,), {**self.__dict__, "args": self.args}
+
+
+@dataclass(frozen=True, slots=True)
+class UnsupportedReason:
+    adapter: AdapterName
+    operation: OperationName
+    feature: str
+    path: tuple[str | int, ...] | None = None
+    rule_id: str | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class ValidationIssue:
     row: int
@@ -207,7 +228,7 @@ class FailureCount:
 @dataclass(frozen=True, slots=True)
 class ValidationReport:
     rows_examined: int
-    error_count: int
+    error_count: int | None
     errors: tuple[ValidationIssue, ...]
     valid: bool
     truncated: bool
@@ -218,6 +239,14 @@ class ValidationReport:
     effective_workers: int | None = field(default=None, compare=False)
     simd_backends: tuple[str, ...] = field(default=(), compare=False)
     failure_summary: tuple[FailureCount, ...] | None = None
+
+    unsupported: UnsupportedReason | None = None
+
+    @property
+    def status(self) -> Literal["valid", "invalid", "unsupported"]:
+        if self.unsupported is not None:
+            return "unsupported"
+        return "valid" if self.valid else "invalid"
 
     def __setstate__(self, state: list[object]) -> None:
         _restore_report_state(self, state)
@@ -230,6 +259,8 @@ class ValidationReport:
         )
 
     def raise_for_errors(self) -> None:
+        if self.unsupported is not None:
+            raise UnsupportedOperationError(self)
         if not self.valid:
             raise ValidationError(self)
 
@@ -921,6 +952,6 @@ __all__ = [
     "NegativeFloat", "NonNegativeFloat", "NonPositiveFloat", "PositiveInt", "NonNegativeInt",
     "NegativeInt", "NonPositiveInt", "ValidationReport",
     "ValidationIssue", "FailureCount", "SchemaReport", "SchemaIssue", "WorkspaceEstimate", "LicaniusError",
-    "SchemaError", "InvalidOptionError", "UnsupportedInputError", "SchemaMismatchError",
+    "SchemaError", "InvalidOptionError", "UnsupportedInputError", "UnsupportedOperationError", "UnsupportedReason", "SchemaMismatchError",
     "MemoryBudgetError", "CountOverflowError", "ProducerError", "ValidationError", "LimitExceededError",
 ]

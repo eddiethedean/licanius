@@ -1,0 +1,109 @@
+"""The common result contract rejects malformed adapter data."""
+
+import pickle
+
+import licanius as lc
+import pytest
+from licanius._adapter_protocol import Unsupported
+from licanius._adapter_results import (
+    normalized_from_payload,
+    report_from_payload,
+    unsupported_report,
+)
+
+
+def payload(count=1, cap=1):
+    issue = {
+        "row": 0,
+        "field_index": 0,
+        "field": "qty",
+        "code": "lower_bound",
+        "path": (),
+        "path_truncated": False,
+        "component": None,
+        "rule_id": None,
+    }
+    return {
+        "rows_examined": 1,
+        "error_count": count,
+        "errors": (issue,) * min(count, cap),
+        "managed_bytes": 512,
+        "capacities": (("report", 512),),
+        "requested_workers": 1,
+        "effective_workers": 1,
+        "simd_backends": (),
+        "failure_summary": ((0, "qty", "lower_bound", count),) if count else (),
+    }
+
+
+def test_supported_and_unsupported_results_share_report_class():
+    good = report_from_payload(payload(0), 1)
+    bad = report_from_payload(payload(cap=0), 0)
+    unsupported = unsupported_report("records", "validate", Unsupported("ordered_dataset"))
+    assert type(good) is type(bad) is type(unsupported) is lc.ValidationReport
+    assert (good.status, bad.status, unsupported.status) == ("valid", "invalid", "unsupported")
+    assert good.raise_for_errors() is None
+    assert bad.error_count == 1 and bad.errors == () and bad.truncated
+    with pytest.raises(lc.ValidationError) as error:
+        bad.raise_for_errors()
+    assert error.value.report is bad
+    with pytest.raises(lc.UnsupportedOperationError) as error:
+        unsupported.raise_for_errors()
+    assert isinstance(error.value, lc.UnsupportedInputError)
+    assert pickle.loads(pickle.dumps(error.value)).report == unsupported
+    assert unsupported.error_count is None and unsupported.rows_examined == 0
+    assert not unsupported.valid and not unsupported.truncated
+    assert unsupported.errors == () and unsupported.failure_summary is None
+    assert unsupported.managed_bytes == 0 and unsupported.effective_workers == 0
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("status", "unrecognized"),
+        ("error_count", True),
+        ("rows_examined", 0),
+        ("error_count", 2**64),
+        ("errors", ()),
+        ("failure_summary", ((0, "qty", "lower_bound", 2),)),
+        ("capacities", (("report", -1),)),
+        ("simd_backends", ("unsupported",)),
+    ],
+)
+def test_bad_counts_shape_and_detail_cap_fail(key, value):
+    case = payload()
+    case[key] = value
+    with pytest.raises(TypeError, match="invalid adapter report"):
+        report_from_payload(case, 1)
+
+
+def test_detail_text_and_typed_path_are_bounded():
+    case = payload()
+    case["errors"][0]["path"] = ("products", 4, "qty")
+    case["errors"][0]["path_truncated"] = True
+    report = report_from_payload(case, 1)
+    assert report.errors[0].path == ("products", 4, "qty")
+    assert report.errors[0].path_truncated
+    case["errors"][0]["path"] = ("é" * 129,)
+    with pytest.raises(TypeError, match="issue coordinates"):
+        report_from_payload(case, 1)
+    with pytest.raises(TypeError, match="unsupported reason"):
+        unsupported_report("arrow", "validate", Unsupported("x" * 100))
+
+
+def test_normalization_does_not_expose_partial_output():
+    good = [{"qty": 1}]
+    assert normalized_from_payload((payload(0), good), 1)[1] is good
+    assert normalized_from_payload((payload(), None), 1)[1] is None
+    with pytest.raises(TypeError, match="normalization output"):
+        normalized_from_payload((payload(), good), 1)
+
+
+
+def test_empty_keys_and_ascii_rule_ids_are_preserved():
+    case = payload()
+    case["errors"][0].update(field="", path=("",), rule_id="order.qty: min")
+    report = report_from_payload(case, 1)
+    assert report.errors[0].field == ""
+    assert report.errors[0].path == ("",)
+    assert report.errors[0].rule_id == "order.qty: min"

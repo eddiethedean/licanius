@@ -37,7 +37,7 @@ def test_public_types_support_source_lookup_and_original_pickle_names():
         *PHASE_03_EXPORTS, "Dictionary", "RunEndEncoded", "Utf8", "LargeUtf8", "Binary", "LargeBinary",
         "MinLength", "MaxLength", "ExactLength", "MinByteLength", "MaxByteLength", "ExactByteLength",
         "StartsWith", "EndsWith", "Contains", "NonEmptyStr", "NotBlank", "Pattern", "OneOf",
-        "Email", "Url", "Uuid", "JsonDocumentError",
+        "Email", "Url", "Uuid", "JsonDocumentError", "UnsupportedOperationError", "UnsupportedReason",
     )
     exact_exports = (
         "Date32", "Date64", "Time32", "Time64", "Timestamp", "Duration",
@@ -165,6 +165,7 @@ def test_row_report_fields_and_reservation_categories():
         "requested_workers": 1,
         "effective_workers": 1,
         "simd_backends": (),
+        "unsupported": None,
         "failure_summary": (
             {"field_index": 0, "field": "x", "code": "out_of_range", "count": 1},
             {"field_index": None, "field": None, "code": "extra_field", "count": 1},
