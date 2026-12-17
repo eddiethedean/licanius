@@ -26,6 +26,7 @@ pub struct ArrowExecution<'schema> {
     schema: &'schema CompiledSchema,
     total: Accumulator,
     predicate_samples: Vec<crate::ErrorSample>,
+    predicate_operands: crate::predicate::arrow::Operands,
     partitions: Vec<Accumulator>,
     fill: PrefixFill,
     executor: Executor,
@@ -171,6 +172,7 @@ impl<'schema> ArrowExecution<'schema> {
         Ok(Self {
             schema,
             predicate_samples,
+            predicate_operands: crate::predicate::arrow::Operands::try_new(schema)?,
             total,
             partitions,
             fill,
@@ -343,8 +345,9 @@ impl<'schema> ArrowExecution<'schema> {
                 index,
                 mapped,
             };
+            self.predicate_operands.reset(scope);
             scope.evaluate(
-                |op, a, b| row.compare(scope, op, a, b),
+                |op, a, b| row.compare(&mut self.predicate_operands, scope, op, a, b),
                 |id, code| {
                     self.total.add_errors(1)?;
                     if let Some(summary) = &mut self.total.summary {

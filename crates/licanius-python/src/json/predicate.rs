@@ -1,33 +1,16 @@
 use std::{cmp::Ordering, convert::Infallible};
 
 use licanius_core::CompiledSchema;
-use licanius_core::predicate::{Operand, Reference, Truth};
+use licanius_core::predicate::{Operand, Truth};
 use licanius_core::scalar_conversion::{
     JsonNumberKind, MAX_TEXT_TOKEN_CHARS, parse_json_number, parse_text_value,
 };
 
-#[derive(Clone, Copy, Default)]
-pub(super) enum Captured {
-    #[default]
-    Missing,
-    Null,
-    Span(usize, usize),
-}
+pub(super) type Captured = Operand<(usize, usize)>;
 
-pub(super) fn compare(
-    source: &[u8],
-    schema: &CompiledSchema,
-    coerce: bool,
-    operator: u8,
-    a: (&Reference, Captured),
-    b: (&Reference, Captured),
-) -> Truth {
-    let left = operand(source, schema, coerce, a);
-    let right = operand(source, schema, coerce, b);
-    match left.compare(right, operator, |a, b| {
-        // Operand collection verified both decoded sequences, including
-        // surrogate pairs. Compare without allocating decoded copies.
-        Ok::<_, Infallible>(if Chars(a).eq(Chars(b)) {
+pub(super) fn compare(source: &[u8], operator: u8, a: Captured, b: Captured) -> Truth {
+    match a.compare(b, operator, |(a, a_end), (b, b_end)| {
+        Ok::<_, Infallible>(if Chars(&source[a..a_end]).eq(Chars(&source[b..b_end])) {
             Ordering::Equal
         } else {
             Ordering::Less
@@ -38,22 +21,27 @@ pub(super) fn compare(
     }
 }
 
-fn operand<'a>(
-    source: &'a [u8],
+pub(super) fn capture(
+    source: &[u8],
+    (start, end): (usize, usize),
     schema: &CompiledSchema,
     coerce: bool,
-    (reference, captured): (&Reference, Captured),
-) -> Operand<&'a [u8]> {
-    let bytes = match captured {
-        Captured::Missing => return Operand::Unavailable,
-        Captured::Null => return Operand::Null,
-        Captured::Span(start, end) => &source[start..end],
-    };
-    let field = schema
-        .field(reference.leaf)
-        .expect("compiled predicate leaf");
+    leaf: usize,
+    nullable: bool,
+) -> Captured {
+    let bytes = &source[start..end];
+    if bytes == b"null" {
+        return if nullable {
+            Operand::Null
+        } else {
+            Operand::Unavailable
+        };
+    }
+    #[cfg(test)]
+    crate::dispatch::predicate_tests::count_json_operand();
+    let field = schema.field(leaf).expect("compiled predicate leaf");
     let primitive = field.spec().primitive;
-    let exact = schema.exact_rules(reference.leaf);
+    let exact = schema.exact_rules(leaf);
     let scalar = match bytes.first() {
         Some(b'"') => {
             let Some(content) = bytes.get(1..bytes.len().saturating_sub(1)) else {
@@ -61,8 +49,10 @@ fn operand<'a>(
             };
             let chars = Chars(content);
             if primitive.is_text() && exact.is_none() {
+                #[cfg(test)]
+                crate::dispatch::predicate_tests::count_json_text(content.len());
                 return if chars.into_iter().all(|ch| ch.is_some()) {
-                    Operand::Text(content)
+                    Operand::Text((start + 1, end - 1))
                 } else {
                     Operand::Unavailable
                 };

@@ -265,7 +265,7 @@ impl Plan {
 }
 
 // Include spare buckets and control bytes in the compiled metadata estimate.
-fn map_bytes<K, V, S>(map: &HashMap<K, V, S>) -> usize {
+pub(crate) fn map_bytes<K, V, S>(map: &HashMap<K, V, S>) -> usize {
     let capacity = map.capacity();
     if capacity == 0 {
         0
@@ -570,6 +570,16 @@ pub enum Operand<T> {
 }
 
 impl<T> Operand<T> {
+    fn map_text<U>(self, map: impl FnOnce(T) -> U) -> Operand<U> {
+        match self {
+            Self::Unavailable => Operand::Unavailable,
+            Self::Null => Operand::Null,
+            Self::Scalar(value) => Operand::Scalar(value),
+            Self::Exact(value) => Operand::Exact(value),
+            Self::Text(value) => Operand::Text(map(value)),
+        }
+    }
+
     pub fn scalar(field: CompiledField<'_>, value: ScalarValue) -> Self {
         if field
             .check_scalar(value)

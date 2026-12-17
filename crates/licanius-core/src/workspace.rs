@@ -91,11 +91,9 @@ impl WorkspacePlan {
         summarize: bool,
     ) -> Result<Self, CoreError> {
         if schema.predicates().is_some() {
-            self.predicate_bytes = crate::predicate::STACK_BYTES
-                .checked_add(
-                    cap.checked_mul(SAMPLE_BYTES)
-                        .ok_or(CoreError::WorkspaceOverflow)?,
-                )
+            self.predicate_bytes = crate::predicate::arrow::Operands::required_bytes(schema)
+                .and_then(|bytes| bytes.checked_add(crate::predicate::STACK_BYTES))
+                .and_then(|bytes| bytes.checked_add(cap.checked_mul(SAMPLE_BYTES)?))
                 .ok_or(CoreError::WorkspaceOverflow)?;
             if summarize {
                 self.summary_bytes = self

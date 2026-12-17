@@ -132,6 +132,18 @@ impl NestedJsonFields {
         Ok(())
     }
 
+    pub(crate) fn heap_bytes(&self) -> usize {
+        self.fields.capacity() * size_of::<Option<JsonField>>()
+            + self.text_rules.capacity() * size_of::<JsonTextRule>()
+            + self
+                .fields
+                .iter()
+                .flatten()
+                .filter_map(|field| field.plain_name.as_ref())
+                .map(String::capacity)
+                .sum::<usize>()
+    }
+
     pub(super) fn plain_name(&self, id: u32) -> Option<&str> {
         self.fields[id as usize].as_ref()?.plain_name.as_deref()
     }

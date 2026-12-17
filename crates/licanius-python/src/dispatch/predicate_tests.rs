@@ -8,6 +8,8 @@ use super::*;
 struct Work {
     python_keys: usize,
     python_operands: usize,
+    json_operands: usize,
+    json_text_bytes: usize,
     reorders: usize,
     descendants_reordered: usize,
 }
@@ -22,6 +24,14 @@ pub(crate) fn count_python_key() {
 
 pub(crate) fn count_python_operand() {
     WORK.with_borrow_mut(|work| work.python_operands += 1);
+}
+
+pub(crate) fn count_json_operand() {
+    WORK.with_borrow_mut(|work| work.json_operands += 1);
+}
+
+pub(crate) fn count_json_text(bytes: usize) {
+    WORK.with_borrow_mut(|work| work.json_text_bytes += bytes);
 }
 
 pub(crate) fn count_reorder(descendants: usize) {
@@ -113,6 +123,8 @@ fn python_captures_shared_operands_without_revisiting_nested_keys() -> PyResult<
             Work {
                 python_keys: WIDTH + 1,
                 python_operands: 2,
+                json_operands: 0,
+                json_text_bytes: 0,
                 reorders: 1,
                 descendants_reordered: CAP - RULES,
             }
@@ -149,12 +161,70 @@ fn json_capture_lookups_scale_with_visited_fields() -> PyResult<()> {
             assert_eq!(
                 WORK.take(),
                 Work {
+                    json_operands: if distinct { WIDTH } else { 2 },
                     reorders: 1,
                     descendants_reordered: CAP - RULES,
                     ..Work::default()
                 }
             );
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn json_checks_long_text_once_when_compared_repeatedly_with_null() -> PyResult<()> {
+    Python::initialize();
+    Python::attach(|py| {
+        let fields = ["a", "b"]
+            .into_iter()
+            .map(|name| {
+                (
+                    PyString::new(py, name).unbind(),
+                    "Utf8".into(),
+                    true,
+                    None,
+                    None,
+                    Vec::new(),
+                )
+            })
+            .collect();
+        let rules = (0..RULES)
+            .map(|i| {
+                (
+                    PyString::new(py, &format!("r{i}")),
+                    Vec::new(),
+                    true,
+                    vec![(
+                        0,
+                        0,
+                        vec![PyString::new(py, "a")],
+                        vec![PyString::new(py, "b")],
+                    )],
+                )
+            })
+            .collect();
+        let schema =
+            NativeSchema::from_declarations(py, fields, None, None, None, None, Some(rules))?;
+        let body = "x".repeat(240_000);
+        let input = format!(r#"[{{"a":"{body}","b":null}}]"#);
+        WORK.take();
+        let report = schema.validate_json(
+            PyBytes::new(py, input.as_bytes()).as_any(),
+            0,
+            usize::MAX,
+            None,
+            false,
+        )?;
+        assert_eq!(
+            report
+                .bind(py)
+                .get_item("error_count")?
+                .unwrap()
+                .extract::<usize>()?,
+            RULES
+        );
+        assert_eq!(WORK.take().json_text_bytes, body.len());
         Ok(())
     })
 }

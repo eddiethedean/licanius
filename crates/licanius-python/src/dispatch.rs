@@ -156,6 +156,10 @@ impl NativeSchema {
         self.schema
             .predicates()
             .map_or(0, licanius_core::predicate::Plan::retained_bytes)
+            + self
+                .flat_predicate_host
+                .as_ref()
+                .map_or(0, |host| host.flat_heap_bytes())
     }
 
     #[pyo3(signature = (max_errors=100, mode="arrow", workers=1, summarize=false, *, large_string_cache=false))]

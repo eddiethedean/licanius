@@ -28,6 +28,7 @@ pub struct Workspace {
     pub issues: Vec<Issue>,
     pub counts: Option<FailureCounts>,
     pattern: PatternScratch,
+    predicate_operands: crate::predicate::arrow::Operands,
     pub rows_examined: u64,
     pub error_count: u64,
     max_errors: usize,
@@ -68,8 +69,14 @@ pub fn estimate_workspace(
         summary,
         text,
         crate::exact::arithmetic_bytes(schema),
-        crate::predicate::stack_bytes(schema),
+        predicate_bytes(schema)?,
     )
+}
+
+fn predicate_bytes(schema: &CompiledSchema) -> Result<usize, CoreError> {
+    crate::predicate::arrow::Operands::required_bytes(schema)
+        .and_then(|bytes| bytes.checked_add(crate::predicate::stack_bytes(schema)))
+        .ok_or(CoreError::WorkspaceOverflow)
 }
 
 impl WorkspaceEstimate {
@@ -159,7 +166,7 @@ impl Workspace {
             counts.as_ref().map_or(0, FailureCounts::bytes),
             pattern.bytes(),
             crate::exact::arithmetic_bytes(schema),
-            crate::predicate::stack_bytes(schema),
+            predicate_bytes(schema).map_err(ScanError::Core)?,
         )
         .map_err(ScanError::Core)?;
         if capacity.required_bytes > memory_budget {
@@ -172,6 +179,8 @@ impl Workspace {
             issues,
             counts,
             pattern,
+            predicate_operands: crate::predicate::arrow::Operands::try_new(schema)
+                .map_err(ScanError::Core)?,
             rows_examined: 0,
             error_count: 0,
             max_errors: cap,
@@ -311,17 +320,29 @@ impl BatchScan<'_> {
             index,
             mapped: &[],
         };
+        let Workspace {
+            predicate_operands, ..
+        } = self.workspace;
+        predicate_operands.reset(scope);
+        let mut findings = [(0, ErrorCode::PredicateFailed); 128];
+        let mut count = 0;
         scope.evaluate(
             |op, left, right| {
                 record
-                    .compare(scope, op, left, right)
+                    .compare(predicate_operands, scope, op, left, right)
                     .map_err(ScanError::Core)
             },
             |id, code| {
-                self.workspace
-                    .record(self.row, field, code.into(), Some(id), &self.path, depth)
+                findings[count] = (id, code);
+                count += 1;
+                Ok(())
             },
-        )
+        )?;
+        for &(id, code) in &findings[..count] {
+            self.workspace
+                .record(self.row, field, code.into(), Some(id), &self.path, depth)?;
+        }
+        Ok(())
     }
 
     fn scan_node<const EXACT: bool>(

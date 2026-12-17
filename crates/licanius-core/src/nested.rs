@@ -1,5 +1,6 @@
 //! Shared bounded logical descriptors for nested validation.
 use std::collections::HashMap;
+use std::mem::size_of;
 use std::sync::Arc;
 
 use arrow_schema::{DataType as ArrowDataType, Field as ArrowField, Schema as ArrowSchema};
@@ -87,8 +88,7 @@ pub struct NestedSchema {
     names: Vec<String>,
     max_active_slots: usize,
     root_fields: usize,
-    flat_host: bool,
-    arrow_import_schema: Arc<ArrowSchema>,
+    arrow_import_schema: Option<Arc<ArrowSchema>>,
 }
 
 impl NestedSchema {
@@ -97,45 +97,61 @@ impl NestedSchema {
         names: Vec<String>,
         compiled: &CompiledSchema,
     ) -> Result<Self, CoreError> {
+        let mut schema = Self::logical(root, names)?;
+        let mut arrow = ArrowDefinitions {
+            names: &schema.names,
+            compiled,
+            types: HashMap::new(),
+        };
+        let ArrowDataType::Struct(fields) = arrow.data_type(&schema.root)? else {
+            return Err(CoreError::InvalidOption(
+                "nested Arrow schema root must be a struct",
+            ));
+        };
+        schema.arrow_import_schema = Some(Arc::new(ArrowSchema::new(fields)));
+        Ok(schema)
+    }
+
+    pub fn new_flat_host(root: Arc<Node>, names: Vec<String>) -> Result<Self, CoreError> {
+        Self::logical(root, names)
+    }
+
+    fn logical(root: Arc<Node>, names: Vec<String>) -> Result<Self, CoreError> {
         let Node::Struct { fields, .. } = root.as_ref() else {
             return Err(CoreError::InvalidOption(
                 "nested schema root must be a struct",
             ));
         };
-        let (_, max_active_slots) = definition_bounds(&root, &mut HashMap::new(), 1)?;
         let root_fields = fields.len();
-        let mut arrow = ArrowDefinitions {
-            names: &names,
-            compiled,
-            types: HashMap::new(),
-        };
-        let ArrowDataType::Struct(fields) = arrow.data_type(&root)? else {
-            return Err(CoreError::InvalidOption(
-                "nested Arrow schema root must be a struct",
-            ));
-        };
+        let (_, max_active_slots) = definition_bounds(&root, &mut HashMap::new(), 1)?;
         Ok(Self {
             root,
             names,
             max_active_slots,
             root_fields,
-            flat_host: false,
-            arrow_import_schema: Arc::new(ArrowSchema::new(fields)),
+            arrow_import_schema: None,
         })
     }
 
-    pub fn new_flat_host(
-        root: Arc<Node>,
-        names: Vec<String>,
-        compiled: &CompiledSchema,
-    ) -> Result<Self, CoreError> {
-        let mut schema = Self::new(root, names, compiled)?;
-        schema.flat_host = true;
-        Ok(schema)
+    pub fn is_flat_host(&self) -> bool {
+        self.arrow_import_schema.is_none()
     }
 
-    pub fn is_flat_host(&self) -> bool {
-        self.flat_host
+    /// Estimate owned heap bytes for the synthetic flat host tree.
+    #[doc(hidden)]
+    pub fn flat_host_heap_bytes(&self) -> usize {
+        assert!(self.is_flat_host());
+        let Node::Struct { fields, lookup, .. } = self.root() else {
+            unreachable!("flat host root is a record");
+        };
+        let node_bytes = size_of::<Node>() + 2 * size_of::<usize>();
+        node_bytes
+            + fields.capacity() * size_of::<Field>()
+            + fields.len() * 2 * node_bytes
+            + crate::predicate::map_bytes(lookup)
+            + lookup.keys().map(String::capacity).sum::<usize>()
+            + self.names.capacity() * size_of::<String>()
+            + self.names.iter().map(String::capacity).sum::<usize>()
     }
 
     pub fn root(&self) -> &Node {
@@ -158,7 +174,11 @@ impl NestedSchema {
         self.arrow_import_schema()
     }
     pub fn arrow_import_schema(&self) -> Arc<ArrowSchema> {
-        Arc::clone(&self.arrow_import_schema)
+        Arc::clone(
+            self.arrow_import_schema
+                .as_ref()
+                .expect("real nested Arrow schema"),
+        )
     }
     pub fn root_field_name(&self, index: usize) -> Option<&str> {
         let Node::Struct { fields, .. } = self.root() else {

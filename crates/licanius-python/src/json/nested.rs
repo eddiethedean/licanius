@@ -206,7 +206,7 @@ impl Workspace {
             slots
                 .try_reserve_exact(count)
                 .map_err(|_| budget_failure(required))?;
-            slots.resize(count, Captured::Missing);
+            slots.resize(count, Captured::Unavailable);
             Ok(slots)
         };
         let workspace = Self {
@@ -534,10 +534,10 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
                 if let Some((scope, row)) = scope {
                     if row {
                         self.workspace.row_operands[..scope.references().len()]
-                            .fill(Captured::Missing);
+                            .fill(Captured::Unavailable);
                     } else {
                         self.workspace.item_operands[..scope.references().len()]
-                            .fill(Captured::Missing);
+                            .fill(Captured::Unavailable);
                     }
                 }
                 let value = self.scan_struct(
@@ -994,14 +994,19 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             let end = self.reader.cursor();
             let null = self.reader.source().get(start..end) == Some(b"null");
             match capture {
-                Capture::Leaf { slot, nullable, .. } => {
-                    operands[*slot] = if !null {
-                        Captured::Span(start, end)
-                    } else if *nullable {
-                        Captured::Null
-                    } else {
-                        Captured::Missing
-                    };
+                Capture::Leaf {
+                    slot,
+                    leaf,
+                    nullable,
+                } => {
+                    operands[*slot] = super::predicate::capture(
+                        self.reader.source(),
+                        (start, end),
+                        self.schema,
+                        self.coerce,
+                        *leaf,
+                        *nullable,
+                    );
                 }
                 Capture::NullableStruct(slots) if null => {
                     for &slot in slots {
@@ -1032,11 +1037,9 @@ impl<O: Output, F: FnMut() -> bool> Scanner<'_, O, F> {
             |op, a, b| {
                 Ok::<_, JsonError<O::Error>>(super::predicate::compare(
                     self.reader.source(),
-                    self.schema,
-                    self.coerce,
                     op,
-                    (&scope.references()[a], operands[a]),
-                    (&scope.references()[b], operands[b]),
+                    operands[a],
+                    operands[b],
                 ))
             },
             |id, code| {

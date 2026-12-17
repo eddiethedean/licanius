@@ -123,7 +123,7 @@ impl NativeSchema {
             schema.set_predicates(plan);
         }
         let flat_predicate_host = if nested.is_none() && schema.predicates().is_some() {
-            Some(NestedDeclaration::flat(py, &schema)?)
+            Some(NestedDeclaration::flat(py, &schema, &field_keys)?)
         } else {
             None
         };

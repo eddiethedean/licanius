@@ -641,3 +641,20 @@ def test_large_predicate_prefix_preserves_previous_rows_and_descendant_order():
                     (3, "lower_bound", descendants),
                     (None, "predicate_failed", len(rule_ids)),
                 ]
+
+
+def test_flat_predicate_metadata_accounts_for_host_tree():
+    def prepared_bytes(width):
+        model = type(
+            "Wide",
+            (lc.ValidationModel,),
+            {"__annotations__": {f"f{i}": int for i in range(width)}},
+        )
+        assert model.compile()._native_schema.prepared_predicate_bytes == 0
+        schema = model.compile(predicates=(lc.RowPredicate("eq", compare("f0", "==", "f1")),))
+        return schema._native_schema.prepared_predicate_bytes
+
+    narrow = prepared_bytes(2)
+    assert narrow > 0
+    added_name_bytes = sum(len(f"f{i}") for i in range(2, 256))
+    assert prepared_bytes(256) - narrow >= added_name_bytes
