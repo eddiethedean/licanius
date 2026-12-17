@@ -7,7 +7,7 @@ search:
 
 # Licanius release roadmap
 
-The [Licanius 0.10.0 release notes](docs/releases/0.10.0.md) describe typed row and list-item predicates and their verification. See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. The [remaining phase plans](#planning-and-evidence-for-remaining-phases) specify workflows, evidence to hand off, and primary benchmark cases.
+The [Licanius 0.11.0 release notes](docs/releases/0.11.0.md) describe ordered Arrow validation and its verification status. See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. The [remaining phase plans](#planning-and-evidence-for-remaining-phases) specify workflows, evidence to hand off, and primary benchmark cases.
 
 Track unscheduled proposals in [GitHub enhancement issues](https://github.com/eddiethedean/licanius/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement). [ADR-032](docs/DECISIONS.md#adr-032--2026-12-06--narrow-the-feature-release-roadmap) records which proposals moved out of the release plan. [ADR-033](docs/DECISIONS.md#adr-033--2026-12-06--ship-complete-feature-sets) records how related work is grouped. [ADR-034](docs/DECISIONS.md#adr-034--2026-12-06--assign-matching-enhancements-to-existing-phases) records additions from the enhancement backlog. The [full Arrow qualification milestone](#full-arrow-type-coverage-before-10) governs eligibility for 1.0.
 
@@ -162,7 +162,7 @@ Ship the measured short-string Unicode reader and bounded full-string regex matc
 | 0.8 | Validate a typed Arrow batch containing timestamps and fixed-scale decimals. | Exact temporal and decimal domains and boundary fixtures for conversion and Node. | Full validation of a timestamp and Decimal256 workload. |
 | 0.9 | Check a borrowed text column and explicitly build typed output. | Shared exact outputs and host precision limits for view conversion. | Offset-based Arrow text from caller input to report on sparse invalid data. |
 | 0.10 | Apply a predicate to sibling fields of each product in an order. | Mixed item and leaf findings with exact paths and prefix for portable rules. | Nested item predicates over Arrow with sparse violations. |
-| 0.11 | Detect a sequence gap and reconcile account counts and totals across Arrow batches. | Ordered batches with group closures, wraparound, and exact integer and decimal totals. | 1M streamed events with sparse sequence and group-sum findings. |
+| 0.11 | Detect a sequence gap and reconcile account counts and totals across Arrow batches. Repeat with a subclass (planned). | Ordered batches with group closures, wraparound, exact integer and decimal totals and an equivalent inherited schema. | 1M streamed events with sparse sequence and group-sum findings. |
 | 0.12 | Export and reload a portable order contract and validate a batch. | Original installed exporter artifact, hash and independent expectations for every supported later reader. | Artifact bytes to first report, with load cost recorded separately. |
 | 0.13 | Run the same contract and Arrow fixtures in Python and Node, then validate a supported Arrow JS table. | Verified native route inventory and matched reports for later Arrow layouts. | Caller-owned Arrow JS table to report, including preparation and copies. |
 | 0.14 | Validate view-backed text and bytes and explicitly convert supported text views. | Paired view and offset-based cases with inline boundaries and a malformed view. | View-backed text from original input to report. |
@@ -251,6 +251,12 @@ Carry bounded state across strict CPU Arrow batches for monotonicity, exact inte
 - Support nondecreasing and strictly increasing checks and mathematical sequence steps across batch boundaries. Attribute failures to the later logical row. Verify lexicographic key order and check sums over fixed-width integers and decimal coefficients. Attribute group bounds to the last row of a verified group. Reserve accumulator capacity for the full supported row and value domains. [Sortedness and sequence continuity](https://github.com/eddiethedean/licanius/issues/85)
 - **11A — correctness.** Match an independent oracle across slices, batches, empty batches and worker settings. Cover ties, nulls, gaps, signed and unsigned wraparound, key reversals, exact sums beyond input width, cancellation and mixed-scope capped findings. [Required cases](docs/phases/0.11.md#5-acceptance-gates)
 - **11B — resources and release.** Verify exact-fit and insufficient budgets, bounded state as row and group counts grow, and prompt batch release. Run the [primary workload and regression controls](docs/phases/0.11.md#6-primary-benchmark-and-regression-controls) with equivalent SQL or Polars comparisons where applicable. Apply U1–U9.
+
+### Model inheritance
+
+> **User story** As a schema author, I want to subclass a shared event model, keep its aliases and constraints, and override or add fields without repeating the whole schema.
+
+- **11C — model inheritance (open).** The candidate supports root and nested subclasses. Follow the [verification plan](docs/phases/0.11.md#implementation-sequence-after-approval) to verify [field precedence](docs/phases/0.11.md#multiple-inheritance-fixtures), independent snapshots and equivalent validation against direct declarations. Test a [base and child together](docs/phases/0.11.md#nested-envelope) on Python, JSON and Arrow. Release qualification requires fresh evidence for 11C alongside 11A and 11B.
 
 ## 0.12.0 — portable validation contracts
 
@@ -369,4 +375,4 @@ Deferred topics include GPU, persistent validation attestations or trusted stati
 
 ## Next work
 
-See the [0.10.0 release record](docs/releases/0.10.0.md) for typed predicates and the [remaining phase plans](#planning-and-evidence-for-remaining-phases) for future work.
+See the [0.11.0 release record](docs/releases/0.11.0.md) for ordered Arrow validation and the [remaining phase plans](#planning-and-evidence-for-remaining-phases) for future work.

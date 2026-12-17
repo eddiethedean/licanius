@@ -177,6 +177,7 @@ pub struct CompiledSchema {
     prepared_scalar_bytes: usize,
     exact_rules: Vec<Option<Box<ExactRules>>>,
     predicates: Option<Box<crate::predicate::Plan>>,
+    dataset: Option<Box<crate::dataset::Plan>>,
 }
 
 impl CompiledSchema {
@@ -326,6 +327,7 @@ impl CompiledSchema {
             prepared_scalar_bytes,
             exact_rules: Vec::new(),
             predicates: None,
+            dataset: None,
         })
     }
 
@@ -380,6 +382,14 @@ impl CompiledSchema {
 
     pub fn prepared_scalar_bytes(&self) -> usize {
         self.prepared_scalar_bytes
+    }
+
+    pub fn dataset(&self) -> Option<&crate::dataset::Plan> {
+        self.dataset.as_deref()
+    }
+
+    pub fn set_dataset(&mut self, plan: crate::dataset::Plan) {
+        self.dataset = Some(Box::new(plan));
     }
 
     pub fn field_index(&self, name: &str) -> Option<usize> {

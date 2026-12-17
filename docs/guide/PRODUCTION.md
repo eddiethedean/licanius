@@ -7,13 +7,13 @@ Use a compiled schema for repeated calls over matching data. Decide what your pi
 1. Pick the input path, diagnostic cap, summary setting, and Arrow worker ceiling. `max_errors=0` keeps exact counts without detailed samples. Use `summarize=True` on Python record and Arrow calls when you need counts by field and code.
 2. Estimate the matching workspace with those options. Pass a per-call `memory_budget` in bytes. Check `report.managed_bytes` and `report.capacities` on representative inputs. Arrow compatibility diagnostics can require additional managed capacity after export.
 3. Allow separately for compiled schemas, producer buffers and realignment, Python objects, and retained normalized output. Measure process RSS with representative source and result lifetimes.
-4. Cap concurrent calls in the application. Four simultaneous calls each given a 16 MiB native budget can account for up to 64 MiB of managed workspace, plus the separate memory above. Account for concurrent worker requests on flat Arrow calls. Nested Arrow and JSON scans are serial.
+4. Cap concurrent calls in the application. Four simultaneous calls each given a 16 MiB native budget can account for up to 64 MiB of managed workspace, plus the separate memory above. Account for concurrent worker requests on flat Arrow calls. Nested Arrow, ordered dataset and JSON scans are serial.
 
 For large reports, the requested cap drives the native reservation even when the input is small. Pick a detail cap based on the diagnostic sample your application will use. [Workspace options and estimate example](RESOURCES.md#workspace-options)
 
 ## Bound and recover from producer failures
 
-Use `max_rows` for Python iterables and JSON arrays, and `max_batches` for Arrow streams. A Python iterator or Arrow stream may yield one extra item to distinguish exhaustion from excess. For a complete retry, reopen or recreate a one-pass source. An immutable JSON payload can be reused.
+Use `max_rows` for Python iterables and JSON arrays, and `max_batches` for Arrow streams. A Python iterator or Arrow stream may yield one extra item to distinguish exhaustion from excess. For a complete retry, reopen or recreate a one-pass source. For [ordered dataset rules](DATASETS.md), restart from the beginning of the dataset to recover the preceding value and any open group. An immutable JSON payload can be reused.
 
 Set wall-clock deadlines on any reader or callback that can block. The validation limits count input items. Arrow checks signals between batches. Nested Arrow and nested JSON scans also check periodically during native traversal. With a flat JSON schema, pending signals are handled on return to Python. Python record validation checks signals on the main interpreter thread between groups of records. A blocked producer pull can delay those checks. [Arrow execution and signals](ARROW.md#native-partitions) · [Python record behavior](ROWS.md#shape-and-ordering)
 
@@ -27,7 +27,7 @@ With `coerce_arrow_text`, unmapped columns can share the source storage. Keep th
 
 Record row and issue counts, `truncated`, duration, managed bytes, and known diagnostic codes. For grouped diagnostics, prefer declaration indices and counts when source names can contain sensitive information. Validation reports omit cell payload values. For a failed call, log the exception class in routine logs. The outer `ProducerError` message and any chained exception can contain upstream text. Reserve exception messages, tracebacks, and sensitive field names for restricted diagnostics.
 
-For an incomplete detail sample, keep aggregate counts and treat the retained indices as examples. For quarantine by row, use [complete row classification](RESOURCES.md#identify-every-invalid-row).
+For an incomplete detail sample, keep aggregate counts and treat the retained indices as examples. Treat a group bounds failure as a group-level decision. Its row number marks the group's end. For individual field failures, use [complete row classification](RESOURCES.md#identify-every-invalid-row).
 
 ## Validate a bounded JSON file
 

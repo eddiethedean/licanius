@@ -9,6 +9,8 @@ def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
     expected = (
+        ("sequence null_not_allowed", False),  # Subclass tightens nullability
+        ("2 sequence_step next_event", True),  # Sequence gap between Arrow batches
         ("", False),  # Typed item predicate over JSON
         ("", True),  # Nested Python, Arrow, and JSON
         ("3 1", True),

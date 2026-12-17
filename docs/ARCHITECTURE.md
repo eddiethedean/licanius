@@ -1,6 +1,10 @@
 # Architecture and implementation
 
-This document describes the Licanius 0.8.0 implementation. See the [API reference](API.md) for public behavior, the [0.8.0 release notes](releases/0.8.0.md) for the supported layouts, and the [refactor comparison](refactor-baseline/README.md) for historical evidence.
+See the [API reference](API.md) for public behavior, the [input matrix](guide/INPUTS.md) for supported layouts, and the [refactor comparison](refactor-baseline/README.md) for historical evidence.
+
+For [ordered Arrow datasets](guide/DATASETS.md), the binding reserves the ordinary and dataset workspaces before export. Both scans borrow the same imported batch and run serially. The Rust dataset scan carries owned predecessor values, active keys, counts and exact totals between batches. Rules with identical key tuples share key comparisons and counts. Each sum keeps its own value and availability. The binding releases the batch before requesting the next one.
+
+Clean exhaustion closes the final groups. The report builder merges the capped ordinary and dataset samples in global row order, placing ordinary findings first on ties. It combines exact counts independently of that cap. A failed producer call or exceeded batch limit returns no partial report.
 
 For Phase 0.8 exact fixed-width leaves, the Python compiler supplies canonical rules and the binding compares the original Arrow C format before import. The Rust core scans a borrowed byte layout with the declared stride and uses checked signed predicates for ticks, coefficients and intervals. The C Data adapter builds an explicit import schema and hands the checked batch to the core's imported-batch entry point. The import descriptor carries the exact scale and timezone independently of Arrow Rust's numeric type parameters. Flat execution reuses the native partition and prefix paths. Nested execution reuses the serial traversal.
 

@@ -3,7 +3,7 @@
 ![Licanius sword logo](https://raw.githubusercontent.com/eddiethedean/licanius/719054e1a0ac4d2b800b64d014ba84ed77b13e82/docs/assets/licanius-mark.png)
 
 [![PyPI version](https://img.shields.io/pypi/v/licanius?label=PyPI&logo=pypi&logoColor=white&color=087f8c)](https://pypi.org/project/licanius/)
-[![Documentation status](https://readthedocs.org/projects/licanius/badge/?version=v0.10.0)](https://licanius.readthedocs.io/en/v0.10.0/)
+[![Documentation status](https://readthedocs.org/projects/licanius/badge/?version=v0.11.0)](https://licanius.readthedocs.io/en/v0.11.0/)
 [![CI status](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eddiethedean/licanius/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/License-MIT-087f8c)](https://github.com/eddiethedean/licanius/blob/main/LICENSE)
 
@@ -11,25 +11,84 @@
 
 Validate flat and nested records in Arrow, Python, and UTF-8 JSON. Reuse a compiled schema across inputs that support its declared types and storage. Reports give exact failure counts and an ordered, capped sample of diagnostics. Arrow validation borrows compatible buffers.
 
-[Start with Arrow](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/QUICKSTART/#arrow-tables) · [Start with Python records](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/QUICKSTART/#python-records) · [Nested validation](#nested-validation) · [JSON records](#json-records) · [Documentation](https://licanius.readthedocs.io/en/v0.10.0/) · [API reference](https://licanius.readthedocs.io/en/v0.10.0/docs/API/)
+[Start with Arrow](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/QUICKSTART/#arrow-tables) · [Start with Python records](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/QUICKSTART/#python-records) · [Nested validation](#nested-validation) · [JSON records](#json-records) · [Documentation](https://licanius.readthedocs.io/en/v0.11.0/) · [API reference](https://licanius.readthedocs.io/en/v0.11.0/docs/API/)
 
-Licanius 0.10.0 adds [typed predicates](#compare-fields-in-an-order) for comparing fields in a record or within one list item. Findings identify the rule and the row or item that failed. [Release notes](https://licanius.readthedocs.io/en/v0.10.0/docs/releases/0.10.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.10.0/docs/BENCHMARKS/)
+Licanius 0.11.0 adds [model inheritance](#reuse-fields-with-model-inheritance) and [ordered dataset rules](#check-a-sequence-across-arrow-batches). Share fields across schemas, catch gaps between batches, and verify counts and totals for each group. Use [typed predicates](#compare-fields-in-an-order) for comparisons within a record or list item. [Release notes](https://licanius.readthedocs.io/en/v0.11.0/docs/releases/0.11.0/) · [Benchmarks](https://licanius.readthedocs.io/en/v0.11.0/docs/BENCHMARKS/)
 
 ## Install
 
-Install the platform wheel from PyPI. If a compatible wheel is unavailable, [build from the source archive](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/INSTALL/#build-from-source). [Publication and verified artifacts](https://licanius.readthedocs.io/en/v0.10.0/docs/releases/0.10.0/#publication)
+Check [PyPI](https://pypi.org/project/licanius/) for the 0.11.0 wheel for your platform. [Publication status](https://licanius.readthedocs.io/en/v0.11.0/docs/releases/0.11.0/#publication) · [Platform support](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/INSTALL/#tested-compatibility)
 
 ```bash
-python -m pip install --only-binary=:all: "licanius==0.10.0"
+python -m pip install --only-binary=:all: "licanius==0.11.0"
 ```
 
-Use regular CPython 3.11 or later. The wheel includes the Rust extension and handles Python records and JSON without extra dependencies, including on native Windows ARM64. For the Arrow examples, install PyArrow on a supported platform with CPython 3.11–3.14. [Install and compatibility](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/INSTALL/#tested-compatibility)
+Use regular CPython 3.11 or later. The wheel includes the Rust extension and handles Python records and JSON without extra dependencies, including on native Windows ARM64. For the Arrow examples, install PyArrow on a supported platform with CPython 3.11–3.14. If a compatible Licanius wheel is unavailable, [build from the source archive](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/INSTALL/#build-from-source).
 
 ```bash
 python -m pip install --only-binary=:all: "pyarrow==23.0.1"
 ```
 
-[Python records quickstart](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/QUICKSTART/#python-records) · [Install from a verified wheelhouse](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/INSTALL/#install-from-a-verified-wheelhouse)
+[Python records quickstart](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/QUICKSTART/#python-records) · [Install from a verified wheelhouse](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/INSTALL/#install-from-a-verified-wheelhouse)
+
+## Reuse fields with model inheritance
+
+An account event can have a null sequence number. A payment needs a sequence number and an amount in cents. Subclass `AccountEvent` to express those differences.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+
+
+class AccountEvent(lc.ValidationModel):
+    account: Annotated[lc.UInt64, lc.Column("account.id")]
+    sequence: lc.UInt64 | None
+
+
+class Payment(AccountEvent):
+    sequence: lc.UInt64
+    cents: lc.NonNegativeInt
+
+
+event = {"account.id": 7, "sequence": None}
+assert AccountEvent.compile().validate_row(event).valid
+
+schema = Payment.compile()
+assert schema.fields == ("account", "sequence", "cents")
+assert schema.validate_row({"account.id": 7, "sequence": 1, "cents": 25}).valid
+issue, = schema.validate_row({**event, "cents": 25}).errors
+print(issue.field, issue.code)  # sequence null_not_allowed
+```
+
+`Payment` inherits the external key `"account.id"`. Overriding `sequence` keeps its position and replaces its entire annotation. Repeat any alias or constraint you want to keep on an overridden field. [Nested subclasses, multiple bases, and ClassVar](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/SCHEMAS/#share-fields-with-inheritance)
+
+## Check a sequence across Arrow batches
+
+The first batch ends at event 41. The second starts at 43. Pass both to one `validate_many` call so the check spans the boundary.
+
+```python
+import licanius as lc
+import pyarrow as pa
+
+
+class Event(lc.ValidationModel):
+    sequence: int
+
+
+schema = Event.compile(dataset_rules=(
+    lc.SequenceStep("next_event", lc.FieldRef("sequence"), step=1),
+))
+first = pa.record_batch([[40, 41]], names=["sequence"])
+second = pa.record_batch([[43, 44]], names=["sequence"])
+reader = pa.RecordBatchReader.from_batches(first.schema, [first, second])
+
+report = schema.validate_many(reader)
+issue, = report.errors
+print(issue.row, issue.code, issue.rule_id)  # 2 sequence_step next_event
+```
+
+Row 2 is the first event after the gap. Row numbers start at zero and span the whole reader. Each call starts fresh. Dataset rules run serially on strict CPU Arrow inputs. Use `Monotonic` for ascending order or `GroupCount` and `GroupSum` for contiguous groups in ascending key order. [Ordered dataset guide](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/DATASETS/)
 
 ## Compare fields in an order
 
@@ -66,11 +125,11 @@ assert (issue.row, issue.path, issue.code, issue.rule_id) == (
 )
 ```
 
-Reuse the schema with Python records or compatible Arrow data. Use a row predicate to compare fields elsewhere in the same record. [Typed predicate guide](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/PREDICATES/)
+Reuse the schema with Python records or compatible Arrow data. Use a row predicate to compare fields elsewhere in the same record. [Typed predicate guide](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/PREDICATES/)
 
 ## Nested validation
 
-Install Licanius and PyArrow to run all three checks. The [nested quickstart](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/QUICKSTART/#nested-records) uses only Licanius for Python and JSON.
+Install Licanius and PyArrow to run all three checks. The [nested quickstart](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/QUICKSTART/#nested-records) uses only Licanius for Python and JSON.
 
 Use another `ValidationModel` or a required-key `TypedDict` for a fixed object shape. Use `list[T]` for a homogeneous list, including lists of structs, lists of lists, and nullable items. The same compiled schema checks all three inputs below.
 
@@ -115,7 +174,7 @@ for report in (
     assert issue.render_path() == "products[1].quantity"
 ```
 
-Paths use external field names and zero-based list indices. Apply `Column` to alias a model field at any level and `MinLength`, `MaxLength`, or `ExactLength` to constrain a list. Keys remain required when their values are nullable. [Nested models and lists](https://licanius.readthedocs.io/en/v0.10.0/docs/API/#nested-models-and-lists-phase-07)
+Paths use external field names and zero-based list indices. Apply `Column` to alias a model field at any level and `MinLength`, `MaxLength`, or `ExactLength` to constrain a list. Keys remain required when their values are nullable. [Nested models and lists](https://licanius.readthedocs.io/en/v0.11.0/docs/API/#nested-models-and-lists-phase-07)
 
 ## <a name="arrow-tables"></a>Arrow tables, batches, and streams
 
@@ -143,11 +202,11 @@ print(report.rows_examined, report.error_count)  # 3 1
 assert report.failure_summary[0].count == 1
 ```
 
-`error_count` is the exact issue total. `errors` is a capped sample, and `truncated` marks omitted details. With `summarize=True`, `failure_summary` gives exact counts by field and code. For Arrow streams, row indices are zero-based across all batches. For flat Arrow schemas, `workers` sets a ceiling on native parallelism. Nested Arrow validation runs serially. [Arrow validation](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/ARROW/)
+`error_count` is the exact issue total. `errors` is a capped sample, and `truncated` marks omitted details. With `summarize=True`, `failure_summary` gives exact counts by field and code. For Arrow streams, row indices are zero-based across all batches. For flat Arrow schemas without dataset rules, `workers` sets a ceiling on native parallelism. Nested Arrow validation runs serially. [Arrow validation](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/ARROW/)
 
 ## Temporal and decimal validation
 
-Declare units, timezone labels, decimal precision, and scale in your schema. Use `Ticks(0)` to express a timestamp floor and `Coefficient(5)` to express five-cent increments for a decimal with scale 2. These fields use unencoded Arrow storage and exact, representable Python values in strict record validation. Strict JSON rejects schemas with temporal or decimal fields. Use `validate_json(..., coerce=True)` or `coerce_json` to admit strings for the supported Date32, timestamp and decimal subset. [Exact text conversions](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/COERCION/#dates-timestamps-and-decimals) · [Timestamp and Decimal256 ledger example](https://licanius.readthedocs.io/en/v0.10.0/docs/phases/0.8/#1-installed-ledger-workflow)
+Declare units, timezone labels, decimal precision, and scale in your schema. Use `Ticks(0)` to express a timestamp floor and `Coefficient(5)` to express five-cent increments for a decimal with scale 2. These fields use unencoded Arrow storage and exact, representable Python values in strict record validation. Strict JSON rejects schemas with temporal or decimal fields. Use `validate_json(..., coerce=True)` or `coerce_json` to admit strings for the supported Date32, timestamp and decimal subset. [Exact text conversions](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/COERCION/#dates-timestamps-and-decimals) · [Timestamp and Decimal256 ledger example](https://licanius.readthedocs.io/en/v0.11.0/docs/phases/0.8/#1-installed-ledger-workflow)
 
 ## Convert Arrow text
 
@@ -173,7 +232,7 @@ report, table = schema.coerce_arrow_text(
 assert report.valid and table.to_pydict() == {"order_id": [9007199254740993]}
 ```
 
-The output call requires both limits and returns `None` for the table if conversion or validation finds a bad value. Unmapped columns can share source buffers. Keep all writable aliases of shared buffers stable until the last output view is released. [Supported conversions and ownership](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/ARROW/#explicit-arrow-text-conversion)
+The output call requires both limits and returns `None` for the table if conversion or validation finds a bad value. Unmapped columns can share source buffers. Keep all writable aliases of shared buffers stable until the last output view is released. [Supported conversions and ownership](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/ARROW/#explicit-arrow-text-conversion)
 
 ## <a name="quick-start"></a>Python records
 
@@ -202,7 +261,7 @@ print(first.row, first.field, first.code)    # 1 reading lower_bound
 assert report.failure_summary[0].count == 2
 ```
 
-Validation is strict by default. Use `validate_rows(..., coerce=True)` to check whether values such as numeric strings can be converted in a finite iterable of dictionaries. To get normalized records, pass an exact `list` of dictionaries to `coerce_rows(...)`. It returns `(report, normalized_rows)`. If any record is invalid, `normalized_rows` is `None`. Both calls preserve the original records. Nested normalization reuses unchanged subtrees and copies only the containers on paths to converted values. [Python records](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/ROWS/) · [Coercion guide](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/COERCION/)
+Validation is strict by default. Use `validate_rows(..., coerce=True)` to check whether values such as numeric strings can be converted in a finite iterable of dictionaries. To get normalized records, pass an exact `list` of dictionaries to `coerce_rows(...)`. It returns `(report, normalized_rows)`. If any record is invalid, `normalized_rows` is `None`. Both calls preserve the original records. Nested normalization reuses unchanged subtrees and copies only the containers on paths to converted values. [Python records](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/ROWS/) · [Coercion guide](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/COERCION/)
 
 ## <a name="flat-json"></a>JSON records
 
@@ -231,7 +290,7 @@ assert report.valid
 assert rows == [{"order_id": 9007199254740993, "quantity": 3, "expedited": False}]
 ```
 
-JSON validation preserves integer IDs above `2**53` and keeps integer and floating-point token types distinct in strict mode. Malformed documents, duplicate decoded keys, and unpaired Unicode surrogates in keys raise `JsonDocumentError` with a byte offset. Report-only calls use bounded native parser workspace and require only the Licanius wheel. [JSON guide and limits](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/JSON/)
+JSON validation preserves integer IDs above `2**53` and keeps integer and floating-point token types distinct in strict mode. Malformed documents, duplicate decoded keys, and unpaired Unicode surrogates in keys raise `JsonDocumentError` with a byte offset. Report-only calls use bounded native parser workspace and require only the Licanius wheel. [JSON guide and limits](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/JSON/)
 
 ## Text and binary
 
@@ -255,9 +314,9 @@ assert report.error_count == 1
 assert report.errors[0].code == "not_in_set"
 ```
 
-For Arrow, `str` and `bytes` select the 32-bit-offset layouts. Declare `LargeUtf8` or `LargeBinary` for 64-bit offsets. The same schema accepts exact Python `str` or `bytes` on the record path. [Text and binary rules](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/SCHEMAS/#text-binary-and-membership) · [Arrow storage](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/ARROW/#text-and-binary-columns)
+For Arrow, `str` and `bytes` select the 32-bit-offset layouts. Declare `LargeUtf8` or `LargeBinary` for 64-bit offsets. The same schema accepts exact Python `str` or `bytes` on the record path. [Text and binary rules](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/SCHEMAS/#text-binary-and-membership) · [Arrow storage](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/ARROW/#text-and-binary-columns)
 
-`Pattern` searches within a string by default. Use `mode="full"` to check the whole string. A value that reaches the regex rule and exceeds 64 KiB of UTF-8 yields `pattern_input_too_long`. `OneOf.from_enum(MyEnum)` checks the enum's stored scalar values. [Rule semantics and limits](https://licanius.readthedocs.io/en/v0.10.0/docs/phases/0.5/#3-length-text-and-regex-rules)
+`Pattern` searches within a string by default. Use `mode="full"` to check the whole string. A value that reaches the regex rule and exceeds 64 KiB of UTF-8 yields `pattern_input_too_long`. `OneOf.from_enum(MyEnum)` checks the enum's stored scalar values. [Rule semantics and limits](https://licanius.readthedocs.io/en/v0.11.0/docs/phases/0.5/#3-length-text-and-regex-rules)
 
 ## Encoded Arrow columns
 
@@ -288,16 +347,18 @@ print(report.error_count, report.errors[0].row)  # 2 2
 assert report.truncated
 ```
 
-Flat and encoded columns can share a schema. A null key, a referenced null dictionary value, and a null run all follow the field's declared nullability. Compatible buffers are borrowed during the scan. Export or flat-buffer realignment can allocate separately. [Encoded Arrow guide](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/ARROW/#encoded-columns) · [Schema guide](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/SCHEMAS/)
+Flat and encoded columns can share a schema. A null key, a referenced null dictionary value, and a null run all follow the field's declared nullability. Compatible buffers are borrowed during the scan. Export or flat-buffer realignment can allocate separately. [Encoded Arrow guide](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/ARROW/#encoded-columns) · [Schema guide](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/SCHEMAS/)
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-| UTF-8 to UInt64 workload | Median |
+The source-built 0.11.0 candidate checked **1 million ordered Arrow events in 43.258 ms** on macOS ARM64. It found 244 sequence gaps and 15 incorrect group totals and retained the first 100 issues. With one worker and the same cap, the scan reserved **61,368 managed bytes** at 100K, 1M, and 5M rows. [Workload and measurements](https://licanius.readthedocs.io/en/v0.11.0/docs/releases/0.11.0/#benchmark-evidence) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.11.0/benchmarks/#phase-011-ordered-arrow-datasets)
+
+| 0.9.0 UTF-8 to UInt64 workload | Median |
 | --- | ---: |
 | Report on 1M rows with 1,000 invalid tokens, cap 100 | **20.136 ms** |
 | Return a typed table from 1M valid rows | **48.247 ms** |
 
-On macOS ARM64 with CPython 3.11.14 and PyArrow 23.0.1, the 0.9.0 qualification wheel reserved **57,081 managed bytes** for these workloads at 100K, 1M, and 5M rows. The 1M-row table retained 8,000,000 bytes of converted values outside that reservation. [0.9.0 measurements and raw data](https://licanius.readthedocs.io/en/v0.10.0/docs/releases/0.9.0/#local-benchmark-evidence) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.10.0/benchmarks/#phase-09-arrow-text-conversion) · [Nested JSON measurements](https://licanius.readthedocs.io/en/v0.10.0/docs/releases/0.7.0/#installed-wheel-measurements)
+On macOS ARM64 with CPython 3.11.14 and PyArrow 23.0.1, the 0.9.0 qualification wheel reserved **57,081 managed bytes** for these workloads at 100K, 1M, and 5M rows. The 1M-row table retained 8,000,000 bytes of converted values outside that reservation. [0.9.0 measurements and raw data](https://licanius.readthedocs.io/en/v0.11.0/docs/releases/0.9.0/#local-benchmark-evidence) · [Reproduction commands](https://licanius.readthedocs.io/en/v0.11.0/benchmarks/#phase-09-arrow-text-conversion) · [Nested JSON measurements](https://licanius.readthedocs.io/en/v0.11.0/docs/releases/0.7.0/#installed-wheel-measurements)
 
 ## <a name="why-licanius"></a>Reports and memory
 
@@ -306,12 +367,12 @@ On macOS ARM64 with CPython 3.11.14 and PyArrow 23.0.1, the 0.9.0 qualification 
 - **Set a native workspace budget.** `memory_budget` defaults to 64 MiB. Use `estimate_workspace` with the same mode, cap, summary setting, and Arrow worker ceiling as validation. Input buffers, Python report objects, normalized output, and runtime allocations contribute separately to process memory.
 - **Bound input consumption.** Use `max_rows` for a record iterable or `max_batches` for Arrow. A generic source can yield one extra item as a limit probe.
 
-Above a cap of 1,024, flat Arrow calls use one call-wide buffer for cell findings. Schemas with row predicates also reserve a separate capped buffer for predicate findings. Schema mismatches, unsupported inputs, and exceeded limits raise exceptions. [Memory, limits and diagnostics](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/RESOURCES/) · [API reference](https://licanius.readthedocs.io/en/v0.10.0/docs/API/)
+Above a cap of 1,024, flat Arrow calls use one call-wide buffer for cell findings. Row predicates and dataset rules each add a separate capped buffer on flat Arrow inputs. Schema mismatches, unsupported inputs, and exceeded limits raise exceptions. [Memory, limits and diagnostics](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/RESOURCES/) · [API reference](https://licanius.readthedocs.io/en/v0.11.0/docs/API/)
 
-Regex uses a reserved search workspace. Python regex and format checks can also reserve bounded UTF-8 scratch. The benchmarks report managed workspace, producer buffers, and process RSS separately. A native allocation probe also measures peak compilation memory and checks workspace reuse during regex scanning. [Text and binary benchmarks](https://licanius.readthedocs.io/en/v0.10.0/docs/BENCHMARKS/#text-and-binary-workloads) · [Native allocation measurements](https://licanius.readthedocs.io/en/v0.10.0/docs/releases/phase-0.5-candidate/#native-allocation-follow-up)
+Regex uses a reserved search workspace. Python regex and format checks can also reserve bounded UTF-8 scratch. The benchmarks report managed workspace, producer buffers, and process RSS separately. A native allocation probe also measures peak compilation memory and checks workspace reuse during regex scanning. [Text and binary benchmarks](https://licanius.readthedocs.io/en/v0.11.0/docs/BENCHMARKS/#text-and-binary-workloads) · [Native allocation measurements](https://licanius.readthedocs.io/en/v0.11.0/docs/releases/phase-0.5-candidate/#native-allocation-follow-up)
 
 ## Compatibility
 
-Licanius supports UTF-8 and binary at both offset widths, fixed-width integers, Float32, Float64, Boolean fields, and exact temporal, interval and decimal types on supported routes. Nested Arrow uses `Struct` and standard 32-bit-offset `List` with unencoded leaves. Dictionary and run-end encoding cover flat integer, float, and Boolean fields. JSON supports text, integer, float, and Boolean leaves, with additional conversions in explicit mode. Wheels target x86-64 and ARM64 on Linux and Windows, and ARM64 on macOS. Intel Mac wheels are opt-in. Windows ARM64 covers Python records and JSON. [Supported inputs](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/INPUTS/#supported-inputs-and-types) · [Platform matrix](https://licanius.readthedocs.io/en/v0.10.0/docs/guide/INSTALL/#tested-compatibility) · [Roadmap](https://licanius.readthedocs.io/en/v0.10.0/ROADMAP/)
+Licanius supports UTF-8 and binary at both offset widths, fixed-width integers, Float32, Float64, Boolean fields, and exact temporal, interval and decimal types on supported routes. Nested Arrow uses `Struct` and standard 32-bit-offset `List` with unencoded leaves. Dictionary and run-end encoding cover flat integer, float, and Boolean fields. JSON supports text, integer, float, and Boolean leaves, with additional conversions in explicit mode. Wheels target x86-64 and ARM64 on Linux and Windows, and ARM64 on macOS. Intel Mac wheels are opt-in. Windows ARM64 covers Python records and JSON. [Supported inputs](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/INPUTS/#supported-inputs-and-types) · [Platform matrix](https://licanius.readthedocs.io/en/v0.11.0/docs/guide/INSTALL/#tested-compatibility) · [Roadmap](https://licanius.readthedocs.io/en/v0.11.0/ROADMAP/)
 
-<a name="documentation-and-contributing"></a>[Contributing](https://licanius.readthedocs.io/en/v0.10.0/CONTRIBUTING/) · [Changelog](https://licanius.readthedocs.io/en/v0.10.0/CHANGELOG/) · [Support](https://github.com/eddiethedean/licanius/blob/main/SUPPORT.md) · [Issues](https://github.com/eddiethedean/licanius/issues) · [MIT license](https://github.com/eddiethedean/licanius/blob/main/LICENSE) · [Third-party notices](https://licanius.readthedocs.io/en/v0.10.0/LICENSES/THIRD-PARTY-NOTICES/)
+<a name="documentation-and-contributing"></a>[Contributing](https://licanius.readthedocs.io/en/v0.11.0/CONTRIBUTING/) · [Changelog](https://licanius.readthedocs.io/en/v0.11.0/CHANGELOG/) · [Support](https://github.com/eddiethedean/licanius/blob/main/SUPPORT.md) · [Issues](https://github.com/eddiethedean/licanius/issues) · [MIT license](https://github.com/eddiethedean/licanius/blob/main/LICENSE) · [Third-party notices](https://licanius.readthedocs.io/en/v0.11.0/LICENSES/THIRD-PARTY-NOTICES/)

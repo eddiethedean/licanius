@@ -9,7 +9,7 @@ import typing
 import weakref
 from typing import Annotated, NamedTuple, get_args, get_origin, get_type_hints
 
-from . import SchemaError
+from . import SchemaError, ValidationModel
 from ._schema_cache import _ModelRef
 
 
@@ -329,7 +329,9 @@ def _unavailable_binding(name: str) -> typing.NoReturn:
     )
 
 
-def _resolved_type_hints(model: type) -> dict[str, object]:
+def _resolved_type_hints(
+    model: type, *, own_annotations: dict[str, object] | None = None,
+) -> dict[str, object]:
     """Resolve module, class, and verified function-local bindings."""
     module = sys.modules.get(model.__module__)
     globalns = vars(module) if module is not None else {}
@@ -339,6 +341,12 @@ def _resolved_type_hints(model: type) -> dict[str, object]:
     localns: dict[str, object] = {}
     if len(scopes) > 1:
         registered = _DECLARATION_SCOPES.get(_ModelRef(model))
+        if registered is None and own_annotations is not None and any(
+            _has_deferred_type(annotation) for annotation in own_annotations.values()
+        ):
+            # A non-cooperative __init_subclass__ can bypass scope registration.
+            # Without that record, a global may hide an expired local binding.
+            raise SchemaError("cannot resolve annotations without a verified declaration scope")
         if registered is not None:
             unavailable.update(registered.names)
         function_namespace: typing.Mapping[str, object] | None = None
@@ -352,10 +360,19 @@ def _resolved_type_hints(model: type) -> dict[str, object]:
                 # Enclosing frames may belong to a different closure. Their
                 # names can warn of shadowing but cannot supply the values.
                 unavailable.update(_frame_names(frame))
-        if function_namespace is not None and len(class_path) > 1:
+        if function_namespace is None and len(class_path) > 1:
+            # A surrounding class can bind names after the nested model was
+            # created. Its completed namespace was recorded by __set_name__.
+            # Once the factory exits, those names must never fall back to globals.
+            for scope in _ENCLOSING_SCOPES.get(_ModelRef(model), {}).values():
+                unavailable.update(scope.names)
+        elif function_namespace is not None and len(class_path) > 1:
             enclosing_scope = _verified_enclosing_bindings(model, function_namespace, class_path)
             if enclosing_scope is None:
-                declared = inspect.get_annotations(model, eval_str=False)
+                declared = (
+                    own_annotations if own_annotations is not None
+                    else inspect.get_annotations(model, eval_str=False)
+                )
                 if any(_has_deferred_type(annotation) for annotation in declared.values()):
                     raise SchemaError("cannot resolve nested annotations without a unique live declaration scope")
             else:
@@ -369,7 +386,10 @@ def _resolved_type_hints(model: type) -> dict[str, object]:
             else _verified_enclosing_bindings(model, globalns, class_path)
         )
         if enclosing_scope is None:
-            declared = inspect.get_annotations(model, eval_str=False)
+            declared = (
+                own_annotations if own_annotations is not None
+                else inspect.get_annotations(model, eval_str=False)
+            )
             if any(_has_deferred_type(annotation) for annotation in declared.values()):
                 raise SchemaError("cannot resolve nested annotations without a unique live declaration scope")
         else:
@@ -387,4 +407,15 @@ def _resolved_type_hints(model: type) -> dict[str, object]:
         localns[helper] = _unavailable_binding
         for name in blocked:
             localns[name] = typing.ForwardRef(f"{helper}({name!r})")
-    return get_type_hints(model, globalns=globalns, localns=localns, include_extras=True)
+    target = model
+    if own_annotations is not None and (
+        model.__bases__[0] is not ValidationModel
+        or type(model) is not type
+        or "__no_type_check__" in vars(model)
+    ):
+        # Use a class to retain typing's class annotation semantics, including
+        # ClassVar. A base-free carrier prevents get_type_hints from evaluating
+        # inherited annotations in this class's namespace or skipping fields
+        # due to a class or metaclass __no_type_check__ marker.
+        target = type("_Annotations", (), {"__annotations__": own_annotations})
+    return get_type_hints(target, globalns=globalns, localns=localns, include_extras=True)

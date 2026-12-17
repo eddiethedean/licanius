@@ -51,7 +51,7 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-038 | implemented in 0.8.0 | Keep Arrow temporal and decimal parameters exact across native validation and Python declarations. |
 | ADR-039 | implemented in candidate; release evidence pending | Explicit Arrow text source layouts, bounded typed table output and exact rich text domains for 0.9. |
 | ADR-040 | implemented in development | Bind Phase 0.10 predicates to explicit row and item scopes with exact scalar operands. |
-| ADR-041 | proposed | Validate ordered Arrow datasets with fixed-capacity adjacent and grouped state and exact totals. |
+| ADR-041 | implemented in candidate | Validate ordered Arrow datasets with fixed-capacity adjacent and grouped state and exact totals. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
 
@@ -61,7 +61,7 @@ The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI
 - **Options.** Verify producer order during a serial scan, sort or collect per-key groups, or combine parallel partition summaries. Group findings can use the first row, closing row or end of input.
 - **Proposal.** Bind dataset rules to a compiled root for strict Arrow validation. Use a serial scan with one open group per declared key tuple. Verify the key order, reserve full-domain exact accumulators and close each verified group at its final logical row. A bad key invalidates that tuple's open group and prevents later group results.
 - **Consequences.** Write findings in global row order with bounded state. Callers supply ordered input. Preserve the requested worker ceiling and report one effective worker for a nonempty dataset scan or zero for empty input.
-- **Owner and evidence.** Maintainer review and implementation approval are pending. [Phase 0.11 gates](phases/0.11.md#5-acceptance-gates) require installed correctness, ownership, workspace and benchmark evidence.
+- **Implementation and evidence.** Reuse the existing Arrow import and inherited rule scans. Scan the same borrowed batch for dataset operands, then merge the two reserved finding prefixes by logical row. The [Phase 0.11 gates](phases/0.11.md#5-acceptance-gates) require installed correctness, ownership, workspace and benchmark evidence.
 
 ### ADR-040 — 2026-12-16 — Phase 0.10 predicate compilation and findings
 

@@ -45,8 +45,10 @@ def test_public_types_support_source_lookup_and_original_pickle_names():
         "Decimal32", "Decimal64", "Decimal128", "Decimal256", "Ticks", "Coefficient", "Component",
     )
     predicate_exports = ("AllOf", "AnyOf", "Compare", "FieldRef", "ItemPredicate", "Not", "RowPredicate")
-    assert sorted(licanius.__all__) == sorted(exports + exact_exports + predicate_exports)
-    for name in exports + exact_exports + predicate_exports:
+    dataset_exports = ("Monotonic", "SequenceStep", "GroupCount", "GroupSum")
+    all_exports = exports + exact_exports + predicate_exports + dataset_exports
+    assert sorted(licanius.__all__) == sorted(all_exports)
+    for name in all_exports:
         value = getattr(licanius, name)
         if isinstance(value, type):
             owner = "licanius"
@@ -54,6 +56,8 @@ def test_public_types_support_source_lookup_and_original_pickle_names():
                 owner = "licanius._exact"
             elif name in predicate_exports:
                 owner = "licanius._predicates"
+            elif name in dataset_exports:
+                owner = "licanius._dataset"
             assert value.__module__ == owner
             assert value.__qualname__ == name
             assert f"class {name}" in getsource(value)
@@ -113,7 +117,7 @@ SUMMARY = ("summarize", False)
 @pytest.mark.parametrize(
     ("method", "argument", "options"),
     [
-        ("compile", None, (("predicates", ()),)),
+        ("compile", None, (("predicates", ()), ("dataset_rules", ()))),
         ("clear_schema_cache", None, ()),
         ("estimate_workspace", None, (("max_errors", 100), ("mode", "arrow"), ("workers", 1), SUMMARY, ("large_string_cache", False), ("text_sources", None))),
         ("check_schema", "metadata", BASE_OPTIONS),

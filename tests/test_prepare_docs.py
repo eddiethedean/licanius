@@ -30,17 +30,23 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Platform matrix](docs/guide/INSTALL.md#tested-compatibility)" in home
     assert "[Coercion guide](docs/guide/COERCION.md)" in home
     assert "[Schema guide](docs/guide/SCHEMAS.md)" in home
+    assert "[model inheritance](#reuse-fields-with-model-inheritance)" in home
+    assert "(docs/guide/SCHEMAS.md#share-fields-with-inheritance)" in home
     assert "[Contributing](CONTRIBUTING.md)" in home
     assert "[Python records](docs/guide/ROWS.md)" in home
     assert "[Arrow validation](docs/guide/ARROW.md)" in home
     assert "[Memory, limits and diagnostics](docs/guide/RESOURCES.md)" in home
     assert "[Documentation](README.md)" in home
     assert "https://licanius.readthedocs.io/en/" not in home
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    package_version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    version = documentation_version(ROOT)
+    assert version == package_version
     versioned_docs = f"https://licanius.readthedocs.io/en/v{version}/"
     readme_links = re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", original_readme.decode())
     assert readme_links and all(link.startswith(versioned_docs) for link in readme_links)
     assert f"[Release notes](docs/releases/{version}.md)" in home
+    assert "[Ordered dataset guide](docs/guide/DATASETS.md)" in home
+    assert "[Run the benchmark](benchmarks/README.md#phase-011-ordered-arrow-datasets)" in home
     assert "[Typed predicate guide](docs/guide/PREDICATES.md)" in home
     assert "[typed predicates](#compare-fields-in-an-order)" in home
     assert "[Timestamp and Decimal256 ledger example](docs/phases/0.8.md#1-installed-ledger-workflow)" in home
@@ -177,6 +183,30 @@ def test_homepage_predicate_benchmark_matches_candidate_evidence():
     assert [card["value"] for card in benchmark["cards"]] == ["276.725 ms", "91,048 bytes"]
 
 
+def test_ordered_dataset_docs_match_measured_sweep():
+    from statistics import median
+
+    benchmark = homepage_benchmark(ROOT, "0.11.0")
+    assert benchmark["evidence"] == "docs/releases/0.11.0/#benchmark-evidence"
+    assert "counted 259 findings and retained the first 100" in benchmark["context"]
+    selection = tomllib.loads((ROOT / "docs/site-benchmarks.toml").read_text(encoding="utf-8"))["0.11.0"]
+    evidence = json.loads((ROOT / selection["record"]).read_text(encoding="utf-8"))
+    assert evidence["artifact_version"] == "0.11.0"
+    cases = evidence["cases"]
+    primary = cases["ordered-100"]
+    elapsed = f"{median(map(median, primary['times_ns'])) / 1e6:.3f} ms"
+    workspace = f"{primary['managed_bytes']:,}"
+    assert [card["value"] for card in benchmark["cards"]] == [elapsed, f"{workspace} bytes"]
+    for filename in ("README.md", "docs/BENCHMARKS.md", "docs/releases/0.11.0.md"):
+        text = (ROOT / filename).read_text(encoding="utf-8")
+        assert elapsed in text and workspace in text
+    chart = (ROOT / "docs/benchmark-graphics/phase-0.11.0-workspace.svg").read_text(encoding="utf-8")
+    for key in ("ordered-100000", "ordered-100", "ordered-5000000"):
+        case = cases[key]
+        assert f"{median(map(median, case['times_ns'])) / 1e6:.3f} ms" in chart
+        assert f"{case['managed_bytes']:,} bytes" in chart
+
+
 def test_homepage_code_example_is_executable(capsys):
     template = (ROOT / "docs_theme/main.html").read_text(encoding="utf-8")
     example = re.search(r"<pre><code>(.*?)</code></pre>", template, re.S)
@@ -190,6 +220,7 @@ def test_homepage_code_example_is_executable(capsys):
     "README.md",
     "docs/guide/QUICKSTART.md",
     "docs/guide/PREDICATES.md",
+    "docs/guide/DATASETS.md",
     "docs/guide/PARQUET.md",
     "docs/guide/UPGRADE_04.md",
     "docs/guide/CSV_RECORDS.md",
@@ -343,21 +374,21 @@ def test_reference_documents_all_public_names_and_report_fields():
         if name == "check_schema":
             assert len(blocks) == 1
         elif name == "validate_json":
-            assert tabs == ["0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"]
+            assert tabs == ["0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"]
             assert len(blocks) == 1
         elif name == "coerce_json":
-            assert tabs == ["0.10.0 / 0.9.0 / 0.8.0 / 0.7.0", "0.6.0"]
+            assert tabs == ["0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0", "0.6.0"]
             assert len(blocks) == 2
             assert "large_string_cache" not in blocks[1]
         elif name == "estimate_workspace":
-            assert tabs == ["0.10.0 / 0.9.0", "0.8.0 / 0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
+            assert tabs == ["0.11.0 / 0.10.0 / 0.9.0", "0.8.0 / 0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
             assert len(blocks) == 4
             assert all("text_sources" not in block for block in blocks[1:])
             assert all("large_string_cache" not in block for block in blocks[2:])
             assert "workers=" not in blocks[3]
             assert "summarize=" not in blocks[3]
         else:
-            assert tabs == ["0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
+            assert tabs == ["0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
             assert len(blocks) == 2
             assert "workers=" not in blocks[1]
             assert "summarize=" not in blocks[1]

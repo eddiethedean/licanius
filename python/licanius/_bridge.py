@@ -48,6 +48,8 @@ def _capacities(
     if data.get("partition_bytes"):
         capacities.append(("worker_partitions", data["partition_bytes"]))
         capacities.append(("worker_handles", data["scheduler_bytes"]))
+    if data.get("dataset_bytes"):
+        capacities.append(("dataset_rules", data["dataset_bytes"]))
     if data.get("predicate_bytes"):
         capacities.append(("predicates", data["predicate_bytes"]))
     if data.get("summary_bytes"):
@@ -81,6 +83,8 @@ def _workspace_estimate_from_native(data: _native._WorkspaceData, mode: str, wor
         assumptions = ("Native JSON scanning is serial",)
     elif not mode.startswith("arrow"):
         assumptions = ("Python record traversal is serial",)
+    elif data.get("dataset_bytes"):
+        assumptions = ("Ordered dataset validation is serial for every requested worker count",)
     elif data["estimate"] == "exact_for_nested_serial_traversal":
         assumptions = ("Nested Arrow traversal is serial for every requested worker count",)
     elif workers == 1:

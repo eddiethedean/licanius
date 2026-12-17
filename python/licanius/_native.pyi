@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from typing import Final, Required, TypedDict, TypeVar, final
 
 from ._exact_compiler import ExactDeclaration
+from ._dataset import _DatasetDeclaration
 from ._predicates import _PredicateDeclaration
 from ._scalar_compiler import _ScalarRules
 
@@ -40,6 +41,7 @@ class _CapacityData(TypedDict, total=False):
     scheduler_bytes: int
     summary_bytes: int
     predicate_bytes: int
+    dataset_bytes: int
     text_scratch_bytes: int
     exact_arithmetic_bytes: int
     json_string_scratch_bytes: int
@@ -98,11 +100,14 @@ class NativeSchema:
         nested_tree: object = None,
         exact_rules: list[ExactDeclaration | None] | None = None,
         predicates: list[_PredicateDeclaration] | None = None,
+        dataset_rules: list[_DatasetDeclaration] | None = None,
     ) -> NativeSchema: ...
     @property
     def prepared_scalar_bytes(self) -> int: ...
     @property
     def prepared_predicate_bytes(self) -> int: ...
+    @property
+    def prepared_dataset_bytes(self) -> int: ...
     def estimate_workspace(
         self,
         max_errors: int = 100,

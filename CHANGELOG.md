@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0
+
+- Add `Monotonic`, `SequenceStep`, `GroupCount` and `GroupSum` to strict Arrow validation. A single call checks adjacent rows and contiguous groups across batch boundaries.
+- Include the declared rule ID in dataset findings and the fixed dataset state in workspace estimates. Existing calls with no dataset rules keep their behavior.
+- Support single and multiple inheritance for `ValidationModel` schemas, including nested models. Subclasses inherit aliases and constraints and can replace field declarations in place.
+- See the [ordered dataset guide](docs/guide/DATASETS.md), [upgrade notes](docs/guide/MIGRATIONS.md#upgrade-from-0100) and [release notes](docs/releases/0.11.0.md).
+
 ## 0.10.0
 
 Published on December 17, 2026 UTC to PyPI, crates.io, and GitHub. Verification covered all nine PyPI distributions, both Rust crates, and the public installation and documentation smoke test. [Publication and verified artifacts](docs/releases/0.10.0.md#publication)

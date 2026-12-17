@@ -1,0 +1,2139 @@
+{
+  "implementation_commit": "e812d9dc91df21f890c75b92f48634d9292f60c4",
+  "candidate_wheel": {
+    "file": "licanius-0.10.0-cp311-abi3-macosx_11_0_arm64.whl",
+    "sha256": "327c37878918d926a8bef0894806c6426b2facec0c07a0c1b7fc1c20792615a7"
+  },
+  "source_distribution": {
+    "file": "licanius-0.10.0.tar.gz",
+    "sha256": "4035b42a645179fc9a1991d4fed1fd4846444fdef37abae8e0bd373ec8198a6c"
+  },
+  "source_rebuild_wheel": {
+    "file": "licanius-0.10.0-cp311-abi3-macosx_11_0_arm64.whl",
+    "sha256": "2021743ef799e2337c3171a73ed3108ff5777071fe5b658daabcc03e263171bd"
+  },
+  "published_control_wheel_sha256": "700cb632f86a264ae58e6e1f37ee1522f9918d449626d42fd7afb634b76ebb45",
+  "build": "maturin build --release --locked --offline (Rust 1.96.0, CPython 3.11.14)",
+  "benchmark": "benchmarks/run_phase_11.py",
+  "warmup_calls_per_process": 2,
+  "cases": {
+    "decimal": {
+      "configuration": "decimal",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            53910875,
+            54292666,
+            54386000,
+            54913500,
+            54347916
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 62136,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54312,
+            "dataset_rules": 1288,
+            "exact_arithmetic": 512
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 48000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 174456832,
+          "rss_peak": 174686208,
+          "rss_delta": 229376,
+          "rss_samples": 194
+        },
+        {
+          "times_ns": [
+            53889334,
+            54628000,
+            54738334,
+            54003916,
+            54007750
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 62136,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54312,
+            "dataset_rules": 1288,
+            "exact_arithmetic": 512
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 48000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 174424064,
+          "rss_peak": 174899200,
+          "rss_delta": 475136,
+          "rss_samples": 194
+        },
+        {
+          "times_ns": [
+            54061333,
+            55038958,
+            54412500,
+            53463459,
+            53313125
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 62136,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54312,
+            "dataset_rules": 1288,
+            "exact_arithmetic": 512
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 48000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 175243264,
+          "rss_peak": 175423488,
+          "rss_delta": 180224,
+          "rss_samples": 193
+        }
+      ],
+      "median_process_medians_ms": 54.061333
+    },
+    "dense": {
+      "configuration": "dense",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            43529292,
+            43978709,
+            44774333,
+            44588958,
+            44564167
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 1000999,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150175744,
+          "rss_peak": 150503424,
+          "rss_delta": 327680,
+          "rss_samples": 161
+        },
+        {
+          "times_ns": [
+            44137083,
+            44187167,
+            43267334,
+            43638375,
+            44020541
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 1000999,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150388736,
+          "rss_peak": 150667264,
+          "rss_delta": 278528,
+          "rss_samples": 159
+        },
+        {
+          "times_ns": [
+            43538667,
+            43647708,
+            43865791,
+            44684250,
+            44381000
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 1000999,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150355968,
+          "rss_peak": 150896640,
+          "rss_delta": 540672,
+          "rss_samples": 160
+        }
+      ],
+      "median_process_medians_ms": 44.020541
+    },
+    "duckdb": {
+      "configuration": "duckdb",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            52846291,
+            51651917,
+            53168708,
+            53458042,
+            52586125
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": null,
+          "capacities": {},
+          "dataset_plan_bytes": null,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": "1.5.1",
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 303890432,
+          "rss_peak": 306184192,
+          "rss_delta": 2293760,
+          "rss_samples": 192
+        },
+        {
+          "times_ns": [
+            52578750,
+            51719792,
+            52492792,
+            52138791,
+            52871709
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": null,
+          "capacities": {},
+          "dataset_plan_bytes": null,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": "1.5.1",
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 303759360,
+          "rss_peak": 305315840,
+          "rss_delta": 1556480,
+          "rss_samples": 189
+        },
+        {
+          "times_ns": [
+            59783584,
+            55481875,
+            54376875,
+            53243708,
+            53478750
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": null,
+          "capacities": {},
+          "dataset_plan_bytes": null,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": "1.5.1",
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 348864512,
+          "rss_peak": 416382976,
+          "rss_delta": 67518464,
+          "rss_samples": 201
+        }
+      ],
+      "median_process_medians_ms": 52.846291
+    },
+    "many": {
+      "configuration": "many",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            38306291,
+            38681542,
+            38778375,
+            38921667,
+            38898084
+          ],
+          "rows": 1000000,
+          "groups": 1000000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 142032896,
+          "rss_peak": 142213120,
+          "rss_delta": 180224,
+          "rss_samples": 142
+        },
+        {
+          "times_ns": [
+            38448167,
+            38755833,
+            38857833,
+            38922250,
+            39256792
+          ],
+          "rows": 1000000,
+          "groups": 1000000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 142295040,
+          "rss_peak": 142770176,
+          "rss_delta": 475136,
+          "rss_samples": 143
+        },
+        {
+          "times_ns": [
+            38845750,
+            38627375,
+            39309375,
+            39515125,
+            39316541
+          ],
+          "rows": 1000000,
+          "groups": 1000000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 142180352,
+          "rss_peak": 142934016,
+          "rss_delta": 753664,
+          "rss_samples": 144
+        }
+      ],
+      "median_process_medians_ms": 38.857833
+    },
+    "nested-candidate": {
+      "configuration": "nested",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            34443000,
+            34650666,
+            33912500,
+            34479625,
+            34530208
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 82760,
+          "capacities": {
+            "report": 192,
+            "primitive_field_views": 0,
+            "sample_records": 2400,
+            "schema_compatibility": 54312,
+            "nested_path": 25856
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150732800,
+          "rss_peak": 150896640,
+          "rss_delta": 163840,
+          "rss_samples": 128
+        },
+        {
+          "times_ns": [
+            34242375,
+            35407916,
+            35442292,
+            35379125,
+            34413666
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 82760,
+          "capacities": {
+            "report": 192,
+            "primitive_field_views": 0,
+            "sample_records": 2400,
+            "schema_compatibility": 54312,
+            "nested_path": 25856
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150601728,
+          "rss_peak": 150945792,
+          "rss_delta": 344064,
+          "rss_samples": 130
+        },
+        {
+          "times_ns": [
+            34292375,
+            34129500,
+            33995792,
+            33857834,
+            33879959
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 82760,
+          "capacities": {
+            "report": 192,
+            "primitive_field_views": 0,
+            "sample_records": 2400,
+            "schema_compatibility": 54312,
+            "nested_path": 25856
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150929408,
+          "rss_peak": 151404544,
+          "rss_delta": 475136,
+          "rss_samples": 127
+        }
+      ],
+      "median_process_medians_ms": 34.479625
+    },
+    "nested-published": {
+      "configuration": "nested",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            32858333,
+            33063000,
+            33334625,
+            33479708,
+            33579916
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 82760,
+          "capacities": {
+            "report": 192,
+            "primitive_field_views": 0,
+            "sample_records": 2400,
+            "schema_compatibility": 54312,
+            "nested_path": 25856
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150716416,
+          "rss_peak": 150896640,
+          "rss_delta": 180224,
+          "rss_samples": 124
+        },
+        {
+          "times_ns": [
+            33347125,
+            34878875,
+            33867250,
+            33359042,
+            33143792
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 82760,
+          "capacities": {
+            "report": 192,
+            "primitive_field_views": 0,
+            "sample_records": 2400,
+            "schema_compatibility": 54312,
+            "nested_path": 25856
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150945792,
+          "rss_peak": 151175168,
+          "rss_delta": 229376,
+          "rss_samples": 126
+        },
+        {
+          "times_ns": [
+            32926667,
+            33299167,
+            33013334,
+            33068625,
+            32636875
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 82760,
+          "capacities": {
+            "report": 192,
+            "primitive_field_views": 0,
+            "sample_records": 2400,
+            "schema_compatibility": 54312,
+            "nested_path": 25856
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150536192,
+          "rss_peak": 150700032,
+          "rss_delta": 163840,
+          "rss_samples": 123
+        }
+      ],
+      "median_process_medians_ms": 33.334625
+    },
+    "nullable": {
+      "configuration": "nullable",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            43551125,
+            43562416,
+            43811791,
+            43557542,
+            43731417
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24250000,
+          "error_count": 125000,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 151666688,
+          "rss_peak": 152272896,
+          "rss_delta": 606208,
+          "rss_samples": 159
+        },
+        {
+          "times_ns": [
+            42201208,
+            43037292,
+            43352250,
+            43301416,
+            43707750
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24250000,
+          "error_count": 125000,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 151732224,
+          "rss_peak": 152109056,
+          "rss_delta": 376832,
+          "rss_samples": 157
+        },
+        {
+          "times_ns": [
+            42564625,
+            44022583,
+            44035750,
+            44244292,
+            43479667
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24250000,
+          "error_count": 125000,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 151715840,
+          "rss_peak": 152322048,
+          "rss_delta": 606208,
+          "rss_samples": 159
+        }
+      ],
+      "median_process_medians_ms": 43.562416
+    },
+    "one": {
+      "configuration": "one",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            42973000,
+            43156042,
+            43391042,
+            43367458,
+            43429583
+          ],
+          "rows": 1000000,
+          "groups": 1,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 143081472,
+          "rss_peak": 143261696,
+          "rss_delta": 180224,
+          "rss_samples": 157
+        },
+        {
+          "times_ns": [
+            43175583,
+            43095583,
+            42822291,
+            42859500,
+            43243458
+          ],
+          "rows": 1000000,
+          "groups": 1,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 142295040,
+          "rss_peak": 142819328,
+          "rss_delta": 524288,
+          "rss_samples": 157
+        },
+        {
+          "times_ns": [
+            43299958,
+            43382208,
+            42869292,
+            43068083,
+            43055792
+          ],
+          "rows": 1000000,
+          "groups": 1,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 142376960,
+          "rss_peak": 142606336,
+          "rss_delta": 229376,
+          "rss_samples": 157
+        }
+      ],
+      "median_process_medians_ms": 43.095583
+    },
+    "ordered-100000": {
+      "configuration": "ordered",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            4181666,
+            4246750,
+            4222875,
+            4256750,
+            4257667
+          ],
+          "rows": 100000,
+          "groups": 100,
+          "batch_count": 26,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 2400000,
+          "error_count": 25,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 107855872,
+          "rss_peak": 108052480,
+          "rss_delta": 196608,
+          "rss_samples": 27
+        },
+        {
+          "times_ns": [
+            4136542,
+            4290583,
+            4276125,
+            4300084,
+            4297708
+          ],
+          "rows": 100000,
+          "groups": 100,
+          "batch_count": 26,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 2400000,
+          "error_count": 25,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 107610112,
+          "rss_peak": 107823104,
+          "rss_delta": 212992,
+          "rss_samples": 27
+        },
+        {
+          "times_ns": [
+            4174209,
+            4283917,
+            4298708,
+            4304000,
+            4353667
+          ],
+          "rows": 100000,
+          "groups": 100,
+          "batch_count": 26,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 2400000,
+          "error_count": 25,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 107642880,
+          "rss_peak": 108380160,
+          "rss_delta": 737280,
+          "rss_samples": 28
+        }
+      ],
+      "median_process_medians_ms": 4.290583
+    },
+    "ordered-1000000": {
+      "configuration": "ordered",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            43311375,
+            43290750,
+            43809959,
+            43306750,
+            43633750
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150978560,
+          "rss_peak": 151355392,
+          "rss_delta": 376832,
+          "rss_samples": 159
+        },
+        {
+          "times_ns": [
+            43572750,
+            43469334,
+            43515041,
+            42582541,
+            43022833
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 151109632,
+          "rss_peak": 151404544,
+          "rss_delta": 294912,
+          "rss_samples": 157
+        },
+        {
+          "times_ns": [
+            43236792,
+            43356167,
+            43457084,
+            43545375,
+            43130708
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150913024,
+          "rss_peak": 151650304,
+          "rss_delta": 737280,
+          "rss_samples": 158
+        }
+      ],
+      "median_process_medians_ms": 43.356167
+    },
+    "ordered-5000000": {
+      "configuration": "ordered",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            221845459,
+            216415708,
+            215605291,
+            215327708,
+            215658792
+          ],
+          "rows": 5000000,
+          "groups": 5000,
+          "batch_count": 1222,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 120000000,
+          "error_count": 1298,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 344211456,
+          "rss_peak": 344309760,
+          "rss_delta": 98304,
+          "rss_samples": 734
+        },
+        {
+          "times_ns": [
+            218350458,
+            216377792,
+            217302083,
+            216097875,
+            216184417
+          ],
+          "rows": 5000000,
+          "groups": 5000,
+          "batch_count": 1222,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 120000000,
+          "error_count": 1298,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 344244224,
+          "rss_peak": 344489984,
+          "rss_delta": 245760,
+          "rss_samples": 733
+        },
+        {
+          "times_ns": [
+            219684916,
+            215385417,
+            215444917,
+            215320792,
+            215226375
+          ],
+          "rows": 5000000,
+          "groups": 5000,
+          "batch_count": 1222,
+          "batch_size": 4096,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 120000000,
+          "error_count": 1298,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 344244224,
+          "rss_peak": 344342528,
+          "rss_delta": 98304,
+          "rss_samples": 731
+        }
+      ],
+      "median_process_medians_ms": 215.658792
+    },
+    "ordered-count-only": {
+      "configuration": "ordered",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            43446500,
+            43653250,
+            43512250,
+            43423750,
+            43264750
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4095,
+          "managed_bytes": 1768,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 0,
+            "schema_compatibility": 56,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 4,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 0,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150585344,
+          "rss_peak": 150929408,
+          "rss_delta": 344064,
+          "rss_samples": 158
+        },
+        {
+          "times_ns": [
+            42907291,
+            42626208,
+            43212375,
+            42867167,
+            42970041
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4095,
+          "managed_bytes": 1768,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 0,
+            "schema_compatibility": 56,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 4,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 0,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150749184,
+          "rss_peak": 150913024,
+          "rss_delta": 163840,
+          "rss_samples": 156
+        },
+        {
+          "times_ns": [
+            44378625,
+            44331375,
+            43268333,
+            42994750,
+            43677041
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4095,
+          "managed_bytes": 1768,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 0,
+            "schema_compatibility": 56,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 4,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 0,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150880256,
+          "rss_peak": 151126016,
+          "rss_delta": 245760,
+          "rss_samples": 159
+        }
+      ],
+      "median_process_medians_ms": 43.4465
+    },
+    "partition-1000000": {
+      "configuration": "ordered",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            43304750,
+            42580292,
+            41586417,
+            42902333,
+            42918750
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 1,
+          "batch_size": 1000000,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150372352,
+          "rss_peak": 150749184,
+          "rss_delta": 376832,
+          "rss_samples": 157
+        },
+        {
+          "times_ns": [
+            42987417,
+            42563750,
+            42462583,
+            43045041,
+            43030334
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 1,
+          "batch_size": 1000000,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150339584,
+          "rss_peak": 150650880,
+          "rss_delta": 311296,
+          "rss_samples": 156
+        },
+        {
+          "times_ns": [
+            42911542,
+            42899625,
+            42721500,
+            42658625,
+            42822000
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 1,
+          "batch_size": 1000000,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150454272,
+          "rss_peak": 151011328,
+          "rss_delta": 557056,
+          "rss_samples": 156
+        }
+      ],
+      "median_process_medians_ms": 42.902333
+    },
+    "partition-4095": {
+      "configuration": "ordered",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            43149459,
+            43483542,
+            43644125,
+            43262708,
+            43282875
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4095,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150749184,
+          "rss_peak": 151371776,
+          "rss_delta": 622592,
+          "rss_samples": 158
+        },
+        {
+          "times_ns": [
+            43654209,
+            44044250,
+            44153417,
+            43180833,
+            43374958
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4095,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150913024,
+          "rss_peak": 151519232,
+          "rss_delta": 606208,
+          "rss_samples": 159
+        },
+        {
+          "times_ns": [
+            43200500,
+            43212875,
+            43230500,
+            42737541,
+            43108583
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4095,
+          "managed_bytes": 61368,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 5600,
+            "schema_compatibility": 54056,
+            "dataset_rules": 1288
+          },
+          "dataset_plan_bytes": 1220,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 259,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150978560,
+          "rss_peak": 151486464,
+          "rss_delta": 507904,
+          "rss_samples": 157
+        }
+      ],
+      "median_process_medians_ms": 43.282875
+    },
+    "plain-candidate": {
+      "configuration": "plain",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            329916,
+            306417,
+            300542,
+            301083,
+            306875
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 56080,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 1600,
+            "schema_compatibility": 54056
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150945792,
+          "rss_peak": 151371776,
+          "rss_delta": 425984,
+          "rss_samples": 15
+        },
+        {
+          "times_ns": [
+            308834,
+            329250,
+            325167,
+            322083,
+            333167
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 56080,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 1600,
+            "schema_compatibility": 54056
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150978560,
+          "rss_peak": 151158784,
+          "rss_delta": 180224,
+          "rss_samples": 15
+        },
+        {
+          "times_ns": [
+            347208,
+            319084,
+            308584,
+            307792,
+            312125
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 56080,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 1600,
+            "schema_compatibility": 54056
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150634496,
+          "rss_peak": 151011328,
+          "rss_delta": 376832,
+          "rss_samples": 15
+        }
+      ],
+      "median_process_medians_ms": 0.312125
+    },
+    "plain-published": {
+      "configuration": "plain",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            303541,
+            298333,
+            298417,
+            323500,
+            316542
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 56080,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 1600,
+            "schema_compatibility": 54056
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150667264,
+          "rss_peak": 151011328,
+          "rss_delta": 344064,
+          "rss_samples": 15
+        },
+        {
+          "times_ns": [
+            341583,
+            312875,
+            306875,
+            305791,
+            309750
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 56080,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 1600,
+            "schema_compatibility": 54056
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150716416,
+          "rss_peak": 151076864,
+          "rss_delta": 360448,
+          "rss_samples": 15
+        },
+        {
+          "times_ns": [
+            312291,
+            326042,
+            331500,
+            325041,
+            331750
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 56080,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 1600,
+            "schema_compatibility": 54056
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 0,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150601728,
+          "rss_peak": 150847488,
+          "rss_delta": 245760,
+          "rss_samples": 15
+        }
+      ],
+      "median_process_medians_ms": 0.30975
+    },
+    "predicate-candidate": {
+      "configuration": "predicate",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            18655959,
+            18724875,
+            18483917,
+            18259042,
+            18796333
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 65920,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 1600,
+            "schema_compatibility": 54056,
+            "predicates": 9840
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 1000000,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150765568,
+          "rss_peak": 151404544,
+          "rss_delta": 638976,
+          "rss_samples": 76
+        },
+        {
+          "times_ns": [
+            18406500,
+            18596625,
+            18651458,
+            18695000,
+            18782208
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 65920,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 1600,
+            "schema_compatibility": 54056,
+            "predicates": 9840
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 1000000,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150683648,
+          "rss_peak": 151420928,
+          "rss_delta": 737280,
+          "rss_samples": 76
+        },
+        {
+          "times_ns": [
+            18633417,
+            18576958,
+            18613250,
+            18498584,
+            18506250
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 65920,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 1600,
+            "schema_compatibility": 54056,
+            "predicates": 9840
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 1000000,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150913024,
+          "rss_peak": 151158784,
+          "rss_delta": 245760,
+          "rss_samples": 75
+        }
+      ],
+      "median_process_medians_ms": 18.651458
+    },
+    "predicate-published": {
+      "configuration": "predicate",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "runs": [
+        {
+          "times_ns": [
+            18270541,
+            18888333,
+            18856875,
+            18833459,
+            18851083
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 65920,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 1600,
+            "schema_compatibility": 54056,
+            "predicates": 9840
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 1000000,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 151437312,
+          "rss_peak": 151748608,
+          "rss_delta": 311296,
+          "rss_samples": 76
+        },
+        {
+          "times_ns": [
+            18240584,
+            18805542,
+            18836709,
+            18843708,
+            18908209
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 65920,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 1600,
+            "schema_compatibility": 54056,
+            "predicates": 9840
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 1000000,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150487040,
+          "rss_peak": 150863872,
+          "rss_delta": 376832,
+          "rss_samples": 76
+        },
+        {
+          "times_ns": [
+            18746625,
+            18881708,
+            18829416,
+            18820666,
+            18945959
+          ],
+          "rows": 1000000,
+          "groups": 1000,
+          "batch_count": 246,
+          "batch_size": 4096,
+          "managed_bytes": 65920,
+          "capacities": {
+            "report": 424,
+            "primitive_field_views": 0,
+            "sample_records": 1600,
+            "schema_compatibility": 54056,
+            "predicates": 9840
+          },
+          "dataset_plan_bytes": 0,
+          "effective_workers": 1,
+          "requested_workers": 1,
+          "duckdb": null,
+          "prepared_arrow_bytes": 24000000,
+          "error_count": 1000000,
+          "cap": 100,
+          "pyarrow": "23.0.1",
+          "numpy": "2.4.3",
+          "rss_baseline": 150700032,
+          "rss_peak": 150978560,
+          "rss_delta": 278528,
+          "rss_samples": 76
+        }
+      ],
+      "median_process_medians_ms": 18.836709
+    }
+  },
+  "reviewed_commit": "84b91fffc12433f83885b264cdf65f1d21b0a55e",
+  "reviewed_source_build": [
+    {
+      "file": "licanius-0.10.0-cp311-abi3-macosx_11_0_arm64.whl",
+      "sha256": "fef67600ba55008fa302e89ba1e45b7d1e052938b7bcc948975f56491801ce17"
+    },
+    {
+      "file": "licanius-0.10.0.tar.gz",
+      "sha256": "0cdb8421e059170c21e7d43fe86df12eaf299ff57db35d5a5be1eb05b862d396"
+    }
+  ],
+  "reviewed_primary_confirmation": {
+    "configuration": "ordered",
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "python": "3.11.14",
+    "host_cpu_count": 12,
+    "sampler_interval_ms": 1,
+    "runs": [
+      {
+        "times_ns": [
+          43224458,
+          43481625,
+          42983583,
+          43500542,
+          43645458
+        ],
+        "rows": 1000000,
+        "groups": 1000,
+        "batch_count": 246,
+        "batch_size": 4096,
+        "managed_bytes": 61368,
+        "capacities": {
+          "report": 424,
+          "primitive_field_views": 0,
+          "sample_records": 5600,
+          "schema_compatibility": 54056,
+          "dataset_rules": 1288
+        },
+        "dataset_plan_bytes": 1220,
+        "effective_workers": 1,
+        "requested_workers": 1,
+        "duckdb": null,
+        "prepared_arrow_bytes": 24000000,
+        "error_count": 259,
+        "cap": 100,
+        "pyarrow": "23.0.1",
+        "numpy": "2.4.3",
+        "rss_baseline": 150913024,
+        "rss_peak": 151781376,
+        "rss_delta": 868352,
+        "rss_samples": 158
+      },
+      {
+        "times_ns": [
+          43356542,
+          42907916,
+          42509625,
+          42798500,
+          42859000
+        ],
+        "rows": 1000000,
+        "groups": 1000,
+        "batch_count": 246,
+        "batch_size": 4096,
+        "managed_bytes": 61368,
+        "capacities": {
+          "report": 424,
+          "primitive_field_views": 0,
+          "sample_records": 5600,
+          "schema_compatibility": 54056,
+          "dataset_rules": 1288
+        },
+        "dataset_plan_bytes": 1220,
+        "effective_workers": 1,
+        "requested_workers": 1,
+        "duckdb": null,
+        "prepared_arrow_bytes": 24000000,
+        "error_count": 259,
+        "cap": 100,
+        "pyarrow": "23.0.1",
+        "numpy": "2.4.3",
+        "rss_baseline": 150896640,
+        "rss_peak": 151388160,
+        "rss_delta": 491520,
+        "rss_samples": 156
+      },
+      {
+        "times_ns": [
+          43462791,
+          43168708,
+          43709125,
+          43551875,
+          43534584
+        ],
+        "rows": 1000000,
+        "groups": 1000,
+        "batch_count": 246,
+        "batch_size": 4096,
+        "managed_bytes": 61368,
+        "capacities": {
+          "report": 424,
+          "primitive_field_views": 0,
+          "sample_records": 5600,
+          "schema_compatibility": 54056,
+          "dataset_rules": 1288
+        },
+        "dataset_plan_bytes": 1220,
+        "effective_workers": 1,
+        "requested_workers": 1,
+        "duckdb": null,
+        "prepared_arrow_bytes": 24000000,
+        "error_count": 259,
+        "cap": 100,
+        "pyarrow": "23.0.1",
+        "numpy": "2.4.3",
+        "rss_baseline": 150749184,
+        "rss_peak": 151207936,
+        "rss_delta": 458752,
+        "rss_samples": 158
+      }
+    ],
+    "median_process_medians_ms": 43.481625
+  }
+}

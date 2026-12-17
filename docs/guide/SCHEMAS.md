@@ -1,6 +1,6 @@
 # Define schemas
 
-Licanius schemas describe data that already exists. They do not construct model instances, supply defaults, or infer types from input. Define a direct subclass of `ValidationModel`, then compile once and reuse the resulting schema.
+Licanius schemas describe data that already exists. They do not construct model instances, supply defaults, or infer types from input. Define a subclass of `ValidationModel`, then compile once and reuse the resulting schema.
 
 ```python
 from typing import Annotated
@@ -18,7 +18,104 @@ assert schema.validate_row({"Employee ID": 1, "age": 30, "salary": None, "active
 assert not schema.validate_row({"Employee ID": 1, "age": 30, "active": True}).valid
 ```
 
-Scalar constraints apply to individual fields. Use [typed predicates](PREDICATES.md) to compare two fields within one row or list item.
+Scalar constraints apply to individual fields. Use [typed predicates](PREDICATES.md) to compare two fields within one row or list item. Use [dataset rules](DATASETS.md) to compare adjacent rows or check groups in an ordered Arrow input.
+
+## Share fields with inheritance
+
+Declare shared fields once on a `ValidationModel`. A subclass inherits each field's type, nullability, constraints, external name and Arrow storage. New fields follow the inherited fields. To change a field, annotate it again in the subclass.
+
+### Specialize a nested record
+
+In this envelope, the header can have a null sequence number. Each payment must have a sequence number and a nonnegative amount. Both use the literal key `"account.id"`.
+
+```python
+import json
+from typing import Annotated
+
+import licanius as lc
+
+
+class AccountEvent(lc.ValidationModel):
+    account: Annotated[lc.UInt64, lc.Column("account.id")]
+    sequence: lc.UInt64 | None
+
+
+class Payment(AccountEvent):
+    sequence: lc.UInt64
+    cents: lc.NonNegativeInt
+
+
+class Envelope(lc.ValidationModel):
+    header: AccountEvent
+    payments: list[Payment]
+
+
+assert Payment.compile().fields == ("account", "sequence", "cents")
+schema = Envelope.compile()
+row = {
+    "header": {"account.id": 9, "sequence": None},
+    "payments": [{"account.id": 9, "sequence": None, "cents": 25}],
+}
+for report in (schema.validate_row(row), schema.validate_json(json.dumps([row]).encode())):
+    issue, = report.errors
+    assert issue.path == ("payments", 0, "sequence")
+    assert issue.code == "null_not_allowed"
+```
+
+The annotation selects the exact schema. Licanius checks the header against `AccountEvent` and every list item against `Payment`. Changing the payment's sequence to `1` makes the whole envelope valid. Both schemas require the `sequence` key.
+
+**An override replaces the entire annotation in place.** For example, overriding `account` with `account: lc.UInt64` changes the expected key to `"account"`. To add a lower bound and keep the alias, write `account: Annotated[lc.UInt64, lc.Column("account.id"), lc.Ge(1)]`.
+
+### Combine models and exclude fields
+
+Two source systems describe an account differently. The combined schema below uses the numeric ID from `Account` and keeps the source label from `Feed`. The public export drops the region.
+
+```python
+from typing import Annotated, ClassVar
+
+import licanius as lc
+
+
+class Account(lc.ValidationModel):
+    id: Annotated[int, lc.Column("account.id"), lc.Ge(1)]
+    region: str
+
+
+class Feed(lc.ValidationModel):
+    id: str
+    source: str
+
+
+class ImportedAccount(Account, Feed):
+    active: bool
+
+
+class PublicAccount(ImportedAccount):
+    region: ClassVar[str]
+
+
+class RegionalAccount(PublicAccount):
+    region: str
+
+
+schema = ImportedAccount.compile()
+assert schema.fields == ("id", "source", "region", "active")
+row = {"account.id": 7, "source": "billing", "region": "west", "active": True}
+assert schema.validate_row(row).valid
+assert not schema.validate_row({**row, "account.id": 0}).valid
+assert PublicAccount.compile().fields == ("id", "source", "active")
+assert RegionalAccount.compile().fields == schema.fields
+```
+
+- **Order** follows Python's method resolution order (MRO) in reverse. Here `Feed` contributes `id` and `source` first. `Account` adds `region`, then `ImportedAccount` adds `active`. Each name gets one position.
+- **Definition** comes from the first direct base, left to right, that exposes the field, unless the child overrides it. Here `Account` supplies the integer type, alias and bound for `id`.
+- **Exclusion** applies when the nearest explicit annotation in normal MRO order is a `ClassVar`, including one wrapped in `Annotated`. Its position stays reserved, so `RegionalAccount` restores `region` before `active`.
+
+### Compile a subclass with rules
+
+Use the final external names for [predicates](PREDICATES.md) and [ordered dataset rules](DATASETS.md#reconcile-account-events). For the ID above, use `lc.FieldRef("account.id")` as one path segment. Pass rules to the specific `compile()` call that needs them. Compiling a parent with rules leaves the subclass's default schema unchanged.
+
+See the [inheritance reference](../API.md#model-inheritance) for declaration scope and [troubleshooting](TROUBLESHOOTING.md#a-subclass-fails-to-compile-or-expects-a-different-key) for alias and shadowing errors.
 
 ## Supported types
 
@@ -45,6 +142,8 @@ Unsigned values range from 0 to `2**width - 1`; signed values from `-2**(width-1
 Use a `ValidationModel` or a required-key `TypedDict` as a field or list-item annotation. Nested declarations can share definitions and use acyclic forward references. A `TypedDict` can inherit required keys or mark keys explicitly with `Required[T]`. Every effective key must be required.
 
 If a deferred annotation refers to a function-local type, bind that type in the function that declares your `ValidationModel` and compile the model while that invocation is active. You can return and reuse the compiled schema. Annotations that only need class, module, or builtin names can also compile after the function returns.
+
+Call `super().__init_subclass__()` from custom subclass hooks so Licanius can record where subclasses are declared. For a function-local model declared without that record, Licanius raises `SchemaError` if any annotation still needs resolution. Evaluated field types can compile without a scope record.
 
 For a `ValidationModel` nested inside a module-level class, you can compile deferred annotations while the enclosing class body or its `__init_subclass__` hook is running, or while the original classes are still bound under their declaration names. When a decorator copies an enclosing class, as `@dataclass(slots=True)` does, deferred annotations can still resolve names independent of the enclosing scope when the original class is available at the time of copying. Use evaluated field types or reuse a compiled schema if the original enclosing bindings cannot be verified.
 
@@ -143,6 +242,6 @@ assert report.errors[0].code == "not_in_set"
 
 Every declared field is required, including nullable fields. `Column("Employee ID")` changes the expected source name, not the original data. Source names must be nonempty, valid UTF-8, and unique. Use `Column` directly in annotations. Its subclasses raise `SchemaError` during compilation. Arrow columns follow declaration order; Python dictionary order does not affect acceptance.
 
-Compiled schemas are immutable. The default schema is cached per model class. Compiling with a nonempty predicate tuple creates a separate snapshot. Reuse that snapshot for validation. If you change declarations or their referenced types, call `Model.clear_schema_cache()` before compiling again; previously compiled objects remain snapshots. Validation models cannot be instantiated as data objects, and field defaults, model inheritance beyond the base, and arbitrary unions are unsupported.
+Compiled schemas are immutable. The default schema is cached per model class. Compiling with a nonempty `predicates` or `dataset_rules` tuple creates a separate snapshot. Reuse that snapshot for validation. If you edit a shared declaration or referenced type, call `Model.clear_schema_cache()` on each affected model before recompiling, including subclasses and enclosing models. Previously compiled objects keep their original behavior. Validation models cannot be instantiated as data objects, and field defaults, generic models, unrelated mixins and arbitrary unions are unsupported.
 
 Next steps include [Arrow validation](ARROW.md), [Python records](ROWS.md), [flat JSON](JSON.md), and the [API reference](../API.md).

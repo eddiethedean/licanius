@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 
 from . import _native as _native
 from . import _schema_cache
+from ._dataset import DatasetRule, GroupCount, GroupSum, Monotonic, SequenceStep, lower_dataset_rules
 from ._predicates import AllOf, AnyOf, Compare, FieldRef, ItemPredicate, Not, RowPredicate, lower_predicates
 from ._exact import (
     Date32, Date64, Time32, Time64, Timestamp, Duration, YearMonthInterval, DayTimeInterval,
@@ -858,12 +859,16 @@ class ValidationModel:
         raise TypeError("ValidationModel classes declare schemas and cannot be instantiated")
 
     @classmethod
-    def compile(cls, *, predicates: tuple[RowPredicate | ItemPredicate, ...] = ()) -> CompiledSchema:
-        if type(predicates) is tuple and not predicates:
+    def compile(
+        cls, *, predicates: tuple[RowPredicate | ItemPredicate, ...] = (),
+        dataset_rules: tuple[DatasetRule, ...] = (),
+    ) -> CompiledSchema:
+        if type(predicates) is tuple and not predicates and type(dataset_rules) is tuple and not dataset_rules:
             return _schema_cache.get_or_compile(cls)
         from ._compiler import compile_model
 
-        native, names, aliases = compile_model(cls, ValidationModel, lower_predicates(predicates))
+        rules = lower_dataset_rules(dataset_rules)
+        native, names, aliases = compile_model(cls, ValidationModel, lower_predicates(predicates), rules)
         return CompiledSchema(native, names, cls.__name__, annotation_aliases=aliases)
 
     @classmethod
@@ -896,6 +901,7 @@ __all__ = [
     "AllOf", "AnyOf", "Compare", "FieldRef", "ItemPredicate", "Not", "RowPredicate",
     "Date32", "Date64", "Time32", "Time64", "Timestamp", "Duration", "YearMonthInterval",
     "DayTimeInterval", "MonthDayNanoInterval", "Decimal32", "Decimal64", "Decimal128",
+    "Monotonic", "SequenceStep", "GroupCount", "GroupSum",
     "Decimal256", "Ticks", "Coefficient", "Component",
     "CompiledSchema", "ValidationModel", "UInt8", "UInt16", "UInt32", "UInt64", "Int8", "Int16", "Int32", "Int64", "Float32", "Float64", "Bool", "Gt", "Ge",
     "Lt", "Le", "Range", "Min", "Max", "Eq", "Ne", "MultipleOf", "Nullable", "Column", "PositiveFloat",

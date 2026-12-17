@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 850 300" role="img" aria-labelledby="title desc">
+  <title id="title">Ordered Arrow validation by row count</title>
+  <desc id="desc">Median validation time grows with the dataset. Managed workspace stays at 61,368 bytes for all three sizes.</desc>
+  <style>
+    text { font: 16px system-ui, sans-serif; fill: #173344; font-variant-numeric: tabular-nums }
+    .heading { font-size: 22px; font-weight: 700 }
+    .label { fill: #49606e; font-size: 14px; font-weight: 600 }
+    .bytes { fill: #076961; font-weight: 600 }
+  </style>
+  <rect width="850" height="300" rx="14" fill="#f6fafb"/>
+  <text x="28" y="40" class="heading">Ordered Arrow validation</text>
+  <text x="28" y="71">Sequence steps, group counts and exact sums</text>
+  <g class="label">
+    <text class="label" x="28" y="112">Rows</text>
+    <text class="label" x="113" y="112">Median call time</text>
+    <text class="label" x="815" y="112" text-anchor="end">Managed workspace</text>
+  </g>
+  <path stroke="#cad9df" d="M28 122H818 M28 252H818"/>
+  <g fill="#0c8185">
+    <rect x="113" y="139" width="7.95" height="17" rx="3"/>
+    <rect x="113" y="179" width="81.08" height="17" rx="3"/>
+    <rect x="113" y="219" width="400" height="17" rx="3"/>
+  </g>
+  <text x="28" y="153">100K</text><text x="132" y="153">4.240 ms</text>
+  <text x="28" y="193">1M</text><text x="203" y="193">43.258 ms</text>
+  <text x="28" y="233">5M</text><text x="524" y="233">213.415 ms</text>
+  <g text-anchor="end">
+    <text class="bytes" x="815" y="153">61,368 bytes</text>
+    <text class="bytes" x="815" y="193">61,368 bytes</text>
+    <text class="bytes" x="815" y="233">61,368 bytes</text>
+  </g>
+  <text class="label" x="28" y="280">macOS ARM64 · CPython 3.11.14 · PyArrow 23.0.1 · 1 worker · 100 retained details maximum</text>
+</svg>

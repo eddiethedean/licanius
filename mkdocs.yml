@@ -84,8 +84,9 @@ nav:
       - Arrow validation: docs/guide/ARROW.md
       - JSON validation: docs/guide/JSON.md
   - Guides:
-      - Define schemas and constraints: docs/guide/SCHEMAS.md
+      - Schemas, inheritance and constraints: docs/guide/SCHEMAS.md
       - Compare fields with typed predicates: docs/guide/PREDICATES.md
+      - Check ordered Arrow datasets: docs/guide/DATASETS.md
       - Validate CSV records: docs/guide/CSV_RECORDS.md
       - Validate a Parquet file: docs/guide/PARQUET.md
       - Optional coercion: docs/guide/COERCION.md
@@ -105,6 +106,7 @@ nav:
       - Third-party notices: LICENSES/THIRD-PARTY-NOTICES.md
   - Project:
       - Releases and publication: docs/releases/index.md
+      - 0.11.0 release notes: docs/releases/0.11.0.md
       - 0.10.0 release notes: docs/releases/0.10.0.md
       - 0.9.0 release notes: docs/releases/0.9.0.md
       - 0.8.1 release notes: docs/releases/0.8.1.md
@@ -126,7 +128,7 @@ nav:
       - Roadmap and engineering proposals:
           - Roadmap: ROADMAP.md
           - Phase 0.8 plan and ledger example: docs/phases/0.8.md
-          - Phase 0.11 ordered dataset plan: docs/phases/0.11.md
+          - Phase 0.11 ordered datasets and model inheritance: docs/phases/0.11.md
           - Phase 0.10 predicate plan: docs/phases/0.10.md
           - Phase 0.9 conversion plan: docs/phases/0.9.md
           - 0.8.1 Python dictionary performance plan: docs/phases/0.8.1.md

@@ -29,6 +29,16 @@ assert report.valid == (report.error_count == 0)
 
 The [0.1 implementation plan](phases/0.1.md#2-definition-of-the-public-api) specifies the initial API/defaults, report fields and stable error codes. `Nullable()` or an explicitly supported optional type permits a null, never a missing field. 0.2 adds `validate_row`, `validate_rows`, `coerce_rows`, and explicit limits. The Phase 0.3 repository build adds Arrow `workers` and optional `summarize` on Arrow and Python record calls. Phase 0.6 adds native `validate_json` and `coerce_json` for flat JSON arrays. Phase 0.7 extends those routes to fixed-schema structs and homogeneous lists. Avoid calling a constructor that validates and reconstructs data; compile schema once, validate an existing Arrow object.
 
+### Model inheritance (0.11)
+
+The compiler resolves inherited annotations into one ordered schema before binding rules. [Gate 11C](phases/0.11.md#model-inheritance) covers qualification. [Field resolution](phases/0.11.md#field-resolution) reserves positions in reverse Python method resolution order. An annotated override replaces the entire declaration in its original position. For multiple bases, the nearest explicit annotation determines `ClassVar` exclusion. Surviving fields without a local override take their metadata from the first direct base exposing them.
+
+Each ancestor's annotations must resolve in their original scope, even for overridden fields. Check source-name collisions and layout compatibility on the final fields. A child can resolve a collision between bases by replacing an alias.
+
+The effective schema determines required fields, source names, Arrow layout and diagnostic order at every nesting level. `CompiledSchema.fields` retains Python names. Normalized Python rows preserve input key order and normalized JSON records use schema order. Each concrete class owns its default snapshot. Predicates and dataset rules belong to the compilation that supplied them.
+
+Inheritance preserves the behavior of an equivalent direct declaration, including strict validation, explicit conversion, resource limits and Arrow ownership. Model classes describe fixed schemas for existing data.
+
 ## Python annotation mappings
 
 Users may mix familiar Python types and explicit Licanius descriptors within a `ValidationModel`. In 0.2.0, `float` maps to `Float64`, `int` to `Int64`, and `bool` to `Bool`. Version 0.5.0 adds strings and binary. Phase 0.7 adds the supported nested structs and lists. Version 0.8.0 adds the date alias and explicit temporal and decimal storage declarations. The compiler normalizes supported aliases into the same canonical descriptor as the explicit annotation before applying rules. The mapping is deterministic, independent of the input, platform, value range or producer. Later mappings remain plans until their underlying type ships.
@@ -307,7 +317,7 @@ Implemented Python rows (0.2): strict mode accepts only exact dict/int/float/boo
 
 ### Ordered dataset checks (0.11)
 
-- The [Phase 0.11 plan](phases/0.11.md) proposes immutable dataset rules on compiled schemas for strict CPU Arrow validation. The producer supplies the logical sequence, and state carries across batch boundaries. A nullable null or an unavailable value breaks adjacency. A mismatched step is counted at the later global row using exact integer arithmetic. The signed minimum following the signed maximum fails a `+1` step, as does zero following the unsigned maximum.
+- The [ordered dataset guide](guide/DATASETS.md) describes immutable dataset rules on compiled schemas for strict CPU Arrow validation. The producer supplies the logical sequence, and state carries across batch boundaries. A nullable null or an unavailable value breaks adjacency. A mismatched step is counted at the later global row using exact integer arithmetic. The signed minimum following the signed maximum fails a `+1` step, as does zero following the unsigned maximum.
 - Group checks use verified lexicographic key order, exact row counts and sums, and inclusive bounds. Attribute a completed group's bounds finding to its last row. A key inversion produces one order finding per affected rule. An unavailable key keeps its ordinary findings. Both disable that tuple before evaluating the row's sums, discard the open group and preserve earlier findings. Inherited findings precede row-local dataset findings and closing-group findings on the same row. [Evaluation and diagnostics](phases/0.11.md#3-ordered-evaluation-and-diagnostics)
 
 ## 0.4 encoded Arrow and large reports

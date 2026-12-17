@@ -10,6 +10,14 @@ If the Python-record install works, use it directly for dictionaries. For an int
 
 Install PyArrow using the same Python executable that runs the example. Confirm the import with `python -c "import pyarrow; print(pyarrow.__version__)"`. Use the [Python-record quickstart](QUICKSTART.md#python-records) on native Windows ARM64, or the [Arrow install command](INSTALL.md#arrow-tables-batches-and-streams) on a compatible platform.
 
+## A subclass fails to compile or expects a different key
+
+- **Missing alias or constraint.** Overriding `account: Annotated[int, Column("account.id")]` with `account: int` changes the expected key to `"account"`. Repeat the alias and any constraints you want to keep. With the alias, use `FieldRef("account.id")` as a single segment.
+- **Duplicate source name.** If two inherited fields map to the same key, give one a distinct `Column` in the child or exclude it with `ClassVar`.
+- **Shadowed field.** Check every base for a value, method or property with an inherited field's name. Rename the conflicting member or declare a field override with an annotation and no default.
+
+See [model inheritance](SCHEMAS.md#share-fields-with-inheritance) for examples and [the API reference](../API.md#model-inheritance) for declaration scope.
+
 ## SchemaMismatchError or an invalid SchemaReport
 
 Compare the source names, order, and physical types with the declaration. Inspect `schema.check_schema(table.schema).issues` when metadata is available, or `exc.report.issues` after catching `SchemaMismatchError`. Look at `report.truncated` before treating the issue sample as complete.
@@ -24,13 +32,25 @@ Use an Arrow table, batch, or stream with a compatible CPU Arrow export and a su
 
 For Python records, pass exact built-in dictionaries with exact string keys, and exact lists for declared list fields. A malformed item inside an iterable produces an `invalid_row` report issue. A top-level string, bytes object, or dictionary passed to `validate_rows` raises `UnsupportedInputError`. Use `validate_row` for one record. [Python record shape](ROWS.md#shape-and-ordering)
 
+A schema with `dataset_rules` requires strict Arrow `validate_many`. Compile a second schema without dataset rules for records, JSON or explicit text conversion.
+
+## A sequence gap went undetected
+
+A separate call for each batch resets the preceding value. Pass all batches through one reader. A null or an invalid representation also breaks adjacency. Set `on_null="fail"` to flag nullable nulls. [Ordered dataset checks](DATASETS.md)
+
+## Group checks stopped after a key error
+
+A key decrease produces `group_key_order` for each affected rule. A required null key produces `null_not_allowed`. Either disables checks for that key tuple from that row onward. Check the producer's key order and nulls before retrying with a fresh reader. [Group boundaries](DATASETS.md#when-groups-close)
+
 ## JsonDocumentError
 
 Use `error.code` and the zero-based `error.byte_offset` to locate a malformed document. The parser compares decoded keys, so `"a"` and `"\u0061"` are duplicates within the same object. Invalid UTF-8 and unpaired surrogate escapes in keys also reject the document, including in ignored subtrees. [JSON framing and resource limits](JSON.md#framing-and-resource-limits)
 
+Read `exc.code` and `exc.byte_offset` against the original bytes. `invalid_framing` often means the root is an object or NDJSON. For `duplicate_key`, check decoded key names, including escaped spellings. A late error still raises even if earlier rows produced findings. [Document errors and fixes](JSON_DIAGNOSTICS.md#document-errors)
+
 ## MemoryBudgetError
 
-Read `exc.required_bytes` and `exc.budget_bytes`. A known required capacity points to the reservation that failed. A metadata-dependent requirement may only become known after export. Estimate the matching-input workspace with the actual mode, cap, worker ceiling, and summary setting. Reduce `max_errors`, reduce the worker ceiling for flat Arrow, or raise the per-call budget within the application's memory policy.
+Read `exc.required_bytes` and `exc.budget_bytes`. A known required capacity points to the reservation that failed. A metadata-dependent requirement may only become known after export. Estimate the matching-input workspace with the actual mode, cap, worker ceiling, and summary setting. Reduce `max_errors`, reduce the worker ceiling for parallel flat Arrow scans, or raise the per-call budget within the application's memory policy.
 
 A schema mismatch may need additional diagnostic space. Use a smaller detail cap when inspecting metadata with `check_schema`. Producer buffers, returned Python objects, and normalized output contribute separately to process memory. [Memory and limits](RESOURCES.md#workspace-options) · [Production use](PRODUCTION.md#choose-a-workspace-budget)
 
@@ -51,10 +71,6 @@ A producer callback failed during export or iteration. Inspect the message and a
 ## Can I validate my current data?
 
 Use the [supported input matrix](INPUTS.md) to check Arrow layouts, strict Python types, and JSON token types. Arrow field types can be narrower than the Python objects that produced them. Check the actual metadata with `check_schema` before scanning values.
-
-## JsonDocumentError
-
-Read `exc.code` and `exc.byte_offset` against the original bytes. `invalid_framing` often means the root is an object or NDJSON. For `duplicate_key`, check decoded key names, including escaped spellings. A late error still raises even if earlier rows produced findings. [Document errors and fixes](JSON_DIAGNOSTICS.md#document-errors)
 
 ## JSON limits or an unexpected summarize argument
 

@@ -1,0 +1,1299 @@
+{
+  "implementation_commit": "8d740ee22e8bc951a8ab7e895ad2c53491ee7f3c",
+  "artifact_version": "0.11.0",
+  "local_build_sha256": {
+    "licanius-0.11.0-cp311-abi3-macosx_11_0_arm64.whl": "ab63211569b6b1fd97a6058342d20ca81bf5c40260ca01a76e25da6deffa3b25",
+    "licanius-0.11.0.tar.gz": "6aa4ba7ca018abea7d877bb52937b53b34cf4b2bbee79aeffd851b89699cbf01"
+  },
+  "published_0_10_0_control_sha256": {
+    "licanius-0.10.0-cp311-abi3-macosx_11_0_arm64.whl": "700cb632f86a264ae58e6e1f37ee1522f9918d449626d42fd7afb634b76ebb45"
+  },
+  "benchmark_sha256": {
+    "benchmarks/run_phase_11.py": "7bc5310e89c8c14e20d5bd3e801f0af853641e68ad91512f656f9147e71cdcd4",
+    "benchmarks/compile_phase_11.py": "f680d1405471a1564a11cc1b6638200b9d14655ade74698f08aa8c28b5b46759"
+  },
+  "build": {
+    "python": "3.11.14",
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "rustc": "rustc 1.96.0 (ac68faa20 2026-05-25)",
+    "maturin": "maturin 1.14.1",
+    "profile": "Release wheel rebuilt from the checked source archive"
+  },
+  "protocol": {
+    "validation": "Three fresh processes, two warmups and five timed calls per process",
+    "compilation": "Three fresh processes per artifact, 101 rounds of uncached compilation, batches of 100 cache hits and rule-enabled compilation where supported. Python allocation measured in a separate tracemalloc sample."
+  },
+  "cases": {
+    "ordered-100": {
+      "arguments": [],
+      "configuration": "ordered",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 43.258167,
+      "rows_per_second": 23117022.041178953,
+      "groups_per_second": 23117.022041178952,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": 61368,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 5600,
+        "schema_compatibility": 54056,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 259,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [45268208, 44982791, 44692125, 44855625, 45068167],
+        [43136209, 46596125, 43871250, 42626334, 41771875],
+        [43258167, 42921250, 43692417, 42969792, 43785375]
+      ],
+      "rss_baseline": [151240704, 150847488, 151093248],
+      "rss_peak": [151863296, 151322624, 151552000],
+      "rss_delta": [622592, 475136, 458752],
+      "rss_samples": [165, 166, 158]
+    },
+    "ordered-100000": {
+      "arguments": [
+        "--rows",
+        "100000"
+      ],
+      "configuration": "ordered",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 4.239625,
+      "rows_per_second": 23586991.77403662,
+      "groups_per_second": 23586.991774036618,
+      "rows": 100000,
+      "groups": 100,
+      "batch_count": 26,
+      "batch_size": 4096,
+      "managed_bytes": 61368,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 5600,
+        "schema_compatibility": 54056,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 2400000,
+      "error_count": 25,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [3963375, 4188416, 4303458, 4306542, 4317917],
+        [3992709, 4127791, 4198792, 4228083, 4260000],
+        [4220250, 4239625, 4119000, 4269625, 4294292]
+      ],
+      "rss_baseline": [108494848, 107855872, 107905024],
+      "rss_peak": [109182976, 108527616, 108167168],
+      "rss_delta": [688128, 671744, 262144],
+      "rss_samples": [31, 28, 28]
+    },
+    "ordered-5000000": {
+      "arguments": [
+        "--rows",
+        "5000000"
+      ],
+      "configuration": "ordered",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 213.415125,
+      "rows_per_second": 23428517.54298108,
+      "groups_per_second": 23428.51754298108,
+      "rows": 5000000,
+      "groups": 5000,
+      "batch_count": 1222,
+      "batch_size": 4096,
+      "managed_bytes": 61368,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 5600,
+        "schema_compatibility": 54056,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 120000000,
+      "error_count": 1298,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [213093917, 212738417, 215080875, 212838416, 213228500],
+        [213415125, 213987292, 212700500, 214142750, 212105250],
+        [213685125, 214307375, 213980666, 212447667, 214080459]
+      ],
+      "rss_baseline": [344358912, 344489984, 344440832],
+      "rss_peak": [344358912, 344489984, 344440832],
+      "rss_delta": [0, 0, 0],
+      "rss_samples": [722, 722, 723]
+    },
+    "batch-4095": {
+      "arguments": [
+        "--batch",
+        "4095"
+      ],
+      "configuration": "ordered",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 43.211083,
+      "rows_per_second": 23142210.992490053,
+      "groups_per_second": 23142.21099249005,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4095,
+      "managed_bytes": 61368,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 5600,
+        "schema_compatibility": 54056,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 259,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [42709333, 43226875, 42736959, 43472417, 42989750],
+        [43330834, 43441083, 44271292, 45926334, 42395083],
+        [43329917, 43136792, 42741458, 43211083, 43818625]
+      ],
+      "rss_baseline": [150732800, 151076864, 151322624],
+      "rss_peak": [151437312, 151568384, 152092672],
+      "rss_delta": [704512, 491520, 770048],
+      "rss_samples": [157, 160, 160]
+    },
+    "batch-1000000": {
+      "arguments": [
+        "--batch",
+        "1000000"
+      ],
+      "configuration": "ordered",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 42.265125,
+      "rows_per_second": 23660168.99275703,
+      "groups_per_second": 23660.16899275703,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 1,
+      "batch_size": 1000000,
+      "managed_bytes": 61368,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 5600,
+        "schema_compatibility": 54056,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 259,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [41329875, 42932750, 41017459, 41858458, 42570625],
+        [42771625, 42000708, 42400708, 42494416, 42588708],
+        [42947625, 42119917, 42265125, 42405000, 42046833]
+      ],
+      "rss_baseline": [150650880, 150683648, 150732800],
+      "rss_peak": [151257088, 151322624, 150896640],
+      "rss_delta": [606208, 638976, 163840],
+      "rss_samples": [154, 155, 154]
+    },
+    "inherited-100": {
+      "arguments": [
+        "--variant",
+        "inherited"
+      ],
+      "configuration": "inherited",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 43.147708,
+      "rows_per_second": 23176202.082391027,
+      "groups_per_second": 23176.202082391028,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": 61368,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 5600,
+        "schema_compatibility": 54056,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 259,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [42748667, 42510125, 42512500, 42251583, 42765542],
+        [43963958, 44850292, 44914125, 44709125, 43947750],
+        [43764250, 42775500, 43147708, 43178208, 43031292]
+      ],
+      "rss_baseline": [150798336, 152272896, 151470080],
+      "rss_peak": [151142400, 152518656, 152289280],
+      "rss_delta": [344064, 245760, 819200],
+      "rss_samples": [156, 163, 158]
+    },
+    "inherited-100k": {
+      "arguments": [
+        "--variant",
+        "inherited",
+        "--rows",
+        "100000"
+      ],
+      "configuration": "inherited",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 4.32475,
+      "rows_per_second": 23122723.85687034,
+      "groups_per_second": 23122.72385687034,
+      "rows": 100000,
+      "groups": 100,
+      "batch_count": 26,
+      "batch_size": 4096,
+      "managed_bytes": 61368,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 5600,
+        "schema_compatibility": 54056,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 2400000,
+      "error_count": 25,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [4329750, 4291500, 4367417, 4360166, 4569625],
+        [4308166, 4349375, 4348500, 4309042, 4324750],
+        [4137667, 4174208, 4175625, 4172042, 4172375]
+      ],
+      "rss_baseline": [108576768, 108003328, 107626496],
+      "rss_peak": [108937216, 108249088, 107839488],
+      "rss_delta": [360448, 245760, 212992],
+      "rss_samples": [31, 29, 29]
+    },
+    "inherited-5m": {
+      "arguments": [
+        "--variant",
+        "inherited",
+        "--rows",
+        "5000000"
+      ],
+      "configuration": "inherited",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 215.053959,
+      "rows_per_second": 23249978.857631724,
+      "groups_per_second": 23249.978857631726,
+      "rows": 5000000,
+      "groups": 5000,
+      "batch_count": 1222,
+      "batch_size": 4096,
+      "managed_bytes": 61368,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 5600,
+        "schema_compatibility": 54056,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 120000000,
+      "error_count": 1298,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [215493042, 215590625, 215292208, 214146833, 215355625],
+        [216610083, 215458875, 215053959, 214830958, 214012917],
+        [214356500, 214351625, 216494292, 214922792, 213768375]
+      ],
+      "rss_baseline": [344195072, 344424448, 344473600],
+      "rss_peak": [344309760, 344588288, 344571904],
+      "rss_delta": [114688, 163840, 98304],
+      "rss_samples": [728, 728, 728]
+    },
+    "one": {
+      "arguments": [
+        "--variant",
+        "one"
+      ],
+      "configuration": "one",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 43.400584,
+      "rows_per_second": 23041164.60737026,
+      "groups_per_second": 23.04116460737026,
+      "rows": 1000000,
+      "groups": 1,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": 61368,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 5600,
+        "schema_compatibility": 54056,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 0,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [42850125, 43044500, 42850333, 43457334, 42493583],
+        [43065625, 42905084, 43511916, 43410084, 43414083],
+        [43419542, 43627875, 43400584, 43067625, 43383583]
+      ],
+      "rss_baseline": [142770176, 142278656, 142573568],
+      "rss_peak": [142983168, 142573568, 142901248],
+      "rss_delta": [212992, 294912, 327680],
+      "rss_samples": [156, 158, 158]
+    },
+    "many": {
+      "arguments": [
+        "--variant",
+        "many"
+      ],
+      "configuration": "many",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 38.408333,
+      "rows_per_second": 26036016.715435162,
+      "groups_per_second": 26036016.715435162,
+      "rows": 1000000,
+      "groups": 1000000,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": 61368,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 5600,
+        "schema_compatibility": 54056,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 0,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [38276042, 38084292, 38850167, 38691250, 38408333],
+        [38272500, 38089500, 38603958, 38356208, 38683541],
+        [38003500, 38804541, 38968708, 38907958, 38959333]
+      ],
+      "rss_baseline": [142180352, 142639104, 142196736],
+      "rss_peak": [142589952, 142835712, 142393344],
+      "rss_delta": [409600, 196608, 196608],
+      "rss_samples": [142, 141, 143]
+    },
+    "duckdb": {
+      "arguments": [
+        "--variant",
+        "duckdb"
+      ],
+      "configuration": "duckdb",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 52.675166,
+      "rows_per_second": 18984278.09415921,
+      "groups_per_second": 18984.27809415921,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": null,
+      "capacities": {},
+      "dataset_plan_bytes": null,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": "1.5.1",
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 259,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [51854250, 52675166, 55243875, 51448875, 54606500],
+        [56799750, 53261458, 53322875, 57776042, 53655333],
+        [51755500, 51653208, 50807459, 52014084, 50119959]
+      ],
+      "rss_baseline": [350175232, 366444544, 305152000],
+      "rss_peak": [402800640, 394903552, 306577408],
+      "rss_delta": [52625408, 28459008, 1425408],
+      "rss_samples": [196, 201, 188]
+    },
+    "ordered-0": {
+      "arguments": [
+        "--variant",
+        "ordered",
+        "--cap",
+        "0",
+        "--batch",
+        "4095",
+        "--workers",
+        "4"
+      ],
+      "configuration": "ordered",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 42.984667,
+      "rows_per_second": 23264109.502116185,
+      "groups_per_second": 23264.109502116185,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4095,
+      "managed_bytes": 1768,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 0,
+        "schema_compatibility": 56,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 4,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 259,
+      "cap": 0,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [42534250, 42123166, 42984667, 43294625, 43359792],
+        [42901375, 42875875, 43016084, 42434542, 43106250],
+        [42987542, 43137417, 42737708, 43054500, 43156417]
+      ],
+      "rss_baseline": [150749184, 151126016, 150732800],
+      "rss_peak": [150913024, 151289856, 151060480],
+      "rss_delta": [163840, 163840, 327680],
+      "rss_samples": [156, 156, 157]
+    },
+    "valid-0": {
+      "arguments": [
+        "--variant",
+        "valid",
+        "--cap",
+        "0",
+        "--batch",
+        "4095",
+        "--workers",
+        "4"
+      ],
+      "configuration": "valid",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 42.971875,
+      "rows_per_second": 23271034.833830267,
+      "groups_per_second": 23271.03483383027,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4095,
+      "managed_bytes": 1768,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 0,
+        "schema_compatibility": 56,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 4,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 0,
+      "cap": 0,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [42778042, 42631250, 43956000, 43109500, 42946667],
+        [43025250, 43230542, 43330916, 43682292, 42683333],
+        [43027750, 43044667, 42853083, 42812958, 42971875]
+      ],
+      "rss_baseline": [142573568, 142868480, 142917632],
+      "rss_peak": [142802944, 143097856, 143294464],
+      "rss_delta": [229376, 229376, 376832],
+      "rss_samples": [157, 157, 158]
+    },
+    "valid-100": {
+      "arguments": [
+        "--variant",
+        "valid"
+      ],
+      "configuration": "valid",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 43.033167,
+      "rows_per_second": 23237889.974493396,
+      "groups_per_second": 23237.889974493395,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": 61368,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 5600,
+        "schema_compatibility": 54056,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 0,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [43394792, 42918625, 42823042, 43203875, 42575792],
+        [42985833, 43334833, 43300166, 42537584, 43033167],
+        [43076833, 43490250, 43107916, 42615417, 43484417]
+      ],
+      "rss_baseline": [142573568, 142622720, 142491648],
+      "rss_peak": [142802944, 142819328, 143147008],
+      "rss_delta": [229376, 196608, 655360],
+      "rss_samples": [157, 157, 158]
+    },
+    "dense-0": {
+      "arguments": [
+        "--variant",
+        "dense",
+        "--cap",
+        "0",
+        "--batch",
+        "4095",
+        "--workers",
+        "4"
+      ],
+      "configuration": "dense",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 43.829,
+      "rows_per_second": 22815943.78151452,
+      "groups_per_second": 22815.94378151452,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4095,
+      "managed_bytes": 1768,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 0,
+        "schema_compatibility": 56,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 4,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 1000999,
+      "cap": 0,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [43846458, 43089000, 43728000, 43829000, 44497042],
+        [44084875, 44316500, 44084208, 43837166, 43980291],
+        [43735541, 43314250, 43971416, 44060042, 43558542]
+      ],
+      "rss_baseline": [150437888, 150274048, 150257664],
+      "rss_peak": [150683648, 150470656, 150487040],
+      "rss_delta": [245760, 196608, 229376],
+      "rss_samples": [162, 160, 159]
+    },
+    "dense-100": {
+      "arguments": [
+        "--variant",
+        "dense"
+      ],
+      "configuration": "dense",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 43.863375,
+      "rows_per_second": 22798063.30452228,
+      "groups_per_second": 22798.063304522282,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": 61368,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 5600,
+        "schema_compatibility": 54056,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 1000999,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [43260375, 43866584, 43938375, 43421125, 44155042],
+        [43501417, 43470167, 43343166, 44485958, 43940792],
+        [43115459, 43893875, 43744291, 43863375, 44133292]
+      ],
+      "rss_baseline": [150601728, 150552576, 150487040],
+      "rss_peak": [150765568, 150716416, 150650880],
+      "rss_delta": [163840, 163840, 163840],
+      "rss_samples": [159, 162, 159]
+    },
+    "nullable-0": {
+      "arguments": [
+        "--variant",
+        "nullable",
+        "--cap",
+        "0",
+        "--batch",
+        "4095",
+        "--workers",
+        "4"
+      ],
+      "configuration": "nullable",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 42.802416,
+      "rows_per_second": 23363167.163274147,
+      "groups_per_second": 23363.16716327415,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4095,
+      "managed_bytes": 1768,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 0,
+        "schema_compatibility": 56,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 4,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24250000,
+      "error_count": 125000,
+      "cap": 0,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [42575708, 42802416, 42629667, 43093791, 43541416],
+        [43051125, 43058334, 42938041, 43045000, 42991500],
+        [42358041, 42444334, 43120208, 42702250, 43557583]
+      ],
+      "rss_baseline": [152551424, 151764992, 152190976],
+      "rss_peak": [152780800, 152420352, 152387584],
+      "rss_delta": [229376, 655360, 196608],
+      "rss_samples": [157, 157, 156]
+    },
+    "nullable-100": {
+      "arguments": [
+        "--variant",
+        "nullable"
+      ],
+      "configuration": "nullable",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 42.883,
+      "rows_per_second": 23319264.04402677,
+      "groups_per_second": 23319.26404402677,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": 61368,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 5600,
+        "schema_compatibility": 54056,
+        "dataset_rules": 1288
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24250000,
+      "error_count": 125000,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [42614917, 42883000, 42991458, 42876125, 43535167],
+        [41914750, 42327875, 42680625, 41986541, 43111542],
+        [44026792, 43414291, 42788292, 42882416, 43356458]
+      ],
+      "rss_baseline": [152174592, 152027136, 152076288],
+      "rss_peak": [152453120, 152190976, 152354816],
+      "rss_delta": [278528, 163840, 278528],
+      "rss_samples": [157, 156, 158]
+    },
+    "decimal-0": {
+      "arguments": [
+        "--variant",
+        "decimal",
+        "--cap",
+        "0",
+        "--batch",
+        "4095",
+        "--workers",
+        "4"
+      ],
+      "configuration": "decimal",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 54.679375,
+      "rows_per_second": 18288431.424097296,
+      "groups_per_second": 18288.431424097296,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4095,
+      "managed_bytes": 2536,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 0,
+        "schema_compatibility": 312,
+        "dataset_rules": 1288,
+        "exact_arithmetic": 512
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 4,
+      "duckdb": null,
+      "prepared_arrow_bytes": 48000000,
+      "error_count": 0,
+      "cap": 0,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [55966875, 56412458, 56615125, 54128083, 54727292],
+        [54905042, 54276458, 54255875, 53939416, 54131709],
+        [54380042, 54679375, 54208250, 55108375, 55284833]
+      ],
+      "rss_baseline": [174800896, 174735360, 174505984],
+      "rss_peak": [175046656, 175013888, 174751744],
+      "rss_delta": [245760, 278528, 245760],
+      "rss_samples": [199, 194, 195]
+    },
+    "decimal-100": {
+      "arguments": [
+        "--variant",
+        "decimal"
+      ],
+      "configuration": "decimal",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 54.631542,
+      "rows_per_second": 18304443.97853533,
+      "groups_per_second": 18304.44397853533,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": 62136,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 5600,
+        "schema_compatibility": 54312,
+        "dataset_rules": 1288,
+        "exact_arithmetic": 512
+      },
+      "dataset_plan_bytes": 1268,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 48000000,
+      "error_count": 0,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [54387917, 54828000, 54370875, 54283250, 54795583],
+        [54784958, 54631542, 54462750, 54357584, 54689917],
+        [56482291, 54811791, 55011125, 54842334, 54784916]
+      ],
+      "rss_baseline": [174604288, 174784512, 174702592],
+      "rss_peak": [174800896, 175030272, 174931968],
+      "rss_delta": [196608, 245760, 229376],
+      "rss_samples": [195, 195, 197]
+    },
+    "baseline-plain": {
+      "arguments": [
+        "--variant",
+        "plain"
+      ],
+      "configuration": "plain",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 0.3095,
+      "rows_per_second": 3231017770.5977383,
+      "groups_per_second": 3231017.770597738,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": 56080,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 1600,
+        "schema_compatibility": 54056
+      },
+      "dataset_plan_bytes": 0,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 0,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [302333, 298750, 300125, 300541, 315208],
+        [325625, 309500, 317291, 305166, 308792],
+        [305167, 331792, 311833, 321208, 334250]
+      ],
+      "rss_baseline": [151453696, 150355968, 150634496],
+      "rss_peak": [151863296, 150863872, 150880256],
+      "rss_delta": [409600, 507904, 245760],
+      "rss_samples": [15, 15, 15]
+    },
+    "candidate-plain": {
+      "arguments": [
+        "--variant",
+        "plain"
+      ],
+      "configuration": "plain",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 0.308041,
+      "rows_per_second": 3246321106.605939,
+      "groups_per_second": 3246321.1066059386,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": 56080,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 1600,
+        "schema_compatibility": 54056
+      },
+      "dataset_plan_bytes": 0,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 0,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [311459, 306625, 304375, 303334, 307542],
+        [333333, 319709, 317833, 319084, 320708],
+        [323042, 325709, 302708, 301583, 308041]
+      ],
+      "rss_baseline": [150683648, 150700032, 150749184],
+      "rss_peak": [151175168, 151076864, 150945792],
+      "rss_delta": [491520, 376832, 196608],
+      "rss_samples": [15, 15, 15]
+    },
+    "baseline-nested": {
+      "arguments": [
+        "--variant",
+        "nested"
+      ],
+      "configuration": "nested",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 32.864125,
+      "rows_per_second": 30428316.591419976,
+      "groups_per_second": 30428.316591419974,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": 82760,
+      "capacities": {
+        "report": 192,
+        "primitive_field_views": 0,
+        "sample_records": 2400,
+        "schema_compatibility": 54312,
+        "nested_path": 25856
+      },
+      "dataset_plan_bytes": 0,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 0,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [33074417, 31655833, 33013417, 33021292, 33137208],
+        [32864125, 33941583, 33458750, 32629292, 32439375],
+        [32867000, 32373958, 33083875, 32200167, 32765125]
+      ],
+      "rss_baseline": [150847488, 150913024, 150814720],
+      "rss_peak": [151453696, 151289856, 151289856],
+      "rss_delta": [606208, 376832, 475136],
+      "rss_samples": [123, 124, 123]
+    },
+    "candidate-nested": {
+      "arguments": [
+        "--variant",
+        "nested"
+      ],
+      "configuration": "nested",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 32.757041,
+      "rows_per_second": 30527787.903675426,
+      "groups_per_second": 30527.787903675428,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": 82760,
+      "capacities": {
+        "report": 192,
+        "primitive_field_views": 0,
+        "sample_records": 2400,
+        "schema_compatibility": 54312,
+        "nested_path": 25856
+      },
+      "dataset_plan_bytes": 0,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 0,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [32684209, 32525459, 32496458, 32830417, 32824084],
+        [32573000, 32757041, 32567750, 33492250, 33481042],
+        [32417125, 33127959, 32953042, 32829083, 32782209]
+      ],
+      "rss_baseline": [151044096, 151044096, 151093248],
+      "rss_peak": [151715840, 151470080, 151273472],
+      "rss_delta": [671744, 425984, 180224],
+      "rss_samples": [123, 127, 123]
+    },
+    "baseline-predicate": {
+      "arguments": [
+        "--variant",
+        "predicate"
+      ],
+      "configuration": "predicate",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 18.577208,
+      "rows_per_second": 53829402.136209056,
+      "groups_per_second": 53829.40213620906,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": 65920,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 1600,
+        "schema_compatibility": 54056,
+        "predicates": 9840
+      },
+      "dataset_plan_bytes": 0,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 1000000,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [18524750, 18397875, 18704500, 18577208, 18733708],
+        [18573208, 18343042, 18560333, 18904208, 19150833],
+        [18688292, 18352375, 18529042, 18691250, 18765500]
+      ],
+      "rss_baseline": [150536192, 150896640, 150798336],
+      "rss_peak": [150732800, 151076864, 150978560],
+      "rss_delta": [196608, 180224, 180224],
+      "rss_samples": [75, 77, 75]
+    },
+    "candidate-predicate": {
+      "arguments": [
+        "--variant",
+        "predicate"
+      ],
+      "configuration": "predicate",
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "python": "3.11.14",
+      "host_cpu_count": 12,
+      "sampler_interval_ms": 1,
+      "median_process_medians_ms": 18.674041,
+      "rows_per_second": 53550273.344692774,
+      "groups_per_second": 53550.273344692774,
+      "rows": 1000000,
+      "groups": 1000,
+      "batch_count": 246,
+      "batch_size": 4096,
+      "managed_bytes": 65920,
+      "capacities": {
+        "report": 424,
+        "primitive_field_views": 0,
+        "sample_records": 1600,
+        "schema_compatibility": 54056,
+        "predicates": 9840
+      },
+      "dataset_plan_bytes": 0,
+      "effective_workers": 1,
+      "requested_workers": 1,
+      "duckdb": null,
+      "prepared_arrow_bytes": 24000000,
+      "error_count": 1000000,
+      "cap": 100,
+      "pyarrow": "23.0.1",
+      "numpy": "2.4.3",
+      "times_ns": [
+        [18612959, 18663834, 18364167, 18530125, 18854458],
+        [18674041, 18811000, 18848208, 18583167, 18558917],
+        [18973458, 18830041, 18763875, 18780834, 18768042]
+      ],
+      "rss_baseline": [150978560, 151076864, 151109632],
+      "rss_peak": [151289856, 151322624, 151846912],
+      "rss_delta": [311296, 245760, 737280],
+      "rss_samples": [76, 76, 77]
+    }
+  },
+  "compilation": {
+    "baseline": [
+      {
+        "direct": {
+          "cold_default_ns": [32959, 33084, 18500, 17250, 16292, 17958, 21625, 18750, 17292, 20458, 18000, 22458, 22084, 17041, 26167, 22000, 21875, 15500, 21209, 15833, 15209, 21583, 16791, 16708, 21458, 16417, 19792, 19292, 19208, 21666, 16917, 21458, 17167, 23000, 16833, 16666, 14792, 15000, 16667, 16875, 17250, 16917, 16708, 16667, 16750, 17084, 14959, 15125, 16583, 16541, 16542, 16500, 16375, 16291, 16292, 16500, 16333, 14750, 15209, 16625, 16458, 16625, 16458, 16709, 16500, 16584, 16542, 14875, 14625, 16000, 16542, 16459, 16375, 16500, 16292, 16417, 16375, 16458, 14833, 14875, 16500, 16292, 16666, 16417, 16625, 16375, 16625, 16583, 14833, 14833, 15875, 16417, 16500, 16375, 16667, 16542, 16333, 16333, 16334, 20583, 14750],
+          "warm_cache_hit_ns": [334.58, 283.75, 285.0, 277.5, 301.67, 322.08, 374.17, 291.25, 280.84, 326.66, 362.92, 317.5, 364.17, 315.83, 314.58, 361.25, 303.75, 326.67, 320.0, 325.0, 352.08, 361.66, 361.25, 361.67, 360.0, 360.0, 282.5, 283.33, 285.41, 364.58, 360.0, 360.83, 358.75, 314.16, 359.58, 284.17, 282.08, 280.83, 312.92, 312.5, 314.17, 312.91, 312.08, 311.67, 317.92, 311.25, 279.59, 279.59, 313.75, 312.5, 313.75, 312.09, 310.42, 310.83, 310.0, 313.75, 287.5, 279.58, 302.92, 310.42, 310.83, 315.41, 307.08, 310.84, 314.16, 315.42, 315.42, 276.25, 277.92, 313.34, 310.83, 309.17, 313.75, 310.84, 310.83, 310.0, 311.66, 290.83, 279.58, 295.83, 310.0, 312.92, 311.25, 312.08, 311.66, 317.09, 310.41, 312.91, 281.67, 280.41, 311.25, 308.75, 307.92, 313.33, 306.67, 314.16, 310.83, 312.92, 294.59, 305.84, 304.16],
+          "rules_ns": [],
+          "traced_python_retained_bytes": 3052,
+          "traced_python_peak_bytes": 3804
+        }
+      },
+      {
+        "direct": {
+          "cold_default_ns": [33209, 40458, 22583, 19458, 16125, 15666, 23791, 18750, 19041, 17541, 17500, 18500, 17250, 16917, 15250, 14834, 17000, 17042, 17042, 17166, 16917, 16667, 16708, 16458, 15375, 15042, 16292, 16875, 16583, 16875, 16750, 16750, 16875, 18458, 16833, 14875, 15750, 16666, 16625, 16791, 17375, 17166, 16666, 16625, 16750, 15542, 14875, 16833, 16917, 16833, 16750, 16875, 16792, 16583, 16792, 18042, 15333, 16834, 17333, 16875, 16875, 16708, 16875, 16834, 16584, 16583, 14917, 15083, 16459, 16334, 16375, 16583, 16709, 16750, 16500, 16584, 16375, 15166, 16666, 16458, 16625, 16583, 16542, 16625, 16916, 16583, 16916, 14875, 16500, 16708, 16708, 16584, 16667, 16542, 16542, 16584, 16666, 15541, 15375, 16708, 16459],
+          "warm_cache_hit_ns": [330.0, 312.08, 315.84, 290.0, 279.17, 305.41, 312.08, 312.92, 313.34, 307.08, 308.33, 310.83, 314.16, 287.92, 280.42, 290.42, 312.09, 317.92, 311.25, 311.66, 313.75, 307.5, 307.92, 308.33, 276.25, 292.92, 311.25, 307.5, 307.08, 307.92, 307.91, 310.42, 306.66, 310.0, 291.66, 277.92, 308.75, 311.67, 311.25, 305.83, 311.25, 310.83, 311.25, 311.66, 305.83, 280.42, 302.08, 310.83, 311.67, 307.5, 313.33, 315.0, 312.5, 309.59, 312.5, 282.08, 277.5, 308.33, 312.09, 309.58, 312.5, 312.91, 306.67, 313.33, 310.84, 302.92, 278.33, 305.42, 309.58, 308.75, 308.33, 312.08, 313.33, 310.42, 309.58, 316.67, 278.75, 304.58, 311.25, 310.0, 310.0, 307.91, 311.67, 310.83, 309.58, 307.91, 295.42, 285.84, 307.5, 309.17, 311.25, 311.25, 309.17, 354.17, 307.08, 312.92, 313.33, 275.83, 307.08, 307.5, 310.0],
+          "rules_ns": [],
+          "traced_python_retained_bytes": 3052,
+          "traced_python_peak_bytes": 3804
+        }
+      },
+      {
+        "direct": {
+          "cold_default_ns": [33792, 34125, 18500, 17083, 16250, 15958, 19792, 18125, 16417, 15625, 16709, 15708, 15250, 16125, 15625, 15291, 16583, 17958, 17167, 17250, 17000, 16750, 16750, 16875, 16792, 14791, 14833, 14958, 14791, 15083, 16667, 16584, 17083, 18459, 16750, 16791, 14875, 14958, 14834, 16959, 17125, 16667, 16792, 16584, 16709, 18292, 15292, 15167, 14875, 14875, 16625, 16583, 16708, 16459, 16500, 16625, 16583, 14750, 15292, 14875, 15708, 16500, 16583, 16750, 16750, 16625, 16375, 16541, 14750, 14917, 14875, 16500, 16750, 16709, 16500, 16667, 16708, 16750, 14917, 14667, 14917, 16458, 16500, 16458, 16667, 16542, 16750, 16500, 16625, 14709, 15166, 16416, 16750, 16625, 16666, 16542, 16541, 16625, 16666, 15084, 14834],
+          "warm_cache_hit_ns": [338.33, 284.17, 282.09, 278.33, 278.33, 284.59, 280.0, 281.25, 275.42, 281.66, 282.5, 278.75, 279.16, 279.58, 277.5, 283.33, 284.16, 309.16, 310.42, 315.0, 310.41, 315.0, 311.66, 310.0, 294.17, 281.25, 280.83, 281.67, 275.83, 295.0, 311.67, 310.0, 312.08, 313.34, 311.25, 282.91, 277.5, 280.83, 285.0, 314.17, 310.83, 306.67, 312.5, 310.84, 312.09, 312.92, 281.67, 276.67, 280.0, 298.75, 314.59, 314.58, 313.33, 310.0, 308.75, 317.5, 295.42, 277.92, 281.25, 280.42, 314.58, 309.16, 309.16, 311.25, 312.5, 314.17, 312.92, 280.83, 280.42, 278.33, 288.75, 312.08, 312.09, 310.42, 308.75, 315.0, 314.58, 310.42, 310.0, 277.91, 304.17, 310.0, 312.09, 311.67, 315.42, 312.5, 307.92, 312.92, 285.41, 279.17, 282.5, 312.91, 313.75, 313.75, 311.25, 315.84, 312.5, 307.5, 308.33, 281.25, 280.42],
+          "rules_ns": [],
+          "traced_python_retained_bytes": 3052,
+          "traced_python_peak_bytes": 3804
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "direct": {
+          "cold_default_ns": [38750, 25291, 22666, 27708, 21542, 22208, 20041, 20375, 20292, 20541, 20250, 17792, 18084, 20167, 19667, 19542, 21792, 17708, 17791, 19750, 19541, 19125, 19083, 19334, 17291, 19250, 19041, 19542, 19625, 20334, 17250, 17083, 19666, 19875, 19500, 19292, 20459, 18458, 20125, 19500, 19625, 19459, 19916, 18084, 19333, 19250, 19542, 19500, 19291, 17042, 19125, 19667, 19542, 19458, 19375, 18000, 17292, 23000, 19792, 19291, 19042, 19125, 17458, 19958, 19500, 19458, 19541, 20083, 18000, 18958, 20000, 20459, 21000, 20584, 19291, 17375, 19583, 19750, 19209, 19709, 19584, 17334, 18959, 19417, 19208, 19791, 19375, 18041, 16792, 19250, 19250, 19167, 18916, 19000, 16708, 18708, 19000, 19250, 19291, 19250, 19291],
+          "warm_cache_hit_ns": [353.75, 303.34, 335.42, 339.59, 323.75, 308.33, 337.08, 332.08, 336.66, 336.25, 330.83, 306.25, 325.83, 337.92, 334.59, 335.41, 336.25, 302.08, 299.58, 332.5, 333.33, 336.25, 337.5, 316.25, 301.66, 335.83, 339.58, 337.5, 342.08, 335.42, 299.59, 298.75, 335.0, 334.17, 337.08, 335.42, 304.59, 323.33, 337.08, 340.41, 340.42, 337.5, 302.5, 313.33, 335.83, 337.08, 367.5, 336.25, 333.33, 298.33, 336.66, 345.84, 340.0, 338.75, 332.09, 299.58, 321.67, 337.92, 335.42, 337.08, 335.0, 330.42, 302.08, 339.58, 337.08, 329.58, 334.58, 335.83, 300.0, 337.5, 336.67, 333.75, 337.08, 382.92, 302.08, 319.58, 333.75, 334.58, 340.0, 333.34, 329.59, 299.58, 334.17, 333.75, 334.17, 334.58, 333.75, 299.58, 322.08, 334.59, 336.67, 335.0, 335.83, 334.17, 296.67, 333.34, 336.67, 367.08, 335.83, 334.16, 302.5],
+          "rules_ns": [57000, 34625, 33250, 29750, 24708, 26208, 27208, 28417, 26375, 27709, 25333, 24208, 25542, 25084, 25542, 25833, 25292, 27041, 23833, 24875, 24750, 24625, 24917, 22041, 23542, 24250, 25000, 24750, 24792, 25208, 22167, 24750, 26334, 24708, 24416, 62375, 24708, 27292, 25959, 26125, 25000, 25500, 22416, 24916, 24959, 24916, 24500, 24042, 21833, 22292, 24541, 25250, 24417, 24083, 24625, 22459, 24875, 25083, 24417, 24209, 24583, 22334, 22959, 24334, 24292, 25041, 26375, 25334, 24834, 26625, 27916, 27291, 26458, 25875, 23417, 25542, 25917, 24166, 24625, 24167, 21667, 22208, 24583, 24000, 24125, 24667, 24125, 21541, 25083, 24750, 23833, 23750, 23584, 21542, 21625, 24166, 24042, 23542, 23458, 23916, 21500],
+          "traced_python_retained_bytes": 3316,
+          "traced_python_peak_bytes": 4556
+        },
+        "inherited": {
+          "cold_default_ns": [29458, 29209, 27541, 26334, 26000, 25459, 33250, 25042, 23041, 25917, 26667, 25625, 26292, 22500, 26625, 25083, 25250, 24458, 30042, 22084, 26708, 26542, 26458, 26542, 23750, 26792, 59500, 27083, 25708, 22584, 25834, 37084, 28625, 25333, 26417, 23792, 25709, 25750, 27666, 27625, 23083, 26375, 25459, 25209, 25583, 24125, 22709, 25042, 26042, 25875, 26000, 23291, 25334, 25542, 25750, 26666, 26291, 22541, 26167, 25333, 64791, 28375, 22917, 25667, 26208, 25042, 29083, 23167, 27042, 26000, 26375, 25792, 25000, 23250, 25875, 25417, 25708, 25875, 23583, 24208, 25417, 25834, 26208, 25625, 22792, 25041, 25667, 26250, 26542, 23500, 24542, 25375, 26000, 26250, 26542, 24833, 28000, 25583, 25875, 28458, 22750],
+          "warm_cache_hit_ns": [340.0, 332.92, 303.75, 333.33, 336.25, 332.08, 335.0, 305.41, 320.84, 331.66, 332.08, 361.67, 333.34, 300.0, 331.67, 332.5, 335.83, 335.0, 312.92, 310.0, 337.5, 338.75, 333.75, 333.75, 298.33, 331.67, 339.58, 332.5, 335.0, 302.92, 338.33, 334.17, 332.5, 334.16, 301.25, 329.17, 332.5, 329.58, 330.83, 333.34, 298.75, 338.33, 330.83, 332.92, 332.92, 297.5, 331.25, 333.34, 332.5, 335.0, 332.92, 295.42, 336.66, 330.83, 329.17, 331.25, 302.5, 320.42, 334.17, 335.0, 337.5, 310.0, 315.42, 331.66, 333.34, 333.33, 327.91, 297.08, 334.16, 339.58, 334.58, 332.92, 306.67, 316.67, 337.09, 332.08, 331.25, 333.33, 296.66, 335.42, 335.83, 335.42, 365.42, 318.75, 298.34, 330.42, 328.75, 334.17, 332.5, 298.75, 333.75, 337.08, 330.42, 332.92, 325.83, 312.09, 335.0, 335.83, 334.58, 331.25, 297.08],
+          "rules_ns": [38500, 33250, 29709, 32333, 32584, 32000, 32625, 27625, 31250, 30791, 31416, 30625, 30292, 30709, 31459, 31000, 30167, 31416, 27500, 33833, 35291, 32375, 32208, 35167, 30250, 32541, 36250, 31541, 30666, 28625, 32667, 32208, 31750, 32166, 28500, 32000, 32125, 33500, 34333, 29625, 36791, 32000, 30792, 31542, 30167, 27875, 30042, 31042, 30917, 32041, 29417, 28500, 31750, 31125, 31125, 31959, 28042, 31833, 31042, 32125, 35917, 29166, 32250, 32708, 30334, 31959, 32000, 29750, 33041, 32375, 32083, 30834, 28792, 31709, 30000, 32250, 30458, 30917, 27583, 30833, 31375, 31417, 30792, 28000, 31166, 30541, 31167, 33208, 33125, 29375, 31875, 32000, 32542, 32208, 63375, 34625, 31583, 32208, 31291, 27916, 29792],
+          "traced_python_retained_bytes": 6124,
+          "traced_python_peak_bytes": 7428
+        },
+        "diamond": {
+          "cold_default_ns": [149292, 153292, 151625, 145792, 158125, 151333, 140834, 150875, 150708, 142375, 151041, 153708, 143500, 152083, 151250, 145791, 147917, 150833, 148667, 147375, 150541, 148584, 149250, 150125, 151375, 144875, 149791, 150542, 147167, 157708, 155792, 145875, 150791, 158833, 142958, 151000, 150834, 143833, 151708, 150958, 143792, 151625, 151167, 145959, 149458, 151500, 147375, 148625, 150625, 148917, 144875, 152625, 151375, 143917, 153375, 150458, 142125, 150083, 149833, 152167, 155292, 135666, 134667, 134709, 134250, 137791, 150875, 137292, 134042, 150792, 146041, 145875, 151208, 142209, 146167, 151833, 148417, 142792, 150458, 150209, 144250, 150791, 152542, 141292, 151250, 151208, 143500, 153334, 153958, 140792, 150833, 151334, 144333, 153500, 151458, 144875, 149042, 150917, 145583, 149417, 150667],
+          "warm_cache_hit_ns": [304.58, 340.42, 337.92, 326.25, 339.59, 335.83, 335.83, 335.83, 340.0, 463.75, 312.92, 335.42, 338.75, 304.16, 335.83, 332.5, 302.09, 337.5, 333.33, 302.5, 334.17, 335.84, 309.17, 333.75, 330.83, 322.09, 333.75, 331.67, 330.0, 335.41, 337.09, 336.66, 331.66, 333.75, 333.34, 333.75, 340.42, 336.66, 314.58, 330.83, 335.42, 300.0, 333.75, 335.42, 298.33, 331.67, 336.67, 301.67, 333.75, 335.0, 309.58, 339.59, 335.41, 331.66, 335.41, 334.17, 338.75, 336.66, 337.92, 345.0, 310.0, 305.0, 308.75, 304.17, 371.25, 307.5, 340.0, 305.0, 307.91, 345.83, 341.25, 305.83, 336.66, 341.67, 310.84, 340.83, 340.83, 322.91, 338.34, 335.42, 329.58, 342.5, 345.0, 339.59, 341.67, 337.5, 343.33, 338.75, 337.92, 340.83, 322.08, 339.58, 337.5, 303.33, 338.75, 332.08, 304.16, 336.25, 337.92, 302.08, 337.5],
+          "rules_ns": [162750, 149958, 158000, 158125, 163083, 156792, 157125, 150708, 157209, 160375, 152750, 154584, 157417, 156208, 153208, 159500, 154750, 152542, 157084, 155041, 148708, 157166, 157833, 148917, 157417, 155625, 147250, 156292, 158333, 152833, 160125, 157958, 150042, 158000, 157541, 149625, 159709, 157875, 152250, 156167, 158875, 152500, 154916, 158875, 154916, 153125, 159542, 160792, 150584, 156959, 158834, 150333, 158542, 157625, 150041, 155958, 157000, 148541, 205250, 165792, 144084, 142459, 141791, 140667, 145875, 151750, 147166, 140000, 155291, 151792, 156125, 155417, 151459, 180083, 156750, 148417, 157250, 157625, 146625, 157417, 156458, 146542, 156958, 156417, 145542, 158042, 163750, 150250, 162625, 155959, 152375, 155166, 155542, 151750, 153833, 155916, 153250, 152958, 156583, 157084, 152209],
+          "traced_python_retained_bytes": 7828,
+          "traced_python_peak_bytes": 13260
+        }
+      },
+      {
+        "direct": {
+          "cold_default_ns": [40000, 24541, 22208, 24708, 19375, 19292, 18625, 20583, 18500, 17917, 19584, 19916, 20000, 17584, 17417, 17542, 24042, 19792, 19166, 17500, 17125, 17209, 17125, 19375, 19542, 19125, 17000, 17416, 18541, 19583, 19333, 18625, 19250, 17417, 17292, 17042, 20000, 20000, 19750, 17458, 17542, 19167, 20167, 19542, 19292, 17083, 17000, 17291, 19084, 18875, 18917, 19000, 17125, 17000, 18750, 18833, 20959, 19500, 18292, 17375, 19375, 18666, 19083, 19459, 19500, 17417, 17250, 19125, 19458, 21042, 19625, 17541, 17917, 18334, 20875, 19708, 19375, 19250, 16750, 17291, 19125, 19000, 19125, 18625, 17542, 16917, 18958, 18958, 19125, 18959, 19125, 17292, 17459, 18209, 19083, 18792, 18833, 18834, 17666, 17208, 18833],
+          "warm_cache_hit_ns": [361.66, 310.0, 302.09, 305.41, 302.91, 306.67, 310.41, 309.58, 305.42, 306.66, 343.33, 342.5, 326.67, 305.84, 304.59, 303.75, 346.25, 339.58, 343.33, 306.25, 310.0, 309.17, 304.58, 345.84, 337.5, 340.42, 303.75, 312.5, 343.33, 343.75, 341.66, 343.33, 307.09, 306.25, 339.16, 303.75, 305.42, 346.25, 320.0, 308.75, 340.42, 342.92, 335.84, 340.0, 339.17, 309.16, 306.25, 337.5, 339.17, 338.33, 338.33, 331.25, 309.17, 305.0, 340.42, 340.83, 343.75, 342.09, 308.34, 312.08, 346.25, 342.08, 343.75, 341.25, 336.66, 304.58, 309.17, 339.16, 338.75, 373.75, 339.16, 305.0, 306.67, 312.5, 342.5, 337.92, 340.41, 317.92, 307.5, 307.5, 342.91, 335.84, 341.25, 340.0, 305.0, 305.84, 342.5, 341.25, 344.58, 343.34, 342.92, 305.84, 302.5, 337.5, 343.33, 337.09, 336.25, 312.08, 302.08, 338.33, 338.75],
+          "rules_ns": [57208, 34208, 30791, 28167, 28334, 24208, 23125, 24791, 24083, 25875, 27416, 25042, 21959, 22875, 22875, 22042, 25083, 24375, 24959, 23792, 22334, 21625, 24416, 25875, 24083, 24875, 22042, 21750, 24291, 25250, 24500, 24916, 23250, 21375, 21291, 56792, 27667, 25375, 23084, 22417, 27500, 24291, 24000, 24458, 23541, 22166, 21875, 24250, 23708, 23291, 23666, 20959, 22375, 22166, 24458, 24250, 24708, 24333, 25125, 22459, 24125, 24167, 23291, 24125, 21542, 22167, 23625, 25541, 27708, 25375, 29583, 24375, 25125, 26333, 25250, 24375, 24250, 21708, 21667, 22625, 23542, 23667, 24208, 24167, 21750, 21708, 23584, 23750, 24084, 24125, 21334, 21125, 21125, 23625, 23833, 24292, 23875, 21333, 21042, 24084, 24041],
+          "traced_python_retained_bytes": 3316,
+          "traced_python_peak_bytes": 4556
+        },
+        "inherited": {
+          "cold_default_ns": [26583, 26833, 28833, 26375, 25834, 24125, 22708, 25834, 24959, 25750, 24084, 22625, 25666, 25333, 24916, 25750, 23208, 22583, 26667, 24667, 26000, 24791, 22958, 24708, 25083, 25375, 59375, 24917, 25458, 25834, 25500, 25084, 23292, 22709, 26042, 25333, 25584, 25583, 22916, 25416, 26375, 25666, 25584, 23625, 23333, 25833, 25625, 26416, 25500, 23583, 24792, 25625, 26083, 25916, 24042, 23000, 26041, 24583, 25375, 24875, 56417, 26125, 26208, 25042, 25833, 22417, 21917, 25584, 25250, 25292, 25666, 22666, 22584, 25084, 26458, 25167, 25666, 23459, 26208, 25250, 25500, 25542, 22583, 22750, 25333, 24708, 25458, 24833, 22958, 25750, 25458, 26334, 25042, 23000, 21833, 27083, 26625, 25625, 24375, 23125, 26042],
+          "warm_cache_hit_ns": [333.75, 342.5, 340.42, 335.84, 315.41, 306.25, 325.42, 342.5, 341.25, 338.75, 301.67, 310.0, 337.08, 339.58, 337.08, 331.25, 300.0, 303.75, 340.0, 337.09, 339.17, 304.58, 302.08, 343.34, 337.91, 335.83, 320.83, 306.67, 339.17, 341.25, 340.84, 344.17, 302.09, 313.75, 337.91, 335.0, 340.42, 330.0, 300.83, 335.42, 336.25, 339.16, 340.84, 301.25, 304.16, 343.33, 338.33, 345.83, 340.0, 310.0, 340.42, 342.5, 343.75, 344.16, 301.25, 307.08, 338.75, 335.41, 340.0, 334.58, 302.08, 342.5, 341.25, 335.83, 339.59, 303.75, 308.34, 335.0, 336.25, 340.84, 333.33, 298.33, 339.17, 335.42, 339.17, 338.75, 303.33, 336.67, 340.41, 342.92, 339.59, 339.17, 302.5, 331.67, 338.75, 336.25, 335.42, 312.91, 299.58, 335.42, 342.5, 339.58, 341.25, 305.42, 309.58, 337.5, 335.83, 340.0, 298.33, 302.5, 341.25],
+          "rules_ns": [38500, 33459, 33583, 33917, 28459, 28625, 31458, 37500, 31375, 29917, 27708, 31042, 30875, 33000, 31833, 28083, 27791, 30458, 30625, 33000, 32500, 28375, 30083, 30958, 32500, 30541, 32084, 29333, 33000, 32167, 31250, 30250, 28125, 31166, 31083, 30500, 31500, 28708, 29291, 32458, 31875, 31500, 31583, 27916, 31166, 30916, 31291, 31667, 28667, 29583, 32000, 31875, 31625, 30916, 27208, 31000, 30500, 31250, 30916, 28584, 29208, 33292, 31375, 30834, 31334, 27292, 31667, 31916, 31333, 31542, 27750, 27209, 30500, 31208, 30834, 31625, 28708, 32042, 32333, 31416, 31500, 29208, 27917, 31875, 30583, 31667, 31166, 28375, 30416, 31583, 32292, 31791, 31625, 27417, 68917, 34458, 31375, 32292, 28792, 30916, 31458],
+          "traced_python_retained_bytes": 6124,
+          "traced_python_peak_bytes": 7428
+        },
+        "diamond": {
+          "cold_default_ns": [147833, 145917, 150375, 145667, 144084, 149542, 145958, 144083, 148458, 145792, 143541, 148250, 144667, 143625, 148083, 144083, 144334, 148250, 144042, 144792, 150833, 144375, 145375, 153958, 144500, 145125, 148458, 145458, 145166, 148625, 148916, 145708, 150291, 147125, 143792, 148792, 146667, 144125, 149208, 147750, 144292, 148292, 148125, 143375, 148166, 147958, 144417, 150958, 148208, 142083, 148708, 148542, 142667, 148958, 147916, 141541, 147542, 147834, 141292, 149291, 148000, 141459, 146625, 146625, 144708, 147166, 145084, 143375, 148958, 149625, 144125, 147667, 146291, 143208, 153333, 149750, 144583, 150042, 150583, 141667, 149667, 150209, 144416, 149458, 149917, 140458, 151292, 148041, 141709, 149125, 149125, 140833, 149166, 149708, 141417, 152042, 149333, 141625, 149041, 150375, 141833],
+          "warm_cache_hit_ns": [345.0, 304.58, 337.5, 339.17, 302.08, 330.42, 331.25, 297.5, 337.5, 337.91, 295.83, 332.08, 333.34, 301.67, 334.59, 335.41, 302.91, 338.33, 339.17, 300.41, 337.91, 334.16, 300.0, 340.0, 335.83, 303.33, 337.5, 333.75, 302.92, 335.0, 337.92, 300.0, 337.92, 339.58, 300.0, 342.09, 340.0, 307.5, 342.08, 337.91, 310.83, 340.42, 341.25, 305.83, 343.33, 337.5, 308.33, 339.16, 343.75, 322.08, 345.0, 345.42, 325.0, 339.17, 341.25, 324.17, 337.08, 342.5, 320.42, 341.25, 343.33, 321.25, 341.67, 339.17, 320.0, 340.83, 337.08, 303.34, 339.58, 341.25, 307.92, 340.42, 339.17, 302.92, 346.67, 342.09, 339.58, 341.25, 339.58, 341.67, 344.16, 343.75, 341.66, 347.08, 342.5, 343.75, 340.84, 342.5, 344.17, 341.25, 399.17, 340.41, 348.33, 342.92, 340.0, 342.09, 341.67, 346.66, 345.42, 342.5, 338.75],
+          "rules_ns": [167459, 151541, 150375, 158500, 153083, 149459, 156166, 157417, 148916, 156500, 153541, 147791, 155792, 152334, 152416, 154541, 154875, 149042, 155292, 151083, 149958, 155458, 151500, 150375, 155917, 152000, 149875, 155666, 151750, 154209, 160541, 154458, 148500, 155416, 155167, 149875, 155208, 156834, 148250, 156083, 154875, 148375, 156334, 153291, 147375, 154708, 155625, 147250, 155209, 156875, 146375, 156833, 158167, 147417, 155625, 154333, 145000, 153709, 154875, 148208, 158416, 154834, 145542, 152791, 153750, 144375, 153958, 154625, 147292, 155125, 154292, 146833, 153916, 173708, 148375, 155708, 156042, 148291, 154708, 154708, 146958, 156041, 155333, 147375, 154958, 157708, 148500, 156750, 155708, 145792, 154917, 154958, 146583, 155167, 154333, 146792, 154667, 156875, 147125, 155167, 156458],
+          "traced_python_retained_bytes": 7828,
+          "traced_python_peak_bytes": 13260
+        }
+      },
+      {
+        "direct": {
+          "cold_default_ns": [37750, 27375, 21709, 24583, 24541, 22083, 21458, 20625, 18000, 19875, 20500, 19792, 19417, 19625, 17792, 19792, 21083, 19792, 21041, 19958, 17542, 17417, 19333, 19667, 20375, 19625, 19292, 17542, 19417, 20125, 19541, 19250, 19375, 18125, 18208, 19417, 21125, 19334, 19625, 17541, 18583, 19458, 19500, 19583, 19292, 19083, 16917, 18958, 19333, 18791, 19000, 18833, 17208, 18833, 18625, 18792, 19167, 19334, 19625, 17166, 19208, 18958, 19125, 19250, 18958, 17167, 19375, 19667, 19625, 21250, 19917, 19542, 19666, 20375, 20000, 19709, 19042, 19542, 17250, 19416, 19000, 18833, 19208, 19417, 17125, 18833, 19167, 19209, 19250, 19250, 18625, 16958, 18708, 18750, 18708, 19042, 18959, 17917, 17708, 19292, 19250],
+          "warm_cache_hit_ns": [368.75, 333.75, 302.08, 326.66, 337.91, 342.91, 335.83, 305.42, 303.75, 341.25, 337.08, 336.25, 339.17, 330.0, 298.75, 330.0, 335.84, 334.58, 336.25, 336.67, 301.66, 321.67, 338.75, 338.75, 337.09, 334.58, 324.59, 301.25, 338.75, 338.33, 334.58, 337.5, 335.83, 304.17, 340.0, 337.91, 339.58, 335.0, 332.92, 301.67, 338.75, 338.75, 340.42, 336.25, 338.75, 304.58, 309.17, 336.67, 340.42, 337.08, 337.08, 330.0, 302.09, 337.5, 333.75, 336.67, 336.25, 337.92, 313.33, 321.25, 335.0, 337.92, 339.17, 337.92, 338.34, 300.0, 337.91, 335.83, 335.0, 341.25, 341.67, 299.59, 340.41, 336.25, 337.09, 338.75, 339.17, 325.0, 315.42, 336.66, 338.33, 340.41, 336.67, 338.75, 303.33, 334.58, 337.92, 341.25, 332.92, 337.5, 327.92, 312.08, 340.0, 335.0, 335.41, 335.0, 332.09, 302.09, 335.42, 334.58, 340.84],
+          "rules_ns": [60791, 33042, 29625, 33042, 31458, 27292, 25959, 25208, 28458, 26667, 24958, 25500, 25000, 22125, 22667, 25042, 25666, 25000, 24334, 24250, 22291, 24542, 25042, 25583, 24583, 25125, 22250, 23458, 24667, 26666, 24458, 29916, 26083, 22125, 24500, 64416, 25875, 25042, 22458, 22333, 25417, 24459, 24125, 24000, 23958, 21541, 23792, 23792, 23834, 23459, 23625, 22125, 22791, 23708, 23916, 24375, 23709, 23917, 21500, 23709, 24208, 23708, 23583, 23542, 23542, 21667, 26166, 25833, 30541, 26583, 27917, 25167, 27000, 25708, 25041, 24167, 24000, 21208, 23458, 24083, 24208, 24333, 23500, 23791, 21500, 25084, 24334, 23625, 23625, 23334, 20625, 23209, 23750, 23458, 24291, 23916, 23583, 20750, 23375, 23666, 23542],
+          "traced_python_retained_bytes": 3316,
+          "traced_python_peak_bytes": 4556
+        },
+        "inherited": {
+          "cold_default_ns": [28292, 27166, 25458, 26875, 25875, 23834, 32125, 25792, 25333, 25666, 22541, 25209, 25125, 25708, 24834, 24916, 22500, 25791, 26000, 25417, 26166, 23709, 26334, 25709, 25458, 26667, 54667, 24750, 25583, 26166, 24959, 25083, 22750, 25958, 25000, 25583, 25333, 24209, 25292, 25958, 24959, 25708, 24875, 22584, 24625, 25625, 24916, 25375, 25625, 24875, 24834, 24708, 24209, 25250, 23083, 24666, 25333, 24917, 24458, 24958, 59208, 25333, 26625, 24834, 25583, 22750, 25875, 25167, 26291, 25084, 23709, 24167, 25625, 24791, 25833, 24584, 22791, 26000, 25916, 25333, 25250, 24958, 23708, 24708, 25292, 25417, 24417, 23042, 25417, 26375, 25125, 25500, 25750, 22417, 27875, 27500, 26208, 26542, 22667, 25625, 24834],
+          "warm_cache_hit_ns": [346.66, 349.16, 335.83, 336.25, 313.33, 319.59, 340.83, 336.67, 332.92, 333.75, 303.33, 338.33, 339.16, 335.83, 332.5, 316.66, 316.67, 336.25, 336.67, 337.09, 339.16, 301.25, 335.42, 330.0, 333.34, 337.5, 305.42, 330.41, 339.16, 341.25, 340.42, 327.91, 301.25, 334.59, 337.5, 334.16, 337.5, 302.92, 334.59, 340.41, 341.25, 335.0, 337.08, 308.75, 337.91, 336.67, 336.66, 337.5, 300.42, 332.5, 337.09, 334.58, 337.5, 340.42, 302.5, 333.33, 335.83, 337.5, 340.42, 328.33, 338.33, 341.25, 337.08, 338.33, 334.58, 318.75, 333.33, 338.75, 340.0, 336.67, 303.75, 339.59, 339.17, 338.75, 334.17, 336.67, 304.17, 338.33, 336.25, 336.66, 335.84, 305.83, 332.08, 331.66, 332.92, 337.08, 332.09, 299.17, 337.5, 335.0, 343.33, 337.5, 318.75, 342.08, 370.84, 344.59, 338.33, 311.25, 317.92, 337.92, 333.75],
+          "rules_ns": [38208, 37709, 34041, 34041, 28792, 32208, 31584, 32459, 30250, 31083, 28417, 29750, 32084, 31667, 30792, 27333, 30875, 33416, 31459, 32416, 31875, 28875, 31791, 31334, 33167, 34042, 31708, 32250, 31875, 31250, 30875, 27791, 31417, 31083, 30667, 31500, 30791, 28708, 32792, 31625, 31458, 31083, 26791, 30667, 30750, 30500, 30625, 30958, 28042, 30875, 29750, 29792, 30625, 30125, 29792, 30667, 29792, 30333, 29583, 26792, 32834, 32500, 30875, 31208, 27792, 31209, 31667, 31416, 31500, 33500, 27167, 30416, 30167, 31833, 30375, 28583, 31292, 31458, 31625, 30750, 30334, 27750, 30500, 30917, 31208, 29792, 30916, 30750, 33083, 32167, 31375, 32584, 27416, 31708, 70375, 31833, 32834, 29041, 30875, 30500, 31875],
+          "traced_python_retained_bytes": 6124,
+          "traced_python_peak_bytes": 7428
+        },
+        "diamond": {
+          "cold_default_ns": [161375, 145875, 151417, 152375, 144625, 150584, 149916, 146458, 150834, 152541, 148667, 151417, 152666, 149791, 145583, 151750, 150375, 144959, 150917, 150916, 144834, 150333, 154916, 145709, 151959, 151625, 149334, 153375, 151708, 153041, 152792, 152500, 152291, 149708, 152042, 152041, 145334, 149750, 151667, 145208, 151541, 152166, 145250, 150083, 150791, 146916, 152000, 151709, 145666, 150417, 152834, 149666, 149792, 154542, 148666, 147042, 150958, 151125, 145125, 152084, 152375, 145166, 150625, 150625, 145208, 150250, 151167, 145250, 149500, 159792, 145625, 149542, 155667, 147416, 150709, 152042, 150791, 147708, 151041, 150333, 145333, 149542, 150709, 145958, 150916, 150792, 145333, 150333, 156667, 146042, 151042, 150250, 144917, 150084, 150709, 145417, 150500, 150542, 147000, 149709, 150292],
+          "warm_cache_hit_ns": [346.67, 340.0, 334.17, 344.58, 338.75, 306.25, 342.5, 342.08, 308.33, 340.83, 335.83, 319.17, 342.5, 374.58, 320.0, 340.0, 339.58, 338.75, 341.25, 338.75, 331.25, 342.5, 338.33, 337.92, 337.91, 343.33, 341.67, 373.34, 344.17, 344.58, 303.75, 339.17, 344.16, 305.42, 342.5, 337.5, 346.25, 342.5, 338.75, 339.16, 338.75, 340.83, 369.16, 341.66, 340.0, 342.08, 340.41, 340.0, 335.41, 321.66, 340.0, 341.25, 308.75, 346.67, 337.92, 320.0, 337.08, 341.66, 336.67, 339.58, 336.67, 337.08, 337.08, 335.83, 339.58, 334.58, 335.0, 336.25, 341.67, 340.0, 336.67, 315.42, 337.92, 337.5, 321.67, 342.92, 340.42, 338.75, 337.5, 336.25, 339.16, 340.84, 345.42, 337.91, 339.58, 337.92, 336.25, 339.58, 339.58, 339.58, 334.17, 336.66, 338.75, 327.92, 337.08, 337.92, 308.33, 335.84, 332.92, 307.08, 340.83],
+          "rules_ns": [166667, 158667, 151792, 158208, 162417, 151292, 153292, 157417, 154042, 154667, 158458, 159375, 149500, 157166, 157584, 147541, 156333, 155917, 148791, 155708, 156000, 151875, 156792, 159000, 149167, 159083, 158791, 154125, 158083, 161250, 157291, 154458, 159209, 157250, 151750, 156833, 155667, 148792, 156791, 160125, 148708, 156917, 156834, 152000, 158084, 162000, 153500, 158250, 158334, 155083, 154208, 158042, 160375, 154917, 156916, 156417, 150750, 159000, 163583, 152791, 157000, 156416, 151959, 166708, 156125, 150875, 157375, 156125, 153167, 156792, 155250, 151584, 154667, 177541, 161291, 151375, 157709, 156833, 151000, 155958, 156209, 150166, 156958, 155750, 150875, 157042, 156666, 150375, 156500, 155791, 149833, 155208, 155166, 151542, 156500, 155917, 156375, 153458, 156708, 154791, 155666],
+          "traced_python_retained_bytes": 7828,
+          "traced_python_peak_bytes": 13260
+        }
+      }
+    ]
+  }
+}

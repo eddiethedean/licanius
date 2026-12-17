@@ -88,6 +88,7 @@ fn schema(py: Python<'_>, names: &[String], distinct: bool) -> PyResult<NativeSc
         Some(tree.as_any()),
         None,
         Some(predicates),
+        None,
     )
 }
 
@@ -205,7 +206,7 @@ fn json_checks_long_text_once_when_compared_repeatedly_with_null() -> PyResult<(
             })
             .collect();
         let schema =
-            NativeSchema::from_declarations(py, fields, None, None, None, None, Some(rules))?;
+            NativeSchema::from_declarations(py, fields, None, None, None, None, Some(rules), None)?;
         let body = "x".repeat(240_000);
         let input = format!(r#"[{{"a":"{body}","b":null}}]"#);
         WORK.take();

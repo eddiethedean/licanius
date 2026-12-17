@@ -6,7 +6,8 @@ use crate::errors::{
     NativeInvalidOptionError, NativeMemoryBudgetError, NativeUnsupportedInputError, invalid_option,
 };
 use crate::native_schema::{
-    NativeFieldDeclaration, NativePredicate, NativeSchema, NativeStorageDeclaration,
+    NativeDatasetRule, NativeFieldDeclaration, NativePredicate, NativeSchema,
+    NativeStorageDeclaration,
 };
 use crate::rows::{self, RowInput, RowValidationConfig, RowWorkspaceLayout, RowWorkspaceMode};
 use crate::{arrow, json, validate_count};
@@ -27,6 +28,7 @@ struct EstimateFields {
     text_scratch_bytes: usize,
     exact_arithmetic_bytes: usize,
     predicate_bytes: usize,
+    dataset_bytes: usize,
     effective_workers_upper_bound: usize,
     estimate: &'static str,
     route_fields: [Option<(&'static str, usize)>; 5],
@@ -68,6 +70,9 @@ fn workspace_estimate_to_dict(
     output.set_item("estimate", fields.estimate)?;
     if fields.predicate_bytes != 0 {
         output.set_item("predicate_bytes", fields.predicate_bytes)?;
+    }
+    if fields.dataset_bytes != 0 {
+        output.set_item("dataset_bytes", fields.dataset_bytes)?;
     }
     for (name, value) in fields.route_fields.into_iter().flatten() {
         output.set_item(name, value)?;
@@ -125,7 +130,8 @@ impl WorkspaceRequest {
 #[pymethods]
 impl NativeSchema {
     #[new]
-    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None))]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None, dataset_rules=None))]
     fn new(
         py: Python<'_>,
         fields: Vec<NativeFieldDeclaration>,
@@ -134,6 +140,7 @@ impl NativeSchema {
         nested_tree: Option<&Bound<'_, PyAny>>,
         exact_rules: Option<&Bound<'_, PyList>>,
         predicates: Option<Vec<NativePredicate<'_>>>,
+        dataset_rules: Option<Vec<NativeDatasetRule<'_>>>,
     ) -> PyResult<Self> {
         Self::from_declarations(
             py,
@@ -143,12 +150,20 @@ impl NativeSchema {
             nested_tree,
             exact_rules,
             predicates,
+            dataset_rules,
         )
     }
 
     #[getter]
     fn prepared_scalar_bytes(&self) -> usize {
         self.schema.prepared_scalar_bytes()
+    }
+
+    #[getter]
+    fn prepared_dataset_bytes(&self) -> usize {
+        self.schema
+            .dataset()
+            .map_or(0, licanius_core::dataset::Plan::retained_bytes)
     }
 
     #[getter]
@@ -173,13 +188,23 @@ impl NativeSchema {
     ) -> PyResult<Py<PyDict>> {
         validate_count(max_errors)?;
         let nested = self.nested.as_ref().map(|nested| &nested.logical);
+        if mode != "arrow" && self.schema.dataset().is_some() {
+            return Err(NativeInvalidOptionError::new_err(
+                "dataset rules require Arrow workspace mode",
+            ));
+        }
+        if !(1..=64).contains(&workers) {
+            return Err(NativeInvalidOptionError::new_err(
+                "workers must be between 1 and 64",
+            ));
+        }
         let request = WorkspaceRequest::parse(mode, workers, summarize)?;
         if large_string_cache
             && !(nested.is_some() && matches!(request, WorkspaceRequest::Json { output: true }))
         {
             return Err(json::large_string_cache_unavailable());
         }
-        let fields = match request {
+        let mut fields = match request {
             WorkspaceRequest::Json { output } => {
                 self.require_json_schema(output || mode == "json_coerce")?;
                 let plan = json::estimate_workspace(
@@ -245,7 +270,11 @@ impl NativeSchema {
                     let plan = licanius_core::WorkspacePlan::with_deferred_schema_issues(
                         &self.schema,
                         max_errors,
-                        workers,
+                        if self.schema.dataset().is_some() {
+                            1
+                        } else {
+                            workers
+                        },
                         summarize,
                     )
                     .map_err(invalid_option)?;
@@ -320,6 +349,20 @@ impl NativeSchema {
                 }
             }
         };
+        if let Some(dataset) = self.schema.dataset() {
+            let root_fields =
+                nested.map_or(self.schema.fields().len(), |tree| tree.root_field_count());
+            let capacity = dataset
+                .capacity(root_fields, max_errors, summarize)
+                .map_err(invalid_option)?;
+            fields.required_bytes = fields
+                .required_bytes
+                .checked_add(capacity.total)
+                .ok_or_else(|| invalid_option(licanius_core::CoreError::WorkspaceOverflow))?;
+            fields.dataset_bytes = capacity.state;
+            fields.sample_bytes += capacity.samples;
+            fields.summary_bytes += capacity.summary;
+        }
         Python::attach(|py| workspace_estimate_to_dict(py, mode, fields))
     }
 
@@ -331,6 +374,11 @@ impl NativeSchema {
         workers: usize,
         summarize: bool,
     ) -> PyResult<Py<PyDict>> {
+        if self.schema.dataset().is_some() {
+            return Err(NativeInvalidOptionError::new_err(
+                "dataset rules require Arrow workspace mode",
+            ));
+        }
         validate_count(max_errors)?;
         let selection =
             arrow::text::Selection::new(&self.schema, self.nested.is_some(), text_sources)?;
@@ -374,6 +422,7 @@ impl NativeSchema {
         summarize: bool,
         max_output_bytes: Option<usize>,
     ) -> PyResult<(Py<PyDict>, Option<Py<PyAny>>)> {
+        self.require_no_dataset_rules()?;
         let selection =
             arrow::text::Selection::new(&self.schema, self.nested.is_some(), text_sources)?;
         arrow::text::run(
@@ -480,6 +529,7 @@ impl NativeSchema {
             summarize,
         };
         validate_count(request.max_errors)?;
+        self.require_no_dataset_rules()?;
         self.row_schema.require_supported_rows()?;
         let rows = rows.cast_exact::<PyList>().map_err(|_| {
             NativeUnsupportedInputError::new_err(
@@ -574,7 +624,17 @@ impl NativeSchema {
 }
 
 impl NativeSchema {
+    fn require_no_dataset_rules(&self) -> PyResult<()> {
+        if self.schema.dataset().is_some() {
+            return Err(NativeUnsupportedInputError::new_err(
+                "dataset rules require strict Arrow validation",
+            ));
+        }
+        Ok(())
+    }
+
     fn require_json_schema(&self, coerce: bool) -> PyResult<()> {
+        self.require_no_dataset_rules()?;
         if self.flat_predicate_host.is_some() {
             json::check_supported_schema(&self.schema)?;
         }
@@ -596,6 +656,7 @@ impl NativeSchema {
         input: RowInput<'_, '_>,
         request: RowRequest,
     ) -> PyResult<Py<PyDict>> {
+        self.require_no_dataset_rules()?;
         self.row_schema.require_supported_rows()?;
         let config = self.row_config(request);
         match self.host_tree() {

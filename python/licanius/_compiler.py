@@ -48,6 +48,7 @@ from . import (
 )
 from ._annotations import _check_typed_dict_annotations, _resolved_type_hints
 from ._exact_compiler import ExactDeclaration, is_marker, lower_exact
+from ._dataset import _DatasetDeclaration
 from ._predicates import _PredicateDeclaration
 from ._scalar_compiler import (
     BUDGET,
@@ -299,17 +300,13 @@ def _scalar_alias(primitive: object) -> str | None:
     return next((alias.__name__ for alias, _ in _PYTHON_TYPE_ALIASES if primitive is alias), None)
 
 
-def compile_model(
-    model: type, base: type, predicates: list[_PredicateDeclaration] | None = None,
-) -> tuple[_native.NativeSchema, tuple[str, ...], tuple[str | None, ...]]:
-    if model is base:
-        raise SchemaError("ValidationModel itself has no fields")
-    if model.__bases__ != (base,):
-        raise SchemaError("phase 0.1 permits direct ValidationModel subclasses only")
-    # Python 3.14 stores annotations lazily (PEP 649), so they may not
-    # appear as a literal entry in model.__dict__.  inspect.get_annotations
-    # reads both the eager and deferred representations without inheriting
-    # annotations from a base class.
+def _is_class_variable(annotation: object) -> bool:
+    if get_origin(annotation) is Annotated:
+        annotation = get_args(annotation)[0]
+    return annotation is ClassVar or get_origin(annotation) is ClassVar
+
+
+def _own_model_annotations(model: type) -> dict[str, object]:
     try:
         declared = inspect.get_annotations(model, eval_str=False)
     except RecursionError as error:
@@ -317,29 +314,108 @@ def compile_model(
     except (AttributeError, NameError, TypeError, SyntaxError) as error:
         raise SchemaError(f"could not inspect schema annotations: {error}") from error
     if not declared:
-        raise SchemaError("a ValidationModel must declare at least one field")
+        return {}
     try:
-        resolved = _resolved_type_hints(model)
+        return _resolved_type_hints(model, own_annotations=declared)
     except RecursionError as error:
         raise SchemaError("schema annotations exceed Python's recursion limit") from error
     except (AttributeError, NameError, TypeError, SyntaxError) as error:
         raise SchemaError(f"could not resolve schema annotations: {error}") from error
+
+
+class _ModelFields:
+    """Resolve inherited declarations by identity for a single compilation."""
+
+    def __init__(self, base: type):
+        self.base = base
+        self.declarations: dict[int, dict[str, object]] = {}
+        # Keep excluded ClassVar slots until the requested schema is complete.
+        self.slots: dict[int, dict[str, object]] = {id(base): {}}
+
+    def fields(self, model: type) -> dict[str, object]:
+        if model is self.base:
+            raise SchemaError("ValidationModel itself has no fields")
+        for owner in reversed(model.__mro__):
+            if owner is object or id(owner) in self.slots:
+                continue
+            namespace = vars(owner)
+            if owner is typing.Generic or namespace.get("__type_params__") or any(
+                get_origin(parent) is not None for parent in namespace.get("__orig_bases__", ())
+            ):
+                raise SchemaError("generic ValidationModel declarations are not supported")
+            if not all(id(parent) in self.slots for parent in owner.__bases__):
+                raise SchemaError("ValidationModel bases must themselves derive from ValidationModel")
+
+            own = _own_model_annotations(owner)
+            self.declarations[id(owner)] = own
+            for name, annotation in own.items():
+                if name in namespace and not _is_class_variable(annotation):
+                    raise SchemaError(f"defaults are not supported for validation field {name!r}")
+
+            if len(owner.__bases__) == 1:
+                inherited = self.slots[id(owner.__bases__[0])]
+                self._check_shadowing(owner, inherited)
+                # Both inherited positions and hidden slots carry straight
+                # through a single base, including a pass-through subclass.
+                self.slots[id(owner)] = inherited | own if own else inherited
+            else:
+                self.slots[id(owner)] = self._merge_bases(owner)
+        return {
+            name: annotation for name, annotation in self.slots[id(model)].items()
+            if not _is_class_variable(annotation)
+        }
+
+    def _merge_bases(self, owner: type) -> dict[str, object]:
+        # Reverse MRO determines positions and ClassVar exclusion. The first
+        # direct base exposing a field supplies its inherited metadata.
+        nearest: dict[str, object] = {}
+        for ancestor in reversed(owner.__mro__):
+            if ancestor is object or ancestor is self.base:
+                continue
+            self._check_shadowing(ancestor, nearest)
+            nearest.update(self.declarations[id(ancestor)])
+
+        own = self.declarations[id(owner)]
+        for parent in reversed(owner.__bases__):
+            for name, annotation in self.slots[id(parent)].items():
+                if name in own or _is_class_variable(nearest[name]) or _is_class_variable(annotation):
+                    continue
+                nearest[name] = annotation
+        return nearest
+
+    def _check_shadowing(self, owner: type, inherited: dict[str, object]) -> None:
+        # Read class dictionaries directly so properties and descriptors
+        # cannot run. In a diamond, a sibling can also introduce a shadow.
+        own = self.declarations[id(owner)]
+        for name in vars(owner):
+            if name in inherited and name not in own and not _is_class_variable(inherited[name]):
+                raise SchemaError(f"unannotated shadowing of inherited validation field {name!r}")
+
+
+def compile_model(
+    model: type, base: type, predicates: list[_PredicateDeclaration] | None = None,
+    dataset_rules: list[_DatasetDeclaration] | None = None,
+) -> tuple[_native.NativeSchema, tuple[str, ...], tuple[str | None, ...]]:
+    model_fields = _ModelFields(base)
+    resolved = model_fields.fields(model)
+    if not resolved:
+        raise SchemaError("a ValidationModel must declare at least one supported field")
     nested = False
     for annotation in resolved.values():
         primitive, _nullable, _metadata = _bound_items(annotation)
         origin = get_origin(primitive)
         if origin is list or (
             isinstance(primitive, type)
-            and (base in getattr(primitive, "__mro__", ()) or typing.is_typeddict(primitive))
+            and (issubclass(primitive, base) or typing.is_typeddict(primitive))
         ):
             nested = True
             break
     if nested:
-        compiler = _NestedCompiler(base)
-        tree = compiler.model_node(model, root_annotations=(declared, resolved))
+        compiler = _NestedCompiler(model_fields)
+        tree = compiler.model_node(model)
         aliases = tuple(
-            _scalar_alias(_bound_items(resolved[name])[0])
-            for name in declared if get_origin(resolved[name]) is not ClassVar
+            _scalar_alias(_bound_items(annotation)[0])
+            for annotation in resolved.values()
         )
         try:
             native = _native.NativeSchema(
@@ -349,28 +425,20 @@ def compile_model(
                 tree,
                 compiler.leaf_exact if any(compiler.leaf_exact) else None,
                 predicates,
+                dataset_rules,
             )
         except MemoryError:
             raise
         except Exception as error:
             raise SchemaError(str(error)) from error
-        names = tuple(name for name, annotation in resolved.items() if get_origin(annotation) is not ClassVar)
-        return native, names, aliases
+        return native, tuple(resolved), aliases
     fields: list[_native._FieldDeclaration] = []
     storage: list[tuple[str, str] | None] = []
     scalar_rules: list[_ScalarRules | None] = []
     exact_rules: list[ExactDeclaration | None] = []
     remaining = BUDGET
-    declared_names = []
     annotation_aliases = []
-    for name in declared:
-        annotation = resolved.get(name)
-        if annotation is None:
-            raise SchemaError(f"could not resolve annotation for field {name!r}")
-        if get_origin(annotation) is ClassVar:
-            continue
-        if name in model.__dict__:
-            raise SchemaError(f"defaults are not supported for validation field {name!r}")
+    for name, annotation in resolved.items():
         primitive, nullable, metadata = _bound_items(annotation)
         alias = _scalar_alias(primitive)
         for python_type, descriptor in _PYTHON_TYPE_ALIASES:
@@ -404,15 +472,13 @@ def compile_model(
             scalar_rules.append(rules)
         storage.append(layout)
         exact_rules.append(exact)
-        declared_names.append(name)
         annotation_aliases.append(alias)
-    if not fields:
-        raise SchemaError("a ValidationModel must declare at least one supported field")
     try:
         native = _native.NativeSchema(
             fields, storage, scalar_rules if any(scalar_rules) else None,
             exact_rules=exact_rules if any(exact_rules) else None,
             predicates=predicates,
+            dataset_rules=dataset_rules,
         )
     except MemoryError:
         raise
@@ -421,7 +487,7 @@ def compile_model(
     external_names = [item[0] for item in fields]
     if len(set(external_names)) != len(external_names):
         raise SchemaError("Column mappings must be unique within a model")
-    return native, tuple(declared_names), tuple(annotation_aliases)
+    return native, tuple(resolved), tuple(annotation_aliases)
 
 
 class _NestedCompiler:
@@ -430,8 +496,8 @@ class _NestedCompiler:
     MAX_DEPTH = 16
     MAX_NODES = 4096
 
-    def __init__(self, base: type):
-        self.base = base
+    def __init__(self, model_fields: _ModelFields):
+        self.model_fields = model_fields
         self.nodes = 0
         self.active: set[int] = set()
         self.memo: dict[int, tuple[object, ...]] = {}
@@ -449,56 +515,39 @@ class _NestedCompiler:
             raise SchemaError(f"nested schema exceeds the {self.MAX_DEPTH}-level depth limit")
 
     @staticmethod
-    def _annotations(model: type) -> tuple[dict[str, object], dict[str, object], bool]:
-        is_typed_dict = typing.is_typeddict(model)
+    def _typed_dict_fields(model: type) -> dict[str, object]:
         try:
             declared = inspect.get_annotations(model, eval_str=False)
-            if is_typed_dict:
-                _check_typed_dict_annotations(model, declared)
+            _check_typed_dict_annotations(model, declared)
             resolved = _resolved_type_hints(model)
         except RecursionError as error:
             raise SchemaError("schema annotations exceed Python's recursion limit") from error
         except (AttributeError, NameError, TypeError, SyntaxError) as error:
             raise SchemaError(f"could not resolve nested schema annotations: {error}") from error
-        return declared, resolved, is_typed_dict
+        fields = {}
+        for name in declared:
+            if name not in resolved:
+                raise SchemaError(f"could not resolve nested annotation for {name!r}")
+            fields[name] = resolved[name]
+        return fields
 
-    def model_node(
-        self, model: type, *, depth: int = 1,
-        root_annotations: tuple[dict[str, object], dict[str, object]] | None = None,
-    ) -> tuple[object, ...]:
+    def model_node(self, model: type, *, depth: int = 1) -> tuple[object, ...]:
         identity = id(model)
         if identity in self.active:
             raise SchemaError("recursive nested schema declarations are not supported")
         if identity in self.memo:
             return self.memo[identity]
         self._charge_node(depth)
-        if root_annotations is None:
-            declared, resolved, is_typed_dict = self._annotations(model)
-        else:
-            declared, resolved = root_annotations
-            is_typed_dict = False
-        if not declared:
-            raise SchemaError("nested models must declare at least one field")
-        if not is_typed_dict and model.__dict__.get("__orig_bases__"):
-            # Generic models remain outside this phase, even when their
-            # parameters happen to be concrete at one use site.
-            if any(get_origin(parent) is not None for parent in model.__dict__["__orig_bases__"]):
-                raise SchemaError("generic nested models are not supported")
-        if not is_typed_dict and root_annotations is None and model.__bases__ != (self.base,):
-            raise SchemaError("nested ValidationModel declarations must directly inherit ValidationModel")
+        is_typed_dict = typing.is_typeddict(model)
+        fields = self._typed_dict_fields(model) if is_typed_dict else self.model_fields.fields(model)
         required_keys = getattr(model, "__required_keys__", None) if is_typed_dict else None
         self.active.add(identity)
         output: list[tuple[object, ...]] = []
         external_seen: set[str] = set()
         try:
-            for name in declared:
-                annotation = resolved.get(name)
-                if annotation is None:
-                    raise SchemaError(f"could not resolve nested annotation for {name!r}")
-                if get_origin(annotation) is ClassVar:
+            for name, annotation in fields.items():
+                if is_typed_dict and get_origin(annotation) is ClassVar:
                     continue
-                if not is_typed_dict and name in model.__dict__:
-                    raise SchemaError(f"defaults are not supported for nested field {name!r}")
                 self._charge_node(depth)
                 required = name in required_keys if required_keys is not None else None
                 external, child = self.field_node(name, annotation, depth=depth, typed_dict_required=required)
@@ -599,7 +648,7 @@ class _NestedCompiler:
                 raise SchemaError("list length constraints are contradictory")
             node = ("list", minimum, maximum, self.annotation_node(*_bound_items(args[0]), parent_depth + 1))
             return ("nullable", nullable, node)
-        if isinstance(primitive, type) and self.base in getattr(primitive, "__mro__", ()):
+        if isinstance(primitive, type) and issubclass(primitive, self.model_fields.base):
             self._validate_struct_metadata(metadata, field_level=field_level)
             model = self.model_node(primitive, depth=parent_depth + 1)
             return ("nullable", nullable, model)
@@ -607,8 +656,6 @@ class _NestedCompiler:
             self._validate_struct_metadata(metadata, field_level=field_level)
             model = self.model_node(primitive, depth=parent_depth + 1)
             return ("nullable", nullable, model)
-        if primitive is self.base:
-            raise SchemaError("ValidationModel itself has no fields")
         if not field_level and any(type(rule) is Column for rule in metadata):
             raise SchemaError("Column mappings apply only to declared struct fields")
         return self._scalar_node(primitive, nullable, metadata, parent_depth)

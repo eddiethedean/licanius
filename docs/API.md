@@ -1,10 +1,12 @@
 # API reference
 
-This reference covers Licanius 0.10.0, including CPU Arrow data, Python records, and JSON. PyArrow is optional and is required for typed Arrow output.
+This reference covers Licanius 0.11.0, including CPU Arrow data, Python records, and JSON. PyArrow is optional and is required for typed Arrow output.
 
 | Task | Method |
 |---|---|
+| Share fields across models or override a field | [Model inheritance](#model-inheritance) |
 | Validate a CPU Arrow table, batch, or stream | [validate_many](#validate_many) |
+| Check order, sequence steps, counts and totals across batches | [Ordered dataset rules](#ordered-dataset-rules) |
 | Check Arrow UTF-8 columns and optionally return typed data | [validate_arrow_text and coerce_arrow_text](#validate_arrow_text-and-coerce_arrow_text) |
 | Validate one Python record or an iterable | [validate_row](#validate_row) or [validate_rows](#validate_rows) |
 | Return normalized Python records | [coerce_rows](#coerce_rows) |
@@ -12,14 +14,14 @@ This reference covers Licanius 0.10.0, including CPU Arrow data, Python records,
 | Check Arrow metadata without scanning values | [check_schema](#check_schema) |
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.10.0 release notes](releases/0.10.0.md) for changes and verification.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.11.0 release notes](releases/0.11.0.md) for changes and verification.
 
 ## Models and descriptors
 
 | Name | Purpose |
 |---|---|
-| `ValidationModel` | Base of a direct declarative schema subclass; not a data-model constructor |
-| `Model.compile(*, predicates=()) -> CompiledSchema` | Resolve annotations and compile an immutable schema. An empty tuple uses the default per-class cache. |
+| `ValidationModel` | Base for declarative schemas and their subclasses |
+| `Model.compile(*, predicates=(), dataset_rules=()) -> CompiledSchema` | Resolve annotations and compile an immutable schema. Two empty tuples select the default per-class cache. |
 | `Model.clear_schema_cache() -> None` | Forget this class's compiled snapshot; existing compiled objects remain valid |
 | `UInt8`, `UInt16`, `UInt32`, `UInt64` | Unsigned fixed-width integers |
 | `Int8`, `Int16`, `Int32`, `Int64` | Signed fixed-width integers |
@@ -35,6 +37,22 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
 
 Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
+
+### Model inheritance
+
+A `ValidationModel` can inherit from one or more models. The same [field resolution rules](guide/SCHEMAS.md#combine-models-and-exclude-fields) apply at the root, in a struct and in a list item.
+
+| Declaration | Effect on the compiled schema |
+|---|---|
+| New field | Appends in declaration order after inherited fields. |
+| Override by Python name | Keeps the field's position and replaces its type, nullability, alias, constraints and storage. |
+| Multiple bases | Reserve positions by first occurrence in reverse Python method resolution order (MRO), including class variables. The first direct base from the left that exposes a field supplies its definition unless the child overrides it. |
+| `ClassVar` | Omit the field if its nearest explicit annotation in normal MRO order is a class variable. A later field annotation restores the position. Remaining fields receive consecutive indices. |
+| Nested model | The annotated class determines the exact fields, even when it has subclasses. |
+
+Each class's annotations must resolve in its declaring scope, including overridden annotations. For deferred references to function-local names, [compile while the declaring function is active](guide/SCHEMAS.md#nested-models-and-lists). Field defaults, unannotated shadowing, unrelated mixins and generic models raise `SchemaError` anywhere in the hierarchy. Licanius checks field types and external name uniqueness within each struct on the final layout. An empty base is allowed. The compiled schema must contain at least one field.
+
+Each class caches its own default schema. Clearing a cache leaves related classes and existing snapshots unchanged. Predicates and dataset rules apply only to the compilation that receives them. Their `FieldRef` paths use the final external names. [Inheritance examples](guide/SCHEMAS.md#share-fields-with-inheritance)
 
 ## Temporal, interval, and decimal fields
 
@@ -113,7 +131,7 @@ In Python, nested objects require exact built-in dictionaries and lists require 
 
 Ordinary findings follow row, declared field, and list index order. Row and item predicates produce findings before descendants of their scope. Each `ValidationIssue.path` is a tuple of external string names and zero-based integer indices. A null at a nullable parent suppresses descendant field findings; a list length finding does not suppress item findings. See the [nested model contract](CONTRACT.md#nested-models-07) for the full source and failure rules.
 
-`Model.compile()` returns the default cached schema for the class. Pass a nonempty tuple of [typed predicates](#typed-predicates) to compile a separate snapshot. It raises `SchemaError` when the declarations cannot be compiled. `Model.clear_schema_cache()` takes no arguments and returns `None`. The next call compiles a new snapshot.
+`Model.compile()` returns the default cached schema for the class. Pass [typed predicates](#typed-predicates) or [dataset rules](#ordered-dataset-rules) in a nonempty tuple to compile a separate snapshot. It raises `SchemaError` when the declarations cannot be compiled. `Model.clear_schema_cache()` takes no arguments and returns `None`. The next call compiles a new snapshot.
 
 ```python
 assert Reading.compile() is schema
@@ -130,13 +148,41 @@ Call `Model.compile(predicates=(... ,))` to use immutable predicate declarations
 
 A false predicate reports `predicate_failed`. A final unknown with the fail policy reports `predicate_null`. Each predicate finding has a `ValidationIssue.rule_id` and the path to its row or list item. Ordinary findings have `rule_id=None`. Explicit conversion compares canonical values and requires predicate validity before returning normalized output. Findings at each scope follow predicate declaration order and come before descendant findings. See the [typed predicate guide](guide/PREDICATES.md) for examples, supported routes, and operand availability.
 
+## Ordered dataset rules
+
+Pass `dataset_rules` as an exact tuple of up to 128 declarations, independently of the 128-predicate limit. Each rule ID must match `[A-Za-z_][A-Za-z0-9_]{0,63}` and be unique across dataset, row and item rules. Invalid declarations raise `SchemaError`.
+
+Use `validate_many` over a CPU Arrow batch, table or stream. Rules apply to the
+producer's logical order across batch boundaries. Use one-segment `FieldRef`
+references with the external Arrow field names. Group declarations take an
+ordered tuple of one to eight distinct nonnullable keys. See the [type matrix and worked example](guide/DATASETS.md).
+
+| Declaration | Behavior |
+|---|---|
+| `Monotonic(rule_id, field, *, strict=False, on_null="skip")` | Check ascending adjacent values. With `strict=True`, equal values fail. |
+| `SequenceStep(rule_id, field, *, step=1, on_null="skip")` | Check the exact integer difference at the later row. |
+| `GroupCount(rule_id, *, by, lower=None, upper=None)` | Check inclusive group size bounds on the group's final row. |
+| `GroupSum(rule_id, field, *, by, lower=None, upper=None, on_null="skip")` | Check inclusive exact totals on the group's final row. Use `Coefficient` for decimal bounds at the column's scale. |
+
+Use an exact `bool` for `strict` and either `"skip"` or `"fail"` for `on_null`. A nullable null always breaks adjacency. For sums it contributes zero under `"skip"` and invalidates the group's total under `"fail"`. The fail policy also emits `dataset_null`. An unavailable key or a key decrease disables that tuple and discards its open group. [Group boundaries](guide/DATASETS.md#when-groups-close)
+
+Steps and integer bounds require exact Python integers. For an integer type with endpoints `lo` and `hi`, steps range from `lo - hi` through `hi - lo`. Counts range from zero through `2**64 - 1`. Sum bounds must fit the mathematical total domain of up to that many rows, including zero. Supply at least one bound. If both are present, `lower <= upper` must hold.
+
+With dataset rules, `check_schema` only verifies metadata. Record, JSON and
+Arrow text routes raise `UnsupportedInputError`. Only the `arrow` workspace
+mode is available. Use the same cap and summary settings as validation.
+The estimate includes fixed state under `dataset_rules`, dataset and cell details
+under `sample_records` and summary counters under `failure_summary` when enabled.
+Execution is serial at every cap. The report preserves the requested worker
+ceiling and shows one effective worker for nonempty input or zero for empty input.
+
 ## CompiledSchema
 
-Construct using `Model.compile()`, with an optional `predicates` tuple. `fields` is the tuple of declared Python field names in declaration order, and `model_name` is the declared class name. The object is immutable.
+Construct using `Model.compile()`, with optional `predicates` and `dataset_rules` tuples. `fields` is a tuple of Python field names in final schema order, including inherited fields. `model_name` is the name of the class you compiled. The object is immutable.
 
 ### validate_many
 
-=== "0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_many(
@@ -162,7 +208,7 @@ Construct using `Model.compile()`, with an optional `predicates` tuple. `fields`
     ) -> ValidationReport
     ```
 
-**Inputs** A compatible CPU Arrow table, record batch, or stream. Struct child names, order, and physical types must match recursively. Nested lists use standard 32-bit offsets. A one-pass stream is consumed to exhaustion within `max_batches`, which includes empty batches. Nested calls run serially at any requested worker ceiling. [Arrow validation](guide/ARROW.md)
+**Inputs** A compatible CPU Arrow table, record batch, or stream. Struct child names, order, and physical types must match recursively. Nested lists use standard 32-bit offsets. A one-pass stream is consumed to exhaustion within `max_batches`, which includes empty batches. Nested calls and calls with dataset rules run serially at any requested worker ceiling. [Arrow validation](guide/ARROW.md)
 
 **Returns** A frozen `ValidationReport` with exact issue counts and an ordered detail sample. A completed scan with invalid values has `valid=False`. Use `summarize=True` for grouped counts.
 
@@ -180,7 +226,7 @@ assert report.error_count == 1 and report.errors == ()
 
 ### validate_arrow_text and coerce_arrow_text
 
-`validate_arrow_text(source, *, text_sources, max_errors=100, memory_budget=64 * 1024**2, max_batches=None, workers=1, summarize=False)` returns a report. Use a supported flat, unencoded schema and pass a nonempty exact `dict` mapping external field names to the `Utf8` or `LargeUtf8` descriptor. The chosen offset width must match the source. Unmapped fields use their strict declarations.
+`validate_arrow_text(source, *, text_sources, max_errors=100, memory_budget=64 * 1024**2, max_batches=None, workers=1, summarize=False)` returns a report. Use a supported flat, unencoded schema without dataset rules and pass a nonempty exact `dict` mapping external field names to the `Utf8` or `LargeUtf8` descriptor. The chosen offset width must match the source. Unmapped fields use their strict declarations.
 
 `coerce_arrow_text(source, *, text_sources, max_output_bytes, max_batches, max_errors=100, memory_budget=64 * 1024**2, workers=1, summarize=False)` returns `(report, table)`. A report with findings carries `None` in place of the table. Both required ceilings count across the entire call. The byte ceiling covers converted value buffers and the declared nullable bitmap charge. Shared unmapped buffers keep their source owners alive through the last output view. [Installed order example and support matrix](phases/0.9.md#1-installed-order-workflow) · [Ownership and limits](phases/0.9.md#4-ownership-diagnostics-and-limits)
 
@@ -188,7 +234,7 @@ Both methods retain the existing Arrow exception taxonomy, batch limit probe, ca
 
 ### validate_row
 
-=== "0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_row(
@@ -228,7 +274,7 @@ assert (report.errors[0].row, report.errors[0].code) == (0, "lower_bound")
 
 ### validate_rows
 
-=== "0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_rows(
@@ -270,7 +316,7 @@ assert report.rows_examined == 2 and report.errors[0].row == 1
 
 ### coerce_rows
 
-=== "0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     coerce_rows(
@@ -320,7 +366,7 @@ assert report.valid and normalized == [{"value": 2}]
 
 ### validate_json
 
-=== "0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"
+=== "0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"
 
     ~~~text
     validate_json(
@@ -341,7 +387,7 @@ assert report.valid and normalized == [{"value": 2}]
 
 ### coerce_json
 
-=== "0.10.0 / 0.9.0 / 0.8.0 / 0.7.0"
+=== "0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0"
 
     ~~~text
     coerce_json(
@@ -406,7 +452,7 @@ assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
 
 ### estimate_workspace
 
-=== "0.10.0 / 0.9.0"
+=== "0.11.0 / 0.10.0 / 0.9.0"
 
     ```text
     estimate_workspace(
@@ -479,7 +525,7 @@ See [the Arrow budget example](guide/RESOURCES.md#try-an-arrow-workspace-budget)
 
 All error caps, byte budgets and finite limits require exact nonnegative Python integers within the native size range. Optional row or batch limits accept `None`. `coerce_arrow_text` requires integer values for both `max_batches` and `max_output_bytes`. `coerce` and `summarize` require exact bools. Arrow worker requests require exact ints from 1 through 64. Estimates for Python and JSON modes require `workers=1`. JSON calls provide exact issue counts and capped details. Failure summaries are available on Arrow and Python record calls. `max_errors=0` retains no details and counts every issue. For generic sources a limit can consume one extra item without validating it. See [memory and limits](guide/RESOURCES.md).
 
-Above a detail cap of 1,024, flat `validate_many` uses one call-wide buffer for cell findings and can still use multiple partitions. `validate_arrow_text` and `coerce_arrow_text` run serially at these caps. Predicate-enabled flat Arrow calls also reserve a separate capped sample buffer for row predicate findings.
+Above a detail cap of 1,024, flat `validate_many` without dataset rules uses one call-wide buffer for cell findings and can still use multiple partitions. `validate_arrow_text` and `coerce_arrow_text` run serially at these caps. Predicate-enabled flat Arrow calls also reserve a separate capped sample buffer for row predicate findings.
 
 ## Reports and issues
 
@@ -519,13 +565,13 @@ else:
 | `ValidationIssue` field | Meaning |
 |---|---|
 | `row: int` | Global zero-based row index |
-| `field_index: int \| None` | Zero-based top-level declaration index. Row predicate findings and shape issues without a declaration use `None`. |
+| `field_index: int \| None` | Zero-based top-level declaration index. Group order and bounds findings, row predicate findings and shape issues without a declaration use `None`. |
 | `field: str \| None` | Bounded external source name, if available |
 | `code: str` | Stable primary diagnostic code |
-| `path: tuple[str \| int, ...]` | Typed external field names and zero-based list indices. Row predicate findings, flat cell findings and root-shape issues have an empty path. Item predicate findings identify the list item. |
+| `path: tuple[str \| int, ...]` | Typed external field names and zero-based list indices. Dataset findings, row predicate findings, flat cell findings and root-shape issues have an empty path. Item predicate findings identify the list item. |
 | `component: str \| None` | Failing interval component. Possible names are `months`, `days`, `milliseconds`, and `nanoseconds`. Other findings use `None`. |
 | `path_truncated: bool` | True when the retained tuple omits trailing segments or shortens a field name |
-| `rule_id: str \| None` | Declared rule ID for a 0.10 predicate issue. Ordinary findings use `None`. |
+| `rule_id: str \| None` | Declared rule ID for a predicate or ordered dataset issue. Ordinary findings use `None`. |
 | `render_path() -> str` | Render external names and indices as `products[1].quantity`. Escaped names use quoted brackets, as in `["a.b"]`. The UTF-8 result fits in 256 bytes, including the ellipsis when shortened. |
 
 For a declared field with a `Column` mapping, `schema.fields[issue.field_index]` gives the top-level Python declaration name when `field_index` is present. Check `code` and `path_truncated` before following a nested path into the input. Even a complete path can describe an absent or invalid key. For `missing_field`, the final segment is the absent key. For `invalid_key`, the path identifies the containing dictionary. If the diagnostic encounters an unpaired surrogate while capturing an unexpected Python string key, `extra_field` omits that key from the path and sets `path_truncated=True`. [Working with a report](guide/RESOURCES.md#working-with-a-report)
@@ -560,7 +606,7 @@ Phase 0.3 appends the new fields after the existing positional fields. Report re
 
 Pickled reports and workspace estimates from 0.2.0 load with their original fields and the defaults for the new fields.
 
-A `FailureCount` has `field_index: int | None`, `field: str | None`, `code: str`, and `count: int`. Entries contain only nonzero counts, ordered by declaration index and then code. Non-field issues use `None` for both index and name and appear last, ordered by code. Nested declared failures and item predicate findings group by top-level field. Row predicate findings group under `None` by code. Extra keys and invalid keys group under `None` at every depth. The sum of the group counts equals `error_count` at every cap. A valid summary-enabled report carries an empty tuple. Use [memory, limits and diagnostics](guide/RESOURCES.md#exact-failure-summaries) for examples.
+A `FailureCount` has `field_index: int | None`, `field: str | None`, `code: str`, and `count: int`. Entries contain only nonzero counts, ordered by declaration index and then code. Non-field issues use `None` for both index and name and appear last, ordered by code. Nested declared failures and item predicate findings group by top-level field. Group order and bounds findings and row predicate findings group under `None` by code. Rule IDs do not split summary entries. Extra keys and invalid keys group under `None` at every depth. The sum of the group counts equals `error_count` at every cap. A valid summary-enabled report carries an empty tuple. Use [memory, limits and diagnostics](guide/RESOURCES.md#exact-failure-summaries) for examples.
 
 | `WorkspaceEstimate` field | Meaning |
 |---|---|
@@ -599,6 +645,10 @@ Rows are ordered globally. Within each object, declared fields are visited in de
 | `forbidden_value` | Declared `Ne` fails |
 | `not_multiple_of` | Declared `MultipleOf` fails |
 | `predicate_failed`, `predicate_null` | A 0.10 predicate evaluates to false, or to unknown with the fail policy |
+| `not_monotonic`, `sequence_step` | Adjacent values fail the declared order or exact integer step |
+| `dataset_null` | A nullable dataset operand is null under the fail policy |
+| `group_key_order` | A group key decreases |
+| `group_count_bounds`, `group_sum_bounds` | A closed group's count or exact sum falls outside its bounds |
 | `extra_field` | Unexpected exact string key |
 | `invalid_key` | Key is not an exact string; no user-derived key representation |
 | `invalid_unicode` | A Python string or declared JSON text value contains an unpaired surrogate |
@@ -679,4 +729,4 @@ assert Event.compile().validate_row({
 
 ## Release scope
 
-Use the [released input matrix](guide/INPUTS.md) for 0.6.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.
+Use the [input matrix](guide/INPUTS.md) for 0.11.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.

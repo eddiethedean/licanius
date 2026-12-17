@@ -20,6 +20,19 @@ pub(super) type NativePredicate<'py> = (
     Vec<PredicateInstruction<'py>>,
 );
 
+type DatasetBound = Option<(bool, Vec<u8>)>;
+pub(super) type NativeDatasetRule<'py> = (
+    String,
+    String,
+    Option<Bound<'py, PyString>>,
+    Vec<Bound<'py, PyString>>,
+    bool,
+    bool,
+    i128,
+    DatasetBound,
+    DatasetBound,
+);
+
 type BoundDeclaration = Option<(String, bool)>;
 type NativeRuleDeclaration = (String, String);
 pub(super) type NativeStorageDeclaration = Option<(String, String)>;
@@ -96,6 +109,7 @@ impl NativeSchema {
         self.nested.as_ref().or(self.flat_predicate_host.as_ref())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn from_declarations(
         py: Python<'_>,
         fields: Vec<NativeFieldDeclaration>,
@@ -104,6 +118,7 @@ impl NativeSchema {
         nested_tree: Option<&Bound<'_, PyAny>>,
         exact_rules: Option<&Bound<'_, PyList>>,
         predicates: Option<Vec<NativePredicate<'_>>>,
+        dataset_rules: Option<Vec<NativeDatasetRule<'_>>>,
     ) -> PyResult<Self> {
         let mut budget = scalar_declarations::InputBudget::new();
         let (mut schema, field_keys) =
@@ -121,6 +136,61 @@ impl NativeSchema {
         if let Some(predicates) = predicates.filter(|entries| !entries.is_empty()) {
             let plan = compile_predicates(&schema, nested.as_ref(), &predicates)?;
             schema.set_predicates(plan);
+        }
+        if let Some(rules) = dataset_rules.filter(|rules| !rules.is_empty()) {
+            use licanius_core::dataset::{Declaration, Plan};
+            // Keep Python references borrowed until binding. A repeated oversized
+            // external name must not be copied into every rule and key tuple.
+            let max_name = max_name_bytes(&schema, nested.as_ref());
+            fn operand<'a>(name: &'a Bound<'_, PyString>, max_name: usize) -> PyResult<&'a str> {
+                let name = name.cast_exact::<PyString>()?;
+                if name.len()? > max_name {
+                    return Err(PyValueError::new_err("unknown dataset field"));
+                }
+                name.to_str()
+            }
+            let decode = |value: &DatasetBound| {
+                value
+                    .as_ref()
+                    .map(|(decimal, bytes)| {
+                        let bytes = bytes
+                            .as_slice()
+                            .try_into()
+                            .map_err(|_| PyValueError::new_err("invalid dataset bound width"))?;
+                        Ok::<_, PyErr>((*decimal, bytes))
+                    })
+                    .transpose()
+            };
+            let declarations = rules
+                .iter()
+                .map(|rule| {
+                    let (kind, id, field, keys, fail_null, strict, step, lower, upper) = rule;
+                    Ok(Declaration {
+                        kind,
+                        id,
+                        field: field
+                            .as_ref()
+                            .map(|name| operand(name, max_name))
+                            .transpose()?,
+                        keys: keys
+                            .iter()
+                            .map(|name| operand(name, max_name))
+                            .collect::<PyResult<_>>()?,
+                        fail_null: *fail_null,
+                        strict: *strict,
+                        step: *step,
+                        lower: decode(lower)?,
+                        upper: decode(upper)?,
+                    })
+                })
+                .collect::<PyResult<_>>()?;
+            let plan = Plan::compile(
+                &schema,
+                nested.as_ref().map(|tree| &tree.logical),
+                declarations,
+            )
+            .map_err(PyValueError::new_err)?;
+            schema.set_dataset(plan);
         }
         let flat_predicate_host = if nested.is_none() && schema.predicates().is_some() {
             Some(NestedDeclaration::flat(py, &schema, &field_keys)?)
@@ -140,18 +210,22 @@ impl NativeSchema {
     }
 }
 
+fn max_name_bytes(schema: &CompiledSchema, nested: Option<&NestedDeclaration>) -> usize {
+    nested
+        .map_or_else(
+            || schema.fields().iter().map(|field| field.name.len()).max(),
+            |tree| tree.logical.names().iter().map(String::len).max(),
+        )
+        .unwrap_or(0)
+}
+
 fn compile_predicates(
     schema: &CompiledSchema,
     nested: Option<&NestedDeclaration>,
     declarations: &[NativePredicate<'_>],
 ) -> PyResult<licanius_core::predicate::Plan> {
     let logical = nested.map(|tree| &tree.logical);
-    let max_name = logical
-        .map_or_else(
-            || schema.fields().iter().map(|field| field.name.len()).max(),
-            |tree| tree.names().iter().map(String::len).max(),
-        )
-        .unwrap_or(0);
+    let max_name = max_name_bytes(schema, nested);
     fn names<'a>(names: &'a [Bound<'_, PyString>], max_name: usize) -> PyResult<Vec<&'a str>> {
         names
             .iter()
