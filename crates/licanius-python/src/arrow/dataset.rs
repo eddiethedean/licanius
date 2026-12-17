@@ -42,7 +42,24 @@ impl<'a> DatasetScan<'a> {
         }
         let workspace = Workspace::new(plan, root_fields, cap, request.summarize)
             .map_err(|error| map_core_error(py, error, budget))?;
-        Ok(Some(Self { plan, workspace }))
+        let state = Self { plan, workspace };
+        Self::combined_capacity(py, Some(&state), base, budget)?;
+        Ok(Some(state))
+    }
+
+    pub(super) fn combined_capacity(
+        py: Python<'_>,
+        state: Option<&Self>,
+        base: usize,
+        budget: usize,
+    ) -> PyResult<usize> {
+        let required = base
+            .checked_add(state.map_or(0, Self::bytes))
+            .ok_or_else(|| invalid_option(CoreError::WorkspaceOverflow))?;
+        if required > budget {
+            return Err(memory_budget_error(py, required, budget));
+        }
+        Ok(required)
     }
 
     pub(super) fn bytes(&self) -> usize {

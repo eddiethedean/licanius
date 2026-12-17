@@ -426,40 +426,17 @@ impl Plan {
         cap: usize,
         summarize: bool,
     ) -> Result<Capacity, CoreError> {
-        let overflow = || CoreError::WorkspaceOverflow;
-        let state = [
-            size_of::<Workspace>(),
-            size_of::<[Wide; 8]>(), // Temporary lexicographic key for the current row.
-            size_of::<Value>()
-                .checked_mul(self.fields.len())
-                .and_then(|bytes| bytes.checked_mul(2))
-                .ok_or_else(overflow)?,
-            size_of::<Group>()
-                .checked_mul(self.groups.len())
-                .ok_or_else(overflow)?,
-            size_of::<Option<Wide>>()
-                .checked_mul(self.rules.len())
-                .ok_or_else(overflow)?,
-        ]
-        .into_iter()
-        .try_fold(0usize, usize::checked_add)
-        .ok_or_else(overflow)?;
-        let samples = size_of::<Sample>().checked_mul(cap).ok_or_else(overflow)?;
-        let summary = if summarize {
-            Summary::required_bytes(root_fields)?
-        } else {
-            0
-        };
-        let total = state
-            .checked_add(samples)
-            .and_then(|bytes| bytes.checked_add(summary))
-            .ok_or_else(overflow)?;
-        Ok(Capacity {
-            state,
-            samples,
-            summary,
-            total,
-        })
+        Capacity::for_slots(
+            [self.fields.len(); 2],
+            self.groups.len(),
+            self.rules.len(),
+            cap,
+            if summarize {
+                Summary::required_bytes(root_fields)?
+            } else {
+                0
+            },
+        )
     }
 }
 
@@ -469,6 +446,46 @@ pub struct Capacity {
     pub samples: usize,
     pub summary: usize,
     pub total: usize,
+}
+
+impl Capacity {
+    fn for_slots(
+        values: [usize; 2],
+        groups: usize,
+        sums: usize,
+        cap: usize,
+        summary: usize,
+    ) -> Result<Self, CoreError> {
+        let overflow = || CoreError::WorkspaceOverflow;
+        let state = [
+            size_of::<Workspace>(),
+            size_of::<[Wide; 8]>(), // Temporary lexicographic key for the current row.
+            values[0]
+                .checked_add(values[1])
+                .and_then(|slots| slots.checked_mul(size_of::<Value>()))
+                .ok_or_else(overflow)?,
+            size_of::<Group>()
+                .checked_mul(groups)
+                .ok_or_else(overflow)?,
+            size_of::<Option<Wide>>()
+                .checked_mul(sums)
+                .ok_or_else(overflow)?,
+        ]
+        .into_iter()
+        .try_fold(0usize, usize::checked_add)
+        .ok_or_else(overflow)?;
+        let samples = size_of::<Sample>().checked_mul(cap).ok_or_else(overflow)?;
+        let total = state
+            .checked_add(samples)
+            .and_then(|bytes| bytes.checked_add(summary))
+            .ok_or_else(overflow)?;
+        Ok(Self {
+            state,
+            samples,
+            summary,
+            total,
+        })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -525,7 +542,7 @@ impl Workspace {
         samples
             .try_reserve_exact(cap)
             .map_err(|_| CoreError::Reservation("could not reserve dataset samples"))?;
-        Ok(Self {
+        let mut workspace = Self {
             previous: allocate(plan.fields.len(), || Value::Unavailable)?,
             current: allocate(plan.fields.len(), || Value::Unavailable)?,
             groups: allocate(plan.groups.len(), || Group {
@@ -538,9 +555,19 @@ impl Workspace {
             error_count: 0,
             samples,
             counts: summarize.then(|| Summary::new(root_fields)).transpose()?,
-            capacity: plan.capacity(root_fields, cap, summarize)?,
+            capacity: Capacity::default(),
             cap,
-        })
+        };
+        workspace.capacity = Capacity::for_slots(
+            [workspace.previous.capacity(), workspace.current.capacity()],
+            workspace.groups.capacity(),
+            workspace.sums.capacity(),
+            workspace.samples.capacity(),
+            workspace.counts.as_ref().map_or(0, |counts| {
+                counts.0.capacity() * size_of::<[u64; SUMMARY_CODES.len()]>()
+            }),
+        )?;
+        Ok(workspace)
     }
 
     pub fn scan(

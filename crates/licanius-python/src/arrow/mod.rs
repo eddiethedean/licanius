@@ -249,6 +249,12 @@ pub(super) fn validate_many(
         licanius_core::CoreError::WorkspaceOverflow => invalid_option(error),
         error => map_core_error(py, error, memory_budget),
     })?;
+    DatasetScan::combined_capacity(
+        py,
+        dataset.as_ref(),
+        execution.plan().required_bytes,
+        memory_budget,
+    )?;
     let call = ArrowCall {
         schema,
         arrow_schema,

@@ -128,6 +128,12 @@ pub(super) fn validate_many(
         SCHEMA_SCRATCH,
     )
     .map_err(|error| map_scan_error(py, error, None, budget))?;
+    DatasetScan::combined_capacity(
+        py,
+        dataset.as_ref(),
+        workspace.capacity.required_bytes,
+        budget,
+    )?;
     let work = AssertUnwindSafe(|| {
         if let Some(method) = optional_protocol(source, pyo3::intern!(py, "__arrow_c_stream__"))? {
             let capsule = method.call0()?;
