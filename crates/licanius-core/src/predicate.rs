@@ -6,7 +6,6 @@ use std::cmp::Ordering;
 use licanius_engine::predicate::Plan as SharedPlan;
 #[cfg(feature = "capture-index-test")]
 pub use licanius_engine::predicate::capture_index_test;
-pub(crate) use licanius_engine::predicate::valid_id;
 pub use licanius_engine::predicate::{
     Capture, Declaration, Instruction, Reference, Scope, Step, Truth, compare_scalar,
     representation_failure,
@@ -83,29 +82,13 @@ fn check_types(
     right: usize,
     op: u8,
 ) -> Result<(), &'static str> {
-    use crate::{PrimitiveType::*, exact::ExactKind::Interval};
-    if [left, right]
-        .iter()
-        .any(|&index| schema.arrow_storage(index) != ArrowStorage::Flat)
-    {
-        return Err("predicate operands must be unencoded");
-    }
-    let ordered = match (schema.exact_rules(left), schema.exact_rules(right)) {
-        (Some(left), Some(right)) if left.layout() == right.layout() => {
-            !matches!(left.layout().kind, Interval(_))
-        }
-        (None, None) if schema.fields()[left].primitive == schema.fields()[right].primitive => {
-            !matches!(
-                schema.fields()[left].primitive,
-                Bool | Utf8 | LargeUtf8 | Binary | LargeBinary
-            )
-        }
-        _ => return Err("predicate operands require matching canonical scalar types"),
+    use licanius_engine::predicate::{OperandType, check_operand_types};
+    let operand = |index: usize| OperandType {
+        primitive: schema.fields()[index].primitive.into(),
+        exact: schema.exact_rules(index).map(|rule| rule.layout()),
+        encoded: schema.arrow_storage(index) != ArrowStorage::Flat,
     };
-    if op > 1 && !ordered {
-        return Err("predicate operand type only supports equality");
-    }
-    Ok(())
+    check_operand_types(operand(left), operand(right), op)
 }
 
 /// Only valid canonical values appear in a comparison.

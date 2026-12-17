@@ -484,6 +484,37 @@ pub fn valid_id(id: &str) -> bool {
             .all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit()))
 }
 
+/// Canonical type information used to bind a comparison operand.
+#[derive(Clone, Copy)]
+pub struct OperandType<'a> {
+    pub primitive: crate::ScalarType,
+    pub exact: Option<crate::exact_layout::ExactLayout<'a>>,
+    pub encoded: bool,
+}
+
+pub fn check_operand_types(
+    left: OperandType<'_>,
+    right: OperandType<'_>,
+    op: u8,
+) -> Result<(), &'static str> {
+    use crate::{ScalarType::*, exact_layout::ExactKind::Interval};
+    if left.encoded || right.encoded {
+        return Err("predicate operands must be unencoded");
+    }
+    let ordered = match (left.exact, right.exact) {
+        (Some(left), Some(right)) if left == right => !matches!(left.kind, Interval(_)),
+        (None, None) if left.primitive == right.primitive => !matches!(
+            left.primitive,
+            Bool | Utf8 | LargeUtf8 | Binary | LargeBinary
+        ),
+        _ => return Err("predicate operands require matching canonical scalar types"),
+    };
+    if op > 1 && !ordered {
+        return Err("predicate operand type only supports equality");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

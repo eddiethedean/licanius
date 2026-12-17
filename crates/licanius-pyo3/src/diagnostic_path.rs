@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use pyo3::prelude::*;
 use pyo3::types::{PyInt, PyString, PyTuple};
 
-use licanius_core::nested::{CapturedName, PATH_BYTES, Segment};
+use licanius_engine::nested::{CapturedName, PATH_BYTES, Segment};
 const MARKER: &str = "…";
 
 #[derive(Clone, Copy)]
@@ -92,7 +92,7 @@ fn write_path<'a>(
     (output, false)
 }
 
-pub(crate) fn path_to_tuple<'a, 'py>(
+pub fn path_to_tuple<'a, 'py>(
     py: Python<'py>,
     segments: &[Segment],
     field_name: impl Fn(u32) -> &'a str,
@@ -138,7 +138,7 @@ pub(crate) fn path_to_tuple<'a, 'py>(
 }
 
 #[pyfunction]
-pub(crate) fn render_issue_path(path: &Bound<'_, PyTuple>, truncated: bool) -> PyResult<String> {
+pub fn render_issue_path(path: &Bound<'_, PyTuple>, truncated: bool) -> PyResult<String> {
     // Native paths contain at most 16 segments. Bound the work for manually
     // built or deserialized issue instances too.
     let mut parts = Vec::new();

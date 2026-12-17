@@ -23,14 +23,20 @@ impl NestedSchema {
         names: Vec<String>,
         compiled: &CompiledSchema,
     ) -> Result<Self, CoreError> {
-        let logical =
-            LogicalSchema::new(Arc::clone(&root), names).map_err(CoreError::from_engine)?;
+        let logical = LogicalSchema::new(root, names).map_err(CoreError::from_engine)?;
+        Self::from_logical(logical, compiled)
+    }
+
+    pub fn from_logical(
+        logical: LogicalSchema,
+        compiled: &CompiledSchema,
+    ) -> Result<Self, CoreError> {
         let mut arrow = ArrowDefinitions {
             names: logical.names(),
             compiled,
             types: HashMap::new(),
         };
-        let ArrowDataType::Struct(fields) = arrow.data_type(&root)? else {
+        let ArrowDataType::Struct(fields) = arrow.data_type(logical.root_shared())? else {
             return Err(CoreError::InvalidOption(
                 "nested Arrow schema root must be a struct",
             ));
@@ -58,7 +64,7 @@ impl NestedSchema {
         self.logical.flat_host_heap_bytes()
     }
 
-    pub(crate) fn logical(&self) -> &LogicalSchema {
+    pub fn logical(&self) -> &LogicalSchema {
         &self.logical
     }
 

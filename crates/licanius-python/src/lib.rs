@@ -1,11 +1,10 @@
 //! Thin PyO3 adapter. All C Data ownership transitions live in this crate.
+use licanius_pyo3::{diagnostic_path, exact_declarations, scalar_declarations};
 use pyo3::prelude::*;
 
 mod arrow;
-mod diagnostic_path;
 mod dispatch;
 mod errors;
-mod exact_declarations;
 mod json;
 mod native_schema;
 mod nested_schema;
@@ -13,7 +12,6 @@ mod protocol;
 mod reports;
 mod rich_text;
 mod rows;
-mod scalar_declarations;
 
 use errors::{
     NativeCountOverflowError, NativeInvalidOptionError, NativeJsonDocumentError,
@@ -45,6 +43,10 @@ fn scan_signal_error(signal: Option<PyErr>) -> PyErr {
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<NativeSchema>()?;
+    module.add_function(wrap_pyfunction!(
+        licanius_pyo3::checker::check_schema_description,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         diagnostic_path::render_issue_path,
         module

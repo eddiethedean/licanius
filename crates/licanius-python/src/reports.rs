@@ -5,20 +5,7 @@ use pyo3::types::{PyDict, PyList, PyString, PyTuple};
 
 use crate::NativeSchemaMismatchError;
 
-/// Render the common exact counters and truncation state for validation routes.
-/// Sampling buffers and ordering remain owned by each route's report adapter.
-pub(crate) fn set_validation_report_summary(
-    output: &Bound<'_, PyDict>,
-    rows_examined: u64,
-    error_count: u64,
-    retained_errors: usize,
-) -> PyResult<()> {
-    output.set_item("rows_examined", rows_examined)?;
-    output.set_item("error_count", error_count)?;
-    output.set_item("valid", error_count == 0)?;
-    output.set_item("truncated", error_count > retained_errors as u64)?;
-    Ok(())
-}
+pub use licanius_pyo3::report::set_validation_report_summary;
 
 /// Insert the retained findings for one scope ahead of its descendants.
 pub(crate) fn insert_scope_issues(
@@ -106,7 +93,13 @@ pub(super) fn render_nested_issues<'py>(
                     component.as_str(),
                 ))?;
             } else {
-                errors.append((issue.row, issue.field_index, field, issue.code.as_str()))?;
+                licanius_pyo3::report::append_flat_issue(
+                    &errors,
+                    issue.row,
+                    issue.field_index,
+                    field,
+                    issue.code,
+                )?;
             }
             continue;
         }

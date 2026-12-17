@@ -14,6 +14,12 @@ pub use licanius_engine::exact_rules::{DecimalRowCheck, IntervalDeclaration, Ord
 #[repr(transparent)]
 pub struct ExactRules(pub(crate) SharedRules);
 
+impl From<SharedRules> for ExactRules {
+    fn from(rules: SharedRules) -> Self {
+        Self(rules)
+    }
+}
+
 impl ExactRules {
     pub fn new(
         format: String,

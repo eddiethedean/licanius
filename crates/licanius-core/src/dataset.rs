@@ -3,186 +3,50 @@
 use std::{cmp::Ordering, mem::size_of};
 
 use crate::arrow_layout::Values;
-use crate::exact::{ExactArrowView, ExactKind};
-use crate::nested::{NestedSchema, Node};
+use crate::exact::ExactArrowView;
+use crate::nested::NestedSchema;
 use crate::predicate::{ExactValue, Operand};
-use crate::{ArrowStorage, CompiledSchema, CoreError, ErrorCode, PrimitiveType, ScalarValue};
+use crate::{ArrowStorage, CompiledSchema, CoreError, ErrorCode, ScalarValue};
 use arrow_array::RecordBatch;
 
-/// Signed two's-complement arithmetic, wide enough for u64::MAX Decimal256 rows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Wide([u64; 5]);
+pub use licanius_engine::dataset::Declaration;
+use licanius_engine::dataset::{Field, OperandSpec, Operation, Plan as SharedPlan, Wide};
 
-impl Wide {
-    fn from_bytes(bytes: [u8; 40]) -> Self {
-        Self(std::array::from_fn(|i| {
-            u64::from_le_bytes(bytes[i * 8..(i + 1) * 8].try_into().expect("limb width"))
-        }))
-    }
-
-    fn from_i128(n: i128) -> Self {
-        let mut bytes = [if n < 0 { 255 } else { 0 }; 40];
-        bytes[..16].copy_from_slice(&n.to_le_bytes());
-        Self::from_bytes(bytes)
-    }
-
-    fn negative(self) -> bool {
-        self.0[4] >> 63 != 0
-    }
-
-    fn negate(self) -> Self {
-        let mut carry = true;
-        Self(self.0.map(|word| {
-            let (word, next) = (!word).overflowing_add(u64::from(carry));
-            carry = next;
-            word
-        }))
-    }
-
-    fn cmp(self, other: Self) -> Ordering {
-        other
-            .negative()
-            .cmp(&self.negative())
-            .then_with(|| self.0.iter().rev().cmp(other.0.iter().rev()))
-    }
-
-    fn add(self, other: Self) -> Result<Self, CoreError> {
-        let mut carry = false;
-        let result = Self(std::array::from_fn(|i| {
-            let total = u128::from(self.0[i]) + u128::from(other.0[i]) + u128::from(carry);
-            carry = total >> 64 != 0;
-            total as u64
-        }));
-        if self.negative() == other.negative() && result.negative() != self.negative() {
-            return Err(CoreError::CountOverflow("dataset sum overflow"));
-        }
-        Ok(result)
-    }
-
-    // The caller supplies a nonnegative single-cell magnitude (at most 253 bits).
-    fn scale(self, count: u64) -> Self {
-        let mut carry = 0;
-        Self(self.0.map(|word| {
-            let product = u128::from(word) * u128::from(count) + carry;
-            carry = product >> 64;
-            product as u64
-        }))
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Domain {
-    Integer(i128, i128),
-    Float,
-    Ticks,
-    Decimal(u8),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Field {
-    column: usize,
-    leaf: usize,
-    nullable: bool,
-    domain: Domain,
-}
-
-impl Field {
-    fn bind(
-        schema: &CompiledSchema,
-        nested: Option<&NestedSchema>,
-        name: &str,
-    ) -> Result<Self, &'static str> {
-        let (column, leaf, nullable) = if let Some(tree) = nested {
-            let column = tree.root_field_index(name).ok_or("unknown dataset field")?;
-            let Node::Struct { fields, .. } = tree.root() else {
-                return Err("invalid dataset record root");
-            };
-            let (node, nullable) = match fields[column].node.as_ref() {
-                Node::Nullable { inner, nullable } => (inner.as_ref(), *nullable),
-                node => (node, false),
-            };
-            let Node::Scalar { index } = node else {
-                return Err("dataset operands require top-level scalar fields");
-            };
-            (column, *index, nullable)
+fn read(
+    field: Field,
+    schema: &CompiledSchema,
+    batch: &RecordBatch,
+    row: usize,
+) -> Result<Value, CoreError> {
+    let array = batch.column(field.column).as_ref();
+    if array.is_null(row) {
+        return Ok(if field.nullable {
+            Value::Null
         } else {
-            let column = schema.field_index(name).ok_or("unknown dataset field")?;
-            (column, column, schema.fields()[column].nullable)
-        };
-        if schema.arrow_storage(leaf) != ArrowStorage::Flat {
-            return Err("dataset operands require unencoded fields");
-        }
-        let spec = &schema.fields()[leaf];
-        let domain = if let Some(rule) = schema.exact_rules(leaf) {
-            match rule.layout().kind {
-                ExactKind::Decimal { precision, .. } => Domain::Decimal(precision),
-                ExactKind::Interval(_) => return Err("intervals are unsupported dataset operands"),
-                _ => Domain::Ticks,
-            }
-        } else {
-            use PrimitiveType::*;
-            macro_rules! integer {
-                ($ty:ty) => {
-                    Domain::Integer(<$ty>::MIN as i128, <$ty>::MAX as i128)
-                };
-            }
-            match spec.primitive {
-                UInt8 => integer!(u8),
-                UInt16 => integer!(u16),
-                UInt32 => integer!(u32),
-                UInt64 => integer!(u64),
-                Int8 => integer!(i8),
-                Int16 => integer!(i16),
-                Int32 => integer!(i32),
-                Int64 => integer!(i64),
-                Float32 | Float64 => Domain::Float,
-                _ => return Err("unsupported dataset operand type"),
-            }
-        };
-        Ok(Self {
-            column,
-            leaf,
-            nullable,
-            domain,
-        })
+            Value::Unavailable
+        });
     }
-
-    fn read(
-        self,
-        schema: &CompiledSchema,
-        batch: &RecordBatch,
-        row: usize,
-    ) -> Result<Value, CoreError> {
-        let array = batch.column(self.column).as_ref();
-        if array.is_null(row) {
-            return Ok(if self.nullable {
-                Value::Null
-            } else {
-                Value::Unavailable
-            });
-        }
-        if let Some(rule) = schema.exact_rules(self.leaf) {
-            return Ok(
-                match ExactArrowView::new(array, rule, false)?.predicate_value(row) {
-                    Operand::Exact(ExactValue::Ticks(ticks)) => Value::Integer(i128::from(ticks)),
-                    Operand::Exact(ExactValue::Decimal(value)) => {
-                        let mut bytes = [if value.is_negative() { 255 } else { 0 }; 40];
-                        bytes[..32].copy_from_slice(&value.to_le_bytes());
-                        Value::Decimal(Wide::from_bytes(bytes))
-                    }
-                    _ => Value::Unavailable,
-                },
-            );
-        }
-        Ok(
-            match Values::new(array, schema.fields()[self.leaf].primitive)?.scalar(row) {
-                ScalarValue::Signed(value) => Value::Integer(value.into()),
-                ScalarValue::Unsigned(value) => Value::Integer(value.into()),
-                ScalarValue::Float(value) if value.is_finite() => Value::Float(value),
+    if let Some(rule) = schema.exact_rules(field.leaf) {
+        return Ok(
+            match ExactArrowView::new(array, rule, false)?.predicate_value(row) {
+                Operand::Exact(ExactValue::Ticks(ticks)) => Value::Integer(i128::from(ticks)),
+                Operand::Exact(ExactValue::Decimal(value)) => {
+                    let mut bytes = [if value.is_negative() { 255 } else { 0 }; 40];
+                    bytes[..32].copy_from_slice(&value.to_le_bytes());
+                    Value::Decimal(Wide::from_bytes(bytes))
+                }
                 _ => Value::Unavailable,
             },
-        )
+        );
     }
+    Ok(
+        match Values::new(array, schema.fields()[field.leaf].primitive)?.scalar(row) {
+            ScalarValue::Signed(value) => Value::Integer(value.into()),
+            ScalarValue::Unsigned(value) => Value::Integer(value.into()),
+            ScalarValue::Float(value) if value.is_finite() => Value::Float(value),
+            _ => Value::Unavailable,
+        },
+    )
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -198,7 +62,7 @@ impl Value {
     fn cmp(self, other: Self) -> Option<Ordering> {
         match (self, other) {
             (Self::Integer(a), Self::Integer(b)) => Some(a.cmp(&b)),
-            (Self::Decimal(a), Self::Decimal(b)) => Some(a.cmp(b)),
+            (Self::Decimal(a), Self::Decimal(b)) => Some(a.compare(b)),
             (Self::Float(a), Self::Float(b)) => a.partial_cmp(&b),
             _ => None,
         }
@@ -213,101 +77,9 @@ impl Value {
     }
 }
 
-pub type Literal = (bool, [u8; 40]);
-
-#[derive(Clone, Debug, PartialEq)]
-struct Bounds {
-    lower: Option<Wide>,
-    upper: Option<Wide>,
-}
-
-impl Bounds {
-    fn compile(
-        lower: Option<Literal>,
-        upper: Option<Literal>,
-        domain: Option<Domain>,
-    ) -> Result<Self, &'static str> {
-        let (decimal, low, high) = match domain {
-            None => (
-                false,
-                Wide::default(),
-                Wide::from_i128(i128::from(u64::MAX)),
-            ),
-            Some(Domain::Integer(lo, hi)) => (
-                false,
-                Wide::from_i128(-lo).scale(u64::MAX).negate(),
-                Wide::from_i128(hi).scale(u64::MAX),
-            ),
-            Some(Domain::Decimal(precision)) => {
-                let magnitude = Wide::from_i128(1);
-                let ten_pow = (0..precision).fold(magnitude, |value, _| value.scale(10));
-                let max = ten_pow
-                    .add(Wide::from_i128(-1))
-                    .expect("decimal precision")
-                    .scale(u64::MAX);
-                (true, max.negate(), max)
-            }
-            _ => return Err("group sums require an integer or decimal operand"),
-        };
-        let convert = |(tag, bytes)| {
-            let value = Wide::from_bytes(bytes);
-            if tag != decimal || value.cmp(low).is_lt() || value.cmp(high).is_gt() {
-                Err("dataset bound is outside the exact total domain")
-            } else {
-                Ok(value)
-            }
-        };
-        let lower = lower.map(convert).transpose()?;
-        let upper = upper.map(convert).transpose()?;
-        if (lower.is_none() && upper.is_none())
-            || lower.zip(upper).is_some_and(|(lo, hi)| lo.cmp(hi).is_gt())
-        {
-            return Err("dataset bounds require a nonempty inclusive range");
-        }
-        Ok(Self { lower, upper })
-    }
-
-    fn fails(&self, value: Wide) -> bool {
-        self.lower.is_some_and(|lo| value.cmp(lo).is_lt())
-            || self.upper.is_some_and(|hi| value.cmp(hi).is_gt())
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-enum Operation {
-    Monotonic(bool),
-    Step(i128),
-    Count(Bounds),
-    Sum(Bounds),
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Rule {
-    id: String,
-    field: Option<usize>,
-    group: Option<usize>,
-    fail_null: bool,
-    operation: Operation,
-}
-
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Plan {
-    fields: Vec<Field>,
-    groups: Vec<Vec<usize>>,
-    rules: Vec<Rule>,
-}
-
-pub struct Declaration<'a> {
-    pub kind: &'a str,
-    pub id: &'a str,
-    pub field: Option<&'a str>,
-    pub keys: Vec<&'a str>,
-    pub fail_null: bool,
-    pub strict: bool,
-    pub step: i128,
-    pub lower: Option<Literal>,
-    pub upper: Option<Literal>,
-}
+#[repr(transparent)]
+pub struct Plan(SharedPlan);
 
 impl Plan {
     pub fn compile(
@@ -315,109 +87,31 @@ impl Plan {
         nested: Option<&NestedSchema>,
         declarations: Vec<Declaration<'_>>,
     ) -> Result<Self, &'static str> {
-        if declarations.len() > 128 {
-            return Err("too many dataset rules");
-        }
-        let mut plan = Self::default();
-        for declaration in declarations {
-            let id = declaration.id;
-            if !crate::predicate::valid_id(id)
-                || plan.rules.iter().any(|rule| rule.id == id)
-                || schema
-                    .predicates()
-                    .is_some_and(|predicates| predicates.contains_id(id))
-            {
-                return Err("invalid or duplicate dataset rule ID");
-            }
-            let mut bind = |name| {
-                let field = Field::bind(schema, nested, name)?;
-                Ok::<_, &'static str>(
-                    plan.fields
-                        .iter()
-                        .position(|item| item.column == field.column)
-                        .unwrap_or_else(|| {
-                            plan.fields.push(field);
-                            plan.fields.len() - 1
-                        }),
-                )
-            };
-            let field = declaration.field.map(&mut bind).transpose()?;
-            let keys = declaration
-                .keys
-                .into_iter()
-                .map(bind)
-                .collect::<Result<Vec<_>, _>>()?;
-            let domain = field.map(|index| plan.fields[index].domain);
-            let group = if matches!(declaration.kind, "GroupSum" | "GroupCount") {
-                if !(1..=8).contains(&keys.len())
-                    || keys.iter().enumerate().any(|(i, key)| {
-                        let field = plan.fields[*key];
-                        field.nullable
-                            || matches!(field.domain, Domain::Float)
-                            || keys[..i].contains(key)
-                    })
-                {
-                    return Err("dataset keys require distinct nonnullable ordered fields");
-                }
-                Some(
-                    plan.groups
-                        .iter()
-                        .position(|group| *group == keys)
-                        .unwrap_or_else(|| {
-                            plan.groups.push(keys);
-                            plan.groups.len() - 1
-                        }),
-                )
-            } else {
-                None
-            };
-            let operation = match (declaration.kind, domain) {
-                ("Monotonic", Some(_)) => Operation::Monotonic(declaration.strict),
-                ("SequenceStep", Some(Domain::Integer(lo, hi)))
-                    if (lo - hi..=hi - lo).contains(&declaration.step) =>
-                {
-                    Operation::Step(declaration.step)
-                }
-                ("GroupCount", None) => {
-                    Operation::Count(Bounds::compile(declaration.lower, declaration.upper, None)?)
-                }
-                ("GroupSum", Some(domain)) => Operation::Sum(Bounds::compile(
-                    declaration.lower,
-                    declaration.upper,
-                    Some(domain),
-                )?),
-                _ => return Err("invalid dataset declaration or operand domain"),
-            };
-            plan.rules.push(Rule {
-                id: id.into(),
-                field,
-                group,
-                fail_null: declaration.fail_null,
-                operation,
-            });
-        }
-        Ok(plan)
+        SharedPlan::compile(
+            nested.map(NestedSchema::logical),
+            |name| {
+                let index = schema.field_index(name)?;
+                Some((index, schema.fields()[index].nullable))
+            },
+            |index| {
+                Some(OperandSpec {
+                    primitive: schema.fields().get(index)?.primitive.into(),
+                    exact: schema.exact_rules(index).map(|rule| rule.layout().kind),
+                    encoded: schema.arrow_storage(index) != ArrowStorage::Flat,
+                })
+            },
+            |id| schema.predicates().is_some_and(|plan| plan.contains_id(id)),
+            declarations,
+        )
+        .map(Self)
     }
 
     pub fn retained_bytes(&self) -> usize {
-        size_of::<Self>()
-            + self.fields.capacity() * size_of::<Field>()
-            + self.groups.capacity() * size_of::<Vec<usize>>()
-            + self
-                .groups
-                .iter()
-                .map(|keys| keys.capacity() * size_of::<usize>())
-                .sum::<usize>()
-            + self.rules.capacity() * size_of::<Rule>()
-            + self
-                .rules
-                .iter()
-                .map(|rule| rule.id.capacity())
-                .sum::<usize>()
+        self.0.retained_bytes()
     }
 
     pub fn id(&self, ordinal: usize) -> &str {
-        &self.rules[ordinal].id
+        self.0.id(ordinal)
     }
 
     pub fn capacity(
@@ -427,9 +121,9 @@ impl Plan {
         summarize: bool,
     ) -> Result<Capacity, CoreError> {
         Capacity::for_slots(
-            [self.fields.len(); 2],
-            self.groups.len(),
-            self.rules.len(),
+            [self.0.fields().len(); 2],
+            self.0.groups().len(),
+            self.0.rules().len(),
             cap,
             if summarize {
                 Summary::required_bytes(root_fields)?
@@ -543,14 +237,14 @@ impl Workspace {
             .try_reserve_exact(cap)
             .map_err(|_| CoreError::Reservation("could not reserve dataset samples"))?;
         let mut workspace = Self {
-            previous: allocate(plan.fields.len(), || Value::Unavailable)?,
-            current: allocate(plan.fields.len(), || Value::Unavailable)?,
-            groups: allocate(plan.groups.len(), || Group {
+            previous: allocate(plan.0.fields().len(), || Value::Unavailable)?,
+            current: allocate(plan.0.fields().len(), || Value::Unavailable)?,
+            groups: allocate(plan.0.groups().len(), || Group {
                 key: [Wide::default(); 8],
                 count: 0,
                 transition: Transition::New,
             })?,
-            sums: allocate(plan.rules.len(), || Some(Wide::default()))?,
+            sums: allocate(plan.0.rules().len(), || Some(Wide::default()))?,
             rows: 0,
             error_count: 0,
             samples,
@@ -581,8 +275,8 @@ impl Workspace {
             if row % 4096 == 0 && !check_signals() {
                 return Ok(false);
             }
-            for (slot, field) in self.current.iter_mut().zip(&plan.fields) {
-                *slot = field.read(schema, batch, row)?;
+            for (slot, field) in self.current.iter_mut().zip(plan.0.fields()) {
+                *slot = read(*field, schema, batch, row)?;
             }
             self.advance(plan)?;
             self.rows = self
@@ -595,7 +289,7 @@ impl Workspace {
     }
 
     fn advance(&mut self, plan: &Plan) -> Result<(), CoreError> {
-        for (group, keys) in self.groups.iter_mut().zip(&plan.groups) {
+        for (group, keys) in self.groups.iter_mut().zip(plan.0.groups()) {
             if group.transition == Transition::Disabled {
                 continue;
             }
@@ -617,7 +311,7 @@ impl Workspace {
                 match key
                     .iter()
                     .zip(group.key)
-                    .map(|(a, b)| a.cmp(b))
+                    .map(|(a, b)| a.compare(b))
                     .find(|order| !order.is_eq())
                 {
                     Some(Ordering::Less) => Transition::Reversed,
@@ -640,8 +334,8 @@ impl Workspace {
                 _ => {}
             }
         }
-        for (ordinal, rule) in plan.rules.iter().enumerate() {
-            let field = rule.field.map(|slot| plan.fields[slot].column);
+        for (ordinal, rule) in plan.0.rules().iter().enumerate() {
+            let field = rule.field.map(|slot| plan.0.fields()[slot].column);
             let value = rule
                 .field
                 .map_or(Value::Unavailable, |slot| self.current[slot]);
@@ -659,7 +353,9 @@ impl Workspace {
                                 _ => {
                                     self.sums[ordinal] = self.sums[ordinal]
                                         .zip(value.exact())
-                                        .map(|(sum, value)| sum.add(value))
+                                        .map(|(sum, value)| {
+                                            sum.try_add(value).map_err(CoreError::from_engine)
+                                        })
                                         .transpose()?
                                 }
                             }
@@ -705,7 +401,7 @@ impl Workspace {
     }
 
     fn close(&mut self, plan: &Plan, eof: bool) -> Result<(), CoreError> {
-        for (ordinal, rule) in plan.rules.iter().enumerate() {
+        for (ordinal, rule) in plan.0.rules().iter().enumerate() {
             let Some(group) = rule.group.map(|index| &self.groups[index]) else {
                 continue;
             };
@@ -820,27 +516,31 @@ mod tests {
         let single = Wide::from_i128(1);
         let maximum = (0..76)
             .fold(single, |value, _| value.scale(10))
-            .add(single.negate())
+            .try_add(single.negate())
             .unwrap();
         let full = maximum.scale(u64::MAX);
-        assert!(full.cmp(maximum).is_gt());
-        assert!(!full.negative());
-        assert_eq!(full.add(full.negate()).unwrap(), Wide::default());
+        assert!(full.compare(maximum).is_gt());
+        assert!(full.compare(Wide::default()).is_gt());
+        assert_eq!(full.try_add(full.negate()).unwrap(), Wide::default());
         assert_eq!(
-            maximum.add(maximum).unwrap().add(maximum.negate()).unwrap(),
+            maximum
+                .try_add(maximum)
+                .unwrap()
+                .try_add(maximum.negate())
+                .unwrap(),
             maximum
         );
         let signed_max = Wide([u64::MAX, u64::MAX, u64::MAX, u64::MAX, i64::MAX as u64]);
         let signed_min = Wide([0, 0, 0, 0, 1 << 63]);
         assert!(matches!(
-            signed_max.add(single),
-            Err(CoreError::CountOverflow(_))
+            signed_max.try_add(single),
+            Err(licanius_engine::EngineError::CountOverflow(_))
         ));
         assert!(matches!(
-            signed_min.add(single.negate()),
-            Err(CoreError::CountOverflow(_))
+            signed_min.try_add(single.negate()),
+            Err(licanius_engine::EngineError::CountOverflow(_))
         ));
-        assert!(signed_min.cmp(full.negate()).is_lt());
+        assert!(signed_min.compare(full.negate()).is_lt());
     }
 
     #[test]
@@ -850,18 +550,29 @@ mod tests {
 
         let schema = CompiledSchema::new(vec![crate::FieldSpec {
             name: "key".into(),
-            primitive: PrimitiveType::Int64,
+            primitive: crate::PrimitiveType::Int64,
             nullable: false,
             lower: None,
             upper: None,
             rules: crate::FieldRules::default(),
         }])
         .unwrap();
-        let plan = Plan {
-            fields: vec![Field::bind(&schema, None, "key").unwrap()],
-            groups: vec![vec![0]],
-            ..Plan::default()
-        };
+        let plan = Plan::compile(
+            &schema,
+            None,
+            vec![Declaration {
+                kind: "GroupCount",
+                id: "count",
+                field: None,
+                keys: vec!["key"],
+                fail_null: false,
+                strict: false,
+                step: 0,
+                lower: Some((false, [0; 40])),
+                upper: None,
+            }],
+        )
+        .unwrap();
         let values: ArrayRef = Arc::new(Int64Array::from(vec![7]));
         let batch = RecordBatch::try_from_iter([("key", values)]).unwrap();
         let mut workspace = Workspace::new(&plan, 1, 0, false).unwrap();

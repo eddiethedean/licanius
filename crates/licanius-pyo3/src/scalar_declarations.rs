@@ -1,21 +1,30 @@
 //! Lower checked Python declarations to the core's owned scalar rule inputs.
-use licanius_core::{
-    LengthLimits, Member, PrimitiveType, RULE_LITERAL_BYTES, RULE_SCHEMA_BYTES,
-    ScalarRuleDeclaration, ScalarValue, StringFormat,
+use licanius_engine::{
+    ScalarType, StringFormat,
+    numeric::ScalarValue,
+    scalar_rules::{
+        LengthLimits, Member, RULE_LITERAL_BYTES, RULE_SCHEMA_BYTES, ScalarRuleDeclaration,
+    },
 };
 use pyo3::exceptions::{PyMemoryError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBoolMethods, PyBytes, PyDict, PyFloat, PyInt, PyString, PyTuple};
 use std::mem::size_of;
 
-pub(crate) struct InputBudget(usize);
+pub struct InputBudget(usize);
+
+impl Default for InputBudget {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl InputBudget {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self(RULE_SCHEMA_BYTES)
     }
 
-    pub(crate) fn charge(&mut self, bytes: Option<usize>) -> PyResult<()> {
+    pub fn charge(&mut self, bytes: Option<usize>) -> PyResult<()> {
         self.0 = bytes
             .and_then(|bytes| self.0.checked_sub(bytes))
             .ok_or_else(|| {
@@ -52,12 +61,8 @@ pub(super) fn literal(value: &Bound<'_, PyAny>, budget: &mut InputBudget) -> PyR
     Ok(owned)
 }
 
-fn member(
-    value: &Bound<'_, PyAny>,
-    ty: PrimitiveType,
-    budget: &mut InputBudget,
-) -> PyResult<Member> {
-    use PrimitiveType::*;
+fn member(value: &Bound<'_, PyAny>, ty: ScalarType, budget: &mut InputBudget) -> PyResult<Member> {
+    use ScalarType::*;
     if ty.is_text() {
         return literal(value, budget).map(Member::Text);
     }
@@ -95,9 +100,9 @@ fn member(
     Ok(Member::Scalar(scalar))
 }
 
-pub(crate) fn parse(
+pub fn parse(
     inputs: &Bound<'_, PyDict>,
-    ty: PrimitiveType,
+    ty: ScalarType,
     budget: &mut InputBudget,
 ) -> PyResult<ScalarRuleDeclaration> {
     let number = |key| -> PyResult<Option<u64>> {

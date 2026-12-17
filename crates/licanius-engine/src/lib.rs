@@ -34,3 +34,5 @@ pub use ethnum::I256 as DecimalCoefficient;
 pub mod text_conversion;
 
 pub mod schema;
+
+pub mod dataset;

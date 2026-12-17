@@ -205,3 +205,14 @@ REPORT_FIXED_BYTES: Final[int]
 FIELD_VIEW_BYTES: Final[int]
 
 def render_issue_path(path: tuple[str | int, ...], truncated: bool) -> str: ...
+
+
+def check_schema_description(
+    fields: Sequence[_FieldDeclaration],
+    storage: Sequence[_StorageDeclaration] | None = None,
+    scalar_rules: list[_ScalarRules | None] | None = None,
+    nested_tree: object = None,
+    exact_rules: list[ExactDeclaration | None] | None = None,
+    predicates: list[_PredicateDeclaration] | None = None,
+    dataset_rules: list[_DatasetDeclaration] | None = None,
+) -> None: ...

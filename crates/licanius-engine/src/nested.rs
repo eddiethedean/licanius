@@ -119,6 +119,10 @@ impl LogicalSchema {
             + self.names.iter().map(String::capacity).sum::<usize>()
     }
 
+    pub fn root_shared(&self) -> &Arc<Node> {
+        &self.root
+    }
+
     pub fn root(&self) -> &Node {
         &self.root
     }

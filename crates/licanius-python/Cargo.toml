@@ -16,6 +16,7 @@ crate-type = ["cdylib"]
 dictionary-uncached = ["licanius-core/dictionary-uncached"]
 
 [dependencies]
+licanius-pyo3 = { path = "../licanius-pyo3", version = "=0.11.0" }
 arrow-array = { version = "=60.1.0", default-features = false, features = ["ffi"] }
 arrow-buffer = { version = "=60.2.0", default-features = false }
 arrow-data = { version = "=60.1.0", default-features = false }

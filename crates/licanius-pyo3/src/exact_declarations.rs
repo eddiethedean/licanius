@@ -1,5 +1,5 @@
 //! Admit exact rule inputs before copying them out of Python.
-use licanius_core::exact::{ExactRules, IntervalDeclaration, OrderedDeclaration};
+use licanius_engine::exact_rules::{ExactRules, IntervalDeclaration, OrderedDeclaration};
 use pyo3::exceptions::{PyMemoryError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyInt, PyList, PyTuple};
@@ -12,11 +12,11 @@ type ExactDeclaration = (
     Option<IntervalDeclaration>,
 );
 
-pub(super) fn compile(
+pub fn compile<R: From<ExactRules>>(
     inputs: &Bound<'_, PyList>,
     fields: usize,
     budget: &mut InputBudget,
-) -> PyResult<Vec<Option<Box<ExactRules>>>> {
+) -> PyResult<Vec<Option<Box<R>>>> {
     if inputs.len() != fields {
         return Err(PyValueError::new_err(
             "exact rule count must match declared fields",
@@ -39,7 +39,7 @@ pub(super) fn compile(
         let ordered = optional(&args.get_item(1)?, budget, ordered)?;
         let interval = optional(&args.get_item(2)?, budget, interval)?;
         let rule = ExactRules::new(format, ordered, interval).map_err(PyValueError::new_err)?;
-        prepared.push(Some(Box::new(rule)));
+        prepared.push(Some(Box::new(R::from(rule))));
     }
     Ok(prepared)
 }

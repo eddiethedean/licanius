@@ -340,6 +340,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "licanius-pyo3"
+version = "0.11.0"
+dependencies = [
+ "licanius-engine",
+ "pyo3",
+]
+
+[[package]]
 name = "licanius-python"
 version = "0.11.0"
 dependencies = [
@@ -348,6 +356,7 @@ dependencies = [
  "arrow-data",
  "arrow-schema",
  "licanius-core",
+ "licanius-pyo3",
  "pyo3",
  "simdutf8",
 ]

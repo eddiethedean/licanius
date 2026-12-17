@@ -1,0 +1,13 @@
+[package]
+name = "licanius-pyo3"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license-file.workspace = true
+description = "Shared PyO3 declaration and result binding for Licanius"
+publish.workspace = true
+
+[dependencies]
+licanius-engine = { path = "../licanius-engine", version = "=0.11.0" }
+pyo3 = "=0.29.0"
