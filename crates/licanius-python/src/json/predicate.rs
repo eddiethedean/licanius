@@ -49,8 +49,6 @@ pub(super) fn capture(
             };
             let chars = Chars(content);
             if primitive.is_text() && exact.is_none() {
-                #[cfg(test)]
-                crate::dispatch::predicate_tests::count_json_text(content.len());
                 return if chars.into_iter().all(|ch| ch.is_some()) {
                     Operand::Text((start + 1, end - 1))
                 } else {
@@ -101,6 +99,17 @@ impl Iterator for Chars<'_> {
     type Item = Option<char>;
 
     fn next(&mut self) -> Option<Self::Item> {
+        #[cfg(test)]
+        let before = self.0.len();
+        let decoded = self.decode_next();
+        #[cfg(test)]
+        crate::dispatch::predicate_tests::count_json_text(before - self.0.len());
+        decoded
+    }
+}
+
+impl Chars<'_> {
+    fn decode_next(&mut self) -> Option<Option<char>> {
         let (&first, rest) = self.0.split_first()?;
         self.0 = rest;
         if first != b'\\' {
@@ -147,9 +156,7 @@ impl Iterator for Chars<'_> {
             0x10000 + ((first - 0xd800) << 10) + second - 0xdc00,
         ))
     }
-}
 
-impl Chars<'_> {
     fn hexadecimal(&mut self) -> Option<u32> {
         let (digits, rest) = self.0.split_at_checked(4)?;
         self.0 = rest;

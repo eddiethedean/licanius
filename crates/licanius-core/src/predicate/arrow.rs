@@ -41,11 +41,6 @@ impl Operands {
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    static OPERAND_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 pub(crate) struct Row<'a> {
     pub(crate) columns: &'a [ArrayRef],
     pub(crate) schema: &'a CompiledSchema,
@@ -131,8 +126,7 @@ impl Row<'_> {
 
     fn bytes(validate: bool, bytes: &[u8]) -> Result<Operand<&[u8]>, CoreError> {
         if validate {
-            std::str::from_utf8(bytes)
-                .map_err(|_| CoreError::BatchSchema("invalid UTF-8 in a present Arrow string"))?;
+            crate::execution::text::validate_utf8(bytes)?;
         }
         Ok(Operand::Text(bytes))
     }
@@ -147,8 +141,6 @@ impl Row<'_> {
         if let Some(value) = *slot {
             return Ok(value);
         }
-        #[cfg(test)]
-        OPERAND_READS.with(|reads| reads.set(reads.get() + 1));
         let value = self
             .operand(&scope.references()[index], true)?
             .map_text(|_| ());
@@ -190,12 +182,14 @@ impl Row<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::execution::text::UTF8_BYTES_CHECKED;
+    use crate::scalar_conversion::TEXT_PARSE_CALLS;
     use crate::{FieldRules, FieldSpec};
     use arrow_array::{BinaryArray, Int64Array};
     use std::sync::Arc;
 
     #[test]
-    fn repeated_comparisons_read_each_arrow_operand_once_per_scope() {
+    fn repeated_comparisons_validate_and_convert_arrow_text_once_per_scope() {
         for mapped in [false, true] {
             let primitive = if mapped {
                 PrimitiveType::Int64
@@ -253,7 +247,8 @@ mod tests {
                     mapped: &mapping,
                 };
                 let mut findings = 0;
-                OPERAND_READS.with(|reads| reads.set(0));
+                UTF8_BYTES_CHECKED.set(0);
+                TEXT_PARSE_CALLS.set(0);
                 scope
                     .evaluate(
                         |op, a, b| row.compare(&mut slots, scope, op, a, b),
@@ -265,7 +260,21 @@ mod tests {
                     )
                     .unwrap();
                 assert_eq!(findings, if index == 0 && !mapped { 128 } else { 0 });
-                assert_eq!(OPERAND_READS.with(|reads| reads.get()), 2);
+                let expected_bytes = match (index, mapped) {
+                    (0, _) => long.len(),
+                    (_, true) => 1,
+                    (_, false) => 2,
+                };
+                assert_eq!(
+                    UTF8_BYTES_CHECKED.get(),
+                    expected_bytes,
+                    "row {index}, mapped {mapped}"
+                );
+                assert_eq!(
+                    TEXT_PARSE_CALLS.get(),
+                    usize::from(mapped),
+                    "row {index}, mapped {mapped}"
+                );
             }
         }
     }
