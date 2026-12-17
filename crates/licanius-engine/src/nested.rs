@@ -84,6 +84,7 @@ pub struct LogicalSchema {
     names: Vec<String>,
     max_active_slots: usize,
     root_fields: usize,
+    flat_host: bool,
 }
 
 impl LogicalSchema {
@@ -100,7 +101,18 @@ impl LogicalSchema {
             names,
             max_active_slots,
             root_fields,
+            flat_host: false,
         })
+    }
+
+    pub fn new_flat_host(root: Arc<Node>, names: Vec<String>) -> Result<Self, EngineError> {
+        let mut schema = Self::new(root, names)?;
+        schema.flat_host = true;
+        Ok(schema)
+    }
+
+    pub fn is_flat_host(&self) -> bool {
+        self.flat_host
     }
 
     /// Estimate owned heap bytes for the synthetic flat host tree.

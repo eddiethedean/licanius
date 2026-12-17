@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/licanius-core", "crates/licanius-engine", "crates/licanius-pyo3", "crates/licanius-python"]
+members = ["crates/licanius-core", "crates/licanius-engine", "crates/licanius-pyo3", "crates/licanius-python", "crates/licanius-records"]
 resolver = "3"
 
 [workspace.package]

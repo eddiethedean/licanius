@@ -41,7 +41,3 @@ pub(crate) fn map_core_error(py: Python<'_>, error: CoreError, budget: usize) ->
         }
     }
 }
-
-pub(crate) fn internal_error(message: &'static str) -> PyErr {
-    NativeProducerError::new_err(message)
-}

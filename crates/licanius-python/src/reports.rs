@@ -7,7 +7,6 @@ use crate::NativeSchemaMismatchError;
 
 pub use licanius_pyo3::report::set_validation_report_summary;
 
-/// Insert the retained findings for one scope ahead of its descendants.
 pub(crate) fn insert_scope_issues(
     issues: &mut Vec<NestedIssue>,
     position: usize,
@@ -15,116 +14,27 @@ pub(crate) fn insert_scope_issues(
     template: &NestedIssue,
     findings: &[(u8, ErrorCode)],
 ) {
-    let retained = findings.len().min(cap - position);
-    if retained == 0 {
-        return;
-    }
-    // Free space at the end of the prefix, then move the kept descendants once.
-    // The vector already reserves the full cap.
-    issues.truncate(cap - retained);
-    let has_descendants = issues.len() > position;
+    let _descendants =
+        licanius_pyo3::report::insert_scope_issues(issues, position, cap, template, findings);
     #[cfg(test)]
-    let descendants = issues.len() - position;
-    issues.extend(findings[..retained].iter().map(|&(id, code)| {
-        let mut issue = template.clone();
-        issue.rule = Some(id);
-        issue.code = code;
-        issue
-    }));
-    if has_descendants {
-        #[cfg(test)]
-        crate::dispatch::predicate_tests::count_reorder(descendants);
-        issues[position..].rotate_right(retained);
+    if _descendants != 0 {
+        crate::dispatch::predicate_tests::count_reorder(_descendants);
     }
 }
 
 pub(super) fn render_nested_issues<'py>(
     py: Python<'py>,
     schema: &licanius_core::nested::NestedSchema,
-    issues: &[licanius_core::nested::NestedIssue],
+    issues: &[NestedIssue],
     predicates: Option<&licanius_core::predicate::Plan>,
 ) -> PyResult<Bound<'py, PyList>> {
-    let errors = PyList::empty(py);
-    for issue in issues {
-        let field = issue
-            .field_index
-            .and_then(|index| schema.root_field_name(index as usize))
-            .map(BoundedText::<256>::new);
-        let segments = issue
-            .path
-            .get(..usize::from(issue.path_len))
-            .ok_or_else(|| {
-                crate::errors::internal_error("invalid nested diagnostic path length")
-            })?;
-        let (path, truncated) = crate::diagnostic_path::path_to_tuple(
-            py,
-            segments,
-            |id| schema.name(id),
-            issue.extra_name.as_ref(),
-        )?;
-        if let Some(rule) = issue.rule {
-            let rule_id = predicates.expect("compiled predicate plan").id(rule);
-            errors.append((
-                issue.row,
-                issue.field_index,
-                field.as_ref().map(BoundedText::as_str),
-                issue.code.as_str(),
-                path,
-                truncated,
-                py.None(),
-                rule_id,
-            ))?;
-            continue;
-        }
-        if schema.is_flat_host() {
-            let field = issue
-                .extra_name
-                .as_ref()
-                .map(|name| name.display())
-                .or_else(|| field.as_ref().map(BoundedText::as_str));
-            if let Some(component) = issue.component {
-                errors.append((
-                    issue.row,
-                    issue.field_index,
-                    field,
-                    issue.code.as_str(),
-                    py.None(),
-                    false,
-                    component.as_str(),
-                ))?;
-            } else {
-                licanius_pyo3::report::append_flat_issue(
-                    &errors,
-                    issue.row,
-                    issue.field_index,
-                    field,
-                    issue.code,
-                )?;
-            }
-            continue;
-        }
-        if let Some(component) = issue.component {
-            errors.append((
-                issue.row,
-                issue.field_index,
-                field.as_ref().map(BoundedText::as_str),
-                issue.code.as_str(),
-                path,
-                truncated,
-                component.as_str(),
-            ))?;
-        } else {
-            errors.append((
-                issue.row,
-                issue.field_index,
-                field.as_ref().map(BoundedText::as_str),
-                issue.code.as_str(),
-                path,
-                truncated,
-            ))?;
-        }
-    }
-    Ok(errors)
+    licanius_pyo3::report::render_nested_issues(
+        py,
+        schema.logical(),
+        schema.is_flat_host(),
+        issues,
+        |rule| predicates.expect("compiled predicate plan").id(rule),
+    )
 }
 
 pub(super) fn validation_report_to_dict(
@@ -244,7 +154,7 @@ pub(super) fn render_failure_summary<'py, 'name>(
     summary: &FailureCounts,
     field_name: impl Fn(usize) -> Option<&'name str>,
 ) -> PyResult<Bound<'py, PyList>> {
-    render_combined_summary(py, summary, None, field_name)
+    licanius_pyo3::report::render_summary_entries(py, summary.entries(), field_name)
 }
 
 pub(super) fn render_combined_summary<'py, 'name>(

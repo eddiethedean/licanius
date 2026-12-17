@@ -100,10 +100,15 @@ def test_normalization_does_not_expose_partial_output():
 
 
 
-def test_empty_keys_and_ascii_rule_ids_are_preserved():
+def test_empty_keys_and_declared_rule_ids_are_preserved():
     case = payload()
-    case["errors"][0].update(field="", path=("",), rule_id="order.qty: min")
+    case["errors"][0].update(field="", path=("",), rule_id="order_qty")
     report = report_from_payload(case, 1)
     assert report.errors[0].field == ""
     assert report.errors[0].path == ("",)
-    assert report.errors[0].rule_id == "order.qty: min"
+    assert report.errors[0].rule_id == "order_qty"
+
+
+def test_rule_ids_must_match_the_declaration_grammar():
+    with pytest.raises(TypeError, match="rule ID"):
+        unsupported_report("records", "validate", Unsupported("ordered_dataset", rule_id="1.rule"))

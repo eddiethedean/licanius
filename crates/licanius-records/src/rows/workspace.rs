@@ -1,4 +1,5 @@
 //! Checked reservation and bounded diagnostics for a Python row call.
+use crate::row_engine as licanius_core;
 use licanius_core::{
     BoundedText, CompiledSchema, CoreError, ErrorCode, FailureCounts, checked_count_add,
     prefix_has_room,

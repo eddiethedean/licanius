@@ -1,4 +1,5 @@
 //! Exact Python scalar extraction and prepared checks for row inputs.
+use crate::row_engine as licanius_core;
 use licanius_core::{CompiledField, ErrorCode, PreparedRule, PrimitiveType, ScalarValue};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBoolMethods, PyFloat, PyFloatMethods, PyInt, PyString};

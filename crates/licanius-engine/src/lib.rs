@@ -10,6 +10,9 @@ pub use diagnostics::{BoundedText, ErrorCode, bounded_text, checked_count_add, p
 pub use formats::StringFormat;
 
 pub mod numeric;
+mod prepared_range;
+pub use pattern::PatternScratch;
+pub use prepared_range::PreparedRule;
 pub mod workspace;
 
 mod scalar_type;

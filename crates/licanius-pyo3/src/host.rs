@@ -1,0 +1,163 @@
+//! Prepared scalar and predicate rules for record and document traversal.
+use licanius_engine::{
+    ErrorCode, PreparedRule,
+    exact_rules::{ARITHMETIC_BYTES, ExactRules},
+    nested::{Field, LogicalSchema, Node},
+    numeric::ScalarValue,
+    predicate::Plan,
+    scalar_rules::ScalarRules,
+    schema::{FieldSpec, ScalarSchema, check_scalar},
+};
+use std::sync::Arc;
+
+use crate::declarations::Storage;
+
+pub struct HostSchema {
+    scalar: ScalarSchema,
+    storage: Vec<Storage>,
+    exact: Vec<Option<Box<ExactRules>>>,
+    nested: Option<LogicalSchema>,
+    predicates: Option<Plan>,
+}
+
+#[derive(Clone, Copy)]
+pub struct HostField<'a>(&'a FieldSpec, Option<&'a ScalarRules>);
+
+impl<'a> HostField<'a> {
+    pub fn spec(self) -> &'a FieldSpec {
+        self.0
+    }
+
+    pub fn check_scalar(self, value: ScalarValue) -> Option<ErrorCode> {
+        check_scalar(self.0, value).or_else(|| {
+            self.1
+                .and_then(|rules| rules.check_scalar_membership(value))
+        })
+    }
+
+    pub fn scalar_rules(self) -> Option<&'a ScalarRules> {
+        self.1
+    }
+}
+
+impl HostSchema {
+    pub(crate) fn new(
+        scalar: ScalarSchema,
+        storage: Vec<Storage>,
+        exact: Vec<Option<Box<ExactRules>>>,
+        nested: Option<LogicalSchema>,
+        predicates: Option<Plan>,
+    ) -> Self {
+        Self {
+            scalar,
+            storage,
+            exact,
+            nested,
+            predicates,
+        }
+    }
+
+    pub fn fields(&self) -> &[FieldSpec] {
+        self.scalar.fields()
+    }
+
+    pub fn field(&self, index: usize) -> Option<HostField<'_>> {
+        Some(HostField(
+            self.fields().get(index)?,
+            self.scalar_rules(index),
+        ))
+    }
+
+    pub fn field_index(&self, name: &str) -> Option<usize> {
+        self.scalar.field_index(name)
+    }
+
+    pub fn compiled_fields(&self) -> impl Iterator<Item = HostField<'_>> {
+        self.fields()
+            .iter()
+            .enumerate()
+            .map(|(index, field)| HostField(field, self.scalar_rules(index)))
+    }
+
+    pub fn scalar_rules(&self, index: usize) -> Option<&ScalarRules> {
+        self.scalar.scalar_rules(index)
+    }
+
+    pub fn prepared_rules(&self) -> impl Iterator<Item = PreparedRule> {
+        self.fields().iter().map(PreparedRule::compile)
+    }
+
+    pub fn max_pattern_states(&self) -> usize {
+        self.scalar.max_pattern_states()
+    }
+
+    pub fn max_staging_bytes(&self) -> usize {
+        self.scalar.max_staging_bytes()
+    }
+
+    pub fn arrow_storage(&self, index: usize) -> Storage {
+        self.storage.get(index).copied().unwrap_or_default()
+    }
+
+    pub fn exact_rules(&self, index: usize) -> Option<&ExactRules> {
+        self.exact.get(index).and_then(Option::as_deref)
+    }
+
+    pub fn has_exact_rules(&self) -> bool {
+        !self.exact.is_empty()
+    }
+
+    pub fn predicates(&self) -> Option<&Plan> {
+        self.predicates.as_ref()
+    }
+
+    pub fn nested(&self) -> Option<&LogicalSchema> {
+        self.nested.as_ref()
+    }
+
+    pub fn arithmetic_bytes(&self) -> usize {
+        if self.has_exact_rules() {
+            ARITHMETIC_BYTES
+        } else {
+            0
+        }
+    }
+
+    /// Build the logical tree needed for predicates on otherwise flat rows.
+    pub fn flat_predicate_tree(
+        &self,
+    ) -> Result<Option<LogicalSchema>, licanius_engine::EngineError> {
+        if self.nested.is_some() || self.predicates.is_none() {
+            return Ok(None);
+        }
+        let names: Vec<_> = self
+            .fields()
+            .iter()
+            .map(|field| field.name.clone())
+            .collect();
+        let lookup = names
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(index, name)| (name, index))
+            .collect();
+        let fields = self
+            .fields()
+            .iter()
+            .enumerate()
+            .map(|(index, field)| Field {
+                name_id: index as u32,
+                node: Arc::new(Node::Nullable {
+                    nullable: field.nullable,
+                    inner: Arc::new(Node::Scalar { index }),
+                }),
+            })
+            .collect();
+        let root = Arc::new(Node::Struct {
+            fields,
+            lookup,
+            max_key_chars: names.iter().map(String::len).max().unwrap_or(0),
+        });
+        LogicalSchema::new_flat_host(root, names).map(Some)
+    }
+}

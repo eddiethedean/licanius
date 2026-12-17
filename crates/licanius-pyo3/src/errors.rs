@@ -55,3 +55,7 @@ pub fn map_engine_error(py: Python<'_>, error: EngineError, budget: usize) -> Py
         }
     }
 }
+
+pub fn internal_error(message: &'static str) -> PyErr {
+    NativeProducerError::new_err(message)
+}

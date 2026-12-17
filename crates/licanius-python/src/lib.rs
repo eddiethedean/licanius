@@ -11,7 +11,43 @@ mod nested_schema;
 mod protocol;
 mod reports;
 mod rich_text;
+#[path = "../../licanius-records/src/rows/mod.rs"]
 mod rows;
+
+mod row_engine {
+    #[cfg(test)]
+    pub(crate) use crate::dispatch::predicate_tests::{count_python_key, count_python_operand};
+    pub use arrow_buffer::i256 as DecimalCoefficient;
+    pub use licanius_core::*;
+
+    pub fn legacy_interval_type(
+        py: pyo3::Python<'_>,
+        index: usize,
+    ) -> pyo3::PyResult<pyo3::Py<pyo3::PyAny>> {
+        use pyo3::types::PyAnyMethods;
+        let name = [
+            "YearMonthInterval",
+            "DayTimeInterval",
+            "MonthDayNanoInterval",
+        ][index];
+        Ok(py.import("licanius._exact")?.getattr(name)?.unbind())
+    }
+
+    pub fn decimal_coefficient_from_small(value: i128) -> DecimalCoefficient {
+        DecimalCoefficient::from_i128(value)
+    }
+
+    pub fn prepared_rules(schema: &CompiledSchema) -> impl Iterator<Item = PreparedRule> + '_ {
+        schema.prepared_rules().iter().copied()
+    }
+
+    pub fn scalar_operand<T>(
+        field: CompiledField<'_>,
+        value: ScalarValue,
+    ) -> predicate::Operand<T> {
+        predicate::Operand::scalar(field, value)
+    }
+}
 
 use errors::{
     NativeCountOverflowError, NativeInvalidOptionError, NativeJsonDocumentError,

@@ -125,7 +125,7 @@ impl NativeSchema {
         } else {
             None
         };
-        let row_schema = rows::PreparedSchema::new(py, &schema, &field_keys)?;
+        let row_schema = rows::PreparedSchema::new(py, &schema, &field_keys, None)?;
         let python_keys = PythonFieldKeys::new(py, &schema, field_keys)?;
         Ok(Self {
             schema,

@@ -662,7 +662,7 @@ def test_compilation_cache_is_serialized_and_snapshot_is_immutable(monkeypatch):
     with pytest.raises(AttributeError):
         del a.fields
     with pytest.raises(AttributeError):
-        a.__init__(a._native_schema, ("different",), "Different")
+        a.__init__(a._description, ("different",), "Different")
     assert Row.compile().fields == ("value",)
     Row.clear_schema_cache()
     assert Row.compile() is not a

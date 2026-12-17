@@ -100,7 +100,7 @@ class IssueData(TypedDict):
     field_index: int | None
     field: str | None
     code: str
-    path: Path
+    path: Path | None
     path_truncated: bool
     component: str | None
     rule_id: str | None

@@ -23,7 +23,6 @@ from licanius import (
     SchemaError,
     UnsupportedInputError,
     UInt64,
-    _native,
     ValidationModel,
 )
 
@@ -439,6 +438,7 @@ def test_local_forward_annotations_and_functional_typed_dicts_compile():
 
 
 def test_native_nested_descriptor_rejects_repeated_nullable_wrappers():
+    _native = pytest.importorskip("licanius._native")
     fields = [("leaf", "Int64", False, None, None, ())]
     scalar = ("scalar", 0)
     for node in (

@@ -5,7 +5,9 @@ use licanius_engine::{
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyList;
+use pyo3::types::{PyList, PyString};
+
+use crate::host::HostSchema;
 
 use crate::{
     declarations::{
@@ -46,7 +48,32 @@ pub fn check_schema_description(
     predicates: Option<Vec<NativePredicate<'_>>>,
     dataset_rules: Option<Vec<NativeDatasetRule<'_>>>,
 ) -> PyResult<()> {
-    let (fields, _) = decode_fields(py, fields)?;
+    prepare_host_schema(
+        py,
+        fields,
+        storage,
+        scalar_rules,
+        nested_tree,
+        exact_rules,
+        predicates,
+        dataset_rules,
+    )
+    .map(drop)
+}
+
+/// Decode checked rules without constructing any source layout or export state.
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_host_schema(
+    py: Python<'_>,
+    fields: Vec<NativeFieldDeclaration>,
+    storage: Option<Vec<NativeStorageDeclaration>>,
+    scalar_rules: Option<&Bound<'_, PyList>>,
+    nested_tree: Option<&Bound<'_, PyAny>>,
+    exact_rules: Option<&Bound<'_, PyList>>,
+    predicates: Option<Vec<NativePredicate<'_>>>,
+    dataset_rules: Option<Vec<NativeDatasetRule<'_>>>,
+) -> PyResult<(HostSchema, Vec<Py<PyString>>)> {
+    let (fields, keys) = decode_fields(py, fields)?;
     let storage = decode_storage(storage)?;
     if !storage.is_empty() && storage.len() != fields.len() {
         return Err(PyValueError::new_err(
@@ -144,5 +171,8 @@ pub fn check_schema_description(
         )
         .map_err(PyValueError::new_err)?;
     }
-    Ok(())
+    Ok((
+        HostSchema::new(schema, storage, exact, nested, predicate),
+        keys,
+    ))
 }

@@ -107,6 +107,11 @@ def adapter_for(name: AdapterName) -> Adapter:
     message = incompatible_adapter(adapter, name)
     if message is not None:
         raise ImportError(message)
+    bind_intervals = getattr(provider, "bind_interval_types", None)
+    if name == "records" and bind_intervals is not None:
+        from ._exact import DayTimeInterval, MonthDayNanoInterval, YearMonthInterval
+
+        return cast(Adapter, bind_intervals((YearMonthInterval, DayTimeInterval, MonthDayNanoInterval)))
     return adapter
 
 

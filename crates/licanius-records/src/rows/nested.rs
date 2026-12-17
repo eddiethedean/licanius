@@ -1,4 +1,5 @@
 //! Recursive fixed-schema Python row validation for Phase 0.7.
+use crate::row_engine as licanius_core;
 
 use std::mem::size_of;
 
@@ -628,7 +629,7 @@ impl NestedRows<'_> {
         scratch: &mut TextScratch,
     ) -> PyResult<RowOperand> {
         #[cfg(test)]
-        crate::dispatch::predicate_tests::count_python_operand();
+        crate::row_engine::count_python_operand();
         let field = config
             .schema
             .field(index)
@@ -670,7 +671,9 @@ impl NestedRows<'_> {
         } else {
             super::scalar::extract_python_scalar(value, primitive, COERCE).map(|(value, _)| value)
         };
-        Ok(extracted.map_or(Operand::Unavailable, |value| Operand::scalar(field, value)))
+        Ok(extracted.map_or(Operand::Unavailable, |value| {
+            crate::row_engine::scalar_operand(field, value)
+        }))
     }
 
     fn report(

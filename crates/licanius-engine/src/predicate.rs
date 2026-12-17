@@ -553,3 +553,89 @@ mod tests {
         assert_eq!(findings, [("ship_limit", ErrorCode::PredicateFailed)]);
     }
 }
+
+/// Only valid canonical values appear in a comparison.
+#[derive(Clone, Copy)]
+pub enum ExactValue {
+    Ticks(i64),
+    Decimal(crate::DecimalCoefficient),
+    Interval([i64; 3]),
+}
+
+impl From<crate::text_conversion::RichValue> for ExactValue {
+    fn from(value: crate::text_conversion::RichValue) -> Self {
+        use crate::text_conversion::RichValue;
+        match value {
+            RichValue::Date(value) => Self::Ticks(i64::from(value)),
+            RichValue::Timestamp { ticks, .. } => Self::Ticks(ticks),
+            RichValue::Decimal { coefficient, .. } => Self::Decimal(coefficient),
+        }
+    }
+}
+
+impl ExactValue {
+    pub fn compare(self, other: Self) -> Option<Ordering> {
+        match (self, other) {
+            (Self::Ticks(a), Self::Ticks(b)) => Some(a.cmp(&b)),
+            (Self::Decimal(a), Self::Decimal(b)) => Some(a.cmp(&b)),
+            (Self::Interval(a), Self::Interval(b)) => Some(a.cmp(&b)),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Operand<T> {
+    Unavailable,
+    Null,
+    Scalar(ScalarValue),
+    Exact(ExactValue),
+    Text(T),
+}
+
+impl<T> Operand<T> {
+    pub fn map_text<U>(self, map: impl FnOnce(T) -> U) -> Operand<U> {
+        match self {
+            Self::Unavailable => Operand::Unavailable,
+            Self::Null => Operand::Null,
+            Self::Scalar(value) => Operand::Scalar(value),
+            Self::Exact(value) => Operand::Exact(value),
+            Self::Text(value) => Operand::Text(map(value)),
+        }
+    }
+
+    pub fn scalar(finding: Option<ErrorCode>, value: ScalarValue) -> Self {
+        if finding.is_some_and(representation_failure) {
+            Self::Unavailable
+        } else {
+            Self::Scalar(value)
+        }
+    }
+
+    pub fn as_ref(&self) -> Operand<&T> {
+        match self {
+            Self::Unavailable => Operand::Unavailable,
+            Self::Null => Operand::Null,
+            Self::Scalar(value) => Operand::Scalar(*value),
+            Self::Exact(value) => Operand::Exact(*value),
+            Self::Text(value) => Operand::Text(value),
+        }
+    }
+
+    pub fn compare<E>(
+        self,
+        other: Self,
+        operator: u8,
+        text: impl FnOnce(T, T) -> Result<Ordering, E>,
+    ) -> Result<Truth, E> {
+        let ordering = match (self, other) {
+            (Self::Unavailable, _) | (_, Self::Unavailable) => return Ok(Truth::Unavailable),
+            (Self::Null, _) | (_, Self::Null) => return Ok(Truth::Unknown),
+            (Self::Scalar(a), Self::Scalar(b)) => compare_scalar(a, b),
+            (Self::Exact(a), Self::Exact(b)) => a.compare(b),
+            (Self::Text(a), Self::Text(b)) => Some(text(a, b)?),
+            _ => None,
+        };
+        Ok(ordering.map_or(Truth::Unavailable, |order| Truth::compare(order, operator)))
+    }
+}

@@ -1,14 +1,15 @@
 //! Exact Python representations for temporal, decimal and interval fields.
+use crate::row_engine as licanius_core;
 
-use arrow_buffer::i256;
 use licanius_core::exact::{
     Component, DecimalRowCheck, ExactKind, ExactRules, Finding, IntervalKind, TimeUnit,
 };
 use licanius_core::predicate::{ExactValue, representation_failure};
 use licanius_core::{CompiledSchema, ErrorCode};
+use licanius_core::{DecimalCoefficient, decimal_coefficient_from_small};
 use pyo3::intern;
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyDate, PyDateTime, PyDelta, PyInt, PyTime, PyTuple};
+use pyo3::types::{PyAny, PyDate, PyDateTime, PyDelta, PyInt, PyTime, PyTuple, PyType};
 
 const DAY_US: i128 = 86_400_000_000;
 
@@ -31,7 +32,11 @@ pub(super) enum ExactRow {
 }
 
 impl ExactRow {
-    pub(super) fn prepare(py: Python<'_>, schema: &CompiledSchema) -> PyResult<Vec<Option<Self>>> {
+    pub(super) fn prepare(
+        py: Python<'_>,
+        schema: &CompiledSchema,
+        interval_types: Option<&Bound<'_, PyTuple>>,
+    ) -> PyResult<Vec<Option<Self>>> {
         let mut rows = Vec::new();
         if !schema.has_exact_rules() {
             return Ok(rows);
@@ -43,14 +48,18 @@ impl ExactRow {
             rows.push(
                 schema
                     .exact_rules(index)
-                    .map(|rule| Self::for_rule(py, rule))
+                    .map(|rule| Self::for_rule(py, rule, interval_types))
                     .transpose()?,
             );
         }
         Ok(rows)
     }
 
-    fn for_rule(py: Python<'_>, rule: &ExactRules) -> PyResult<Self> {
+    fn for_rule(
+        py: Python<'_>,
+        rule: &ExactRules,
+        interval_types: Option<&Bound<'_, PyTuple>>,
+    ) -> PyResult<Self> {
         let layout = rule.layout();
         Ok(match layout.kind {
             ExactKind::Date32 | ExactKind::Date64 => Self::Date,
@@ -80,12 +89,19 @@ impl ExactRow {
                 }
             }
             ExactKind::Interval(kind) => {
-                let name = match kind {
-                    IntervalKind::YearMonth => "YearMonthInterval",
-                    IntervalKind::DayTime => "DayTimeInterval",
-                    IntervalKind::MonthDayNano => "MonthDayNanoInterval",
+                let index = match kind {
+                    IntervalKind::YearMonth => 0,
+                    IntervalKind::DayTime => 1,
+                    IntervalKind::MonthDayNano => 2,
                 };
-                let class = py.import("licanius._exact")?.getattr(name)?.unbind();
+                let class = match interval_types {
+                    Some(types) => types
+                        .get_item(index)?
+                        .cast_into::<PyType>()?
+                        .into_any()
+                        .unbind(),
+                    None => crate::row_engine::legacy_interval_type(py, index)?,
+                };
                 Self::Interval { class }
             }
         })
@@ -418,10 +434,10 @@ fn check_decimal(
         return Ok((last % 5 != 0).then_some(ErrorCode::NotMultipleOf.into()));
     }
     let negative = parts.get_item(0)?.extract::<u8>()? != 0;
-    let mut coefficient = i256::ZERO;
+    let mut coefficient = DecimalCoefficient::ZERO;
     for digit in digits.iter() {
-        coefficient =
-            coefficient * i256::from_i128(10) + i256::from_i128(i128::from(digit.extract::<u8>()?));
+        coefficient = coefficient * decimal_coefficient_from_small(10)
+            + decimal_coefficient_from_small(i128::from(digit.extract::<u8>()?));
     }
     let coefficient = if negative { -coefficient } else { coefficient };
     remember(canonical, ExactValue::Decimal(coefficient));

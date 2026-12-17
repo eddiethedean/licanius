@@ -1,8 +1,9 @@
 //! Serial traversal of exact Python dictionaries and one-pass producers.
 use crate::errors::internal_error;
+use crate::row_engine as licanius_core;
 use licanius_core::{CompiledSchema, ErrorCode, checked_count_add, prefix_has_room};
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyString};
+use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyString, PyTuple};
 use std::collections::HashMap;
 
 use crate::errors::{
@@ -31,7 +32,7 @@ fn lookup_key(
     lookup: impl FnOnce(&str) -> Option<usize>,
 ) -> PyResult<Option<usize>> {
     #[cfg(test)]
-    crate::dispatch::predicate_tests::count_python_key();
+    crate::row_engine::count_python_key();
     // The caller established the exact str type, so len cannot dispatch to user code.
     if key.as_any().len()? > max_chars {
         return Ok(None);
@@ -73,6 +74,7 @@ impl PreparedSchema {
         py: Python<'_>,
         schema: &CompiledSchema,
         field_keys: &[Py<PyString>],
+        interval_types: Option<&Bound<'_, PyTuple>>,
     ) -> PyResult<Self> {
         let mut row_rules = Vec::new();
         row_rules
@@ -81,11 +83,9 @@ impl PreparedSchema {
                 pyo3::exceptions::PyMemoryError::new_err("could not reserve compiled row rules")
             })?;
         row_rules.extend(
-            schema
-                .prepared_rules()
-                .iter()
+            crate::row_engine::prepared_rules(schema)
                 .enumerate()
-                .map(|(index, &rule)| RowRule::prepare(rule, schema.scalar_rules(index).is_some())),
+                .map(|(index, rule)| RowRule::prepare(rule, schema.scalar_rules(index).is_some())),
         );
 
         // This map contains addresses of owned schema keys only, never caller
@@ -115,7 +115,7 @@ impl PreparedSchema {
             field_key_index,
             max_field_name_chars,
             row_rules,
-            exact_rows: ExactRow::prepare(py, schema)?,
+            exact_rows: ExactRow::prepare(py, schema, interval_types)?,
         })
     }
 

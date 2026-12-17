@@ -1,4 +1,5 @@
 //! Validate exact Python text and bytes through the stable ABI without caching UTF-8.
+use crate::row_engine as licanius_core;
 use licanius_core::{CompiledField, CompiledSchema, CoreError, ErrorCode, PatternScratch};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyString};

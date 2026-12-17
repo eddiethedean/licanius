@@ -51,7 +51,7 @@ def _code(value: object) -> TypeGuard[str]:
 
 
 def _rule_id(value: object) -> TypeGuard[str]:
-    return _text(value, 64) and value.isascii()
+    return _code(value) and not value[0].isdigit()
 
 
 def _path(value: object) -> TypeGuard[tuple[str | int, ...]]:
@@ -79,7 +79,7 @@ def _issue(value: object, rows: int, previous: int) -> ValidationIssue:
     component, rule = item["component"], item["rule_id"]
     if not (
         _coordinates(item["field_index"], item["field"], item["code"])
-        and _path(path)
+        and (path is None or _path(path))
         and type(item["path_truncated"]) is bool
         and (component is None or _code(component))
         and (rule is None or _rule_id(rule))
@@ -88,7 +88,7 @@ def _issue(value: object, rows: int, previous: int) -> ValidationIssue:
         _invalid("issue coordinates")
     return _issue_factory()(
         row, item["field_index"], item["field"], item["code"],
-        path if path or item["path_truncated"] else None,
+        path,
         item["path_truncated"], component, rule,
     )
 

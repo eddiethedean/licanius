@@ -1,0 +1,96 @@
+//! Private native extension for Python record traversal.
+mod binding;
+mod row_engine;
+mod rows;
+
+use licanius_pyo3::{protocol, rich_text};
+use pyo3::prelude::*;
+
+mod errors {
+    use licanius_engine::EngineError;
+    pub use licanius_pyo3::errors::map_engine_error as map_core_error;
+    pub use licanius_pyo3::errors::*;
+    use pyo3::prelude::*;
+
+    pub fn invalid_option(error: EngineError) -> PyErr {
+        NativeInvalidOptionError::new_err(error.to_string())
+    }
+}
+use errors::NativeProducerError;
+
+mod reports {
+    use licanius_engine::{
+        nested::{LogicalSchema, NestedIssue},
+        predicate::Plan,
+    };
+    use pyo3::prelude::*;
+    use pyo3::types::PyList;
+
+    pub use licanius_pyo3::report::{insert_scope_issues, set_validation_report_summary};
+
+    pub fn render_failure_summary<'py, 'name>(
+        py: Python<'py>,
+        summary: &licanius_engine::FailureCounts,
+        field_name: impl Fn(usize) -> Option<&'name str>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        licanius_pyo3::report::render_summary_entries(py, summary.entries(), field_name)
+    }
+
+    pub fn render_nested_issues<'py>(
+        py: Python<'py>,
+        schema: &LogicalSchema,
+        issues: &[NestedIssue],
+        predicates: Option<&Plan>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        licanius_pyo3::report::render_nested_issues(
+            py,
+            schema,
+            schema.is_flat_host(),
+            issues,
+            |rule| predicates.expect("compiled predicate plan").id(rule),
+        )
+    }
+}
+
+#[pymodule]
+fn _records_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    use errors::*;
+    module.add_class::<binding::RecordPlan>()?;
+    module.add_function(wrap_pyfunction!(
+        licanius_pyo3::checker::check_schema_description,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        licanius_pyo3::diagnostic_path::render_issue_path,
+        module
+    )?)?;
+    module.add(
+        "NativeInvalidOptionError",
+        module.py().get_type::<NativeInvalidOptionError>(),
+    )?;
+    module.add(
+        "NativeMemoryBudgetError",
+        module.py().get_type::<NativeMemoryBudgetError>(),
+    )?;
+    module.add(
+        "NativeUnsupportedInputError",
+        module.py().get_type::<NativeUnsupportedInputError>(),
+    )?;
+    module.add(
+        "NativeProducerError",
+        module.py().get_type::<NativeProducerError>(),
+    )?;
+    module.add(
+        "NativeCountOverflowError",
+        module.py().get_type::<NativeCountOverflowError>(),
+    )?;
+    module.add(
+        "NativeLimitExceededError",
+        module.py().get_type::<NativeLimitExceededError>(),
+    )?;
+    module.add(
+        "NativeSchemaError",
+        module.py().get_type::<NativeSchemaError>(),
+    )?;
+    Ok(())
+}

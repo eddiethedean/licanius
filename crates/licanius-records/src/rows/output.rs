@@ -1,4 +1,5 @@
 //! Materialize changed rows after validation and share unchanged input objects.
+use crate::row_engine as licanius_core;
 use licanius_core::{ScalarValue, text_conversion::HostConverted};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PySlice, PyString};

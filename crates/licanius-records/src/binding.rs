@@ -1,0 +1,234 @@
+use crate::{
+    errors::{NativeInvalidOptionError, NativeUnsupportedInputError, invalid_option},
+    rows,
+};
+use licanius_engine::nested::LogicalSchema;
+use licanius_pyo3::{
+    checker::prepare_host_schema,
+    declarations::{NativeFieldDeclaration, NativePredicate, NativeStorageDeclaration},
+    host::HostSchema,
+};
+use pyo3::{
+    exceptions::PyValueError,
+    prelude::*,
+    types::{PyDict, PyList, PyString, PyTuple},
+};
+
+#[pyclass(module = "licanius_records._records_native", frozen)]
+pub struct RecordPlan {
+    schema: HostSchema,
+    keys: Vec<Py<PyString>>,
+    row_schema: rows::PreparedSchema,
+    flat_predicate_tree: Option<LogicalSchema>,
+}
+
+#[derive(Clone, Copy)]
+struct RowRequest {
+    max_errors: usize,
+    memory_budget: usize,
+    max_rows: Option<usize>,
+    coerce: bool,
+    summarize: bool,
+}
+
+#[pymethods]
+impl RecordPlan {
+    #[new]
+    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None, interval_types=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        py: Python<'_>,
+        fields: Vec<NativeFieldDeclaration>,
+        storage: Option<Vec<NativeStorageDeclaration>>,
+        scalar_rules: Option<&Bound<'_, PyList>>,
+        nested_tree: Option<&Bound<'_, PyAny>>,
+        exact_rules: Option<&Bound<'_, PyList>>,
+        predicates: Option<Vec<NativePredicate<'_>>>,
+        interval_types: Option<&Bound<'_, PyTuple>>,
+    ) -> PyResult<Self> {
+        let (schema, keys) = prepare_host_schema(
+            py,
+            fields,
+            storage,
+            scalar_rules,
+            nested_tree,
+            exact_rules,
+            predicates,
+            None,
+        )?;
+        let row_schema = rows::PreparedSchema::new(py, &schema, &keys, interval_types)?;
+        let flat_predicate_tree = schema
+            .flat_predicate_tree()
+            .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        Ok(Self {
+            schema,
+            keys,
+            row_schema,
+            flat_predicate_tree,
+        })
+    }
+
+    #[pyo3(signature = (rows, *, max_errors=100, memory_budget=67_108_864, max_rows=None, coerce=false, summarize=false))]
+    fn validate_rows(
+        &self,
+        rows: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        max_rows: Option<usize>,
+        coerce: bool,
+        summarize: bool,
+    ) -> PyResult<Py<PyDict>> {
+        self.validate(
+            rows::RowInput::Many { rows, max_rows },
+            RowRequest {
+                max_errors,
+                memory_budget,
+                max_rows,
+                coerce,
+                summarize,
+            },
+        )
+    }
+
+    #[pyo3(signature = (row, *, max_errors=100, memory_budget=67_108_864, coerce=false, summarize=false))]
+    fn validate_row(
+        &self,
+        row: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        coerce: bool,
+        summarize: bool,
+    ) -> PyResult<Py<PyDict>> {
+        self.validate(
+            rows::RowInput::Single(row),
+            RowRequest {
+                max_errors,
+                memory_budget,
+                max_rows: None,
+                coerce,
+                summarize,
+            },
+        )
+    }
+
+    #[pyo3(signature = (rows, *, max_errors=100, memory_budget=67_108_864, max_rows=None, summarize=false))]
+    fn coerce_rows(
+        &self,
+        rows: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        max_rows: Option<usize>,
+        summarize: bool,
+    ) -> PyResult<(Py<PyDict>, Option<Py<PyList>>)> {
+        let request = RowRequest {
+            max_errors,
+            memory_budget,
+            max_rows,
+            coerce: true,
+            summarize,
+        };
+        validate_count(max_errors)?;
+        self.row_schema.require_supported_rows()?;
+        let source = rows.cast_exact::<PyList>().map_err(|_| {
+            NativeUnsupportedInputError::new_err(
+                "coerce_rows requires an exact list of dictionaries",
+            )
+        })?;
+        let config = self.config(request);
+        match self.tree() {
+            Some(tree) => {
+                rows::nested::NestedRows(tree).normalize(source, request.max_rows, config)
+            }
+            None => rows::normalize(source, request.max_rows, config),
+        }
+    }
+
+    fn estimate_workspace(
+        &self,
+        py: Python<'_>,
+        mode: &str,
+        max_errors: usize,
+        summarize: bool,
+    ) -> PyResult<Py<PyDict>> {
+        validate_count(max_errors)?;
+        self.row_schema.require_supported_rows()?;
+        let mode = match mode {
+            "rows" | "rows_coerce" => rows::RowWorkspaceMode::Report,
+            "rows_output" => rows::RowWorkspaceMode::Normalize,
+            _ => {
+                return Err(NativeInvalidOptionError::new_err(
+                    "unknown records workspace mode",
+                ));
+            }
+        };
+        let data = PyDict::new(py);
+        if let Some(tree) = self.tree() {
+            let plan = rows::nested::NestedRows(tree).estimate_workspace(
+                &self.schema,
+                max_errors,
+                summarize,
+            )?;
+            data.set_item("required_bytes", plan.required_bytes)?;
+            data.set_item("report_bytes", plan.report_bytes)?;
+            data.set_item("field_view_bytes", plan.field_slot_bytes)?;
+            data.set_item("sample_bytes", plan.sample_bytes)?;
+            data.set_item("extra_sample_bytes", plan.extra_sample_bytes)?;
+            data.set_item("summary_bytes", plan.summary_bytes)?;
+            data.set_item("text_scratch_bytes", plan.text_scratch_bytes)?;
+            data.set_item("exact_arithmetic_bytes", plan.exact_arithmetic_bytes)?;
+            data.set_item("predicate_bytes", plan.predicate_bytes)?;
+            data.set_item("estimate", "exact_for_reserved_nested_vectors")?;
+        } else {
+            let plan = rows::RowWorkspaceLayout::new(&self.schema, max_errors, mode, summarize)
+                .map_err(invalid_option)?;
+            data.set_item("required_bytes", plan.required_bytes)?;
+            data.set_item("report_bytes", plan.report_bytes)?;
+            data.set_item("field_view_bytes", plan.field_slot_bytes)?;
+            data.set_item("sample_bytes", plan.sample_bytes)?;
+            data.set_item("extra_sample_bytes", plan.extra_sample_bytes)?;
+            data.set_item("summary_bytes", plan.summary_bytes)?;
+            data.set_item("text_scratch_bytes", plan.text_scratch_bytes)?;
+            data.set_item("exact_arithmetic_bytes", plan.exact_arithmetic_bytes)?;
+            data.set_item("conversion_bytes", plan.conversion_bytes)?;
+            data.set_item("estimate", "exact_for_reserved_rust_vectors")?;
+        }
+        data.set_item("effective_workers_upper_bound", 1)?;
+        data.set_item("schema_bytes", 0)?;
+        Ok(data.unbind())
+    }
+}
+
+impl RecordPlan {
+    fn tree(&self) -> Option<&LogicalSchema> {
+        self.schema.nested().or(self.flat_predicate_tree.as_ref())
+    }
+
+    fn config(&self, request: RowRequest) -> rows::RowValidationConfig<'_> {
+        self.row_schema.validation_config(
+            &self.schema,
+            &self.keys,
+            request.max_errors,
+            request.memory_budget,
+            request.summarize,
+        )
+    }
+
+    fn validate(&self, input: rows::RowInput<'_, '_>, request: RowRequest) -> PyResult<Py<PyDict>> {
+        validate_count(request.max_errors)?;
+        self.row_schema.require_supported_rows()?;
+        let config = self.config(request);
+        match self.tree() {
+            Some(tree) => rows::nested::NestedRows(tree).validate(input, config, request.coerce),
+            None => rows::validate(input, config, request.coerce),
+        }
+    }
+}
+
+fn validate_count(count: usize) -> PyResult<()> {
+    if count > u32::MAX as usize {
+        return Err(NativeInvalidOptionError::new_err(
+            "max_errors exceeds the supported u32 field and sample domain",
+        ));
+    }
+    Ok(())
+}

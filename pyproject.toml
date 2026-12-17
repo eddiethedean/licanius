@@ -23,3 +23,4 @@ manifest-path = "crates/licanius-python/Cargo.toml"
 python-source = "python"
 module-name = "licanius._native"
 features = ["pyo3/abi3-py311"]
+include = [{ path = "crates/licanius-records/src/rows/*.rs", format = "sdist" }]
