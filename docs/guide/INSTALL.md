@@ -4,7 +4,7 @@ Use standard GIL-enabled CPython. The base installation includes the pure Python
 
 Once the release is published, the standard commands install the interface and matching adapter wheels from PyPI. If a compatible wheel is unavailable, [build from the source archives](#build-from-source). For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
 
-These commands target 0.12.0. Check the [publication status and artifact links](../releases/0.12.0.md#publication).
+These commands target 0.12.0. Public artifact links and checksums are pending verification. See the [publication record](../releases/0.12.0.md#publication).
 
 ## Install in a virtual environment
 
@@ -54,6 +54,16 @@ python -c "from importlib.metadata import version; import licanius, pyarrow; pri
 
 Expected output is `0.12.0 23.0.1`. [Validate an Arrow table](QUICKSTART.md#arrow-tables) · [Check a sequence across batches](DATASETS.md)
 
+### Use a direct Arrow producer
+
+With a compatible CPU C Data or C Stream producer such as Polars, install the matching Arrow adapter directly. This works for validation, metadata checks and report-only text conversion. Install PyArrow as well to return typed tables.
+
+~~~bash
+python -m pip install --only-binary=:all: "licanius==0.12.0" "licanius-arrow==0.12.0"
+~~~
+
+[Polars example](ARROW.md#validate-a-polars-dataframe)
+
 ## Tested compatibility
 
 Licanius publishes `cp311-abi3` wheels for standard CPython 3.11 and later. Release CI exercises 3.11 and 3.14 on the selected Arrow-capable wheel targets and uses native 3.14 on Windows ARM64. The broader project test matrix covers standard CPython 3.11–3.14. The stable ABI describes wheel compatibility. Free-threaded CPython, PyPy, other interpreters, and later CPython minors are outside this release's tested scope.
@@ -83,7 +93,7 @@ Compatible CPU C Data or C Stream producers can also work. Test the actual produ
 
 Use a fresh virtual environment. Install [rustup](https://rustup.rs/) with Rust 1.96 and a host linker. On macOS use Xcode Command Line Tools. On Linux use your distribution's C toolchain and linker. On Windows use the matching MSVC Build Tools and a Windows SDK. Check `rustc --version` and `cargo --version` before building.
 
-Get `licanius-0.12.0.tar.gz` and `licanius_records-0.12.0.tar.gz` from the [release artifacts](../releases/0.12.0.md#publication). Build the base pair and install it with the same interpreter.
+Once the [release artifacts](../releases/0.12.0.md#publication) are verified, download `licanius-0.12.0.tar.gz` and `licanius_records-0.12.0.tar.gz`. Build the base pair and install it with the same interpreter.
 
 ~~~bash
 python -m pip wheel --no-deps --wheel-dir wheelhouse licanius-0.12.0.tar.gz licanius_records-0.12.0.tar.gz
@@ -95,7 +105,9 @@ Build the matching JSON or Arrow source distribution in the same way when needed
 
 ## Install from a verified wheelhouse
 
-Collect the pure Python interface wheel and the records wheel for the destination's platform. Add the optional adapter and producer wheels used by the selected route. Compare each downloaded wheel's SHA-256 with the exact filename in the [distribution manifest](../releases/0.12.0.md#publication). To install the base pair with pip's hash checking, save these lines in `requirements-verified.txt` using the matching digest for each wheel.
+The public 0.12.0 distribution manifest and checksums are pending verification. Use the [publication record](../releases/0.12.0.md#publication) to find the verified files when they are available.
+
+Collect the interface wheel and the records wheel for the destination's platform. Add the optional adapter and producer wheels for your route. Compare each wheel's SHA-256 with the digest for its exact filename. To install the base pair with pip's hash checking, save these lines in `requirements-verified.txt` and replace each placeholder with its verified digest.
 
 ~~~text
 licanius==0.12.0 --hash=sha256:<verified-interface-digest>

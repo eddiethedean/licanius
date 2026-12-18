@@ -1,6 +1,6 @@
 # Validate Arrow data
 
-`validate_many` validates matching existing CPU Arrow buffers without reconstructing arrays. PyArrow is optional; installing it is only necessary if you use it as your producer.
+`validate_many` validates matching existing CPU Arrow buffers without reconstructing arrays. Use the [Arrow extra](INSTALL.md#arrow-tables-batches-and-streams) for PyArrow input or typed output. For report-only validation with another compatible producer, [install the Arrow adapter directly](INSTALL.md#use-a-direct-arrow-producer).
 
 ```python
 import pyarrow as pa
@@ -180,7 +180,11 @@ The same declaration accepts logical scalar values on the Python-record path. In
 
 ## Validate a Polars DataFrame
 
-This example uses Polars 1.39.3. Install it alongside Licanius using `python -m pip install --only-binary=:all: "polars==1.39.3"`. It checks the CPU Arrow stream exported by Polars. The example uses explicit unsigned-width storage and needs no Python PyArrow installation.
+Install the matching Arrow adapter with Polars 1.39.3. The example checks the CPU Arrow stream exported by Polars and runs without PyArrow.
+
+~~~bash
+python -m pip install --only-binary=:all: "licanius==0.12.0" "licanius-arrow==0.12.0" "polars==1.39.3"
+~~~
 
 ~~~python
 from typing import Annotated

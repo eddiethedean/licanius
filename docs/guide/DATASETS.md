@@ -6,7 +6,7 @@ Use `SequenceStep` to detect a missing event, `Monotonic` to catch a timestamp m
 
 ## Reconcile account events
 
-[Install Licanius and PyArrow](INSTALL.md#arrow-tables-batches-and-streams) to run this example.
+[Install the Arrow extra](INSTALL.md#arrow-tables-batches-and-streams) to run this example.
 
 Account 7 spans two batches. Its sequence jumps from 11 to 13 and its charges total 11 cents against a limit of 10. Account 8 has only one event. The sequence is global across accounts. The counts and totals restart for each account.
 
@@ -92,6 +92,6 @@ Within a row, predicates and ordinary validation keep their existing order. Next
 
 ## Integrate with a pipeline
 
-Use strict CPU Arrow input. A schema with dataset rules rejects Python records, JSON and Arrow text conversion with `UnsupportedInputError`. For explicit conversion, first use a separate schema without dataset rules, then validate the successful typed output. A successful `check_schema` only establishes metadata compatibility.
+Use strict CPU Arrow input. For a schema with dataset rules, Python records, JSON and Arrow text conversion return a report with `status="unsupported"` before reading the source. Normalization returns `(report, None)`. Call `report.raise_for_errors()` to raise `UnsupportedOperationError` for this result. For explicit conversion, first use a separate schema without dataset rules, then validate the successful typed output. A successful `check_schema` only establishes metadata compatibility.
 
 Ordered scans use one effective worker on nonempty input and zero on empty input. Use `estimate_workspace(mode="arrow")` with the validation options. The active state and capped details stay bounded as the number of groups grows. A batch limit or producer failure raises an exception and returns no partial report. [Memory and limits](RESOURCES.md) · [Arrow ownership](ARROW.md#input-and-ownership) · [API reference](../API.md#ordered-dataset-rules)

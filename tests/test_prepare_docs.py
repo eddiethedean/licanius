@@ -76,9 +76,13 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     publication = (destination / f"docs/releases/{version}.md").read_text(encoding="utf-8").split(
         "\n## Publication\n", 1
     )[1]
-    assert f"https://github.com/eddiethedean/licanius/releases/tag/v{version}" in publication
-    assert f"https://pypi.org/pypi/licanius/{version}/json" in publication
     assert "`manifest.json`" in publication and "`digests.sha256`" in publication
+    if "The public release links and artifact checksums are pending verification." in publication:
+        for project in ("licanius", "licanius-records", "licanius-json", "licanius-arrow"):
+            assert f"`{project}`" in publication
+    else:
+        assert f"https://github.com/eddiethedean/licanius/releases/tag/v{version}" in publication
+        assert f"https://pypi.org/pypi/licanius/{version}/json" in publication
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
     for heading, previous_slug in (
         ("Python records", "quick-start"),
@@ -390,10 +394,10 @@ def test_reference_documents_all_public_names_and_report_fields():
         if name == "check_schema":
             assert len(blocks) == 1
         elif name == "validate_json":
-            assert tabs == ["0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"]
+            assert tabs == ["0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"]
             assert len(blocks) == 1
         elif name == "coerce_json":
-            assert tabs == ["0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0", "0.6.0"]
+            assert tabs == ["0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0", "0.6.0"]
             assert len(blocks) == 2
             assert "large_string_cache" not in blocks[1]
         elif name == "estimate_workspace":
@@ -404,7 +408,7 @@ def test_reference_documents_all_public_names_and_report_fields():
             assert "workers=" not in blocks[4]
             assert "summarize=" not in blocks[4]
         else:
-            assert tabs == ["0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
+            assert tabs == ["0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
             assert len(blocks) == 2
             assert "workers=" not in blocks[1]
             assert "summarize=" not in blocks[1]

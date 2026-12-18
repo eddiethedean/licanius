@@ -17,13 +17,13 @@ Licanius 0.12.0 splits the Python interface from the format adapters. Records in
 
 ## Install
 
-Check the publication status for 0.12.0 artifacts and platform availability. [Publication status](https://licanius.readthedocs.io/en/v0.12.0/docs/releases/0.12.0/#publication) · [Platform support](https://licanius.readthedocs.io/en/v0.12.0/docs/guide/INSTALL/#tested-compatibility)
+These commands target 0.12.0. Public artifact links and checksums are pending verification. [Publication status](https://licanius.readthedocs.io/en/v0.12.0/docs/releases/0.12.0/#publication) · [Platform support](https://licanius.readthedocs.io/en/v0.12.0/docs/guide/INSTALL/#tested-compatibility)
 
 ```bash
 python -m pip install --only-binary=:all: "licanius==0.12.0"
 ```
 
-Use regular CPython 3.11 or later. The base install includes the native records adapter, including on native Windows ARM64. Use the JSON extra for raw JSON. The Arrow extra installs the Arrow adapter and PyArrow for the Arrow examples. If a compatible Licanius wheel is unavailable, [build from the source archive](https://licanius.readthedocs.io/en/v0.12.0/docs/guide/INSTALL/#build-from-source).
+Use regular CPython 3.11 or later. The base install includes the native records adapter, including on native Windows ARM64. Use `licanius[json]` for raw JSON, `licanius[arrow]` for the PyArrow examples, or both extras to run every example. If a compatible Licanius wheel is unavailable, [build from the source archive](https://licanius.readthedocs.io/en/v0.12.0/docs/guide/INSTALL/#build-from-source).
 
 ```bash
 python -m pip install --only-binary=:all: "licanius[arrow,json]==0.12.0" "pyarrow==23.0.1"
@@ -92,7 +92,7 @@ Row 2 is the first event after the gap. Row numbers start at zero and span the w
 
 ## Compare fields in an order
 
-Use an item predicate to check that each product ships no more than the ordered quantity. This example needs only Licanius.
+Use an item predicate to check that each product ships no more than the ordered quantity. Install the [JSON extra](https://licanius.readthedocs.io/en/v0.12.0/docs/guide/INSTALL/#raw-json) to run this example.
 
 ```python
 import licanius as lc
@@ -129,7 +129,7 @@ Reuse the schema with Python records or compatible Arrow data. Use a row predica
 
 ## Nested validation
 
-Install Licanius and PyArrow to run all three checks. The [nested quickstart](https://licanius.readthedocs.io/en/v0.12.0/docs/guide/QUICKSTART/#nested-records) uses only Licanius for Python and JSON.
+Install `licanius[arrow,json]` to run all three checks. The [nested quickstart](https://licanius.readthedocs.io/en/v0.12.0/docs/guide/QUICKSTART/#nested-records) needs only `licanius[json]` for Python records and JSON.
 
 Use another `ValidationModel` or a required-key `TypedDict` for a fixed object shape. Use `list[T]` for a homogeneous list, including lists of structs, lists of lists, and nullable items. The same compiled schema checks all three inputs below.
 
@@ -265,7 +265,7 @@ Validation is strict by default. Use `validate_rows(..., coerce=True)` to check 
 
 ## <a name="flat-json"></a>JSON records
 
-The JSON API takes exact built-in `bytes` containing one UTF-8 JSON array of records. `validate_json` scans the bytes directly and returns a report for flat or nested records. Use `coerce=True` to check conversion, or `coerce_json` to return normalized dictionaries after the whole document passes.
+Install the [JSON extra](https://licanius.readthedocs.io/en/v0.12.0/docs/guide/INSTALL/#raw-json). The JSON API takes exact built-in `bytes` containing one UTF-8 JSON array of records. `validate_json` scans the bytes directly and returns a report for flat or nested records. Use `coerce=True` to check conversion, or `coerce_json` to return normalized dictionaries after the whole document passes.
 
 ```python
 from typing import Annotated
@@ -351,6 +351,10 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
+Benchmarks for the released 0.12.0 artifacts are pending verification. The [0.12.0 release review](https://licanius.readthedocs.io/en/v0.12.0/docs/releases/0.12.0/) records comparisons for earlier candidates.
+
+### Earlier benchmarks
+
 The source-built 0.11.0 candidate checked **1 million ordered Arrow events in 43.258 ms** on macOS ARM64. It found 244 sequence gaps and 15 incorrect group totals and retained the first 100 issues. With one worker and the same cap, the scan reserved **61,368 managed bytes** at 100K, 1M, and 5M rows. [Workload and measurements](https://licanius.readthedocs.io/en/v0.12.0/docs/releases/0.11.0/#benchmark-evidence) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.12.0/benchmarks/#phase-011-ordered-arrow-datasets)
 
 | 0.9.0 UTF-8 to UInt64 workload | Median |
@@ -363,11 +367,11 @@ On macOS ARM64 with CPython 3.11.14 and PyArrow 23.0.1, the 0.9.0 qualification 
 ## <a name="why-licanius"></a>Reports and memory
 
 - **Choose the amount of detail.** `max_errors` is the number of diagnostics to keep. Set it to zero for counts without details. On Python record and Arrow calls, add `summarize=True` for exact counts by field and error code at any cap.
-- **Use report indices with care.** One row can contribute several issues. When `report.truncated` is true, the retained indices can omit invalid rows. Call `report.raise_for_errors()` if your pipeline should raise on invalid data.
+- **Use report indices with care.** One row can contribute several issues. When `report.truncated` is true, the retained indices can omit invalid rows. Use `report.valid` to accept a completed, valid scan. Call `report.raise_for_errors()` to raise for findings or a capability gap.
 - **Set a native workspace budget.** `memory_budget` defaults to 64 MiB. Use `estimate_workspace` with the same mode, cap, summary setting, and Arrow worker ceiling as validation. Input buffers, Python report objects, normalized output, and runtime allocations contribute separately to process memory.
 - **Bound input consumption.** Use `max_rows` for a record iterable or `max_batches` for Arrow. A generic source can yield one extra item as a limit probe.
 
-Above a cap of 1,024, flat Arrow calls use one call-wide buffer for cell findings. Row predicates and dataset rules each add a separate capped buffer on flat Arrow inputs. A capability gap returns an unsupported report. Schema mismatches, unsupported inputs and exceeded limits raise exceptions. [Memory, limits and diagnostics](https://licanius.readthedocs.io/en/v0.12.0/docs/guide/RESOURCES/) · [API reference](https://licanius.readthedocs.io/en/v0.12.0/docs/API/)
+Above a cap of 1,024, flat Arrow calls use one call-wide buffer for cell findings. Row predicates and dataset rules each add a separate capped buffer on flat Arrow inputs. A validation capability gap returns a report with `status="unsupported"` and `error_count=None` before reading the source. Schema mismatches, unsupported input representations and exceeded limits raise exceptions. [Memory, limits and diagnostics](https://licanius.readthedocs.io/en/v0.12.0/docs/guide/RESOURCES/) · [API reference](https://licanius.readthedocs.io/en/v0.12.0/docs/API/)
 
 Regex uses a reserved search workspace. Python regex and format checks can also reserve bounded UTF-8 scratch. The benchmarks report managed workspace, producer buffers, and process RSS separately. A native allocation probe also measures peak compilation memory and checks workspace reuse during regex scanning. [Text and binary benchmarks](https://licanius.readthedocs.io/en/v0.12.0/docs/BENCHMARKS/#text-and-binary-workloads) · [Native allocation measurements](https://licanius.readthedocs.io/en/v0.12.0/docs/releases/phase-0.5-candidate/#native-allocation-follow-up)
 

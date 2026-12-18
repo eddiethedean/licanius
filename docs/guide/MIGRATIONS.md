@@ -18,7 +18,7 @@ Pin the installed version and compare reports on representative input before cha
 
 ## Upgrade from 0.11.0
 
-The 0.12 candidate installs the pure Python interface and the native records adapter together. Select the extras that match your inputs and regenerate your lockfile. Use the same candidate version for all Licanius distributions.
+Licanius 0.12.0 installs the pure Python interface and native records adapter together. Select the extras that match your inputs and regenerate your lockfile. Use matching versions for all Licanius distributions.
 
 | Inputs or output | Requirement |
 |---|---|
@@ -28,10 +28,10 @@ The 0.12 candidate installs the pure Python interface and the native records ada
 | All three formats | `licanius[arrow,json]` |
 | Direct Arrow C Data or C Stream producer | Matching `licanius` and `licanius-arrow` |
 
-Test in a clean environment. Place the four Licanius wheels for your platform and a compatible PyArrow wheel in the verified wheel directory before installing.
+Test in a clean environment. For an offline installation of all three routes, place the four Licanius wheels for your platform and a compatible PyArrow wheel in your [verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse).
 
 ```bash
-python -m pip install --no-index --find-links ./candidate-wheels 'licanius[arrow,json]==0.12.0'
+python -m pip install --no-index --find-links ./wheelhouse 'licanius[arrow,json]==0.12.0'
 ```
 
 Your existing format-specific methods delegate to the corresponding typed accessors. Pass an explicit mode when estimating workspace. For an old call to `schema.estimate_workspace()`, use `schema.estimate_workspace(mode="arrow")`. Use the same cap, worker and conversion options as the scan.
@@ -65,18 +65,25 @@ assert report.status == "unsupported"
 assert report.unsupported == decision.reason
 assert report.error_count is None
 assert next(source) == {"qty": 3}
+
+try:
+    report.raise_for_errors()
+except lc.UnsupportedOperationError as exc:
+    assert exc.report is report
+else:
+    raise AssertionError("Expected an unsupported operation")
 ```
 
-Use `report.valid` when accepting completed validation. Use `report.raise_for_errors()` to raise `ValidationError` for findings or `UnsupportedOperationError` for a capability gap. Both exceptions carry the report. A missing package raises `ImportError` and names its extra. Dropping an optional adapter leaves the other installed routes available after restarting the application.
+Use `report.valid` when accepting data. An unsupported report has `error_count=None` and an empty `errors` tuple. Use `report.raise_for_errors()` to raise `ValidationError` for findings or `UnsupportedOperationError` for a capability gap. Both exceptions carry the report. A missing package raises `ImportError` and names its extra. Dropping an optional adapter leaves the other installed routes available after restarting the application.
 
-The interface restores trusted reports saved with 0.11. Rendered paths now quote non-ASCII field names in brackets. Use the typed `issue.path` tuple when reading diagnostic coordinates programmatically. To roll back in a fresh environment, install your pinned 0.11.0 wheel. For an environment that already contains the candidate, remove the split distributions before installing the older version.
+The interface restores trusted reports saved with 0.11. Rendered paths now quote non-ASCII field names in brackets. Use the typed `issue.path` tuple when reading diagnostic coordinates programmatically. To roll back in a fresh environment, install your pinned 0.11.0 wheel. For an environment that already contains 0.12.0, remove the split distributions before installing the older version.
 
 ```bash
 python -m pip uninstall licanius licanius-records licanius-json licanius-arrow
 python -m pip install 'licanius==0.11.0'
 ```
 
-[Adapter contract and method mapping](../ADAPTERS.md) · [0.12 candidate evidence](../releases/0.12.0-candidate.md)
+[Adapter contract and method mapping](../ADAPTERS.md) · [0.12.0 release review](../releases/0.12.0.md)
 
 ## Upgrade from 0.10.0
 

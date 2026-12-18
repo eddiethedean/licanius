@@ -5,7 +5,7 @@ This page describes the Licanius 0.12.0 interfaces and links to publication evid
 | Area | Interface and evidence |
 |---|---|
 | Python | The documented `licanius` declarations, compiled methods, reports, and exceptions are the public Python interface. Use the installed release's [API reference](../API.md) and [input matrix](INPUTS.md). |
-| Rust | Pin `licanius-core` and its matching Arrow Rust types. Use the [versioned Rust reference](RUST.md). `licanius-python` builds the Python binding. |
+| Rust | Pin `licanius-core` and its matching Arrow Rust types. Use the [versioned Rust reference](RUST.md). `licanius-engine` supplies shared validation. The 0.11 series used `licanius-python` for its combined binding. |
 | Runtimes and producers | The [install matrix](INSTALL.md#tested-compatibility) distinguishes tested interpreters and producer combinations from the wheel tags. |
 | Diagnostics | Use documented codes and fields when automating handling. Human-readable exception messages can include producer text. Match the report or exception contract of your pinned release. |
 | Changes before 1.0 | Review the changelog and [migration notes](MIGRATIONS.md), pin a version, and test upgrades on representative inputs. The roadmap defines the project's [conditions for considering 1.0](../../ROADMAP.md#full-arrow-type-coverage-before-10). |
@@ -14,7 +14,7 @@ The project currently provides public issue triage and a [security reporting rou
 
 ## Verify release artifacts
 
-Use the publication record for the version you install. See the [0.12.0 release files and checksums](../releases/0.12.0.md#publication), [0.11.0 release files and checksums](../releases/0.11.0.md#publication), [0.10.0 release files and checksums](../releases/0.10.0.md#publication) or the [0.9.0 publication record](../releases/0.9.0.md#publication). Compare the downloaded file's SHA-256 for the exact filename before installing from a [verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse).
+Use the publication record for the version you install. See the [0.12.0 publication status](../releases/0.12.0.md#publication), [0.11.0 release files and checksums](../releases/0.11.0.md#publication), [0.10.0 release files and checksums](../releases/0.10.0.md#publication) or the [0.9.0 publication record](../releases/0.9.0.md#publication). Compare the downloaded file's SHA-256 for the exact filename before installing from a [verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse).
 
 Earlier verification records include the [0.7.0 publication record](../releases/0.7.0.md#publication) and the [0.6.0 publication record](../releases/0.6.0.md#publication).
 
