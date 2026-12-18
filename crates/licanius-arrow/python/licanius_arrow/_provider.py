@@ -4,6 +4,8 @@ from functools import cache
 
 from . import _arrow_native as _native
 
+check_schema_description = _native.check_schema_description
+
 
 def _plan(schema):
     scalar = [dict(rule) if rule is not None else None for rule in schema.scalar_rules]

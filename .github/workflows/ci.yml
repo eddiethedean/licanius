@@ -161,6 +161,20 @@ jobs:
         env:
           CANDIDATE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python scripts/adapter_release.py check dist --target ${{ matrix.name }} --native-only --expected-commit "$CANDIDATE_COMMIT"
+      - name: Compile and validate with one adapter installed
+        if: ${{ !startsWith(matrix.name, 'musllinux-') }}
+        shell: bash
+        run: |
+          for adapter in records json arrow; do
+            python -m venv "$RUNNER_TEMP/only-$adapter"
+            if [[ -x "$RUNNER_TEMP/only-$adapter/Scripts/python.exe" ]]; then
+              only="$RUNNER_TEMP/only-$adapter/Scripts/python.exe"
+            else
+              only="$RUNNER_TEMP/only-$adapter/bin/python"
+            fi
+            "$only" -m pip install --no-index --find-links interface-dist --find-links dist "licanius-$adapter==0.13.0"
+            "$only" scripts/check_adapter_only_install.py "$adapter"
+          done
       - name: Test without PyArrow on the build interpreter
         if: ${{ !startsWith(matrix.name, 'musllinux-') }}
         shell: bash
