@@ -1,0 +1,385 @@
+"""Phase 0.13 reader-first behavior: the installed workflow, sessions, aliases,
+names modes, settings, unsupported requests and report pickling."""
+
+from __future__ import annotations
+
+import dataclasses
+import pickle
+import subprocess
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Annotated, Any
+
+import licanius as lc
+import licanius_records as records
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Order(lc.ValidationModel, extra="ignore"):
+    order_id: int
+    quantity: lc.Field = lc.Int64().where(lc.Gt(0))
+
+
+class Sequenced(lc.ValidationModel):
+    order_id: Annotated[int, lc.Alias("orderId")]
+
+
+class Lenient(lc.ValidationModel):
+    order_id: Annotated[int, lc.Alias("orderId", allow_name=True)]
+
+
+class Accepting(lc.ValidationModel):
+    order_id: Annotated[int, lc.Alias("orderId", accept=("order-id",))]
+
+
+class Item(lc.ValidationModel):
+    sku: Annotated[str, lc.Alias("SKU")]
+
+
+class Basket(lc.ValidationModel):
+    items: Annotated[list[Item], lc.Alias("lineItems")]
+
+
+def findings(report: lc.ValidationReport) -> list[tuple[Any, ...]]:
+    return [(e.row, e.field, e.code) for e in report.errors]
+
+
+# Installed workflow (docs/phases/0.13.md)
+
+
+def test_installed_workflow_records() -> None:
+    source = [{"order_id": 1, "quantity": "2", "trace": "discard"}]
+    with lc.records(source) as orders:
+        strict = orders.validate(Order)
+        assert strict.status == "invalid" and strict.error_count == 1
+        assert strict.errors[0].code == "type_mismatch"
+        report, result = orders.normalize(Order, coerce=True)
+        assert report.valid and report.rows_examined == 1
+        assert result == [{"order_id": 1, "quantity": 2}]
+    assert source == [{"order_id": 1, "quantity": "2", "trace": "discard"}]
+
+    plan = Order.compile()
+    rows = [{"order_id": 1, "quantity": 2}, {"order_id": 2, "quantity": 0}]
+    report, result = lc.records(rows).normalize(plan)
+    assert result is None and report.rows_examined == 2
+    assert report.status == "invalid" and report.error_count == 1
+    assert findings(report) == [(1, "quantity", "lower_bound")]
+
+
+def test_installed_workflow_native_readers() -> None:
+    pa = pytest.importorskip("pyarrow")
+    pytest.importorskip("licanius_json")
+    plan = Order.compile()
+    payload = b'[{"order_id":1,"quantity":2},{"order_id":2,"quantity":0}]'
+    table = pa.table({"order_id": [1, 2], "quantity": [2, 0]})
+    for reader in (lc.json(payload), lc.arrow(table)):
+        assert reader.check_support(Order).supported
+        report = reader.validate(plan)
+        assert report.rows_examined == 2 and report.error_count == 1
+        assert findings(report) == [(1, "quantity", "lower_bound")]
+
+
+def test_installed_workflow_valid_output_survives_close() -> None:
+    pa = pytest.importorskip("pyarrow")
+    pytest.importorskip("licanius_json")
+    rows = [{"order_id": 1, "quantity": 2}, {"order_id": 2, "quantity": 1}]
+    payload = b'[{"order_id":1,"quantity":2},{"order_id":2,"quantity":1}]'
+    expected = [{"order_id": 1, "quantity": 2}, {"order_id": 2, "quantity": 1}]
+    options = lc.ValidationOptions(max_workspace_bytes=8 << 20, max_errors=5)
+
+    for opts in (None, options):
+        with lc.records(iter(rows)) as reader:
+            report, result = reader.normalize(Order, options=opts)
+        assert report.valid and report.rows_examined == 2 and result == expected
+
+        reader = lc.json(bytes(payload))
+        report, result = reader.normalize(Order, options=opts)
+        del reader
+        assert report.valid and result == expected
+
+        table = pa.table({"order_id": [1, 2], "quantity": [2, 1]})
+        stream = pa.RecordBatchReader.from_batches(table.schema, table.to_batches())
+        with lc.arrow(stream) as reader:
+            report, output = reader.normalize(Order, options=opts)
+        del stream, table
+        assert report.valid and report.rows_examined == 2
+        assert output.to_pylist() == expected
+
+
+def test_installed_workflow_boundaries() -> None:
+    pa = pytest.importorskip("pyarrow")
+    pytest.importorskip("licanius_json")
+    steps = Sequenced.compile(
+        dataset_rules=(lc.SequenceStep("next", lc.FieldRef("order_id"), step=1),)
+    )
+    events = iter([{"orderId": 1}, {"orderId": 2}, {"orderId": 4}])
+    reader = lc.records(events)
+    assert not reader.check_support(steps).supported
+    report = reader.validate(steps)
+    assert report.status == "unsupported" and report.error_count is None
+    report, result = reader.normalize(Sequenced)  # the one-pass iterator is unused
+    assert report.valid and result == [{"order_id": 1}, {"order_id": 2}, {"order_id": 4}]
+
+    assert lc.record({"order_id": 1}).validate(Sequenced).errors[0].code == "forbidden_name"
+    report = lc.arrow(pa.table({"orderId": [1, 2, 4]})).validate(steps)
+    assert findings(report) == [(2, "order_id", "sequence_step")]
+
+    plan = Order.compile()
+    rows = [{"order_id": 1, "quantity": 2}, {"order_id": 2, "quantity": 0}]
+    payload = b'[{"order_id":1,"quantity":2},{"order_id":2,"quantity":0}]'
+    summary = lc.ValidationOptions(summarize=True)
+    assert lc.json(payload).validate(plan, options=summary).status == "unsupported"
+    assert lc.records(rows).validate(plan, options=summary).failure_summary is not None
+
+
+# Sessions
+
+
+def test_managed_session_rejects_reentry_and_manual_close() -> None:
+    reader = lc.records([{"order_id": 1, "quantity": 1}])
+    with reader as entered:
+        assert entered is reader and reader.is_open and reader.reusable
+        with pytest.raises(lc.ReaderStateError, match="nested"):
+            reader.__enter__()
+        with pytest.raises(lc.ReaderStateError, match="already open"):
+            reader.open()
+        with pytest.raises(lc.ReaderStateError, match="with block"):
+            reader.close()
+        assert reader.validate(Order).valid and reader.validate(Order).valid
+    assert not reader.is_open and not reader.exhausted
+    reader.open()
+    reader.close()
+    reader.close()  # idempotent once closed
+
+
+def test_one_pass_reader_is_spent_after_its_pass() -> None:
+    reader = lc.records(iter([{"order_id": 1, "quantity": 1}]))
+    assert not reader.reusable
+    with reader:
+        assert reader.validate(Order).valid
+        with pytest.raises(lc.ReaderExhaustedError, match="single pass"):
+            reader.validate(Order)
+    with pytest.raises(lc.ReaderExhaustedError):
+        reader.open()
+    assert issubclass(lc.ReaderExhaustedError, lc.ReaderStateError)
+    assert issubclass(lc.ReaderStateError, lc.LicaniusError)
+
+
+def test_producer_failure_poisons_the_session() -> None:
+    def rows():
+        yield {"order_id": 1, "quantity": 1}
+        raise RuntimeError("boom")
+
+    reader = lc.records(rows())
+    with reader:
+        with pytest.raises(lc.ProducerError):
+            reader.validate(Order)
+        assert reader.exhausted
+        with pytest.raises(lc.ReaderStateError, match="failed"):
+            reader.validate(Order)
+        assert reader.check_support(Order).supported  # inspection still works
+    assert not reader.is_open
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class Counted(records.RecordsReader):
+    rows: list[dict[str, object]]
+    log: list[str]
+    reusable = True
+    reopenable = True
+
+    @contextmanager
+    def open_source(self):
+        self.log.append("acquire")
+        try:
+            yield self.rows
+        finally:
+            self.log.append("release")
+
+
+def test_custom_source_acquired_once_per_session() -> None:
+    log: list[str] = []
+    reader = Counted([{"order_id": 1, "quantity": 1}, {"order_id": "x", "quantity": 1}], log)
+    assert reader.validate(Order).error_count == 1
+    assert log == ["acquire", "release"]
+    log.clear()
+    with reader:
+        reader.validate(Order)
+        reader.normalize(Order)
+        assert log == ["acquire"]
+    assert log == ["acquire", "release"]
+
+
+def test_custom_source_failure_leaves_no_session() -> None:
+    log: list[str] = []
+
+    @dataclasses.dataclass(frozen=True, slots=True)
+    class Broken(records.RecordsReader):
+        reusable = True
+        reopenable = True
+
+        @contextmanager
+        def open_source(self):
+            log.append("acquire")
+            raise OSError("unavailable")
+            yield
+
+    reader = Broken()
+    with pytest.raises(OSError, match="unavailable"):
+        reader.validate(Order)
+    assert log == ["acquire"] and not reader.is_open
+
+
+# Aliases and names
+
+
+def test_alias_matches_exact_key_by_default() -> None:
+    report, result = lc.record({"orderId": 1}).normalize(Sequenced)
+    assert report.valid and result == {"order_id": 1}
+    report = lc.record({"order_id": 1}).validate(Sequenced)
+    [issue] = report.errors
+    assert (issue.code, issue.field, issue.path, issue.source_name) == (
+        "forbidden_name", "order_id", ("order_id",), "order_id"
+    )
+
+
+def test_alias_allow_name_and_accept() -> None:
+    for row in ({"orderId": 1}, {"order_id": 1}):
+        report, result = lc.record(row).normalize(Lenient)
+        assert report.valid and result == {"order_id": 1}
+    report, result = lc.record({"order-id": 3}).normalize(Accepting)
+    assert report.valid and result == {"order_id": 3}
+    # Input-only alternatives are never echoed back.
+    report, result = lc.record({"order-id": 3}).normalize(Accepting, names="alias")
+    assert result == {"orderId": 3}
+
+
+def test_names_modes_on_nested_models() -> None:
+    row = {"lineItems": [{"SKU": "a"}, {"SKU": "b"}]}
+    _, python = lc.record(row).normalize(Basket)
+    _, alias = lc.record(row).normalize(Basket, names="alias")
+    assert python == {"items": [{"sku": "a"}, {"sku": "b"}]}
+    assert alias == row and alias is not row and alias["lineItems"] is not row["lineItems"]
+    with pytest.raises(lc.InvalidOptionError, match="names"):
+        lc.record(row).normalize(Basket, names="auto")
+
+
+def test_nested_paths_use_python_names() -> None:
+    report = lc.record({"lineItems": [{"SKU": "a"}, {"SKU": 2}]}).validate(Basket)
+    [issue] = report.errors
+    assert issue.field == "items" and issue.path == ("items", 1, "sku")
+    assert issue.code == "type_mismatch"
+
+
+# Settings
+
+
+def test_builtin_settings_are_frozen_and_checked() -> None:
+    settings = lc.RecordsSettings()
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        settings.formats = {}  # type: ignore[misc]
+    with pytest.raises(lc.InvalidOptionError, match="not a supported format"):
+        lc.RecordsSettings(formats={"a": "json"})
+    with pytest.raises(lc.InvalidOptionError, match="not a supported format"):
+        lc.records([], formats={"a": object()})
+    cleared = lc.RecordsSettings(formats={"a": None})
+    assert dict(cleared.formats) == {("a",): None}
+    source = {"a": None}
+    snapshot = lc.RecordsSettings(formats=source)
+    source["b"] = None
+    assert dict(snapshot.formats) == {("a",): None}
+
+
+def test_custom_settings_check_runs_on_construction_and_replace() -> None:
+    calls: list[int] = []
+
+    class Window(lc.BaseSettings):
+        lo: int = 0
+        hi: int = 10
+
+        @lc.settings_check
+        def ordered(self) -> None:
+            calls.append(1)
+            if self.lo > self.hi:
+                raise ValueError("lo above hi")
+
+    assert dataclasses.is_dataclass(Window) and Window.__dataclass_params__.frozen
+    window = Window()
+    assert len(calls) == 1
+    moved = dataclasses.replace(window, lo=5)
+    assert len(calls) == 2 and moved == Window(lo=5)
+    with pytest.raises(lc.InvalidOptionError, match="ordered"):
+        Window(lo=20)
+    with pytest.raises(lc.InvalidOptionError, match="ordered"):
+        dataclasses.replace(window, lo=50)
+    with pytest.raises(TypeError):
+        Window(1, 2)  # type: ignore[misc]
+
+
+# Unsupported requests and input checks
+
+
+def test_unsupported_request_does_not_consume_one_pass_source() -> None:
+    steps = Sequenced.compile(
+        dataset_rules=(lc.SequenceStep("next", lc.FieldRef("order_id"), step=1),)
+    )
+    consumed: list[int] = []
+
+    def rows():
+        for n in (1, 2):
+            consumed.append(n)
+            yield {"orderId": n}
+
+    reader = lc.records(rows())
+    support = reader.check_support(steps)
+    assert not support.supported and support.reason
+    for _ in range(2):
+        report = reader.validate(steps)
+        assert report.status == "unsupported" and report.unsupported is not None
+    assert consumed == []
+    assert reader.validate(Sequenced).valid and consumed == [1, 2]
+
+
+def test_json_requires_exact_bytes() -> None:
+    pytest.importorskip("licanius_json")
+    for source in ("[]", bytearray(b"[]"), memoryview(b"[]")):
+        with pytest.raises(lc.UnsupportedInputError, match="exact bytes"):
+            lc.json(source).validate(Order)  # type: ignore[arg-type]
+
+
+def test_adapter_protocol_version_is_exact() -> None:
+    from licanius_api._adapter_protocol import ADAPTER_PROTOCOL, incompatible_adapter
+
+    class Fake:
+        name = "records"
+        version: object = ADAPTER_PROTOCOL
+
+    assert ADAPTER_PROTOCOL == 2
+    assert incompatible_adapter(Fake(), "records") is None  # type: ignore[arg-type]
+    for version in (1, 3, True, 2.0):
+        fake = Fake()
+        fake.version = version
+        assert incompatible_adapter(fake, "records")  # type: ignore[arg-type]
+    assert incompatible_adapter(Fake(), "json")  # type: ignore[arg-type]
+
+
+# Reports
+
+
+def test_reports_pickle_round_trip() -> None:
+    report = lc.records([{"orderId": 1}, {"order_id": 2}]).validate(Sequenced)
+    assert report.error_count == 1
+    copy = pickle.loads(pickle.dumps(report))
+    assert copy == report
+    assert copy.errors[0].code == "forbidden_name" and copy.errors[0].row == 1
+    assert str(copy.errors[0]) == str(report.errors[0])
+
+
+def test_generated_catalog_is_current() -> None:
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "generate_catalog.py"), "--check"],
+        cwd=ROOT, check=True,
+    )
