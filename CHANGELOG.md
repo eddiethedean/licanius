@@ -2,6 +2,8 @@
 
 ## 0.12.2
 
+Published on December 18, 2026 UTC to PyPI, crates.io, and GitHub. Verification covered all 25 wheels, four Python source archives, three Rust crates, and the tagged documentation. [Publication and verified artifacts](docs/releases/0.12.2.md#publication)
+
 - Add package-specific READMEs for the Rust crates and the Records, JSON, and Arrow Python adapters. Registry builds use the new package descriptions.
 - Document the benchmark-only Node.js prototype in its crate directory. [Release notes](docs/releases/0.12.2.md)
 
