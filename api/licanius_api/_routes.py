@@ -237,26 +237,81 @@ def _issue_from_finding(translator: Translator, finding: Finding, row: int) -> V
     )
 
 
-@dataclass(slots=True)
 class _Findings:
-    """Name and embedded findings recorded by a canonical pre-pass."""
+    """Name and embedded findings from a canonical pass, with bounded retention.
 
-    issues: list[tuple[int, Finding]] = field(default_factory=list)
-    suppressed: set[tuple[int, tuple[str | int, ...]]] = field(default_factory=set)
+    Counts and per-field totals are exact. Only the first ``cap`` findings and
+    the first ``cap`` suppressed native paths are kept, in traversal order:
+    each suppressed native missing finding is paired with a finding at the same
+    path, so a native sample of ``cap`` and these prefixes give an exact merged
+    prefix of ``cap``.
+    """
+
+    __slots__ = ("cap", "issues", "suppressed", "total", "suppressed_total", "counts", "suppressed_by_field")
+
+    def __init__(self, cap: int):
+        self.cap = cap
+        self.issues: list[tuple[int, Finding]] = []
+        self.suppressed: set[tuple[int, tuple[str | int, ...]]] = set()
+        self.total = 0
+        self.suppressed_total = 0
+        self.counts: dict[tuple[int | None, DiagnosticCode], int] = {}
+        self.suppressed_by_field: dict[int | None, int] = {}
 
     def add(self, row: int, canon: Canonicalizer) -> None:
         for finding in canon.findings:
-            self.issues.append((row, finding))
+            self.total += 1
+            key = (finding.field_index, finding.code)
+            self.counts[key] = self.counts.get(key, 0) + 1
+            if len(self.issues) < self.cap:
+                self.issues.append((row, finding))
         for path in canon.suppressed:
-            self.suppressed.add((row, path))
+            self.suppressed_total += 1
+            index = canon.root.by_name[cast(str, path[0])].index
+            self.suppressed_by_field[index] = self.suppressed_by_field.get(index, 0) + 1
+            if len(self.suppressed) < self.cap:
+                self.suppressed.add((row, path))
 
 
-def _sort_key(issue: ValidationIssue) -> tuple[int, int, int]:
-    return (
-        issue.row if issue.row is not None else -1,
-        1 if issue.field_index is None else 0,
-        issue.field_index or 0,
-    )
+class _Traversal:
+    """Order issues as a row traversal visits them: declared fields in model
+    order, list items by index, then unknown keys, then row-level findings."""
+
+    __slots__ = ("root", "positions")
+
+    def __init__(self, root: StructBinding):
+        self.root = root
+        self.positions: dict[int, dict[str, int]] = {}
+
+    def _position(self, struct: StructBinding, name: str) -> int | None:
+        table = self.positions.get(id(struct))
+        if table is None:
+            table = {binding.name: index for index, binding in enumerate(struct.active)}
+            self.positions[id(struct)] = table
+        return table.get(name)
+
+    def key(self, issue: ValidationIssue) -> tuple[object, ...]:
+        row = issue.row if issue.row is not None else -1
+        if not issue.path:
+            return (row, ((2, 0),))
+        parts: list[tuple[int, int]] = []
+        struct: StructBinding | None = self.root
+        node: NodeBinding | None = None
+        for segment in issue.path:
+            if type(segment) is int:
+                parts.append((0, segment))
+                node = node.item if node is not None and node.kind == "list" else None
+                struct = node.struct if node is not None and node.kind == "struct" else None
+                continue
+            position = self._position(struct, cast(str, segment)) if struct is not None else None
+            if position is None:
+                parts.append((1, 0))
+                break
+            parts.append((0, position))
+            binding = struct.by_name[cast(str, segment)]  # type: ignore[union-attr]
+            node = binding.node
+            struct = node.struct if node is not None and node.kind == "struct" else None
+        return (row, tuple(parts))
 
 
 def _merged_report(
@@ -266,36 +321,35 @@ def _merged_report(
     native = [translator.issue(item) for item in raw.issues]
     count = raw.count
     summary = translator.summary(raw.summary) if raw.summary is not None else None
-    if findings is not None and (findings.issues or findings.suppressed):
-        kept = []
-        removed: dict[int | None, int] = {}
-        for issue in native:
-            if issue.code is DiagnosticCode.MISSING_FIELD and (issue.row, issue.path) in findings.suppressed:
-                removed[issue.field_index] = removed.get(issue.field_index, 0) + 1
-                continue
-            kept.append(issue)
-        count = count - len(findings.suppressed) + len(findings.issues)
+    if findings is not None and (findings.total or findings.suppressed_total):
+        kept = [
+            issue for issue in native
+            if not (issue.code is DiagnosticCode.MISSING_FIELD and (issue.row, issue.path) in findings.suppressed)
+        ]
+        count = count - findings.suppressed_total + findings.total
         extra = [_issue_from_finding(translator, finding, row) for row, finding in findings.issues]
-        ordered = sorted(
-            [(_sort_key(issue), 0, position, issue) for position, issue in enumerate(kept)]
-            + [(_sort_key(issue), 1, position, issue) for position, issue in enumerate(extra)],
-            key=lambda entry: (entry[0], entry[1], entry[2]),
-        )
-        native = [entry[3] for entry in ordered]
+        # Merge in traversal order, keeping native order; a finding replaces the
+        # native finding at its path, so it leads at an equal position.
+        order = _Traversal(translator.root)
+        merged: list[ValidationIssue] = []
+        position = 0
+        for issue in kept:
+            key = order.key(issue)
+            while position < len(extra) and order.key(extra[position]) <= key:
+                merged.append(extra[position])
+                position += 1
+            merged.append(issue)
+        merged.extend(extra[position:])
+        native = merged
         if summary is not None:
             counts: dict[tuple[int | None, DiagnosticCode], int] = {
                 (item.field_index, item.code): item.count for item in summary
             }
-            suppressed_by_field: dict[int | None, int] = {}
-            for row, path in findings.suppressed:
-                index = translator.root.by_name[cast(str, path[0])].index
-                suppressed_by_field[index] = suppressed_by_field.get(index, 0) + 1
-            for index, amount in suppressed_by_field.items():
-                key = (index, DiagnosticCode.MISSING_FIELD)
-                counts[key] = counts.get(key, 0) - amount
-            for _row, finding in findings.issues:
-                key = (finding.field_index, finding.code)
-                counts[key] = counts.get(key, 0) + 1
+            for index, amount in findings.suppressed_by_field.items():
+                key2 = (index, DiagnosticCode.MISSING_FIELD)
+                counts[key2] = counts.get(key2, 0) - amount
+            for key2, amount in findings.counts.items():
+                counts[key2] = counts.get(key2, 0) + amount
             summary = tuple(
                 FailureCount(index, translator.field_name(index), code, total)
                 for (index, code), total in sorted(
@@ -310,11 +364,6 @@ def _merged_report(
         execution=ExecutionStats(workers, raw.effective if raw.rows else 0, raw.backends if raw.rows else ()),
         workspace=workspace_usage(raw.managed, raw.capacities, request.budget),
     )
-
-
-def _native_cap(request: Request, findings: _Findings | None) -> int:
-    extra = len(findings.suppressed) if findings is not None else 0
-    return min(request.cap + extra, _U32 - 1)
 
 
 def _take_rows(source: Iterable[object], limit: int | None) -> list[object]:
@@ -427,7 +476,9 @@ def prepare_records(
         {"mode": estimate_mode, "max_errors": req.cap, "summarize": req.summarize}, 1,
     )
     translator = Translator(root, mode)
-    streaming = mode == "direct" and not normalize and not single
+    # A report-only scan streams rows, canonical ones included: the kernel
+    # reserves workspace before its first pull and applies the row ceiling.
+    streaming = not normalize and not single
 
     def run(source: object) -> object:
         if not streaming:
@@ -435,22 +486,31 @@ def prepare_records(
             # as the native kernel does before its first pull on a direct scan.
             _check_budget(estimate, req.budget)
         if single:
-            rows: list[object] = [source]
+            rows: Iterable[object] = [source]
         elif streaming:
-            rows = source  # type: ignore[assignment]
+            rows = cast(Iterable[object], source)
         else:
             rows = _take_rows(cast(Iterable[object], source), row_limit)
         findings: _Findings | None = None
+        failure: list[BaseException] = []
         if mode == "canonical":
             canon = Canonicalizer(root, formats)
-            findings = _Findings()
-            canonical: list[object] = []
-            for index, row in enumerate(rows):
-                canonical.append(canon.row(row))
-                if canon.findings or canon.suppressed:
-                    findings.add(index, canon)
-            rows = canonical
-        cap = _native_cap(req, findings)
+            findings = _Findings(req.cap)
+            tracked = findings
+
+            def rewrite(items: Iterable[object]) -> Iterator[object]:
+                for index, row in enumerate(items):
+                    try:
+                        value = canon.row(row)
+                    except BaseException as error:
+                        failure.append(error)
+                        raise
+                    if canon.findings or canon.suppressed:
+                        tracked.add(index, canon)
+                    yield value
+
+            rows = rewrite(rows) if streaming else list(rewrite(rows))
+        cap = req.cap
         if normalize and req.coerce:
             execute = _native(schema, mode, adapter, "coerce", {**coerce_options, "max_errors": cap})
             assert not isinstance(execute, _Rejected)
@@ -469,13 +529,19 @@ def prepare_records(
             options = {**validate_options, "max_errors": cap, "max_rows": max_rows if streaming else None}
             execute = _native(schema, mode, adapter, "validate", options)
             assert not isinstance(execute, _Rejected)
-            raw = check_data(_call(execute, rows), cap, 1)
+            try:
+                result = _call(execute, rows)
+            except Exception:
+                if failure:
+                    raise failure[0] from None
+                raise
+            raw = check_data(result, cap, 1)
             report = _merged_report(op, raw, translator, req, 1, findings)
             if not normalize:
                 return report
             if not report.valid:
                 return report, None
-            values = rows
+            values = cast(list[object], rows)
         builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes))
         if single:
             return report, builder.struct(values[0], root)
@@ -486,6 +552,25 @@ def prepare_records(
 
 # ---------------------------------------------------------------------------
 # JSON
+
+
+def _scan_json_limits(schema: CompiledSchema, req: Request, source: bytes) -> None:
+    """Run the native scanner over a document only for its limits and framing.
+
+    The direct plan reads every member, skipping unknown ones with the same
+    token, depth and record limits; its findings are discarded, since the
+    canonical pass reports names. Limits and malformed input raise.
+    """
+    try:
+        schema._wire("direct")
+    except SchemaError:
+        return
+    scan = _native(schema, "direct", "json", "validate", {
+        "max_errors": 0, "memory_budget": req.budget, "max_rows": None, "coerce": False,
+    })
+    if isinstance(scan, _Rejected):
+        return
+    _call(scan, source)
 
 
 def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prepared | UnsupportedReason:
@@ -533,6 +618,10 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
         data = source
         findings: _Findings | None = None
         if mode == "canonical":
+            # Enforce the parser limits on the original document, discarded and
+            # misspelled members included, before decoding it in Python.
+            _check_budget(estimate, req.budget)
+            _scan_json_limits(schema, req, source)
             try:
                 decoded = loads_exact(source)
             except (JsonDocumentError, ValueError, RecursionError):
@@ -542,14 +631,14 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
                 if row_limit is not None and len(decoded) > row_limit:
                     raise LimitExceededError("max_rows", row_limit)
                 canon = Canonicalizer(root, formats)
-                findings = _Findings()
+                findings = _Findings(req.cap)
                 rewritten = []
                 for index, row in enumerate(decoded):
                     rewritten.append(canon.row(row))
                     if canon.findings or canon.suppressed:
                         findings.add(index, canon)
                 data = dumps_exact(rewritten).encode("utf-8")
-        cap = _native_cap(req, findings)
+        cap = req.cap
         execute = _native(schema, mode, adapter, "validate", {**validate_options, "max_errors": cap})
         assert not isinstance(execute, _Rejected)
         raw = check_data(_call(execute, data), cap, 1)
