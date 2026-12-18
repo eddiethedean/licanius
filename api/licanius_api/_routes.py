@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import sys
 from importlib import import_module
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -29,7 +29,7 @@ from ._execution import (
     workspace_usage,
 )
 from ._generated import DiagnosticCode, DiagnosticScope, ValidationOperation
-from ._output import Builder, OutputBudget, arrow_table_cost
+from ._output import Builder, OutputBudget, arrow_batch_cost, arrow_table_cost
 from ._reports import (
     DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_OPTIONS, ExecutionStats, FailureCount, UnsupportedReason,
     ValidationIssue, ValidationOptions, ValidationReport, WorkspaceEstimate,
@@ -649,38 +649,66 @@ def _arrow_schema(pa: object, source: object) -> object:
     raise InvalidOptionError("Arrow metadata must be a pyarrow.Schema or expose __arrow_c_schema__")
 
 
-def _arrow_table(pa: object, source: object, limit: int) -> object:
-    """Read one pass of an Arrow source into a table, applying the batch ceiling."""
-    if isinstance(source, pa.Table):  # type: ignore[attr-defined]
-        batches = source.to_batches()
-        if len(batches) > limit:
-            raise LimitExceededError("max_batches", limit)
+def _arrow_reader(pa: object, source: object) -> object:
+    """Open one pass of an Arrow source as a batch reader without pulling a batch."""
+    if isinstance(source, pa.RecordBatchReader):  # type: ignore[attr-defined]
         return source
+    if isinstance(source, pa.Table):  # type: ignore[attr-defined]
+        return pa.RecordBatchReader.from_batches(source.schema, source.to_batches())  # type: ignore[attr-defined]
     if isinstance(source, pa.RecordBatch):  # type: ignore[attr-defined]
-        if limit < 1:
-            raise LimitExceededError("max_batches", limit)
-        return pa.Table.from_batches([source])  # type: ignore[attr-defined]
+        return pa.RecordBatchReader.from_batches(source.schema, [source])  # type: ignore[attr-defined]
     if hasattr(source, "__arrow_c_stream__"):
         try:
-            reader = pa.RecordBatchReader.from_stream(source)  # type: ignore[attr-defined]
+            return pa.RecordBatchReader.from_stream(source)  # type: ignore[attr-defined]
         except TypeError:
-            reader = pa.RecordBatchReader._import_from_c_capsule(source.__arrow_c_stream__())  # type: ignore[attr-defined]
-        batches = []
-        for batch in reader:
-            if len(batches) >= limit:
-                raise LimitExceededError("max_batches", limit)
-            batches.append(batch)
-        return pa.Table.from_batches(batches, schema=reader.schema)  # type: ignore[attr-defined]
+            return pa.RecordBatchReader._import_from_c_capsule(source.__arrow_c_stream__())  # type: ignore[attr-defined]
     if hasattr(source, "__arrow_c_array__"):
-        if limit < 1:
-            raise LimitExceededError("max_batches", limit)
         try:
             batch = pa.record_batch(source)  # type: ignore[attr-defined]
         except TypeError:
             schema_capsule, array_capsule = source.__arrow_c_array__()
             batch = pa.RecordBatch._import_from_c_capsule(schema_capsule, array_capsule)  # type: ignore[attr-defined]
-        return pa.Table.from_batches([batch])  # type: ignore[attr-defined]
+        return pa.RecordBatchReader.from_batches(batch.schema, [batch])  # type: ignore[attr-defined]
     raise InvalidOptionError("unsupported Arrow source")
+
+
+def _check_arrow_output(table: object, limit: int) -> None:
+    """Charge a whole Arrow result: table, batches, arrays, names and buffers."""
+    OutputBudget(limit).charge(arrow_table_cost(table))
+
+
+def _schema_finding_bound(arrow_schema: object, root: StructBinding) -> int:
+    """An upper bound on metadata findings: two per Arrow node or model node."""
+    def arrow_nodes(data_type: object, depth: int) -> int:
+        if depth > 64:
+            return 0
+        value_field = getattr(data_type, "value_field", None)
+        if value_field is not None:
+            # A list type also reports its value as a field; count it once.
+            return 1 + arrow_nodes(value_field.type, depth + 1)
+        count = 0
+        for index in range(getattr(data_type, "num_fields", 0)):
+            count += 1 + arrow_nodes(data_type.field(index).type, depth + 1)  # type: ignore[attr-defined]
+        return count
+
+    def model_nodes(struct: StructBinding, depth: int) -> int:
+        if depth > 64:
+            return 0
+        count = 0
+        for binding in struct.active:
+            count += 1
+            node: NodeBinding | None = binding.node
+            while node is not None and node.kind == "list":
+                count += 1
+                node = node.item
+            if node is not None and node.struct is not None:
+                count += model_nodes(node.struct, depth + 1)
+        return count
+
+    nodes = 0
+    for field in arrow_schema:  # type: ignore[attr-defined]
+        nodes += 1 + arrow_nodes(field.type, 0)
+    return min(2 * (nodes + model_nodes(root, 0)) + 1, _U32 - 1)
 
 
 def _rename_type(pa: object, data_type: object, node: NodeBinding, names: Names, mode: WireMode) -> object:
@@ -725,7 +753,11 @@ def _project_arrow(pa: object, table: object, root: StructBinding, mode: WireMod
         data_type = _rename_type(pa, source_field.type, by_key[key].node, names, mode)
         column = table.column(index)  # type: ignore[attr-defined]
         if data_type != source_field.type:
-            column = column.cast(data_type)
+            # Renaming changes only field names, so view each chunk zero-copy.
+            # A cast would match struct children by name and drop their values.
+            column = pa.chunked_array(  # type: ignore[attr-defined]
+                [chunk.view(data_type) for chunk in column.chunks], type=data_type,
+            )
         columns.append(column)
         fields.append(source_field.with_name(out).with_type(data_type))
     return pa.Table.from_arrays(columns, schema=pa.schema(fields))  # type: ignore[attr-defined]
@@ -778,7 +810,9 @@ def prepare_arrow(
     # Arrow always validates with native names. A top-level pre-binding maps
     # accepted spellings to them and reports rejected names at schema scope.
     mode: WireMode = "direct"
-    rebind = not root.direct_ok
+    # Any top-level alias binds column names in Python first, so accepted and
+    # rejected spellings are resolved at schema binding for every detail cap.
+    rebind = not root.direct_ok or any(binding.alias is not None for binding in root.active)
     workers = cast(int, getattr(settings, "workers", 1))
     max_batches = getattr(settings, "max_batches", None)
     normalize = op is ValidationOperation.NORMALIZE
@@ -813,7 +847,7 @@ def prepare_arrow(
         else:
             execute = _native(schema, mode, adapter, "validate_text", options)
     else:
-        options = {**common, "max_batches": max_batches if not normalize else None, "workers": workers,
+        options = {**common, "max_batches": batch_limit, "workers": workers,
                    "summarize": req.summarize}
         execute = _native(schema, mode, adapter, "validate", options)
     if isinstance(execute, _Rejected):
@@ -831,225 +865,291 @@ def prepare_arrow(
     def translator(source_names: dict[str, str] | None = None) -> Translator:
         return Translator(root, mode, source_names=source_names)
 
-    def bind(pa: object, arrow_schema: object) -> _ArrowBinding:
+    aliases = schema._wire(mode).description.annotation_aliases
+
+    def bind(arrow_schema: object) -> _ArrowBinding:
         return _ArrowBinding(root, list(arrow_schema.names))  # type: ignore[attr-defined]
 
-    def rename(pa: object, table: object, binding: _ArrowBinding) -> object:
-        selected = table.select(binding.indices)  # type: ignore[attr-defined]
-        return selected.rename_columns(binding.names)
+    def renamed_schema(pa: object, arrow_schema: object, names: _ArrowBinding) -> object:
+        return pa.schema([  # type: ignore[attr-defined]
+            arrow_schema.field(index).with_name(name)  # type: ignore[attr-defined]
+            for index, name in zip(names.indices, names.names)
+        ])
 
-    def name_issues(names: _ArrowBinding) -> list[ValidationIssue]:
+    def name_issues(names: _ArrowBinding) -> tuple[list[ValidationIssue], frozenset[int]]:
+        """Schema findings from binding, and the fields whose column they removed."""
         tr = translator()
         issues = []
+        replaced: set[int] = set()
         for code, binding, source_name, index in names.issues:
             assert binding.index is not None
             issues.append(tr._make(
                 DiagnosticScope.SCHEMA, code, None, binding.name, binding.index, (binding.name,), False,
                 source_name=source_name, source_index=index,
             ))
-        return issues
+            if code is DiagnosticCode.FORBIDDEN_NAME and binding.key(mode) not in names.source_names:
+                replaced.add(binding.index)
+        return issues, frozenset(replaced)
 
-    def metadata_report(
-        arrow_schema: object, extra: list[ValidationIssue], source_names: dict[str, str],
-        budget: int | None = None,
-    ) -> ValidationReport:
-        cap = min(req.cap + 0, _U32 - 1)
-        check = _native(schema, mode, adapter, "check_schema",
-                        {"max_errors": cap, "memory_budget": req.budget if budget is None else budget})
-        assert not isinstance(check, _Rejected)
-        raw = check_metadata(_call(check, arrow_schema), cap)
-        tr = translator(source_names)
-        issues = [tr.schema_issue(item, schema._wire(mode).description.annotation_aliases) for item in raw.issues]
-        issues, native_count = _forbidden_schema_names(root, tr, issues, raw.count)
-        merged = issues + extra
-        if extra:
-            merged.sort(key=lambda issue: (issue.field_index is None, issue.field_index or 0))
-        count = native_count + len(extra)
-        if count == 0 and op is not ValidationOperation.CHECK_SCHEMA:
-            return None  # type: ignore[return-value]
-        summary = None
-        if req.summarize:
-            counts: dict[tuple[int | None, DiagnosticCode], int] = {}
-            for issue in merged:
-                group = (issue.field_index, issue.code)
-                counts[group] = counts.get(group, 0) + 1
-            if count == len(merged):
-                summary = tuple(
-                    FailureCount(index, tr.field_name(index), code, total)
-                    for (index, code), total in sorted(
-                        counts.items(), key=lambda entry: (entry[0][0] is None, entry[0][0] or 0, entry[0][1].value)
-                    )
-                )
-            else:
-                summary = None
-        if req.summarize and summary is None:
-            # Metadata findings beyond the retained cap cannot be grouped exactly.
-            check_all = _native(schema, mode, adapter, "check_schema", {"max_errors": _U32 - 1, "memory_budget": req.budget})
-            assert not isinstance(check_all, _Rejected)
-            full = check_metadata(_call(check_all, arrow_schema), _U32 - 1)
-            everything = [tr.schema_issue(item, schema._wire(mode).description.annotation_aliases) for item in full.issues] + extra
-            counts = {}
-            for issue in everything:
-                key = (issue.field_index, issue.code)
-                counts[key] = counts.get(key, 0) + 1
-            summary = tuple(
-                FailureCount(index, tr.field_name(index), code, total)
-                for (index, code), total in sorted(
-                    counts.items(), key=lambda entry: (entry[0][0] is None, entry[0][0] or 0, entry[0][1].value)
-                )
-            )
-        return ValidationReport._metadata(
-            op, count, tuple(merged[:req.cap]), summary, max_errors=req.cap, summarize=req.summarize,
-            requested_workers=workers, workspace=workspace_usage(raw.managed, raw.capacities, req.budget),
-        )
-
-    def run_metadata(arrow_schema: object) -> ValidationReport:
-        if not rebind and not req.coerce:
-            return metadata_report(arrow_schema, [], {})
-        pa = _pyarrow()
-        arrow_schema = _arrow_schema(pa, arrow_schema)
-        if rebind:
-            names = bind(pa, arrow_schema)
-            renamed = pa.schema([arrow_schema.field(index).with_name(name) for index, name in zip(names.indices, names.names)])  # type: ignore[attr-defined]
-            return metadata_report(renamed, name_issues(names), names.source_names)
-        if req.coerce and layouts:
-            return _text_metadata(arrow_schema)
-        return metadata_report(arrow_schema, [], {})
-
-    def _text_metadata(arrow_schema: object) -> ValidationReport:
-        pa = _pyarrow()
-        # Check text columns for exact string layouts and the rest natively.
-        text_keys = dict(layouts or ())
-        names = list(arrow_schema.names)  # type: ignore[attr-defined]
-        tr = translator()
-        extra: list[ValidationIssue] = []
-        for binding in root.active:
-            key = binding.key(mode)
-            layout = text_keys.get(key)
-            if layout is None or key not in names:
-                continue
-            index = names.index(key)
-            actual = arrow_schema.field(index).type  # type: ignore[attr-defined]
-            wanted = pa.string() if layout == "Utf8" else pa.large_string()  # type: ignore[attr-defined]
-            if actual != wanted:
-                assert binding.index is not None
-                extra.append(tr._make(
-                    DiagnosticScope.SCHEMA, DiagnosticCode.PHYSICAL_TYPE, None, binding.name, binding.index,
-                    (binding.name,), False, source_name=key, source_index=index,
-                    expected_type=str(wanted), actual_type=str(actual),
-                ))
-        keep = [index for index, name in enumerate(names) if name not in text_keys]
-        reduced = pa.schema([arrow_schema.field(index) for index in keep])  # type: ignore[attr-defined]
-        cap = min(req.cap + len(text_keys), _U32 - 1)
-        check = _native(schema, mode, adapter, "check_schema", {"max_errors": _U32 - 1, "memory_budget": req.budget})
-        assert not isinstance(check, _Rejected)
-        raw = check_metadata(_call(check, reduced), _U32 - 1)
-        issues = [
-            tr.schema_issue(item, schema._wire(mode).description.annotation_aliases) for item in raw.issues
-        ]
-        issues = [
-            issue for issue in issues
-            if not (issue.code is DiagnosticCode.MISSING_FIELD and issue.field is not None
-                    and root.by_name[issue.field].key(mode) in text_keys and root.by_name[issue.field].key(mode) in names)
-        ]
-        merged = sorted(issues + extra, key=lambda issue: (issue.field_index is None, issue.field_index or 0))
-        del cap
-        summary = None
-        if req.summarize:
-            counts: dict[tuple[int | None, DiagnosticCode], int] = {}
-            for issue in merged:
-                group = (issue.field_index, issue.code)
-                counts[group] = counts.get(group, 0) + 1
-            summary = tuple(
-                FailureCount(index, tr.field_name(index), code, total)
-                for (index, code), total in sorted(
-                    counts.items(), key=lambda entry: (entry[0][0] is None, entry[0][0] or 0, entry[0][1].value)
-                )
-            )
-        return ValidationReport._metadata(
-            op, len(merged), tuple(merged[:req.cap]), summary, max_errors=req.cap, summarize=req.summarize,
-            requested_workers=workers, workspace=workspace_usage(raw.managed, raw.capacities, req.budget),
-        )
-
-    def data_from(result: object, tr: Translator) -> ValidationReport:
-        if type(result) is dict and result.get("kind") == "metadata":
-            raw_meta = check_metadata(result, req.cap)
-            converted, count = _forbidden_schema_names(root, tr, [
-                tr.schema_issue(item, schema._wire(mode).description.annotation_aliases) for item in raw_meta.issues
-            ], raw_meta.count)
-            issues = tuple(converted)
-            summary = None
-            if req.summarize:
-                return _summarized_metadata(result, tr)
-            return ValidationReport._metadata(
-                op, count, issues[:req.cap], summary, max_errors=req.cap, summarize=req.summarize,
-                requested_workers=workers, workspace=workspace_usage(raw_meta.managed, raw_meta.capacities, req.budget),
-            )
-        raw = check_data(result, req.cap, workers)
-        return _merged_report(op, raw, tr, req, workers, None)
-
-    def _summarized_metadata(result: dict[str, object], tr: Translator) -> ValidationReport:
-        raw_meta = check_metadata(result, req.cap)
-        if raw_meta.count != len(raw_meta.issues):
-            raise TypeError("summary for truncated metadata requires a schema pre-check")
-        issues = tuple(tr.schema_issue(item, schema._wire(mode).description.annotation_aliases) for item in raw_meta.issues)
+    def summarize_issues(tr: Translator, issues: Iterable[ValidationIssue]) -> tuple[FailureCount, ...]:
         counts: dict[tuple[int | None, DiagnosticCode], int] = {}
         for issue in issues:
-            key = (issue.field_index, issue.code)
-            counts[key] = counts.get(key, 0) + 1
-        summary = tuple(
+            group = (issue.field_index, issue.code)
+            counts[group] = counts.get(group, 0) + 1
+        return tuple(
             FailureCount(index, tr.field_name(index), code, total)
             for (index, code), total in sorted(
                 counts.items(), key=lambda entry: (entry[0][0] is None, entry[0][0] or 0, entry[0][1].value)
             )
         )
+
+    def metadata_report(
+        arrow_schema: object, extra: Sequence[ValidationIssue] = (), replaced: frozenset[int] = frozenset(),
+        source_names: dict[str, str] | None = None, budget: int | None = None,
+        text: tuple[tuple[str, str], ...] | None = None,
+    ) -> ValidationReport | None:
+        """Check metadata with a cap derived from the schema size.
+
+        Every schema finding is bounded by the schema, so the native check can
+        retain them all for exact summaries. A field whose column was removed by
+        name binding or text selection yields exactly one native missing finding,
+        which is replaced: retaining ``cap + replaced`` findings keeps the detail
+        prefix exact without summaries.
+        """
+        tr = translator(source_names)
+        try:
+            pa_module: object | None = _pyarrow()
+        except ImportError:
+            pa_module = None
+        measured = pa_module is not None and isinstance(arrow_schema, pa_module.Schema)  # type: ignore[attr-defined]
+        if pa_module is not None and not measured and (text or req.summarize):
+            # Text selection and exact summaries need the schema itself; import
+            # a capsule once and let the native check read the result.
+            arrow_schema = _arrow_schema(pa_module, arrow_schema)
+            measured = True
+        checked = arrow_schema
+        replaced_all = set(replaced)
+        text_issues: list[ValidationIssue] = []
+        text_keys = dict(text or ())
+        if text_keys:
+            pa = _pyarrow()
+            names = list(checked.names)  # type: ignore[attr-defined]
+            for binding in root.active:
+                key = binding.key(mode)
+                layout = text_keys.get(key)
+                if layout is None or key not in names:
+                    continue
+                assert binding.index is not None
+                index = names.index(key)
+                replaced_all.add(binding.index)
+                actual = checked.field(index).type  # type: ignore[attr-defined]
+                wanted = pa.string() if layout == "Utf8" else pa.large_string()  # type: ignore[attr-defined]
+                if actual != wanted:
+                    text_issues.append(tr._make(
+                        DiagnosticScope.SCHEMA, DiagnosticCode.PHYSICAL_TYPE, None, binding.name, binding.index,
+                        (binding.name,), False, source_name=(source_names or {}).get(key, key),
+                        source_index=index, expected_type=str(wanted), actual_type=str(actual),
+                    ))
+            checked = pa.schema([  # type: ignore[attr-defined]
+                checked.field(index) for index, name in enumerate(names) if name not in text_keys  # type: ignore[attr-defined]
+            ])
+        if not measured:
+            # An opaque schema is not measured; retain the requested prefix and
+            # require completeness for a summary below.
+            native_cap = min(req.cap + len(replaced_all), _U32 - 1)
+        else:
+            bound = _schema_finding_bound(arrow_schema, root)
+            # Reserve for the requested cap as the data pass does; a summary
+            # also needs every finding, which the schema size bounds.
+            wanted = req.cap + len(replaced_all)
+            native_cap = min(max(wanted, bound) if req.summarize else wanted, _U32 - 1)
+        check = _native(schema, mode, adapter, "check_schema",
+                        {"max_errors": native_cap, "memory_budget": req.budget if budget is None else budget})
+        assert not isinstance(check, _Rejected)
+        raw = check_metadata(_call(check, checked), native_cap)
+        if req.summarize and raw.count != len(raw.issues):
+            raise TypeError("metadata findings exceeded the schema bound")
+        # A replacing finding takes the native missing finding's place, keeping
+        # native order. Other binding findings lead, as duplicates do natively.
+        replacements: dict[int, list[ValidationIssue]] = {index: [] for index in replaced_all}
+        leading: list[ValidationIssue] = []
+        for issue in [*extra, *text_issues]:
+            if issue.field_index in replacements and (
+                issue.code is not DiagnosticCode.DUPLICATE_FIELD
+            ):
+                replacements[issue.field_index].append(issue)
+            else:
+                leading.append(issue)
+        merged = list(leading)
+        for issue in (tr.schema_issue(item, aliases) for item in raw.issues):
+            if (issue.code is DiagnosticCode.MISSING_FIELD and issue.field_index in replacements
+                    and len(issue.path) == 1):
+                merged.extend(replacements[issue.field_index])
+            else:
+                merged.append(issue)
+        count = raw.count - len(replaced_all) + len(extra) + len(text_issues)
+        if count == 0 and op is not ValidationOperation.CHECK_SCHEMA:
+            return None
         return ValidationReport._metadata(
-            op, raw_meta.count, issues, summary, max_errors=req.cap, summarize=True,
-            requested_workers=workers, workspace=workspace_usage(raw_meta.managed, raw_meta.capacities, req.budget),
+            op, count, tuple(merged[:req.cap]), summarize_issues(tr, merged) if req.summarize else None,
+            max_errors=req.cap, summarize=req.summarize, requested_workers=workers,
+            workspace=workspace_usage(raw.managed, raw.capacities, req.budget),
         )
 
-    def schema_first(source: object) -> ValidationReport | None:
+    text_layouts = layouts if req.coerce else None
+
+    def run_metadata(arrow_schema: object) -> ValidationReport:
+        if not rebind and not req.coerce:
+            report = metadata_report(arrow_schema)
+        else:
+            pa = _pyarrow()
+            arrow_schema = _arrow_schema(pa, arrow_schema)
+            extra: list[ValidationIssue] = []
+            replaced: frozenset[int] = frozenset()
+            source_names = None
+            if rebind:
+                names = bind(arrow_schema)
+                extra, replaced = name_issues(names)
+                source_names = names.source_names
+                arrow_schema = renamed_schema(pa, arrow_schema, names)
+            report = metadata_report(arrow_schema, extra, replaced, source_names, text=text_layouts)
+        assert report is not None
+        return report
+
+    def data_from(result: object, tr: Translator) -> ValidationReport:
+        if type(result) is dict and result.get("kind") == "metadata":
+            raw_meta = check_metadata(result, req.cap)
+            if req.summarize and raw_meta.count != len(raw_meta.issues):
+                raise TypeError("summary for truncated metadata requires a schema pre-check")
+            converted, count = _forbidden_schema_names(
+                root, tr, [tr.schema_issue(item, aliases) for item in raw_meta.issues], raw_meta.count,
+            )
+            issues = tuple(converted)
+            return ValidationReport._metadata(
+                op, count, issues[:req.cap], summarize_issues(tr, issues) if req.summarize else None,
+                max_errors=req.cap, summarize=req.summarize, requested_workers=workers,
+                workspace=workspace_usage(raw_meta.managed, raw_meta.capacities, req.budget),
+            )
+        raw = check_data(result, req.cap, workers)
+        return _merged_report(op, raw, tr, req, workers, None)
+
+    def schema_first(
+        source: object, source_names: dict[str, str] | None, opened: list[object],
+    ) -> tuple[ValidationReport | None, object]:
         """With summaries, check metadata first so schema findings can be grouped exactly."""
-        if not req.summarize or req.coerce:
-            return None
+        if not req.summarize:
+            return None, source
         try:
             pa = _pyarrow()
         except ImportError:
-            return None
+            return None, source
+        # The workspace check comes before the source is inspected.
+        _check_budget(estimate, req.budget)
         arrow_schema = getattr(source, "schema", None)
-        if arrow_schema is None or not isinstance(arrow_schema, pa.Schema):  # type: ignore[attr-defined]
-            return None
+        if not isinstance(arrow_schema, pa.Schema):  # type: ignore[attr-defined]
+            if not hasattr(source, "__arrow_c_stream__"):
+                return None, source
+            source = _arrow_reader(pa, source)
+            opened.append(source)
+            arrow_schema = source.schema  # type: ignore[attr-defined]
         # Run the pre-check unbounded, then charge its name lookup on top of the
         # data-pass reservation, as a scan that meets the mismatch would.
-        report = metadata_report(arrow_schema, [], {}, budget=1 << 30)
+        report = metadata_report(arrow_schema, (), frozenset(), source_names, budget=1 << 30, text=text_layouts)
         if report is None or report.valid:
-            return None
+            return None, source
         lookup = dict(report.workspace.categories).get("schema_name_lookup", 0)
         required = estimate().required_bytes
         if required is not None and required + lookup > req.budget:
             raise MemoryBudgetError(required + lookup, req.budget)
-        return report
+        return report, source
 
-    def run(source: object) -> object:
+    def run_pass(source: object, opened: list[object]) -> object:
         if metadata:
             return run_metadata(source)
         tr = translator()
-        if rebind or normalize and not req.coerce:
+        source_names: dict[str, str] | None = None
+        retained: list[object] | None = None
+        failure: list[BaseException] = []
+        arrow_schema: object = None
+        names: _ArrowBinding | None = None
+        python_binding = rebind
+        if rebind and root.direct_ok and not (normalize and not req.coerce):
+            # Bind names in Python only for a source whose schema PyArrow can read
+            # without importing it. An opaque C producer keeps native binding,
+            # so its structural checks stay native; rejected Python names are
+            # then rewritten from the retained native findings.
+            try:
+                pa_visible = _pyarrow()
+            except ImportError:
+                python_binding = False
+            else:
+                python_binding = isinstance(source, (
+                    pa_visible.Table, pa_visible.RecordBatch, pa_visible.RecordBatchReader,  # type: ignore[attr-defined]
+                ))
+        if python_binding or normalize and not req.coerce:
+            # Check the input-independent workspace before acquiring a batch.
+            _check_budget(estimate, req.budget)
             pa = _pyarrow()
-            table = _arrow_table(pa, source, batch_limit if batch_limit is not None else sys.maxsize)
+            reader = _arrow_reader(pa, source)
+            if reader is not source:
+                opened.append(reader)
+            arrow_schema = reader.schema  # type: ignore[attr-defined]
             if rebind:
-                names = bind(pa, table.schema)  # type: ignore[attr-defined]
-                issues = name_issues(names)
-                table = rename(pa, table, names)
-                tr = translator(names.source_names)
-                if issues:
-                    report = metadata_report(table.schema, issues, names.source_names)  # type: ignore[attr-defined]
+                bound_names = bind(arrow_schema)
+                extra, replaced = name_issues(bound_names)
+                if extra:
+                    tr = translator(bound_names.source_names)
+                    renamed = renamed_schema(pa, arrow_schema, bound_names)
+                    report = metadata_report(renamed, extra, replaced, bound_names.source_names, text=text_layouts)
                     return (report, None) if normalize else report
-            source = table
-        early = schema_first(source)
+                if any(arrow_schema.field(index).name != name  # type: ignore[attr-defined]
+                       for index, name in zip(bound_names.indices, bound_names.names)):
+                    # Accepted spellings are renamed to native names batch by batch.
+                    names = bound_names
+                    source_names = names.source_names
+                    tr = translator(source_names)
+                    arrow_schema = renamed_schema(pa, arrow_schema, names)
+            source = reader
+            output_budget: OutputBudget | None = None
+            charged: list[int] = []
+            if normalize and not req.coerce:
+                retained = []
+                output_budget = OutputBudget(req.max_output_bytes)
+                positions = {arrow_schema.field(index).name: index for index in range(len(arrow_schema))}  # type: ignore[arg-type, attr-defined]
+                charged = [positions[key] for key in (b.key(mode) for b in root.active) if key in positions]
+
+            def batches() -> Iterator[object]:
+                for batch in reader:  # type: ignore[attr-defined]
+                    if names is not None:
+                        batch = pa.RecordBatch.from_arrays(  # type: ignore[attr-defined]
+                            [batch.column(index) for index in names.indices], names=names.names,
+                        )
+                    if retained is not None and output_budget is not None:
+                        # Charge the columns the projected output keeps before retaining them.
+                        try:
+                            output_budget.charge(arrow_batch_cost(pa.RecordBatch.from_arrays(  # type: ignore[attr-defined]
+                                [batch.column(index) for index in charged],
+                                names=[batch.schema.field(index).name for index in charged],
+                            )))
+                        except LimitExceededError as error:
+                            failure.append(error)
+                            raise
+                        retained.append(batch)
+                    yield batch
+
+            if names is not None or retained is not None:
+                source = pa.RecordBatchReader.from_batches(arrow_schema, batches())  # type: ignore[attr-defined]
+        early, source = schema_first(source, source_names, opened)
         if early is not None:
             return (early, None) if normalize else early
-        result = _call(execute, source)
+        try:
+            result = _call(execute, source)
+        except Exception:
+            if failure:
+                raise failure[0] from None
+            raise
+        if failure:
+            raise failure[0]
         if normalize and req.coerce:
             if type(result) is not tuple or len(result) != 2:
                 raise TypeError("invalid normalization result")
@@ -1059,6 +1159,8 @@ def prepare_arrow(
                 return report, None
             pa = _pyarrow()
             table = _project_arrow(pa, output, root, mode, req.names)
+            # The native budget covers converted values; check the whole result.
+            _check_arrow_output(table, req.max_output_bytes)
             return report, table
         if type(result) is tuple and len(result) == 2 and type(result[0]) is dict:
             result = result[0]
@@ -1067,11 +1169,21 @@ def prepare_arrow(
             return report
         if not report.valid:
             return report, None
+        assert retained is not None
         pa = _pyarrow()
-        output = _project_arrow(pa, source, root, mode, req.names)
-        budget = OutputBudget(req.max_output_bytes)
-        budget.charge(arrow_table_cost(output))
+        table = pa.Table.from_batches(retained, schema=arrow_schema)  # type: ignore[attr-defined]
+        output = _project_arrow(pa, table, root, mode, req.names)
+        _check_arrow_output(output, req.max_output_bytes)
         return report, output
+
+    def run(source: object) -> object:
+        opened: list[object] = []
+        try:
+            return run_pass(source, opened)
+        finally:
+            # Release a stream imported here once the pass ends, success or not.
+            for reader in opened:
+                reader.close()  # type: ignore[attr-defined]
 
     return Prepared(run, estimate)
 
