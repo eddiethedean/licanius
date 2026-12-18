@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.13.0 (unreleased candidate)
+
+Not yet published. Release gates 13A–13E and U1–U9 remain pending. [Release notes](docs/releases/0.13.0.md)
+
+- Replace the 0.12 validation methods with readers. `lc.record`, `lc.records`, `lc.json` and `lc.arrow` return readers whose `validate`, `normalize`, `check_support` and `estimate_workspace` methods share one `ValidationReport` and `ValidationIssue` shape. Arrow readers add `check_schema`.
+- Add reader sessions with explicit `open()`, `close()` and context management, `ReaderStateError` and `ReaderExhaustedError`, and custom readers that supply `open_source()`.
+- Add frozen reader settings (`RecordsSettings`, `JsonSettings`, `ArrowSettings`, `BaseSettings` and `@settings_check`), including `formats` for embedded JSON.
+- Make `Alias` match only its exact key by default; `accept=` adds alternatives and `allow_name=True` also accepts the Python name. A rejected Python name reports `forbidden_name`. Paths, `FieldRef`, `formats` and `text_sources` use Python names, and `normalize()` emits them unless `names="alias"` is given.
+- Bound normalized output with `DEFAULT_MAX_OUTPUT_BYTES` and check the workspace budget before materializing output.
+- Split the pure Python interface into `licanius-api`; `licanius`, `licanius-records`, `licanius-json` and `licanius-arrow` pin it exactly. Ordered dataset rules on records and JSON and summaries on JSON return unsupported reports and move to follow-up phases. See the [migration guide](docs/guide/MIGRATIONS.md#upgrade-to-013).
+
 ## 0.12.2
 
 Published on December 18, 2026 UTC to PyPI, crates.io, and GitHub. Verification covered all 25 wheels, four Python source archives, three Rust crates, and the tagged documentation. [Publication and verified artifacts](docs/releases/0.12.2.md#publication)

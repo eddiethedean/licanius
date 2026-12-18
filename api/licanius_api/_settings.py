@@ -10,6 +10,7 @@ import typing
 from collections.abc import Callable, Mapping
 from typing import Annotated, Any, ClassVar, TypeVar, dataclass_transform, get_args, get_origin
 
+from ._canonical import JsonFormat
 from ._errors import InvalidOptionError, SchemaError
 from ._field import Alias, Field, _Exclude, _Extend
 
@@ -305,6 +306,8 @@ def check_formats(name: str, value: object) -> object:
         path = _path_key(name, key)
         if path in snapshot:
             raise InvalidOptionError(f"{name} names {path!r} twice")
+        if fmt is not None and type(fmt) is not JsonFormat:
+            raise InvalidOptionError(f"{name}[{'.'.join(path)!r}] is not a supported format")
         snapshot[path] = fmt
     return types.MappingProxyType(snapshot)
 
