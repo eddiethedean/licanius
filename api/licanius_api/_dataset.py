@@ -57,7 +57,7 @@ _DatasetDeclaration: TypeAlias = tuple[
 
 
 def lower_dataset_rules(rules: tuple[DatasetRule, ...]) -> list[_DatasetDeclaration]:
-    from . import SchemaError
+    from ._errors import SchemaError
 
     def name(reference: FieldRef) -> str:
         if (type(reference) is not FieldRef or len(reference.segments) != 1

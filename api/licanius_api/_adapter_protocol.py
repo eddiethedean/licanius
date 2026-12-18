@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from ._predicates import _PredicateDeclaration, _PredicateInstruction
     from ._scalar_compiler import _RuleValue, _ScalarRules
 
-ADAPTER_PROTOCOL: Final = 1
+ADAPTER_PROTOCOL: Final = 2
 
 FieldDeclaration: TypeAlias = tuple[
     str, str, bool, tuple[str, bool] | None, tuple[str, bool] | None, tuple[tuple[str, str], ...]

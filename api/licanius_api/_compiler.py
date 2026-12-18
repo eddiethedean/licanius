@@ -8,7 +8,7 @@ import typing
 from datetime import date
 from typing import Annotated, ClassVar, TypeGuard, get_args, get_origin
 
-from . import (
+from ._types import (
     Binary,
     Bool,
     Column,
@@ -44,6 +44,7 @@ from . import (
     UInt32,
     UInt64,
     Utf8,
+    lower_metadata,
 )
 from ._adapter_protocol import (
     FieldDeclaration,
@@ -80,7 +81,7 @@ def _bound_items(
         if origin is Annotated:
             args = get_args(annotation)
             annotation = args[0]
-            metadata.extend(args[1:])
+            metadata.extend(lower_metadata(item) for item in args[1:])
             continue
         if origin in (typing.Required, typing.NotRequired):
             if not field_position:
@@ -398,12 +399,12 @@ class _ModelFields:
 
 
 def compile_model(
-    model: type, base: type, predicates: list[_PredicateDeclaration] | None = None,
+    model: type, model_fields: typing.Any, predicates: list[_PredicateDeclaration] | None = None,
     dataset_rules: list[_DatasetDeclaration] | None = None,
 ) -> SchemaDescription:
     from . import _providers
 
-    description = describe_model(model, base, predicates, dataset_rules)
+    description = describe_model(model, model_fields, predicates, dataset_rules)
     failure = _providers.schema_checker(description)
     if failure is not None:
         raise SchemaError(str(failure.detail)) from failure.cause
@@ -411,10 +412,10 @@ def compile_model(
 
 
 def describe_model(
-    model: type, base: type, predicates: list[_PredicateDeclaration] | None = None,
+    model: type, model_fields: typing.Any, predicates: list[_PredicateDeclaration] | None = None,
     dataset_rules: list[_DatasetDeclaration] | None = None,
 ) -> SchemaDescription:
-    model_fields = _ModelFields(base)
+    base = model_fields.base
     resolved = model_fields.fields(model)
     if not resolved:
         raise SchemaError("a ValidationModel must declare at least one supported field")
@@ -492,7 +493,7 @@ class _NestedCompiler:
     MAX_DEPTH = 16
     MAX_NODES = 4096
 
-    def __init__(self, model_fields: _ModelFields):
+    def __init__(self, model_fields: typing.Any):
         self.model_fields = model_fields
         self.nodes = 0
         self.active: set[int] = set()

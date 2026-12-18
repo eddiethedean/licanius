@@ -99,13 +99,15 @@ def build(options: argparse.Namespace, output: Path) -> None:
                 sys.executable, "-m", "build", "--sdist", "--no-isolation",
                 "--outdir", str(output),
             ]
+            subprocess.run(command, cwd=ROOT / "api", check=True)
+            subprocess.run(command, cwd=ROOT, check=True)
         else:
-            command = [
-                sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation",
-                "--wheel-dir", str(output), str(ROOT),
-            ]
-        subprocess.run(command, cwd=ROOT, check=True)
-
+            for project in (ROOT / "api", ROOT):
+                command = [
+                    sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation",
+                    "--wheel-dir", str(output), str(project),
+                ]
+                subprocess.run(command, cwd=ROOT, check=True)
 
 if __name__ == "__main__":
     main()

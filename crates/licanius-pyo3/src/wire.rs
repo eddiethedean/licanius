@@ -140,6 +140,12 @@ impl ReportCapacities {
     }
 }
 
+/// Private result tag at slot zero of a protocol 2 data tuple.
+pub const DATA_TAG: &str = "data";
+
+/// Number of slots in a protocol 2 data tuple, including the tag.
+pub const DATA_WIDTH: usize = 9;
+
 pub struct ValidationWire {
     pub rows: u64,
     pub count: u64,
@@ -158,13 +164,15 @@ impl ValidationWire {
         summary: Option<Bound<'py, PyList>>,
     ) -> PyResult<Py<PyTuple>> {
         let py = issues.py();
+        // Protocol 2 data layout: the exact tag, then the fields in payloads.toml
+        // order. The requested worker ceiling comes from the request.
         let report = (
+            DATA_TAG,
             self.rows,
             self.count,
             PyTuple::new(py, issues.iter())?,
             self.managed,
             self.capacities.pack(py, self.layout)?,
-            self.requested,
             self.effective,
             PyTuple::new(py, backends.iter().copied())?,
             summary
@@ -276,17 +284,25 @@ pub fn failure_data<'py>(cause: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyDic
 pub fn check_validation_wire(
     data: &Bound<'_, PyTuple>,
     cap: u64,
+    workers: u64,
 ) -> PyResult<Option<&'static str>> {
-    if data.len() != 9 {
+    if data.len() != DATA_WIDTH {
         return Ok(Some("fields"));
     }
+    let tag = data.get_borrowed_item(0)?;
+    if !tag
+        .cast_exact::<pyo3::types::PyString>()
+        .is_ok_and(|text| matches!(text.to_str(), Ok(DATA_TAG)))
+    {
+        return Ok(Some("tag"));
+    }
     let (Some(rows), Some(count)) = (
-        unsigned::<u64>(&*data.get_borrowed_item(0)?),
         unsigned::<u64>(&*data.get_borrowed_item(1)?),
+        unsigned::<u64>(&*data.get_borrowed_item(2)?),
     ) else {
         return Ok(Some("counts"));
     };
-    let items = data.get_borrowed_item(2)?;
+    let items = data.get_borrowed_item(3)?;
     let Ok(items) = items.cast_exact::<PyTuple>() else {
         return Ok(Some("diagnostic prefix"));
     };
@@ -296,7 +312,7 @@ pub fn check_validation_wire(
     if let Some(reason) = check_issue_prefix(&items, rows)? {
         return Ok(Some(reason));
     }
-    let capacities = data.get_borrowed_item(4)?;
+    let capacities = data.get_borrowed_item(5)?;
     let Ok(capacities) = capacities.cast_exact::<PyTuple>() else {
         return Ok(Some("capacities"));
     };
@@ -314,14 +330,13 @@ pub fn check_validation_wire(
             return Ok(Some("capacities"));
         }
     }
-    let (Some(managed), Some(requested), Some(effective)) = (
-        unsigned::<isize>(&*data.get_borrowed_item(3)?),
-        unsigned::<u8>(&*data.get_borrowed_item(5)?),
+    let (Some(managed), Some(effective)) = (
+        unsigned::<isize>(&*data.get_borrowed_item(4)?),
         unsigned::<u8>(&*data.get_borrowed_item(6)?),
     ) else {
         return Ok(Some("runtime metadata"));
     };
-    if managed < 0 || !(1..=64).contains(&requested) || effective > requested {
+    if managed < 0 || u64::from(effective) > workers.min(64) {
         return Ok(Some("runtime metadata"));
     }
     let backends = data.get_borrowed_item(7)?;

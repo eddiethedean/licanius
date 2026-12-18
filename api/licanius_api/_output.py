@@ -1,0 +1,144 @@
+"""Build fresh projected output under a deterministic accounted byte ceiling."""
+
+from __future__ import annotations
+
+import datetime as _dt
+import decimal as _decimal
+from typing import TYPE_CHECKING, Literal
+
+from ._errors import LimitExceededError
+
+if TYPE_CHECKING:
+    from ._compiled import NodeBinding, StructBinding, WireMode
+
+Names = Literal["python", "alias"]
+
+LIST_BASE = 64
+LIST_ITEM = 8
+DICT_BASE = 64
+DICT_FIELD = 48
+SMALL_SCALAR = 32
+TEMPORAL = 64
+DECIMAL = 128
+TEXT_BASE = 64
+
+
+class OutputBudget:
+    """A single checked running total for one normalization call."""
+
+    __slots__ = ("limit", "used")
+
+    def __init__(self, limit: int):
+        self.limit = limit
+        self.used = 0
+
+    def charge(self, size: int) -> None:
+        used = self.used + size
+        if used > self.limit:
+            raise LimitExceededError("max_output_bytes", self.limit)
+        self.used = used
+
+
+def scalar_cost(value: object) -> int:
+    kind = type(value)
+    if value is None or kind is bool or kind is int or kind is float:
+        return SMALL_SCALAR
+    if kind is str:
+        return TEXT_BASE + len(value.encode("utf-8", "surrogatepass"))  # type: ignore[union-attr]
+    if kind is bytes:
+        return TEXT_BASE + len(value)  # type: ignore[arg-type]
+    if kind is _decimal.Decimal:
+        return DECIMAL
+    if isinstance(value, (_dt.date, _dt.time, _dt.timedelta)):
+        return TEMPORAL
+    return TEMPORAL  # Interval values and other exact temporal representations.
+
+
+class Builder:
+    """Copy validated values into fresh containers named for the selected mode."""
+
+    __slots__ = ("mode", "names", "budget", "_keys")
+
+    def __init__(self, mode: WireMode, names: Names, budget: OutputBudget):
+        self.mode = mode
+        self.names = names
+        self.budget = budget
+        self._keys: dict[int, tuple[tuple[str, str, NodeBinding], ...]] = {}
+
+    def _plan(self, struct: StructBinding) -> tuple[tuple[str, str, NodeBinding], ...]:
+        plan = self._keys.get(id(struct))
+        if plan is None:
+            plan = tuple(
+                (
+                    binding.key(self.mode),
+                    binding.alias if self.names == "alias" and binding.alias is not None else binding.name,
+                    binding.node,
+                )
+                for binding in struct.active
+            )
+            self._keys[id(struct)] = plan
+        return plan
+
+    def records(self, rows: list[object], root: StructBinding) -> list[dict[str, object]]:
+        self.budget.charge(LIST_BASE + LIST_ITEM * len(rows))
+        return [self.struct(row, root) for row in rows]
+
+    def struct(self, value: object, struct: StructBinding) -> dict[str, object]:
+        plan = self._plan(struct)
+        assert type(value) is dict
+        charge = self.budget.charge
+        charge(DICT_BASE)
+        output: dict[str, object] = {}
+        for wire_key, out_key, node in plan:
+            charge(DICT_FIELD + len(out_key.encode("utf-8")))
+            output[out_key] = self.value(value[wire_key], node)
+        return output
+
+    def value(self, value: object, node: NodeBinding) -> object:
+        if value is None:
+            self.budget.charge(SMALL_SCALAR)
+            return None
+        if node.kind == "struct" and node.struct is not None:
+            return self.struct(value, node.struct)
+        if node.kind == "list" and node.item is not None:
+            assert type(value) is list
+            self.budget.charge(LIST_BASE + LIST_ITEM * len(value))
+            item = node.item
+            return [self.value(element, item) for element in value]
+        self.budget.charge(scalar_cost(value))
+        return value
+
+
+def arrow_table_cost(table: object) -> int:
+    """Charge an Arrow result: table, batches, array nodes, field names and buffers."""
+    total = 64
+    batches = table.to_batches()  # type: ignore[attr-defined]
+    total += 64 * len(batches)
+
+    def names(field: object) -> int:
+        size = len(field.name.encode("utf-8"))  # type: ignore[attr-defined]
+        kind = field.type  # type: ignore[attr-defined]
+        for index in range(getattr(kind, "num_fields", 0)):
+            size += names(kind.field(index))
+        value_field = getattr(kind, "value_field", None)
+        if value_field is not None:
+            size += names(value_field)
+        return size
+
+    for field in table.schema:  # type: ignore[attr-defined]
+        total += names(field)
+
+    def array(value: object) -> int:
+        size = 64
+        for buffer in value.buffers():  # type: ignore[attr-defined]
+            if buffer is not None:
+                size += buffer.size
+        dictionary = getattr(value, "dictionary", None)
+        if dictionary is not None:
+            size += array(dictionary)
+        return size
+
+    for batch in batches:
+        for column in batch.columns:
+            total += array(column)
+    return total

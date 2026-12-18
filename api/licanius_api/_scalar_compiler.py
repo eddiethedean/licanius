@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from enum import Enum, EnumType, Flag
 
-from . import (
+from ._types import (
     Binary, Contains, Email, EndsWith, ExactByteLength, ExactLength, LargeBinary,
     LargeUtf8, MaxByteLength, MaxLength, MinByteLength, MinLength, NotBlank,
     OneOf, Pattern, SchemaError, StartsWith, Url, Utf8, Uuid, _Length, _Literal,

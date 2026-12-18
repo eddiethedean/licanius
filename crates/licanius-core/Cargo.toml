@@ -17,7 +17,7 @@ dictionary-uncached = []
 capture-index-test = ["licanius-engine/capture-index-test"]
 
 [dependencies]
-licanius-engine = { path = "../licanius-engine", version = "=0.12.2" }
+licanius-engine = { path = "../licanius-engine", version = "=0.13.0" }
 arrow-array = { version = "=60.1.0", default-features = false, features = ["ffi"] }
 arrow-buffer = { version = "=60.2.0", default-features = false }
 arrow-schema = { version = "=60.1.0", default-features = false }

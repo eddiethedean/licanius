@@ -5,7 +5,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import TypeGuard, TypeVar
 
-from . import (
+from ._types import (
     Column, Eq, Ge, Gt, Le, Lt, Max, Min, MultipleOf, Ne, Nullable, OneOf, Range, SchemaError,
 )
 from ._exact import (

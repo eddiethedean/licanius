@@ -83,7 +83,7 @@ _OPERATORS = ("==", "!=", "<", "<=", ">", ">=")
 
 
 def _field_path(reference: FieldRef) -> tuple[str, ...]:
-    from . import SchemaError
+    from ._errors import SchemaError
 
     if type(reference) is not FieldRef:
         raise SchemaError("predicate paths require FieldRef")
@@ -98,7 +98,7 @@ def _field_path(reference: FieldRef) -> tuple[str, ...]:
 
 
 def lower_predicates(predicates: tuple[_Declaration, ...]) -> list[_PredicateDeclaration]:
-    from . import SchemaError
+    from ._errors import SchemaError
 
     if type(predicates) is not tuple or len(predicates) > 128:
         raise SchemaError("predicates must be an exact tuple with at most 128 declarations")

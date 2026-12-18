@@ -9,7 +9,8 @@ import typing
 import weakref
 from typing import Annotated, NamedTuple, get_args, get_origin, get_type_hints
 
-from . import SchemaError, ValidationModel
+from ._errors import SchemaError
+from ._schema import ValidationModel
 from ._schema_cache import _ModelRef
 
 
