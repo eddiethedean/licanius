@@ -734,7 +734,7 @@ This strategy requires no input-sized mask. Check any extra scratch and reserve 
 
 ##### Reusing SIMD failure masks
 
-**Agreed 0.13 scope.** Keep existing runtime dispatch and total-only reducers. Express classification with portable comparisons and local masks first. The vector strategies below describe opportunities for compiler vectorization and future tuning. New target-specific kernels require [benchmark evidence](#when-to-revisit-hardware-optimizations).
+**Agreed scope for the [exact summaries phase](phases/exact-summaries.md).** Keep existing runtime dispatch and total-only reducers. Express classification with portable comparisons and local masks first. The vector strategies below describe opportunities for compiler vectorization and future tuning. New target-specific kernels require [benchmark evidence](#when-to-revisit-hardware-optimizations).
 
 **Agreed direction.** Start with contiguous, fully valid Arrow `UInt64` slices whose only possible value failures are below or above a prepared inclusive range. The [0.12.2 SIMD reducers](https://github.com/eddiethedean/licanius/blob/v0.12.2/crates/licanius-core/src/simd.rs) compute an out-of-range mask for each vector and immediately fold it into counts. Their return value loses the positions. The [summary path](https://github.com/eddiethedean/licanius/blob/v0.12.2/crates/licanius-core/src/arrow_kernels.rs) currently uses a portable per-code scan. Where masks are available, consume them inside the summary kernel and keep the total-only reducer unchanged.
 
@@ -802,7 +802,7 @@ Keep direct loads for long contiguous runs. For fragmented words use the portabl
 
 **Agreed direction.** Store one immutable `[[u8; 8]; 256]` in the native library, shared across fields and workers. For each byte `m`, the first `popcount(m)` entries of `positions[m]` are the set-bit numbers in increasing order. Bit zero is the earliest logical row, independent of native byte order. Ignore all padding. The 2 KiB table is static data. Account separately for bounded worker scratch.
 
-**Agreed 0.13 rule.** Use the active load offsets as the only mapping from packed lanes to original positions. Keep the offsets for one pack, with no inverse table, saved mask history or per-row index array.
+**Agreed rule.** Use the active load offsets as the only mapping from packed lanes to original positions. Keep the offsets for one pack, with no inverse table, saved mask history or per-row index array.
 
 1. **Load.** Visit each byte of the clipped `present` word. Add the byte's offset within the word to the selected positions. Fill a bounded pack in order across byte boundaries. For a pack of eight lanes the offsets occupy eight bytes, each in 0–63. Load only those source values. Finish a partial pack within the word and exclude padding from every mask.
 2. **Count.** Classify the real lanes once. Update exact totals independently of sampling. Count required nulls in their original positions. Even with `max_errors=0` loading can require the table. Skip all diagnostic mapping when no issue can qualify or no packed values failed.
@@ -815,7 +815,7 @@ For inclusive bounds `[1, 10]`, the word `[7, null, 0, 9, null, null, 11, null]`
 
 ##### When to revisit hardware optimizations
 
-**Agreed deferral.** Keep PDEP, PEXT, indexed gathers, hardware masked loads and new architecture-specific classification kernels outside the 0.13 baseline and release gates. Preserve existing NEON and AVX2 dispatch and portable fallbacks. Add no new public setting. Profile portable loading, classification and sampling separately. If installed workloads show a material bottleneck, compare an isolated candidate on affected hardware against this baseline. PEXT or gathers address index generation or loading. PDEP addresses restoration only when diagnostics qualify. Require reproducible end-to-end benefit, checked workspace, exact ordered parity, runtime feature detection, portable fallback and verified access to present payloads only before adoption.
+**Agreed deferral.** Keep PDEP, PEXT, indexed gathers, hardware masked loads and new architecture-specific classification kernels outside the 0.13 and exact-summaries baselines and release gates. Preserve existing NEON and AVX2 dispatch and portable fallbacks. Add no new public setting. Profile portable loading, classification and sampling separately. If installed workloads show a material bottleneck, compare an isolated candidate on affected hardware against this baseline. PEXT or gathers address index generation or loading. PDEP addresses restoration only when diagnostics qualify. Require reproducible end-to-end benefit, checked workspace, exact ordered parity, runtime feature detection, portable fallback and verified access to present payloads only before adoption.
 
 ##### Cost of the summary default
 
