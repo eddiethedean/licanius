@@ -56,7 +56,7 @@ def get_or_compile(model: type[ValidationModel]) -> CompiledSchema:
         if cached is None:
             cached = model._compile_uncached()
             type.__setattr__(model, _SLOT, cached)
-        return cached  # type: ignore[no-any-return]
+        return cached
 
 
 def clear(model: type[ValidationModel]) -> None:

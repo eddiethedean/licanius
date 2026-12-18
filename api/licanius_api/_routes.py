@@ -11,10 +11,11 @@ the same native kernels and merge the name findings into one report.
 from __future__ import annotations
 
 import sys
+from importlib import import_module
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from . import _providers
 from ._adapter_protocol import ADAPTER_PROTOCOL, AdapterName
@@ -115,15 +116,15 @@ class _Rejected:
 
 def _native(
     schema: CompiledSchema, mode: WireMode, adapter: AdapterName, operation: str,
-    options: dict[str, object],
+    options: Mapping[str, object],
 ) -> Callable[..., object] | _Rejected:
     wire = schema._wire(mode)
-    key = _providers.PlanKey(adapter, ADAPTER_PROTOCOL, operation, tuple(sorted(options.items())))
+    key = _providers.PlanKey(adapter, ADAPTER_PROTOCOL, operation, cast(Any, tuple(sorted(options.items()))))
     return wire.plans.get(key, _build_native, wire, adapter, operation, options)
 
 
 def _build_native(
-    wire: object, adapter: AdapterName, operation: str, options: dict[str, object],
+    wire: object, adapter: AdapterName, operation: str, options: Mapping[str, object],
 ) -> Callable[..., object] | _Rejected:
     plans = wire.plans  # type: ignore[attr-defined]
     description = wire.description  # type: ignore[attr-defined]
@@ -474,7 +475,7 @@ def prepare_records(
                 return report
             if not report.valid:
                 return report, None
-            values = cast(list[object], rows)
+            values = rows
         builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes))
         if single:
             return report, builder.struct(values[0], root)
@@ -579,7 +580,7 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
 
 def _pyarrow() -> object:
     try:
-        import pyarrow
+        pyarrow = import_module("pyarrow")
     except ModuleNotFoundError as error:
         raise ImportError("Arrow normalization requires pyarrow; install licanius[arrow]") from error
     return pyarrow
@@ -676,7 +677,7 @@ def _arrow_table(pa: object, source: object, limit: int) -> object:
         try:
             batch = pa.record_batch(source)  # type: ignore[attr-defined]
         except TypeError:
-            schema_capsule, array_capsule = source.__arrow_c_array__()  # type: ignore[attr-defined]
+            schema_capsule, array_capsule = source.__arrow_c_array__()
             batch = pa.RecordBatch._import_from_c_capsule(schema_capsule, array_capsule)  # type: ignore[attr-defined]
         return pa.Table.from_batches([batch])  # type: ignore[attr-defined]
     raise InvalidOptionError("unsupported Arrow source")
@@ -743,13 +744,13 @@ def _forbidden_schema_names(
     rejected: dict[str, ValidationIssue] = {}
     for issue in issues:
         if issue.code is DiagnosticCode.EXTRA_FIELD and issue.source_name in by_python:
-            rejected[cast(str, issue.source_name)] = issue
+            rejected[issue.source_name] = issue
     if not rejected:
         return issues, count
     output: list[ValidationIssue] = []
     for issue in issues:
         if issue.code is DiagnosticCode.EXTRA_FIELD and issue.source_name in rejected:
-            binding = by_python[cast(str, issue.source_name)]
+            binding = by_python[issue.source_name]
             assert binding.index is not None
             output.append(translator._make(
                 DiagnosticScope.SCHEMA, DiagnosticCode.FORBIDDEN_NAME, None, binding.name, binding.index,
@@ -868,8 +869,8 @@ def prepare_arrow(
         if req.summarize:
             counts: dict[tuple[int | None, DiagnosticCode], int] = {}
             for issue in merged:
-                key = (issue.field_index, issue.code)
-                counts[key] = counts.get(key, 0) + 1
+                group = (issue.field_index, issue.code)
+                counts[group] = counts.get(group, 0) + 1
             if count == len(merged):
                 summary = tuple(
                     FailureCount(index, tr.field_name(index), code, total)
@@ -955,8 +956,8 @@ def prepare_arrow(
         if req.summarize:
             counts: dict[tuple[int | None, DiagnosticCode], int] = {}
             for issue in merged:
-                key = (issue.field_index, issue.code)
-                counts[key] = counts.get(key, 0) + 1
+                group = (issue.field_index, issue.code)
+                counts[group] = counts.get(group, 0) + 1
             summary = tuple(
                 FailureCount(index, tr.field_name(index), code, total)
                 for (index, code), total in sorted(

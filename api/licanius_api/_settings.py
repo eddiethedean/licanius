@@ -130,7 +130,7 @@ def _native_checker(cls: type, plans: tuple[_FieldPlan, ...]) -> object:
         metadata = [rule for rule in plan.rules if _is_licanius_rule(rule)]
         if plan.optional:
             metadata.append(Nullable())
-        annotations[plan.name] = Annotated[(kind, *metadata)]  # type: ignore[valid-type]
+        annotations[plan.name] = Annotated[(kind, *metadata)]
     namespace["__annotations__"] = annotations
     model = type(f"{cls.__name__}Settings", (ValidationModel,), namespace)
     try:
@@ -211,7 +211,7 @@ class BaseSettings:
     """
 
     def __init_subclass__(cls, **kwargs: object) -> None:
-        super().__init_subclass__(**kwargs)  # type: ignore[arg-type]
+        super().__init_subclass__(**kwargs)
         namespace = vars(cls)
         for reserved in ("__init__", "__post_init__"):
             if reserved in namespace:

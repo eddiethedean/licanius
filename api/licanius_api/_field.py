@@ -139,7 +139,7 @@ class Field:
                 object.__setattr__(new, name, object.__getattribute__(self, name))
             except AttributeError:
                 pass
-        object.__setattr__(new, "_parts", self._declaration_parts()._replace(**changes))
+        object.__setattr__(new, "_parts", self._declaration_parts()._replace(**changes))  # type: ignore[arg-type]
         return new
 
     def where(self, *rules: object) -> Self:
@@ -170,7 +170,7 @@ class Field:
         metadata = list(parts.rules)
         if parts.nullable:
             metadata.append(Nullable())
-        return Annotated[(base, *metadata)] if metadata else base  # type: ignore[valid-type]
+        return Annotated[(base, *metadata)] if metadata else base
 
 
 class _SimpleType(Field):

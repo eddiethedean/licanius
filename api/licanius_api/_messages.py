@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from ._generated import DIAGNOSTIC_USES, DiagnosticScope
 
@@ -110,7 +110,7 @@ def issue_message(issue: ValidationIssue) -> str:
     generic, recipe = use
     description = issue._description
     if description is not None:
-        specific = _described(description)
+        specific = _described(cast(RuleDescription, description))
         if specific is not None:
             return specific
     if recipe == "types":

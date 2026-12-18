@@ -361,7 +361,7 @@ class _Builtin:
         object.__setattr__(self, "reusable", replay)
         object.__setattr__(self, "reopenable", replay)
 
-    def open_source(self) -> AbstractContextManager[object]:
+    def open_source(self) -> AbstractContextManager[Any]:
         return nullcontext(self._source)  # type: ignore[attr-defined]
 
     def __repr__(self) -> str:
