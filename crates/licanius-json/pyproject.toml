@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "licanius-json"
-version = "0.12.0"
+version = "0.12.1"
 description = "Native validation of UTF-8 JSON documents for Licanius"
 requires-python = ">=3.11"
 license = "MIT"
