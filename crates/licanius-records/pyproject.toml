@@ -7,6 +7,7 @@ name = "licanius-records"
 version = "0.12.1"
 description = "Native validation of Python records for Licanius"
 requires-python = ">=3.11"
+readme = "README.md"
 license = "MIT"
 license-files = ["LICENSES/LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md", "LICENSES/third_party/*"]
 dependencies = []

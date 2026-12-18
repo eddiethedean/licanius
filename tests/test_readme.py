@@ -2,6 +2,8 @@ import re
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from scripts.prepare_docs import documentation_version
 
 
@@ -25,6 +27,14 @@ def test_readme_python_examples(capsys):
         exec(compile(example, f"README.md example {number}", "exec"), namespace)
         assert capsys.readouterr().out.strip() == output
         assert ("pa" in namespace) == uses_arrow
+
+
+@pytest.mark.parametrize("adapter", ("records", "json", "arrow"))
+def test_adapter_readme_example(adapter):
+    root = Path(__file__).resolve().parents[1]
+    readme = root / "crates" / f"licanius-{adapter}" / "README.md"
+    example, = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
+    exec(compile(example, str(readme), "exec"), {"__name__": "__main__"})
 
 
 def test_readme_arrow_text_benchmark_matches_qualification_evidence():
