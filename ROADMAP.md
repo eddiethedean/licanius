@@ -283,7 +283,7 @@ The [implementation baseline](docs/phases/0.13.md#implementation-decisions) defi
 
 - **13A — declarations and typing.** Verify mixed declarations, parameterized constraints, adapter boundaries, inheritance, exclusions and per-model extra policies against independent schema expectations and plugin-free typing examples. Check [reader settings](docs/READERS.md#reader-settings) for frozen construction, scalar constraints, inherited validation and replacement.
 - **13B — lifecycle.** Prove exactly-once cleanup, lazy instance state and repeated operation semantics for all four reusable and reopenable combinations, including custom readers.
-- **13C — cross-format behavior.** Verify [strict base rules](docs/phases/0.13.md#p02--strict-base-rules-across-readers), including ordered datasets, across records, JSON and Arrow. Check opt-in conversion, projection, atomic normalization and embedded JSON in Python records with exact bounded reports.
+- **13C — cross-format behavior.** Verify strict base rules across records, JSON and Arrow. Keep [ordered dataset rules and summaries](docs/phases/0.13.md#p02--ordered-rule-and-summary-boundaries) where 0.12.2 supports them and reject the rest before acquisition. Check opt-in conversion, projection, atomic normalization and embedded JSON in Python records with exact bounded reports.
 - **13D — ownership and cost.** Measure cold and repeated calls against installed 0.12.2 routes. Verify preflight reservations, failure cleanup, source immutability and output ownership.
 - **13E — distribution and migration.** Verify custom reader settings in a base install, direct imports, extras, typed examples, clean builds, the removal of legacy routes and an upgrade guide on installed artifacts.
 
@@ -389,6 +389,8 @@ These are separate, unnumbered proposals. Assign versions when their plans are a
 - **[Standalone formats](docs/phases/standalone-formats.md).** Evaluate independent encoder and decoder protocols and bounded single-value operations.
 - **[Custom decoders](docs/phases/custom-decoders.md).** Design the shared `DecodeContext` and evaluate the trusted `lc.decoder()` wrapper for record fields.
 - **[Collection builders for custom decoders](docs/phases/decoder-builders.md).** After evaluating custom decoders and their limits, compare nested packet parsing with and without optional list and dictionary builders. Verify shared sibling limits, duplicate rejection before dispatch, snapshot ownership, typed results and failure cleanup. Measure the added cost against ordinary Python collections. This work is independent of 0.13.
+- **[Ordered dataset rules on records and JSON](docs/phases/record-dataset-rules.md).** Run `Monotonic`, `SequenceStep` and group rules on records and JSON with the same findings as strict Arrow. Moved out of 0.13 by ADR-046.
+- **[Exact summaries on every reader](docs/phases/exact-summaries.md).** Add exact summaries on JSON and embedded JSON in records, the counter and checkpoint optimizations, and the evidence-based decision on a default-on summary. Moved out of 0.13 by ADR-046.
 - **[Adapter extensions](docs/phases/adapter-extensions.md).** Evaluate additional token, host representation and physical constraints within adapter model families.
 
 ## Planned validation follow-ups

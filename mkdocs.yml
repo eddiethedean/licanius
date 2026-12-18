@@ -139,6 +139,8 @@ nav:
               - Standalone formats: docs/phases/standalone-formats.md
               - Custom decoders: docs/phases/custom-decoders.md
               - Collection builders: docs/phases/decoder-builders.md
+              - Ordered dataset rules on records and JSON: docs/phases/record-dataset-rules.md
+              - Exact summaries on every reader: docs/phases/exact-summaries.md
               - Adapter extensions: docs/phases/adapter-extensions.md
           - Phase 0.12 architecture redesign: docs/ADAPTERS.md
           - Phase 0.12 implementation plan: docs/phases/0.12.md

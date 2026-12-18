@@ -46,7 +46,7 @@ The retry policy in this example belongs to the application. Licanius supplies t
 
 Keep `BaseSettings` free of reader limits and execution methods. Plain application settings cannot substitute for a reader's required settings type. An application may still use its own values to construct a reader or pass method options. Constructors take typed values. The [dictionary construction proposal](#constructing-settings-from-a-dictionary) covers in-memory input. File and environment loading, source precedence and serialization remain outside this proposal. Standard dataclass representations and custom exception text remain the author's responsibility.
 
-**Package boundary.** Keep one Python identity for the base class and decorator across the facade and all adapters. For standalone constrained settings, use the [shared scalar helper](../READERS.md#sharing-scalar-checks-with-the-engine) in the records wheel already required by the base installation. Call it directly without constructing a records reader. Adapter settings continue to use their own wheel's helper. Choose the provider by settings family, independently of import order. Unconstrained settings require no native plan. A separate settings distribution is unnecessary for this design.
+**Package boundary.** Keep one Python identity for the base class and decorator across the facade and all adapters. For standalone constrained settings, use the [shared scalar helper](../READERS.md#sharing-scalar-checks-with-the-engine) from the first installed adapter in the order records, JSON, Arrow. The base installation always includes records. Call it directly without constructing a records reader. Adapter settings continue to use their own wheel's helper. Choose the provider by settings family, independently of import order. Unconstrained settings require no native plan. A separate settings distribution is unnecessary for this design.
 
 ## Runtime types for settings
 
@@ -93,7 +93,7 @@ Check finite depth and aggregate item limits before allocating snapshots. Reject
 
 ## Updating and inspecting settings
 
-**Agreed direction.** Use `dataclasses.replace()` to construct a validated variant. Provide `settings.to_dict(*, names="auto", include_hidden=False) -> dict[str, object]` for inspecting nested Python values. Use the same [output names](../READERS.md#output-names-and-round-trips) as `normalize()`.
+**Agreed direction.** Use `dataclasses.replace()` to construct a validated variant. Provide `settings.to_dict(*, names="python", include_hidden=False) -> dict[str, object]` for inspecting nested Python values. Use the same [output names](../READERS.md#output-names-and-round-trips) as `normalize()`.
 
 ```python
 from collections.abc import Mapping
@@ -205,14 +205,14 @@ assert ServiceSettings.from_dict(external) == config
 assert replace(config.database, port=5433).port == 5433
 ```
 
-**Input.** By default accept the Python name, primary alias or an explicitly listed alternative in both strict and coercing calls. Match complete, case-sensitive strings. Whitespace, punctuation and Unicode spelling are significant. A dot in a declared alias is literal. An uppercase alias never reads the environment. No generated variants or fallback to similarly named fields.
+**Input.** Accept the primary alias or an explicitly listed alternative in both strict and coercing calls, plus the Python name when the alias sets `allow_name=True`. An unaliased field uses its Python name. Match complete, case-sensitive strings. Whitespace, punctuation and Unicode spelling are significant. A dot in a declared alias is literal. An uppercase alias never reads the environment. No generated variants or fallback to similarly named fields.
 
 Resolve the keys at each node in mapping order before converting its values, applying defaults or constructing children. Reject the first unknown key or second occurrence of a resolved field with `InvalidOptionError`, even when both values are equal. A Python dict cannot retain repeated identical keys that were already overwritten before the call. Check missing required fields in declaration order after binding. Use declared Python paths for known fields and bounded entry ordinals for unknown keys.
 
 | Input at the database node | Outcome |
 |---|---|
-| `{"host": "a", "dbPort": 5433}` | Valid. Different fields can use different naming conventions. |
-| `{"dbHost": "a", "host": "a"}` | `duplicate_field` at `database.host`. No spelling takes priority. |
+| `{"DB_HOST": "a", "dbPort": 5433}` | Valid. Different fields can use different declared spellings. |
+| `{"dbHost": "a", "host": "a"}` | `forbidden_name` at `database.host`, since the field does not set `allow_name=True`. |
 | `{"DB_HOST": "a", "dbHost": "b"}` | `duplicate_field` at `database.host` before value validation. |
 | `{"dbhost": "a"}` | `unknown_field` at the first entry under `database`, even with `coerce=True`. |
 | `{"dbHost": "a", "dbPort": "5433"}` | Strict type error at `database.port`. Accepted with `coerce=True`. |
@@ -225,16 +225,15 @@ Resolve the keys at each node in mapping order before converting its values, app
 
 ## External-only and nested names
 
-Apply [external-only field rules](../READERS.md#external-only-fields) before defaults. Reject a disabled Python input key with `InvalidOptionError`, including when the alias is also present. Constructors and replacement keep Python names. Automatic output must round-trip complete restricted fields.
+Apply [external-only field rules](../READERS.md#external-only-fields) before defaults. Reject a Python input key that the field does not accept with `InvalidOptionError`, including when the alias is also present. Constructors and replacement keep Python names. Alias output must round-trip complete restricted fields.
 
 ```python
 class PartnerSettings(lc.BaseSettings):
-    api_url: Annotated[str, lc.Alias("apiUrl", allow_name=False)]
+    api_url: Annotated[str, lc.Alias("apiUrl")]
 
 settings = PartnerSettings(api_url="https://example.org")
 assert PartnerSettings.from_dict(settings.to_dict(names="alias")) == settings
-assert settings.to_dict() == {"apiUrl": "https://example.org"}
-assert PartnerSettings.from_dict(settings.to_dict()) == settings
+assert settings.to_dict() == {"api_url": "https://example.org"}
 ```
 
 **Settings.** Apply `names` and `include_hidden` independently through nested settings, including those inside tuples and mappings. A mapping entry key is user data. Only declared fields inside its values receive aliases. For instance, the key `"eu.west"` stays literal in the following export.
@@ -246,11 +245,11 @@ class RegionSettings(lc.BaseSettings):
     by_region: Annotated[Mapping[str, PartnerSettings], lc.Alias("byRegion")]
 
 regions = RegionSettings(by_region={"eu.west": settings})
-assert regions.to_dict() == {"by_region": {"eu.west": {"apiUrl": "https://example.org"}}}
+assert regions.to_dict() == {"by_region": {"eu.west": {"api_url": "https://example.org"}}}
 assert regions.to_dict(names="alias") == {
     "byRegion": {"eu.west": {"apiUrl": "https://example.org"}}
 }
-assert RegionSettings.from_dict(regions.to_dict()) == regions
+assert RegionSettings.from_dict(regions.to_dict(names="alias")) == regions
 ```
 
 ## Proposed acceptance checks
