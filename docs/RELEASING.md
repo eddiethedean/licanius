@@ -152,7 +152,7 @@ The handoff relies on the maintainer's approval of the locally built bytes. The 
 
 ## Verify the public install and docs
 
-After the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching source ref. The check installs the exact public PyPI wheel in a fresh environment, runs the README and documentation examples, and checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
+After the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching source ref. The 0.12 check starts with the exact public base install, adds the JSON extra without PyArrow, then installs both extras for the README and API examples. It checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
 
 ```bash
 gh workflow run public-release-smoke.yml --ref vX.Y.Z -f version=X.Y.Z
