@@ -84,9 +84,9 @@ rows = [{"qty": 3}, {"qty": 0}, {"qty": -1}]
 table = pa.table({"qty": pa.array([3, 0, -1], type=pa.int64())})
 raw = b'[{"qty":3},{"qty":0},{"qty":-1}]'
 for report in (
-    schema.validate_rows(rows, max_errors=1),
-    schema.validate_many(table, max_errors=1),
-    schema.validate_json(raw, max_errors=1),
+    lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=1)),
+    lc.arrow(table).validate(schema, options=lc.ValidationOptions(max_errors=1)),
+    lc.json(raw).validate(schema, options=lc.ValidationOptions(max_errors=1)),
 ):
     assert type(report) is lc.ValidationReport
     assert (report.rows_examined, report.error_count) == (3, 2)
@@ -147,7 +147,7 @@ Keep metadata checks and estimates on their own result types. They raise an expl
 | Existing usage | Proposed change for 0.12 |
 |---|---|
 | A single `licanius` requirement for all formats | Select extras in project metadata, regenerate the lockfile and verify installed adapter versions. |
-| `schema.estimate_workspace()` for Arrow | Pass `mode="arrow"` explicitly. Use `mode="rows"` for strict records or `mode="json"` for strict JSON. |
+| `schema.estimate_workspace()` for Arrow | In 0.12, pass `mode="arrow"` explicitly. In 0.13, call `reader.estimate_workspace(Model)` on the reader you will use. |
 | Catching an exception for an unsupported rule | Inspect `report.status` or call `report.raise_for_errors()` to require a valid, completed scan. Handle execution exceptions separately. |
 | Testing `if not report.error_count` or `if not report.errors` for success | Use `if report.valid`. An unsupported request has no count and a capped invalid report can have no retained details. |
 

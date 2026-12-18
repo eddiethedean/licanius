@@ -3,6 +3,7 @@
 Licanius reserves a managed native workspace for each validation call, separate from the caller's input and any explicit normalized output. At a fixed schema, error cap, and worker setting, matching-input workspace is independent of row count and nested list lengths.
 
 ```python
+import licanius as lc
 from licanius import MemoryBudgetError, UInt8, ValidationModel
 
 class Reading(ValidationModel):
@@ -10,13 +11,13 @@ class Reading(ValidationModel):
 
 schema = Reading.compile()
 rows = [{"percent": 256}, {"percent": 1}, {"percent": -1}]
-estimate = schema.estimate_workspace(max_errors=1, mode="rows")
-report = schema.validate_rows(rows, max_errors=1, memory_budget=estimate.required_bytes)
-assert report.managed_bytes == estimate.required_bytes
+estimate = lc.records([]).estimate_workspace(schema, options=lc.ValidationOptions(max_errors=1))
+report = lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes))
+assert report.workspace.managed_bytes == estimate.required_bytes
 assert report.error_count == 2 and report.truncated and len(report.errors) == 1
 
 try:
-    schema.validate_rows(rows, max_errors=1, memory_budget=estimate.required_bytes - 1)
+    lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes - 1))
 except MemoryBudgetError as exc:
     assert exc.required_bytes == estimate.required_bytes
 else:
@@ -25,10 +26,13 @@ else:
 
 ## Workspace options
 
+Pass a `ValidationOptions` to any reader method:
+
 - `max_errors=100`: the maximum retained diagnostic details (a count, not bytes). Set it to zero for exact counts only. Reports still scan the full permitted input after the cap is filled.
-- `memory_budget=64 * 1024**2`: native capacity in bytes, default 64 MiB. Known insufficient reservations fail before export or iteration; metadata-dependent Arrow mismatch processing may need additional capacity or fail within the supplied budget.
-- Choose the `estimate_workspace` mode by route. Use `arrow` for `validate_many`, `arrow_text` for `validate_arrow_text`, and `arrow_text_output` for `coerce_arrow_text`. For either text mode, pass the same `text_sources` mapping, cap, worker ceiling, and summary option as the call.
-- Use `rows`, `rows_coerce`, or `rows_output` for strict records, coercibility reports, or normalized dictionaries. The corresponding JSON modes are `json`, `json_coerce`, and `json_output`. JSON estimates require `workers=1` and `summarize=False`. [JSON limits](JSON_DIAGNOSTICS.md#resource-limits)
+- `max_workspace_bytes=64 * 1024**2`: native capacity in bytes, default 64 MiB. Known insufficient reservations fail before export or iteration; metadata-dependent Arrow mismatch processing may need additional capacity or fail within the supplied budget.
+- `summarize=False`: set it to `True` for exact grouped counts in `failure_summary`.
+
+Estimate with the reader and the same `operation`, `coerce` and options as the call. For example, `reader.estimate_workspace(Model, operation="normalize", coerce=True, options=options)` matches `reader.normalize(Model, coerce=True, options=options)`. An Arrow reader's `text_sources` and worker ceiling are part of the reader, so the estimate already uses them. [JSON limits](JSON_DIAGNOSTICS.md#resource-limits)
 
 Matching-input estimates use the checked reservation planner. Inspect `required_bytes`, `categories`, and `estimate`. Metadata-only `check_schema` uses its own report capacity.
 
@@ -36,76 +40,72 @@ Licanius compares Arrow field names directly from the live export and copies onl
 
 The `text_scratch` category includes reusable regex search state and, on Python record paths, bounded UTF-8 staging for regex or format checks. Compiled patterns and membership tables are part of the schema snapshot. [Scalar workspace accounting](../phases/0.5.md#5-diagnostics-execution-and-workspace)
 
-At caps through 1,024, flat Arrow partitions can retain local samples. Above 1,024, Licanius reserves one native buffer for cell findings for the entire call. Flat `validate_many` without dataset rules can count with multiple partitions before filling the global prefix. The Arrow text methods scan serially at those caps and fill the prefix directly. Matching-input estimates cover the whole requested cell capacity even for a short source. A wide or incompatible source may need more budget after export to retain structural issue details. Python objects are created only for retained details. Exact fields reserve capacity for coefficient and tick arithmetic. Flat Arrow calls can reserve it for the global accumulator and requested partitions. Nested and Python record calls reserve it once. The component tag is included in the retained sample layout. Arrow metadata preflight is included in `schema_compatibility`.
+At caps through 1,024, flat Arrow partitions can retain local samples. Above 1,024, Licanius reserves one native buffer for cell findings for the entire call. Flat strict Arrow validation without dataset rules can count with multiple partitions before filling the global prefix. Coercing Arrow calls scan serially at those caps and fill the prefix directly. Matching-input estimates cover the whole requested cell capacity even for a short source. A wide or incompatible source may need more budget after export to retain structural issue details. Python objects are created only for retained details. Exact fields reserve capacity for coefficient and tick arithmetic. Flat Arrow calls can reserve it for the global accumulator and requested partitions. Nested and Python record calls reserve it once. The component tag is included in the retained sample layout. Arrow metadata preflight is included in `schema_compatibility`.
 
 The `predicates` category accounts for bounded evaluation scratch when the compiled schema has rules. Every route includes its operand slots. Flat Arrow also reserves a separate predicate sample buffer sized to the detail cap. Nested paths share the existing capped report buffer with ordinary findings. Use the actual compiled schema for the estimate and the validation call. [Predicate workspace and routes](../phases/0.10.md#4-supported-routes-and-workspace)
 
-With [ordered dataset rules](DATASETS.md), use `mode="arrow"`. The `dataset_rules` category covers previous values, active keys, counts, exact totals and temporary state. The extra capped dataset buffer contributes to `sample_records`. When enabled, `failure_summary` includes counters for group findings even without row predicates. State stays bounded as the number of rows and groups grows. Every worker ceiling reserves one serial scan.
+With [ordered dataset rules](DATASETS.md), estimate on the Arrow reader. The `dataset_rules` category covers previous values, active keys, counts, exact totals and temporary state. The extra capped dataset buffer contributes to `sample_records`. When enabled, `failure_summary` includes counters for group findings even without row predicates. State stays bounded as the number of rows and groups grows. Every worker ceiling reserves one serial scan.
 
 Nested Arrow calls reserve for one serial scan at any requested worker ceiling. The matching estimate covers both traversal and schema compatibility. Nested Arrow and JSON reports itemize retained path space under `nested_path`. Nested JSON also itemizes the object member spans it uses to revisit fields in schema order under `json_member_spans`.
 
-Pass `large_string_cache=True` to both `coerce_json` and
-`estimate_workspace(mode="json_output")` on a nested schema to use 64 entries
-instead of eight for short strings. The cache is part of `conversion_values`
-and the workspace budget. Raising `memory_budget` alone keeps the default
-cache size. [Nested JSON normalization](JSON.md#validate-nested-order-items)
+Pass `large_string_cache=True` to `lc.json` and normalize a nested schema to
+use 64 entries instead of eight for short strings. The reader's estimate uses
+the same setting. The cache is part of `conversion_values` and the workspace
+budget. Raising `max_workspace_bytes` alone keeps the default cache size. [Nested JSON normalization](JSON.md#validate-nested-order-items)
 
 !!! warning "Managed bytes are not process RAM"
     The budget excludes compiled schemas, original source data, producer/export allocations, Arrow import realignment, Python report objects, normalized output, and allocator/runtime overhead. RSS measures process memory and sampled peaks can miss short-lived allocations. A workspace estimate is not an RSS prediction or a hard process RAM limit.
 
 ## Stream and row limits
 
-`max_rows` and `max_batches` are separate from workspace and error caps. Where these limits are optional, pass a nonnegative exact integer or `None`. `coerce_arrow_text` requires an integer batch limit. A complete report requires observed exhaustion. On a generic iterator or stream, an extra probe may be needed once the limit is reached, including limit zero. If it produces another item, Licanius skips validation of that item and raises `LimitExceededError`. For Arrow, the acquired probe batch and stream are released. A producer error on the probe remains a producer error. Exact Python lists may be checked by length first. The JSON reader applies `max_rows` to array elements and raises when another element begins beyond the limit. Limits count input items and leave caller-owned Python iterators open.
+`max_rows` and `max_batches` are separate from workspace and error caps. Where these limits are optional, pass a nonnegative exact integer or `None`. A complete report requires observed exhaustion. On a generic iterator or stream, an extra probe may be needed once the limit is reached, including limit zero. If it produces another item, Licanius skips validation of that item and raises `LimitExceededError`. For Arrow, the acquired probe batch and stream are released. A producer error on the probe remains a producer error. Exact Python lists may be checked by length first. The JSON reader applies `max_rows` to array elements and raises when another element begins beyond the limit. Limits count input items and leave caller-owned Python iterators open.
 
-## Arrow text output limits
+## Output limits
 
-Pass exact nonnegative integers for both `max_batches` and `max_output_bytes` to `coerce_arrow_text`. The byte limit counts converted value buffers across all admitted batches, plus a validity bitmap for each nullable converted column. Boolean values use a bitmap. The charge excludes shared source buffers, metadata, allocator padding, and bitmaps repacked for interchange. If the threshold is exceeded, the call raises `LimitExceededError`. Account for converted buffers and [any source storage pinned by output views](ARROW.md#input-and-ownership) separately from managed workspace. [Output charge formula](../phases/0.9.md#4-ownership-diagnostics-and-limits)
+`normalize` takes `max_output_bytes`, 256 MiB by default. For Arrow output the byte limit counts converted value buffers across all admitted batches, plus a validity bitmap for each nullable converted column. Boolean values use a bitmap. The charge excludes shared source buffers, metadata, allocator padding, and bitmaps repacked for interchange. Records and JSON output count the accounted size of the returned Python values. If the threshold is exceeded, the call raises `LimitExceededError`. Account for converted buffers and [any source storage pinned by output views](ARROW.md#input-and-ownership) separately from managed workspace. [Output charge formula](../phases/0.9.md#4-ownership-diagnostics-and-limits)
 
 ```python
+import licanius as lc
 import pyarrow as pa
 
-from licanius import UInt64, Utf8, ValidationModel
+
+class Order(lc.ValidationModel):
+    order_id: lc.UInt64
 
 
-class Order(ValidationModel):
-    order_id: UInt64
-
-
-schema = Order.compile()
 source = pa.table({"order_id": pa.array(["42", "43"], type=pa.string())})
-options = {"text_sources": {"order_id": Utf8}, "max_errors": 1, "workers": 1}
-estimate = schema.estimate_workspace(mode="arrow_text_output", **options)
-report, table = schema.coerce_arrow_text(
-    source, memory_budget=estimate.required_bytes, max_batches=1, max_output_bytes=16,
-    **options,
-)
-assert report.valid and report.managed_bytes == estimate.required_bytes
+reader = lc.arrow(source, max_batches=1, text_sources={"order_id": lc.Utf8})
+options = lc.ValidationOptions(max_errors=1)
+estimate = reader.estimate_workspace(Order, operation="normalize", coerce=True, options=options)
+options = lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes)
+report, table = reader.normalize(Order, coerce=True, options=options, max_output_bytes=16)
+assert report.valid and report.workspace.managed_bytes == estimate.required_bytes
 assert table.to_pydict() == {"order_id": [42, 43]}
 ```
 
 ## Working with a report
 
-Ordinary invalid records or values return `ValidationReport`. Check `valid`, `rows_examined`, `error_count`, `errors`, `truncated`, and `managed_bytes`. Error rows are global zero-based indices and field indices refer to declaration order. The retained prefix is deterministic. `report.raise_for_errors()` raises `ValidationError` with the same report, without rescanning.
+Ordinary invalid records or values return `ValidationReport`. Check `valid`, `rows_examined`, `error_count`, `errors`, `truncated`, and `workspace.managed_bytes`. Error rows are global zero-based indices and field indices refer to declaration order. The retained prefix is deterministic. `report.raise_for_errors()` raises `ValidationError` with the same report, without rescanning.
 
-For nested issues, `path` contains typed field names and zero-based list indices. `render_path()` escapes field names and fits the display in 256 UTF-8 bytes, including the ellipsis for shortened paths. If `issue.path_truncated` is true, the tuple may also contain a shortened field name or omit trailing segments. For example, an unexpected key made up of 300 ASCII letters can appear in the tuple as a shorter string. Treat that path as diagnostic context and skip direct lookup in the input. `report.truncated` separately indicates that the report omitted some findings.
+For nested issues, `path` contains Python field names and zero-based list indices. `render_path()` escapes field names and fits the display in 256 UTF-8 bytes, including the ellipsis for shortened paths. If `issue.path_truncated` is true, the tuple may also contain a shortened field name or omit trailing segments. For example, an unexpected key made up of 300 ASCII letters can appear in the tuple as a shorter string. Treat that path as diagnostic context and skip direct lookup in the input. `report.truncated` separately indicates that the report omitted some findings.
 
 Check `issue.code` even when `issue.path_truncated` is false. A `missing_field` at `("shipping_address", "postalCode")` means `postalCode` is absent. An `invalid_key` at `("shipping_address",)` identifies the dictionary containing an invalid key. An untruncated empty path can identify a root shape issue or a row predicate. Check `rule_id` to identify the failed predicate. Item predicate findings point to the list item.
 
-Arrow schema incompatibility, unsupported inputs, invalid arguments, resource exhaustion and producer errors are exceptions, not ordinary invalid-data reports. The [API reference](../API.md) lists all fields, codes and exceptions.
+An Arrow schema mismatch returns an invalid report at the `metadata` stage, and a capability gap returns an `unsupported` report. Invalid arguments, resource exhaustion and producer errors are exceptions. The [API reference](../API.md) lists all fields, codes and exceptions.
 
 ## Exact failure summaries
 
 `summarize=True` counts each primary code by declared field for Arrow and Python record calls, including Python coercibility checks and normalized output. Nested declared failures group by top-level field. Extra keys and invalid keys group under `None` at every depth.
 
 ```python
+import licanius as lc
 from licanius import FailureCount, UInt8, ValidationModel
 
 class Reading(ValidationModel):
     percent: UInt8
 
 schema = Reading.compile()
-report = schema.validate_rows([{}, {"percent": 278}, {"percent": 2, "extra": True}],
-                              max_errors=0, summarize=True)
+report = lc.records([{}, {"percent": 278}, {"percent": 2, "extra": True}]).validate(schema, options=lc.ValidationOptions(max_errors=0, summarize=True))
 assert report.error_count == 3 and report.truncated and report.errors == ()
 assert report.failure_summary == (
     FailureCount(0, "percent", "missing_field", 1),
@@ -116,13 +116,14 @@ assert report.failure_summary == (
 
 Before using the sample indices to classify records, check `report.truncated`. A truncated report can omit affected rows, and a single row can contribute several issues. Use [complete row classification](#identify-every-invalid-row) when every row must be classified.
 
-Pass `summarize=True` to both the workspace estimate and the matching validation call. For Arrow, also pass the same `workers` ceiling. Reservations include fixed counter slots and applicable worker bookkeeping. Thread stacks, scheduler runtime allocations, producer memory, and returned Python objects are outside managed capacity.
+Pass `summarize=True` to both the workspace estimate and the matching validation call. For Arrow, use the same reader so the worker ceiling matches. Reservations include fixed counter slots and applicable worker bookkeeping. Thread stacks, scheduler runtime allocations, producer memory, and returned Python objects are outside managed capacity.
 
 ## Identify every invalid row
 
 For Python records, check each record's `valid` flag. An error cap of zero preserves the decision and keeps no detail objects. Reuse the compiled schema.
 
 ```python
+import licanius as lc
 from licanius import UInt8, ValidationModel
 
 
@@ -135,7 +136,7 @@ records = [{"percent": 10}, {"percent": 256}, {"percent": 20}]
 invalid = [
     position
     for position, row in enumerate(records)
-    if not schema.validate_row(row, max_errors=0).valid
+    if not lc.record(row).validate(schema, options=lc.ValidationOptions(max_errors=0)).valid
 ]
 assert invalid == [1]
 ```
@@ -145,6 +146,7 @@ For [ordered datasets](DATASETS.md), keep all batches in a single call. Splittin
 For flat Arrow schemas without dataset rules, you can validate bounded batches with room for every cell and row predicate finding. A cell contributes at most one primary finding and each row predicate contributes at most one finding per row. Reserve for `batch.num_rows * (len(schema.fields) + len(row_predicates))` details, using the tuple passed at compilation. With no predicates, use an empty tuple. Check `truncated` and deduplicate the retained row indices. If the reservation exceeds your budget, retry with smaller batches of the same source. When scanning batches independently, add the preceding row count to each index.
 
 ```python
+import licanius as lc
 import pyarrow as pa
 
 from licanius import Compare, FieldRef, PositiveInt, RowPredicate, ValidationModel
@@ -167,7 +169,7 @@ offset = 0
 invalid = []
 for batch in batches:
     cap = batch.num_rows * (len(schema.fields) + len(row_predicates))
-    report = schema.validate_many(batch, max_errors=cap)
+    report = lc.arrow(batch).validate(schema, options=lc.ValidationOptions(max_errors=cap))
     if report.truncated:
         raise RuntimeError("Need complete diagnostic details for this batch")
     invalid.extend(offset + row for row in sorted({issue.row for issue in report.errors}))
@@ -186,6 +188,9 @@ A structural or producer exception ends the current call. If your application re
 Reuse the cap, worker ceiling, and summary setting for both the estimate and the validation call. This example uses a matching schema and one requested worker, so the serial reservation is exact.
 
 ```python
+from dataclasses import replace
+
+import licanius as lc
 import pyarrow as pa
 
 from licanius import MemoryBudgetError, UInt64, ValidationModel
@@ -195,21 +200,22 @@ class Reading(ValidationModel):
     value: UInt64
 
 
-schema = Reading.compile()
 table = pa.table({"value": pa.array([2, 3], type=pa.uint64())})
-options = {"max_errors": 8, "workers": 1, "summarize": True}
-estimate = schema.estimate_workspace(mode="arrow", **options)
+reader = lc.arrow(table, workers=1)
+options = lc.ValidationOptions(max_errors=8, summarize=True)
+estimate = reader.estimate_workspace(Reading, options=options)
 assert estimate.estimate == "exact_for_matching_declared_schemas"
 
-report = schema.validate_many(table, memory_budget=estimate.required_bytes, **options)
-assert report.valid and report.managed_bytes == estimate.required_bytes
+exact = replace(options, max_workspace_bytes=estimate.required_bytes)
+report = reader.validate(Reading, options=exact)
+assert report.valid and report.workspace.managed_bytes == estimate.required_bytes
 
 try:
-    schema.validate_many(table, memory_budget=estimate.required_bytes - 1, **options)
+    reader.validate(Reading, options=replace(exact, max_workspace_bytes=estimate.required_bytes - 1))
 except MemoryBudgetError as exc:
     assert exc.required_bytes == estimate.required_bytes
 else:
     raise AssertionError("Expected a budget failure")
 ```
 
-For flat Arrow, a larger worker request can produce a conservative estimate. Nested Arrow estimates use one effective worker. Check the observed capacity in `report.managed_bytes`. [Estimate statuses](../API.md#workspace-estimate-statuses)
+For flat Arrow, a larger worker request can produce a conservative estimate. Nested Arrow estimates use one effective worker. Check the observed capacity in `report.workspace.managed_bytes`. [Estimate statuses](../API.md#workspace-estimate-statuses)
