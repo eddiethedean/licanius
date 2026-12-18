@@ -317,14 +317,16 @@ def check_text_sources(name: str, value: object) -> object:
 
     if not isinstance(value, Mapping) or not value:
         raise InvalidOptionError("text_sources must be a nonempty mapping of Python field names")
-    snapshot: dict[str, str] = {}
+    # Snapshot the descriptor classes, which the constructor accepts again, so
+    # dataclasses.replace() can pass a configured snapshot back through it.
+    snapshot: dict[str, type] = {}
     for key, descriptor in dict(value).items():
         if type(key) is not str or not key:
             raise InvalidOptionError("text_sources keys must be Python field names")
-        if descriptor is Utf8 or isinstance(descriptor, Utf8) and type(descriptor) is Utf8:
-            snapshot[key] = "Utf8"
+        if descriptor is Utf8 or type(descriptor) is Utf8:
+            snapshot[key] = Utf8
         elif descriptor is LargeUtf8 or type(descriptor) is LargeUtf8:
-            snapshot[key] = "LargeUtf8"
+            snapshot[key] = LargeUtf8
         else:
             raise InvalidOptionError("text_sources values must be lc.String or arrow.LargeUtf8")
     return types.MappingProxyType(snapshot)

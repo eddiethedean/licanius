@@ -524,3 +524,10 @@ def test_canonical_records_scan_streams_within_the_estimate(cap) -> None:
             max_errors=cap, max_workspace_bytes=estimate.required_bytes - 1, summarize=True,
         ))
     assert len(pulled) == 500
+
+
+def test_configured_arrow_settings_survive_replace() -> None:
+    settings = lc.ArrowSettings(text_sources={"x": lc.String})
+    moved = dataclasses.replace(settings, workers=2)
+    assert moved.workers == 2 and moved.text_sources == settings.text_sources
+    assert dataclasses.replace(moved, workers=1) == settings
