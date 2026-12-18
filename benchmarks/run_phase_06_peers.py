@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Benchmark Phase 0.6 validation from one UTF-8 JSON byte payload."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -149,7 +153,7 @@ def report_route(engine, case, payload):
     coerce = case.mode != "strict"
     output = case.mode == "output"
     if engine == "native":
-        call = schema.coerce_json if output else partial(schema.validate_json, coerce=coerce)
+        call = legacy(schema).coerce_json if output else partial(legacy(schema).validate_json, coerce=coerce)
         run = partial(call, payload, max_errors=CAP)
     else:
         if engine == "orjson-rows":
@@ -157,7 +161,7 @@ def report_route(engine, case, payload):
             decode = orjson.loads
         else:
             decode = json.loads
-        call = schema.coerce_rows if output else partial(schema.validate_rows, coerce=coerce)
+        call = legacy(schema).coerce_rows if output else partial(legacy(schema).validate_rows, coerce=coerce)
 
         def run():
             return call(decode(payload), max_errors=CAP)

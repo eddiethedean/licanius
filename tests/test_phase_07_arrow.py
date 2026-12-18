@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _legacy import legacy
 import ctypes as c
 import struct
 from concurrent.futures import ThreadPoolExecutor
@@ -54,8 +55,8 @@ def test_nested_arrow_schema_and_values_match_python_order_and_paths():
     later["products"][1]["quantity"] = 0
     batch = _order_arrow_batch([VALID, later])
 
-    assert schema.check_schema(batch.schema).valid
-    report = schema.validate_many(batch, max_errors=1, summarize=True)
+    assert legacy(schema).check_schema(batch.schema).valid
+    report = legacy(schema).validate_many(batch, max_errors=1, summarize=True)
     assert report.rows_examined == 2
     assert report.error_count == 2
     assert report.errors[0].row == 1
@@ -68,7 +69,7 @@ def test_nested_arrow_schema_and_values_match_python_order_and_paths():
     ]
 
     sliced = batch.slice(1, 1)
-    sliced_report = schema.validate_many(sliced)
+    sliced_report = legacy(schema).validate_many(sliced)
     assert sliced_report.rows_examined == 1
     assert [(item.row, item.path) for item in sliced_report.errors] == [
         (0, ("products", 1, "quantity")),
@@ -78,7 +79,7 @@ def test_nested_arrow_schema_and_values_match_python_order_and_paths():
     stream = pa.RecordBatchReader.from_batches(
         batch.schema, [batch.slice(0, 1), batch.slice(1, 1)]
     )
-    stream_report = schema.validate_many(stream, max_errors=1)
+    stream_report = legacy(schema).validate_many(stream, max_errors=1)
     assert stream_report.rows_examined == 2
     assert stream_report.error_count == 2
     assert [(item.row, item.path) for item in stream_report.errors] == [
@@ -101,7 +102,7 @@ def test_nested_arrow_rejects_malformed_list_offsets_and_releases_owners(protoco
         else TrackedStream([batch], patch_batch=patch)
     )
     with pytest.raises(UnsupportedInputError, match="list offsets are decreasing"):
-        schema.validate_many(source)
+        legacy(schema).validate_many(source)
     expected = {"schema": 1, "batch": 1}
     if protocol == "stream":
         expected["stream"] = 1
@@ -130,8 +131,8 @@ def test_nested_arrow_checks_sliced_structs_nullable_containers_and_schema_order
         ],
         schema=arrow_schema,
     )
-    assert schema.validate_many(batch).valid
-    assert schema.validate_many(batch.slice(1, 1)).valid
+    assert legacy(schema).validate_many(batch).valid
+    assert legacy(schema).validate_many(batch.slice(1, 1)).valid
 
     wrong_order = pa.schema([
         pa.field("child", pa.struct([
@@ -141,7 +142,7 @@ def test_nested_arrow_checks_sliced_structs_nullable_containers_and_schema_order
         ])),
         arrow_schema.field("values"),
     ])
-    mismatch = schema.check_schema(wrong_order)
+    mismatch = legacy(schema).check_schema(wrong_order)
     assert not mismatch.valid
     assert mismatch.issues[0].code == "physical_type"
 
@@ -160,7 +161,7 @@ def test_nested_arrow_skips_hidden_children_and_rejects_other_list_layouts():
         mask=pa.array([True]),
     )
     hidden_batch = pa.record_batch([hidden_invalid_child], names=["child"])
-    assert NullableRecord.compile().validate_many(hidden_batch).valid
+    assert legacy(NullableRecord.compile()).validate_many(hidden_batch).valid
 
     class Lists(ValidationModel):
         values: list[int]
@@ -168,7 +169,7 @@ def test_nested_arrow_skips_hidden_children_and_rejects_other_list_layouts():
     large = pa.array([[1, 2]], type=pa.large_list(pa.int64()))
     batch = pa.record_batch([large], names=["values"])
     with pytest.raises(SchemaMismatchError):
-        Lists.compile().validate_many(batch)
+        legacy(Lists.compile()).validate_many(batch)
 
 
 @pytest.mark.parametrize("protocol", ("array", "stream"))
@@ -186,7 +187,7 @@ def test_nested_arrow_rejects_malformed_nested_schema_before_batch_pull(protocol
         else TrackedStream([batch], patch_schema=patch)
     )
     with pytest.raises(UnsupportedInputError, match="invalid Arrow schema child array"):
-        schema.validate_many(source)
+        legacy(schema).validate_many(source)
     assert source.pulls == 0
     expected = {"schema": 1}
     if protocol == "stream":
@@ -219,7 +220,7 @@ def test_nested_invalid_utf8_is_structural(cap):
     batch = _strings_and_value(_bad_arrow_utf8(), 1)
     source = TrackedArray(batch)
     with pytest.raises(UnsupportedInputError, match="invalid UTF-8"):
-        TextAndQuantity.compile().validate_many(source, max_errors=cap)
+        legacy(TextAndQuantity.compile()).validate_many(source, max_errors=cap)
     assert source.released == {"schema": 1, "batch": 1}
 
 
@@ -231,19 +232,19 @@ def test_nested_late_invalid_utf8_supersedes_findings(cap):
         malformed = _strings_and_value(_bad_arrow_utf8(), 1, hidden=hidden)
         source = TrackedStream([earlier, malformed])
         if hidden:
-            report = schema.validate_many(source, max_errors=cap)
+            report = legacy(schema).validate_many(source, max_errors=cap)
             assert (report.rows_examined, report.error_count) == (2, 1)
             assert [issue.code for issue in report.errors] == ["lower_bound"][:cap]
         else:
             with pytest.raises(UnsupportedInputError, match="invalid UTF-8"):
-                schema.validate_many(source, max_errors=cap)
+                legacy(schema).validate_many(source, max_errors=cap)
         assert source.released == {"stream": 1, "schema": 1, "batch": 2}
 
     # This string is present in the backing buffers but outside the list view.
     offsets = pa.py_buffer(struct.pack("=iii", 0, 1, 2))
     child_strings = pa.Array.from_buffers(pa.string(), 2, [None, offsets, pa.py_buffer(b"\xffa")])
     batch = _strings_and_value(child_strings.slice(1, 1), 1)
-    assert schema.validate_many(batch).valid
+    assert legacy(schema).validate_many(batch).valid
 
 
 def test_nested_metadata_ignores_unrelated_binary_values():
@@ -257,12 +258,12 @@ def test_nested_metadata_ignores_unrelated_binary_values():
     ):
         layout = pa.list_(pa.field("ignored_item_name", pa.int64(), metadata=metadata))
         batch = pa.record_batch([pa.array([[1, 2]], type=layout)], names=["items"])
-        assert schema.check_schema(batch.schema).valid is compatible
+        assert legacy(schema).check_schema(batch.schema).valid is compatible
         if compatible:
-            assert schema.validate_many(batch).valid
+            assert legacy(schema).validate_many(batch).valid
         else:
             with pytest.raises(SchemaMismatchError):
-                schema.validate_many(batch)
+                legacy(schema).validate_many(batch)
 
 
 @pytest.mark.parametrize("cap", (0, 1, 100))
@@ -271,7 +272,7 @@ def test_nested_schema_name_diagnostics(cap):
         x: list[int]
 
     schema = Record.compile()
-    mismatch = schema.check_schema(pa.schema([("y", pa.list_(pa.int64()))]), max_errors=cap)
+    mismatch = legacy(schema).check_schema(pa.schema([("y", pa.list_(pa.int64()))]), max_errors=cap)
     assert mismatch.issue_count == 2
     assert [(issue.code, issue.name) for issue in mismatch.issues] == [
         ("missing_field", "x"), ("extra_field", "y"),
@@ -286,7 +287,7 @@ def test_nested_schema_name_diagnostics(cap):
     actual = pa.schema([
         ("y", pa.float32()), ("x", pa.list_(pa.uint8())), ("extra", pa.int8()), ("extra", pa.int8()),
     ])
-    mismatch = mixed.check_schema(actual, max_errors=cap)
+    mismatch = legacy(mixed).check_schema(actual, max_errors=cap)
     expected = [
         ("duplicate_field", "extra", None, 3),
         ("missing_field", "absent", 2, None),
@@ -304,9 +305,9 @@ def test_nested_schema_name_diagnostics(cap):
         alias = mismatch.issues[-1]
         assert (alias.expected_type, alias.actual_type, alias.annotation_alias) == ("Float64", "Float32", "float")
 
-    name_bytes = mixed.check_schema(actual, max_errors=cap).managed_bytes
+    name_bytes = legacy(mixed).check_schema(actual, max_errors=cap).managed_bytes
     with pytest.raises(MemoryBudgetError) as error:
-        mixed.check_schema(actual, max_errors=cap, memory_budget=name_bytes - 1)
+        legacy(mixed).check_schema(actual, max_errors=cap, memory_budget=name_bytes - 1)
     assert error.value.required_bytes == name_bytes
 
 
@@ -352,9 +353,9 @@ def test_nested_empty_child_preflight(transport, case):
     if case.startswith("bad-"):
         message = "buffer or child structure" if case == "bad-child-header" else "invalid Arrow array null count"
         with pytest.raises(UnsupportedInputError, match=message):
-            schema.validate_many(source)
+            legacy(schema).validate_many(source)
     else:
-        report = schema.validate_many(source)
+        report = legacy(schema).validate_many(source)
         assert report.rows_examined == batch.num_rows
         expected = ["lower_bound"] if case == "empty-text-descendant" else []
         assert [issue.code for issue in report.errors] == expected
@@ -377,17 +378,17 @@ def test_nested_arrow_exact_workspace(cap, workers, summarize):
 
     schema = Record.compile()
     options = dict(max_errors=cap, workers=workers, summarize=summarize)
-    estimate = schema.estimate_workspace(mode="arrow", **options)
+    estimate = legacy(schema).estimate_workspace(mode="arrow", **options)
     required = estimate.required_bytes
     categories = dict(estimate.categories)
     assert sum(categories.values()) == required
     assert categories["schema_compatibility"] > 0 and categories["nested_path"] > 0
     assert "serial" in " ".join(estimate.worker_assumptions)
     with pytest.raises(MemoryBudgetError) as error:
-        schema.validate_many(Untouched(), memory_budget=required - 1, **options)
+        legacy(schema).validate_many(Untouched(), memory_budget=required - 1, **options)
     assert (error.value.required_bytes, error.value.budget_bytes) == (required, required - 1)
     batch = pa.record_batch([pa.array([[7]], type=pa.list_(pa.uint8()))], names=["x"])
-    report = schema.validate_many(batch, memory_budget=required, **options)
+    report = legacy(schema).validate_many(batch, memory_budget=required, **options)
     assert report.valid and report.effective_workers == 1
     assert report.managed_bytes == required == sum(bytes_ for _, bytes_ in report.capacities)
     assert dict(report.capacities) == categories
@@ -399,12 +400,12 @@ def test_nested_arrow_releases_gil():
     values = pa.array([1] * (size - 1) + [0], type=pa.int64())
     items = pa.ListArray.from_arrays(pa.array([0, size], type=pa.int32()), values)
     batch = pa.record_batch([items], names=["items"])
-    report = assert_thread_runs_during(lambda: schema.validate_many(batch))
+    report = assert_thread_runs_during(lambda: legacy(schema).validate_many(batch))
     assert [(issue.code, issue.path) for issue in report.errors] == [
         ("max_length", ("items",)), ("lower_bound", ("items", size - 1)),
     ]
     with ThreadPoolExecutor(max_workers=3) as pool:
-        assert list(pool.map(lambda _: schema.validate_many(batch), range(3))) == [report] * 3
+        assert list(pool.map(lambda _: legacy(schema).validate_many(batch), range(3))) == [report] * 3
 
 
 def test_nested_arrow_borrowed_buffer_addresses():
@@ -417,7 +418,7 @@ def test_nested_arrow_borrowed_buffer_addresses():
     values = list_array.values.field("quantity")
     pointers = [address.buffers()[0].address, list_array.buffers()[1].address, values.buffers()[1].address]
     source = TrackedArray(batch)
-    assert Order.compile().validate_many(source).valid
+    assert legacy(Order.compile()).validate_many(source).valid
     assert source.released == {"schema": 1, "batch": 1}
     assert [address.buffers()[0].address, list_array.buffers()[1].address, values.buffers()[1].address] == pointers
 
@@ -427,7 +428,7 @@ def test_arrow_length_before_children():
     batch = pa.record_batch([pa.array([[None, 0], None], type=pa.list_(pa.int64()))], names=["items"])
     expected = [("max_length", ("items",)), ("lower_bound", ("items", 1))]
     for cap in (0, 1, 8):
-        report = schema.validate_many(batch, max_errors=cap)
+        report = legacy(schema).validate_many(batch, max_errors=cap)
         assert report.error_count == 2
         assert [(issue.code, issue.path) for issue in report.errors] == expected[:cap]
 
@@ -447,15 +448,15 @@ def test_arrow_wrapped_models_and_typed_dicts(case):
     wrapped = pa.record_batch([root], names=["order"])
     for schema in (ModelWrapper.compile(), DictWrapper.compile()):
         if case == "alias":
-            issue, = schema.check_schema(wrapped.schema).issues
+            issue, = legacy(schema).check_schema(wrapped.schema).issues
             assert (issue.name, issue.code) == ("order", "physical_type")
             with pytest.raises(SchemaMismatchError):
-                schema.validate_many(wrapped)
+                legacy(schema).validate_many(wrapped)
             continue
-        assert schema.check_schema(wrapped.schema).valid
+        assert legacy(schema).check_schema(wrapped.schema).valid
         for cap in (0, 1, 100):
             stream = TrackedStream([wrapped.slice(i, 1) for i in range(len(rows))])
-            report = schema.validate_many(stream, max_errors=cap)
+            report = legacy(schema).validate_many(stream, max_errors=cap)
             assert report.error_count == len(expected)
             assert [(issue.row, issue.code, issue.path) for issue in report.errors] == [
                 (row, code, ("order", *path)) for row, code, path in expected[:cap]
@@ -476,14 +477,14 @@ def test_nested_metadata_rejects_cyclic_and_deep_storage():
 
     producer = TrackedStream([compatible], patch_schema=cycle)
     with pytest.raises(UnsupportedInputError, match="cyclic"):
-        schema.validate_many(producer, max_errors=0)
+        legacy(schema).validate_many(producer, max_errors=0)
     assert producer.pulls == 0 and producer.released == {"stream": 1, "schema": 1}
 
     too_deep = pa.int64()
     for _ in range(35):
         too_deep = pa.list_(too_deep)
     with pytest.raises(UnsupportedInputError, match="excessively deep"):
-        schema.check_schema(pa.schema([("items", too_deep)]), max_errors=0)
+        legacy(schema).check_schema(pa.schema([("items", too_deep)]), max_errors=0)
 
 
 def test_nested_integer_prepared_bounds_and_membership_preserve_diagnostics():
@@ -509,6 +510,6 @@ def test_nested_integer_prepared_bounds_and_membership_preserve_diagnostics():
         (("entries", 4, "interval"), "upper_bound"),
         (("entries", 4, "permitted"), "upper_bound"),
     ]
-    for report in (schema.validate_many(batch), schema.validate_rows(rows)):
+    for report in (legacy(schema).validate_many(batch), legacy(schema).validate_rows(rows)):
         assert report.error_count == len(expected)
         assert [(issue.path, issue.code) for issue in report.errors] == expected

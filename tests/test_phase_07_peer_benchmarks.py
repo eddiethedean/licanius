@@ -44,7 +44,7 @@ def test_worker_records_the_effective_string_cache(tmp_path, monkeypatch, capsys
     for enabled in (False, True):
         args = [
             "benchmark", "--reps", "1", "--worker", json.dumps(case), "native_json", str(fixture),
-            "--package-path", str(Path(licanius.__file__).resolve().parent.parent),
+            "--package-path", str(Path(licanius_api.__file__).resolve().parent.parent),
         ]
         if enabled:
             args.append("--large-string-cache")

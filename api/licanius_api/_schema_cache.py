@@ -42,27 +42,24 @@ class _ModelRef(_WeakModel):
 
 
 _SCHEMA_CACHE_LOCK = threading.RLock()
-_SCHEMA_CACHE: dict[_ModelRef, CompiledSchema] = {}
-
-
-def _discard_schema(key: weakref.ref[type]) -> None:
-    if isinstance(key, _ModelRef):
-        _SCHEMA_CACHE.pop(key, None)
+_SLOT = "__licanius_compiled_schema__"
 
 
 def get_or_compile(model: type[ValidationModel]) -> CompiledSchema:
-    key = _ModelRef(model)
-    cached = _SCHEMA_CACHE.get(key)
+    # Keep the default snapshot on the class itself. The snapshot refers back
+    # to its model, so a dict keyed by weak references would keep both alive.
+    cached = model.__dict__.get(_SLOT)
     if cached is not None:
-        return cached
+        return cached  # type: ignore[no-any-return]
     with _SCHEMA_CACHE_LOCK:
-        cached = _SCHEMA_CACHE.get(key)
+        cached = model.__dict__.get(_SLOT)
         if cached is None:
             cached = model._compile_uncached()
-            _SCHEMA_CACHE[_ModelRef(model, _discard_schema)] = cached
-        return cached
+            type.__setattr__(model, _SLOT, cached)
+        return cached  # type: ignore[no-any-return]
 
 
 def clear(model: type[ValidationModel]) -> None:
     with _SCHEMA_CACHE_LOCK:
-        _SCHEMA_CACHE.pop(_ModelRef(model), None)
+        if _SLOT in model.__dict__:
+            type.__delattr__(model, _SLOT)

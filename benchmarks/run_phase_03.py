@@ -3,6 +3,10 @@
 
 from __future__ import annotations
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -317,14 +321,14 @@ def arrow_case(n, pattern, cap, engine):
             stride = 5_000 if n < 1_000_000 else 350_003
         chunks = [batch.slice(0, 0), *(batch.slice(i, stride) for i in range(0, n, stride))]
         metadata["layout"] = f"{len(chunks)} streamed batches including an empty batch"
-        call = lambda: schema.validate_many(pa.RecordBatchReader.from_batches(batch.schema, chunks), **options)
+        call = lambda: legacy(schema).validate_many(pa.RecordBatchReader.from_batches(batch.schema, chunks), **options)
     elif engine.endswith("-concurrent"):
         executor = ThreadPoolExecutor(2)
         verify_report = verify
 
         def validate(_):
             started = time.perf_counter_ns()
-            report = schema.validate_many(batch, **options)
+            report = legacy(schema).validate_many(batch, **options)
             return report, time.perf_counter_ns() - started
 
         def verify_pair(pair):
@@ -336,12 +340,12 @@ def arrow_case(n, pattern, cap, engine):
         verify = verify_pair
     elif frame is not None:
         if hasattr(frame, "__arrow_c_stream__") or hasattr(frame, "__arrow_c_array__"):
-            call = lambda: schema.validate_many(frame, **options)
+            call = lambda: legacy(schema).validate_many(frame, **options)
         else:
             metadata["layout"] += ", to_arrow export inside timer"
-            call = lambda: schema.validate_many(frame.to_arrow(), **options)
+            call = lambda: legacy(schema).validate_many(frame.to_arrow(), **options)
     else:
-        call = lambda: schema.validate_many(batch, **options)
+        call = lambda: legacy(schema).validate_many(batch, **options)
     return call, verify, metadata, executor
 
 
@@ -402,7 +406,7 @@ def rows_case(n, case, cap, engine):
     verify_report = report_verifier(n, groups, prefix, cap, ROWS_FIELDS, summarize)
     if pattern == "output":
         metadata["contract"] += "; retained normalized dictionaries"
-        call = lambda: schema.coerce_rows(input_rows, **options)
+        call = lambda: legacy(schema).coerce_rows(input_rows, **options)
 
         def verify(result):
             report, output = result
@@ -418,7 +422,7 @@ def rows_case(n, case, cap, engine):
                         "normalization changed original key identities")
             return verify_report(report)
     else:
-        call = lambda: schema.validate_rows(
+        call = lambda: legacy(schema).validate_rows(
             iter(input_rows) if iterable else input_rows, coerce=pattern == "coerce", **options,
         )
         verify = verify_report
@@ -508,7 +512,7 @@ def prepare(scenario, engine):
     schema = model(licanius, declarations).compile()
     requested = 1 if engine == "published" else int(engine.split("-")[1])
     options = {} if engine == "published" else {"workers": requested}
-    return (lambda: schema.validate_many(batch, **options),
+    return (lambda: legacy(schema).validate_many(batch, **options),
             report_verifier(rows, {}, [], 100, names, False),
             {"rows": rows, "width": width, "rules": rules, "requested_workers": requested,
              "input_logical_bytes": batch.nbytes, "contract": "full bounded report on a sliced batch"}, None)

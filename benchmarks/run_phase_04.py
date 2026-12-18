@@ -3,6 +3,10 @@
 
 from __future__ import annotations
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from collections import Counter
 import ctypes
@@ -267,7 +271,7 @@ def prepare(scenario, engine):
         stride = 400_003 if category == "ree" else 170_003
         batches = [data.slice(start, stride) for start in range(0, rows, stride)]
         source = lambda: pa.RecordBatchReader.from_batches(data.schema, batches)
-    call = lambda: schema.validate_many(source(), **opts)
+    call = lambda: legacy(schema).validate_many(source(), **opts)
     if layout == "export":
         call, verify = stream_export_control(data)
     metadata = {"rows": rows, "requested_workers": workers, "max_errors": cap, "summarize": summary,

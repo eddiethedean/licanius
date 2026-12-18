@@ -1,4 +1,5 @@
 """Phase 0.9 public conformance on the installed wheel."""
+from _legacy import legacy
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 from pathlib import Path
@@ -11,16 +12,17 @@ import sys
 import subprocess
 
 import licanius as lc
+import licanius_arrow as lca
 import pytest
 
 
-class Entry(lc.ValidationModel):
+class Entry(lca.Model):
     posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))]
-    amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
+    amount: Annotated[Decimal, lca.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
     day: date
 
 
-class Ledger(lc.ValidationModel):
+class Ledger(lca.Model):
     entries: list[Entry] | None
 
 
@@ -42,8 +44,8 @@ def test_host_nested_parity_and_atomicity():
     source = [{"entries": [entry(), entry(posted="1970-01-01T00:00:00.000000001Z", amount="0.03")]},
               {"entries": None}]
     for validate, coerce, data in [
-        (schema.validate_rows, schema.coerce_rows, source),
-        (schema.validate_json, schema.coerce_json, json_bytes(source)),
+        (legacy(schema).validate_rows, legacy(schema).coerce_rows, source),
+        (legacy(schema).validate_json, legacy(schema).coerce_json, json_bytes(source)),
     ]:
         report = validate(data, coerce=True, max_errors=1)
         assert report.error_count == 2 and report.truncated
@@ -55,18 +57,18 @@ def test_host_nested_parity_and_atomicity():
     source[0]["entries"][1] = entry()
     with localcontext() as context:
         context.prec = 1
-        report, rows = schema.coerce_rows(source)
+        report, rows = legacy(schema).coerce_rows(source)
         assert report.valid
-        assert rows == schema.coerce_json(json_bytes(source))[1]
+        assert rows == legacy(schema).coerce_json(json_bytes(source))[1]
     assert rows[1] is source[1] and rows[0] is not source[0]
     assert rows[0]["entries"][0]["posted"] == datetime(1970, 1, 1, microsecond=1, tzinfo=timezone.utc)
     assert rows[0]["entries"][0]["posted"].tzinfo is timezone.utc
     assert rows[0]["entries"][0]["amount"].as_tuple() == Decimal("-0.05").as_tuple()
     assert rows[0]["entries"][0]["day"] == date(2000, 2, 29)
-    assert schema.validate_rows(rows).valid
-    assert schema.validate_json(b"[]").unsupported.feature == "json_exact_conversion"
+    assert legacy(schema).validate_rows(rows).valid
+    assert legacy(schema).validate_json(b"[]").unsupported.feature == "json_exact_conversion"
     with pytest.raises(lc.JsonDocumentError):
-        schema.coerce_json(json_bytes([{"entries": [entry(day="bad")]}]) + b"x", max_errors=0)
+        legacy(schema).coerce_json(json_bytes([{"entries": [entry(day="bad")]}]) + b"x", max_errors=0)
 
 
 @pytest.mark.parametrize(("value", "code"), [
@@ -76,8 +78,8 @@ def test_host_nested_parity_and_atomicity():
     ("+000.99", None), ("-0.000", None),
 ])
 def test_host_decimal_boundaries(value, code):
-    class Model(lc.ValidationModel):
-        v: Annotated[Decimal, lc.Decimal32(2, 2)]
+    class Model(lca.Model):
+        v: Annotated[Decimal, lca.Decimal32(2, 2)]
 
     # Exactly 128 decoded characters on a valid, precision-compatible token.
     if len(value) >= 128:
@@ -85,9 +87,9 @@ def test_host_decimal_boundaries(value, code):
     schema = Model.compile()
     data = [{"v": value}]
     escaped = ('[{"v":"' + "".join(r"\u%04x" % ord(c) for c in value) + '"}]').encode()
-    assert codes(schema.validate_rows(data, coerce=True)) == ([] if code is None else [code])
-    assert codes(schema.validate_json(escaped, coerce=True)) == ([] if code is None else [code])
-    report, rows = schema.coerce_json(escaped)
+    assert codes(legacy(schema).validate_rows(data, coerce=True)) == ([] if code is None else [code])
+    assert codes(legacy(schema).validate_json(escaped, coerce=True)) == ([] if code is None else [code])
+    report, rows = legacy(schema).coerce_json(escaped)
     if code is None:
         assert report.valid and rows[0]["v"].as_tuple().exponent == -2
         if value == "-0.000":
@@ -109,7 +111,7 @@ def test_coercion_guide_exact_invoice():
     exec(compile(example, "Coercion guide invoice example", "exec"), {})
 
 
-class Boolean(lc.ValidationModel):
+class Boolean(lca.Model):
     v: lc.Bool | None
 
 
@@ -127,8 +129,8 @@ def test_output_budget_bitmap_and_estimate():
         def reader():
             return pa.RecordBatchReader.from_batches(batch.schema, batches)
 
-        plan = schema.estimate_workspace(mode="arrow_text_output", text_sources=mapping)
-        report, typed = schema.coerce_arrow_text(
+        plan = legacy(schema).estimate_workspace(mode="arrow_text_output", text_sources=mapping)
+        report, typed = legacy(schema).coerce_arrow_text(
             reader(), text_sources=mapping, max_batches=len(sizes), max_output_bytes=charge,
             memory_budget=plan.required_bytes,
         )
@@ -136,7 +138,7 @@ def test_output_budget_bitmap_and_estimate():
         assert typed.column(0).to_pylist() == [True, None, False] * 3
         assert [len(chunk) for chunk in typed.column(0).chunks] == sizes
         with pytest.raises(lc.LimitExceededError) as exc:
-            schema.coerce_arrow_text(reader(), text_sources=mapping, max_batches=len(sizes),
+            legacy(schema).coerce_arrow_text(reader(), text_sources=mapping, max_batches=len(sizes),
                                      max_output_bytes=charge - 1)
         assert (exc.value.limit_name, exc.value.limit) == ("max_output_bytes", charge - 1)
 
@@ -144,32 +146,32 @@ def test_output_budget_bitmap_and_estimate():
         def __arrow_c_stream__(self):
             pytest.fail("exported before preflight")
     with pytest.raises(lc.MemoryBudgetError):
-        schema.coerce_arrow_text(Untouched(), text_sources=mapping, max_batches=1,
+        legacy(schema).coerce_arrow_text(Untouched(), text_sources=mapping, max_batches=1,
                                  max_output_bytes=4, memory_budget=plan.required_bytes - 1)
     with pytest.raises(lc.InvalidOptionError):
-        schema.validate_arrow_text(Untouched(), text_sources={"v": lc.Utf8()})
+        legacy(schema).validate_arrow_text(Untouched(), text_sources={"v": lc.Utf8()})
 
 
 def test_arrow_rich_ledger_exact_and_host_range():
     pa = pytest.importorskip("pyarrow")
     schema = Entry.compile()
-    mapping = {"posted": lc.Utf8, "amount": lc.LargeUtf8, "day": lc.Utf8}
+    mapping = {"posted": lc.Utf8, "amount": lca.LargeUtf8, "day": lc.Utf8}
 
     def arrow(rows):
         return pa.record_batch([pa.array([row[key] for row in rows],
                               type=pa.large_string() if key == "amount" else pa.string())
                                 for key in mapping], names=list(mapping))
     source = [entry(), entry(posted="1970-01-01T00:00:00.000000001Z")]
-    report, typed = schema.coerce_arrow_text(arrow(source), text_sources=mapping,
+    report, typed = legacy(schema).coerce_arrow_text(arrow(source), text_sources=mapping,
                                              max_batches=1, max_output_bytes=88)
-    assert report.valid and schema.validate_many(typed).valid
+    assert report.valid and legacy(schema).validate_many(typed).valid
     assert typed.column(0).cast(pa.int64()).to_pylist() == [1000, 1]
     assert typed.column(1).to_pylist() == [Decimal("-0.05")] * 2
-    assert codes(schema.validate_json(json_bytes(source), coerce=True)) == ["precision_loss"]
+    assert codes(legacy(schema).validate_json(json_bytes(source), coerce=True)) == ["precision_loss"]
     source[1]["amount"] = "0.03"
-    assert codes(schema.validate_arrow_text(arrow(source), text_sources=mapping)) == ["not_multiple_of"]
+    assert codes(legacy(schema).validate_arrow_text(arrow(source), text_sources=mapping)) == ["not_multiple_of"]
     source[1]["posted"] = "1969-12-31T23:59:59.999999999Z"
-    report, typed = schema.coerce_arrow_text(arrow(source), text_sources=mapping,
+    report, typed = legacy(schema).coerce_arrow_text(arrow(source), text_sources=mapping,
                                              max_batches=1, max_output_bytes=88)
     assert codes(report) == ["lower_bound", "not_multiple_of"] and typed is None
 
@@ -178,7 +180,7 @@ def test_releases_and_extra_probe():
     pa = pytest.importorskip("pyarrow")
     from test_phase_04_ffi import TrackedArray, TrackedStream
 
-    class Model(lc.ValidationModel):
+    class Model(lca.Model):
         v: lc.UInt64
         source: lc.Bool
 
@@ -186,7 +188,7 @@ def test_releases_and_extra_probe():
     mapping = {"v": lc.Utf8}
     batch = pa.record_batch([pa.array(["9007199254740993"]), pa.array([True])], names=["v", "source"])
     for producer in [TrackedArray(batch), TrackedStream([batch])]:
-        report, table = schema.coerce_arrow_text(producer, text_sources=mapping,
+        report, table = legacy(schema).coerce_arrow_text(producer, text_sources=mapping,
                                                  max_batches=1, max_output_bytes=8)
         assert report.valid and producer.released["batch"] == 0
         converted = table.column(0).chunk(0)
@@ -200,7 +202,7 @@ def test_releases_and_extra_probe():
 
     tracked = TrackedStream([batch, batch.slice(0, 0)])
     with pytest.raises(lc.LimitExceededError) as exc:
-        schema.validate_arrow_text(tracked, text_sources=mapping, max_batches=1)
+        legacy(schema).validate_arrow_text(tracked, text_sources=mapping, max_batches=1)
     assert exc.value.limit_name == "max_batches"
     assert (tracked.pulls, tracked.released["batch"], tracked.released["stream"]) == (2, 2, 1)
 
@@ -210,13 +212,13 @@ def test_missing_pyarrow_is_checked_before_export():
 import sys
 sys.modules["pyarrow"] = None
 import licanius as lc
-class Model(lc.ValidationModel):
+class Model(lca.Model):
     v: lc.Bool
 class Source:
     def __arrow_c_stream__(self):
         raise AssertionError("Arrow producer accessed")
 try:
-    Model.compile().coerce_arrow_text(Source(), text_sources={"v": lc.Utf8},
+    legacy(Model.compile()).coerce_arrow_text(Source(), text_sources={"v": lc.Utf8},
                                      max_output_bytes=0, max_batches=0)
 except ImportError:
     pass
@@ -244,16 +246,16 @@ def test_numeric_output_and_late_findings(kind, pa_type, tokens, expected, failu
     import math
 
     pa = pytest.importorskip("pyarrow")
-    cls = type("Scalar", (lc.ValidationModel,), {"__annotations__": {"v": kind}})
+    cls = type("Scalar", (lca.Model,), {"__annotations__": {"v": kind}})
     schema = cls.compile()
     text_type = pa.large_string() if large else pa.string()
-    sources = {"v": lc.LargeUtf8 if large else lc.Utf8}
+    sources = {"v": lca.LargeUtf8 if large else lc.Utf8}
     values = pa.array(["prefix", *tokens], type=text_type)
     batch = pa.record_batch([values], names=["v"]).slice(1)
-    assert codes(schema.validate_arrow_text(batch, text_sources=sources)) == [failure]
-    report, table = schema.coerce_arrow_text(batch, text_sources=sources, max_batches=1, max_output_bytes=16)
+    assert codes(legacy(schema).validate_arrow_text(batch, text_sources=sources)) == [failure]
+    report, table = legacy(schema).coerce_arrow_text(batch, text_sources=sources, max_batches=1, max_output_bytes=16)
     assert codes(report) == [failure] and table is None
-    report, table = schema.coerce_arrow_text(batch.slice(0, 1), text_sources=sources,
+    report, table = legacy(schema).coerce_arrow_text(batch.slice(0, 1), text_sources=sources,
                                             max_batches=1, max_output_bytes=8)
     assert report.valid and table.schema.types == [getattr(pa, pa_type)()]
     out = table.column(0)[0].as_py()
@@ -281,7 +283,7 @@ def test_mapped_utf8_structure_has_precedence_over_output_limit():
     batch = pa.record_batch([pa.array(["1"])], names=["v"])
     tracked = TrackedStream([batch, batch], patch_batch=bad_utf8, bad_batch=2)
     with pytest.raises(lc.UnsupportedInputError):
-        schema.coerce_arrow_text(tracked, text_sources=sources, max_batches=2,
+        legacy(schema).coerce_arrow_text(tracked, text_sources=sources, max_batches=2,
                                  max_errors=0, max_output_bytes=2)
     assert tracked.pulls == 2 and tracked.released["batch"] == 2
 
@@ -297,7 +299,7 @@ def test_worker_prefix_matches_independent_row_order():
     schema = Boolean.compile()
     sources = {"v": lc.Utf8}
     for cap in [0, 1, 100, 2048, len(expected), len(expected) + 1]:
-        report = schema.validate_arrow_text(table, text_sources=sources, max_errors=cap,
+        report = legacy(schema).validate_arrow_text(table, text_sources=sources, max_errors=cap,
                                             workers=4, summarize=True)
         assert report.error_count == len(expected)
         assert [detail.row for detail in report.errors] == expected[:cap]
@@ -307,9 +309,9 @@ def test_worker_prefix_matches_independent_row_order():
 def test_exact_passthrough_keeps_native_parameters_and_values():
     pa = pytest.importorskip("pyarrow")
 
-    class Model(lc.ValidationModel):
+    class Model(lca.Model):
         v: lc.UInt64
-        extreme: Annotated[Decimal, lc.Decimal256(3, -129)]
+        extreme: Annotated[Decimal, lca.Decimal256(3, -129)]
         posted: Annotated[datetime, lc.Timestamp("ns", timezone="Europe/Paris")] | None
 
     schema = Model.compile()
@@ -318,9 +320,9 @@ def test_exact_passthrough_keeps_native_parameters_and_values():
     exact = pa.Array.from_buffers(kind, 3, [None, coefficients])
     posted = pa.array([0, None, 1], type=pa.timestamp("ns", tz="Europe/Paris"))
     source = pa.record_batch([pa.array(["1", "2", "3"]), exact, posted], names=["v", "extreme", "posted"])
-    report, table = schema.coerce_arrow_text(source.slice(1), text_sources={"v": lc.Utf8},
+    report, table = legacy(schema).coerce_arrow_text(source.slice(1), text_sources={"v": lc.Utf8},
                                             max_batches=1, max_output_bytes=16)
-    assert report.valid and schema.validate_many(table).valid
+    assert report.valid and legacy(schema).validate_many(table).valid
     assert table.schema.field("extreme").type == kind
     assert table.schema.field("posted").type == posted.type
     # The native importer can rebase a slice while still borrowing its data.
@@ -334,7 +336,7 @@ def test_failed_construction_releases_staged_shared_input(monkeypatch, stage):
     pa = pytest.importorskip("pyarrow")
     from test_phase_04_ffi import TrackedStream
 
-    class Model(lc.ValidationModel):
+    class Model(lca.Model):
         v: lc.Bool
         other: lc.UInt64
 
@@ -365,13 +367,13 @@ def test_failed_construction_releases_staged_shared_input(monkeypatch, stage):
 
         monkeypatch.setattr(pa, "Table", TableFailure)
     with pytest.raises(MemoryError) as error:
-        schema.coerce_arrow_text(tracked, text_sources={"v": lc.Utf8},
+        legacy(schema).coerce_arrow_text(tracked, text_sources={"v": lc.Utf8},
                                  max_batches=2, max_output_bytes=2)
     assert tracked.released["batch"] == 2 and tracked.released["stream"] == 1
     assert error.value.__cause__ is None
     monkeypatch.undo()
     retry = TrackedStream([batch])
-    report, table = schema.coerce_arrow_text(retry, text_sources={"v": lc.Utf8},
+    report, table = legacy(schema).coerce_arrow_text(retry, text_sources={"v": lc.Utf8},
                                              max_batches=1, max_output_bytes=1)
     assert report.valid and table.column("other").to_pylist() == [1]
 
@@ -389,10 +391,10 @@ def test_producer_import_error_is_bounded(protocol, materialize):
     schema = Boolean.compile()
     with pytest.raises(lc.ProducerError, match="^producer or export callback failed$"):
         if materialize:
-            schema.coerce_arrow_text(source, text_sources={"v": lc.Utf8},
+            legacy(schema).coerce_arrow_text(source, text_sources={"v": lc.Utf8},
                                      max_batches=1, max_output_bytes=1)
         else:
-            schema.validate_arrow_text(source, text_sources={"v": lc.Utf8})
+            legacy(schema).validate_arrow_text(source, text_sources={"v": lc.Utf8})
 
 
 @pytest.mark.parametrize("mode", ["arrow_text", "arrow_text_output"])
@@ -402,14 +404,14 @@ def test_producer_import_error_is_bounded(protocol, materialize):
 ])
 def test_workspace_rejects_invalid_text_source_mapping(mode, mapping):
     with pytest.raises(lc.InvalidOptionError):
-        Boolean.compile().estimate_workspace(mode=mode, text_sources=mapping)
+        legacy(Boolean.compile()).estimate_workspace(mode=mode, text_sources=mapping)
 
 
 def test_report_workspace_and_mapping_snapshot_before_export():
     pa = pytest.importorskip("pyarrow")
 
-    class Model(lc.ValidationModel):
-        value: Annotated[lc.UInt64, lc.Column("External Name")]
+    class Model(lca.Model):
+        value: Annotated[lc.UInt64, lc.Alias("External Name")]
 
     schema = Model.compile()
     sources = {"External Name": lc.Utf8}
@@ -420,21 +422,21 @@ def test_report_workspace_and_mapping_snapshot_before_export():
 
         def __arrow_c_array__(self):
             self.exports += 1
-            sources["External Name"] = lc.LargeUtf8
+            sources["External Name"] = lca.LargeUtf8
             return batch.__arrow_c_array__()
 
     source = Source()
     options = dict(text_sources=sources, max_errors=1, workers=4, summarize=True)
-    plan = schema.estimate_workspace(mode="arrow_text", **options)
+    plan = legacy(schema).estimate_workspace(mode="arrow_text", **options)
     with pytest.raises(lc.MemoryBudgetError) as failure:
-        schema.validate_arrow_text(source, memory_budget=plan.required_bytes - 1, **options)
+        legacy(schema).validate_arrow_text(source, memory_budget=plan.required_bytes - 1, **options)
     assert failure.value.required_bytes == plan.required_bytes
     assert failure.value.budget_bytes == plan.required_bytes - 1
     assert source.exports == 0
-    report = schema.validate_arrow_text(source, memory_budget=plan.required_bytes, **options)
+    report = legacy(schema).validate_arrow_text(source, memory_budget=plan.required_bytes, **options)
     assert report.valid and report.managed_bytes == plan.required_bytes and source.exports == 1
     with pytest.raises(lc.SchemaMismatchError):
-        schema.validate_arrow_text(batch, **options)
+        legacy(schema).validate_arrow_text(batch, **options)
 
 
 @pytest.mark.parametrize("materialize", [False, True])
@@ -447,9 +449,9 @@ def test_zero_batch_limit_distinguishes_empty_stream_and_empty_array(materialize
 
     def check(source):
         if materialize:
-            return schema.coerce_arrow_text(source, text_sources={"v": lc.Utf8},
+            return legacy(schema).coerce_arrow_text(source, text_sources={"v": lc.Utf8},
                                             max_batches=0, max_output_bytes=0)
-        return schema.validate_arrow_text(source, text_sources={"v": lc.Utf8}, max_batches=0), None
+        return legacy(schema).validate_arrow_text(source, text_sources={"v": lc.Utf8}, max_batches=0), None
 
     report, table = check(pa.RecordBatchReader.from_batches(batch.schema, []))
     assert report.valid and report.rows_examined == 0
@@ -465,16 +467,16 @@ def test_zero_batch_limit_distinguishes_empty_stream_and_empty_array(materialize
 def test_rich_host_modes_at_exact_workspace_budget(mode):
     schema = Ledger.compile()
     records = [{"entries": [entry()]}]
-    plan = schema.estimate_workspace(mode=mode, max_errors=1)
+    plan = legacy(schema).estimate_workspace(mode=mode, max_errors=1)
     if mode == "rows_coerce":
-        call = lambda budget: schema.validate_rows(records, coerce=True, max_errors=1, memory_budget=budget)
+        call = lambda budget: legacy(schema).validate_rows(records, coerce=True, max_errors=1, memory_budget=budget)
     elif mode == "rows_output":
-        call = lambda budget: schema.coerce_rows(records, max_errors=1, memory_budget=budget)[0]
+        call = lambda budget: legacy(schema).coerce_rows(records, max_errors=1, memory_budget=budget)[0]
     elif mode == "json_coerce":
-        call = lambda budget: schema.validate_json(json_bytes(records), coerce=True, max_errors=1,
+        call = lambda budget: legacy(schema).validate_json(json_bytes(records), coerce=True, max_errors=1,
                                                   memory_budget=budget)
     else:
-        call = lambda budget: schema.coerce_json(json_bytes(records), max_errors=1, memory_budget=budget)[0]
+        call = lambda budget: legacy(schema).coerce_json(json_bytes(records), max_errors=1, memory_budget=budget)[0]
     with pytest.raises(lc.MemoryBudgetError) as failure:
         call(plan.required_bytes - 1)
     assert failure.value.required_bytes == plan.required_bytes
@@ -536,12 +538,12 @@ def test_rich_host_modes_at_exact_workspace_budget(mode):
 ])
 def test_calendar_boundaries_across_routes(annotation, token, arrow_value, host_value, arrow_error, host_error):
     pa = pytest.importorskip("pyarrow")
-    cls = type("Calendar", (lc.ValidationModel,), {"__annotations__": {"v": annotation}})
+    cls = type("Calendar", (lca.Model,), {"__annotations__": {"v": annotation}})
     schema = cls.compile()
     row = [{"v": token}]
     for validate, normalize, data in [
-        (schema.validate_rows, schema.coerce_rows, row),
-        (schema.validate_json, schema.coerce_json, json_bytes(row)),
+        (legacy(schema).validate_rows, legacy(schema).coerce_rows, row),
+        (legacy(schema).validate_json, legacy(schema).coerce_json, json_bytes(row)),
     ]:
         report, output = normalize(data)
         expected = [host_error] if host_error else []
@@ -549,56 +551,56 @@ def test_calendar_boundaries_across_routes(annotation, token, arrow_value, host_
         if host_error:
             assert output is None
         else:
-            assert output == [{"v": host_value}] and schema.validate_rows(output).valid
+            assert output == [{"v": host_value}] and legacy(schema).validate_rows(output).valid
             if type(host_value) is datetime:
                 assert output[0]["v"].tzinfo is host_value.tzinfo
                 assert output[0]["v"].fold == 0
-    for marker, layout in [(lc.Utf8, pa.string()), (lc.LargeUtf8, pa.large_string())]:
+    for marker, layout in [(lc.Utf8, pa.string()), (lca.LargeUtf8, pa.large_string())]:
         source = pa.record_batch([pa.array([token], type=layout)], names=["v"])
         mapping = {"v": marker}
-        report, table = schema.coerce_arrow_text(source, text_sources=mapping,
+        report, table = legacy(schema).coerce_arrow_text(source, text_sources=mapping,
                                                  max_batches=1, max_output_bytes=8)
         expected = [arrow_error] if arrow_error else []
-        assert codes(report) == codes(schema.validate_arrow_text(source, text_sources=mapping)) == expected
+        assert codes(report) == codes(legacy(schema).validate_arrow_text(source, text_sources=mapping)) == expected
         if arrow_error:
             assert table is None
         else:
-            assert schema.validate_many(table).valid
+            assert legacy(schema).validate_many(table).valid
             raw = table.column(0).chunk(0).buffers()[1].to_pybytes()
             assert int.from_bytes(raw, sys.byteorder, signed=True) == arrow_value
 
 
 @pytest.mark.parametrize(("marker", "digits", "stride"), [
-    (lc.Decimal32, 9, 4), (lc.Decimal64, 18, 8), (lc.Decimal128, 38, 16), (lc.Decimal256, 76, 32),
+    (lca.Decimal32, 9, 4), (lca.Decimal64, 18, 8), (lca.Decimal128, 38, 16), (lca.Decimal256, 76, 32),
 ])
 def test_signed_decimal_precision_at_every_width(marker, digits, stride):
     pa = pytest.importorskip("pyarrow")
     annotation = Annotated[Decimal, marker(digits, 0)]
-    cls = type("Amount", (lc.ValidationModel,), {"__annotations__": {"v": annotation}})
+    cls = type("Amount", (lca.Model,), {"__annotations__": {"v": annotation}})
     schema = cls.compile()
     limit = 10**digits
     tokens = [str(limit - 1), str(1 - limit), str(limit - 2), str(limit), str(-limit), str(limit) + "x"]
     expected = ["out_of_range", "out_of_range", "invalid_token"]
     rows = [{"v": v} for v in tokens]
-    assert codes(schema.validate_rows(rows, coerce=True)) == expected
-    assert codes(schema.validate_json(json_bytes(rows), coerce=True)) == expected
-    assert schema.coerce_rows(rows)[1] is None
-    assert schema.coerce_json(json_bytes(rows))[1] is None
-    for source, dtype in [(lc.Utf8, pa.string()), (lc.LargeUtf8, pa.large_string())]:
+    assert codes(legacy(schema).validate_rows(rows, coerce=True)) == expected
+    assert codes(legacy(schema).validate_json(json_bytes(rows), coerce=True)) == expected
+    assert legacy(schema).coerce_rows(rows)[1] is None
+    assert legacy(schema).coerce_json(json_bytes(rows))[1] is None
+    for source, dtype in [(lc.Utf8, pa.string()), (lca.LargeUtf8, pa.large_string())]:
         mapping = {"v": source}
         batch = pa.record_batch([pa.array(tokens, type=dtype)], names=["v"])
-        assert codes(schema.validate_arrow_text(batch, text_sources=mapping)) == expected
-        report, output = schema.coerce_arrow_text(batch.slice(0, 3), text_sources=mapping,
+        assert codes(legacy(schema).validate_arrow_text(batch, text_sources=mapping)) == expected
+        report, output = legacy(schema).coerce_arrow_text(batch.slice(0, 3), text_sources=mapping,
                                                   max_batches=1, max_output_bytes=3 * stride)
-        assert report.valid and schema.validate_many(output).valid
+        assert report.valid and legacy(schema).validate_many(output).valid
         raw = output.column(0).chunk(0).buffers()[1].to_pybytes()
         assert [int.from_bytes(raw[i:i+stride], sys.byteorder, signed=True)
                 for i in range(0, len(raw), stride)] == [limit - 1, 1 - limit, limit - 2]
 
 
-@pytest.mark.parametrize("layout", [lc.Decimal32, lc.Decimal64, lc.Decimal128, lc.Decimal256])
+@pytest.mark.parametrize("layout", [lca.Decimal32, lca.Decimal64, lca.Decimal128, lca.Decimal256])
 def test_host_decimal_rules_use_scaled_digits_and_preserve_precedence(layout):
-    class Model(lc.ValidationModel):
+    class Model(lca.Model):
         integral: Annotated[Decimal, layout(5, 0), lc.MultipleOf(lc.Coefficient(5))]
         amount: Annotated[Decimal, layout(5, 2), lc.MultipleOf(lc.Coefficient(5))]
         positive: Annotated[Decimal, layout(5, 2), lc.Ge(lc.Coefficient(0))]
@@ -614,11 +616,11 @@ def test_host_decimal_rules_use_scaled_digits_and_preserve_precedence(layout):
     errors = ["not_multiple_of", "not_multiple_of", "lower_bound", "lower_bound",
               "out_of_range", "precision_loss", "invalid_token", "not_multiple_of"]
     for validate, normalize, encode in [
-        (schema.validate_rows, schema.coerce_rows, lambda rows: rows),
-        (schema.validate_json, schema.coerce_json, json_bytes),
+        (legacy(schema).validate_rows, legacy(schema).coerce_rows, lambda rows: rows),
+        (legacy(schema).validate_json, legacy(schema).coerce_json, json_bytes),
     ]:
         report, rows = normalize(encode(good))
-        assert report.valid and schema.validate_rows(rows).valid
+        assert report.valid and legacy(schema).validate_rows(rows).valid
         for row, want in zip(rows, expected, strict=True):
             assert [row[k].as_tuple() for k in good[0]] == [Decimal(v).as_tuple() for v in want]
         report, rows = normalize(encode(good + bad))
@@ -627,9 +629,9 @@ def test_host_decimal_rules_use_scaled_digits_and_preserve_precedence(layout):
 
 
 def test_wide_decimal_normalization_keeps_exact_quantum_at_maximum_scale():
-    class Model(lc.ValidationModel):
-        trailing: Annotated[Decimal, lc.Decimal256(76, 76)]
-        integral: Annotated[Decimal, lc.Decimal256(76, 0)]
+    class Model(lca.Model):
+        trailing: Annotated[Decimal, lca.Decimal256(76, 76)]
+        integral: Annotated[Decimal, lca.Decimal256(76, 0)]
 
     schema = Model.compile()
     digits = "9" * 76
@@ -644,9 +646,9 @@ def test_wide_decimal_normalization_keeps_exact_quantum_at_maximum_scale():
         context.prec = 1
         context.Emin = -9
         context.Emax = 9
-        for normalize, data in [(schema.coerce_rows, source), (schema.coerce_json, json_bytes(source))]:
+        for normalize, data in [(legacy(schema).coerce_rows, source), (legacy(schema).coerce_json, json_bytes(source))]:
             report, output = normalize(data)
-            assert report.valid and schema.validate_rows(output).valid
+            assert report.valid and legacy(schema).validate_rows(output).valid
             for row, want in zip(output, expected, strict=True):
                 assert all(type(row[name]) is Decimal and row[name].as_tuple() == want[name].as_tuple()
                            for name in want)
@@ -659,7 +661,7 @@ def test_report_only_with_producer_capsules_and_pyarrow_module_disabled(monkeypa
     batch = pa.record_batch([pa.array(["false", "true"])], names=["v"])
     source = TrackedArray(batch)
     monkeypatch.setitem(sys.modules, "pyarrow", None)
-    report = Boolean.compile().validate_arrow_text(source, text_sources={"v": lc.Utf8})
+    report = legacy(Boolean.compile()).validate_arrow_text(source, text_sources={"v": lc.Utf8})
     assert report.valid and report.rows_examined == 2
     assert source.released["batch"] == 1
 
@@ -667,10 +669,10 @@ def test_report_only_with_producer_capsules_and_pyarrow_module_disabled(monkeypa
 def test_seeded_rich_routes_against_host_oracle():
     pa = pytest.importorskip("pyarrow")
 
-    class Model(lc.ValidationModel):
+    class Model(lca.Model):
         day: date
         posted: Annotated[datetime, lc.Timestamp("us", timezone="UTC")]
-        amount: Annotated[Decimal, lc.Decimal256(76, 6)]
+        amount: Annotated[Decimal, lca.Decimal256(76, 6)]
 
     rng = random.Random(903)
     schema = Model.compile()
@@ -690,18 +692,18 @@ def test_seeded_rich_routes_against_host_oracle():
                        "amount": format(amount, "f") + "000"})
         expected.append({"day": day, "posted": utc, "amount": amount})
 
-    for normalize, rows in [(schema.coerce_rows, source), (schema.coerce_json, json_bytes(source))]:
+    for normalize, rows in [(legacy(schema).coerce_rows, source), (legacy(schema).coerce_json, json_bytes(source))]:
         report, result = normalize(rows)
-        assert report.valid and result == expected and schema.validate_rows(result).valid
-    for layout, marker in [(pa.string(), lc.Utf8), (pa.large_string(), lc.LargeUtf8)]:
+        assert report.valid and result == expected and legacy(schema).validate_rows(result).valid
+    for layout, marker in [(pa.string(), lc.Utf8), (pa.large_string(), lca.LargeUtf8)]:
         fields = list(source[0])
         batch = pa.RecordBatch.from_pylist(source, schema=pa.schema([(name, layout) for name in fields]))
         for arrow in (batch, pa.Table.from_batches([batch.slice(0, 175), batch.slice(175)])):
-            report, output = schema.coerce_arrow_text(
+            report, output = legacy(schema).coerce_arrow_text(
                 arrow, text_sources=dict.fromkeys(fields, marker), max_batches=2,
                 max_output_bytes=44 * len(source), workers=4,
             )
-            assert report.valid and schema.validate_many(output).valid
+            assert report.valid and legacy(schema).validate_many(output).valid
             assert output["day"].to_pylist() == [row["day"] for row in expected]
             assert output["posted"].cast(pa.int64()).to_pylist() == ticks
             raw = output["amount"].combine_chunks().buffers()[1].to_pybytes()

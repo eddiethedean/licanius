@@ -3,6 +3,10 @@
 Supply --site NAME=PATH (phase02_before, phase02, poc, optional poc_original and portable) and --wheel NAME=PATH for each.
 """
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 import gc
 import hashlib
@@ -114,7 +118,7 @@ def worker(a):
             if poc
             else {}
         )
-        call = lambda: schema.validate_many(
+        call = lambda: legacy(schema).validate_many(
             data, max_errors=cap, memory_budget=64 * 1024**2, **kwargs
         )
     else:
@@ -145,13 +149,13 @@ def worker(a):
         kwargs = {"cache": a.cache} if poc else {}
         call = (
             (
-                lambda: schema.coerce_rows(
+                lambda: legacy(schema).coerce_rows(
                     data, max_errors=cap, memory_budget=64 * 1024**2, **kwargs
                 )
             )
             if output
             else (
-                lambda: schema.validate_rows(
+                lambda: legacy(schema).validate_rows(
                     data,
                     max_errors=cap,
                     memory_budget=64 * 1024**2,

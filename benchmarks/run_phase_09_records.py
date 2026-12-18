@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Paired end-to-end benchmarks of installed Licanius Python record APIs."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from datetime import date, datetime, timedelta, timezone
 from decimal import Context, Decimal, Inexact
@@ -76,7 +80,7 @@ def parse_host(rows, schema):
         }
         for row in rows
     ]
-    return schema.validate_rows(normalized, max_errors=CAP), normalized
+    return legacy(schema).validate_rows(normalized, max_errors=CAP), normalized
 
 
 def setup_case(lc, case):
@@ -128,9 +132,9 @@ def setup_case(lc, case):
     if external:
         call = lambda: parse_host(rows, schema)
     elif returns_rows:
-        call = lambda: schema.coerce_rows(rows, max_errors=CAP)
+        call = lambda: legacy(schema).coerce_rows(rows, max_errors=CAP)
     else:
-        call = lambda: schema.validate_rows(rows, max_errors=CAP, coerce=not typed)
+        call = lambda: legacy(schema).validate_rows(rows, max_errors=CAP, coerce=not typed)
 
     def check(result, *, all_values=False):
         report, normalized = result if returns_rows else (result, None)
@@ -176,7 +180,7 @@ def run_worker(installed, round_index, repeats):
         amount: Annotated[Decimal, lc.Decimal256(76, 2)]
 
     probe_schema = Probe.compile()
-    probe_report = probe_schema.validate_rows([payload(0, ("day", "posted", "amount"), True)], coerce=True)
+    probe_report = legacy(probe_schema).validate_rows([payload(0, ("day", "posted", "amount"), True)], coerce=True)
     assert probe_report.valid == (installed == "0.9.0")
     if installed != "0.9.0":
         assert [entry.code for entry in probe_report.errors] == ["type_mismatch"] * 3

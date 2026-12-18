@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Pair installed 0.8.1 experimental wheels against published 0.8.0."""
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -127,7 +131,7 @@ def python_case(name, count):
         for i in range(999, min(count, 1000 * CAP), 1000)
         for field, code in failing_fields
     ][:CAP] if sparse else [])
-    estimate = schema.estimate_workspace(mode="rows", max_errors=CAP)
+    estimate = legacy(schema).estimate_workspace(mode="rows", max_errors=CAP)
     example = rows[0]
     memory = {
         "workspace_estimate_bytes": estimate.required_bytes,
@@ -140,7 +144,7 @@ def python_case(name, count):
     }
 
     def call():
-        return schema.validate_rows(rows, max_errors=CAP)
+        return legacy(schema).validate_rows(rows, max_errors=CAP)
 
     def check(report):
         check_report(name, report, expected, names, CAP)

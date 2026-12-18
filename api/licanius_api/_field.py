@@ -42,8 +42,6 @@ class Alias:
                 spelling.encode("utf-8")
             except UnicodeEncodeError as error:
                 raise SchemaError(f"aliases for {python_name!r} must be valid UTF-8") from error
-            if len(spelling.encode("utf-8")) > 256:
-                raise SchemaError(f"aliases for {python_name!r} are limited to 256 UTF-8 bytes")
         if type(self.accept) is not tuple:
             raise SchemaError(f"Alias accept= for {python_name!r} requires an exact tuple")
         if type(self.allow_name) is not bool:

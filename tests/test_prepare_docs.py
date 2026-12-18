@@ -1,3 +1,4 @@
+from _legacy import legacy
 import hashlib
 import html
 import inspect
@@ -366,7 +367,7 @@ def test_csv_recipe_rejects_malformed_input(csv_text, message):
     exec(compile(example, str(guide), "exec"), recipe)
     records = recipe["csv_records"](StringIO(csv_text), ("percent", "active"))
     with pytest.raises(lc.ProducerError) as error:
-        Reading.compile().validate_rows(records, coerce=True)
+        legacy(Reading.compile()).validate_rows(records, coerce=True)
     cause = error.value.__cause__
     assert isinstance(cause, ValueError)
     assert message in str(cause)
@@ -378,7 +379,7 @@ def test_reference_documents_all_public_names_and_report_fields():
     import licanius
 
     reference = (ROOT / "docs/API.md").read_text(encoding="utf-8")
-    for name in licanius.__all__:
+    for name in licanius_api.__all__:
         assert name in reference, f"Public name missing from API reference: {name}"
     for cls in (licanius.ValidationReport, licanius.ValidationIssue, licanius.SchemaReport,
                 licanius.SchemaIssue, licanius.WorkspaceEstimate, licanius.FailureCount):

@@ -5,36 +5,37 @@ from decimal import Decimal
 from typing import Annotated
 
 import licanius as lc
+import licanius_arrow as lca
 import pytest
-from licanius._adapter_protocol import (
+from licanius_api._adapter_protocol import (
     ADAPTER_PROTOCOL,
     Adapter,
     Unsupported,
     incompatible_adapter,
 )
-from licanius._compiler import describe_model
-from licanius._dataset import lower_dataset_rules
-from licanius._predicates import lower_predicates
+from licanius_api._compiler import describe_model
+from licanius_api._dataset import lower_dataset_rules
+from licanius_api._predicates import lower_predicates
 
 
-class Exact(lc.ValidationModel):
-    value: Annotated[lc.UInt64, lc.Column("u.64"), lc.Eq(2**53 + 1)]
-    cost: Annotated[Decimal, lc.Decimal128(20, -2), lc.Ge(lc.Coefficient(2))]
+class Exact(lca.Model):
+    value: Annotated[lc.UInt64, lc.Alias("u.64"), lc.Eq(2**53 + 1)]
+    cost: Annotated[Decimal, lca.Decimal128(20, -2), lc.Ge(lc.Coefficient(2))]
     time: Annotated[datetime, lc.Timestamp("ns", "Europe/London")]
 
 
-class Reused(lc.ValidationModel):
-    item: Annotated[int, lc.Column("key.name")]
+class Reused(lca.Model):
+    item: Annotated[int, lc.Alias("key.name")]
 
 
-class Nested(lc.ValidationModel):
+class Nested(lca.Model):
     first: Reused
     second: Reused
     first_value: int
 
 
 def test_description_preserves_exact_declarations():
-    desc = describe_model(Exact, lc.ValidationModel)
+    desc = describe_model(Exact, lca.Model)
     assert desc.names == ("value", "cost", "time")
     assert desc.fields[0] == ("u.64", "UInt64", False, None, None, (("eq", "9007199254740993"),))
     assert desc.exact_rules[1][0] == "d:20,-2,128"
@@ -49,7 +50,7 @@ def test_nested_reuse_and_order():
             lc.Compare(lc.FieldRef("second", "key.name"), "==", lc.FieldRef("first_value")),
         ),
     ))
-    description = describe_model(Nested, lc.ValidationModel, preds)
+    description = describe_model(Nested, lca.Model, preds)
     assert description.names == ("first", "second", "first_value")
     tree = description.nested_tree
     assert tree is not None
@@ -66,17 +67,17 @@ def test_dataset_rule_order():
         lc.SequenceStep("stride", lc.FieldRef("first_value"), step=2**53 + 1),
         lc.Monotonic("sequence", lc.FieldRef("first_value")),
     ))
-    class Series(lc.ValidationModel):
+    class Series(lca.Model):
         first_value: int
 
-    desc = describe_model(Series, lc.ValidationModel, dataset_rules=rules)
+    desc = describe_model(Series, lca.Model, dataset_rules=rules)
     rules.reverse()
     assert [rule[1] for rule in desc.dataset_rules] == ["stride", "sequence"]
     assert desc.dataset_rules[0][6] == 2**53 + 1
 
 
 def test_validation_only_provider_and_version():
-    desc = describe_model(Exact, lc.ValidationModel)
+    desc = describe_model(Exact, lca.Model)
     calls = []
 
     def prepare(schema, options):
@@ -96,11 +97,11 @@ def test_validation_only_provider_and_version():
 
 
 def test_checker_is_replaceable_without_format_state():
-    desc = describe_model(Exact, lc.ValidationModel)
+    desc = describe_model(Exact, lca.Model)
     def check(schema):
         assert schema is desc
 
-    from licanius._adapter_protocol import SchemaChecker
+    from licanius_api._adapter_protocol import SchemaChecker
 
     checker: SchemaChecker = check
     assert checker(desc) is None

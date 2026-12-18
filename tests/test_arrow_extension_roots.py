@@ -1,3 +1,4 @@
+from _legacy import legacy
 import pyarrow as pa
 import pytest
 
@@ -44,9 +45,9 @@ def test_arrow_import_rejects_struct_backed_extension_record_root(protocol, payl
         storage = pa.chunked_array([], type=storage.type)
         extension = pa.chunked_array([], type=extension.type)
     schema = Event.compile()
-    assert schema.validate_many(storage).valid
+    assert legacy(schema).validate_many(storage).valid
     with pytest.raises(UnsupportedInputError, match="record root may not be an extension type"):
-        schema.validate_many(extension)
+        legacy(schema).validate_many(extension)
 
 
 def test_metadata_check_rejects_extension_root(payload):
@@ -55,7 +56,7 @@ def test_metadata_check_rejects_extension_root(payload):
         b"ARROW:extension:metadata": payload,
     })
     with pytest.raises(UnsupportedInputError, match="record root may not be an extension type"):
-        Event.compile().check_schema(metadata)
+        legacy(Event.compile()).check_schema(metadata)
 
 
 def test_child_extension_preserves_physical_type_diagnostics(payload):
@@ -64,12 +65,12 @@ def test_child_extension_preserves_physical_type_diagnostics(payload):
     )
     batch = pa.record_batch([child], names=["id"])
     schema = Event.compile()
-    report = schema.check_schema(batch.schema)
+    report = legacy(schema).check_schema(batch.schema)
     assert report.issue_count == 1
     assert report.issues[0].code == "physical_type"
     for source in (ArrayOnly(batch), batch):
         with pytest.raises(SchemaMismatchError) as error:
-            schema.validate_many(source)
+            legacy(schema).validate_many(source)
         assert error.value.report.issues == report.issues
 
 
@@ -78,6 +79,6 @@ def test_ordinary_binary_metadata_does_not_mark_an_extension():
     arrow_schema = pa.schema([pa.field("id", pa.uint64(), metadata=metadata)], metadata=metadata)
     batch = pa.record_batch([pa.array([10], pa.uint64())], schema=arrow_schema)
     schema = Event.compile()
-    assert schema.check_schema(arrow_schema).valid
-    assert schema.validate_many(ArrayOnly(batch)).valid
-    assert schema.validate_many(batch).valid
+    assert legacy(schema).check_schema(arrow_schema).valid
+    assert legacy(schema).validate_many(ArrayOnly(batch)).valid
+    assert legacy(schema).validate_many(batch).valid

@@ -4,6 +4,10 @@ Uses the same fixed-width employee schema and prepared dictionaries as the
 0.2.0 release benchmark. Exact one-defect-per-bad-row semantics are deliberate.
 """
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 import gc
 import hashlib
@@ -77,14 +81,14 @@ def worker(a):
         schema = build_licanius_model(licanius, with_active=True)
         metadata.update(
             licanius_version=version("licanius"),
-            managed_bytes=schema.estimate_workspace(
+            managed_bytes=legacy(schema).estimate_workspace(
                 max_errors=CAP, mode="rows"
             ).required_bytes,
             contract="full scan; exact failure count; ordered bounded report",
         )
 
         def call():
-            return schema.validate_rows(rows, max_errors=CAP)
+            return legacy(schema).validate_rows(rows, max_errors=CAP)
 
         def verify(result):
             assert (

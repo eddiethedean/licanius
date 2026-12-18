@@ -1,9 +1,10 @@
+from _legacy import legacy
 from dataclasses import dataclass
 from typing import Annotated
 
 import pytest
 
-from licanius import Column, SchemaError, UInt64, ValidationModel
+from licanius import Alias as Column, SchemaError, UInt64, ValidationModel
 
 
 class Name(str):
@@ -30,7 +31,7 @@ def test_annotated_cache_keeps_exact_and_subclass_column_names_distinct(invalid_
     assert first_annotation is not second_annotation
 
     valid, invalid = (second_annotation, first_annotation) if invalid_first else (first_annotation, second_annotation)
-    assert model_for(valid).compile().validate_row({name: 1}).valid
+    assert legacy(model_for(valid).compile()).validate_row({name: 1}).valid
     with pytest.raises(SchemaError, match="nonempty exact str"):
         model_for(invalid).compile()
 
@@ -48,7 +49,7 @@ def test_every_repeated_column_mapping_requires_an_exact_string():
     bad = Column(NonExactName(name))
     with pytest.raises(SchemaError, match="nonempty exact str"):
         model_for(Annotated[UInt64, good, bad]).compile()
-    assert model_for(Annotated[UInt64, good, Column(name)]).compile().validate_row({name: 1}).valid
+    assert legacy(model_for(Annotated[UInt64, good, Column(name)]).compile()).validate_row({name: 1}).valid
 
 
 @pytest.mark.parametrize("invalid_first", [False, True])
@@ -62,7 +63,7 @@ def test_annotated_cache_cannot_admit_column_subclasses(invalid_first):
         with pytest.raises(SchemaError, match="unsupported field metadata: DataclassColumn"):
             model_for(annotation).compile()
 
-    assert model_for(Annotated[UInt64, Column(name)]).compile().validate_row({name: 1}).valid
+    assert legacy(model_for(Annotated[UInt64, Column(name)]).compile()).validate_row({name: 1}).valid
 
 
 @pytest.mark.parametrize("invalid_first", [False, True])
@@ -109,4 +110,4 @@ def test_column_names_that_differ_beyond_display_limit_remain_distinct():
         other: Annotated[str, Column(second)]
 
     schema = Reading.compile()
-    assert schema.validate_row({first: "one", second: "two"}).valid
+    assert legacy(schema).validate_row({first: "one", second: "two"}).valid

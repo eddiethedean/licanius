@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from collections import Counter
 import gc
@@ -95,8 +99,8 @@ def licanius_adapter(workload, source, failures, workers):
     verify = report_verifier(len(source), Counter((f, c) for _, f, c in failures),
                              failures, CAP, list(annotations), True)
     if workload == "python":
-        return lambda: schema.validate_rows(source, max_errors=CAP, summarize=True), verify
-    return lambda: schema.validate_many(source, max_errors=CAP, summarize=True, workers=workers), verify
+        return lambda: legacy(schema).validate_rows(source, max_errors=CAP, summarize=True), verify
+    return lambda: legacy(schema).validate_many(source, max_errors=CAP, summarize=True, workers=workers), verify
 
 
 def arrow_compute(source, failures):
@@ -414,7 +418,7 @@ def format_matrix():
         adapter = TypeAdapter(annotation)
         cases = []
         for value, expected in inputs:
-            valid = schema.validate_rows([{"text": value}]).valid
+            valid = legacy(schema).validate_rows([{"text": value}]).valid
             require(valid == expected, f"Licanius format disagrees with documented syntax for {value}")
             try:
                 parsed = adapter.validate_python(value)
