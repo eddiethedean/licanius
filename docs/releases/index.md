@@ -2,7 +2,7 @@
 
 | Release | Release record | Publication and artifacts |
 |---|---|---|
-| 0.12.1 | [Source archive repair](0.12.1.md) | [Publication status](0.12.1.md#publication) |
+| 0.12.1 | [Source archive repair](0.12.1.md) | [GitHub release](https://github.com/eddiethedean/licanius/releases/tag/v0.12.1) · [PyPI files](https://pypi.org/project/licanius/0.12.1/#files) · [Publication and manifests](0.12.1.md#publication) |
 | 0.12.0 | [Adapter redesign and release review](0.12.0.md) | [Publication and artifacts](0.12.0.md#publication) |
 | 0.11.0 | [Ordered Arrow dataset validation and model inheritance](0.11.0.md) | [GitHub release](https://github.com/eddiethedean/licanius/releases/tag/v0.11.0) · [PyPI files](https://pypi.org/project/licanius/0.11.0/#files) · [Publication and manifests](0.11.0.md#publication) |
 | 0.10.0 | [Typed row and list-item predicates](0.10.0.md) | [GitHub release](https://github.com/eddiethedean/licanius/releases/tag/v0.10.0) · [PyPI files](https://pypi.org/project/licanius/0.10.0/#files) · [Publication and manifests](0.10.0.md#publication) |
