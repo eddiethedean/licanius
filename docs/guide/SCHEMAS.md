@@ -109,7 +109,7 @@ assert RegionalAccount.compile().fields == schema.fields
 ```
 
 - **Order** follows Python's method resolution order (MRO) in reverse. Here `Feed` contributes `id` and `source` first. `Account` adds `region`, then `ImportedAccount` adds `active`. Each name gets one position.
-- **Definition** comes from the first direct base, left to right, that exposes the field, unless the child overrides it. Here `Account` supplies the integer type, alias and bound for `id`.
+- **Definition** comes from the declaration that normal Python MRO finds first, unless the child overrides it. Here `Account` supplies the integer type, alias and bound for `id`.
 - **Exclusion** applies when the nearest explicit annotation in normal MRO order is a `ClassVar`, including one wrapped in `Annotated`. Its position stays reserved, so `RegionalAccount` restores `region` before `active`.
 
 ### Compile a subclass with rules

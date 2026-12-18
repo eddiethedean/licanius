@@ -328,15 +328,24 @@ def _check_reserved_names(model: ResolvedModel) -> None:
     owners: dict[str, str] = {}
     for field in model.fields:
         alias = field.definition.alias
-        spellings = {field.name}
+        spellings = [field.name]
         if alias is not None:
-            spellings.update((alias.name, *alias.accept))
-        for spelling in spellings:
+            spellings.extend((alias.name, *alias.accept))
+        for spelling in dict.fromkeys(spellings):
             previous = owners.setdefault(spelling, field.name)
             if previous != field.name:
                 raise SchemaError(
-                    f"{model.model.__name__}: spelling {spelling!r} is reserved by both {previous!r} and {field.name!r}"
+                    f"{_shown(model.model.__name__)}: spelling {_shown(spelling)} is reserved by both "
+                    f"{_shown(previous)} and {_shown(field.name)}"
                 )
+
+
+def _shown(name: str) -> str:
+    """Quote a name for a schema error, bounded to 256 UTF-8 bytes."""
+    encoded = name.encode("utf-8", errors="replace")
+    if len(encoded) <= 256:
+        return repr(name)
+    return repr(encoded[:253].decode("utf-8", errors="ignore") + "…")
 
 
 _MISSING = object()

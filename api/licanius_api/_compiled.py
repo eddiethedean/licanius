@@ -61,7 +61,9 @@ class FieldBinding:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class StructBinding:
-    model: type
+    # Names only: a compiled snapshot must not keep model classes alive.
+    model_name: str
+    family: str | None
     fields: tuple[FieldBinding, ...]
     active: tuple[FieldBinding, ...]
     extra: ExtraPolicy
@@ -153,7 +155,8 @@ class _Binder:
             ))
             if item.active:
                 index += 1
-        return _finish(resolved.model, tuple(fields), resolved.extra, False)
+        model = resolved.model
+        return _finish(model.__name__, model_family(model), tuple(fields), resolved.extra, False)
 
     def typed_dict(self, model: type, depth: int) -> StructBinding:
         identity = id(model)
@@ -173,12 +176,25 @@ class _Binder:
             )
         finally:
             self.active.discard(identity)
-        binding = _finish(model, fields, "forbid", True)
+        binding = _finish(model.__name__, None, fields, "forbid", True)
         self.memo[identity] = binding
         return binding
 
 
-def _finish(model: type, fields: tuple[FieldBinding, ...], extra: ExtraPolicy, typed_dict: bool) -> StructBinding:
+def model_family(model: type) -> str | None:
+    """Return the single adapter family declared anywhere in a model's MRO."""
+    families = {
+        family for cls in model.__mro__
+        if (family := vars(cls).get("__licanius_family__")) is not None
+    }
+    if len(families) > 1:
+        raise SchemaError("a model hierarchy can use at most one adapter family")
+    return next(iter(families), None)
+
+
+def _finish(
+    model_name: str, family: str | None, fields: tuple[FieldBinding, ...], extra: ExtraPolicy, typed_dict: bool,
+) -> StructBinding:
     lookup: dict[str, tuple[FieldBinding, bool]] = {}
     for binding in fields:
         for spelling in binding.reserved:
@@ -195,7 +211,7 @@ def _finish(model: type, fields: tuple[FieldBinding, ...], extra: ExtraPolicy, t
     )
     active = tuple(binding for binding in fields if binding.active)
     return StructBinding(
-        model, fields, active, extra, typed_dict, lookup,
+        model_name, family, fields, active, extra, typed_dict, lookup,
         {binding.name: binding for binding in fields}, simple, direct_ok,
     )
 

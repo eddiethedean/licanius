@@ -285,7 +285,7 @@ def test_preflight_limits_and_concurrent_reuse():
     lc.Monotonic("bad", ref("seq"), on_null="pass"),
     lc.Monotonic("bad-id", ref("seq")),
     lc.Monotonic("bad", ref("account", "id")),
-    lc.Monotonic("bad", ref("key")),
+    lc.Monotonic("bad", ref("account.id")),  # rules name fields by Python name
     lc.GroupCount("bad", by=(ref("seq"),), lower=0),
     lc.GroupCount("bad", by=KEY * 2, lower=0),
     lc.GroupCount("bad", by=KEY),

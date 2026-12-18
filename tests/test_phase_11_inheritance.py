@@ -85,12 +85,13 @@ def test_multiple_inheritance_annotations_and_metadata(nested):
         pass
 
     for model, row, fields in (
-        (Both, {"account.id": 1, "source": "s", "region": "r"}, ("id", "source", "region")),
+        # Normal MRO finds Right's override before Root's aliased declaration.
+        (Both, {"id": "s", "source": "s", "region": "r"}, ("id", "source", "region")),
         (Reverse, {"id": "s", "source": "s", "region": "r"}, ("id", "region", "source")),
         (Reset, {"id": 0, "source": "s", "region": "r"}, ("id", "source", "region")),
         (Mask, {"source": "s", "region": "r"}, ("source", "region")),
         (Restore, {"id": 0, "source": "s", "region": "r"}, ("id", "source", "region")),
-        (Combined, {"active": True, "account.id": 1, "source": "s", "region": "r"},
+        (Combined, {"active": True, "id": "s", "source": "s", "region": "r"},
          ("active", "id", "source", "region")),
     ):
         schema = model.compile()
@@ -104,9 +105,9 @@ def test_multiple_inheritance_annotations_and_metadata(nested):
         else:
             assert legacy(schema).validate_row(row).valid
 
-    both = Both.compile()
-    row = {"account.id": 0, "source": "s", "region": "r"}
-    assert legacy(both).validate_row(row).errors[0].code == "lower_bound"
+    extended = Extended.compile()
+    row = {"active": True, "account.id": 0, "region": "r"}
+    assert legacy(extended).validate_row(row).errors[0].code == "lower_bound"
 
 
 def test_annotated_classvar_preserves_its_slot_for_reintroduction():
@@ -243,7 +244,7 @@ def test_failed_child_compile_can_retry_without_clearing_any_cache():
     class Child(Parent):
         extra: Annotated[str, lc.Alias("original")]
 
-    with pytest.raises(lc.SchemaError, match="duplicate field"):
+    with pytest.raises(lc.SchemaError, match="reserved by both"):
         Child.compile()
     Child.__annotations__["extra"] = str
     schema = Child.compile()
@@ -271,7 +272,7 @@ def test_override_can_repair_layout_but_cannot_hide_invalid_declaration():
         key: int
 
     assert legacy(Repaired.compile()).validate_row({"id": 2, "key": 1}).valid
-    with pytest.raises(lc.SchemaError, match="duplicate field name"):
+    with pytest.raises(lc.SchemaError, match="reserved by both"):
         Collision.compile()
 
     class Unresolved(lca.Model):
@@ -454,7 +455,8 @@ def test_inherited_conversion_preserves_each_routes_output_order():
     before = rows[0].copy()
     assert not legacy(schema).validate_rows(rows).valid
     report, output = legacy(schema).coerce_rows(rows)
-    assert report.valid and list(output[0]) == list(before)
+    # 0.13 output follows model order.
+    assert report.valid and list(output[0]) == ["account.id", "sequence", "cents"]
     assert output[0] == {**before, "cents": 4} and rows[0] == before
     report, output = legacy(schema).coerce_json(json.dumps(rows).encode())
     assert report.valid and list(output[0]) == ["account.id", "sequence", "cents"]
@@ -623,7 +625,9 @@ def test_inherited_dataset_rule_routes_and_release():
         (legacy(schema).coerce_arrow_text, {"text_sources": {"cents": lc.Utf8}, "max_batches": 3,
                                     "max_output_bytes": 64}),
     ):
-        result = method(Untouched(), **options)
+        # A JSON reader only accepts bytes, so it gets a document it must not parse.
+        json_route = getattr(method, "__name__", "").endswith("_json")
+        result = method(b"not json" if json_route else Untouched(), **options)
         if isinstance(result, tuple):
             report, output = result
             assert output is None

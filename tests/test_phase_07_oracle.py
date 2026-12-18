@@ -227,8 +227,7 @@ def order_fixtures(case):
         address = first["shipping_address"]
         address["postal_code"] = address.pop("postalCode")
         return [first], [
-            (0, "missing_field", ("shipping_address", "postalCode")),
-            (0, "extra_field", ("shipping_address", "postal_code")),
+            (0, "forbidden_name", ("shipping_address", "postal_code")),
         ]
     assert case == "valid"
     return [first], []
@@ -239,9 +238,15 @@ def test_nested_wrapped_model_typed_dict_parity(case):
     orders, inner_findings = order_fixtures(case)
     rows = [{"order": order} for order in orders]
     payload = json.dumps(rows, ensure_ascii=False).encode()
-    expected = [(index, code, ("order", *path)) for index, code, path in inner_findings]
-
     for schema in (ModelWrapper.compile(), DictWrapper.compile()):
+        findings = inner_findings
+        if case == "alias" and schema.model_name == "DictWrapper":
+            # A TypedDict key has no alias, so the Python spelling is an ordinary extra.
+            findings = [
+                (0, "missing_field", ("shipping_address", "postalCode")),
+                (0, "extra_field", ("shipping_address", "postal_code")),
+            ]
+        expected = [(index, code, ("order", *path)) for index, code, path in findings]
         for cap in (0, 1, 100):
             for report in (legacy(schema).validate_rows(rows, max_errors=cap), legacy(schema).validate_json(payload, max_errors=cap)):
                 assert (report.rows_examined, report.error_count) == (len(rows), len(expected))
@@ -254,18 +259,16 @@ def test_nested_wrapped_model_typed_dict_parity(case):
         row_report, py_output = legacy(schema).coerce_rows(rows)
         json_report, json_output = legacy(schema).coerce_json(payload)
         assert row_report.valid == json_report.valid == (case in ("valid", "coerce"))
+        # 0.13 normalization returns fresh containers on every route.
         if case == "valid":
-            assert py_output is rows and json_output == [{"order": VALID}]
-            assert py_output[0] is rows[0] and py_output[0]["order"] is orders[0]
+            assert py_output == rows and json_output == [{"order": VALID}]
+            assert py_output is not rows and py_output[0]["order"] is not orders[0]
         elif case == "coerce":
             original, converted = orders[0], py_output[0]["order"]
             assert py_output == json_output == [{"order": VALID}]
             assert py_output is not rows and py_output[0] is not rows[0] and converted is not original
             assert converted["products"] is not original["products"]
-            assert converted["products"][0] is original["products"][0]
-            assert converted["products"][1] is not original["products"][1]
-            for key in ("shipping_address", "billing_address", "tags", "quantities"):
-                assert converted[key] is original[key]
+            assert all(converted[key] is not original[key] for key in ("shipping_address", "products"))
             assert original["products"][1]["quantity"] == "2"
         else:
             assert py_output is None and json_output is None

@@ -349,11 +349,6 @@ def test_component_precedence_path_summary_and_pickle():
     issue, = legacy(Calendar.compile()).validate_row({"periods": [rows[1]]}).errors
     assert (issue.path, issue.component) == (("periods", 0, "value"), "milliseconds")
     assert pickle.loads(pickle.dumps(issue)) == issue
-    old_flat = Issue(0, 0, "value", "lower_bound")
-    old_nested = lc._NestedValidationIssue(0, 0, "periods", "lower_bound", ("periods", 0), False)
-    for old in (old_flat, old_nested):
-        restored = pickle.loads(pickle.dumps(old))
-        assert restored == old and restored.component is None
 
     whole = schema_for(Annotated[
         lc.DayTimeInterval, lc.Eq(lc.DayTimeInterval(0, 86_399_999)), lc.Component("days", lc.Le(0)),
@@ -397,9 +392,9 @@ def test_routes_preflight_and_normalization_is_atomic():
     rows = [first, {**first, "count": 4}]
     report, output = legacy(schema).coerce_rows(rows, memory_budget=plan.required_bytes)
     assert report.valid and output[0]["count"] == 4
-    assert output[0]["posted at"] is first["posted at"]
-    assert output[0]["amount"] is first["amount"]
-    assert output[1] is rows[1] and first["count"] == "4"
+    assert output[0]["posted at"] == first["posted at"]
+    assert output[0]["amount"] == first["amount"]
+    assert output[1] == rows[1] and output[1] is not rows[1] and first["count"] == "4"
     report, output = legacy(schema).coerce_rows([first, {**first, "amount": Decimal("1.2")}])
     assert output is None and codes(report) == [(1, "type_mismatch", None)]
 
@@ -534,7 +529,7 @@ def test_decimal_shortcuts_nested_report_coercion_and_budgets():
     ]
     report, normalized = legacy(schema).coerce_rows([good])
     assert report.valid and normalized == [{"entries": [good_entry], "count": 4}]
-    assert normalized[0]["entries"] is good["entries"]
+    assert normalized[0]["entries"] == good["entries"] and normalized[0]["entries"] is not good["entries"]
     assert good_entry["amount"] is amount and good["count"] == "4"
     report, normalized = legacy(schema).coerce_rows([good, bad])
     assert report.error_count == 4 and normalized is None

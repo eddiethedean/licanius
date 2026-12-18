@@ -35,7 +35,7 @@ The [0.1 implementation plan](phases/0.1.md#2-definition-of-the-public-api) spec
 
 ### Model inheritance (0.11)
 
-The compiler resolves inherited annotations into one ordered schema before binding rules. [Gate 11C](phases/0.11.md#model-inheritance) covers qualification. [Field resolution](phases/0.11.md#field-resolution) reserves positions in reverse Python method resolution order. An annotated override replaces the entire declaration in its original position. For multiple bases, the nearest explicit annotation determines `ClassVar` exclusion. Surviving fields without a local override take their metadata from the first direct base exposing them.
+The compiler resolves inherited annotations into one ordered schema before binding rules. [Gate 11C](phases/0.11.md#model-inheritance) covers qualification. [Field resolution](phases/0.11.md#field-resolution) reserves positions in reverse Python method resolution order. An annotated override replaces the entire declaration in its original position. For multiple bases, the nearest explicit annotation determines `ClassVar` exclusion. Surviving fields without a local override take the declaration that normal Python MRO finds first (0.13; 0.11 and 0.12 used the first direct base exposing them).
 
 Each ancestor's annotations must resolve in their original scope, even for overridden fields. Check source-name collisions and layout compatibility on the final fields. A child can resolve a collision between bases by replacing an alias.
 

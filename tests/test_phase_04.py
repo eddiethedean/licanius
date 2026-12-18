@@ -393,7 +393,7 @@ def test_repeated_arrow_issues_keep_bounded_source_names():
 
     data = batch(pa.array([0, 0, 0], type=pa.uint8()), name=source_name)
     report = legacy(Model.compile()).validate_many(data, summarize=True)
-    display = "列" * 84 + "…"
+    display = "value"  # 0.13 names fields by their Python name
     assert report.errors == tuple(Issue(i, 0, display, "lower_bound") for i in range(3))
     assert report.failure_summary == (FailureCount(0, display, "lower_bound", 3),)
 

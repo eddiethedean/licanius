@@ -436,10 +436,8 @@ def test_flat_predicate_keeps_json_cache_option_and_encoding_boundaries():
         b: int
 
     schema = Model.compile(predicates=(lc.RowPredicate("same", compare("a", "==", "b")),))
-    with pytest.raises(lc.InvalidOptionError, match="large_string_cache requires nested JSON output"):
-        legacy(schema).coerce_json(b"[]", large_string_cache=True)
-    with pytest.raises(lc.InvalidOptionError, match="large_string_cache requires nested JSON output"):
-        legacy(schema).estimate_workspace(mode="json_output", large_string_cache=True)
+    # In 0.13 large_string_cache is a JSON reader setting; flat output ignores it.
+    assert legacy(schema).coerce_json(b"[]", large_string_cache=True)[0].valid
 
     class WithDictionary(lca.Model):
         a: int
@@ -640,7 +638,7 @@ def test_large_predicate_prefix_preserves_previous_rows_and_descendant_order():
 
 
 def test_flat_predicate_metadata_accounts_for_host_tree():
-    from licanius_records import _plan
+    from licanius_records._provider import _plan
 
     def prepared_bytes(width):
         model = type(
@@ -648,9 +646,9 @@ def test_flat_predicate_metadata_accounts_for_host_tree():
             (lca.Model,),
             {"__annotations__": {f"f{i}": int for i in range(width)}},
         )
-        assert _plan(model.compile()._description, None).prepared_predicate_bytes == 0
+        assert _plan(model.compile()._wire('direct').description, None).prepared_predicate_bytes == 0
         schema = model.compile(predicates=(lc.RowPredicate("eq", compare("f0", "==", "f1")),))
-        return _plan(schema._description, None).prepared_predicate_bytes
+        return _plan(schema._wire('direct').description, None).prepared_predicate_bytes
 
     narrow = prepared_bytes(2)
     assert narrow > 0
