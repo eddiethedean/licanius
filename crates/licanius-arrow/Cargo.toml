@@ -14,8 +14,8 @@ name = "_arrow_native"
 crate-type = ["cdylib"]
 
 [dependencies]
-licanius-core = { path = "../licanius-core", version = "=0.12.1" }
-licanius-pyo3 = { path = "../licanius-pyo3", version = "=0.12.1" }
+licanius-core = { path = "../licanius-core", version = "=0.12.2" }
+licanius-pyo3 = { path = "../licanius-pyo3", version = "=0.12.2" }
 arrow-array = { version = "=60.1.0", default-features = false, features = ["ffi"] }
 arrow-buffer = { version = "=60.2.0", default-features = false }
 arrow-data = { version = "=60.1.0", default-features = false }

@@ -2,20 +2,20 @@
 
 `licanius-engine` implements format-independent validation. `licanius-core` connects it to Rust Arrow. Rust applications with existing Arrow Rust `RecordBatch` values can construct a `CompiledSchema`, reserve an `ArrowExecution`, and collect exact counts and bounded diagnostics. The `licanius-pyo3` crate supplies shared Python binding helpers to the native adapters. The combined `licanius-python` crate is part of the 0.11 series. Use the Python API for [ordered dataset rules](DATASETS.md), nested struct and list validation, Python producer protocols, dictionaries, and JSON.
 
-[licanius-core 0.12.1 API](https://docs.rs/licanius-core/0.12.1/licanius_core/) · [licanius-engine 0.12.1 crate](https://crates.io/crates/licanius-engine/0.12.1) · [Architecture](../ARCHITECTURE.md)
+[Architecture](../ARCHITECTURE.md) · [Publication status](../releases/0.12.2.md#publication)
 
 ## Validate one Arrow batch
 
-Use Rust 1.96 or newer. To use the published crate, add these dependencies to `Cargo.toml` in a new Cargo project. The example pins matching Arrow versions so the batch types are shared with the core crate.
+Use Rust 1.96 or newer. For a standalone project that uses 0.12.2, add these dependencies to `Cargo.toml` once the crate is available. The example pins matching Arrow versions so the batch types are shared with the core crate.
 
 ```toml
 [dependencies]
-licanius-core = "=0.12.1"
+licanius-core = "=0.12.2"
 arrow-array = "=60.1.0"
 arrow-schema = "=60.1.0"
 ```
 
-Copy [the versioned example](https://github.com/eddiethedean/licanius/blob/v0.12.1/crates/licanius-core/examples/validate_batch.rs) into `src/main.rs`, then run `cargo run`. From the Licanius checkout, run `cargo run --locked -p licanius-core --example validate_batch`.
+Copy [the versioned example](https://github.com/eddiethedean/licanius/blob/v0.12.2/crates/licanius-core/examples/validate_batch.rs) into `src/main.rs`, then run `cargo run`. From the Licanius checkout, run `cargo run --locked -p licanius-core --example validate_batch`.
 
 Expected output:
 

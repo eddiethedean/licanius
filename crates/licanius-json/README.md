@@ -18,4 +18,4 @@ schema = Reading.compile()
 assert schema.json.validate(b'[{"value": 1}]').valid
 ```
 
-JSON validation works without Arrow or PyArrow. See the [JSON guide](https://licanius.readthedocs.io/en/v0.12.1/docs/guide/JSON/) for supported layouts, parser limits, and explicit conversion.
+JSON validation works without Arrow or PyArrow. See the [JSON guide](https://licanius.readthedocs.io/en/v0.12.2/docs/guide/JSON/) for supported layouts, parser limits, and explicit conversion.

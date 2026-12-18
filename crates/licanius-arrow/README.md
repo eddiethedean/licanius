@@ -19,4 +19,4 @@ schema = Reading.compile()
 assert schema.arrow.validate(pa.table({"value": [1, 2]})).valid
 ```
 
-For validation with a compatible Arrow C Data or C Stream producer, you can install the matching adapter directly without PyArrow. See the [Arrow guide](https://licanius.readthedocs.io/en/v0.12.1/docs/guide/ARROW/) and [installation options](https://licanius.readthedocs.io/en/v0.12.1/docs/guide/INSTALL/#use-a-direct-arrow-producer).
+For validation with a compatible Arrow C Data or C Stream producer, you can install the matching adapter directly without PyArrow. See the [Arrow guide](https://licanius.readthedocs.io/en/v0.12.2/docs/guide/ARROW/) and [installation options](https://licanius.readthedocs.io/en/v0.12.2/docs/guide/INSTALL/#use-a-direct-arrow-producer).

@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers Licanius 0.12.1. Python records work with the base installation. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
+This reference covers Licanius 0.12.2. Python records work with the base installation. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
 
 | Task | Method |
 |---|---|
@@ -15,7 +15,7 @@ This reference covers Licanius 0.12.1. Python records work with the base install
 | Choose a format adapter or check capability | [Typed adapters](#typed-adapters-in-012) |
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.12.1 release record](releases/0.12.1.md) and [migration guide](guide/MIGRATIONS.md#upgrade-from-0110) for changes.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.12.2 release record](releases/0.12.2.md) and [migration guide](guide/MIGRATIONS.md#upgrade-from-0110) for changes.
 
 ## Models and descriptors
 
@@ -185,7 +185,7 @@ Construct using `Model.compile()`, with optional `predicates` and `dataset_rules
 
 ### validate_many
 
-=== "0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.12.2 / 0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_many(
@@ -237,7 +237,7 @@ Both methods check schema capability before export. An unsupported conversion re
 
 ### validate_row
 
-=== "0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.12.2 / 0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_row(
@@ -277,7 +277,7 @@ assert (report.errors[0].row, report.errors[0].code) == (0, "lower_bound")
 
 ### validate_rows
 
-=== "0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.12.2 / 0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_rows(
@@ -319,7 +319,7 @@ assert report.rows_examined == 2 and report.errors[0].row == 1
 
 ### coerce_rows
 
-=== "0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.12.2 / 0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     coerce_rows(
@@ -369,7 +369,7 @@ assert report.valid and normalized == [{"value": 2}]
 
 ### validate_json
 
-=== "0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"
+=== "0.12.2 / 0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"
 
     ~~~text
     validate_json(
@@ -390,7 +390,7 @@ assert report.valid and normalized == [{"value": 2}]
 
 ### coerce_json
 
-=== "0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0"
+=== "0.12.2 / 0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0"
 
     ~~~text
     coerce_json(
@@ -469,7 +469,7 @@ The existing format-specific methods retain their keyword defaults and delegate 
 
 In 0.12, pass `mode` explicitly. For example, pass `mode="arrow"` for strict Arrow validation. The 0.12 `CompiledSchema.check_support()` method returns a frozen `SupportResult` with a capability decision and an optional `UnsupportedReason`. It uses the same preparation path as the typed adapters. See [adapter operations and capability checks](ADAPTERS.md#typed-adapters-and-capability-checks).
 
-=== "0.12.1 / 0.12.0"
+=== "0.12.2 / 0.12.1 / 0.12.0"
 
     ```text
     estimate_workspace(
@@ -765,4 +765,4 @@ assert Event.compile().validate_row({
 
 ## Release scope
 
-Use the [input matrix](guide/INPUTS.md) for 0.12.1. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.
+Use the [input matrix](guide/INPUTS.md) for 0.12.2. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.

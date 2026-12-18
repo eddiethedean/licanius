@@ -4,8 +4,8 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
-| Partial 0.12.0 publication to 0.12.1 | [Install the complete adapter set](#upgrade-from-the-partial-0120-publication). |
-| 0.11.0 to 0.12.1 | [Select format adapters and handle unsupported reports](#upgrade-from-0110). |
+| Partial 0.12.0 publication to 0.12.2 | [Install the complete adapter set](#upgrade-from-the-partial-0120-publication). |
+| 0.11.0 to 0.12.2 | [Select format adapters and handle unsupported reports](#upgrade-from-0110). |
 | 0.10.0 to 0.11.0 | [Check ordered Arrow datasets and reuse model fields](#upgrade-from-0100). |
 | 0.9.0 to 0.10.0 | [Add typed predicates and handle their findings](#upgrade-from-090). |
 | 0.8.1 to 0.9.0 | [Opt into Arrow text conversion and exact host text conversion](#upgrade-from-081). |
@@ -19,11 +19,11 @@ Pin the installed version and compare reports on representative input before cha
 
 ## Upgrade from the partial 0.12.0 publication
 
-Use matching 0.12.1 versions of the interface and every adapter your application uses. If you installed the standalone 0.12.0 records wheel, the 0.12.1 interface replaces it through its exact dependency pin. The patch repairs the source archives and retains the 0.12 validation API. [Installation options](INSTALL.md) · [0.12.1 recovery record](../releases/0.12.1.md)
+Use matching 0.12.2 versions of the interface and every adapter your application uses. If you installed the standalone 0.12.0 records wheel, the 0.12.2 interface replaces it through its exact dependency pin. The source archive repair shipped in 0.12.1. [Installation options](INSTALL.md) · [0.12.1 recovery record](../releases/0.12.1.md)
 
 ## Upgrade from 0.11.0
 
-Licanius 0.12.1 installs the pure Python interface and native records adapter together. Select the extras that match your inputs and regenerate your lockfile. Use matching versions for all Licanius distributions.
+Licanius 0.12.2 installs the pure Python interface and native records adapter together. Select the extras that match your inputs and regenerate your lockfile. Use matching versions for all Licanius distributions.
 
 | Inputs or output | Requirement |
 |---|---|
@@ -36,7 +36,7 @@ Licanius 0.12.1 installs the pure Python interface and native records adapter to
 Test in a clean environment. For an offline installation of all three routes, place the four Licanius wheels for your platform and a compatible PyArrow wheel in your [verified wheelhouse](INSTALL.md#install-from-a-verified-wheelhouse).
 
 ```bash
-python -m pip install --no-index --find-links ./wheelhouse 'licanius[arrow,json]==0.12.1'
+python -m pip install --no-index --find-links ./wheelhouse 'licanius[arrow,json]==0.12.2'
 ```
 
 Your existing format-specific methods delegate to the corresponding typed accessors. Pass an explicit mode when estimating workspace. For an old call to `schema.estimate_workspace()`, use `schema.estimate_workspace(mode="arrow")`. Use the same cap, worker and conversion options as the scan.
