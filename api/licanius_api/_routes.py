@@ -35,6 +35,7 @@ from ._reports import (
     ValidationIssue, ValidationOptions, ValidationReport, WorkspaceEstimate,
 )
 from ._schema import CompiledSchema, ValidationModel
+from ._types import LargeUtf8
 
 if TYPE_CHECKING:
     from ._compiled import FieldBinding, NodeBinding, StructBinding, WireMode
@@ -917,9 +918,10 @@ def prepare_arrow(
             if binding is None or not binding.active:
                 raise InvalidOptionError("unknown text source field")
         for binding in root.active:
-            layout = text.get(binding.name)
-            if layout is not None:
-                selected.append((binding.key(mode), layout))
+            descriptor = text.get(binding.name)
+            if descriptor is not None:
+                # Settings snapshot the descriptor classes; the adapter takes layout names.
+                selected.append((binding.key(mode), "LargeUtf8" if descriptor is LargeUtf8 else "Utf8"))
         layouts = tuple(selected)
     ordered = bool(schema._dataset_rules)
     common = {"max_errors": req.cap, "memory_budget": req.budget}
