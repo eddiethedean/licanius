@@ -66,9 +66,27 @@ python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry"
 
 The legacy tag workflow blocks 0.12 while the coordinated candidate is under review. Separate authorization must identify the exact revision, version and manifest before publication. All U1–U9 gates still apply.
 
+## Planned 0.13 reader distribution gates
+
+Start with the [0.12.2 coordinated procedure](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/RELEASING.md) and apply the [0.13 package graph](READERS.md#distribution-and-migration). Use this inventory for 0.13 in place of the historical single-package counts above.
+
+| Candidate artifacts | Count |
+|---|---:|
+| `licanius-api` and `licanius` pure Python wheels | 2 |
+| Three native adapters on each of the eight declared targets | 24 |
+| Python source distributions, one per distribution | 5 |
+| `licanius-engine`, `licanius-core` and `licanius-pyo3` Cargo archives | 3 |
+| Total distribution artifacts, excluding manifests and attestations | 34 |
+
+Require one approved commit and matching internal versions. Verify name ownership and publication access for the additional `licanius-api` distribution before release authorization. Rehearse shared crates in dependency order, then the shared Python API, adapters and facade. Rebuild from source and verify exact hashes, provenance, license files and the generated protocol 2 sources. Test imports with each adapter installed alone, with facade extras and with PyArrow absent. Exercise CPython 3.11–3.14, including the conditional typing dependency. Keep raw C producer coverage for targets without PyArrow.
+
+Verify mismatched adapters fail before source access. Rehearse an interrupted upload by reconciling each existing artifact with the approved manifest before resuming only missing files. Require a fresh version for changed published files. Keep a clean 0.12.2 environment for rollback and independently test an upgrade from its pinned artifacts. No registry access or publisher configuration is authorized by this plan.
+
+Require [13A–13E](../ROADMAP.md#0130--reader-first-python-api) and U1–U9 with the [phase evidence](phases/0.13.md). Publish a breaking-change guide covering removals and replacements. No compatibility delegates are required. Planning grants no permission to tag or publish.
+
 ## Planned npm release gates
 
-[Phase 0.14](../ROADMAP.md#0140--nodejs-arrow-validation) defines the npm package identity, native artifact layout, support matrix and reviewed tag workflow before implementation. Apply U1–U6 to the declared Node support matrix. For npm distribution use these equivalents of U7–U9.
+[Phase 0.15](../ROADMAP.md#0150--nodejs-arrow-validation) defines the npm package identity, native artifact layout, support matrix and reviewed tag workflow before implementation. Apply U1–U6 to the declared Node support matrix. For npm distribution use these equivalents of U7–U9.
 
 | Gate | npm evidence |
 |---|---|
@@ -76,7 +94,7 @@ The legacy tag workflow blocks 0.12 while the coordinated candidate is under rev
 | U8 — documentation | Complete the release evidence, npm README, versioned install and API examples, changelog, platform and producer support, known limitations and applicable migration notes. Include benchmark graphics grounded in the release measurements. |
 | U9 — publication | Rehearse the reviewed protected-tag procedure. Have an authorized maintainer approve the exact commit, version and artifact manifest before publication. Verify public artifact hashes and reinstall from npm in a clean environment to rerun the public smoke examples. |
 
-For 0.14, retain the contract exported by the installed Python 0.13 wheel and verify shared-contract behavior with both installed bindings. For the combined releases in 0.15–0.18, satisfy the Python and Rust release steps and the npm gates from the same approved commit. Keep separate manifests and installed-route evidence for each distribution in the release record. During a partial publication, verify artifacts already accepted by their registries against the approved manifests and resume only the missing publications from that tag. Use a new version for source changes after publication.
+For 0.15, retain the contract exported by the installed Python 0.14 wheel and verify shared-contract behavior with both installed bindings. For the combined releases in 0.16–0.19, satisfy the Python and Rust release steps and the npm gates from the same approved commit. Keep separate manifests and installed-route evidence for each distribution in the release record. During a partial publication, verify artifacts already accepted by their registries against the approved manifests and resume only the missing publications from that tag. Use a new version for source changes after publication.
 
 ## Review a candidate wheel
 
