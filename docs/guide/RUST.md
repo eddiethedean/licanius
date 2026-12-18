@@ -2,7 +2,7 @@
 
 `licanius-engine` implements format-independent validation. `licanius-core` connects it to Rust Arrow. Rust applications with existing Arrow Rust `RecordBatch` values can construct a `CompiledSchema`, reserve an `ArrowExecution`, and collect exact counts and bounded diagnostics. The `licanius-pyo3` crate supplies shared Python binding helpers to the native adapters. The combined `licanius-python` crate is part of the 0.11 series. Use the Python API for [ordered dataset rules](DATASETS.md), nested struct and list validation, Python producer protocols, dictionaries, and JSON.
 
-[Architecture](../ARCHITECTURE.md) · [Publication status](../releases/0.12.2.md#publication)
+[licanius-core 0.12.2 on Docs.rs](https://docs.rs/licanius-core/0.12.2/licanius_core/) · [Architecture](../ARCHITECTURE.md) · [Publication status](../releases/0.12.2.md#publication)
 
 ## Validate one Arrow batch
 
