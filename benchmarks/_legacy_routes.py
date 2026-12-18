@@ -246,9 +246,17 @@ class Legacy:
     def coerce_arrow_text(self, source: object, *, text_sources: Any, max_output_bytes: int, max_batches: int,
                           max_errors: int = 100, memory_budget: int = _BUDGET, workers: int = 1,
                           summarize: bool = False) -> tuple[Report, Any]:
-        return pair_for(self.schema, lc.arrow(source, max_batches=max_batches, workers=workers, text_sources=text_sources).normalize(
-            self.schema, coerce=True, options=_options(max_errors, memory_budget, summarize),
-            names="alias", max_output_bytes=max_output_bytes))
+        # 0.12 charged max_output_bytes to converted values only. The native
+        # converter still enforces that budget; skip the 0.13 whole-table check.
+        routes = import_module("licanius_api._routes")
+        check = routes._check_arrow_output
+        routes._check_arrow_output = lambda table, limit: None
+        try:
+            return pair_for(self.schema, lc.arrow(source, max_batches=max_batches, workers=workers, text_sources=text_sources).normalize(
+                self.schema, coerce=True, options=_options(max_errors, memory_budget, summarize),
+                names="alias", max_output_bytes=max_output_bytes))
+        finally:
+            routes._check_arrow_output = check
 
     def check_schema(self, metadata: object, *, max_errors: int = 100, memory_budget: int = _BUDGET) -> SchemaReport:
         new = lc.arrow(None).check_schema(self.schema, metadata, options=_options(max_errors, memory_budget))

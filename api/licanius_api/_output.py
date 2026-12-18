@@ -109,36 +109,47 @@ class Builder:
         return value
 
 
+def _arrow_field_name_cost(field: object) -> int:
+    size = len(field.name.encode("utf-8"))  # type: ignore[attr-defined]
+    kind = field.type  # type: ignore[attr-defined]
+    for index in range(getattr(kind, "num_fields", 0)):
+        size += _arrow_field_name_cost(kind.field(index))
+    value_field = getattr(kind, "value_field", None)
+    if value_field is not None:
+        size += _arrow_field_name_cost(value_field)
+    return size
+
+
+def _arrow_array_cost(value: object) -> int:
+    size = 64
+    for buffer in value.buffers():  # type: ignore[attr-defined]
+        if buffer is not None:
+            size += buffer.size
+    dictionary = getattr(value, "dictionary", None)
+    if dictionary is not None:
+        size += _arrow_array_cost(dictionary)
+    return size
+
+
+def arrow_batch_cost(batch: object) -> int:
+    """Charge one retained batch: its node and every buffer it keeps alive."""
+    total = 64
+    for column in batch.columns:  # type: ignore[attr-defined]
+        total += _arrow_array_cost(column)
+    return total
+
+
+def arrow_schema_cost(schema: object) -> int:
+    """Charge the table node and its field names."""
+    total = 64
+    for field in schema:  # type: ignore[attr-defined]
+        total += _arrow_field_name_cost(field)
+    return total
+
+
 def arrow_table_cost(table: object) -> int:
     """Charge an Arrow result: table, batches, array nodes, field names and buffers."""
-    total = 64
-    batches = table.to_batches()  # type: ignore[attr-defined]
-    total += 64 * len(batches)
-
-    def names(field: object) -> int:
-        size = len(field.name.encode("utf-8"))  # type: ignore[attr-defined]
-        kind = field.type  # type: ignore[attr-defined]
-        for index in range(getattr(kind, "num_fields", 0)):
-            size += names(kind.field(index))
-        value_field = getattr(kind, "value_field", None)
-        if value_field is not None:
-            size += names(value_field)
-        return size
-
-    for field in table.schema:  # type: ignore[attr-defined]
-        total += names(field)
-
-    def array(value: object) -> int:
-        size = 64
-        for buffer in value.buffers():  # type: ignore[attr-defined]
-            if buffer is not None:
-                size += buffer.size
-        dictionary = getattr(value, "dictionary", None)
-        if dictionary is not None:
-            size += array(dictionary)
-        return size
-
-    for batch in batches:
-        for column in batch.columns:
-            total += array(column)
+    total = arrow_schema_cost(table.schema)  # type: ignore[attr-defined]
+    for batch in table.to_batches():  # type: ignore[attr-defined]
+        total += arrow_batch_cost(batch)
     return total

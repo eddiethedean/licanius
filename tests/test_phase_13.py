@@ -383,3 +383,93 @@ def test_generated_catalog_is_current() -> None:
         [sys.executable, str(ROOT / "scripts" / "generate_catalog.py"), "--check"],
         cwd=ROOT, check=True,
     )
+
+
+# Review regressions: Arrow binding, metadata caps and output budgets
+
+
+class Child(lc.ValidationModel):
+    x: Annotated[int, lc.Alias("X")]
+
+
+class Parent(lc.ValidationModel):
+    a: Child | None
+    b: list[Child]
+
+
+def test_nested_arrow_rename_keeps_child_values() -> None:
+    pa = pytest.importorskip("pyarrow")
+    child = pa.struct([("X", pa.int64())])
+    table = pa.table({
+        "a": pa.array([{"X": 17}, None], type=child),
+        "b": pa.array([[{"X": 1}, {"X": 2}], []], type=pa.list_(child)),
+    })
+    report, output = lc.arrow(table).normalize(Parent)
+    assert report.valid
+    assert output.to_pylist() == [{"a": {"x": 17}, "b": [{"x": 1}, {"x": 2}]}, {"a": None, "b": []}]
+    assert output.column("a").null_count == 1
+    _, aliased = lc.arrow(table).normalize(Parent, names="alias")
+    assert aliased.to_pylist() == table.to_pylist()
+
+
+class Two(lc.ValidationModel):
+    x: Annotated[int, lc.Alias("X")]
+    y: int | None
+
+
+@pytest.mark.parametrize("cap", [0, 1, 2, 5])
+def test_arrow_rejected_python_name_is_exact_at_every_cap(cap) -> None:
+    pa = pytest.importorskip("pyarrow")
+    options = lc.ValidationOptions(max_errors=cap, summarize=True)
+    report = lc.arrow(pa.table({"x": [1]})).validate(Two, options=options)
+    expected = [("x", "forbidden_name"), ("y", "missing_field")]
+    assert report.error_count == 2
+    assert [(e.field, e.code) for e in report.errors] == expected[:cap]
+    assert {(g.field, g.code, g.count) for g in report.failure_summary} == {
+        ("x", "forbidden_name", 1), ("y", "missing_field", 1),
+    }
+
+
+def test_arrow_metadata_summary_reserves_for_the_schema_not_u32() -> None:
+    pa = pytest.importorskip("pyarrow")
+    options = lc.ValidationOptions(max_errors=0, summarize=True)
+    report = lc.arrow(pa.table({"order_id": ["1"], "quantity": [1]})).validate(Order, options=options)
+    assert report.status == "invalid" and report.error_count == 1 and report.errors == ()
+    assert report.workspace.managed_bytes < 1 << 20
+    text = lc.arrow(None, text_sources={"order_id": lc.Utf8}).check_schema(
+        Order, pa.schema([("order_id", pa.string()), ("quantity", pa.int64())]),
+        coerce=True, options=options,
+    )
+    assert text.valid
+
+
+def test_arrow_stream_budget_is_checked_before_pulling() -> None:
+    pa = pytest.importorskip("pyarrow")
+    pulls: list[int] = []
+    batch = pa.record_batch({"order_id": [1], "quantity": [1]})
+
+    def batches():
+        for n in range(2):
+            pulls.append(n)
+            yield batch
+
+    stream = pa.RecordBatchReader.from_batches(batch.schema, batches())
+    with pytest.raises(lc.MemoryBudgetError):
+        lc.arrow(stream).normalize(Order, options=lc.ValidationOptions(max_workspace_bytes=0))
+    assert pulls == []
+
+
+def test_arrow_output_budget_charges_the_whole_table() -> None:
+    pa = pytest.importorskip("pyarrow")
+
+    class Count(lc.ValidationModel):
+        n: lc.Int64
+
+    source = pa.table({"n": pa.array(["1"], type=pa.string())})
+    reader = lc.arrow(source, text_sources={"n": lc.Utf8}, max_batches=1)
+    with pytest.raises(lc.LimitExceededError):
+        reader.normalize(Count, coerce=True, max_output_bytes=8)
+    report, table = reader.normalize(Count, coerce=True, max_output_bytes=4096)
+    assert report.valid and table.to_pydict() == {"n": [1]}
+    with pytest.raises(lc.LimitExceededError):
+        lc.arrow(pa.table({"n": [1]})).normalize(Count, max_output_bytes=8)

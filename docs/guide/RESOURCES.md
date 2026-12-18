@@ -62,7 +62,7 @@ budget. Raising `max_workspace_bytes` alone keeps the default cache size. [Neste
 
 ## Output limits
 
-`normalize` takes `max_output_bytes`, 256 MiB by default. For Arrow output the byte limit counts converted value buffers across all admitted batches, plus a validity bitmap for each nullable converted column. Boolean values use a bitmap. The charge excludes shared source buffers, metadata, allocator padding, and bitmaps repacked for interchange. Records and JSON output count the accounted size of the returned Python values. If the threshold is exceeded, the call raises `LimitExceededError`. Account for converted buffers and [any source storage pinned by output views](ARROW.md#input-and-ownership) separately from managed workspace. [Output charge formula](../phases/0.9.md#4-ownership-diagnostics-and-limits)
+`normalize` takes `max_output_bytes`, 256 MiB by default. Arrow output charges the whole returned table: the table and batch nodes, every array node, field names, and every buffer the result keeps alive, including shared source buffers and validity bitmaps. Strict normalization charges each batch before retaining it, and text conversion also checks converted values as it goes. Records and JSON output count the accounted size of the returned Python values. If the threshold is exceeded, the call raises `LimitExceededError` and returns no partial output. Account for the result separately from managed workspace. [Output charge formula](../phases/0.9.md#4-ownership-diagnostics-and-limits)
 
 ```python
 import licanius as lc
@@ -78,7 +78,7 @@ reader = lc.arrow(source, max_batches=1, text_sources={"order_id": lc.Utf8})
 options = lc.ValidationOptions(max_errors=1)
 estimate = reader.estimate_workspace(Order, operation="normalize", coerce=True, options=options)
 options = lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes)
-report, table = reader.normalize(Order, coerce=True, options=options, max_output_bytes=16)
+report, table = reader.normalize(Order, coerce=True, options=options, max_output_bytes=4096)
 assert report.valid and report.workspace.managed_bytes == estimate.required_bytes
 assert table.to_pydict() == {"order_id": [42, 43]}
 ```

@@ -223,7 +223,7 @@ source = pa.table({"order_id": pa.array(["9007199254740993"], type=pa.string())}
 text_sources = {"order_id": lc.Utf8}
 
 assert lc.arrow(source, text_sources=text_sources).validate(schema, coerce=True).valid
-report, table = lc.arrow(source, text_sources=text_sources, max_batches=1).normalize(schema, max_output_bytes=8, coerce=True)
+report, table = lc.arrow(source, text_sources=text_sources, max_batches=1).normalize(schema, max_output_bytes=4096, coerce=True)
 assert report.valid and table.to_pydict() == {"order_id": [9007199254740993]}
 ```
 
