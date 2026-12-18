@@ -81,11 +81,14 @@ def token_cases(distribution):
 
 def compile_schema(rules, width):
     import licanius as lc
+    import licanius_arrow as lca
 
-    text = lc.LargeUtf8 if width == 64 else lc.Utf8
-    binary = lc.LargeBinary if width == 64 else lc.Binary
+    # 0.13 moved the 64-bit offset layouts to the Arrow adapter's model family.
+    text = lca.LargeUtf8 if width == 64 else lc.Utf8
+    binary = lca.LargeBinary if width == 64 else lc.Binary
+    base = lca.Model if width == 64 else lc.ValidationModel
     annotations = {"text": Annotated[text, *rules], "raw": Annotated[binary, lc.MinLength(1)]}
-    return type("TextBatch", (lc.ValidationModel,), {"__annotations__": annotations}).compile()
+    return type("TextBatch", (base,), {"__annotations__": annotations}).compile()
 
 
 def prepare_text(scenario, engine):

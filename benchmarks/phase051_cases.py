@@ -4,6 +4,10 @@ try:
     from benchmarks._legacy_routes import legacy
 except ImportError:  # Run as a script from the benchmarks directory.
     from _legacy_routes import legacy
+try:
+    from benchmarks.benchmark_wheels import prepared_rule_bytes
+except ImportError:  # Run as a script from the benchmarks directory.
+    from benchmark_wheels import prepared_rule_bytes
 from collections import Counter
 import random
 import re
@@ -65,10 +69,13 @@ MEMORY_CASES = (
 ARROW_SPEED_CASES = tuple(case for case in ARROW_FULL if case.endswith(":1"))
 
 
-def build_model(annotations):
+def build_model(annotations, *, arrow=False):
     import licanius as lc
+    import licanius_arrow as lca
 
-    return type("Record", (lc.ValidationModel,), {"__annotations__": annotations}).compile()
+    # 0.13 moved the 64-bit offset layouts to the Arrow adapter's model family.
+    base = lca.Model if arrow else lc.ValidationModel
+    return type("Record", (base,), {"__annotations__": annotations}).compile()
 
 
 def text_rules(minimum, maximum, pattern):
@@ -322,10 +329,12 @@ def arrow_pattern_case(n, mode, variant, layout, cap, workers):
     import pyarrow as pa
 
     wide = layout == "sliced"
+    import licanius_arrow as lca
+
     schema = build_model({
-        "text": Annotated[lc.LargeUtf8 if wide else str, lc.Pattern(ARROW_PATTERN, mode=mode)],
-        "raw": Annotated[lc.LargeBinary if wide else bytes, lc.ExactLength(len(RAW))],
-    })
+        "text": Annotated[lca.LargeUtf8 if wide else str, lc.Pattern(ARROW_PATTERN, mode=mode)],
+        "raw": Annotated[lca.LargeBinary if wide else bytes, lc.ExactLength(len(RAW))],
+    }, arrow=wide)
     texts = run_phase_05.token_cases("unicode") + ["é中"]
     payloads = [RAW] * (len(texts) - 1) + [b"short"]
     ids = np.arange(n + int(wide), dtype=np.int32) % (len(texts) - 1)
@@ -394,7 +403,7 @@ def compile_case(kind):
 
     def verify(schema):
         require(legacy(schema).validate_row(row).valid, "cold compile produced an invalid schema")
-        return {"prepared_rule_bytes": schema._native_schema.prepared_scalar_bytes}
+        return {"prepared_rule_bytes": prepared_rule_bytes(schema)}
 
     metadata = {"rows": 0, "schema_fields": len(annotations)}
     if kind != "aggregate":

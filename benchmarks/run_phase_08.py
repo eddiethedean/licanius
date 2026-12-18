@@ -5,6 +5,10 @@ try:
     from benchmarks._legacy_routes import legacy
 except ImportError:  # Run as a script from the benchmarks directory.
     from _legacy_routes import legacy
+try:
+    from benchmarks.benchmark_wheels import prepared_rule_bytes
+except ImportError:  # Run as a script from the benchmarks directory.
+    from benchmark_wheels import prepared_rule_bytes
 import argparse
 from datetime import datetime, time, timedelta, timezone
 from dataclasses import fields, is_dataclass
@@ -128,9 +132,11 @@ def case_control(name, *, workspace=None):
 
 
 def ledger_case(name, lc, pa, np, *, profile=False, workspace=None):
-    class Entry(lc.ValidationModel):
+    import licanius_arrow as lca
+
+    class Entry(lca.Model):
         posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))]
-        amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
+        amount: Annotated[Decimal, lca.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
 
     if name == "compile-fresh":
         def compile_fresh():
@@ -158,9 +164,9 @@ def ledger_case(name, lc, pa, np, *, profile=False, workspace=None):
     valid = indexes % 3 != 0 if nulls else None
     schema = Entry.compile()
     if nulls:
-        class NullableLedger(lc.ValidationModel):
+        class NullableLedger(lca.Model):
             posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))] | None
-            amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))] | None
+            amount: Annotated[Decimal, lca.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))] | None
 
         schema = NullableLedger.compile()
     nested = name == "ledger-nested"
@@ -241,7 +247,7 @@ def memory_profile(pa, schema, batch, expected):
         "producer_array_values_shared": addresses(array) == original,
         "producer_stream_values_shared": addresses(stream) == original,
         "logical_value_bytes": batch.nbytes,
-        "retained_prepared_rule_bytes": schema._native_schema.prepared_scalar_bytes,
+        "retained_prepared_rule_bytes": prepared_rule_bytes(schema),
         "reachable_python_report_bytes": reachable_size(report),
         "rss": rss,
     }

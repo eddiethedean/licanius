@@ -4,6 +4,10 @@ try:
     from benchmarks._legacy_routes import legacy
 except ImportError:  # Run as a script from the benchmarks directory.
     from _legacy_routes import legacy
+try:
+    from benchmarks.benchmark_wheels import prepared_rule_bytes
+except ImportError:  # Run as a script from the benchmarks directory.
+    from benchmark_wheels import prepared_rule_bytes
 import argparse
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -75,13 +79,14 @@ def check_report(name, report, expected, names, cap):
 
 def python_case(name, count):
     import licanius as lc
+    import licanius_arrow as lca
 
     kind, variant, density = name.split(":")
     sparse = density == "sparse"
     if kind == "python-ledger":
-        class Entry(lc.ValidationModel):
+        class Entry(lca.Model):
             posted: Annotated[datetime, lc.Timestamp("us", timezone="UTC"), lc.Ge(lc.Ticks(0))]
-            amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
+            amount: Annotated[Decimal, lca.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
 
         schema = Entry.compile()
         epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -136,7 +141,7 @@ def python_case(name, count):
     memory = {
         "workspace_estimate_bytes": estimate.required_bytes,
         "workspace_estimate_categories": dict(estimate.categories),
-        "compiled_rule_bytes": schema._native_schema.prepared_scalar_bytes,
+        "compiled_rule_bytes": prepared_rule_bytes(schema),
         # Every dictionary and value is constructed separately. Keys are shared.
         "input_list_bytes": sys.getsizeof(rows),
         "first_dictionary_and_values_bytes": sys.getsizeof(example)

@@ -4,6 +4,10 @@ try:
     from benchmarks._legacy_routes import legacy
 except ImportError:  # Run as a script from the benchmarks directory.
     from _legacy_routes import legacy
+try:
+    from benchmarks.benchmark_wheels import prepared_predicate_bytes
+except ImportError:  # Run as a script from the benchmarks directory.
+    from benchmark_wheels import prepared_predicate_bytes
 import argparse
 import json
 from statistics import median
@@ -292,7 +296,7 @@ def main():
         call = compile_predicates
 
         def verify(schema):
-            assert schema._native_schema.prepared_predicate_bytes > 0
+            assert prepared_predicate_bytes(schema) > 0
 
         metrics = {}
     elif args.route == "pyarrow":

@@ -21,6 +21,7 @@ from time import perf_counter_ns
 from typing import Annotated
 
 import licanius as lc
+import licanius_arrow as lca
 import numpy as np
 import psutil
 import pyarrow as pa
@@ -44,9 +45,9 @@ class ArraySource:
         return self.batch.__arrow_c_array__()
 
 
-class Ledger(lc.ValidationModel):
+class Ledger(lca.Model):
     posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))]
-    amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
+    amount: Annotated[Decimal, lca.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
     day: date
 
 
@@ -146,7 +147,7 @@ def arrow_case(case):
             if buffer is not None:
                 physical_hash.update(memoryview(buffer))
     schema = (NullableOrder if case.null_every else Order).compile()
-    mapping = {"order_id": lc.LargeUtf8 if case.layout == "large-utf8" else lc.Utf8}
+    mapping = {"order_id": lca.LargeUtf8 if case.layout == "large-utf8" else lc.Utf8}
     cap = 0 if case.route in ("count", "peer-count") else 100
 
     def report_check(report):
