@@ -38,10 +38,11 @@ def _failure(error):
 
 
 def _prepare(schema, options, operation, get_plan, *, text=False):
-    if "max_output_bytes" in options:
-        _native.require_pyarrow()
+    # Report unsupported requests first so they never depend on PyArrow.
     if text and schema.dataset_rules:
         return _unsupported("ordered_dataset", rule_id=schema.dataset_rules[0][1])
+    if "max_output_bytes" in options:
+        _native.require_pyarrow()
     kwargs = dict(options)
     plan = get_plan(schema)
     if text:

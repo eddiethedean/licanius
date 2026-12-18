@@ -798,8 +798,6 @@ def prepare_arrow(
             if layout is not None:
                 selected.append((binding.key(mode), layout))
         layouts = tuple(selected)
-    if normalize or rebind or (metadata and req.coerce):
-        _pyarrow()
     ordered = bool(schema._dataset_rules)
     common = {"max_errors": req.cap, "memory_budget": req.budget}
     if metadata:
@@ -820,6 +818,10 @@ def prepare_arrow(
         execute = _native(schema, mode, adapter, "validate", options)
     if isinstance(execute, _Rejected):
         return _reason(adapter, op, execute.feature, execute.path, execute.rule_id)
+    # An unsupported request is reported without PyArrow; supported work that
+    # builds tables or renames columns needs it before touching the source.
+    if normalize or rebind or (metadata and req.coerce):
+        _pyarrow()
     estimate_options: dict[str, object] = {"max_errors": req.cap, "workers": workers, "summarize": req.summarize,
                                            "mode": "arrow", "text_sources": None}
     if req.coerce and not metadata:
