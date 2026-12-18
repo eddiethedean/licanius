@@ -83,6 +83,12 @@ class Builder:
         self.budget.charge(LIST_BASE + LIST_ITEM * len(rows))
         return [self.struct(row, root) for row in rows]
 
+    def record_growth(self, row: object, root: StructBinding) -> dict[str, object]:
+        """Build one more record of a growing list, charging it before it is kept."""
+        built = self.struct(row, root)
+        self.budget.charge(LIST_ITEM)
+        return built
+
     def struct(self, value: object, struct: StructBinding) -> dict[str, object]:
         plan = self._plan(struct)
         assert type(value) is dict

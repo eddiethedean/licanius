@@ -29,7 +29,7 @@ from ._execution import (
     workspace_usage,
 )
 from ._generated import DiagnosticCode, DiagnosticScope, ValidationOperation
-from ._output import Builder, OutputBudget, arrow_batch_cost, arrow_table_cost
+from ._output import LIST_BASE, Builder, OutputBudget, arrow_batch_cost, arrow_table_cost
 from ._reports import (
     DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_OPTIONS, ExecutionStats, FailureCount, UnsupportedReason,
     ValidationIssue, ValidationOptions, ValidationReport, WorkspaceEstimate,
@@ -477,9 +477,11 @@ def prepare_records(
         {"mode": estimate_mode, "max_errors": req.cap, "summarize": req.summarize}, 1,
     )
     translator = Translator(root, mode)
-    # A report-only scan streams rows, canonical ones included: the kernel
-    # reserves workspace before its first pull and applies the row ceiling.
-    streaming = not normalize and not single
+    # A scan streams rows, canonical ones included: the kernel reserves
+    # workspace before its first pull and applies the row ceiling. Strict
+    # normalization streams too, building and charging output as rows arrive.
+    growing = normalize and not req.coerce and not single
+    streaming = (not normalize or growing) and not single
 
     def run(source: object) -> object:
         if not streaming:
@@ -512,6 +514,31 @@ def prepare_records(
 
             rows = rewrite(rows) if streaming else list(rewrite(rows))
         cap = req.cap
+        built: list[dict[str, object]] = []
+        if growing:
+            builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes))
+            builder.budget.charge(LIST_BASE)
+            building = True
+
+            def provisional(items: Iterable[object]) -> Iterator[object]:
+                # Charge each record before keeping it, so the output ceiling
+                # stops the pass before another pull. A record the builder
+                # cannot shape is invalid; stop building and let the kernel
+                # report it.
+                nonlocal building
+                for row in items:
+                    if building:
+                        try:
+                            built.append(builder.record_growth(row, root))
+                        except LimitExceededError as error:
+                            failure.append(error)
+                            raise
+                        except (TypeError, AssertionError, AttributeError):
+                            building = False
+                            built.clear()
+                    yield row
+
+            rows = provisional(rows)
         if normalize and req.coerce:
             execute = _native(schema, mode, adapter, "coerce", {**coerce_options, "max_errors": cap})
             assert not isinstance(execute, _Rejected)
@@ -527,7 +554,8 @@ def prepare_records(
         else:
             # A direct scan lets the native kernel reserve workspace before the
             # first pull and apply the one-extra-pull row ceiling itself.
-            options = {**validate_options, "max_errors": cap, "max_rows": max_rows if streaming else None}
+            ceiling = row_limit if growing else max_rows
+            options = {**validate_options, "max_errors": cap, "max_rows": ceiling if streaming else None}
             execute = _native(schema, mode, adapter, "validate", options)
             assert not isinstance(execute, _Rejected)
             try:
@@ -542,6 +570,10 @@ def prepare_records(
                 return report
             if not report.valid:
                 return report, None
+            if growing:
+                if not building:
+                    raise TypeError("the output builder rejected a record the kernel accepted")
+                return report, built
             values = cast(list[object], rows)
         builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes))
         if single:
