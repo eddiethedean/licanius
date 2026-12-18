@@ -473,3 +473,54 @@ def test_arrow_output_budget_charges_the_whole_table() -> None:
     assert report.valid and table.to_pydict() == {"n": [1]}
     with pytest.raises(lc.LimitExceededError):
         lc.arrow(pa.table({"n": [1]})).normalize(Count, max_output_bytes=8)
+
+
+# Review regressions: records and JSON canonical passes
+
+
+class Ignoring(lc.ValidationModel, extra="ignore"):
+    x: int
+
+
+@pytest.mark.parametrize("member", [b"1" * 1025, b"[" * 40 + b"]" * 40])
+def test_json_parser_limits_apply_to_discarded_members(member) -> None:
+    pytest.importorskip("licanius_json")
+    document = b'[{"x":1,"y":' + member + b"}]"
+    with pytest.raises(lc.LimitExceededError):
+        lc.json(document).validate(Ignoring)
+
+
+class ListOfAliased(lc.ValidationModel):
+    y: list[Sequenced]
+
+
+@pytest.mark.parametrize("cap", [1, 2])
+def test_name_findings_merge_in_traversal_order(cap) -> None:
+    row = {"y": [{"order_id": 1}, {"orderId": "bad"}]}
+    report = lc.record(row).validate(ListOfAliased, options=lc.ValidationOptions(max_errors=cap))
+    expected = [(("y", 0, "order_id"), "forbidden_name"), (("y", 1, "order_id"), "type_mismatch")]
+    assert report.error_count == 2
+    assert [(e.path, e.code) for e in report.errors] == expected[:cap]
+
+
+@pytest.mark.parametrize("cap", [0, 3, 100])
+def test_canonical_records_scan_streams_within_the_estimate(cap) -> None:
+    options = lc.ValidationOptions(max_errors=cap, summarize=True)
+    estimate = lc.records([]).estimate_workspace(Sequenced, options=options)
+    pulled: list[int] = []
+
+    def rows():
+        for n in range(500):
+            pulled.append(n)
+            yield {"order_id": n} if n % 2 else {"orderId": n}
+
+    report = lc.records(rows()).validate(Sequenced, options=options)
+    assert report.workspace.managed_bytes == estimate.required_bytes
+    assert report.error_count == 250 and len(report.errors) == min(cap, 250)
+    assert all(e.code == "forbidden_name" for e in report.errors)
+    assert [(g.field, g.code, g.count) for g in report.failure_summary] == [("order_id", "forbidden_name", 250)]
+    with pytest.raises(lc.MemoryBudgetError):
+        lc.records(rows()).validate(Sequenced, options=lc.ValidationOptions(
+            max_errors=cap, max_workspace_bytes=estimate.required_bytes - 1, summarize=True,
+        ))
+    assert len(pulled) == 500
