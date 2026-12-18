@@ -7,7 +7,7 @@ search:
 
 # Licanius release roadmap
 
-The [Licanius 0.11.0 release notes](docs/releases/0.11.0.md) describe the published ordered Arrow validation and model inheritance features. See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. The [remaining phase plans](#planning-and-evidence-for-remaining-phases) specify workflows, evidence to hand off, and primary benchmark cases.
+The [Licanius 0.12.1 release record](docs/releases/0.12.1.md) describes the published Python adapter set and verified artifacts. See the [API reference](docs/API.md) for supported features. Each planned release delivers one usable feature set. Include its required public APIs, supported input and output paths, diagnostics, resource and ownership rules, documentation, and installed-artifact evidence in the same phase. The [remaining phase plans](#planning-and-evidence-for-remaining-phases) specify workflows, evidence to hand off, and primary benchmark cases.
 
 Track unscheduled proposals in [GitHub enhancement issues](https://github.com/eddiethedean/licanius/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement). [ADR-032](docs/DECISIONS.md#adr-032--2026-12-06--narrow-the-feature-release-roadmap) records which proposals moved out of the release plan. [ADR-033](docs/DECISIONS.md#adr-033--2026-12-06--ship-complete-feature-sets) records how related work is grouped. [ADR-034](docs/DECISIONS.md#adr-034--2026-12-06--assign-matching-enhancements-to-existing-phases) records additions from the enhancement backlog. The [full Arrow qualification milestone](#full-arrow-type-coverage-before-10) governs eligibility for 1.0.
 
@@ -262,6 +262,8 @@ Carry bounded state across strict CPU Arrow batches for monotonicity, exact inte
 - **11C — model inheritance.** 0.11.0 supports root and nested subclasses. Follow the [verification plan](docs/phases/0.11.md#implementation-sequence-after-approval) to verify [field precedence](docs/phases/0.11.md#multiple-inheritance-fixtures), independent snapshots and equivalent validation against direct declarations. Test a [base and child together](docs/phases/0.11.md#nested-envelope) on Python, JSON and Arrow. See the [published artifact verification](docs/releases/0.11.0.md#publication).
 
 ## 0.12.0 — validation engine and Python adapters
+
+The complete Phase 0.12 distribution set shipped in [0.12.1](docs/releases/0.12.1.md#publication) after the [partial 0.12.0 publication](docs/releases/0.12.0.md#publication).
 
 > **User story** As a Python developer, I want to install only the formats I use, check whether each can run my rules and handle their reports with the same code.
 

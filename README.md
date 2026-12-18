@@ -17,7 +17,7 @@ The 0.12 series splits the Python interface from the format adapters. Records in
 
 ## Install
 
-These commands target 0.12.1. Public artifact links and checksums are pending verification. [Publication status](https://licanius.readthedocs.io/en/v0.12.1/docs/releases/0.12.1/#publication) · [Platform support](https://licanius.readthedocs.io/en/v0.12.1/docs/guide/INSTALL/#tested-compatibility)
+These commands install 0.12.1 from PyPI. [Verified release files and checksums](https://github.com/eddiethedean/licanius/releases/tag/v0.12.1) · [Platform support](https://licanius.readthedocs.io/en/v0.12.1/docs/guide/INSTALL/#tested-compatibility)
 
 ```bash
 python -m pip install --only-binary=:all: "licanius==0.12.1"
@@ -351,7 +351,7 @@ Flat and encoded columns can share a schema. A null key, a referenced null dicti
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-Benchmarks for the 0.12.1 release artifacts are pending verification. The [0.12.0 release review](https://licanius.readthedocs.io/en/v0.12.1/docs/releases/0.12.0/) records comparisons for earlier candidates.
+The released 0.12.1 wheels were benchmarked on Apple Silicon. The repeat of the empty, 8,000-column Arrow text check measured 4.898 ms on 0.12.1 and 4.162 ms on 0.11.0. [Workloads and raw measurements](https://github.com/eddiethedean/licanius/blob/main/docs/releases/0.12.1.md#macos-arm64-benchmarks)
 
 ### Earlier benchmarks
 

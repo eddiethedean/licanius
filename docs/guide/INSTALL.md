@@ -2,9 +2,7 @@
 
 Use standard GIL-enabled CPython. The base installation includes the pure Python interface and native records adapter. The JSON and Arrow extras install the corresponding native adapters. The Arrow extra also installs PyArrow.
 
-Once the release is published, the standard commands install the interface and matching adapter wheels from PyPI. If a compatible wheel is unavailable, [build from the source archives](#build-from-source). For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
-
-These commands target 0.12.1. Public artifact links and checksums are pending verification. See the [publication record](../releases/0.12.1.md#publication).
+The standard commands install the 0.12.1 interface and matching adapter wheels from PyPI. If a compatible wheel is unavailable, [build from the source archives](#build-from-source). For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse). [Verified release files](../releases/0.12.1.md#publication)
 
 ## Install in a virtual environment
 
@@ -93,7 +91,7 @@ Compatible CPU C Data or C Stream producers can also work. Test the actual produ
 
 Use a fresh virtual environment. Install [rustup](https://rustup.rs/) with Rust 1.96 and a host linker. On macOS use Xcode Command Line Tools. On Linux use your distribution's C toolchain and linker. On Windows use the matching MSVC Build Tools and a Windows SDK. Check `rustc --version` and `cargo --version` before building.
 
-Once the [release artifacts](../releases/0.12.1.md#publication) are verified, download `licanius-0.12.1.tar.gz` and `licanius_records-0.12.1.tar.gz`. Build the base pair and install it with the same interpreter.
+Download `licanius-0.12.1.tar.gz` and `licanius_records-0.12.1.tar.gz` from PyPI and compare their SHA-256 digests with the [release manifest](../releases/0.12.1-release-manifest.json). Build the base pair and install it with the same interpreter.
 
 ~~~bash
 python -m pip wheel --no-deps --wheel-dir wheelhouse licanius-0.12.1.tar.gz licanius_records-0.12.1.tar.gz
@@ -105,9 +103,7 @@ Build the matching JSON or Arrow source distribution in the same way when needed
 
 ## Install from a verified wheelhouse
 
-The public 0.12.1 distribution manifest and checksums are pending verification. Use the [publication record](../releases/0.12.1.md#publication) to find the verified files when they are available.
-
-Collect the interface wheel and the records wheel for the destination's platform. Add the optional adapter and producer wheels for your route. Compare each wheel's SHA-256 with the digest for its exact filename. To install the base pair with pip's hash checking, save these lines in `requirements-verified.txt` and replace each placeholder with its verified digest.
+Collect the interface wheel and the records wheel for the destination's platform. Add the optional adapter and producer wheels for your route. Use the digest for each exact Licanius filename in the [verified 0.12.1 release manifest](../releases/0.12.1-release-manifest.json). Verify third-party wheels against the checksums for their respective releases. To install the base pair with pip's hash checking, save these lines in `requirements-verified.txt` and replace each placeholder with its verified digest.
 
 ~~~text
 licanius==0.12.1 --hash=sha256:<verified-interface-digest>

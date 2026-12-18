@@ -2,9 +2,9 @@
 
 Compare validation calls on Arrow data, Python records, and JSON. Each table identifies the measured workload and reporting contract.
 
-## 0.12.0 adapter comparison
+## 0.12.1 adapter comparison
 
-Benchmarks of the released artifacts are pending verification. See the [0.12.0 release review](releases/0.12.0.md) for comparisons of earlier candidates with 0.11.0.
+The published Apple Silicon wheels were compared with 0.11.0 on the same host. The release record covers warm call measurements, managed workspace, separately sampled process RSS, and the follow-up on empty, wide Arrow text schemas. [0.12.1 timings and raw measurements](releases/0.12.1.md#macos-arm64-benchmarks) · [Earlier 0.12.0 candidates](releases/0.12.0.md)
 
 ## 0.11.0 ordered Arrow datasets
 

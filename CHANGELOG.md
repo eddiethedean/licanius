@@ -2,10 +2,14 @@
 
 ## 0.12.1
 
+Published on December 18, 2026 UTC to PyPI, crates.io, and GitHub. Verification covered 25 wheels, four Python source archives, three Rust crates, clean public installs, and the tagged documentation. [Publication and verified artifacts](docs/releases/0.12.1.md#publication)
+
 - Repair the Python adapter source archives so all license files named in their metadata exist at the declared paths.
 - Validate those paths when checking the coordinated release bundle. The validation APIs are unchanged. [Recovery record](docs/releases/0.12.1.md)
 
 ## 0.12.0
+
+Publication was partial. Use 0.12.1 for the complete adapter set. [Partial publication details](docs/releases/0.12.0.md#publication)
 
 - Split the Python interface from the native records, JSON and Arrow adapters. The base install includes records. The `json` and `arrow` extras add their matching adapters, and the Arrow extra includes PyArrow.
 - Add typed format accessors and `check_support`. Validation and normalization return an unsupported report for a capability gap before reading the source.
