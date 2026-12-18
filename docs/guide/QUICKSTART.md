@@ -1,6 +1,6 @@
-# Start with Licanius 0.12.2
+# Start with Licanius 0.13.0
 
-Compile one schema and reuse it to check batches. Choose the route that matches your existing data. Save your chosen example as `validate_readings.py` and run `python validate_readings.py` in the environment where you installed Licanius.
+Declare one model and pass it to a reader for each batch. Choose the route that matches your existing data. Save your chosen example as `validate_readings.py` and run `python validate_readings.py` in the environment where you installed Licanius.
 
 | Existing input | Start here | Install |
 |---|---|---|
