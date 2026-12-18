@@ -233,6 +233,14 @@ def test_missing_pyarrow_for_text_output_is_reported_before_export(blocker):
     else:
         schema = Order.compile()
     options = dict(text_sources={"qty": lc.Utf8}, max_batches=1, max_output_bytes=1024)
+    if blocker == "ordered_dataset":
+        # 0.13: an unsupported request is reported before PyArrow is required.
+        support = legacy(schema).check_support(adapter="arrow", operation="coerce_text", **options)
+        assert support.reason.feature == "ordered_dataset"
+        report, output = legacy(schema).arrow.coerce_text(source, **options)
+        assert output is None and report.unsupported.feature == "ordered_dataset"
+        assert not source.exports and not source.releases
+        return
     with pytest.raises(ImportError, match=r"install licanius\[arrow\]") as error:
         legacy(schema).check_support(adapter="arrow", operation="coerce_text", **options)
     assert isinstance(error.value.__cause__, ModuleNotFoundError)
