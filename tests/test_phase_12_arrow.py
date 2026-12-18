@@ -177,7 +177,7 @@ def test_strict_arrow_ordered_stream_release_and_probe():
 def test_strict_arrow_late_producer_error_releases_every_export():
     source = Stream(((3, 0),), fail_at=1)
     with pytest.raises(lc.ProducerError, match="test producer failure"):
-        Order.compile().arrow.validate(source, max_errors=0)
+        legacy(Order.compile()).arrow.validate(source, max_errors=0)
     assert source.pulls == 2
     assert source.releases == {
         "stream": 1, "schema": 1, "field_schema": 1, "batch": 1, "column": 1,
@@ -296,8 +296,8 @@ def test_arrow_rejects_nul_field_names_before_export(layout):
     assert report.unsupported == support.reason
 
     for operation, check, source, options in (
-        ("check_schema", schema.check_schema, (producer,), {}),
-        ("estimate_workspace", schema.estimate_workspace, (), {"mode": "arrow"}),
+        ("check_schema", legacy(schema).check_schema, (producer,), {}),
+        ("estimate_workspace", legacy(schema).estimate_workspace, (), {"mode": "arrow"}),
     ):
         support = legacy(schema).check_support(adapter="arrow", operation=operation, **options)
         assert not support.supported
@@ -316,7 +316,7 @@ def test_arrow_text_rejects_nul_field_names_before_export():
         qty: Annotated[lc.Int64, lc.Alias(name)]
 
     schema = Item.compile()
-    options = {"text_sources": {name: lc.Utf8}}
+    options = {"text_sources": {"qty": lc.Utf8}}
     support = legacy(schema).check_support(adapter="arrow", operation="validate_text", **options)
     producer = Batch()
     report = legacy(schema).arrow.validate_text(producer, **options)

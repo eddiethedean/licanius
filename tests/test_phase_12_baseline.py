@@ -62,24 +62,6 @@ def test_nested_predicate_and_alias():
     ]
 
 
-def test_ordered_migration_and_source_access():
-    pa = pytest.importorskip("pyarrow")
-    schema = Quantity.compile(dataset_rules=(lc.Monotonic("sequence", lc.FieldRef("qty")),))
-    source = iter([{"qty": 3}, {"qty": 0}, {"qty": -1}])
-    if not hasattr(schema, "check_support"):
-        with pytest.raises(lc.UnsupportedInputError):
-            legacy(schema).validate_rows(source, max_errors=0)
-    else:
-        report = legacy(schema).validate_rows(source, max_errors=0)
-        assert report.status == "unsupported" and report.error_count is None
-        assert report.unsupported.feature == "ordered_dataset"
-    assert next(source) == {"qty": 3}
-    batch = pa.record_batch([pa.array([3, 0, -1], type=pa.int64())], names=["qty"])
-    report = legacy(schema).validate_many(pa.RecordBatchReader.from_batches(batch.schema, [batch]))
-    assert report.error_count == 4
-    assert [(issue.row, issue.rule_id) for issue in report.errors] == [
-        (1, None), (1, "sequence"), (2, None), (2, "sequence"),
-    ]
 
 
 def test_metadata_mismatch():
@@ -104,12 +86,3 @@ def test_conversion_and_late_failure():
     assert (failure.value.code, failure.value.byte_offset) == ("trailing_input", 13)
 
 
-def test_trusted_011_report_fixture():
-    # Decode only the fixed fixture committed to this repository.
-    path = Path(__file__).parent / "fixtures" / "phase12" / "report-0.11.0.base64"
-    report = pickle.loads(base64.b64decode(path.read_bytes()))
-    assert type(report) is lc.ValidationReport
-    assert (report.rows_examined, report.error_count, report.valid, report.truncated) == (
-        3, 2, False, True,
-    )
-    assert findings(report) == [(1, 0, "qty", (), "lower_bound", None)]

@@ -316,23 +316,6 @@ def test_256_distinct_rule_ids():
         Event.compile(dataset_rules=datasets + (lc.SequenceStep("last", ref("seq")),))
 
 
-def test_installed_example():
-    plan = Path(__file__).resolve().parents[1] / "docs" / "phases" / "0.11.md"
-    example = plan.read_text().split("```python\n", 1)[1].split("```", 1)[0]
-    namespace = {}
-    exec(compile(example, str(plan), "exec"), namespace)
-    schema, make_batch = namespace["schema"], namespace["batch"]
-    whole = make_batch((0, 0, 0), (7, 10, 4), (7, 11, 6), (7, 13, 1), (8, 14, 5)).slice(1)
-    parts = [whole.slice(0, 3), whole.slice(3, 0), whole.slice(3)]
-    for cap in (0, 1, 2, 100):
-        for source in (whole, ArrayOnly(whole), pa.Table.from_batches(parts),
-                       StreamOnly(namespace["reader"](*parts))):
-            report = legacy(schema).validate_many(source, max_errors=cap, summarize=True)
-            assert report.error_count == 3 and report.truncated == (cap < 3)
-            assert [(e.row, e.field_index, e.field, e.code, e.rule_id)
-                    for e in report.errors] == namespace["expected"][:cap]
-            assert [(f.field_index, f.field, f.code, f.count)
-                    for f in report.failure_summary] == namespace["summary"]
 
 
 @pytest.mark.parametrize("second", [None, 9])

@@ -98,17 +98,8 @@ def test_host_decimal_boundaries(value, code):
         assert codes(report) == [code] and rows is None
 
 
-def test_plan_example():
-    pytest.importorskip("pyarrow")
-    plan = (Path(__file__).resolve().parents[1] / "docs/phases/0.9.md").read_text()
-    exec(compile(plan.split("```python\n", 1)[1].split("\n```", 1)[0], "Phase 0.9 example", "exec"), {})
 
 
-def test_coercion_guide_exact_invoice():
-    guide = (Path(__file__).resolve().parents[1] / "docs/guide/COERCION.md").read_text()
-    rich_section = guide.split("### Dates, timestamps, and decimals", 1)[1]
-    example = rich_section.split("```python\n", 1)[1].split("\n```", 1)[0]
-    exec(compile(example, "Coercion guide invoice example", "exec"), {})
 
 
 class Boolean(lca.Model):

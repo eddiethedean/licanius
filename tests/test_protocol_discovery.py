@@ -48,7 +48,7 @@ def test_inherited_arrow_descriptor_failure_preserves_cause(
 
     source = Source if class_exporter else Source()
     with pytest.raises(ProducerError) as error:
-        getattr(Event.compile(), operation)(source)
+        getattr(legacy(Event.compile()), operation)(source)
     assert error.value.__cause__ is failure
     assert descriptor.class_accesses == int(class_exporter)
     assert descriptor.instance_accesses == int(not class_exporter)
@@ -80,7 +80,7 @@ def test_arrow_descriptor_can_remove_itself_without_hiding_failure(operation, pr
     setattr(Source, protocol, SelfRemovingDescriptor())
     source = Source()
     with pytest.raises(ProducerError) as error:
-        getattr(Event.compile(), operation)(source)
+        getattr(legacy(Event.compile()), operation)(source)
     assert error.value.__cause__ is failure
     assert accesses == [source]
     assert protocol not in vars(Source)

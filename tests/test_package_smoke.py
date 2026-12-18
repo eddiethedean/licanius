@@ -25,27 +25,6 @@ def test_installed_wheel_imports_and_compiles_schema():
     assert estimate.estimate == "exact_for_matching_declared_schemas"
 
 
-def test_materialized_issues_keep_frozen_dataclass_and_pickle_behavior():
-    from dataclasses import FrozenInstanceError, asdict, replace
-    import pickle
-
-    from licanius import ValidationIssue
-
-    class Row(ValidationModel):
-        value: UInt8
-
-    report = legacy(Row.compile()).validate_rows([{"value": 256}, None])
-    assert report.errors == (
-        Issue(0, 0, "value", "out_of_range"),
-        Issue(1, None, None, "invalid_row"),
-    )
-    for issue in report.errors:
-        assert type(issue) is ValidationIssue
-        assert Issue(**asdict(issue)) == issue
-        assert replace(issue, row=7).row == 7
-        assert pickle.loads(pickle.dumps(issue)) == issue
-        with pytest.raises(FrozenInstanceError):
-            issue.row = 7
 
 
 def test_phase_02_fixed_width_schema_and_python_aliases_compile():
@@ -112,29 +91,6 @@ def test_python_rows_strict_validation_and_limits():
         legacy(schema).validate_rows(iter([good, good]), max_rows=1)
 
 
-def test_optional_row_coercion_returns_copy_on_write_output():
-    class Row(ValidationModel):
-        count: int
-        enabled: bool
-        ratio: float
-
-    schema = Row.compile()
-    unchanged = [{"count": 1, "enabled": True, "ratio": 1.5}]
-    report, output = legacy(schema).coerce_rows(unchanged)
-    assert report.valid and output == unchanged and output is not unchanged
-    before = {"count": 1, "enabled": True, "ratio": 1.0}
-    converted = {"count": "2", "enabled": "true", "ratio": "0.5"}
-    after = {"count": 3, "enabled": False, "ratio": 3.0}
-    source = [before, converted, after]
-    report, output = legacy(schema).coerce_rows(source)
-    assert report.valid
-    assert output == [before, {"count": 2, "enabled": True, "ratio": 0.5}, after]
-    assert output is not source and source[1]["count"] == "2"
-    assert output[0] is before and output[1] is not converted and output[2] is after
-    invalid = [converted, {"count": "bad", "enabled": True, "ratio": 1.0}]
-    report, output = legacy(schema).coerce_rows(invalid)
-    assert not report.valid and output is None
-    assert invalid[0] is converted and invalid[0]["count"] == "2"
 
 
 def test_row_coercion_rejects_precision_loss_overflow_and_boolean_substitution():

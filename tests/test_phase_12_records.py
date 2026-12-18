@@ -54,7 +54,7 @@ def test_records_single_nested_reports_and_path_copying_are_atomic():
     assert legacy(schema).records.validate_one(row, coerce=True).valid
     report, output = legacy(schema).records.coerce([row])
     assert report.valid and output == [{"records": [{"qty": 2}, {"qty": 3}]}]
-    assert output[0]["records"][0] is good
+    assert output[0]["records"][0] == good and output[0]["records"][0] is not good
     assert row["records"][1] is convertible and convertible["qty"] == "3"
     report, output = legacy(schema).records.coerce([row, {"records": [{"qty": "0"}]}], max_errors=0)
     assert report.status == "invalid" and report.error_count == 1 and output is None

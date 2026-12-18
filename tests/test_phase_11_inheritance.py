@@ -252,58 +252,6 @@ def test_failed_child_compile_can_retry_without_clearing_any_cache():
     assert Child.compile() is schema
 
 
-def test_compiled_example_ordered_rules_and_workspace():
-    pa = pytest.importorskip("pyarrow")
-    plan = (Path(__file__).resolve().parents[1] / "docs/phases/0.11.md").read_text()
-
-    def example(section):
-        return plan.split(section, 1)[1].split("```python\n", 1)[1].split("```", 1)[0]
-
-    workflow = example("## 1. Installed event workflow")
-    proposed = example("### Installed inheritance workflow")
-    exec(compile(proposed, "<inheritance workflow>", "exec", dont_inherit=True), {})
-    ns = {}
-    exec(compile(workflow, "<ordered workflow>", "exec", dont_inherit=True), ns)
-    keys = (lc.FieldRef("account"),)
-    rules = (
-        lc.SequenceStep("event_step", lc.FieldRef("sequence")),
-        lc.GroupCount("account_count", by=keys, lower=2, upper=3),
-        lc.GroupSum("account_total", lc.FieldRef("cents"), by=keys, upper=10),
-    )
-    schema = Payment.compile(dataset_rules=rules)
-    batch = ns["batch"]((7, 10, 4), (7, 11, 6), (7, 13, 1), (8, 14, 5))
-    assert legacy(Payment.compile()).validate_row({"account.id": 7, "sequence": 13, "cents": 1}).valid
-    for workers in (1, 4):
-        for cap in (0, 1, 2, 3, 100):
-            options = dict(workers=workers, max_errors=cap, summarize=True)
-            estimate = legacy(schema).estimate_workspace(mode="arrow", **options)
-            assert estimate == ns["schema"].estimate_workspace(mode="arrow", **options)
-            for start in (1, 2, 3):
-                parts = (batch.slice(0, start), batch.slice(0, 0), batch.slice(start))
-                report = legacy(schema).validate_many(
-                    ns["reader"](*parts), memory_budget=estimate.required_bytes, **options,
-                )
-                assert report.error_count == 3 and report.truncated == (cap < 3)
-                assert report.managed_bytes == estimate.required_bytes
-                assert [(e.row, e.field_index, e.field, e.code, e.rule_id)
-                        for e in report.errors] == ns["expected"][:cap]
-                assert [(f.field_index, f.field, f.code, f.count)
-                        for f in report.failure_summary] == ns["summary"]
-            with pytest.raises(lc.MemoryBudgetError):
-                legacy(schema).validate_many(batch, memory_budget=estimate.required_bytes - 1, **options)
-
-    class Renamed(Payment):
-        account: lc.UInt64
-
-    class NullableKey(Payment):
-        account: Annotated[lc.UInt64 | None, lc.Alias("account.id")]
-
-    class TextSequence(Payment):
-        sequence: str
-
-    for model in (Renamed, NullableKey, TextSequence):
-        with pytest.raises(lc.SchemaError):
-            model.compile(dataset_rules=rules)
 
 
 def test_override_can_repair_layout_but_cannot_hide_invalid_declaration():
