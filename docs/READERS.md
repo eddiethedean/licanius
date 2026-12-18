@@ -40,7 +40,7 @@ Use `validate` for a report and `normalize` for a report plus a new value. Both 
 | Call | Result and effect |
 |---|---|
 | `reader.validate(model, *, coerce=False, options=None)` | A [`ValidationReport`](#unified-validation-reports). Consumes one pass when supported. |
-| `reader.normalize(model, *, coerce=False, names="auto", options=None, max_output_bytes=DEFAULT_MAX_OUTPUT_BYTES)` | `(report, output)` on success, `(report, None)` on invalid or unsupported input. Consumes one pass when supported. |
+| `reader.normalize(model, *, coerce=False, names="python", options=None, max_output_bytes=DEFAULT_MAX_OUTPUT_BYTES)` | `(report, output)` on success, `(report, None)` on invalid or unsupported input. Consumes one pass when supported. |
 | `reader.check_support(model, *, operation="validate", coerce=False, options=None)` | Frozen support result with a bounded reason for an unsupported request. No source access. |
 | `reader.estimate_workspace(model, *, operation="validate", coerce=False, options=None)` | `WorkspaceEstimate` for a supported plan, otherwise `UnsupportedReason`. Never probe a stream. |
 | `arrow_reader.check_schema(model, schema, *, coerce=False, options=None)` | A `ValidationReport` for supplied Arrow metadata. No reader acquisition or batch pull. |
@@ -54,7 +54,7 @@ Every `model` argument accepts a `ValidationModel` subclass or an immutable `Com
 | `lc.json(data)` | Exact bytes containing a JSON array of objects | Fresh list of dicts |
 | `lc.arrow(source)` | Compatible CPU Arrow batch, table or stream | PyArrow table for supported layouts with ownership preserved after close |
 
-For Arrow conversion declare `text_sources` on the reader using [Python field names](#aliases-across-readers) and exact UTF-8 or Large UTF-8 layouts. Require a nonempty mapping for text conversion. Reject contradictory settings in preparation. Strict validation requires the declared physical types. No automatic cast, layout substitution or lossy timestamp conversion.
+For Arrow conversion declare `text_sources` on the reader using [Python field names](#aliases-across-readers) and exact UTF-8 or Large UTF-8 layouts. Require a nonempty mapping for text conversion. Strict calls on the same reader ignore the mapping, so one reader serves both modes. Strict validation requires the declared physical types. No automatic cast, layout substitution or lossy timestamp conversion.
 
 ### Operation support
 
@@ -66,15 +66,16 @@ Use the same preparation for inspection and execution. `check_support()` returns
 | Strict `normalize` | Fresh projected containers | Decoded, projected Python records | Projected PyArrow table for representable layouts |
 | `coerce=True` on either | Released scalar conversions, recursively | Released JSON conversions, recursively | Explicit flat text mapping only |
 | `check_schema` | No method | No method | Supplied metadata only, including declared text sources when converting |
-| `summarize=True` | Exact on every supported operation | Exact including embedded JSON | Exact on all three operations |
+| `summarize=True` | Exact on every supported operation without an embedded decoder | Unsupported in 0.13 | Exact on all three operations |
+| Ordered dataset rules | Unsupported in 0.13 | Unsupported in 0.13 | Strict `validate` and `normalize` |
 
 Use the same operation names for inspection. A non-Arrow schema query to `check_support` or `estimate_workspace` yields an unsupported reason. A bad operation name raises `InvalidOptionError`. A supported request can still fail on the actual source. Missing optional packages raise `ImportError` before acquisition. Reject incompatible adapter protocol versions before invoking a source hook.
 
-**Rules and conversions.** Every strict base-model route enforces predicates and ordered rules. Run the same rules on canonical values in records and JSON conversion and normalization, including embedded fields. Use the [released operand domains](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/guide/DATASETS.md). A missing, ambiguous, ill-typed or unsuccessfully converted operand is unavailable. Break adjacency at that row, suppress a dependent predicate or group sum, and disable that key tuple for the rest of the pass when any component is unavailable. Discard its open group, preserve earlier findings and continue independent rules. Preserve the released behavior for decreasing keys, nullable values and representable values that fail ordinary constraints. End each pass independently, including a single record.
+**Rules and conversions.** Every strict base-model route enforces row and item predicates. Arrow strict routes also enforce ordered dataset rules. Records and JSON return an unsupported result for them in 0.13, and a [follow-up phase](phases/record-dataset-rules.md) adds them. Where ordered rules run, the following applies. Run the same rules on canonical values in records and JSON conversion and normalization, including embedded fields. Use the [released operand domains](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/guide/DATASETS.md). A missing, ambiguous, ill-typed or unsuccessfully converted operand is unavailable. Break adjacency at that row, suppress a dependent predicate or group sum, and disable that key tuple for the rest of the pass when any component is unavailable. Discard its open group, preserve earlier findings and continue independent rules. Preserve the released behavior for decreasing keys, nullable values and representable values that fail ordinary constraints. End each pass independently, including a single record.
 
 Keep the [0.12.2 conversion grammar](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/phases/0.9.md) and exactness rules. Conversion is explicit and leaves already strict values valid. For JSON, absence of a token for a declared type produces `type_mismatch` on a non-null incompatible value, even when conversion has no additional rule. A physical declaration from another adapter family beyond the reader's capabilities is a preparation rejection. Preserve the distinction between a supported model with bad data and an unavailable operation.
 
-**Arrow.** A nonempty `text_sources` requires `coerce=True` and vice versa. An empty mapping, unknown field, incompatible source descriptor or contradictory mode raises `InvalidOptionError`. Retain the released flat, unencoded text matrix and row predicates. Nested text conversion, mapped unsupported targets and text conversion with dataset rules are unsupported. Strict execution still supports ordered rules and native nested projection. Strict normalization preserves the declared representation, including supported dictionary and run-end layouts. Reject YearMonthInterval and DayTimeInterval output and any layout the installed PyArrow binding cannot faithfully export before acquisition. Never silently decode, combine chunks or cast to make a table. Arrow validation and metadata checking do not require PyArrow for compatible protocol inputs.
+**Arrow.** `coerce=True` requires a nonempty `text_sources` on the reader. A call without `coerce` uses the strict declared types and ignores the mapping, so a reader configured for conversion still serves strict `validate` and `normalize`. An empty mapping, unknown field, incompatible source descriptor or `coerce=True` without a mapping raises `InvalidOptionError` before acquisition. Retain the released flat, unencoded text matrix and row predicates. Nested text conversion, mapped unsupported targets and text conversion with dataset rules are unsupported. Strict execution still supports ordered rules and native nested projection. Strict normalization preserves the declared representation, including supported dictionary and run-end layouts. Reject YearMonthInterval and DayTimeInterval output and any layout the installed PyArrow binding cannot faithfully export before acquisition. Never silently decode, combine chunks or cast to make a table. Arrow validation and metadata checking do not require PyArrow for compatible protocol inputs.
 
 ### Unified validation reports
 
@@ -119,7 +120,7 @@ def failed_schema_check(report: lc.ValidationReport) -> bool:
 
 **Operation arguments.** For `check_support()` and `estimate_workspace()`, accept `ValidationOperation | Literal["validate", "normalize", "check_schema"]` as the type of `operation=`. Keep `"validate"` as the default. Callers can pass `operation="normalize"`, `operation=lc.ValidationOperation.NORMALIZE` or `operation=report.operation`. Check for the expected enum or an exact string before resolving the member once during preparation. Reject other enums and unknown spellings as invalid options before access to the source. A recognized operation still needs a capability check. Use `lc.ValidationOperation(text)` for a dynamically supplied string.
 
-**Other strings.** Keep input-only choices as `Literal`, including `names=` (`"auto"`, `"alias"`, `"python"`), `extra=` and explicit `if_present=` (`"forbid"`, `"ignore"`). Keep adapter identifiers, unsupported feature codes, backend names, workspace categories, interval components and type labels as strings in 0.13. These can vary by implementation or describe a specialized part of a finding. Keep boolean flags such as `valid` and `reusable` unchanged.
+**Other strings.** Keep input-only choices as `Literal`, including `names=` (`"python"`, `"alias"`), `extra=` and explicit `if_present=` (`"forbid"`, `"ignore"`). Keep adapter identifiers, unsupported feature codes, backend names, workspace categories, interval components and type labels as strings in 0.13. These can vary by implementation or describe a specialized part of a finding. Keep boolean flags such as `valid` and `reusable` unchanged.
 
 **Ownership.** Export all five classes through `licanius` and reuse them across direct adapter imports. Preserve plain string values on existing wire boundaries and keep enum resolution outside the scan.
 
@@ -419,7 +420,9 @@ assert report.workspace.managed_bytes <= report.workspace.limit_bytes
 
 ##### Failure summary
 
-**Agreed direction.** Target `ValidationOptions(summarize=True)` for 0.13. Keep the opt-in default during evaluation until the [default-on criteria](phases/0.13.md#decision-on-exact-summaries-by-default) pass. If they pass before release, use `True` across `validate`, `normalize` and `check_schema` and preserve explicit opt-out. Select one default for the release. Never vary it by adapter, data, worker count, model width or remaining budget. Use the same default for capability checks, estimates and execution.
+**Scope.** In 0.13, `summarize` defaults to `False` and works on records and Arrow as in 0.12.2. JSON and embedded decoders return unsupported. The JSON, checkpoint, counter and kernel sections below describe the [exact summaries phase](phases/exact-summaries.md), which also decides whether to turn summaries on by default.
+
+**Agreed direction.** Target `ValidationOptions(summarize=True)` as a later default once the [default-on criteria](phases/exact-summaries.md#decision-on-exact-summaries-by-default) pass. Then use `True` across `validate`, `normalize` and `check_schema` and preserve explicit opt-out. Select one default for the release. Never vary it by adapter, data, worker count, model width or remaining budget. Use the same default for capability checks, estimates and execution.
 
 Every completed check provides an exact `error_count`. Set `summarize` per operation, including on repeated calls in the same session. Keep `failure_summary: tuple[FailureCount, ...] | None` directly on the report. The settings below are explicit and work under either default.
 
@@ -818,7 +821,7 @@ For inclusive bounds `[1, 10]`, the word `[7, null, 0, 9, null, null, 11, null]`
 
 **Why aim for default-on.** After a one-pass check with `error_count=244` and 100 retained issues, the caller can still learn which fields and codes account for all 244 failures. The same information is available with no retained issues. A disabled summary cannot be recovered from the sample.
 
-**Why require evidence.** Lazy counters save initialization work but still reserve capacity. Different kernels can change the cost of a successful scan, even with no issues to render. The [historical 0.3 measurements](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/releases/phase-0.3-candidate.md#scheduling-summaries-and-memory) show small additional reservations alongside substantial latency differences for some Arrow workloads. The [0.12.2 JSON API](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/API.md) provides no grouped summaries. Measure the installed candidate against itself with summaries disabled and enabled. The [decision criteria](phases/0.13.md#decision-on-exact-summaries-by-default) govern the shipped default. Evidence is pending.
+**Why require evidence.** Lazy counters save initialization work but still reserve capacity. Different kernels can change the cost of a successful scan, even with no issues to render. The [historical 0.3 measurements](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/releases/phase-0.3-candidate.md#scheduling-summaries-and-memory) show small additional reservations alongside substantial latency differences for some Arrow workloads. The [0.12.2 JSON API](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/API.md) provides no grouped summaries. Measure the installed candidate against itself with summaries disabled and enabled. The [decision criteria](phases/exact-summaries.md#decision-on-exact-summaries-by-default) govern any default change. Evidence is pending.
 
 ##### Execution statistics
 
@@ -1045,12 +1048,14 @@ report, orders = reader.normalize(
 |---|---|---|
 | `ValidationOptions.max_errors` | 100 | Zero keeps counts only, plus any enabled summary |
 | `ValidationOptions.max_workspace_bytes` | 64 MiB | Exact byte ceiling for managed scratch |
-| `ValidationOptions.summarize` | `False` during evaluation | Exact Boolean. The [release rule](phases/0.13.md#decision-on-exact-summaries-by-default) selects one shipped default |
+| `ValidationOptions.summarize` | `False` | Exact Boolean. The [exact summaries phase](phases/exact-summaries.md#decision-on-exact-summaries-by-default) decides any later default change |
 | `max_rows` | `None` means no validation ceiling and 1,000,000 rows for normalization | A finite value replaces the normalization fallback and applies to validation too |
 | `max_batches` | `None` means no validation ceiling and 65,536 Arrow batches for normalization | Count empty batches, including on custom streams |
 | `max_output_bytes` | `DEFAULT_MAX_OUTPUT_BYTES = 256 * 1024**2` | Exact finite byte ceiling for normalization only |
 
 Factories accept keyword-only format settings. `record` accepts `formats`, `records` accepts `formats` and `max_rows`, `json` accepts `formats`, `max_rows` and `large_string_cache`, and `arrow` accepts `max_batches`, `workers`, `text_sources` and `formats`. Absence of mappings is the default. Allow clearing a model decoder with `formats={name: None}` on JSON as well. Explicit decoders remain limited to records. Retain the [0.12.2 cache behavior](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/API.md#coerce_json) for nested JSON output. Use the larger cache only when requested on a nested JSON normalization. Other calls use their ordinary cache policy.
+
+**Which ceiling applies first.** For most models the output ceiling stops normalization before the row fallback. Under the charges below, the two-field `Order` costs 248 bytes per row in a records list, so 256 MiB holds about 1.08 million rows. An order with an ID and a `products` list of four products, each with `sku` and `quantity` integers, costs 1,252 bytes, so 256 MiB holds about 214,000 orders. The row and batch fallbacks exist to bound all-invalid and empty-batch inputs after output construction stops, not to size output. On a one-pass source either failure arrives after the pass is spent. Set `max_output_bytes` and `max_rows` explicitly for large normalizations, and document this with a sizing example in the user guide.
 
 The single-record factory always checks one row. Count top-level records and JSON array elements, including invalid elements, against `max_rows`. Apply the Arrow ceiling to both strict and text paths. All finite sizes are exact integers in `[0, sys.maxsize]`, excluding booleans. Use checked arithmetic. Apply the [one-extra-pull rule](CONTRACT.md#02-streaming-limits) only when exhaustion is unknown. Raise `LimitExceededError` for input or output ceilings and `MemoryBudgetError` for managed scratch. Report the name and ceiling without data values. Do not retry with relaxed limits.
 
@@ -1071,7 +1076,7 @@ For example, `lc.record({"x": 1})` normalized to that single integer field costs
 
 ## Reader settings
 
-The base install exports `lc.BaseSettings` and `@lc.settings_check`. Each adapter extends this shared foundation with its own immutable options. Use a typed constructor or `dataclasses.replace()`. Both run inherited checks once. Keep one identity for these public types across imports. Constrained adapter settings use their adapter's scalar helper. Direct subclasses of `lc.BaseSettings` use the records helper available in the base install.
+The base install exports `lc.BaseSettings` and `@lc.settings_check`. Each adapter extends this shared foundation with its own immutable options. Use a typed constructor or `dataclasses.replace()`. Both run inherited checks once. Keep one identity for these public types across imports. Constrained adapter settings use their adapter's scalar helper. A constrained direct subclass of `lc.BaseSettings` uses the first installed adapter helper in the fixed order records, JSON, Arrow. All three link the same pinned `licanius-engine` scalar checks, so the result does not depend on which one binds. With no adapter installed, preparing a constrained class raises `ImportError` on first construction. Unconstrained settings need no helper.
 
 [Application configuration](phases/application-settings.md) has a separate proposal for nested settings, collection snapshots, custom object fields, dictionary input and output, aliases and conversion. In 0.13, use Python names and strict values for settings. The model's `lc.Alias` and `normalize(names=...)` apply to data.
 
@@ -1343,7 +1348,7 @@ Apply existing scalar literal, membership and retained-rule limits before alloca
 
 ## Models, types and rules
 
-Every conforming reader accepts a plain `lc.ValidationModel` for strict validation, including nested fields and shared predicates and dataset rules. Each format documents an exact representation for each logical domain or identifies the absence of a matching token. A JSON string cannot satisfy a strict binary field just because it looks encoded. A mismatched value produces a type finding, an incompatible Arrow column a schema finding. Nullability still applies. Missing rule support on a base model is a release blocker. [P02](phases/0.13.md#p02--strict-base-rules-across-readers) covers the engine work for records and JSON. Format overrides and adapter-specific declarations have their own support checks. A custom source must meet its chosen format's input contract.
+Every conforming reader accepts a plain `lc.ValidationModel` for strict validation, including nested fields and shared predicates. Ordered dataset rules run on Arrow in 0.13. Each format documents an exact representation for each logical domain or identifies the absence of a matching token. A JSON string cannot satisfy a strict binary field just because it looks encoded. A mismatched value produces a type finding, an incompatible Arrow column a schema finding. Nullability still applies. Missing scalar, nested, row or item rule support on a base model is a release blocker. Records and JSON report ordered dataset rules as unsupported before acquisition, as [P02](phases/0.13.md#p02--ordered-rule-and-summary-boundaries) verifies. The [follow-up phase](phases/record-dataset-rules.md) adds them. Format overrides and adapter-specific declarations have their own support checks. A custom source must meet its chosen format's input contract.
 
 | Namespace | Declarations |
 |---|---|
@@ -1388,7 +1393,7 @@ An adapter model with only shared fields works on any reader that supports those
 
 ### Aliases across readers
 
-**Agreed direction.** Replace `lc.Column` with `lc.Alias` on validation models. A field has one Python name, at most one primary alias and optional input-only alternatives. Put the marker on the field's outer `Annotated` or use the equivalent immutable `.alias(name, *, accept=(), allow_name=True)` on a declaration. Chaining `.where()` before or after `.alias()` preserves the type and rules.
+**Agreed direction.** Replace `lc.Column` with `lc.Alias` on validation models. A field has one Python name, at most one primary alias and optional input-only alternatives. Put the marker on the field's outer `Annotated` or use the equivalent immutable `.alias(name, *, accept=(), allow_name=False)` on a declaration. Chaining `.where()` before or after `.alias()` preserves the type and rules. An aliased field accepts only its declared spellings by default, as `Column` did. Accepting the Python name as well is [opt-in](#external-only-fields).
 
 ```python
 from typing import Annotated
@@ -1398,7 +1403,7 @@ class Purchase(lc.ValidationModel):
     order_id: Annotated[int, lc.Alias("orderId", accept=("ORDER_ID",))]
     quantity: lc.Field = lc.Int64().alias("itemCount").where(lc.Gt(0))
 
-rows = [{"ORDER_ID": 7, "quantity": 2}, {"orderId": 8, "itemCount": 3}]
+rows = [{"ORDER_ID": 7, "itemCount": 2}, {"orderId": 8, "itemCount": 3}]
 report, internal = lc.records(rows).normalize(Purchase)
 assert internal == [{"order_id": 7, "quantity": 2}, {"order_id": 8, "quantity": 3}]
 
@@ -1406,7 +1411,7 @@ report, external = lc.records(rows).normalize(Purchase, names="alias")
 assert external == [{"orderId": 7, "itemCount": 2}, {"orderId": 8, "itemCount": 3}]
 ```
 
-**Input.** By default match the Python name, primary alias or an alternative exactly, even in strict mode. No spelling takes priority. Changing `coerce` affects values only. Require nonempty, distinct string spellings. Reserve every name at each model scope during compilation, including inherited and excluded fields. Reject collisions across fields. Reject multiple markers on a field and aliases on collection items. Keep literal punctuation, including dots. Preserve exact declared keys for identity-preserving `TypedDict` APIs.
+**Input.** Match the primary alias or an alternative exactly, even in strict mode, plus the Python name when the field sets `allow_name=True`. An unaliased field matches its Python name. No spelling takes priority. Changing `coerce` affects values only. Require nonempty, distinct string spellings. Reserve every name at each model scope during compilation, including inherited and excluded fields and Python names that input cannot use. Reject collisions across fields. Reject multiple markers on a field and aliases on collection items. Keep literal punctuation, including dots. Preserve exact declared keys for identity-preserving `TypedDict` APIs.
 
 | Boundary | When names resolve | Two spellings of one active field |
 |---|---|---|
@@ -1422,52 +1427,54 @@ For records and JSON, report one duplicate per affected active field in model or
 
 ### External-only fields
 
-**Agreed direction.** Put one keyword-only switch on `lc.Alias(name, *, accept=(), allow_name=True)` and its fluent equivalent. It controls whether a supplied **input key** may use the Python field name. Leave unaliased fields alone.
+**Agreed direction.** An aliased field is external-only by default: input must use the primary alias or a declared alternative. Put one keyword-only switch on `lc.Alias(name, *, accept=(), allow_name=False)` and its fluent equivalent. Set `allow_name=True` to also accept the Python field name as an **input key**. Leave unaliased fields alone.
 
 ```python
 class PartnerOrder(lc.ValidationModel, extra="ignore"):
-    order_id: Annotated[int, lc.Alias("orderId", allow_name=False)]
-    quantity: lc.Field = lc.Int64().alias("itemCount").where(lc.Gt(0))
+    order_id: Annotated[int, lc.Alias("orderId")]
+    quantity: lc.Field = lc.Int64().alias("itemCount", allow_name=True).where(lc.Gt(0))
 ```
 
 A partner can require exactly `orderId` while accepting either `quantity` or `itemCount`. Keep this choice on the field across readers. Compile it with the alias and preserve it through `extend`, ancestor selection and nested model reuse. There is no model or reader override.
 
-| Input for `order_id` | Default alias | With `allow_name=False` |
+| Input for the field | Default, as `order_id` | With `allow_name=True`, as `quantity` |
 |---|---|---|
-| `orderId` | Accepted | Accepted |
-| `order_id` | Accepted | `forbidden_name` |
-| Both spellings | `duplicate_field` | `forbidden_name` in either order |
+| Primary alias | Accepted | Accepted |
+| Python name | `forbidden_name` | Accepted |
+| Both spellings | `forbidden_name` in either order | `duplicate_field` |
 | Neither spelling | Missing required field | Missing required field |
 
-- Keep alternatives in `accept` valid in either mode. For a single permitted spelling, leave `accept` empty. Require a real Boolean. Reject a primary alias or alternative equal to a disabled Python name. Reserve that name against collisions with other fields.
-- A disabled name on an active field is a known violation even with `extra="ignore"` or `coerce=True`. In records and JSON, report one `forbidden_name` for that field ahead of logical duplicate or missing checks. Skip its value and dependent checks. Preserve JSON syntax and repeated decoded key errors. Arrow rejects the name at schema binding. Use the Python path and identify the expected alias within diagnostic limits.
-- For an excluded field, apply `if_present` or the effective extra policy to every reserved spelling, including the disabled name. Restoring the original field restores its input restriction.
+- Keep alternatives in `accept` valid in either mode. For a single permitted spelling, leave `accept` empty. Require a real Boolean. Reject a primary alias or alternative equal to the field's own Python name. Reserve that name against collisions with other fields.
+- A rejected Python name on an active field is a known violation even with `extra="ignore"` or `coerce=True`. In records and JSON, report one `forbidden_name` for that field ahead of logical duplicate or missing checks. Skip its value and dependent checks. Preserve JSON syntax and repeated decoded key errors. Arrow rejects the name at schema binding. Use the Python path and identify the expected alias within diagnostic limits.
+- For an excluded field, apply `if_present` or the effective extra policy to every reserved spelling, including a rejected Python name. Restoring the original field restores its input restriction.
 - Keep Python names for rule references and diagnostic paths. The output mode never changes which names the input accepts.
 
 ### Output names and round trips
 
-**Agreed direction.** Give `normalize()` the keyword-only option `names: Literal["auto", "alias", "python"] = "auto"`. Choose a name for each field from its declaration. In automatic mode use the Python name wherever the field accepts it and the primary alias otherwise. Never echo an input-only alternative from `accept`.
+**Agreed direction.** Give `normalize()` the keyword-only option `names: Literal["python", "alias"] = "python"`. By default emit Python field names, the same names that rules, `formats` and diagnostic paths use. With `names="alias"` emit each field's primary alias where it has one. Never echo an input-only alternative from `accept`. Unaliased fields always use the Python name.
 
-| Call on `PartnerOrder` above | Restricted `order_id` | Flexible `quantity` | Unaliased fields |
+| Call on `PartnerOrder` above | `order_id` | `quantity` | Unaliased fields |
 |---|---|---|---|
-| `names="auto"` (default) | `orderId` | `quantity` | Python name |
+| `names="python"` (default) | `order_id` | `quantity` | Python name |
 | `names="alias"` | `orderId` | `itemCount` | Python name |
-| `names="python"` | `order_id` | `quantity` | Python name |
 
 ```python
 row = {"orderId": 7, "itemCount": 2}
 report, result = lc.record(row).normalize(PartnerOrder)
-assert result == {"orderId": 7, "quantity": 2}
-assert lc.record(result).validate(PartnerOrder).valid
+assert result == {"order_id": 7, "quantity": 2}
+
+report, external = lc.record(row).normalize(PartnerOrder, names="alias")
+assert external == {"orderId": 7, "itemCount": 2}
+assert lc.record(external).validate(PartnerOrder).valid
 ```
 
 **Call scope.** Reject unknown modes, including Booleans and `None`, with `InvalidOptionError` before automatic source acquisition. Keep the choice local to the call. It leaves input matching, coercion, validation rules, diagnostic paths and the cached model unchanged. `validate()` has no output naming option.
 
-**Round trips.** Both `"auto"` and `"alias"` emit accepted names. Use `"python"` for application code that expects Python names. Reimporting that view fails for any emitted restricted field. Use a compatible reader for the output representation. For example, `lc.json(...).normalize(...)` returns records.
+**Round trips.** `"alias"` always emits accepted names, so its output revalidates against the same model. The default `"python"` output suits application code. Reimporting it reports `forbidden_name` for each aliased field that does not set `allow_name=True`. Use a compatible reader for the output representation. For example, `lc.json(...).normalize(...)` returns records.
 
 ### Nested output names
 
-**Agreed direction.** Pass the same mode through the entire result. At each object, its own model chooses the key for each declared field. A parent chooses the key containing a child. A child chooses the keys inside it. A restricted parent never forces aliases on its children. Keep a single call option without per-path overrides or format-specific defaults.
+**Agreed direction.** Pass the same mode through the entire result. At each object, its own model chooses the key for each declared field. A parent chooses the key containing a child. A child chooses the keys inside it. Keep a single call option without per-path overrides or format-specific defaults.
 
 ```python
 from typing import Annotated
@@ -1475,7 +1482,7 @@ import licanius as lc
 import licanius_json as json
 
 class Item(lc.ValidationModel):
-    product_id: Annotated[int, lc.Alias("productId", allow_name=False)]
+    product_id: Annotated[int, lc.Alias("productId")]
     unit_price: Annotated[int, lc.Alias("unitPrice", accept=("PRICE",))]
 
 class Basket(lc.ValidationModel):
@@ -1484,15 +1491,15 @@ class Basket(lc.ValidationModel):
 row = {"lineItems": '[{"productId":7,"PRICE":12}]'}
 reader = lc.record(row, formats={"line_items": json.JsonFormat()})
 report, output = reader.normalize(Basket)
-assert output == {"line_items": [{"productId": 7, "unit_price": 12}]}
-assert lc.record(output).validate(Basket).valid
+assert output == {"line_items": [{"product_id": 7, "unit_price": 12}]}
+report, external = reader.normalize(Basket, names="alias")
+assert lc.record(external).validate(Basket).valid
 ```
 
 | Mode | Result for the basket |
 |---|---|
-| `"auto"` | `{"line_items": [{"productId": 7, "unit_price": 12}]}` |
-| `"alias"` | `{"lineItems": [{"productId": 7, "unitPrice": 12}]}` |
 | `"python"` | `{"line_items": [{"product_id": 7, "unit_price": 12}]}` |
+| `"alias"` | `{"lineItems": [{"productId": 7, "unitPrice": 12}]}` |
 
 **Models and collections.** Emit active fields in declaration order at each level. Preserve nulls, empty collections, element order and list positions. Apply the mode independently to every occurrence of a reused model. Exclusions and ignored extras stay out of the output. For Arrow select column and struct field names from the plan, even with zero rows or all-null parents. Preserve the selected physical layout and list structure.
 
@@ -1560,7 +1567,7 @@ A format is an immutable description of how to interpret a value. Its private bi
 
 - Allow an immutable model default such as `lc.Struct(Details).format(json.JsonFormat())`. Resolve explicit reader overrides first, then the model default, then native values. An explicit `None` clears a default. Address a field by its Python name and use a tuple of Python names for a nested path. Reject unknown, excluded, overlapping and incompatible targets before scanning. Bind overrides per call without changing the cached model.
 - Target embedded JSON objects and arrays in Python `str` or `bytes` fields of `record` and `records`. A query yielding dicts uses the records path. Decode only the declared field, retain the outer row and prefix inner paths and list indices. Native nested Arrow values remain supported. An explicit JSON decoder on an Arrow field is an unsupported route in 0.13. Clear a model default with `None` to validate native nested values.
-- Keep malformed top-level JSON as a source exception. A malformed embedded payload produces one field-local `invalid_json` finding and suppresses dependent checks for that subtree. Share the outer error cap, exact count, depth and workspace budgets. Apply the [JSON summary commit rules](#exact-summaries-for-json). Merge findings in deterministic logical order. Reject unsupported output combinations before acquisition. No independent report per cell or unbounded intermediate tree.
+- Keep malformed top-level JSON as a source exception. A malformed embedded payload produces one field-local `invalid_json` finding and suppresses dependent checks for that subtree. Share the outer error cap, exact count, depth and workspace budgets. Reject `summarize=True` with an embedded decoder as unsupported in 0.13. The [JSON summary commit rules](#exact-summaries-for-json) apply in the [exact summaries phase](phases/exact-summaries.md). Merge findings in deterministic logical order. Reject unsupported output combinations before acquisition. No independent report per cell or unbounded intermediate tree.
 
 ### Normalized embedded values
 
@@ -1617,7 +1624,7 @@ Use five coordinated Python distributions. Pin all dependencies between them to 
 | `licanius-arrow` | `licanius-api` | Arrow reader, settings, format, model, physical declarations and native binding |
 | `licanius` | `licanius-api` and `licanius-records` | Pure Python facade re-exporting shared identities, `record` and `records`. Load `json` and `arrow` lazily |
 
-`licanius[json]` adds `licanius-json`. `licanius[arrow]` adds `licanius-arrow` and PyArrow. Direct adapter installs work without the facade or any sibling adapter. Expose `record` and `records` on `licanius_records`, `json` on `licanius_json` and `arrow` on `licanius_arrow`. Keep the same factory behavior and class identities across imports. A bare API install supplies definitions only. Each adapter binds its own native scalar helpers. The facade supplies records support for direct `lc.BaseSettings` subclasses. Bind models to immutable descriptions and prepare executable native plans in the consuming wheel. Never exchange native pointers between wheels.
+`licanius[json]` adds `licanius-json`. `licanius[arrow]` adds `licanius-arrow` and PyArrow. Direct adapter installs work without the facade or any sibling adapter. Expose `record` and `records` on `licanius_records`, `json` on `licanius_json` and `arrow` on `licanius_arrow`. Keep the same factory behavior and class identities across imports. A bare API install supplies definitions only. Each adapter binds its own native scalar helpers. A constrained direct `lc.BaseSettings` subclass binds the first installed adapter helper in the order records, JSON, Arrow, so a direct JSON or Arrow install needs no other adapter. Bind models to immutable descriptions and prepare executable native plans in the consuming wheel. Never exchange native pointers between wheels.
 
 For embedded JSON in records, resolve the installed JSON format descriptor during preparation. Factor reusable parser code into a feature of the shared Rust engine and link it into both wheels and use the records operation's workspace and diagnostics. No import of an optional adapter during ordinary records validation, Python callbacks per cell or native handle transfer. Reject mismatched packages before acquisition. See the [coordinated distribution gates](RELEASING.md#planned-013-reader-distribution-gates).
 
@@ -1628,7 +1635,7 @@ For embedded JSON in records, resolve the installed JSON format descriptor durin
 | Exact string checks on issue and summary codes | Compare directly with strings or [`lc.DiagnosticCode`](#public-diagnostic-codes) members. Pass `code.value` to APIs requiring exact `str`. |
 | `SchemaReport.issue_count`, `SchemaReport.issues` and `SchemaIssue` | Use `ValidationReport.error_count`, `ValidationReport.errors` and `ValidationIssue`. Use `stage` to identify metadata results and `scope` for individual findings. |
 | Catch `SchemaMismatchError` during Arrow validation | Inspect the invalid report or call `report.raise_for_errors()` to raise explicitly. |
-| `lc.Column("orderId")` on `order_id` | `lc.Alias("orderId")` also accepts `order_id`. Use `lc.Alias("orderId", allow_name=False)` to preserve the exact key requirement. The default `names="auto"` emits `orderId` for that restricted field. |
+| `lc.Column("orderId")` on `order_id` | `lc.Alias("orderId")` keeps the exact key requirement. Add `allow_name=True` to also accept `order_id`. `normalize()` emits `order_id` by default and `orderId` with `names="alias"`. |
 | External names in `FieldRef` and Arrow `text_sources` | Use Python field names, including each nested field segment. Audit references when a spelling changes meaning. |
 | Per-operation `memory_budget`, `max_errors` and `summarize` | Pass `lc.ValidationOptions(max_workspace_bytes=..., max_errors=..., summarize=...)` as `options` |
 | `schema.records.validate_one(row)`, `schema.validate_rows(rows)` | `lc.record(row).validate(Model)`, `lc.records(rows).validate(Model)` |
@@ -1637,6 +1644,6 @@ For embedded JSON in records, resolve the installed JSON format descriptor durin
 | `schema.arrow.validate_text`, `schema.arrow.coerce_text` | Declare source layouts on `lc.arrow` and pass `coerce=True` to `validate` or `normalize` |
 | `schema.check_support(adapter=..., operation=...)` | `reader.check_support(Model, operation=...)` with the same settings as execution |
 
-**Migration tradeoff.** Review each `Column` for an exact key requirement before replacing it. Strict value checks and [output naming](#output-names-and-round-trips) leave input naming unchanged.
+**Migration tradeoff.** A mechanical `Column` to `Alias` replacement accepts exactly the same input keys. Opt in to the Python name per field with `allow_name=True`. Code that reads normalized output by external key needs `names="alias"`. See [output naming](#output-names-and-round-trips).
 
 Remove redundant schema execution routes and compatibility delegates together. Preserve the useful annotation syntax and optional compiler as first-class features. No compatibility guarantee for old entry points, signatures, pickles or serialized plans. Publish migration examples and an explicit support matrix. Portable schema export and runtime descriptors start in 0.14. Node.js, new Arrow layouts and dedicated database packages are outside this phase.
