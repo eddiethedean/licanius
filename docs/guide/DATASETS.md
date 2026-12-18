@@ -2,7 +2,7 @@
 
 Use `SequenceStep` to detect a missing event, `Monotonic` to catch a timestamp moving backward, or `GroupCount` and `GroupSum` to reconcile a run of rows with the same key. Licanius reads the rows in the order your producer supplies them. It never sorts the input.
 
-**One call defines one dataset.** Pass a table, record batch or finite reader to `validate_many`. Empty batches preserve state. A new call starts with no preceding value and no active group.
+**One call defines one dataset.** Pass a table, record batch or finite stream to `lc.arrow` and call `validate`. Empty batches preserve state. A new call starts with no preceding value and no active group.
 
 ## Reconcile account events
 
@@ -36,11 +36,13 @@ first = pa.record_batch([[7, 7], [10, 11], [4, 6]], names=columns)
 second = pa.record_batch([[7, 8], [13, 14], [1, 5]], names=columns)
 reader = pa.RecordBatchReader.from_batches(first.schema, [first, second])
 
-options = dict(max_errors=2, summarize=True, workers=4)
-budget = schema.estimate_workspace(mode="arrow", **options).required_bytes
-report = schema.validate_many(reader, memory_budget=budget, **options)
+source = lc.arrow(reader, workers=4)
+options = lc.ValidationOptions(max_errors=2, summarize=True)
+budget = source.estimate_workspace(schema, options=options).required_bytes
+options = lc.ValidationOptions(max_workspace_bytes=budget, max_errors=2, summarize=True)
+report = source.validate(schema, options=options)
 assert report.error_count == 3 and report.truncated
-assert report.effective_workers == 1 and report.managed_bytes == budget
+assert report.execution.effective_workers == 1 and report.workspace.managed_bytes == budget
 for issue in report.errors:
     print(issue.row, issue.field, issue.code, issue.rule_id)
 for bucket in report.failure_summary:
@@ -94,4 +96,4 @@ Within a row, predicates and ordinary validation keep their existing order. Next
 
 Use strict CPU Arrow input. For a schema with dataset rules, Python records, JSON and Arrow text conversion return a report with `status="unsupported"` before reading the source. Normalization returns `(report, None)`. Call `report.raise_for_errors()` to raise `UnsupportedOperationError` for this result. For explicit conversion, first use a separate schema without dataset rules, then validate the successful typed output. A successful `check_schema` only establishes metadata compatibility.
 
-Ordered scans use one effective worker on nonempty input and zero on empty input. Use `estimate_workspace(mode="arrow")` with the validation options. The active state and capped details stay bounded as the number of groups grows. A batch limit or producer failure raises an exception and returns no partial report. [Memory and limits](RESOURCES.md) · [Arrow ownership](ARROW.md#input-and-ownership) · [API reference](../API.md#ordered-dataset-rules)
+Ordered scans use one effective worker on nonempty input and zero on empty input. Use the reader's `estimate_workspace` with the validation options. The active state and capped details stay bounded as the number of groups grows. A batch limit or producer failure raises an exception and returns no partial report. [Memory and limits](RESOURCES.md) · [Arrow ownership](ARROW.md#input-and-ownership) · [API reference](../API.md#ordered-dataset-rules)

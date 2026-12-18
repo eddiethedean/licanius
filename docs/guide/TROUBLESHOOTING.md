@@ -12,15 +12,15 @@ Install PyArrow using the same Python executable that runs the example. Confirm 
 
 ## A subclass fails to compile or expects a different key
 
-- **Missing alias or constraint.** Overriding `account: Annotated[int, Column("account.id")]` with `account: int` changes the expected key to `"account"`. Repeat the alias and any constraints you want to keep. With the alias, use `FieldRef("account.id")` as a single segment.
-- **Duplicate source name.** If two inherited fields map to the same key, give one a distinct `Column` in the child or exclude it with `ClassVar`.
+- **Missing alias or constraint.** Overriding `account: Annotated[int, Alias("account.id")]` with `account: int` changes the expected key to `"account"`. Repeat the alias and any constraints you want to keep. With the alias, use `FieldRef("account.id")` as a single segment.
+- **Duplicate source name.** If two inherited fields map to the same key, give one a distinct `Alias` in the child or exclude it with `ClassVar`.
 - **Shadowed field.** Check every base for a value, method or property with an inherited field's name. Rename the conflicting member or declare a field override with an annotation and no default.
 
 See [model inheritance](SCHEMAS.md#share-fields-with-inheritance) for examples and [the API reference](../API.md#model-inheritance) for declaration scope.
 
-## SchemaMismatchError or an invalid SchemaReport
+## An invalid metadata-stage report
 
-Compare the source names, order, and physical types with the declaration. Inspect `schema.check_schema(table.schema).issues` when metadata is available, or `exc.report.issues` after catching `SchemaMismatchError`. Look at `report.truncated` before treating the issue sample as complete.
+Compare the source names, order, and physical types with the declaration. Inspect `lc.arrow(table).check_schema(Model, table.schema).errors` when metadata is available. A `validate` call on incompatible data returns the same issues with `report.stage == "metadata"`, and `raise_for_errors()` raises `SchemaMismatchError` for it. Look at `report.truncated` before treating the issue sample as complete.
 
 A common case is an inferred Arrow `Int64` column against a Licanius `UInt64` declaration. If the signed representation is correct, use `Int64`. If the pipeline requires unsigned values, convert the producer data explicitly with range checks before validating it. For text and binary columns, compare the 32- or 64-bit offset width. For encoded columns, match dictionary index or run-end width. For nested columns, check struct child order and types and use standard 32-bit-offset lists. [Worked Parquet example](PARQUET.md) · [Nested Arrow layouts](ARROW.md#nested-structs-and-lists) · [Encoded declarations](ARROW.md#encoded-columns)
 
@@ -30,9 +30,9 @@ If your schema expects `Struct<city: Utf8, postalCode: Utf8>` for `shipping_addr
 
 Use an Arrow table, batch, or stream with a compatible CPU Arrow export and a supported physical layout. Text and binary leaves require supported offset-based layouts. Malformed offsets and invalid UTF-8 in reachable Arrow strings are structural errors. Unsupported Arrow layouts can require explicit projection or conversion before validation. See the [Arrow input contract](ARROW.md#input-and-ownership) and [supported types](SCHEMAS.md#supported-types).
 
-For Python records, pass exact built-in dictionaries with exact string keys, and exact lists for declared list fields. A malformed item inside an iterable produces an `invalid_row` report issue. A top-level string, bytes object, or dictionary passed to `validate_rows` raises `UnsupportedInputError`. Use `validate_row` for one record. [Python record shape](ROWS.md#shape-and-ordering)
+For Python records, pass exact built-in dictionaries with exact string keys, and exact lists for declared list fields. A malformed item inside an iterable produces an `invalid_row` report issue. A top-level string, bytes object, or dictionary passed to `lc.records(rows).validate` raises `UnsupportedInputError`. Use `lc.record(row).validate` for one record. [Python record shape](ROWS.md#shape-and-ordering)
 
-A schema with `dataset_rules` requires strict Arrow `validate_many`. Compile a second schema without dataset rules for records, JSON or explicit text conversion.
+A schema with `dataset_rules` requires strict Arrow `lc.arrow(source).validate`. Compile a second schema without dataset rules for records, JSON or explicit text conversion.
 
 ## A sequence gap went undetected
 

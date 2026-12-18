@@ -3,6 +3,7 @@
 Strict validation never converts values implicitly. For Python records, opt in to checking converted values without changing the source, or explicitly request normalized dictionaries. The native JSON methods accept raw UTF-8 bytes and share the scalar conversion rules. For Arrow, declare selected text columns with [the separate Arrow text methods](ARROW.md#explicit-arrow-text-conversion).
 
 ```python
+import licanius as lc
 from licanius import Float64, UInt8, ValidationModel
 
 class Reading(ValidationModel):
@@ -12,9 +13,9 @@ class Reading(ValidationModel):
 
 schema = Reading.compile()
 rows = [{"percent": "25", "temperature": "12.5", "active": "true"}]
-assert not schema.validate_rows(rows).valid
-assert schema.validate_rows(rows, coerce=True).valid
-report, normalized = schema.coerce_rows(rows)
+assert not lc.records(rows).validate(schema).valid
+assert lc.records(rows).validate(schema, coerce=True).valid
+report, normalized = lc.records(rows).normalize(schema, coerce=True)
 assert report.valid
 assert normalized == [{"percent": 25, "temperature": 12.5, "active": True}]
 assert rows[0]["percent"] == "25"
@@ -50,11 +51,12 @@ Leading zeros and signed integer zero are allowed; negative nonzero unsigned val
 Date, timestamp and decimal conversion accepts up to 128 ASCII characters with no surrounding whitespace. Use an ISO calendar date for Date32. A UTC timestamp requires an explicit numeric offset or `Z`. A naive timestamp has no timezone suffix. Python and JSON output require whole microseconds. Decimal strings use ordinary decimal notation and must fit the declared scale and precision exactly. [Exact grammar and boundary examples](../phases/0.9.md#3-exact-rich-text-grammar)
 
 ```python
+import licanius as lc
 from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
-from licanius import Decimal64, ValidationModel
+from licanius_arrow import Decimal64, Model as ValidationModel
 
 
 class Invoice(ValidationModel):
@@ -64,15 +66,15 @@ class Invoice(ValidationModel):
 
 schema = Invoice.compile()
 rows = [{"issued": "2024-02-29", "amount": "1.2"}]
-report, normalized = schema.coerce_rows(rows)
+report, normalized = lc.records(rows).normalize(schema, coerce=True)
 assert report.valid
 assert normalized == [{"issued": date(2024, 2, 29), "amount": Decimal("1.20")}]
 assert normalized[0]["amount"].as_tuple().exponent == -2
-assert schema.coerce_json(b'[{"issued":"2024-02-29","amount":"1.2"}]')[1] == normalized
+assert lc.json(b'[{"issued":"2024-02-29","amount":"1.2"}]').normalize(schema, coerce=True)[1] == normalized
 ```
 
 ## Output and memory
 
-Use `validate_row(..., coerce=True)` or `validate_rows(..., coerce=True)` when only the report is needed. `coerce_rows` requires an exact list and returns `(report, normalized)`; the normalized list is `None` for invalid input. If every value is canonical and valid, the original list is returned by identity. If a scalar changes, Python normalization copies its ancestor dictionaries and lists. Unchanged rows, sibling values, and subtrees are shared. Nested containers must already have the declared shape.
+Use `lc.record(row).validate(Model, coerce=True)` or `lc.records(rows).validate(Model, coerce=True)` when only the report is needed. `lc.records(rows).normalize` returns `(report, normalized)`; the normalized list is `None` for invalid input. The output is always a fresh list of fresh dictionaries and lists keyed by Python field names, even when every value was already canonical. Nested containers must already have the declared shape.
 
-Normalized output allocates Python objects and can grow with record count. It is not part of the managed native workspace limit. Use the `rows_coerce` or `rows_output` estimate mode for Python records. For UTF-8 JSON, use `validate_json(..., coerce=True)` with the `json_coerce` estimate mode, or `coerce_json` with the `json_output` estimate mode. JSON normalization returns new Python rows only after a successful call. [Memory and diagnostics](RESOURCES.md) · [Nested JSON example](JSON.md#validate-nested-order-items)
+Normalized output allocates Python objects and can grow with record count. It is not part of the managed native workspace limit. Estimate with the reader and the same `operation` and `coerce` as the call, for example `reader.estimate_workspace(Model, operation="normalize", coerce=True)`. The output itself is bounded by `max_output_bytes`. JSON normalization returns new Python rows only after a successful call. [Memory and diagnostics](RESOURCES.md) · [Nested JSON example](JSON.md#validate-nested-order-items)

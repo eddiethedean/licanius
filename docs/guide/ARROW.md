@@ -1,8 +1,9 @@
 # Validate Arrow data
 
-`validate_many` validates matching existing CPU Arrow buffers without reconstructing arrays. Use the [Arrow extra](INSTALL.md#arrow-tables-batches-and-streams) for PyArrow input or typed output. For report-only validation with another compatible producer, [install the Arrow adapter directly](INSTALL.md#use-a-direct-arrow-producer).
+`lc.arrow(source).validate` validates matching existing CPU Arrow buffers without reconstructing arrays. Use the [Arrow extra](INSTALL.md#arrow-tables-batches-and-streams) for PyArrow input or typed output. For report-only validation with another compatible producer, [install the Arrow adapter directly](INSTALL.md#use-a-direct-arrow-producer).
 
 ```python
+import licanius as lc
 import pyarrow as pa
 from typing import Annotated
 from licanius import Ge, UInt64, ValidationModel
@@ -12,8 +13,8 @@ class Event(ValidationModel):
 
 schema = Event.compile()
 table = pa.table({"id": pa.array([1, 0, 3], type=pa.uint64())})
-assert schema.check_schema(table.schema).valid
-report = schema.validate_many(table)
+assert lc.arrow(table).check_schema(schema, table.schema).valid
+report = lc.arrow(table).validate(schema)
 assert report.rows_examined == 3
 assert report.error_count == 1
 assert (report.errors[0].row, report.errors[0].code) == (1, "lower_bound")
@@ -21,7 +22,7 @@ assert (report.errors[0].row, report.errors[0].code) == (1, "lower_bound")
 
 ## Check order and totals across batches
 
-Use [ordered dataset rules](DATASETS.md) to catch a gap between two batches or verify a group's final total. Supply one table or reader to `validate_many`. Each call starts a new dataset. `check_schema` verifies metadata only, so it can succeed on an unsorted table.
+Use [ordered dataset rules](DATASETS.md) to catch a gap between two batches or verify a group's final total. Supply one table or reader to `lc.arrow(source).validate`. Each call starts a new dataset. `check_schema` verifies metadata only, so it can succeed on an unsorted table.
 
 ## Input and ownership
 
@@ -48,6 +49,7 @@ Empty buffers may have no value pointer when the declared span is zero. Licanius
 Match top-level and struct child names, declaration order, and physical types. List item wrapper names are producer metadata. Declared nullability applies to each field and item. Null parents bypass descendant value checks.
 
 ```python
+import licanius as lc
 from typing import Annotated
 
 import pyarrow as pa
@@ -69,8 +71,8 @@ batch = pa.record_batch(
     [pa.array([[{"quantity": 2}, {"quantity": 0}]], type=products)],
     names=["products"],
 )
-assert schema.check_schema(batch.schema).valid
-report = schema.validate_many(batch)
+assert lc.arrow(batch).check_schema(schema, batch.schema).valid
+report = lc.arrow(batch).validate(schema)
 assert [(issue.render_path(), issue.code) for issue in report.errors] == [
     ("products", "max_length"),
     ("products[1].quantity", "lower_bound"),
@@ -81,17 +83,17 @@ Licanius preflights nested array layouts before importing them. Malformed child 
 
 ## Preflight and limits
 
-Call `check_schema(table.schema)` when metadata is already available. It checks compatible names, order, and physical types without scanning values; it does not certify the data or consume a reader to obtain its metadata. Readable incompatible metadata returns a `SchemaReport`; incompatible data passed to `validate_many` raises a structural exception (typically `SchemaMismatchError`).
+Call `lc.arrow(table).check_schema(Model, table.schema)` when metadata is already available. It checks compatible names, order, and physical types without scanning values; it does not certify the data or consume a reader to obtain its metadata. Incompatible metadata returns an invalid report at the `metadata` stage with `scope="schema"` issues. `lc.arrow(source).validate` returns the same kind of report for incompatible data without scanning values.
 
 The default is to consume to observed exhaustion. `max_batches` counts batches, including empty ones; a C Array counts as one batch, even when empty. For a generic stream, reaching the limit can trigger one additional pull to determine exhaustion. An extra batch is released, not validated, and `LimitExceededError` is raised. No partial success report is returned. See [limits and memory](RESOURCES.md).
 
-`validate_many` remains strict at every worker count. Polars frames can use the Arrow path when they export a compatible CPU layout. Try the [Polars producer example](#validate-a-polars-dataframe) for a fixed-width layout.
+`lc.arrow(source).validate` remains strict at every worker count. Polars frames can use the Arrow path when they export a compatible CPU layout. Try the [Polars producer example](#validate-a-polars-dataframe) for a fixed-width layout.
 
 Typed predicates compare fields over strict Arrow inputs. For a list of structs, an item predicate reports the logical item index. [Typed predicates](PREDICATES.md)
 
 ## Explicit Arrow text conversion
 
-Call `validate_arrow_text` for a report, or `coerce_arrow_text` for a report and a typed PyArrow table. Both methods require a supported flat, unencoded schema without dataset rules. Pass a `text_sources` dictionary from external field names to `Utf8` or `LargeUtf8`. Each selected column must have the specified offset width. Other fields follow their strict declarations. Use any compatible CPU producer for report-only validation. PyArrow is required for the table.
+Call `lc.arrow(source, text_sources=...).validate(Model, coerce=True)` for a report, or `lc.arrow(source, text_sources=...).normalize(Model, coerce=True)` for a report and a typed PyArrow table. Both methods require a supported flat, unencoded schema without dataset rules. Pass a `text_sources` dictionary from external field names to `Utf8` or `LargeUtf8`. Each selected column must have the specified offset width. Other fields follow their strict declarations. Use any compatible CPU producer for report-only validation. PyArrow is required for the table.
 
 For supported flat targets, row predicates compare successfully converted mapped values and strict unmapped values. A failed predicate prevents typed output.
 
@@ -99,9 +101,10 @@ The output call requires integer ceilings for `max_batches` and `max_output_byte
 
 ## Native partitions
 
-For flat schemas without dataset rules, pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. For `validate_many` above cap 1,024, partitions can count failures and a call-wide buffer retains the cell detail prefix. The Arrow text methods scan serially above that cap. Flat schemas with row predicates reserve a separate capped buffer for their findings. Typed conversion builds output serially after validation of each batch. A worker request is a ceiling. `report.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.simd_backends` identifies the kernels that actually ran, including the portable fallback.
+For flat schemas without dataset rules, pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. For `lc.arrow(source).validate` above cap 1,024, partitions can count failures and a call-wide buffer retains the cell detail prefix. The Arrow text methods scan serially above that cap. Flat schemas with row predicates reserve a separate capped buffer for their findings. Typed conversion builds output serially after validation of each batch. A worker request is a ceiling. `report.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.simd_backends` identifies the kernels that actually ran, including the portable fallback.
 
 ```python
+import licanius as lc
 import pyarrow as pa
 from typing import Annotated
 from licanius import Range, UInt64, ValidationModel
@@ -111,10 +114,12 @@ class Event(ValidationModel):
 
 schema = Event.compile()
 table = pa.table({"id": pa.array([1, 0, 1001], type=pa.uint64())})
-capacity = schema.estimate_workspace(mode="arrow", workers=4, max_errors=0, summarize=True)
-report = schema.validate_many(table, workers=4, max_errors=0, summarize=True,
-                              memory_budget=capacity.required_bytes)
-assert report.requested_workers == 4 and report.effective_workers == 1
+reader = lc.arrow(table, workers=4)
+options = lc.ValidationOptions(max_errors=0, summarize=True)
+capacity = reader.estimate_workspace(schema, options=options)
+options = lc.ValidationOptions(max_errors=0, summarize=True, max_workspace_bytes=capacity.required_bytes)
+report = reader.validate(schema, options=options)
+assert report.execution.requested_workers == 4 and report.execution.effective_workers == 1
 assert tuple((group.code, group.count) for group in report.failure_summary) == (
     ("lower_bound", 1), ("upper_bound", 1),
 )
@@ -127,10 +132,12 @@ Nested Arrow scans and scans with dataset rules run serially. They report one ef
 `str` or `Utf8` matches `pa.string()`, and `bytes` or `Binary` matches `pa.binary()`. Use `LargeUtf8` with `pa.large_string()` and `LargeBinary` with `pa.large_binary()`. Match the producer's offset width explicitly.
 
 ```python
+import licanius as lc
 from typing import Annotated
 
 import pyarrow as pa
-from licanius import ExactLength, LargeBinary, LargeUtf8, MaxByteLength, ValidationModel
+from licanius import ExactLength, MaxByteLength
+from licanius_arrow import LargeBinary, LargeUtf8, Model as ValidationModel
 
 class Payload(ValidationModel):
     label: Annotated[LargeUtf8, MaxByteLength(4)]
@@ -141,9 +148,9 @@ table = pa.table({
     "digest": pa.array([b"ab", b"cd"], type=pa.large_binary()),
 })
 schema = Payload.compile()
-assert schema.check_schema(table.schema).valid
+assert lc.arrow(table).check_schema(schema, table.schema).valid
 
-report = schema.validate_many(table)
+report = lc.arrow(table).validate(schema)
 assert [(issue.row, issue.code) for issue in report.errors] == [(1, "max_byte_length")]
 ```
 
@@ -154,9 +161,11 @@ Licanius checks offsets and present UTF-8 before applying field rules. A malform
 Declare the scalar rules and the exact storage together. In this example, an unused dictionary value never contributes an error. The last run contributes two errors, since it represents two logical rows.
 
 ```python
+import licanius as lc
 from typing import Annotated
 import pyarrow as pa
-from licanius import Dictionary, Int16, Int32, Range, RunEndEncoded, UInt8, ValidationModel
+from licanius import Int16, Int32, Range, UInt8
+from licanius_arrow import Dictionary, RunEndEncoded, Model as ValidationModel
 
 class Reading(ValidationModel):
     channel: Annotated[UInt8, Range(1, 4), Dictionary(Int16)]
@@ -170,13 +179,13 @@ score = pa.RunEndEncodedArray.from_arrays(
 )
 batch = pa.record_batch([channel, score], names=["channel", "score"])
 schema = Reading.compile()
-assert schema.check_schema(batch.schema).valid
-report = schema.validate_many(batch, max_errors=1)
+assert lc.arrow(batch).check_schema(schema, batch.schema).valid
+report = lc.arrow(batch).validate(schema, options=lc.ValidationOptions(max_errors=1))
 assert report.error_count == 2 and report.truncated
 assert [(issue.row, issue.code) for issue in report.errors] == [(2, "upper_bound")]
 ```
 
-The same declaration accepts logical scalar values on the Python-record path. In Arrow, a null key, a referenced null value, or a null run follows the declared field's nullability. Malformed encoded layouts raise `UnsupportedInputError`. Storage mismatches raise `SchemaMismatchError`. Dictionary keys use an explicit signed or unsigned 8-, 16-, 32-, or 64-bit integer descriptor. Run ends use `Int16`, `Int32`, or `Int64`. Both layouts support sliced views. The encoded children use fixed-width scalar types. [Encoded Arrow semantics](../phases/0.4.md#2-encoded-semantics-and-failure-boundary)
+The same declaration accepts logical scalar values on the Python-record path. In Arrow, a null key, a referenced null value, or a null run follows the declared field's nullability. Malformed encoded layouts raise `UnsupportedInputError`. Storage mismatches return a metadata-stage report. Dictionary keys use an explicit signed or unsigned 8-, 16-, 32-, or 64-bit integer descriptor. Run ends use `Int16`, `Int32`, or `Int64`. Both layouts support sliced views. The encoded children use fixed-width scalar types. [Encoded Arrow semantics](../phases/0.4.md#2-encoded-semantics-and-failure-boundary)
 
 ## Validate a Polars DataFrame
 
@@ -198,7 +207,7 @@ class Reading(lc.ValidationModel):
 
 
 frame = pl.DataFrame({"value": [2, 0]}, schema={"value": pl.UInt64})
-report = Reading.compile().validate_many(frame, max_errors=1)
+report = lc.arrow(frame).validate(Reading.compile(), options=lc.ValidationOptions(max_errors=1))
 assert report.rows_examined == 2 and report.error_count == 1
 assert (report.errors[0].row, report.errors[0].code) == (1, "lower_bound")
 ~~~

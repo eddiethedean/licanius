@@ -1,8 +1,9 @@
 # Validate Python records
 
-Use `validate_row` for one record or `validate_rows` for a list or finite iterable. You do not need PyArrow, a model object for each row, or a list conversion for an iterator.
+Use `lc.record(row).validate` for one record or `lc.records(rows).validate` for a list or finite iterable. You do not need PyArrow, a model object for each row, or a list conversion for an iterator.
 
 ```python
+import licanius as lc
 from typing import Annotated
 from licanius import Ge, UInt64, ValidationModel
 
@@ -11,9 +12,9 @@ class Event(ValidationModel):
     active: bool
 
 schema = Event.compile()
-assert schema.validate_row({"id": 1, "active": True}).valid
+assert lc.record({"id": 1, "active": True}).validate(schema).valid
 records = iter([{"id": 1, "active": True}, {"id": 0, "active": False}])
-report = schema.validate_rows(records)
+report = lc.records(records).validate(schema)
 assert report.rows_examined == 2
 assert report.error_count == 1
 assert report.errors[0].code == "lower_bound"
@@ -29,7 +30,7 @@ A nested issue's `path` contains external keys and zero-based list indices. For 
 
 Use [nested model or TypedDict declarations](SCHEMAS.md#nested-models-and-lists) for reusable object shapes. Report-only calls preserve the original dictionaries and lists. [Normalize nested records](COERCION.md#output-and-memory) when you need converted values.
 
-Reuse a predicate-enabled schema with `validate_row`, `validate_rows`, or `coerce_rows`. A row or item predicate finding precedes findings for its scope’s fields. [Typed predicates](PREDICATES.md)
+Reuse a predicate-enabled schema with `lc.record(row).validate`, `lc.records(rows).validate`, or `lc.records(rows).normalize`. A row or item predicate finding precedes findings for its scope’s fields. [Typed predicates](PREDICATES.md)
 
 ## Shape and ordering
 

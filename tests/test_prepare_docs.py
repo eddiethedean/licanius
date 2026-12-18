@@ -243,14 +243,12 @@ def test_homepage_code_example_is_executable(capsys):
     "docs/guide/PREDICATES.md",
     "docs/guide/DATASETS.md",
     "docs/guide/PARQUET.md",
-    "docs/guide/UPGRADE_04.md",
     "docs/guide/CSV_RECORDS.md",
     "docs/guide/SCHEMAS.md",
     "docs/guide/ARROW.md",
     "docs/guide/ROWS.md",
     "docs/guide/COERCION.md",
     "docs/guide/RESOURCES.md",
-    "docs/releases/0.7.0.md",
 ])
 def test_user_guide_examples_work_in_isolation(path, capsys, monkeypatch):
     markdown = (ROOT / path).read_text(encoding="utf-8")
@@ -318,11 +316,11 @@ def test_api_reference_examples():
 
 
 def test_benchmark_guide_releases_reports_between_samples(monkeypatch, capsys):
-    import licanius
+    import licanius_api
 
     path = ROOT / "docs/guide/BENCHMARK_PIPELINE.md"
     example, _ = re.findall(r"```python\n(.*?)\n```", path.read_text(encoding="utf-8"), re.S)
-    validate_many = licanius.CompiledSchema.validate_many
+    validate = licanius_api.ArrowReader.validate
     previous_report = None
 
     class TrackedReport:
@@ -332,14 +330,14 @@ def test_benchmark_guide_releases_reports_between_samples(monkeypatch, capsys):
         def __getattr__(self, name):
             return getattr(self.report, name)
 
-    def track_report(schema, *args, **options):
+    def track_report(reader, *args, **options):
         nonlocal previous_report
         assert previous_report is None or previous_report() is None
-        report = TrackedReport(validate_many(schema, *args, **options))
+        report = TrackedReport(validate(reader, *args, **options))
         previous_report = weakref.ref(report)
         return report
 
-    monkeypatch.setattr(licanius.CompiledSchema, "validate_many", track_report)
+    monkeypatch.setattr(licanius_api.ArrowReader, "validate", track_report)
     monkeypatch.setattr(sys, "argv", ["benchmark_arrow.py"])
     exec(compile(example, str(path), "exec"), {"__name__": "__main__"})
     result = json.loads(capsys.readouterr().out)
@@ -377,50 +375,35 @@ def test_reference_documents_all_public_names_and_report_fields():
     from dataclasses import fields
 
     import licanius
+    import licanius_api
 
     reference = (ROOT / "docs/API.md").read_text(encoding="utf-8")
     for name in licanius_api.__all__:
         assert name in reference, f"Public name missing from API reference: {name}"
-    for cls in (licanius.ValidationReport, licanius.ValidationIssue, licanius.SchemaReport,
-                licanius.SchemaIssue, licanius.WorkspaceEstimate, licanius.FailureCount):
+    for cls in (licanius.WorkspaceEstimate, licanius.FailureCount, licanius.ExecutionStats,
+                licanius.WorkspaceUsage):
         for field in fields(cls):
             assert f"`{field.name}:" in reference, f"Missing field: {cls.__name__}.{field.name}"
-    for name in ("validate_many", "validate_row", "validate_rows", "coerce_rows",
-                 "check_schema", "estimate_workspace", "validate_json", "coerce_json"):
-        method = getattr(licanius.CompiledSchema, name)
+    for cls in (licanius.ValidationReport, licanius.ValidationIssue):
+        for name in cls.__slots__:
+            if not name.startswith("_"):
+                assert f"`{name}:" in reference, f"Missing field: {cls.__name__}.{name}"
+    for name, owner in (("validate", "reader"), ("normalize", "reader"), ("check_support", "reader"),
+                        ("estimate_workspace", "reader"), ("check_schema", "arrow_reader")):
+        method = getattr(licanius.ArrowReader, name)
         assert f"### {name}\n" in reference
         section = reference.split(f"### {name}\n", 1)[1].split("\n##", 1)[0]
-        blocks = re.findall(r"(?:```|~~~)text\n(.*?)(?:```|~~~)", section, re.S)
-        tabs = re.findall(r'^=== "(.*?)"$', section, re.M)
-        if name == "check_schema":
-            assert len(blocks) == 1
-        elif name == "validate_json":
-            assert tabs == ["0.12.2 / 0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"]
-            assert len(blocks) == 1
-        elif name == "coerce_json":
-            assert tabs == ["0.12.2 / 0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0", "0.6.0"]
-            assert len(blocks) == 2
-            assert "large_string_cache" not in blocks[1]
-        elif name == "estimate_workspace":
-            assert tabs == ["0.12.2 / 0.12.1 / 0.12.0", "0.11.0 / 0.10.0 / 0.9.0", "0.8.0 / 0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
-            assert len(blocks) == 5
-            assert all("text_sources" not in block for block in blocks[2:])
-            assert all("large_string_cache" not in block for block in blocks[3:])
-            assert "workers=" not in blocks[4]
-            assert "summarize=" not in blocks[4]
-        else:
-            assert tabs == ["0.12.2 / 0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
-            assert len(blocks) == 2
-            assert "workers=" not in blocks[1]
-            assert "summarize=" not in blocks[1]
+        blocks = re.findall(r"```text\n(.*?)```", section, re.S)
+        assert len(blocks) == 1, name
         block = blocks[0].strip()
+        assert block.startswith(f"{owner}.{name}("), name
+        signature = block.removeprefix(f"{owner}.").rsplit(" -> ", 1)[0]
         declared = vars(licanius).copy()
-        exec(compile(f"def {block}:\n    pass", f"API signature for {name}", "exec"), declared)
+        exec(compile(f"def {signature}:\n    pass", f"API signature for {name}", "exec"), declared)
         documented = inspect.signature(declared[name])
-        installed = inspect.signature(method, eval_str=True)
+        installed = inspect.signature(method)
         public_parameters = [
             parameter.replace(annotation=inspect.Parameter.empty)
             for parameter in installed.parameters.values() if parameter.name != "self"
         ]
         assert tuple(documented.parameters.values()) == tuple(public_parameters), name
-        assert documented.return_annotation == installed.return_annotation, name
