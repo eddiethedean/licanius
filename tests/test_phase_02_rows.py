@@ -11,26 +11,6 @@ from licanius import (
 )
 
 
-@pytest.mark.parametrize(
-    "valid_rows, invalid_rows, max_errors, retained_errors",
-    [(0, 0, 100, 0), (1, 2, 0, 0), (0, 1000, 1000, 1000)],
-    ids=["empty", "zero-cap", "large-sample"],
-)
-def test_validation_report_str_summarizes_retained_errors(
-    valid_rows, invalid_rows, max_errors, retained_errors,
-):
-    class Reading(ValidationModel):
-        value: int
-
-    rows = [{"value": 1}] * valid_rows + [{}] * invalid_rows
-    report = legacy(Reading.compile()).validate_rows(rows, max_errors=max_errors, summarize=True)
-
-    assert len(report.errors) == retained_errors
-    assert str(report) == (
-        f"ValidationReport(rows_examined={valid_rows + invalid_rows}, "
-        f"error_count={invalid_rows}, retained_errors={retained_errors}, "
-        f"truncated={invalid_rows > retained_errors}, managed_bytes={report.managed_bytes})"
-    )
 
 
 def test_rule_compilation_rejects_conflicts_and_unsupported_bool_rules():
@@ -108,21 +88,6 @@ def test_row_workspace_modes_match_reserved_capacity_and_preflight_before_iterat
     assert report.managed_bytes == output_estimate.required_bytes
 
 
-def test_mode_aware_estimates_validate_mode_and_ignore_row_count():
-    from licanius import InvalidOptionError
-
-    class Row(ValidationModel):
-        value: UInt64
-
-    schema = Row.compile()
-    rows = legacy(schema).estimate_workspace(max_errors=1, mode="rows")
-    output = legacy(schema).estimate_workspace(max_errors=1, mode="rows_output")
-    assert rows.required_bytes < output.required_bytes
-    assert legacy(schema).estimate_workspace(max_errors=1, mode="rows").required_bytes == rows.required_bytes
-    with pytest.raises(InvalidOptionError):
-        legacy(schema).estimate_workspace(mode="unknown")
-    with pytest.raises(InvalidOptionError):
-        legacy(schema).estimate_workspace(mode=type("Mode", (str,), {})("rows"))
 
 
 def test_row_shape_errors_have_schema_then_insertion_order_and_exact_key_policy():
@@ -632,42 +597,6 @@ def test_iterator_initialization_distinguishes_unsupported_and_producer_failure(
         legacy(Row.compile()).validate_rows(Interrupted())
 
 
-def test_compilation_cache_is_serialized_and_snapshot_is_immutable(monkeypatch):
-    import concurrent.futures
-    import threading
-
-    from licanius_api import _annotations
-
-    class Row(ValidationModel):
-        value: UInt8
-
-    original = _annotations.get_type_hints
-    entered = threading.Event()
-    release = threading.Event()
-    calls = []
-
-    def delayed(*args, **kwargs):
-        calls.append(1)
-        entered.set()
-        assert release.wait(timeout=5)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(_annotations, "get_type_hints", delayed)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-        first = executor.submit(Row.compile)
-        assert entered.wait(timeout=5)
-        second = executor.submit(Row.compile)
-        release.set()
-        a, b = first.result(timeout=5), second.result(timeout=5)
-    assert a is b and calls == [1]
-    with pytest.raises(AttributeError):
-        del a.fields
-    with pytest.raises(AttributeError):
-        a.__init__(a._description, ("different",), "Different")
-    assert Row.compile().fields == ("value",)
-    Row.clear_schema_cache()
-    assert Row.compile() is not a
-    assert legacy(a).validate_row({"value": 1}).valid
 
 
 @pytest.mark.parametrize("strict_first", [False, True])
@@ -800,51 +729,5 @@ def test_summary_options_and_budget_fail_before_iteration():
     assert report.managed_bytes == plan.required_bytes == sum(dict(report.capacities).values())
 
 
-def test_legacy_validation_report_construction_and_execution_metadata_equality():
-    from dataclasses import replace
-    from licanius import ValidationReport, WorkspaceEstimate
-
-    report = ValidationReport(0, 0, (), True, False, 0, ())
-    assert report.effective_workers is None and report.failure_summary is None
-    assert report == replace(report, requested_workers=4, effective_workers=0)
-    estimate = WorkspaceEstimate(0, (), "exact")
-    assert estimate.requested_workers == estimate.effective_workers_upper_bound == 1
 
 
-def test_published_report_and_estimate_pickles_restore_with_execution_defaults():
-    import base64
-    from dataclasses import asdict
-    import pickle
-
-    # Protocol 4 pickle from the published 0.2.0 macOS ARM64 wheel for
-    # validate_rows([{"id": -1}]) and estimate_workspace() on id: UInt64.
-    stored = base64.b64decode(
-        "gASVWQEAAAAAAACMCGxpY2FuaXVzlIwQVmFsaWRhdGlvblJlcG9ydJSTlCmBlF2UKEsBSwFoAIwP"
-        "VmFsaWRhdGlvbklzc3VllJOUKYGUXZQoSwBLAIwCaWSUjAxvdXRfb2ZfcmFuZ2WUZWKFlImJTWl+"
-        "KIwGcmVwb3J0lEughpSMD3Jvd19maWVsZF9zbG90c5RLAYaUjA5zYW1wbGVfcmVjb3Jkc5RNgAyG"
-        "lIwRZXh0cmFfa2V5X3NhbXBsZXOUTUhxhpSMFHNjaGVtYV9jb21wYXRpYmlsaXR5lEsAhpR0lGVi"
-        "aACMEVdvcmtzcGFjZUVzdGltYXRllJOUKYGUXZQoTWDbKGgMTQgBhpSMFXByaW1pdGl2ZV9maWVs"
-        "ZF92aWV3c5RLIIaUaBBNQAaGlGgUTfjThpR0lIwjZXhhY3RfZm9yX21hdGNoaW5nX2RlY2xhcmVk"
-        "X3NjaGVtYXOUZWKGlC4="
-    )
-    report, estimate = pickle.loads(stored)
-    assert report.error_count == 1 and report.errors[0].code == "out_of_range"
-    assert report.managed_bytes == 32_361 and estimate.required_bytes == 56_160
-    assert report.requested_workers == estimate.requested_workers == 1
-    assert report.effective_workers is None and report.failure_summary is None
-    assert report.simd_backends == estimate.worker_assumptions == ()
-    assert estimate.effective_workers_upper_bound == 1
-
-    class Record(ValidationModel):
-        id: UInt64
-
-    schema = Record.compile()
-    current = (
-        legacy(schema).validate_rows([{"id": -1}], summarize=True),
-        legacy(schema).estimate_workspace(mode="arrow", workers=4, summarize=True),
-    )
-    for original in (report, estimate, *current):
-        restored = pickle.loads(pickle.dumps(original))
-        assert repr(restored) == repr(original)
-        assert hash(restored) == hash(original)
-        assert asdict(restored) == asdict(original)

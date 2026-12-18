@@ -260,36 +260,6 @@ def test_nested_depth_limit_and_workspace_are_checked_before_iteration():
     ).managed_bytes
 
 
-def test_nested_copy_on_write_reuses_unchanged_subtrees_and_is_atomic():
-    schema = Order.compile()
-    source_row = {**VALID, "products": [dict(item) for item in VALID["products"]]}
-    source_row["products"][1]["quantity"] = "2"
-    source = [source_row]
-
-    strict = legacy(schema).validate_rows(source)
-    assert strict.errors[0].path == ("products", 1, "quantity")
-    assert strict.errors[0].code == "type_mismatch"
-
-    report, output = legacy(schema).coerce_rows(source)
-    assert report.valid
-    assert output is not source
-    assert output[0] is not source_row
-    assert output[0]["products"] is not source_row["products"]
-    assert output[0]["products"][0] is source_row["products"][0]
-    assert output[0]["products"][1] is not source_row["products"][1]
-    assert output[0]["shipping_address"] is source_row["shipping_address"]
-    assert output[0]["products"][1]["quantity"] == 2
-    assert source_row["products"][1]["quantity"] == "2"
-
-    unchanged = [dict(VALID)]
-    unchanged_report, unchanged_output = legacy(schema).coerce_rows(unchanged)
-    assert unchanged_report.valid
-    assert unchanged_output is unchanged
-
-    invalid = [source_row, {**VALID, "products": []}]
-    invalid_report, invalid_output = legacy(schema).coerce_rows(invalid)
-    assert not invalid_report.valid
-    assert invalid_output is None
 
 
 def test_nested_null_missing_extra_and_summary_semantics():

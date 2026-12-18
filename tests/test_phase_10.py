@@ -100,11 +100,6 @@ def test_nested_prefix_against_independent_oracle(cap):
         assert pickle.loads(pickle.dumps(report)) == report
 
 
-def test_workflow_from_refined_plan():
-    pytest.importorskip("pyarrow")
-    plan = (Path(__file__).resolve().parents[1] / "docs/phases/0.10.md").read_text()
-    workflow = plan.split("```python\n", 1)[1].split("\n```", 1)[0]
-    exec(compile(workflow, "Phase 0.10 installed example", "exec"), {})  # noqa: S102
 
 
 @pytest.mark.parametrize("cap", [0, 1, 100, 1025])

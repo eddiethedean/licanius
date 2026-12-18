@@ -187,7 +187,7 @@ class Legacy:
             raise lc.UnsupportedInputError("coerce_rows requires an exact list")
         return pair_for(self.schema, lc.records(rows, max_rows=max_rows).normalize(
             self.schema, coerce=True, options=_options(max_errors, memory_budget, summarize),
-            max_output_bytes=2**62))
+            names="alias", max_output_bytes=2**62))
 
     def validate_json(self, source: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                       max_rows: int | None = None, coerce: bool = False) -> Report:
@@ -197,7 +197,7 @@ class Legacy:
     def coerce_json(self, source: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                     max_rows: int | None = None, large_string_cache: bool = False) -> tuple[Report, Any]:
         return pair_for(self.schema, lc.json(source, max_rows=max_rows, large_string_cache=large_string_cache).normalize(  # type: ignore[arg-type]
-            self.schema, coerce=True, options=_options(max_errors, memory_budget), max_output_bytes=2**62))
+            self.schema, coerce=True, names="alias", options=_options(max_errors, memory_budget), max_output_bytes=2**62))
 
     def validate_many(self, source: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                       max_batches: int | None = None, workers: int = 1, summarize: bool = False) -> Report:
@@ -215,11 +215,13 @@ class Legacy:
                           summarize: bool = False) -> tuple[Report, Any]:
         return pair_for(self.schema, lc.arrow(source, max_batches=max_batches, workers=workers, text_sources=text_sources).normalize(
             self.schema, coerce=True, options=_options(max_errors, memory_budget, summarize),
-            max_output_bytes=max_output_bytes))
+            names="alias", max_output_bytes=max_output_bytes))
 
     def check_schema(self, metadata: object, *, max_errors: int = 100, memory_budget: int = _BUDGET) -> SchemaReport:
-        return schema_report(lc.arrow(None).check_schema(self.schema, metadata,
-                                                         options=_options(max_errors, memory_budget)))
+        new = lc.arrow(None).check_schema(self.schema, metadata, options=_options(max_errors, memory_budget))
+        if new.status == "unsupported":
+            raise lc.UnsupportedOperationError(new)
+        return schema_report(new)
 
     check_arrow_schema = check_schema
 
@@ -238,7 +240,7 @@ class Legacy:
             raise lc.InvalidOptionError("unknown workspace mode")
         result = reader.estimate_workspace(self.schema, operation=operation, coerce=coerce, options=options)
         if isinstance(result, lc.UnsupportedReason):
-            raise lc.UnsupportedOperationError(result)
+            raise lc.UnsupportedOperationError(lc.ValidationReport._unsupported(result.operation, result))
         return result
 
     def check_support(self, *, adapter: str, operation: str = "validate", **options: Any) -> Any:

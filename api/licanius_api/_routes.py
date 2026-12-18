@@ -425,8 +425,6 @@ def prepare_records(
             rows: list[object] = [source]
         elif mode == "direct" and not normalize:
             rows = source  # type: ignore[assignment]
-            if max_rows is not None:
-                rows = _take_rows(cast(Iterable[object], source), max_rows)
         else:
             rows = _take_rows(cast(Iterable[object], source), row_limit)
         findings: _Findings | None = None
@@ -453,7 +451,11 @@ def prepare_records(
                 return report, None
             values = cast(list[object], output)
         else:
-            execute = _native(schema, mode, adapter, "validate", {**validate_options, "max_errors": cap})
+            # A direct scan lets the native kernel reserve workspace before the
+            # first pull and apply the one-extra-pull row ceiling itself.
+            direct = mode == "direct" and not normalize and not single
+            options = {**validate_options, "max_errors": cap, "max_rows": max_rows if direct else None}
+            execute = _native(schema, mode, adapter, "validate", options)
             assert not isinstance(execute, _Rejected)
             raw = check_data(_call(execute, rows), cap, 1)
             report = _merged_report(op, raw, translator, req, 1, findings)
@@ -518,9 +520,8 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
         if mode == "canonical":
             try:
                 decoded = loads_exact(source)
-            except JsonDocumentError:
-                raise
-            except (ValueError, RecursionError):
+            except (JsonDocumentError, ValueError, RecursionError):
+                # Let the native scanner report the document error and its offset.
                 decoded = None
             if type(decoded) is list:
                 if row_limit is not None and len(decoded) > row_limit:
@@ -710,6 +711,38 @@ def _project_arrow(pa: object, table: object, root: StructBinding, mode: WireMod
     return pa.Table.from_arrays(columns, schema=pa.schema(fields))  # type: ignore[attr-defined]
 
 
+def _forbidden_schema_names(
+    root: StructBinding, translator: Translator, issues: list[ValidationIssue], count: int,
+) -> tuple[list[ValidationIssue], int]:
+    """Report a rejected Python-name column as forbidden_name, not extra plus missing."""
+    by_python = {
+        binding.name: binding for binding in root.active
+        if binding.alias is not None and not binding.allow_name
+    }
+    if not by_python:
+        return issues, count
+    rejected: dict[str, ValidationIssue] = {}
+    for issue in issues:
+        if issue.code is DiagnosticCode.EXTRA_FIELD and issue.source_name in by_python:
+            rejected[cast(str, issue.source_name)] = issue
+    if not rejected:
+        return issues, count
+    output: list[ValidationIssue] = []
+    for issue in issues:
+        if issue.code is DiagnosticCode.EXTRA_FIELD and issue.source_name in rejected:
+            binding = by_python[cast(str, issue.source_name)]
+            assert binding.index is not None
+            output.append(translator._make(
+                DiagnosticScope.SCHEMA, DiagnosticCode.FORBIDDEN_NAME, None, binding.name, binding.index,
+                (binding.name,), False, source_name=issue.source_name, source_index=issue.source_index,
+            ))
+        elif issue.code is DiagnosticCode.MISSING_FIELD and issue.field in rejected:
+            count -= 1
+        else:
+            output.append(issue)
+    return output, count
+
+
 def prepare_arrow(
     schema: CompiledSchema, settings: object, req: Request, *, metadata: bool = False,
 ) -> Prepared | UnsupportedReason:
@@ -725,7 +758,7 @@ def prepare_arrow(
     # Arrow always validates with native names. A top-level pre-binding maps
     # accepted spellings to them and reports rejected names at schema scope.
     mode: WireMode = "direct"
-    rebind = not root.direct_ok or any(binding.alias is not None for binding in root.fields)
+    rebind = not root.direct_ok
     workers = cast(int, getattr(settings, "workers", 1))
     max_batches = getattr(settings, "max_batches", None)
     normalize = op is ValidationOperation.NORMALIZE
@@ -745,7 +778,7 @@ def prepare_arrow(
             if layout is not None:
                 selected.append((binding.key(mode), layout))
         layouts = tuple(selected)
-    if normalize or rebind or metadata:
+    if normalize or rebind or (metadata and req.coerce):
         _pyarrow()
     ordered = bool(schema._dataset_rules)
     common = {"max_errors": req.cap, "memory_budget": req.budget}
@@ -794,15 +827,22 @@ def prepare_arrow(
             ))
         return issues
 
-    def metadata_report(arrow_schema: object, extra: list[ValidationIssue], source_names: dict[str, str]) -> ValidationReport:
+    def metadata_report(
+        arrow_schema: object, extra: list[ValidationIssue], source_names: dict[str, str],
+        budget: int | None = None,
+    ) -> ValidationReport:
         cap = min(req.cap + 0, _U32 - 1)
-        check = _native(schema, mode, adapter, "check_schema", {"max_errors": cap, "memory_budget": req.budget})
+        check = _native(schema, mode, adapter, "check_schema",
+                        {"max_errors": cap, "memory_budget": req.budget if budget is None else budget})
         assert not isinstance(check, _Rejected)
         raw = check_metadata(_call(check, arrow_schema), cap)
         tr = translator(source_names)
         issues = [tr.schema_issue(item, schema._wire(mode).description.annotation_aliases) for item in raw.issues]
-        merged = sorted(issues + extra, key=lambda issue: (issue.field_index is None, issue.field_index or 0))
-        count = raw.count + len(extra)
+        issues, native_count = _forbidden_schema_names(root, tr, issues, raw.count)
+        merged = issues + extra
+        if extra:
+            merged.sort(key=lambda issue: (issue.field_index is None, issue.field_index or 0))
+        count = native_count + len(extra)
         if count == 0 and op is not ValidationOperation.CHECK_SCHEMA:
             return None  # type: ignore[return-value]
         summary = None
@@ -842,6 +882,8 @@ def prepare_arrow(
         )
 
     def run_metadata(arrow_schema: object) -> ValidationReport:
+        if not rebind and not req.coerce:
+            return metadata_report(arrow_schema, [], {})
         pa = _pyarrow()
         arrow_schema = _arrow_schema(pa, arrow_schema)
         if rebind:
@@ -910,12 +952,15 @@ def prepare_arrow(
     def data_from(result: object, tr: Translator) -> ValidationReport:
         if type(result) is dict and result.get("kind") == "metadata":
             raw_meta = check_metadata(result, req.cap)
-            issues = tuple(tr.schema_issue(item, schema._wire(mode).description.annotation_aliases) for item in raw_meta.issues)
+            converted, count = _forbidden_schema_names(root, tr, [
+                tr.schema_issue(item, schema._wire(mode).description.annotation_aliases) for item in raw_meta.issues
+            ], raw_meta.count)
+            issues = tuple(converted)
             summary = None
             if req.summarize:
                 return _summarized_metadata(result, tr)
             return ValidationReport._metadata(
-                op, raw_meta.count, issues, summary, max_errors=req.cap, summarize=req.summarize,
+                op, count, issues[:req.cap], summary, max_errors=req.cap, summarize=req.summarize,
                 requested_workers=workers, workspace=workspace_usage(raw_meta.managed, raw_meta.capacities, req.budget),
             )
         raw = check_data(result, req.cap, workers)
@@ -952,7 +997,8 @@ def prepare_arrow(
         arrow_schema = getattr(source, "schema", None)
         if arrow_schema is None or not isinstance(arrow_schema, pa.Schema):  # type: ignore[attr-defined]
             return None
-        report = metadata_report(arrow_schema, [], {})
+        # Metadata scratch for this pre-check is outside the data-pass budget.
+        report = metadata_report(arrow_schema, [], {}, budget=1 << 30)
         return report if report is not None and not report.valid else None
 
     def run(source: object) -> object:
