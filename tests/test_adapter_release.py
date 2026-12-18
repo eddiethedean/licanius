@@ -139,6 +139,7 @@ def test_sdist_declared_license_must_exist_at_archive_root(project, tmp_path):
         "pyproject.toml": b"[build-system]\n",
         "PKG-INFO": (
             f"Metadata-Version: 2.4\nName: {project}\nVersion: {version}\n"
+            f"Requires-Dist: licanius-api=={version}\n"
             "License-File: LICENSE\n\n"
         ).encode(),
     }
