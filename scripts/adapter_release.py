@@ -193,6 +193,30 @@ def artifact_inventory(directory, targets, *, complete):
     return {"version": version, "targets": sorted(targets), "files": files}
 
 
+def provenance_path(artifact):
+    return artifact.with_name(f"{artifact.name}.provenance.json")
+
+
+def record_python_artifact(artifact, commit):
+    path = provenance_path(artifact)
+    data = {"commit": commit, "sha256": digest(artifact)}
+    path.write_text(json.dumps(data, sort_keys=True) + "\n", encoding="utf-8")
+    return path
+
+
+def _python_revision(artifact, sha256):
+    path = provenance_path(artifact)
+    require(path.is_file(), f"missing build provenance for {artifact.name}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    require(isinstance(data, dict) and data.keys() == {"commit", "sha256"},
+            f"invalid build provenance for {artifact.name}")
+    commit = data["commit"]
+    require(isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40}", commit),
+            f"invalid Python source revision in {artifact.name}")
+    require(data["sha256"] == sha256, f"build provenance hash differs for {artifact.name}")
+    return commit
+
+
 def _crate_revision(path):
     with tarfile.open(path, "r:gz") as archive:
         try:
@@ -213,17 +237,18 @@ def _crate_revision(path):
 def make_manifest(directory, targets, *, complete, expected_commit=None, supplied=None):
     inventory = artifact_inventory(directory, targets, complete=complete)
     revisions = {
-        _crate_revision(directory / name)
-        for name, entry in inventory["files"].items() if entry["kind"] == "crate"
+        _crate_revision(directory / name) if entry["kind"] == "crate"
+        else _python_revision(directory / name, entry["sha256"])
+        for name, entry in inventory["files"].items()
     }
-    require(len(revisions) <= 1, "Cargo archives have different source revisions")
+    require(len(revisions) <= 1, "artifacts have different source revisions")
     commit = next(iter(revisions), None)
     if expected_commit is not None:
-        require(commit == expected_commit, "Cargo source revision differs from expected commit")
+        require(commit == expected_commit, "artifact source revision differs from expected commit")
     manifest = {"version": inventory["version"], "commit": commit,
                 "targets": inventory["targets"], "files": inventory["files"]}
     if supplied is not None:
-        require(supplied == manifest, "supplied manifest differs from artifact inventory or Cargo source revision")
+        require(supplied == manifest, "supplied manifest differs from artifact inventory or source revision")
     return manifest
 
 
@@ -266,7 +291,7 @@ def main():
     check.add_argument("--target", choices=RELEASE_TARGETS, action="append")
     check.add_argument("--native-only", action="store_true")
     check.add_argument("--out", type=Path)
-    check.add_argument("--expected-commit", help="Require the Cargo archive revision to match this commit")
+    check.add_argument("--expected-commit", help="Require all artifact build revisions to match this commit")
     check.add_argument("--manifest", type=Path, help="Verify a supplied manifest against the bundle")
     replay = commands.add_parser("rehearse")
     replay.add_argument("manifest", type=Path)

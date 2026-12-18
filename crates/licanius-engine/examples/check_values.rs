@@ -1,5 +1,5 @@
 use licanius_engine::numeric::{Bound, BoundValue, FieldRules, ScalarValue};
-use licanius_engine::schema::{FieldSpec, ScalarSchema, check_scalar};
+use licanius_engine::schema::{FieldSpec, ScalarSchema};
 use licanius_engine::workspace::{BudgetExceeded, check_budget};
 use licanius_engine::{BoundedText, ErrorCode, ScalarType, checked_count_add, prefix_has_room};
 
@@ -20,9 +20,9 @@ fn main() {
         Vec::new(),
     )
     .expect("valid declaration");
-    let field = &plan.fields()[0];
-    assert_eq!(check_scalar(field, ScalarValue::Signed(3)), None);
-    let issue = check_scalar(field, ScalarValue::Signed(0));
+    let field = plan.field(0).expect("compiled field");
+    assert_eq!(field.check_scalar(ScalarValue::Signed(3)), None);
+    let issue = field.check_scalar(ScalarValue::Signed(0));
     assert_eq!(issue, Some(ErrorCode::LowerBound));
     assert_eq!(checked_count_add(u64::MAX, 1), None);
     assert!(!prefix_has_room(1, 1));

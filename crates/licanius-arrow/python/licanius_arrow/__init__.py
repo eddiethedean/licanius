@@ -36,6 +36,10 @@ def _prepare(schema, options, operation, get_plan, *, text=False):
         if blocker is not None:
             feature, path = blocker
             return _unsupported(feature, tuple(path) if path else None)
+    else:
+        path = plan.field_name_blocker()
+        if path is not None:
+            return _unsupported("arrow_field_name", tuple(path) or None)
     method = getattr(plan, operation)
 
     def run(*source):

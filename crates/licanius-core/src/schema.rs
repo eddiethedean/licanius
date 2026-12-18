@@ -3,10 +3,9 @@ use arrow_schema::{DataType, Schema};
 use std::sync::Arc;
 
 use crate::exact::ExactRules;
-use crate::numeric::{PreparedRule, check_scalar};
-use crate::{ErrorCode, ScalarRuleDeclaration, ScalarRules};
+use crate::numeric::PreparedRule;
+use crate::{ScalarRuleDeclaration, ScalarRules};
 use licanius_engine::ScalarType;
-use licanius_engine::numeric::ScalarValue;
 use licanius_engine::schema::{ScalarSchema, Storage, check_field_count};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,26 +142,7 @@ impl ArrowStorage {
 
 pub type FieldSpec = licanius_engine::schema::FieldSpec<PrimitiveType>;
 
-/// A field whose constraints have been checked by schema compilation.
-#[derive(Clone, Copy)]
-pub struct CompiledField<'a>(&'a FieldSpec, Option<&'a ScalarRules>);
-
-impl<'a> CompiledField<'a> {
-    pub fn spec(self) -> &'a FieldSpec {
-        self.0
-    }
-
-    pub fn check_scalar(self, value: ScalarValue) -> Option<ErrorCode> {
-        check_scalar(self.0, value).or_else(|| {
-            self.1
-                .and_then(|rules| rules.check_scalar_membership(value))
-        })
-    }
-
-    pub fn scalar_rules(self) -> Option<&'a ScalarRules> {
-        self.1
-    }
-}
+pub type CompiledField<'a> = licanius_engine::schema::CompiledField<'a, PrimitiveType, ScalarRules>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompiledSchema {
@@ -249,18 +229,11 @@ impl CompiledSchema {
     }
 
     pub fn field(&self, index: usize) -> Option<CompiledField<'_>> {
-        self.scalar
-            .fields()
-            .get(index)
-            .map(|field| CompiledField(field, self.scalar_rules(index)))
+        self.scalar.field(index)
     }
 
     pub fn compiled_fields(&self) -> impl Iterator<Item = CompiledField<'_>> {
-        self.scalar
-            .fields()
-            .iter()
-            .enumerate()
-            .map(|(index, field)| CompiledField(field, self.scalar_rules(index)))
+        self.scalar.compiled_fields()
     }
 
     pub fn scalar_rules(&self, index: usize) -> Option<&ScalarRules> {

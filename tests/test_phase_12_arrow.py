@@ -261,3 +261,65 @@ def test_wide_arrow_text_selection_uses_schema_order_and_rejects_unknown_names()
     for mapping in (layouts, {"unknown": lc.Utf8}):
         with pytest.raises(lc.InvalidOptionError, match="unknown text source field"):
             schema.arrow.validate_text(source, text_sources=mapping)
+
+
+@pytest.mark.parametrize("layout", ["flat", "struct_field", "list_item"])
+def test_arrow_rejects_nul_field_names_before_export(layout):
+    name = "qty\0internal"
+
+    class Item(lc.ValidationModel):
+        qty: Annotated[lc.Int64, lc.Column(name)]
+
+    class Group(lc.ValidationModel):
+        item: Item
+
+    class ItemList(lc.ValidationModel):
+        items: list[Item]
+
+    record, path, model = {
+        "flat": ({name: 1}, (name,), Item),
+        "struct_field": ({"item": {name: 1}}, ("item", name), Group),
+        "list_item": ({"items": [{name: 1}]}, ("items", name), ItemList),
+    }[layout]
+    schema = model.compile()
+    assert schema.records.validate_one(record).valid
+
+    producer = Stream([(1,)])
+    support = schema.check_support(adapter="arrow", max_errors=0)
+    assert not support.supported
+    assert support.reason.feature == "arrow_field_name"
+    assert support.reason.path == path
+    report = schema.validate_many(producer, max_errors=0)
+    assert report.status == "unsupported"
+    assert report.unsupported == support.reason
+
+    for operation, check, source, options in (
+        ("check_schema", schema.check_schema, (producer,), {}),
+        ("estimate_workspace", schema.estimate_workspace, (), {"mode": "arrow"}),
+    ):
+        support = schema.check_support(adapter="arrow", operation=operation, **options)
+        assert not support.supported
+        assert support.reason.feature == "arrow_field_name"
+        assert support.reason.path == path
+        with pytest.raises(lc.UnsupportedOperationError) as rejected:
+            check(*source, **options)
+        assert rejected.value.report.unsupported == support.reason
+    assert not producer.exports
+
+
+def test_arrow_text_rejects_nul_field_names_before_export():
+    name = "qty\0internal"
+
+    class Item(lc.ValidationModel):
+        qty: Annotated[lc.Int64, lc.Column(name)]
+
+    schema = Item.compile()
+    options = {"text_sources": {name: lc.Utf8}}
+    support = schema.check_support(adapter="arrow", operation="validate_text", **options)
+    producer = Batch()
+    report = schema.arrow.validate_text(producer, **options)
+    assert not support.supported
+    assert support.reason.feature == "arrow_field_name"
+    assert support.reason.path == (name,)
+    assert report.unsupported == support.reason
+    assert not producer.exports

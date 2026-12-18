@@ -289,7 +289,9 @@ API names for 0.1 and 0.2 are implemented; later names are proposals.
 
 - Phase 0.3 `summarize=True` provides an immutable `failure_summary` of exact counts grouped by declared field index and stable primary code on Arrow, strict rows and opt-in coercion/output. Non-field shape errors and unknown keys group by code under `None`, not dynamic names. Disabled mode returns `None`, enabled valid mode an empty tuple. Counts reconcile with `error_count` for every detail cap (including zero). Use bounded schema/rule-sized counters, checked worker reduction, deterministic field/code order, and explicit workspace reservation. No input values or per-failure allocation. Row indices in retained error details remain zero-based and sampled; a truncated report cannot identify all invalid rows. Complete row partitioning is not part of this phase. See [the summary contract](phases/0.3.md#4-exact-summaries-and-bounded-sample-semantics).
 
-### Python adapters (0.12)
+### Engine and Python adapters (0.12)
+
+Use `ScalarSchema::field` for the compiled fixed-width scalar check in Rust. It applies representation checks, numeric constraints and membership in that order. Numeric conversion rejects targets outside its supported types.
 
 The Rust interval checker accepts three slots in physical component order. Require zero in unused slots for YearMonth and DayTime. Reject nonzero padding as out of range before evaluating interval constraints.
 
@@ -298,6 +300,8 @@ Render ASCII identifiers in dotted paths and quote other field names in brackets
 The [architecture plan](ADAPTERS.md) defines one internal schema description, a format-independent Rust engine and typed accessors for records, Arrow and JSON. Keep strict defaults and explicit normalization. Test the same bounded validation report on equivalent inputs within each shared domain. Adapter execution metadata may differ.
 
 Use [capability inspection](ADAPTERS.md#typed-adapters-and-capability-checks) to check an operation without reading the source. Reuse its preparation rules at execution. A valid but unsupported combination returns the same bounded reason before reading input. Invalid declarations, missing dependencies and operational failures remain exceptions. A successful check alone never certifies the input.
+
+An embedded NUL in an external field name is valid for Python records and JSON. Arrow C schemas use NUL-terminated names, so Arrow preparation rejects such a name with `arrow_field_name` before requesting an export.
 
 ### Portable contracts (0.13)
 

@@ -3,7 +3,9 @@ use licanius_engine::{
     exact_layout::Component,
     exact_rules::ExactRules,
     numeric::ScalarValue,
+    scalar_conversion::{JsonNumberKind, float_for_target, parse_json_number, parse_text_value},
     scalar_rules::{Member, ScalarRuleDeclaration, ScalarRules},
+    schema::{FieldSpec, ScalarSchema},
 };
 
 #[test]
@@ -124,4 +126,65 @@ fn day_time_interval_rejects_a_nonzero_unused_slot() {
         .expect("invalid interval padding");
     assert_eq!(finding.code, ErrorCode::OutOfRange);
     assert_eq!(finding.component, None);
+}
+
+#[test]
+fn compiled_field_checks_numeric_constraints_and_membership() {
+    use licanius_engine::numeric::{Bound, BoundValue};
+
+    let schema = ScalarSchema::compile(
+        vec![FieldSpec {
+            name: "qty".into(),
+            primitive: ScalarType::UInt8,
+            nullable: false,
+            lower: Some(Bound {
+                value: BoundValue::Integer(1),
+                inclusive: true,
+            }),
+            upper: None,
+            rules: Default::default(),
+        }],
+        vec![Some(ScalarRuleDeclaration {
+            membership: Some(vec![Member::Scalar(ScalarValue::Unsigned(1))]),
+            ..Default::default()
+        })],
+    )
+    .unwrap();
+
+    let field = schema.field(0).unwrap();
+    assert_eq!(field.check_scalar(ScalarValue::Unsigned(1)), None);
+    assert_eq!(
+        field.check_scalar(ScalarValue::Unsigned(2)),
+        Some(ErrorCode::NotInSet)
+    );
+    assert_eq!(
+        field.check_scalar(ScalarValue::Unsigned(0)),
+        Some(ErrorCode::LowerBound)
+    );
+    assert_eq!(
+        field.check_scalar(ScalarValue::Unsigned(256)),
+        Some(ErrorCode::OutOfRange)
+    );
+}
+
+#[test]
+fn scalar_conversion_rejects_incompatible_targets() {
+    use ScalarType::*;
+    for ty in [Bool, UInt8, Int64, Utf8, LargeUtf8, Binary, LargeBinary] {
+        assert_eq!(float_for_target(1.0, ty), Err(ErrorCode::TypeMismatch));
+    }
+    for ty in [Utf8, LargeUtf8, Binary, LargeBinary] {
+        assert_eq!(parse_text_value("1.5", ty), Err(ErrorCode::TypeMismatch));
+        assert_eq!(
+            parse_json_number("1.5", JsonNumberKind::FractionOrExponent, ty, false),
+            Err(ErrorCode::TypeMismatch)
+        );
+        assert_eq!(
+            parse_json_number("1", JsonNumberKind::Integer, ty, true),
+            Err(ErrorCode::TypeMismatch)
+        );
+    }
+    for ty in [Float32, Float64] {
+        assert_eq!(float_for_target(1.5, ty), Ok(ScalarValue::Float(1.5)));
+    }
 }

@@ -46,6 +46,37 @@ pub struct FieldSpec<P = ScalarType> {
     pub rules: FieldRules,
 }
 
+/// A field and its rules after schema compilation.
+pub struct CompiledField<'a, P = ScalarType, R = ScalarRules>(&'a FieldSpec<P>, Option<&'a R>);
+
+impl<P, R> Copy for CompiledField<'_, P, R> {}
+
+impl<P, R> Clone for CompiledField<'_, P, R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<'a, P, R> CompiledField<'a, P, R> {
+    pub fn spec(self) -> &'a FieldSpec<P> {
+        self.0
+    }
+
+    pub fn scalar_rules(self) -> Option<&'a R> {
+        self.1
+    }
+}
+
+impl<P: Copy + Into<ScalarType>, R: AsRef<ScalarRules>> CompiledField<'_, P, R> {
+    /// Check the scalar representation, numeric constraints and membership.
+    pub fn check_scalar(self, value: ScalarValue) -> Option<ErrorCode> {
+        check_scalar_without_membership(self.0, value).or_else(|| {
+            self.1
+                .and_then(|rules| rules.as_ref().check_scalar_membership(value))
+        })
+    }
+}
+
 /// Ordered fields and compiled scalar rules shared across adapters.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScalarSchema<P = ScalarType, R = ScalarRules> {
@@ -55,6 +86,12 @@ pub struct ScalarSchema<P = ScalarType, R = ScalarRules> {
     max_pattern_states: usize,
     max_staging_bytes: usize,
     prepared_scalar_bytes: usize,
+}
+
+impl AsRef<ScalarRules> for ScalarRules {
+    fn as_ref(&self) -> &ScalarRules {
+        self
+    }
 }
 
 impl AsMut<ScalarRules> for ScalarRules {
@@ -218,6 +255,19 @@ impl<P: Copy + Into<ScalarType>, R: From<ScalarRules> + AsMut<ScalarRules>> Scal
 impl<P, R> ScalarSchema<P, R> {
     pub fn fields(&self) -> &[FieldSpec<P>] {
         &self.fields
+    }
+
+    pub fn field(&self, index: usize) -> Option<CompiledField<'_, P, R>> {
+        self.fields
+            .get(index)
+            .map(|field| CompiledField(field, self.scalar_rules(index)))
+    }
+
+    pub fn compiled_fields(&self) -> impl Iterator<Item = CompiledField<'_, P, R>> {
+        self.fields
+            .iter()
+            .enumerate()
+            .map(|(index, field)| CompiledField(field, self.scalar_rules(index)))
     }
 
     pub fn scalar_rules(&self, index: usize) -> Option<&R> {
@@ -511,9 +561,10 @@ fn effective_range(
     }
 }
 
-/// Apply the compiled scalar contract after source parsing or coercion.
+/// Fast path for a caller that has already established there is no membership rule.
+#[doc(hidden)]
 #[inline]
-pub fn check_scalar(
+pub fn check_scalar_without_membership(
     field: &FieldSpec<impl Copy + Into<ScalarType>>,
     value: ScalarValue,
 ) -> Option<ErrorCode> {

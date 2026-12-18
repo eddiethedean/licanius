@@ -35,7 +35,7 @@ The [adapter redesign](ADAPTERS.md#migration-and-acceptance-gates) changes the d
 
 Run the credential-free CI workflow on the candidate PR. It builds three native wheels for each of the eight declared targets, one pure interface wheel, four source distributions and three Cargo archives. It tests installed distribution selections and rebuilds the Python wheels from their source archives. Windows ARM64 also runs the raw C producer cases in an installation without PyArrow. The `release-distributions` artifact carries the checked manifest and all files. For the split candidate, the Apple Silicon job runs on `macos-26` and builds wheels with a macOS 11.0 deployment target. [Hosted runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
-Download the `release-distributions` artifact from the candidate's CI run. The checker rebuilds the artifact inventory, verifies it against the supplied manifest and reads the source revision from the Cargo archives. Compare that revision with the Actions checkout log using `--expected-commit`. The distribution jobs build the exact pull request head commit. Retain the verified bundle for approval.
+Download the `release-distributions` artifact from the candidate's CI run. The checker rebuilds the artifact inventory and verifies it against the supplied manifest. It checks Python artifact hashes against the `.provenance.json` records written by the build jobs and requires one revision across those records and the Cargo archives. Compare that revision with the Actions checkout log using `--expected-commit`. The distribution jobs build the exact pull request head commit. Retain the verified bundle for approval.
 
 ```sh
 python scripts/adapter_release.py check ./release-distributions --out ./review-manifest.json
@@ -46,11 +46,11 @@ python -m venv .venv
 Use `.venv\Scripts\python.exe` on Windows. For an Arrow producer that uses the C Data or C Stream interface, add the matching `licanius-arrow` wheel. Before installing the combined extra offline, add the PyArrow wheel for the review interpreter and platform. [Adapter installation selections](guide/MIGRATIONS.md#upgrade-from-0110)
 
 
-On a matching local host, build or collect the files in `dist`, then verify the appropriate target. A full matrix manifest checks all eight targets by default.
+From a clean checkout on a matching local host, build the files in `dist` and verify the appropriate target. When collecting files from build jobs, keep the provenance records with their Python artifacts. A full matrix manifest checks all eight targets by default.
 
 ```sh
-python scripts/build_adapter_wheels.py --out dist
-python scripts/build_adapter_wheels.py --sdist --out dist
+python scripts/build_adapter_wheels.py --record-provenance --out dist
+python scripts/build_adapter_wheels.py --record-provenance --sdist --out dist
 cargo package --locked -p licanius-engine -p licanius-core -p licanius-pyo3
 cp target/package/*.crate dist/
 python scripts/adapter_release.py check dist --target macos-aarch64 --out dist/manifest.json

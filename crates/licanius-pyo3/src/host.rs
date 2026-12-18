@@ -1,12 +1,11 @@
 //! Prepared scalar and predicate rules for record and document traversal.
 use licanius_engine::{
-    ErrorCode, PreparedRule,
+    PreparedRule,
     exact_rules::{ARITHMETIC_BYTES, ExactRules},
     nested::{Field, LogicalSchema, Node},
-    numeric::ScalarValue,
     predicate::Plan,
     scalar_rules::ScalarRules,
-    schema::{FieldSpec, ScalarSchema, check_scalar},
+    schema::{CompiledField, FieldSpec, ScalarSchema},
 };
 use std::{collections::HashSet, sync::Arc};
 
@@ -20,25 +19,7 @@ pub struct HostSchema {
     predicates: Option<Plan>,
 }
 
-#[derive(Clone, Copy)]
-pub struct HostField<'a>(&'a FieldSpec, Option<&'a ScalarRules>);
-
-impl<'a> HostField<'a> {
-    pub fn spec(self) -> &'a FieldSpec {
-        self.0
-    }
-
-    pub fn check_scalar(self, value: ScalarValue) -> Option<ErrorCode> {
-        check_scalar(self.0, value).or_else(|| {
-            self.1
-                .and_then(|rules| rules.check_scalar_membership(value))
-        })
-    }
-
-    pub fn scalar_rules(self) -> Option<&'a ScalarRules> {
-        self.1
-    }
-}
+pub type HostField<'a> = CompiledField<'a>;
 
 impl HostSchema {
     pub fn new(
@@ -62,10 +43,7 @@ impl HostSchema {
     }
 
     pub fn field(&self, index: usize) -> Option<HostField<'_>> {
-        Some(HostField(
-            self.fields().get(index)?,
-            self.scalar_rules(index),
-        ))
+        self.scalar.field(index)
     }
 
     pub fn field_index(&self, name: &str) -> Option<usize> {
@@ -73,10 +51,7 @@ impl HostSchema {
     }
 
     pub fn compiled_fields(&self) -> impl Iterator<Item = HostField<'_>> {
-        self.fields()
-            .iter()
-            .enumerate()
-            .map(|(index, field)| HostField(field, self.scalar_rules(index)))
+        self.scalar.compiled_fields()
     }
 
     pub fn scalar_rules(&self, index: usize) -> Option<&ScalarRules> {

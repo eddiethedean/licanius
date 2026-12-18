@@ -9,6 +9,12 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
+
+if __package__:
+    from .adapter_release import record_python_artifact
+else:
+    from adapter_release import record_python_artifact
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,12 +31,25 @@ def license_bundle(crate: Path) -> Iterator[None]:
         shutil.rmtree(notices)
 
 
+def clean_revision() -> str:
+    status = subprocess.check_output(
+        ["git", "status", "--porcelain", "--untracked-files=normal"], cwd=ROOT, text=True,
+    )
+    if status:
+        raise SystemExit("Recording build provenance requires a clean source checkout")
+    return subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
+    ).strip()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", default=Path("dist"), type=Path)
     parser.add_argument("--target", help="Cargo target for native wheels")
     parser.add_argument("--compatibility", help="Build a portable Linux wheel with Zig")
     parser.add_argument("--sdist", action="store_true", help="Build source distributions")
+    parser.add_argument("--record-provenance", action="store_true",
+                        help="Record the clean source revision and SHA-256 for each Python artifact")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--interface-only", action="store_true")
     selection.add_argument("--native-only", action="store_true")
@@ -39,6 +58,24 @@ def main() -> None:
     if options.sdist and (options.target or options.compatibility):
         parser.error("source distributions have no native target or platform compatibility tag")
 
+    if options.record_provenance:
+        commit = clean_revision()
+        # A fresh directory limits the records to files this invocation built.
+        with TemporaryDirectory(prefix="licanius-artifacts-") as directory:
+            staged = Path(directory)
+            build(options, staged)
+            if clean_revision() != commit:
+                raise SystemExit("Source revision changed during the build")
+            output.mkdir(parents=True, exist_ok=True)
+            for artifact in sorted(staged.iterdir()):
+                provenance = record_python_artifact(artifact, commit)
+                shutil.move(artifact, output / artifact.name)
+                shutil.move(provenance, output / provenance.name)
+    else:
+        build(options, output)
+
+
+def build(options: argparse.Namespace, output: Path) -> None:
     if not options.interface_only:
         for name in ("records", "json", "arrow"):
             crate = ROOT / "crates" / f"licanius-{name}"

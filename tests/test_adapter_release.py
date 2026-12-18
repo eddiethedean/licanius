@@ -78,3 +78,48 @@ def test_manifest_source_is_verified_independently_of_checkout(tmp_path, monkeyp
         archive.addfile(member, io.BytesIO(data))
     with pytest.raises(ValueError, match="different source revisions"):
         adapter_release.make_manifest(tmp_path, set(), complete=True)
+
+
+@pytest.mark.parametrize("filename", [
+    "licanius_records-0.12.0-cp311-abi3-macosx_11_0_arm64.whl",
+    "licanius_records-0.12.0.tar.gz",
+])
+def test_manifest_rejects_mixed_python_artifact_revisions(filename, tmp_path, monkeypatch):
+    from scripts import adapter_release
+
+    commit = "a" * 40
+    old_commit = "b" * 40
+    artifact = tmp_path / filename
+    second = tmp_path / "licanius-0.12.0-py3-none-any.whl"
+    artifact.write_bytes(b"current build")
+    second.write_bytes(b"current interface")
+    adapter_release.record_python_artifact(second, commit)
+
+    def inventory(*args, **kwargs):
+        return {
+            "version": "0.12.0", "targets": [],
+            "files": {
+                artifact.name: {
+                    "kind": "wheel" if artifact.suffix == ".whl" else "sdist",
+                    "sha256": digest(artifact),
+                },
+                second.name: {"kind": "wheel", "sha256": digest(second)},
+            },
+        }
+
+    monkeypatch.setattr(adapter_release, "artifact_inventory", inventory)
+    with pytest.raises(ValueError, match="missing build provenance"):
+        adapter_release.make_manifest(tmp_path, set(), complete=True, expected_commit=commit)
+
+    adapter_release.record_python_artifact(artifact, commit)
+    new = adapter_release.make_manifest(tmp_path, set(), complete=True, expected_commit=commit)
+    assert new["commit"] == commit
+    assert new["files"][artifact.name]["sha256"] == digest(artifact)
+
+    artifact.write_bytes(b"previous build of same version")
+    with pytest.raises(ValueError, match="build provenance hash differs"):
+        adapter_release.make_manifest(tmp_path, set(), complete=True, expected_commit=commit)
+
+    adapter_release.record_python_artifact(artifact, old_commit)
+    with pytest.raises(ValueError, match="different source revisions"):
+        adapter_release.make_manifest(tmp_path, set(), complete=True, expected_commit=commit)

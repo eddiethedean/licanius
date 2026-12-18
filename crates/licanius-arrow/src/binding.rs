@@ -1,10 +1,15 @@
-use licanius_core::{CompiledSchema, nested::NestedSchema};
+use licanius_core::{
+    CompiledSchema,
+    nested::{NestedSchema, Node},
+};
 use licanius_pyo3::diagnostic_path::capability_path;
 use licanius_pyo3::estimate::workspace_estimate_to_dict;
 use pyo3::{
     prelude::*,
     types::{PyDict, PyList, PyTuple},
 };
+
+use std::collections::HashSet;
 
 use crate::{
     arrow::{self, ArrowRequest, ArrowSchemaState, SchemaRequest},
@@ -114,6 +119,25 @@ impl ArrowPlan {
                 .map_or(0, licanius_core::dataset::Plan::retained_bytes)
     }
 
+    fn field_name_blocker(&self) -> Option<Vec<String>> {
+        if let Some(tree) = &self.nested {
+            // Common valid schemas need no traversal state. The search follows
+            // declaration order and visits shared definitions only once.
+            if !tree.names().iter().any(|name| name.contains('\0')) {
+                return None;
+            }
+            let mut path = Vec::new();
+            find_unrepresentable_name(tree, tree.root(), &mut HashSet::new(), &mut path)
+                .then(|| capability_path(path.into_iter()))
+        } else {
+            self.schema
+                .fields()
+                .iter()
+                .find(|field| field.name.contains('\0'))
+                .map(|field| capability_path(std::iter::once(field.name.as_str())))
+        }
+    }
+
     fn text_capability(
         &self,
         text_sources: &Bound<'_, PyDict>,
@@ -122,11 +146,16 @@ impl ArrowPlan {
             return Ok(Some(("nested_arrow_text", Vec::new())));
         }
         for (index, field) in self.schema.fields().iter().enumerate() {
-            if let Some(feature) = arrow::text::column_blocker(
-                &self.schema,
-                index,
-                text_sources.contains(field.name.as_str())?,
-            ) {
+            let blocker = if field.name.contains('\0') {
+                Some("arrow_field_name")
+            } else {
+                arrow::text::column_blocker(
+                    &self.schema,
+                    index,
+                    text_sources.contains(field.name.as_str())?,
+                )
+            };
+            if let Some(feature) = blocker {
                 return Ok(Some((
                     feature,
                     capability_path(std::iter::once(field.name.as_str())),
@@ -213,5 +242,33 @@ impl ArrowPlan {
             ));
         }
         Ok(())
+    }
+}
+
+// Arrow C Data and C Stream carry field names as NUL-terminated strings.
+fn find_unrepresentable_name<'a>(
+    tree: &'a NestedSchema,
+    node: &Node,
+    seen: &mut HashSet<*const Node>,
+    path: &mut Vec<&'a str>,
+) -> bool {
+    if !seen.insert(std::ptr::from_ref(node)) {
+        return false;
+    }
+    match node {
+        Node::Struct { fields, .. } => {
+            for field in fields {
+                let name = tree.name(field.name_id);
+                path.push(name);
+                if name.contains('\0') || find_unrepresentable_name(tree, &field.node, seen, path) {
+                    return true;
+                }
+                path.pop();
+            }
+            false
+        }
+        Node::Nullable { inner, .. } => find_unrepresentable_name(tree, inner, seen, path),
+        Node::List { item, .. } => find_unrepresentable_name(tree, item, seen, path),
+        Node::Scalar { .. } => false,
     }
 }

@@ -154,10 +154,13 @@ jobs:
           if [[ "$TARGET" == aarch64-apple-darwin ]]; then
             export MACOSX_DEPLOYMENT_TARGET=11.0
           fi
-          python scripts/build_adapter_wheels.py --native-only --out dist "${args[@]}"
+          python scripts/build_adapter_wheels.py --record-provenance --native-only --out dist "${args[@]}"
           python scripts/build_adapter_wheels.py --interface-only --out interface-dist
-      - name: Verify platform tags and notices
-        run: python scripts/adapter_release.py check dist --target ${{ matrix.name }} --native-only
+      - name: Verify platform tags, notices and build provenance
+        shell: bash
+        env:
+          CANDIDATE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python scripts/adapter_release.py check dist --target ${{ matrix.name }} --native-only --expected-commit "$CANDIDATE_COMMIT"
       - name: Test without PyArrow on the build interpreter
         if: ${{ !startsWith(matrix.name, 'musllinux-') }}
         shell: bash
@@ -263,7 +266,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: candidate-native-${{ matrix.name }}
-          path: dist/*.whl
+          path: |
+            dist/*.whl
+            dist/*.whl.provenance.json
           if-no-files-found: error
           retention-days: 30
 
@@ -284,21 +289,21 @@ jobs:
           python -m pip install -r requirements-build.txt -r requirements-test.txt
       - name: Build the source distributions and the portable interface wheel
         run: |
-          python scripts/build_adapter_wheels.py --sdist --out release
-          python scripts/build_adapter_wheels.py --interface-only --out release
+          python scripts/build_adapter_wheels.py --record-provenance --sdist --out dist
+          python scripts/build_adapter_wheels.py --record-provenance --interface-only --out dist
           cargo package --locked -p licanius-engine -p licanius-core -p licanius-pyo3
-          cp target/package/*.crate release/
+          cp target/package/*.crate dist/
       - name: Rebuild and install each independent source archive
         shell: bash
         run: |
-          artifacts="$PWD/release"
+          artifacts="$PWD/dist"
           (cd "$RUNNER_TEMP" && python -m pip wheel --no-deps --no-build-isolation --wheel-dir "$RUNNER_TEMP/rebuilt" "$artifacts"/*.tar.gz)
           python -m pip install --no-index --find-links "$RUNNER_TEMP/rebuilt" "licanius[arrow,json]==0.12.0"
           python -m pytest -q tests/test_phase_12_records.py tests/test_phase_12_arrow.py tests/test_phase_12_json.py tests/test_phase_12_checker.py
       - uses: actions/upload-artifact@v4
         with:
           name: candidate-source
-          path: release/*
+          path: dist/*
           if-no-files-found: error
           retention-days: 30
 

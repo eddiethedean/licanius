@@ -27,10 +27,6 @@ impl ScalarRules {
         self.0.check_scalar(value)
     }
 
-    pub(crate) fn check_scalar_membership(&self, value: ScalarValue) -> Option<ErrorCode> {
-        self.0.check_scalar_membership(value)
-    }
-
     pub fn check_binary(&self, value: &[u8]) -> Option<ErrorCode> {
         self.0.check_binary(value)
     }
@@ -72,6 +68,12 @@ impl ScalarRules {
 impl From<SharedRules> for ScalarRules {
     fn from(rules: SharedRules) -> Self {
         Self(rules)
+    }
+}
+
+impl AsRef<SharedRules> for ScalarRules {
+    fn as_ref(&self) -> &SharedRules {
+        &self.0
     }
 }
 
