@@ -1,268 +1,55 @@
-name: Release to PyPI, crates.io, and GitHub
+name: Publish the approved Licanius 0.12.0 Cargo archives
 on:
-  push:
-    tags:
-      - "v*.*.*"
   workflow_dispatch:
     inputs:
-      handoff_release_id:
-        description: Numeric ID of the staging draft containing the tested Apple Silicon archive
-        type: string
+      version:
+        description: Approved version
         required: true
-      handoff_sha256:
-        description: SHA-256 printed by the local Apple Silicon build
         type: string
-        required: true
 permissions:
+  actions: read
   contents: read
 concurrency:
-  group: release-${{ github.ref }}
+  group: coordinated-licanius-0.12.0-cargo
   cancel-in-progress: false
-env:
-  RUSTUP_TOOLCHAIN: "1.96.0"
 jobs:
-  validate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Check release tag and package versions
-        run: |
-          [[ "$GITHUB_REF_TYPE" == tag ]]
-          if [[ "$GITHUB_REF_NAME" == v0.12.* ]]; then
-            printf '%s\n' 'Use the credential-free CI rehearsal for the 0.12 candidate. Publication requires separate authorization.'
-            exit 1
-          fi
-          python scripts/release_artifacts.py check-tag "$GITHUB_REF_NAME"
-      - name: Check release actors are maintainers
-        env:
-          RELEASE_ACTOR: ${{ github.actor }}
-          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
-          RELEASE_MAINTAINERS: ${{ vars.RELEASE_MAINTAINERS || github.repository_owner }}
-        run: |
-          python scripts/release_artifacts.py check-maintainer "$RELEASE_ACTOR" "$RELEASE_MAINTAINERS"
-          python scripts/release_artifacts.py check-maintainer "$TRIGGERING_ACTOR" "$RELEASE_MAINTAINERS"
-      - name: Check tagged commit is on main
-        run: |
-          git fetch --no-tags origin main:refs/remotes/origin/main
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-
-  apple-silicon-handoff:
-    needs: validate
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # GitHub's Releases API requires push access to read draft releases.
-    permissions:
-      contents: write
-    outputs:
-      wheel_sha256: ${{ steps.verify.outputs.sha256 }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Download the approved staging asset
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HANDOFF_RELEASE_ID: ${{ inputs.handoff_release_id }}
-          HANDOFF_SHA256: ${{ inputs.handoff_sha256 }}
-        run: |
-          [[ "$HANDOFF_RELEASE_ID" =~ ^[0-9]+$ && "$HANDOFF_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          staging_tag="apple-silicon-handoff-$GITHUB_REF_NAME"
-          asset_name=licanius-apple-silicon-handoff.zip
-          asset_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/$HANDOFF_RELEASE_ID" |
-            jq -er --arg tag "$staging_tag" --arg sha "$GITHUB_SHA" --arg name "$asset_name" '
-              select(.draft and .tag_name == $tag and .target_commitish == $sha)
-              | [.assets[] | select(.name == $name and .state == "uploaded" and .size > 0 and .size <= 67108864)]
-              | select(length == 1) | .[0].id
-            ')"
-          [[ "$asset_id" =~ ^[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" \
-            -H 'Accept: application/octet-stream' > "$asset_name"
-      - name: Verify commit, wheel and test evidence
-        id: verify
-        env:
-          HANDOFF_SHA256: ${{ inputs.handoff_sha256 }}
-        run: |
-          wheel_digest="$(python scripts/macos_handoff.py verify licanius-apple-silicon-handoff.zip \
-            --sha256 "$HANDOFF_SHA256" --commit "$GITHUB_SHA" --wheel-dir verified-wheel)"
-          printf 'sha256=%s\n' "$wheel_digest" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dist-macos-aarch64
-          path: verified-wheel/*.whl
-          if-no-files-found: error
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        with:
-          name: apple-silicon-handoff-evidence
-          path: licanius-apple-silicon-handoff.zip
-          if-no-files-found: error
-          retention-days: 30
-
-  checks:
-    needs: [validate, apple-silicon-handoff]
-    if: >-
-      ${{ !cancelled() && needs.validate.result == 'success' &&
-          (github.event_name == 'push' ||
-           (needs.apple-silicon-handoff.result == 'success' && needs.apple-silicon-handoff.outputs.wheel_sha256 != '')) }}
-    uses: ./.github/workflows/ci.yml
-    with:
-      upload_artifacts: true
-      macos_targets: ${{ vars.RELEASE_MACOS_INTEL == 'true' && 'all' || 'arm64' }}
-      apple_silicon_sha256: ${{ needs.apple-silicon-handoff.outputs.wheel_sha256 || '' }}
-
-  publish-preflight:
-    name: Check publishing prerequisites
-    needs: checks
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Verify the remote tag still identifies the tested commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" \
-            -H 'Accept: application/vnd.github.sha')"
-          if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
-            echo "::error::The remote tag no longer identifies the approved release commit."
-            exit 1
-          fi
-      - name: Check registry credentials are present
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-          PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
-        run: |
-          for secret in CARGO_REGISTRY_TOKEN PYPI_API_TOKEN; do
-            if [[ -z "${!secret}" ]]; then
-              echo "::error::Missing GitHub Actions secret $secret"
-              exit 1
-            fi
-          done
-      - name: Check release versions are available
-        run: python scripts/release_artifacts.py check-unpublished
-      - name: Verify tagged documentation is public
-        run: python scripts/check_published_docs.py --verify-navigation
-
-  publish-core:
-    name: Publish licanius-core to crates.io
-    needs: publish-preflight
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Install pinned Rust
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - name: Publish licanius-core
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        # The CI dry run builds both packages without publishing credentials.
-        run: cargo publish --locked --no-verify --registry crates-io -p licanius-core
-
-  publish-python-crate:
-    name: Publish licanius-python to crates.io
-    needs: publish-core
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Wait for the core crate to reach the registry index
-        run: python scripts/release_artifacts.py wait-for-core-crate
-      - name: Install pinned Rust
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - name: Publish licanius-python
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: cargo publish --locked --no-verify --registry crates-io -p licanius-python
-
   publish:
-    needs: [publish-preflight, apple-silicon-handoff]
-    if: ${{ !cancelled() && needs.publish-preflight.result == 'success' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    environment:
-      name: pypi
-      url: https://pypi.org/project/licanius/
+    if: >-
+      github.repository == 'eddiethedean/licanius' &&
+      github.ref == 'refs/heads/release-ops/0.12.0' &&
+      github.actor == 'eddiethedean' &&
+      github.triggering_actor == 'eddiethedean' &&
+      inputs.version == '0.12.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Verify the source run and approved tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh run view 50207932632 --json headSha,conclusion --jq '.headSha + " " + .conclusion')" = "fe469079cdd8d06f227dd2a23b3acca391610c58 success"
+          test "$(gh api repos/eddiethedean/licanius/compare/fe469079cdd8d06f227dd2a23b3acca391610c58...main --jq .merge_base_commit.sha)" = fe469079cdd8d06f227dd2a23b3acca391610c58
+          tag="$(gh api repos/eddiethedean/licanius/git/ref/tags/v0.12.0 --jq '.object.sha')"
+          test "$(gh api "repos/eddiethedean/licanius/git/tags/$tag" --jq '.object.sha')" = fe469079cdd8d06f227dd2a23b3acca391610c58
       - uses: actions/download-artifact@v4
         with:
           name: release-distributions
-          path: release
-      - name: Verify tested release distributions
+          run-id: 50207932632
+          github-token: ${{ github.token }}
+          path: approved-bundle
+      - name: Recheck the approved artifact bundle
+        run: |
+          python -m pip install packaging
+          echo '66f4f93149c3fc5bfdd13b40aec05bcb1320d01abaa82c467f015561a0b27b80  approved-bundle/manifest.json' | sha256sum --check
+          python scripts/adapter_release.py check approved-bundle --expected-commit fe469079cdd8d06f227dd2a23b3acca391610c58
+          python scripts/publish_approved_cargo.py approved-bundle
+      - name: Publish and verify the approved Cargo archives
         env:
-          MACOS_TARGETS: ${{ vars.RELEASE_MACOS_INTEL == 'true' && 'all' || 'arm64' }}
-          APPLE_SILICON_SHA256: ${{ needs.apple-silicon-handoff.outputs.wheel_sha256 }}
-        run: |
-          python scripts/release_artifacts.py verify release --macos "$MACOS_TARGETS" --apple-silicon-sha256 "$APPLE_SILICON_SHA256"
-          cat release/manifest.json
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          user: __token__
-          password: ${{ secrets.PYPI_API_TOKEN }}
-          packages-dir: release/dist/
-
-  publish-github:
-    name: Publish GitHub Release
-    needs: [publish, publish-python-crate]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - name: Publish release notes for the validated tag
-        shell: bash
-        run: |
-          tag_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" \
-            -H 'Accept: application/vnd.github.sha')"
-          if [[ "$tag_commit" != "$GITHUB_SHA" ]]; then
-            echo "::error::Release tag $GITHUB_REF_NAME points to $tag_commit, but CI tested $GITHUB_SHA."
-            exit 1
-          fi
-
-          if published="$(gh release view "$GITHUB_REF_NAME" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease) | not')"; then
-            if [[ "$published" == true ]]; then
-              echo "GitHub Release $GITHUB_REF_NAME is already published."
-              exit 0
-            fi
-            echo "::error::An existing draft or prerelease needs maintainer review for $GITHUB_REF_NAME."
-            exit 1
-          fi
-
-          version="${GITHUB_REF_NAME#v}"
-          repository_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          notes="$(cat <<EOF
-          - [PyPI packages](https://pypi.org/project/licanius/${version}/#files)
-          - [licanius-core](https://crates.io/crates/licanius-core/${version}) and [licanius-python](https://crates.io/crates/licanius-python/${version}) on crates.io
-          - [Versioned documentation](https://licanius.readthedocs.io/en/${GITHUB_REF_NAME}/)
-          - [Changelog](${repository_url}/blob/${GITHUB_REF_NAME}/CHANGELOG.md) and [release evidence and limitations](${repository_url}/blob/${GITHUB_REF_NAME}/docs/releases/${version}.md)
-          - [Release workflow run](${repository_url}/actions/runs/${GITHUB_RUN_ID})
-          EOF
-          )"
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Licanius $version" \
-            --generate-notes --notes "$notes"
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: python scripts/publish_approved_cargo.py approved-bundle --publish
