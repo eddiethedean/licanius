@@ -548,6 +548,11 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
         result = _call(produce, data)
         if type(result) is not tuple or len(result) != 2 or result[1] is None:
             raise TypeError("invalid normalization result")
+        # The output pass reserves the normalization workspace; report that pass.
+        produced = check_data(result[0], req.cap, 1)
+        if produced.count:
+            raise TypeError("invalid normalization result")
+        report = _merged_report(op, produced, translator, req, 1, None)
         builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes))
         return report, builder.records(cast(list[object], result[1]), root)
 
