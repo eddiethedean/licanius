@@ -130,6 +130,9 @@ def sdist_details(path, version):
         info = BytesParser().parsebytes(read(metadata))
         require(canonicalize_name(info["Name"]) == project and info["Version"] == version, f"source metadata differs from {path.name}")
         check_requirements(project, info, version)
+        for license_path in info.get_all("License-File", []):
+            require(root + license_path in files,
+                    f"declared License-File {license_path!r} missing from source archive {path.name}")
         if project == INTERFACE:
             check_license_files(set(files), read, root, project)
         else:

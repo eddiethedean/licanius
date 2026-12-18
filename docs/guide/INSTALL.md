@@ -4,7 +4,7 @@ Use standard GIL-enabled CPython. The base installation includes the pure Python
 
 Once the release is published, the standard commands install the interface and matching adapter wheels from PyPI. If a compatible wheel is unavailable, [build from the source archives](#build-from-source). For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
 
-These commands target 0.12.0. Public artifact links and checksums are pending verification. See the [publication record](../releases/0.12.0.md#publication).
+These commands target 0.12.1. Public artifact links and checksums are pending verification. See the [publication record](../releases/0.12.1.md#publication).
 
 ## Install in a virtual environment
 
@@ -29,16 +29,16 @@ Check `python --version` inside the environment. When activation is unavailable,
 The base distribution includes records support, including on native Windows ARM64.
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius==0.12.0"
+python -m pip install --only-binary=:all: "licanius==0.12.1"
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ~~~
 
-Expected output is `0.12.0`. [Validate Python dictionaries](QUICKSTART.md#python-records)
+Expected output is `0.12.1`. [Validate Python dictionaries](QUICKSTART.md#python-records)
 
 ### Raw JSON
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius[json]==0.12.0"
+python -m pip install --only-binary=:all: "licanius[json]==0.12.1"
 ~~~
 
 [Validate JSON](QUICKSTART.md#flat-json)
@@ -48,18 +48,18 @@ python -m pip install --only-binary=:all: "licanius[json]==0.12.0"
 The Arrow examples use the pinned PyArrow wheel. Check your platform in the table below before installing.
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius[arrow]==0.12.0" "pyarrow==23.0.1"
+python -m pip install --only-binary=:all: "licanius[arrow]==0.12.1" "pyarrow==23.0.1"
 python -c "from importlib.metadata import version; import licanius, pyarrow; print(version('licanius'), pyarrow.__version__)"
 ~~~
 
-Expected output is `0.12.0 23.0.1`. [Validate an Arrow table](QUICKSTART.md#arrow-tables) · [Check a sequence across batches](DATASETS.md)
+Expected output is `0.12.1 23.0.1`. [Validate an Arrow table](QUICKSTART.md#arrow-tables) · [Check a sequence across batches](DATASETS.md)
 
 ### Use a direct Arrow producer
 
 With a compatible CPU C Data or C Stream producer such as Polars, install the matching Arrow adapter directly. This works for validation, metadata checks and report-only text conversion. Install PyArrow as well to return typed tables.
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius==0.12.0" "licanius-arrow==0.12.0"
+python -m pip install --only-binary=:all: "licanius==0.12.1" "licanius-arrow==0.12.1"
 ~~~
 
 [Polars example](ARROW.md#validate-a-polars-dataframe)
@@ -93,11 +93,11 @@ Compatible CPU C Data or C Stream producers can also work. Test the actual produ
 
 Use a fresh virtual environment. Install [rustup](https://rustup.rs/) with Rust 1.96 and a host linker. On macOS use Xcode Command Line Tools. On Linux use your distribution's C toolchain and linker. On Windows use the matching MSVC Build Tools and a Windows SDK. Check `rustc --version` and `cargo --version` before building.
 
-Once the [release artifacts](../releases/0.12.0.md#publication) are verified, download `licanius-0.12.0.tar.gz` and `licanius_records-0.12.0.tar.gz`. Build the base pair and install it with the same interpreter.
+Once the [release artifacts](../releases/0.12.1.md#publication) are verified, download `licanius-0.12.1.tar.gz` and `licanius_records-0.12.1.tar.gz`. Build the base pair and install it with the same interpreter.
 
 ~~~bash
-python -m pip wheel --no-deps --wheel-dir wheelhouse licanius-0.12.0.tar.gz licanius_records-0.12.0.tar.gz
-python -m pip install --no-index --find-links wheelhouse "licanius==0.12.0"
+python -m pip wheel --no-deps --wheel-dir wheelhouse licanius-0.12.1.tar.gz licanius_records-0.12.1.tar.gz
+python -m pip install --no-index --find-links wheelhouse "licanius==0.12.1"
 python -c "from importlib.metadata import version; import licanius; print(version('licanius'))"
 ~~~
 
@@ -105,13 +105,13 @@ Build the matching JSON or Arrow source distribution in the same way when needed
 
 ## Install from a verified wheelhouse
 
-The public 0.12.0 distribution manifest and checksums are pending verification. Use the [publication record](../releases/0.12.0.md#publication) to find the verified files when they are available.
+The public 0.12.1 distribution manifest and checksums are pending verification. Use the [publication record](../releases/0.12.1.md#publication) to find the verified files when they are available.
 
 Collect the interface wheel and the records wheel for the destination's platform. Add the optional adapter and producer wheels for your route. Compare each wheel's SHA-256 with the digest for its exact filename. To install the base pair with pip's hash checking, save these lines in `requirements-verified.txt` and replace each placeholder with its verified digest.
 
 ~~~text
-licanius==0.12.0 --hash=sha256:<verified-interface-digest>
-licanius-records==0.12.0 --hash=sha256:<verified-records-digest>
+licanius==0.12.1 --hash=sha256:<verified-interface-digest>
+licanius-records==0.12.1 --hash=sha256:<verified-records-digest>
 ~~~
 
 ~~~bash

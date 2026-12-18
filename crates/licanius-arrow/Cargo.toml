@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-license-file.workspace = true
+license = "MIT"
 description = "Private Licanius adapter for CPU Arrow data"
 publish = false
 
@@ -13,8 +13,8 @@ name = "_arrow_native"
 crate-type = ["cdylib"]
 
 [dependencies]
-licanius-core = { path = "../licanius-core", version = "=0.12.0" }
-licanius-pyo3 = { path = "../licanius-pyo3", version = "=0.12.0" }
+licanius-core = { path = "../licanius-core", version = "=0.12.1" }
+licanius-pyo3 = { path = "../licanius-pyo3", version = "=0.12.1" }
 arrow-array = { version = "=60.1.0", default-features = false, features = ["ffi"] }
 arrow-buffer = { version = "=60.2.0", default-features = false }
 arrow-data = { version = "=60.1.0", default-features = false }

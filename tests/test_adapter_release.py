@@ -123,3 +123,42 @@ def test_manifest_rejects_mixed_python_artifact_revisions(filename, tmp_path, mo
     adapter_release.record_python_artifact(artifact, old_commit)
     with pytest.raises(ValueError, match="different source revisions"):
         adapter_release.make_manifest(tmp_path, set(), complete=True, expected_commit=commit)
+
+
+@pytest.mark.parametrize("project", ["licanius-records", "licanius-json", "licanius-arrow"])
+def test_sdist_declared_license_must_exist_at_archive_root(project, tmp_path):
+    import io
+    import tarfile
+
+    from scripts import adapter_release
+
+    version = "0.12.1"
+    stem = f"{project.replace('-', '_')}-{version}"
+    archive = tmp_path / f"{stem}.tar.gz"
+    members = {
+        "pyproject.toml": b"[build-system]\n",
+        "PKG-INFO": (
+            f"Metadata-Version: 2.4\nName: {project}\nVersion: {version}\n"
+            "License-File: LICENSE\n\n"
+        ).encode(),
+    }
+    for name in adapter_release.LICENSE_FILES:
+        # Maturin included the notices in the nested crate. The archive root
+        # LICENSE declared in PKG-INFO was missing.
+        nested = "LICENSES/LICENSE" if name == "LICENSE" else name
+        members[f"crates/{project}/{nested}"] = (adapter_release.ROOT / name).read_bytes()
+
+    def write_archive():
+        with tarfile.open(archive, "w:gz") as stream:
+            for name, content in members.items():
+                entry = tarfile.TarInfo(f"{stem}/{name}")
+                entry.size = len(content)
+                stream.addfile(entry, io.BytesIO(content))
+
+    write_archive()
+    with pytest.raises(ValueError, match=r"declared License-File 'LICENSE' missing"):
+        adapter_release.sdist_details(archive, version)
+
+    members["LICENSE"] = (adapter_release.ROOT / "LICENSE").read_bytes()
+    write_archive()
+    assert adapter_release.sdist_details(archive, version) == project

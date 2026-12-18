@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.1
+
+- Repair the Python adapter source archives so all license files named in their metadata exist at the declared paths.
+- Validate those paths when checking the coordinated release bundle. The validation APIs are unchanged. [Recovery record](docs/releases/0.12.1.md)
+
 ## 0.12.0
 
 - Split the Python interface from the native records, JSON and Arrow adapters. The base install includes records. The `json` and `arrow` extras add their matching adapters, and the Arrow extra includes PyArrow.

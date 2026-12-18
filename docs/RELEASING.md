@@ -35,12 +35,12 @@ The [adapter redesign](ADAPTERS.md#migration-and-acceptance-gates) changes the d
 
 Run the credential-free CI workflow on the candidate PR. It builds three native wheels for each of the eight declared targets, one pure interface wheel, four source distributions and three Cargo archives. It tests installed distribution selections and rebuilds the Python wheels from their source archives. Windows ARM64 also runs the raw C producer cases in an installation without PyArrow. The `release-distributions` artifact carries the checked manifest and all files. For the split candidate, the Apple Silicon job runs on `macos-26` and builds wheels with a macOS 11.0 deployment target. [Hosted runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 
-Download the `release-distributions` artifact from the candidate's CI run. The checker rebuilds the artifact inventory and verifies it against the supplied manifest. It checks Python artifact hashes against the `.provenance.json` records written by the build jobs and requires one revision across those records and the Cargo archives. Compare that revision with the Actions checkout log using `--expected-commit`. The distribution jobs build the exact pull request head commit. Retain the verified bundle for approval.
+Download the `release-distributions` artifact from the candidate's CI run. The checker rebuilds the artifact inventory and verifies it against the supplied manifest. It also checks each source archive for every `License-File` declared in its metadata at the path relative to the archive root. It checks Python artifact hashes against the `.provenance.json` records written by the build jobs and requires one revision across those records and the Cargo archives. Compare that revision with the Actions checkout log using `--expected-commit`. The distribution jobs build the exact pull request head commit. Retain the verified bundle for approval.
 
 ```sh
 python scripts/adapter_release.py check ./release-distributions --out ./review-manifest.json
 python -m venv .venv
-.venv/bin/python -m pip install --no-index --find-links ./release-distributions 'licanius[json]==0.12.0'
+.venv/bin/python -m pip install --no-index --find-links ./release-distributions 'licanius[json]==0.12.1'
 ```
 
 Use `.venv\Scripts\python.exe` on Windows. For an Arrow producer that uses the C Data or C Stream interface, add the matching `licanius-arrow` wheel. Before installing the combined extra offline, add the PyArrow wheel for the review interpreter and platform. [Adapter installation selections](guide/MIGRATIONS.md#upgrade-from-0110)
