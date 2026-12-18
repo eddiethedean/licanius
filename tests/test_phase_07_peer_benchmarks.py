@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 import licanius
+import licanius_api
 
 from benchmarks import run_phase_07 as bench
 

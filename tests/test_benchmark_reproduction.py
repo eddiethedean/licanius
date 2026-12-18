@@ -182,7 +182,7 @@ def test_text_peer_worker_uses_selected_installation(tmp_path):
     shadow.mkdir()
     (shadow / "__init__.py").write_text("raise RuntimeError('shadowed wheel')\n", encoding="utf-8")
     benchmarks = Path(__file__).resolve().parents[1] / "benchmarks"
-    installed_site = Path(licanius_api.__file__).resolve().parents[1]
+    installed_site = Path(licanius.__file__).resolve().parents[1]
     run = subprocess.run([
         sys.executable, str(benchmarks / "phase05_peers.py"),
         "--worker", "python", "valid", "licanius", "1",
