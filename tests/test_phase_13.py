@@ -531,3 +531,19 @@ def test_configured_arrow_settings_survive_replace() -> None:
     moved = dataclasses.replace(settings, workers=2)
     assert moved.workers == 2 and moved.text_sources == settings.text_sources
     assert dataclasses.replace(moved, workers=1) == settings
+
+
+def test_records_output_ceiling_stops_the_pass_before_another_pull() -> None:
+    class One(lc.ValidationModel):
+        x: int
+
+    def rows():
+        yield {"x": 1}
+        raise RuntimeError("second pull")
+
+    with pytest.raises(lc.LimitExceededError):
+        lc.records(rows()).normalize(One, max_output_bytes=216)
+    report, output = lc.records([{"x": 1}]).normalize(One, max_output_bytes=217)
+    assert report.valid and output == [{"x": 1}]
+    report, output = lc.records(iter([{"x": "a"}, {"x": 2}])).normalize(One)
+    assert output is None and report.error_count == 1
