@@ -509,18 +509,24 @@ impl ExactRules {
         rules.check(ticks).map(Finding::from)
     }
 
+    /// Checks components in physical order. Slots after the last component
+    /// must be zero. Nonzero padding returns `OutOfRange` without a component.
     pub fn check_interval(&self, value: [i64; 3]) -> Option<Finding> {
         let (ExactKind::Interval(kind), Predicate::Interval(rule)) = (self.kind, &self.predicate)
         else {
             return Some(ErrorCode::TypeMismatch.into());
         };
-        for (&component, part) in kind.components().iter().zip(value) {
+        let components = kind.components();
+        for (&component, part) in components.iter().zip(value) {
             if component != Component::Nanoseconds && i32::try_from(part).is_err() {
                 return Some(Finding {
                     code: ErrorCode::OutOfRange,
                     component: Some(component),
                 });
             }
+        }
+        if value[components.len()..].iter().any(|&part| part != 0) {
+            return Some(ErrorCode::OutOfRange.into());
         }
         rule.check(value)
     }

@@ -81,3 +81,47 @@ fn interval_components_check_their_respective_storage_widths() {
         }
     }
 }
+
+#[test]
+fn year_month_interval_rejects_nonzero_unused_slots() {
+    let rules = ExactRules::new(
+        "tiM".into(),
+        None,
+        Some((None, Some(vec![5]), vec![], vec![])),
+    )
+    .unwrap();
+
+    assert_eq!(
+        rules.check_interval([5, 0, 0]).unwrap().code,
+        ErrorCode::ForbiddenValue
+    );
+    assert!(rules.check_interval([6, 0, 0]).is_none());
+    for input in [[5, 1, 0], [5, 0, -1]] {
+        let finding = rules
+            .check_interval(input)
+            .expect("invalid interval padding");
+        assert_eq!(finding.code, ErrorCode::OutOfRange);
+        assert_eq!(finding.component, None);
+    }
+}
+
+#[test]
+fn day_time_interval_rejects_a_nonzero_unused_slot() {
+    let rules = ExactRules::new(
+        "tiD".into(),
+        None,
+        Some((None, Some(vec![5, 6]), vec![], vec![])),
+    )
+    .unwrap();
+
+    assert_eq!(
+        rules.check_interval([5, 6, 0]).unwrap().code,
+        ErrorCode::ForbiddenValue
+    );
+    assert!(rules.check_interval([5, 7, 0]).is_none());
+    let finding = rules
+        .check_interval([5, 6, 1])
+        .expect("invalid interval padding");
+    assert_eq!(finding.code, ErrorCode::OutOfRange);
+    assert_eq!(finding.component, None);
+}
