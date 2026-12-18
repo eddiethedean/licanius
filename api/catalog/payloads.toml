@@ -1,0 +1,41 @@
+# Private adapter payload layouts for protocol version 2.
+#
+# The field list fixes the order of compact native tuples. The payload name is
+# the private tag at tuple slot zero and the dictionary `kind` value.
+
+[fields]
+feature = "identifier"
+path = "optional_path"
+rule_id = "optional_rule_id"
+rows_examined = "u64"
+error_count = "u64"
+errors = "issues"
+managed_bytes = "size"
+capacities = "capacities"
+effective_workers = "workers"
+simd_backends = "backends"
+failure_summary = "optional_summary"
+required_bytes = "optional_size"
+estimate = "identifier"
+effective_workers_upper_bound = "workers"
+code = "identifier"
+detail = "failure_detail"
+cause = "optional_exception"
+
+[payload.unsupported]
+fields = ["feature", "path", "rule_id"]
+
+[payload.metadata]
+fields = ["error_count", "errors", "managed_bytes", "capacities", "failure_summary"]
+
+[payload.data]
+fields = [
+  "rows_examined", "error_count", "errors", "managed_bytes",
+  "capacities", "effective_workers", "simd_backends", "failure_summary",
+]
+
+[payload.estimate]
+fields = ["required_bytes", "capacities", "estimate", "effective_workers_upper_bound"]
+
+[payload.failure]
+fields = ["code", "detail", "cause"]

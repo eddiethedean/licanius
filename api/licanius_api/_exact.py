@@ -3,6 +3,8 @@
 from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING, cast
 
+from ._field import _SimpleType
+
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
@@ -23,12 +25,16 @@ class _TypedDeclaration:
         return hash((type(self), self._key()))
 
 
-class Date32:
-    """Signed 32-bit days from 1970-01-01."""
+class Date32(_SimpleType):
+    """Signed 32-bit days from 1970-01-01. The ``date`` annotation uses this type."""
+
+    __slots__ = ()
 
 
-class Date64:
+class Date64(_SimpleType):
     """Signed 64-bit whole-day milliseconds from 1970-01-01."""
+
+    __slots__ = ()
 
 
 @dataclass(frozen=True, slots=True, eq=False)

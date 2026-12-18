@@ -100,11 +100,11 @@ def _invoke_with_description(
 
 
 def _provider_module(name: AdapterName) -> ModuleType:
-    module_name = f"licanius_{name}"
+    module_name = f"licanius_{name}._provider"
     try:
         return import_module(module_name)
     except ModuleNotFoundError as error:
-        if error.name != module_name:
+        if error.name not in (module_name, f"licanius_{name}"):
             raise
         help_text = "reinstall licanius with its required dependencies" if name == "records" else (
             f"install licanius[{name}]"
@@ -154,21 +154,21 @@ class Diagnostics(Protocol):
 
 def _native_diagnostic(name: str) -> Callable[..., str | None] | None:
     # Looking for an acceleration hook never imports or validates a format provider.
-    hook = getattr(modules.get("licanius_records"), name, None)
+    hook = getattr(modules.get("licanius_records._provider"), name, None)
     if TYPE_CHECKING:
         hook = cast(Callable[..., str | None] | None, hook)
     return hook
 
 
 def _render_issue_path(path: Path, truncated: bool) -> str:
-    native = getattr(modules.get("licanius_records"), "render_issue_path", None)
+    native = getattr(modules.get("licanius_records._provider"), "render_issue_path", None)
     if callable(native):
         return cast(str, native(path, truncated))
     return _diagnostics.render_issue_path(path, truncated)
 
 
 def _capability_path_fits(path: Path) -> bool:
-    native = getattr(modules.get("licanius_records"), "capability_path_fits", None)
+    native = getattr(modules.get("licanius_records._provider"), "capability_path_fits", None)
     if callable(native):
         return cast(bool, native(path))
     return _diagnostics.path_fits(path)

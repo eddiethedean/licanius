@@ -1,0 +1,348 @@
+"""Compiled model snapshots, name bindings and wire lowering for adapters."""
+
+from __future__ import annotations
+
+import threading
+import typing
+from dataclasses import dataclass, field
+from typing import Annotated, Literal, get_args, get_origin
+
+from ._errors import SchemaError
+from ._model import ExtraPolicy, ModelResolver, ResolvedModel
+from ._types import Column
+
+WireMode = Literal["direct", "canonical"]
+_MAX_DEPTH = 16
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class NodeBinding:
+    """The structure of one value position: scalar, list or struct."""
+
+    kind: Literal["scalar", "list", "struct"]
+    item: NodeBinding | None = None
+    struct: StructBinding | None = None
+    nullable: bool = False
+    annotation: object = None
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class FieldBinding:
+    name: str
+    index: int | None
+    active: bool
+    alias: str | None
+    accept: tuple[str, ...]
+    allow_name: bool
+    if_present: ExtraPolicy | None
+    node: NodeBinding
+    format: object
+    format_set: bool
+    family: str | None
+
+    @property
+    def spellings(self) -> tuple[str, ...]:
+        """Accepted input keys for an active field."""
+        if self.alias is None:
+            return (self.name,)
+        return (self.alias, *self.accept, *((self.name,) if self.allow_name else ()))
+
+    @property
+    def reserved(self) -> tuple[str, ...]:
+        if self.alias is None:
+            return (self.name,)
+        return (self.name, self.alias, *self.accept)
+
+    def key(self, mode: WireMode) -> str:
+        if mode == "canonical" or self.alias is None:
+            return self.name
+        return self.alias
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class StructBinding:
+    model: type
+    fields: tuple[FieldBinding, ...]
+    active: tuple[FieldBinding, ...]
+    extra: ExtraPolicy
+    typed_dict: bool
+    # Input spelling -> (field, matched the Python name of an aliased field)
+    lookup: dict[str, tuple[FieldBinding, bool]] = field(default_factory=dict)
+    by_name: dict[str, FieldBinding] = field(default_factory=dict)
+    simple: bool = True
+    # Native names can bind this struct directly: aliases allowed, no
+    # alternatives, opt-in Python names, exclusions or ignored extras.
+    direct_ok: bool = True
+
+    def wire_names(self, mode: WireMode) -> dict[str, FieldBinding]:
+        return {binding.key(mode): binding for binding in self.active}
+
+
+def _strip(annotation: object) -> tuple[object, bool]:
+    nullable = False
+    while True:
+        origin = get_origin(annotation)
+        if origin is Annotated:
+            args = get_args(annotation)
+            annotation = args[0]
+            from ._types import Nullable
+            if any(isinstance(item, Nullable) for item in args[1:]):
+                nullable = True
+            continue
+        if origin in (typing.Union, typing.get_origin(int | None)):
+            args = [arg for arg in get_args(annotation) if arg is not type(None)]
+            if len(args) == 1:
+                annotation = args[0]
+                nullable = True
+                continue
+        if origin in (typing.Required, typing.NotRequired):
+            (annotation,) = get_args(annotation)
+            continue
+        return annotation, nullable
+
+
+class _Binder:
+    def __init__(self, resolver: ModelResolver):
+        self.resolver = resolver
+        self.memo: dict[int, StructBinding] = {}
+        self.active: set[int] = set()
+
+    def node(self, annotation: object, depth: int) -> NodeBinding:
+        if depth > _MAX_DEPTH:
+            raise SchemaError(f"nested schema exceeds the {_MAX_DEPTH}-level depth limit")
+        primitive, nullable = _strip(annotation)
+        if get_origin(primitive) is list:
+            args = get_args(primitive)
+            if len(args) != 1:
+                raise SchemaError("nested lists require exactly one item annotation")
+            return NodeBinding("list", item=self.node(args[0], depth + 1), nullable=nullable, annotation=annotation)
+        if isinstance(primitive, type) and issubclass(primitive, self.resolver.base):
+            return NodeBinding("struct", struct=self.model(primitive, depth + 1), nullable=nullable, annotation=annotation)
+        if isinstance(primitive, type) and typing.is_typeddict(primitive):
+            return NodeBinding("struct", struct=self.typed_dict(primitive, depth + 1), nullable=nullable, annotation=annotation)
+        return NodeBinding("scalar", nullable=nullable, annotation=annotation)
+
+    def model(self, model: type, depth: int = 1) -> StructBinding:
+        identity = id(model)
+        if identity in self.active:
+            raise SchemaError("recursive nested schema declarations are not supported")
+        cached = self.memo.get(identity)
+        if cached is not None:
+            return cached
+        self.active.add(identity)
+        try:
+            resolved = self.resolver.resolve(model)
+            binding = self._struct(resolved, depth)
+        finally:
+            self.active.discard(identity)
+        self.memo[identity] = binding
+        return binding
+
+    def _struct(self, resolved: ResolvedModel, depth: int) -> StructBinding:
+        fields: list[FieldBinding] = []
+        index = 0
+        for item in resolved.fields:
+            definition = item.definition
+            alias = definition.alias
+            node = self.node(definition.annotation, depth)
+            fields.append(FieldBinding(
+                item.name, index if item.active else None, item.active,
+                alias.name if alias else None, alias.accept if alias else (),
+                alias.allow_name if alias else False, item.if_present, node,
+                definition.format, definition.format_set, definition.family,
+            ))
+            if item.active:
+                index += 1
+        return _finish(resolved.model, tuple(fields), resolved.extra, False)
+
+    def typed_dict(self, model: type, depth: int) -> StructBinding:
+        identity = id(model)
+        cached = self.memo.get(identity)
+        if cached is not None:
+            return cached
+        from ._compiler import _NestedCompiler
+
+        self.active.add(identity)
+        try:
+            annotations = _NestedCompiler._typed_dict_fields(model)
+            fields = tuple(
+                FieldBinding(name, index, True, None, (), False, None, self.node(annotation, depth),
+                             None, False, None)
+                for index, (name, annotation) in enumerate(annotations.items())
+                if get_origin(annotation) is not typing.ClassVar
+            )
+        finally:
+            self.active.discard(identity)
+        binding = _finish(model, fields, "forbid", True)
+        self.memo[identity] = binding
+        return binding
+
+
+def _finish(model: type, fields: tuple[FieldBinding, ...], extra: ExtraPolicy, typed_dict: bool) -> StructBinding:
+    lookup: dict[str, tuple[FieldBinding, bool]] = {}
+    for binding in fields:
+        for spelling in binding.reserved:
+            lookup[spelling] = (binding, binding.alias is not None and spelling == binding.name)
+    direct_ok = extra == "forbid" and all(
+        binding.active and not binding.accept and not binding.allow_name
+        and not (binding.format_set and binding.format is not None)
+        for binding in fields
+    ) and all(_node_simple(binding.node, "direct_ok") for binding in fields)
+    # Records and JSON report a rejected Python name as forbidden_name, which
+    # needs the canonical pre-pass whenever a field has an alias.
+    simple = direct_ok and (typed_dict or all(binding.alias is None for binding in fields)) and all(
+        _node_simple(binding.node, "simple") for binding in fields
+    )
+    active = tuple(binding for binding in fields if binding.active)
+    return StructBinding(
+        model, fields, active, extra, typed_dict, lookup,
+        {binding.name: binding for binding in fields}, simple, direct_ok,
+    )
+
+
+def _node_simple(node: NodeBinding, attribute: str = "simple") -> bool:
+    if node.kind == "list":
+        return node.item is not None and _node_simple(node.item, attribute)
+    if node.kind == "struct":
+        return node.struct is not None and bool(getattr(node.struct, attribute))
+    return True
+
+
+def iter_fields(binding: StructBinding) -> typing.Iterator[FieldBinding]:
+    seen: set[int] = set()
+    stack = [binding]
+    while stack:
+        struct = stack.pop()
+        if id(struct) in seen:
+            continue
+        seen.add(id(struct))
+        for item in struct.fields:
+            yield item
+            node: NodeBinding | None = item.node
+            while node is not None and node.kind == "list":
+                node = node.item
+            if node is not None and node.struct is not None:
+                stack.append(node.struct)
+
+
+class _WireFields:
+    """Provide the compiler with active fields keyed for one wire mode."""
+
+    def __init__(self, base: type, resolver: ModelResolver, binder: _Binder, mode: WireMode):
+        self.base = base
+        self.resolver = resolver
+        self.binder = binder
+        self.mode = mode
+
+    def fields(self, model: type) -> dict[str, object]:
+        binding = self.binder.model(model)
+        resolved = self.resolver.resolve(model)
+        definitions = {item.name: item.definition for item in resolved.fields}
+        output: dict[str, object] = {}
+        for item in binding.active:
+            annotation = definitions[item.name].annotation
+            key = item.key(self.mode)
+            if key != item.name:
+                annotation = Annotated[annotation, Column(key)]
+            output[item.name] = annotation
+        return output
+
+
+def translate_reference(root: StructBinding, segments: tuple[str, ...], mode: WireMode) -> tuple[str, ...]:
+    struct: StructBinding | None = root
+    output: list[str] = []
+    for segment in segments:
+        if struct is None:
+            raise SchemaError(f"reference {'.'.join(segments)!r} continues past a scalar field")
+        binding = struct.by_name.get(segment) if type(segment) is str else None
+        if binding is None or not binding.active:
+            raise SchemaError(f"unknown field reference {'.'.join(map(str, segments))!r}")
+        output.append(binding.key(mode))
+        node: NodeBinding | None = binding.node
+        while node is not None and node.kind == "list":
+            node = node.item
+        struct = node.struct if node is not None else None
+    return tuple(output)
+
+
+def _struct_at(root: StructBinding, segments: tuple[str, ...]) -> StructBinding:
+    struct: StructBinding | None = root
+    for segment in segments:
+        assert struct is not None
+        binding = struct.by_name[segment]
+        node: NodeBinding | None = binding.node
+        while node is not None and node.kind == "list":
+            node = node.item
+        struct = node.struct if node is not None else None
+    if struct is None:
+        raise SchemaError("item predicate scope must name a list of structs")
+    return struct
+
+
+def translate_predicates(root: StructBinding, predicates: tuple[object, ...], mode: WireMode) -> tuple[object, ...]:
+    from ._predicates import AllOf, AnyOf, Compare, FieldRef, ItemPredicate, Not, RowPredicate
+
+    if type(predicates) is not tuple:
+        raise SchemaError("predicates must be an exact tuple")
+
+    def ref(scope: StructBinding, value: object) -> FieldRef:
+        if type(value) is not FieldRef or type(value.segments) is not tuple:
+            raise SchemaError("predicate paths require FieldRef")
+        return FieldRef(*translate_reference(scope, value.segments, mode))
+
+    def expression(scope: StructBinding, value: object) -> object:
+        if type(value) is Compare:
+            return Compare(ref(scope, value.left), value.op, ref(scope, value.right))
+        if type(value) is AllOf:
+            return AllOf(*(expression(scope, child) for child in value.expressions))
+        if type(value) is AnyOf:
+            return AnyOf(*(expression(scope, child) for child in value.expressions))
+        if type(value) is Not:
+            return Not(expression(scope, value.expression))  # type: ignore[arg-type]
+        return value
+
+    output: list[object] = []
+    for predicate in predicates:
+        if type(predicate) is RowPredicate:
+            output.append(RowPredicate(predicate.rule_id, expression(root, predicate.expression), on_null=predicate.on_null))  # type: ignore[arg-type]
+        elif type(predicate) is ItemPredicate:
+            scope = ref(root, predicate.scope)
+            if type(predicate.scope) is FieldRef:
+                item_scope = _struct_at(root, predicate.scope.segments)
+            output.append(ItemPredicate(predicate.rule_id, scope, expression(item_scope, predicate.expression), on_null=predicate.on_null))  # type: ignore[arg-type]
+        else:
+            output.append(predicate)
+    return tuple(output)
+
+
+def translate_dataset_rules(root: StructBinding, rules: tuple[object, ...], mode: WireMode) -> tuple[object, ...]:
+    from dataclasses import replace
+
+    from ._dataset import GroupCount, GroupSum, Monotonic, SequenceStep
+    from ._predicates import FieldRef
+
+    if type(rules) is not tuple:
+        raise SchemaError("dataset_rules must be an exact tuple")
+
+    def ref(value: object) -> object:
+        if type(value) is not FieldRef or type(value.segments) is not tuple or len(value.segments) != 1:
+            return value
+        return FieldRef(*translate_reference(root, value.segments, mode))
+
+    output: list[object] = []
+    for rule in rules:
+        if type(rule) in (Monotonic, SequenceStep):
+            output.append(replace(rule, field=ref(rule.field)))  # type: ignore[type-var]
+        elif type(rule) is GroupCount:
+            by = tuple(ref(key) for key in rule.by) if type(rule.by) is tuple else rule.by
+            output.append(replace(rule, by=by))  # type: ignore[arg-type]
+        elif type(rule) is GroupSum:
+            by = tuple(ref(key) for key in rule.by) if type(rule.by) is tuple else rule.by
+            output.append(replace(rule, field=ref(rule.field), by=by))  # type: ignore[arg-type]
+        else:
+            output.append(rule)
+    return tuple(output)
+
+
+class _Lock:
+    lock = threading.RLock()
