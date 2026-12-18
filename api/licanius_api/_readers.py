@@ -8,7 +8,9 @@ from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, Literal, TypeVar, cast
 
 from . import _routes
-from ._errors import InvalidOptionError, LicaniusError, ReaderExhaustedError, ReaderStateError
+from ._errors import (
+    InvalidOptionError, LicaniusError, ReaderExhaustedError, ReaderStateError, UnsupportedInputError,
+)
 from ._reports import (
     DEFAULT_MAX_OUTPUT_BYTES, SupportResult, UnsupportedReason, ValidationOptions, ValidationReport,
     WorkspaceEstimate,
@@ -406,7 +408,7 @@ def json(
 ) -> JsonReader[JsonSettings]:
     """Read exact bytes containing a JSON array of objects."""
     if type(data) is not bytes:
-        raise InvalidOptionError("JSON source must be exact bytes")
+        raise UnsupportedInputError("JSON source must be exact bytes")
     reader = _Json()
     reader._init(data, JsonSettings(max_rows=max_rows, large_string_cache=large_string_cache, formats=formats), True)
     return reader

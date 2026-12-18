@@ -136,9 +136,10 @@ def test_nested_paths_preserve_punctuation_and_bound_long_segments():
 
     long_name = "x" * 300
 
-    class LongName(ValidationModel):
-        value: Annotated[int, Column(long_name)]
-        items: list[int]
+    # Paths use Python names in 0.13, so the long segment is the field name.
+    LongName = type("LongName", (ValidationModel,), {
+        "__annotations__": {long_name: int, "items": list[int]},
+    })
 
     issue = legacy(LongName.compile()).validate_row({}).errors[0]
     assert issue.path_truncated
@@ -308,7 +309,7 @@ def test_column_aliases_apply_to_fields_but_not_unkeyed_list_items():
     class InvalidItemAlias(ValidationModel):
         values: list[Annotated[int, Column("item")]]
 
-    with pytest.raises(SchemaError, match="declared struct fields"):
+    with pytest.raises(SchemaError, match="outer Annotated"):
         InvalidItemAlias.compile()
 
 
@@ -409,7 +410,7 @@ def test_local_forward_annotations_and_functional_typed_dicts_compile():
 
 
 def test_native_nested_descriptor_rejects_repeated_nullable_wrappers():
-    from licanius_records import check_schema_description
+    from licanius_records._provider import check_schema_description
     fields = [("leaf", "Int64", False, None, None, ())]
     scalar = ("scalar", 0)
     for node in (
@@ -421,7 +422,7 @@ def test_native_nested_descriptor_rejects_repeated_nullable_wrappers():
             check_schema_description(fields, nested_tree=node)
 
     code = """
-from licanius_records import check_schema_description
+from licanius_records._provider import check_schema_description
 
 fields = [("leaf", "Int64", False, None, None, ())]
 node = ("scalar", 0)
@@ -1286,10 +1287,10 @@ def test_nested_path_rendering_and_truncation():
 
     names = ["a" * 224, "🦉" * 10]
     child_model = type("Child", (ValidationModel,), {
-        "__annotations__": {"x": Annotated[int, Column(names[1])]},
+        "__annotations__": {names[1]: int},
     })
     model = type("Root", (ValidationModel,), {
-        "__annotations__": {"child": Annotated[child_model, Column(names[0])]},
+        "__annotations__": {names[0]: child_model},
     })
     issue, = legacy(model.compile()).validate_row({names[0]: {}}).errors
     assert issue.path[0] == names[0]

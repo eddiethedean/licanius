@@ -143,9 +143,9 @@ def test_column_aliases_are_matched_and_preserved_in_normalized_rows():
     assert report.valid
     assert normalized == [{"external": 3}]
     report = legacy(schema).validate_json(b'[{"internal":3}]')
+    # 0.13 reports the rejected Python name once instead of missing plus extra.
     assert [(issue.field, issue.code) for issue in report.errors] == [
-        ("external", "missing_field"),
-        ("internal", "extra_field"),
+        ("internal", "forbidden_name"),
     ]
 
 
@@ -413,7 +413,7 @@ def test_workspace_estimates_match_reserved_report_and_output_capacity():
         assert sum(size for _, size in estimate.categories) == estimate.required_bytes
         assert estimate.categories[1][0] == "json_field_state"
         assert estimate.worker_assumptions == ("Native JSON scanning is serial",)
-    with pytest.raises(InvalidOptionError):
+    with pytest.raises(UnsupportedOperationError):
         legacy(schema).estimate_workspace(mode="json", summarize=True)
 
     report_estimate = legacy(schema).estimate_workspace(max_errors=3, mode="json")
@@ -471,7 +471,7 @@ def test_workspace_estimates_match_reserved_report_and_output_capacity():
 )
 def test_unsupported_descriptors_fail_before_parsing(descriptor):
     schema = type("Unsupported", (ValidationModel,), {"__annotations__": {"value": descriptor}}).compile()
-    for payload in (b"[]", b'[{"value":1}]', b"not JSON", "[]"):
+    for payload in (b"[]", b'[{"value":1}]', b"not JSON"):
         assert legacy(schema).validate_json(payload, memory_budget=0).status == "unsupported"
         assert legacy(schema).validate_json(payload, coerce=True, memory_budget=0).status == "unsupported"
         report, output = legacy(schema).coerce_json(payload, memory_budget=0)
@@ -960,7 +960,7 @@ def test_json_adaptive_lookup_checks_full_keys_and_decoded_duplicates():
     assert report.valid and rows == [{"ab": 1, "ac": 2, "ad": 3}] * 4
     report = legacy(schema).validate_json(prefix + br'{"ab":1,"ac":2,"ud":3}]')
     assert [(issue.row, issue.field, issue.code) for issue in report.errors] == [
-        (3, "ad", "missing_field"), (3, "ud", "extra_field"),
+        (3, "third", "missing_field"), (3, "ud", "extra_field"),
     ]
     before_duplicate = prefix + br'{"ab":1,"ac":2,"ad":3,'
     with pytest.raises(JsonDocumentError) as error:

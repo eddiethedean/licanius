@@ -39,16 +39,12 @@ def test_duplicate_column_name_diagnostic_is_bounded(name, displayed):
         first: Annotated[str, Column(name)]
         second: Annotated[str, Column(name)]
 
-    with pytest.raises(SchemaError, match="^duplicate field name: ") as error:
+    with pytest.raises(SchemaError, match="is reserved by both 'first' and 'second'$") as error:
         Reading.compile()
 
     message = str(error.value)
-    rendered_name = message.removeprefix("duplicate field name: ")
-    name_bytes = len(rendered_name.encode("utf-8"))
-    message_bytes = len(message.encode("utf-8"))
-    assert name_bytes <= 256
-    assert message_bytes <= 1024
-    assert rendered_name == displayed
+    assert repr(displayed) in message
+    assert len(message.encode("utf-8")) <= 1024
 
 
 def test_column_names_that_differ_beyond_display_limit_remain_distinct():

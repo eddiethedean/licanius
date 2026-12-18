@@ -47,7 +47,7 @@ A `ValidationModel` can inherit from one or more models. The same [field resolut
 |---|---|
 | New field | Appends in declaration order after inherited fields. |
 | Override by Python name | Keeps the field's position and replaces its type, nullability, alias, constraints and storage. |
-| Multiple bases | Reserve positions by first occurrence in reverse Python method resolution order (MRO), including class variables. The first direct base from the left that exposes a field supplies its definition unless the child overrides it. |
+| Multiple bases | Reserve positions by first occurrence in reverse Python method resolution order (MRO), including class variables. The winning declaration is the one normal Python MRO finds first, so a later base's override beats an inherited field from an earlier base. |
 | `ClassVar` | Omit the field if its nearest explicit annotation in normal MRO order is a class variable. A later field annotation restores the position. Remaining fields receive consecutive indices. |
 | Nested model | The annotated class determines the exact fields, even when it has subclasses. |
 | `name: lc.Field = lc.extend(*rules, from_=None)` | Keeps the inherited field and appends rules. `from_` copies the field from an explicit ancestor. |

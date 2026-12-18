@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 from typing import TYPE_CHECKING, Literal
 
 from ._errors import SchemaError
@@ -10,7 +9,8 @@ from . import _schema_cache
 
 if TYPE_CHECKING:
     from ._adapter_protocol import SchemaDescription
-    from ._compiled import StructBinding, WireMode
+    from ._compiled import StructBinding, WireMode, _Binder
+    from ._model import ModelResolver
     from ._dataset import DatasetRule
     from ._predicates import ItemPredicate, RowPredicate
     from ._providers import PlanCache
@@ -33,11 +33,10 @@ class CompiledSchema:
     """Immutable compiled model. Construct instances with ``Model.compile()``."""
 
     __slots__ = (
-        "_model", "_model_name", "_fields", "_binding", "_predicates", "_dataset_rules",
-        "_wires", "_lock", "_family", "__weakref__",
+        "_model_name", "_fields", "_binding", "_predicates", "_dataset_rules",
+        "_wires", "_family", "__weakref__",
     )
 
-    _model: type
     _binding: StructBinding
     _predicates: tuple[RowPredicate | ItemPredicate, ...]
     _dataset_rules: tuple[DatasetRule, ...]
@@ -49,20 +48,18 @@ class CompiledSchema:
 
     @classmethod
     def _create(
-        cls, model: type, binding: StructBinding, predicates: tuple[RowPredicate | ItemPredicate, ...],
-        dataset_rules: tuple[DatasetRule, ...], family: str | None,
+        cls, binding: StructBinding, predicates: tuple[RowPredicate | ItemPredicate, ...],
+        dataset_rules: tuple[DatasetRule, ...], wires: dict[str, _Wire | SchemaError],
     ) -> CompiledSchema:
         schema = object.__new__(cls)
         setter = object.__setattr__
-        setter(schema, "_model", model)
-        setter(schema, "_model_name", model.__name__)
+        setter(schema, "_model_name", binding.model_name)
         setter(schema, "_fields", tuple(item.name for item in binding.active))
         setter(schema, "_binding", binding)
         setter(schema, "_predicates", predicates)
         setter(schema, "_dataset_rules", dataset_rules)
-        setter(schema, "_wires", {})
-        setter(schema, "_lock", threading.RLock())
-        setter(schema, "_family", family)
+        setter(schema, "_wires", wires)
+        setter(schema, "_family", binding.family)
         return schema
 
     def __setattr__(self, name: str, value: object) -> None:
@@ -85,34 +82,32 @@ class CompiledSchema:
 
     def _wire(self, mode: WireMode) -> _Wire:
         wire = self._wires.get(mode)
-        if wire is not None:
-            return wire
-        with self._lock:
-            wire = self._wires.get(mode)
-            if wire is None:
-                wire = _Wire(_lower(self, mode), mode)
-                self._wires[mode] = wire
-            return wire
+        if wire is None:
+            # A simple binding spells every key the same way in both modes.
+            wire = self._wires["direct"]
+        if isinstance(wire, SchemaError):
+            raise SchemaError(str(wire)) from wire
+        return wire
 
     @property
     def _preferred_mode(self) -> WireMode:
         return "direct" if self._binding.simple else "canonical"
 
 
-def _lower(schema: CompiledSchema, mode: WireMode) -> SchemaDescription:
-    from ._compiled import _Binder, _WireFields, translate_dataset_rules, translate_predicates
+def _lower(
+    model: type, binding: StructBinding, predicates: tuple[RowPredicate | ItemPredicate, ...],
+    dataset_rules: tuple[DatasetRule, ...], resolver: ModelResolver, binder: _Binder, mode: WireMode,
+) -> SchemaDescription:
+    from ._compiled import _WireFields, translate_dataset_rules, translate_predicates
     from ._compiler import compile_model
     from ._dataset import lower_dataset_rules
-    from ._model import ModelResolver
     from ._predicates import lower_predicates
 
-    resolver = ModelResolver(ValidationModel)
-    binder = _Binder(resolver)
-    predicates = translate_predicates(schema._binding, schema._predicates, mode)
-    rules = translate_dataset_rules(schema._binding, schema._dataset_rules, mode)
+    wired_predicates = translate_predicates(binding, predicates, mode)
+    rules = translate_dataset_rules(binding, dataset_rules, mode)
     return compile_model(
-        schema._model, _WireFields(ValidationModel, resolver, binder, mode),
-        lower_predicates(predicates) if predicates else None,  # type: ignore[arg-type]
+        model, _WireFields(ValidationModel, resolver, binder, mode),
+        lower_predicates(wired_predicates) if wired_predicates else None,  # type: ignore[arg-type]
         lower_dataset_rules(rules) if rules else None,  # type: ignore[arg-type]
     )
 
@@ -159,16 +154,6 @@ class ValidationModel:
         _schema_cache.clear(cls)
 
 
-def _model_family(model: type) -> str | None:
-    families = {
-        family for cls in model.__mro__
-        if (family := vars(cls).get("__licanius_family__")) is not None
-    }
-    if len(families) > 1:
-        raise SchemaError("a model hierarchy can use at most one adapter family")
-    return next(iter(families), None)
-
-
 def _compile(
     model: type, predicates: tuple[RowPredicate | ItemPredicate, ...], dataset_rules: tuple[DatasetRule, ...],
 ) -> CompiledSchema:
@@ -180,8 +165,9 @@ def _compile(
     if type(predicates) is not tuple or type(dataset_rules) is not tuple:
         raise SchemaError("predicates and dataset_rules must be exact tuples")
     resolver = ModelResolver(ValidationModel)
-    binding = _Binder(resolver).model(model)
-    family = _model_family(model)
+    binder = _Binder(resolver)
+    binding = binder.model(model)
+    family = binding.family
     for item in iter_fields(binding):
         if item.family is not None and item.family != family:
             raise SchemaError(
@@ -192,10 +178,20 @@ def _compile(
         while node.kind == "list" and node.item is not None:
             node = node.item
         if node.struct is not None and not node.struct.typed_dict:
-            nested = _model_family(node.struct.model)
+            nested = node.struct.family
             if nested is not None and nested != family:
                 raise SchemaError("a nested model from another adapter family needs an explicit format boundary")
-    schema = CompiledSchema._create(model, binding, predicates, dataset_rules, family)
-    # Lower eagerly so declaration errors surface at compile time.
-    schema._wire(schema._preferred_mode)
-    return schema
+    # Lower every wire mode now, while the classes are at hand, so the snapshot
+    # never re-reads annotations and never keeps a model class alive.
+    preferred: WireMode = "direct" if binding.simple else "canonical"
+    wires: dict[str, _Wire | SchemaError] = {
+        preferred: _Wire(_lower(model, binding, predicates, dataset_rules, resolver, binder, preferred), preferred),
+    }
+    if preferred == "canonical":
+        try:
+            wires["direct"] = _Wire(
+                _lower(model, binding, predicates, dataset_rules, resolver, binder, "direct"), "direct",
+            )
+        except SchemaError as error:
+            wires["direct"] = error
+    return CompiledSchema._create(binding, predicates, dataset_rules, wires)

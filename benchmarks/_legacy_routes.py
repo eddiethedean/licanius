@@ -33,6 +33,11 @@ class Issue:
     def __str__(self) -> str:
         return str(self._source)
 
+    def render_path(self) -> str:
+        from licanius_api._diagnostics import render_issue_path
+
+        return render_issue_path(self.path, self.path_truncated)
+
     def __getattr__(self, name: str) -> Any:
         if name.startswith("__") or name == "_source":
             raise AttributeError(name)
@@ -54,6 +59,14 @@ class Report:
     failure_summary: tuple[lc.FailureCount, ...] | None = None
     unsupported: lc.UnsupportedReason | None = None
     report: Any = field(default=None, compare=False, repr=False)
+
+    def raise_for_errors(self) -> None:
+        """Raise like 0.12, with this legacy report attached to the exception."""
+        try:
+            self.report.raise_for_errors()
+        except lc.LicaniusError as error:
+            error.report = self  # type: ignore[attr-defined]
+            raise
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("__") or name == "report":
@@ -82,13 +95,20 @@ class SchemaReport:
     capacities: tuple[tuple[str, int], ...]
 
 
-def _issue(item: lc.ValidationIssue, flat: bool = True) -> Issue:
+def _issue(item: lc.ValidationIssue, flat: bool = True, fields: tuple[str, ...] = ()) -> Issue:
     code = str(item.code)
     if code in ("extra_field", "invalid_key") and item.source_name is not None:
-        return Issue(item.row, None, item.source_name, code, (*item.path, item.source_name), item.path_truncated, _source=item)
+        # 0.12 attributed a nested extra key to its top-level field.
+        index = item.field_index
+        if index is None and item.path and item.path[0] in fields:
+            index = fields.index(item.path[0])  # type: ignore[arg-type]
+        return Issue(item.row, index, item.source_name, code, (*item.path, item.source_name),
+                     item.path_truncated, _source=item)
     if code == "invalid_row":
         return Issue(item.row, None, None, code, item.path, item.path_truncated, _source=item)
-    path = () if flat and item.path == (item.field,) and item.field is not None else item.path
+    top = item.field is not None and item.path == (item.field,)
+    # 0.12 left flat cells and dataset findings without a path.
+    path = () if top and (flat or str(item.scope) == "dataset") else item.path
     return Issue(
         item.row, item.field_index, item.field, code, path, item.path_truncated,
         item.rule_id, item.component, _source=item,
@@ -96,21 +116,21 @@ def _issue(item: lc.ValidationIssue, flat: bool = True) -> Issue:
 
 
 def _schema_issue(item: lc.ValidationIssue) -> SchemaIssue:
-    name = item.source_name if item.field is None or str(item.code) in ("extra_field",) else item.field
+    name = item.source_name if item.source_name is not None else item.field
     return SchemaIssue(
         str(item.code), name or "", item.field_index, item.source_index,
         item.expected_type, item.actual_type, item.annotation_alias,
     )
 
 
-def report(new: lc.ValidationReport, flat: bool = True) -> Report:
+def report(new: lc.ValidationReport, flat: bool = True, fields: tuple[str, ...] = ()) -> Report:
     if new.status == "unsupported":
         return Report(0, None, (), False, False, 0, (), new.execution.requested_workers, None, (), None,
                       new.unsupported, new)
     if new.stage == "metadata":
         raise _mismatch(new)
     return Report(
-        new.rows_examined, new.error_count, tuple(_issue(item, flat) for item in new.errors), new.valid,
+        new.rows_examined, new.error_count, tuple(_issue(item, flat, fields) for item in new.errors), new.valid,
         new.truncated, new.workspace.managed_bytes, new.workspace.categories,
         new.execution.requested_workers, new.execution.effective_workers, new.execution.simd_backends,
         new.failure_summary, None, new,
@@ -135,17 +155,23 @@ def _options(max_errors: int, memory_budget: int, summarize: bool = False) -> lc
     return lc.ValidationOptions(max_workspace_bytes=memory_budget, max_errors=max_errors, summarize=summarize)
 
 
-def _pair(result: tuple[lc.ValidationReport, Any], flat: bool = True) -> tuple[Report, Any]:
+def _pair(result: tuple[lc.ValidationReport, Any], flat: bool = True,
+          fields: tuple[str, ...] = ()) -> tuple[Report, Any]:
     new, output = result
-    return report(new, flat), output
+    return report(new, flat, fields), output
+
+
+def _fields(schema: Any) -> tuple[str, ...]:
+    compiled = schema if isinstance(schema, lc.CompiledSchema) else schema.compile()
+    return compiled.fields  # type: ignore[no-any-return]
 
 
 def report_for(schema: Any, new: lc.ValidationReport) -> Report:
-    return report(new, _flat(schema))
+    return report(new, _flat(schema), _fields(schema))
 
 
 def pair_for(schema: Any, result: tuple[lc.ValidationReport, Any]) -> tuple[Report, Any]:
-    return _pair(result, _flat(schema))
+    return _pair(result, _flat(schema), _fields(schema))
 
 
 def _flat(schema: Any) -> bool:
@@ -183,8 +209,6 @@ class Legacy:
 
     def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                     max_rows: int | None = None, summarize: bool = False) -> tuple[Report, Any]:
-        if type(rows) is not list:
-            raise lc.UnsupportedInputError("coerce_rows requires an exact list")
         return pair_for(self.schema, lc.records(rows, max_rows=max_rows).normalize(
             self.schema, coerce=True, options=_options(max_errors, memory_budget, summarize),
             names="alias", max_output_bytes=2**62))

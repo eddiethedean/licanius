@@ -20,7 +20,8 @@ from . import _providers
 from ._adapter_protocol import ADAPTER_PROTOCOL, AdapterName
 from ._canonical import Canonicalizer, Finding, JsonFormat, dumps_exact, loads_exact
 from ._errors import (
-    InvalidOptionError, JsonDocumentError, LicaniusError, LimitExceededError, ProducerError, SchemaError,
+    InvalidOptionError, JsonDocumentError, LicaniusError, LimitExceededError, MemoryBudgetError, ProducerError,
+    SchemaError, UnsupportedInputError,
 )
 from ._execution import (
     RawData, Translator, check_data, check_metadata, check_unsupported, raise_failure,
@@ -145,6 +146,12 @@ def _call(execute: Callable[..., object], *args: object) -> object:
     if type(result) is dict:
         raise_failure(result)
     return result
+
+
+def _check_budget(estimate: Callable[[], WorkspaceEstimate], budget: int) -> None:
+    required = estimate().required_bytes
+    if required is not None and required > budget:
+        raise MemoryBudgetError(required, budget)
 
 
 def _reason(adapter: str, operation: ValidationOperation, feature: str,
@@ -419,11 +426,16 @@ def prepare_records(
         {"mode": estimate_mode, "max_errors": req.cap, "summarize": req.summarize}, 1,
     )
     translator = Translator(root, mode)
+    streaming = mode == "direct" and not normalize and not single
 
     def run(source: object) -> object:
+        if not streaming:
+            # Refuse an insufficient budget before materializing or rewriting rows,
+            # as the native kernel does before its first pull on a direct scan.
+            _check_budget(estimate, req.budget)
         if single:
             rows: list[object] = [source]
-        elif mode == "direct" and not normalize:
+        elif streaming:
             rows = source  # type: ignore[assignment]
         else:
             rows = _take_rows(cast(Iterable[object], source), row_limit)
@@ -453,8 +465,7 @@ def prepare_records(
         else:
             # A direct scan lets the native kernel reserve workspace before the
             # first pull and apply the one-extra-pull row ceiling itself.
-            direct = mode == "direct" and not normalize and not single
-            options = {**validate_options, "max_errors": cap, "max_rows": max_rows if direct else None}
+            options = {**validate_options, "max_errors": cap, "max_rows": max_rows if streaming else None}
             execute = _native(schema, mode, adapter, "validate", options)
             assert not isinstance(execute, _Rejected)
             raw = check_data(_call(execute, rows), cap, 1)
@@ -514,7 +525,10 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
 
     def run(source: object) -> object:
         if type(source) is not bytes:
-            raise InvalidOptionError("JSON source must be exact bytes")
+            raise UnsupportedInputError("JSON source must be exact bytes")
+        if normalize:
+            # The output pass needs the larger reservation; refuse it before parsing.
+            _check_budget(estimate, req.budget)
         data = source
         findings: _Findings | None = None
         if mode == "canonical":
@@ -1002,9 +1016,16 @@ def prepare_arrow(
         arrow_schema = getattr(source, "schema", None)
         if arrow_schema is None or not isinstance(arrow_schema, pa.Schema):  # type: ignore[attr-defined]
             return None
-        # Metadata scratch for this pre-check is outside the data-pass budget.
+        # Run the pre-check unbounded, then charge its name lookup on top of the
+        # data-pass reservation, as a scan that meets the mismatch would.
         report = metadata_report(arrow_schema, [], {}, budget=1 << 30)
-        return report if report is not None and not report.valid else None
+        if report is None or report.valid:
+            return None
+        lookup = dict(report.workspace.categories).get("schema_name_lookup", 0)
+        required = estimate().required_bytes
+        if required is not None and required + lookup > req.budget:
+            raise MemoryBudgetError(required + lookup, req.budget)
+        return report
 
     def run(source: object) -> object:
         if metadata:

@@ -236,9 +236,9 @@ def test_nested_json_diagnostic_order_aliases_and_document_key_failures():
         b'"tags":[],"quantities":[]}]'
     )
     report = legacy(schema).validate_json(payload)
+    # The Python name of an aliased field is forbidden; it is not also missing.
     assert [(item.code, item.path) for item in report.errors] == [
-        ("missing_field", ("shipping_address", "postalCode")),
-        ("extra_field", ("shipping_address", "postal_code")),
+        ("forbidden_name", ("shipping_address", "postal_code")),
         ("min_length", ("products",)),
     ]
 
@@ -498,7 +498,7 @@ def test_nested_ordered_text_matches_replay(reversed_keys):
     assert legacy(schema).coerce_json(invalid)[1] is None
     expected = [
         ("min_length", ("addresses", 0, "street")),
-        ("invalid_unicode", ("addresses", 0, "postalCode")),
+        ("invalid_unicode", ("addresses", 0, "postal_code")),
     ]
     for validate in json_routes(schema).values():
         for cap in (0, 1, 2):
@@ -559,8 +559,8 @@ def test_nested_compiled_prefix_preserves_fallback_and_diagnostic_order():
     )
     expected = [
         ("min_length", ("shipping", "street")),
-        ("invalid_unicode", ("shipping", "postalCode")),
-        ("type_mismatch", ("billing_addr", "street")),
+        ("invalid_unicode", ("shipping", "postal_code")),
+        ("type_mismatch", ("billing", "street")),
     ]
     assert legacy(schema).coerce_json(invalid)[1] is None
     for validate in json_routes(schema).values():
@@ -741,7 +741,7 @@ def test_nested_json_short_keys_in_unordered_tail_preserve_diagnostics(alias_wid
 
     invalid = prefix + longer_key + b':0,' + plain_key + b':0,"count":0}}]'
     expected = [
-        ("lower_bound", ("row", alias)),
+        ("lower_bound", ("row", "place")),
         ("lower_bound", ("row", "count")),
         ("extra_field", ("row", alias + "x")),
     ]
@@ -911,7 +911,7 @@ def test_nested_json_preserves_escaped_aliases_and_numeric_tokens_on_replay():
 
     strict = legacy(schema).validate_json(payload.replace(b"-0e0", b"0"))
     issue, = strict.errors
-    assert (issue.code, issue.path) == ("type_mismatch", ("item", 'r"eal'))
+    assert (issue.code, issue.path) == ("type_mismatch", ("item", "real"))
 
 
 def test_nested_json_uses_whole_extra_keys_for_duplicate_checks():
@@ -1115,7 +1115,15 @@ def interrupt(signum, frame):
 schema = Record.compile()
 row = b'{"items":[1,2,3]}'
 payload = b"[" + (row + b",") * 1_000_000 + row + b"]"
-validate = legacy(schema).coerce_json if sys.argv[1] == "output" else legacy(schema).validate_json
+import licanius as lc
+
+def validate(payload, max_errors):
+    options = lc.ValidationOptions(max_errors=max_errors)
+    reader = lc.json(payload)
+    if sys.argv[1] == "output":
+        return reader.normalize(schema, coerce=True, options=options)
+    return reader.validate(schema, options=options)
+
 refs = sys.getrefcount(payload)
 signal.signal(signal.SIGVTALRM, interrupt)
 signal.setitimer(signal.ITIMER_VIRTUAL, 0.02)
@@ -1128,7 +1136,7 @@ else:
 finally:
     signal.setitimer(signal.ITIMER_VIRTUAL, 0)
 assert sys.getrefcount(payload) == refs
-report, output = legacy(schema).coerce_json(b"[" + row + b"]")
+report, output = lc.json(b"[" + row + b"]").normalize(schema, coerce=True)
 assert report.valid and output == [{"items": [1, 2, 3]}]
 """
     result = subprocess.run(

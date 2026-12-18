@@ -46,6 +46,7 @@ Review these behavior changes before switching:
 - `normalize()` returns Python names by default. Pass `names="alias"` for output that revalidates against the same model.
 - Normalized records are always fresh containers. 0.12 copy-on-write output could share unchanged dicts and lists with the input.
 - Extra keys report `extra_field` at row scope with `source_name`. `report.workspace.managed_bytes` replaces `report.managed_bytes`, and `report.execution` holds worker and SIMD details.
+- With multiple bases, the winning field declaration follows normal Python MRO. In 0.12 the first direct base that exposed a field supplied it, even when a later base overrode it.
 - Records and JSON return an unsupported report for ordered dataset rules. JSON returns one for `summarize=True`.
 
 ```python

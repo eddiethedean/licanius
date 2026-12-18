@@ -60,7 +60,8 @@ def test_host_nested_parity_and_atomicity():
         report, rows = legacy(schema).coerce_rows(source)
         assert report.valid
         assert rows == legacy(schema).coerce_json(json_bytes(source))[1]
-    assert rows[1] is source[1] and rows[0] is not source[0]
+    # 0.13 normalization always returns fresh containers.
+    assert rows[1] == source[1] and rows[1] is not source[1] and rows[0] is not source[0]
     assert rows[0]["entries"][0]["posted"] == datetime(1970, 1, 1, microsecond=1, tzinfo=timezone.utc)
     assert rows[0]["entries"][0]["posted"].tzinfo is timezone.utc
     assert rows[0]["entries"][0]["amount"].as_tuple() == Decimal("-0.05").as_tuple()
@@ -140,7 +141,7 @@ def test_output_budget_bitmap_and_estimate():
         legacy(schema).coerce_arrow_text(Untouched(), text_sources=mapping, max_batches=1,
                                  max_output_bytes=4, memory_budget=plan.required_bytes - 1)
     with pytest.raises(lc.InvalidOptionError):
-        legacy(schema).validate_arrow_text(Untouched(), text_sources={"v": lc.Utf8()})
+        legacy(schema).validate_arrow_text(Untouched(), text_sources={"v": lc.UInt8})
 
 
 def test_arrow_rich_ledger_exact_and_host_range():
@@ -203,14 +204,15 @@ def test_missing_pyarrow_is_checked_before_export():
 import sys
 sys.modules["pyarrow"] = None
 import licanius as lc
+import licanius_arrow as lca
 class Model(lca.Model):
     v: lc.Bool
 class Source:
     def __arrow_c_stream__(self):
         raise AssertionError("Arrow producer accessed")
 try:
-    legacy(Model.compile()).coerce_arrow_text(Source(), text_sources={"v": lc.Utf8},
-                                     max_output_bytes=0, max_batches=0)
+    lc.arrow(Source(), text_sources={"v": lc.Utf8}, max_batches=0).normalize(
+        Model, coerce=True, max_output_bytes=0)
 except ImportError:
     pass
 else:
@@ -390,8 +392,8 @@ def test_producer_import_error_is_bounded(protocol, materialize):
 
 @pytest.mark.parametrize("mode", ["arrow_text", "arrow_text_output"])
 @pytest.mark.parametrize("mapping", [
-    None, {}, {"v": lc.Utf8()}, {"v": lc.UInt8}, {"missing": lc.Utf8},
-    {1: lc.Utf8}, type("MappingSubclass", (dict,), {})({"v": lc.Utf8}),
+    # 0.13 settings accept any mapping and descriptor instances such as lc.Utf8().
+    None, {}, {"v": lc.UInt8}, {"missing": lc.Utf8}, {1: lc.Utf8}, {"v": lca.LargeBinary},
 ])
 def test_workspace_rejects_invalid_text_source_mapping(mode, mapping):
     with pytest.raises(lc.InvalidOptionError):
@@ -405,7 +407,7 @@ def test_report_workspace_and_mapping_snapshot_before_export():
         value: Annotated[lc.UInt64, lc.Alias("External Name")]
 
     schema = Model.compile()
-    sources = {"External Name": lc.Utf8}
+    sources = {"value": lc.Utf8}  # text_sources use Python names in 0.13
     batch = pa.record_batch([pa.array(["9007199254740993"])], names=["External Name"])
 
     class Source:
@@ -413,7 +415,7 @@ def test_report_workspace_and_mapping_snapshot_before_export():
 
         def __arrow_c_array__(self):
             self.exports += 1
-            sources["External Name"] = lca.LargeUtf8
+            sources["value"] = lca.LargeUtf8
             return batch.__arrow_c_array__()
 
     source = Source()
