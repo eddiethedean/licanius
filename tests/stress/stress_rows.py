@@ -8,9 +8,10 @@ from typing import Annotated
 
 import pytest
 
+import licanius as lc
 from licanius import (
     Bool, FailureCount, Ge, Int64, LimitExceededError, MemoryBudgetError, MultipleOf, UInt64,
-    ValidationError, ValidationIssue, ValidationModel,
+    ValidationError, ValidationModel, ValidationOptions,
 )
 
 from stress_oracle import assert_report, periodic_failures
@@ -33,11 +34,21 @@ ROW_CASES = (
 )
 
 
+def options(cap, budget=None):
+    if budget is None:
+        return ValidationOptions(max_errors=cap, summarize=True)
+    return ValidationOptions(max_errors=cap, summarize=True, max_workspace_bytes=budget)
+
+
+def estimate_rows(schema, cap, operation="validate", coerce=False):
+    return lc.records([]).estimate_workspace(schema, operation=operation, coerce=coerce, options=options(cap))
+
+
 def row_report(row_count, cap):
     schema = StressRow.compile()
-    estimate = schema.estimate_workspace(mode="rows", max_errors=cap, summarize=True)
+    estimate = estimate_rows(schema, cap)
     rows = (row for row, _ in islice(cycle(ROW_CASES), row_count))
-    report = schema.validate_rows(rows, max_errors=cap, summarize=True, memory_budget=estimate.required_bytes)
+    report = lc.records(rows).validate(schema, options=options(cap, estimate.required_bytes))
     return report, estimate
 
 
@@ -48,13 +59,13 @@ def test_million_row_stream_keeps_exact_totals_and_fixed_workspace(cap):
         report, estimate = row_report(row_count, cap)
         prefix, summary = periodic_failures(pattern, [(0, row_count)], cap)
         assert_report(report, row_count, prefix, summary, estimate)
-        assert report.requested_workers == report.effective_workers == 1
-        assert report.simd_backends == ()
+        assert report.execution.requested_workers == report.execution.effective_workers == 1
+        assert report.execution.simd_backends == ()
 
 
 def test_row_stream_budget_rejection_and_single_limit_probe():
     schema = StressRow.compile()
-    estimate = schema.estimate_workspace(mode="rows", max_errors=0, summarize=True)
+    estimate = estimate_rows(schema, 0)
     pulls = 0
     limit = 300_007
 
@@ -70,13 +81,11 @@ def test_row_stream_budget_rejection_and_single_limit_probe():
             pytest.fail("row producer was touched during budget preflight")
 
     with pytest.raises(MemoryBudgetError) as budget:
-        schema.validate_rows(Untouched(), max_errors=0, summarize=True, memory_budget=estimate.required_bytes - 1)
+        lc.records(Untouched()).validate(schema, options=options(0, estimate.required_bytes - 1))
     assert budget.value.required_bytes == estimate.required_bytes
 
     with pytest.raises(LimitExceededError) as caught:
-        schema.validate_rows(
-            rows(), max_rows=limit, max_errors=0, summarize=True, memory_budget=estimate.required_bytes,
-        )
+        lc.records(rows(), max_rows=limit).validate(schema, options=options(0, estimate.required_bytes))
     assert (caught.value.limit_name, caught.value.limit) == ("max_rows", limit)
     assert pulls == limit + 1
 
@@ -90,21 +99,24 @@ def test_large_normalization_preserves_sources_after_success_and_late_failure():
     source = [unchanged if i % 3 else {**changed, "id": str(i + 1)} for i in range(row_count)]
     original = source.copy()
     before = [row.copy() for row in source]
-    estimate = schema.estimate_workspace(mode="rows_output", max_errors=1, summarize=True)
-    options = dict(max_errors=1, summarize=True, memory_budget=estimate.required_bytes)
+    estimate = estimate_rows(schema, 1, operation="normalize", coerce=True)
+    budget = options(1, estimate.required_bytes)
+
+    def normalize(rows, opts):
+        return lc.records(rows).normalize(schema, coerce=True, options=opts)
 
     with pytest.raises(MemoryBudgetError):
-        schema.coerce_rows(source, **{**options, "memory_budget": estimate.required_bytes - 1})
-    report, output = schema.coerce_rows(source, **options)
+        normalize(source, options(1, estimate.required_bytes - 1))
+    report, output = normalize(source, budget)
     assert_report(report, row_count, (), (), estimate)
     assert output is not source and len(output) == row_count
+    # 0.13 normalization always returns fresh rows in model order.
     for i, (row, normalized) in enumerate(zip(source, output, strict=True)):
+        assert normalized is not row
         if i % 3:
-            assert normalized is row
+            assert normalized == row
         else:
-            assert normalized is not row
             assert normalized == {"id": i + 1, "amount": -6, "active": False}
-            assert all(a is b for a, b in zip(normalized, row, strict=True))
     assert all(row is old for row, old in zip(source, original, strict=True))
     assert source == before
 
@@ -114,11 +126,11 @@ def test_large_normalization_preserves_sources_after_success_and_late_failure():
     before[failure_row] = source[failure_row].copy()
     del output
     unchanged_references = sys.getrefcount(unchanged)
-    report, output = schema.coerce_rows(source, **options)
+    report, output = normalize(source, budget)
     assert output is None
     assert_report(
         report, row_count,
-        (ValidationIssue(failure_row, 0, "id", "out_of_range"),),
+        ((failure_row, 0, "id", "out_of_range"),),
         (FailureCount(0, "id", "out_of_range", 1),), estimate,
     )
     assert sys.getrefcount(unchanged) == unchanged_references
@@ -144,7 +156,7 @@ def test_spawned_row_scans_keep_returning_reports_after_large_failures():
     pattern = tuple(failures for _, failures in ROW_CASES)
     row_count = 300_007
     prefix, summary = periodic_failures(pattern, [(0, row_count)], 1)
-    estimate = StressRow.compile().estimate_workspace(mode="rows", max_errors=1, summarize=True)
+    estimate = estimate_rows(StressRow.compile(), 1)
     context = get_context("spawn")
     with ProcessPoolExecutor(
         max_workers=2, mp_context=context, initializer=initialize_child, initargs=(context.Barrier(2),),
