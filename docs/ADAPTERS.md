@@ -1,15 +1,15 @@
 ---
 tags:
-  - Planned work
+  - Archive
 search:
   boost: 0.25
 ---
 
 # Phase 0.12 architecture redesign
 
-**Approved planning direction.** One format-independent validation engine defines rule semantics. A pure Python interface coordinates independently packaged adapters. Every adapter uses the same public report contract. [Phase 0.12](../ROADMAP.md#0120--validation-engine-and-python-adapters) covers this redesign and migration of the existing formats. The release branch builds the split candidate. Release qualification and publication remain pending.
+**Historical 0.12 design.** One format-independent validation engine defines rule semantics. A pure Python interface coordinates independently packaged adapters. Every adapter uses the same public report contract. [Phase 0.12](../ROADMAP.md#0120--validation-engine-and-python-adapters) covers this redesign and migration of the existing formats. See the [tagged 0.12.2 API](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/API.md) for shipped behavior. The [0.13 design](READERS.md) replaces the schema-first interface.
 
-Define an internal, immutable schema description now. [Phase 0.13](../ROADMAP.md#0130--portable-validation-contracts) adds the runtime descriptor compiler and portable artifact format. [Phase 0.14](../ROADMAP.md#0140--nodejs-arrow-validation) adds Node.js. Keep new formats, new Arrow layouts and public plugin discovery outside 0.12.
+Define an internal, immutable schema description now. [Phase 0.14](../ROADMAP.md#0140--portable-validation-contracts) adds the runtime descriptor compiler and portable artifact format. [Phase 0.15](../ROADMAP.md#0150--nodejs-arrow-validation) adds Node.js. Keep new formats, new Arrow layouts and public plugin discovery outside 0.12.
 
 ## Compatibility decisions
 
@@ -175,7 +175,7 @@ Use structural protocols so adapters satisfy the contracts without importing `li
 
 In 0.12, retain schema examples, exact literal and layout parameters, capability decisions and independent expected reports. The internal description can evolve without promising a serialized layout. No artifact exporter, loader or public runtime descriptor compiler ships in this phase.
 
-In [0.13](CONTRACT.md#portable-contracts-013), lower equivalent class, runtime and loaded declarations to the same description. Version the artifact independently of the adapter protocol. Exclude prepared plans, package lists and native handles. Gate 13B retains the installed export and hash for the unchanged Python and Node.js fixture in 14D.
+In [0.13](READERS.md), retain the resolved reader-first model examples and projection semantics. In [0.14](CONTRACT.md#portable-contracts-014), lower equivalent class, runtime and loaded declarations to the same description. Version the artifact independently of the adapter protocol. Exclude prepared plans, package lists and native handles. Gate 14B retains the installed export and hash for the unchanged Python and Node.js fixture in 15D.
 
 ## Publishable Rust libraries
 

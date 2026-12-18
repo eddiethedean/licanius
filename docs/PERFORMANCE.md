@@ -43,8 +43,9 @@ Use the [phase workflow table](../ROADMAP.md#planning-and-evidence-for-remaining
 - In 0.10, use the [1M-order Arrow workload](phases/0.10.md#6-primary-benchmark-and-regression-controls) with four products per order and 244 sparse item failures. Time a complete report and measure the incremental predicate cost and matched 0.9.0 regression controls separately.
 - In 0.11, use the [1M-event Arrow stream](phases/0.11.md#6-primary-benchmark-and-regression-controls) with 244 sequence gaps and 15 group-sum findings. Measure total call latency, fixed managed reservations as group counts grow, and matched 0.10.0 controls separately.
 - In 0.12, use the same 1M logical orders with sparse quantity failures in records, Arrow and raw JSON. Compare each installed adapter with its corresponding installed 0.11 route. Time import, compilation, first report and repeated validation separately. Include capability preparation in the first report. Record base and combined installation sizes, native module loading and process memory alongside managed reservations. [Adapter gates](ADAPTERS.md#migration-and-acceptance-gates)
-- In 0.13, measure from portable artifact bytes to the first verified report. Record loading, plan preparation and repeated execution separately. Check equivalent class and runtime declarations on the same inputs.
-- In 0.14, measure from the caller's existing Arrow JS table to a verified report. Include encoding, copying or decoding inside that boundary where the public path performs them. Measure existing IPC bytes as a separate route with equivalent findings.
+- In 0.13, compare those orders on the same installed 0.12.2 and candidate routes. Separate first use, warm sessions, reopening, explicit compilation, projection and embedded JSON decoding in records. Follow [13D](phases/0.13.md#p08--resource-and-performance-evidence) for controls and unmatched cases.
+- In 0.14, measure from portable artifact bytes to the first verified report. Record loading, plan preparation and repeated execution separately. Check equivalent class and runtime declarations on the same inputs.
+- In 0.15, measure from the caller's existing Arrow JS table to a verified report. Include encoding, copying or decoding inside that boundary where the public path performs them. Measure existing IPC bytes as a separate route with equivalent findings.
 - For all routes, keep managed validation scratch, source and producer memory, retained output and sampled RSS distinct. Use existing regression policy and an independent oracle before interpreting speed or memory differences.
 
 ## Baselines and comparability
@@ -338,7 +339,7 @@ The [0.4.0 benchmark results](BENCHMARKS.md#encoded-arrow-and-large-reports) com
 ## Arrow conversion fixtures
 
 - For 9C, encode equivalent date, timestamp and fixed-scale decimal test values as Python strings, JSON strings and Arrow UTF-8. Use exact coefficients and independently authored expected representations. Include date boundaries, timezone and unit edge cases, overflow and malformed tokens. Pair an exact microsecond timestamp on all routes with a sub-microsecond case that preserves nanoseconds in Arrow and fails on routes returning `datetime`. Separate report-only costs from retained normalized output.
-- For 15C, pair offset-based text and binary with view input over the same logical values. Include inline and referenced spans, shared references, unique and repeated tokens, and sparse and dense failures. Compare exact reports and typed conversion outputs where supported. Measure from caller input and account for producer copies, retained output, managed scratch and sampled RSS separately.
+- For 16C, pair offset-based text and binary with view input over the same logical values. Include inline and referenced spans, shared references, unique and repeated tokens, and sparse and dense failures. Compare exact reports and typed conversion outputs where supported. Measure from caller input and account for producer copies, retained output, managed scratch and sampled RSS separately.
 
 ## Proposed FastAPI HTTP benchmark protocol
 

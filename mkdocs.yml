@@ -131,6 +131,15 @@ nav:
           - Documentation: docs/DOCUMENTATION.md
       - Roadmap and engineering proposals:
           - Roadmap: ROADMAP.md
+          - Phase 0.13 reader-first API: docs/READERS.md
+          - Phase 0.13 implementation plan: docs/phases/0.13.md
+          - Reader API follow-ups:
+              - Application settings: docs/phases/application-settings.md
+              - Advanced format composition: docs/phases/format-composition.md
+              - Standalone formats: docs/phases/standalone-formats.md
+              - Custom decoders: docs/phases/custom-decoders.md
+              - Collection builders: docs/phases/decoder-builders.md
+              - Adapter extensions: docs/phases/adapter-extensions.md
           - Phase 0.12 architecture redesign: docs/ADAPTERS.md
           - Phase 0.12 implementation plan: docs/phases/0.12.md
           - Phase 0.12 migration baseline: docs/phases/0.12-baseline.md
