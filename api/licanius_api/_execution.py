@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from sys import maxsize
-from typing import TYPE_CHECKING, NoReturn, TypeGuard
+from typing import TYPE_CHECKING, NoReturn, TypeGuard, cast
 
 from . import _diagnostics, _providers
 from ._errors import (
@@ -145,7 +145,7 @@ def check_data(value: object, cap: int, workers: int) -> RawData:
             total += bucket[3]
         if total != count:
             _invalid("summary count")
-    return RawData(rows, count, issues, managed, capacities, effective, backends, summary)  # type: ignore[arg-type]
+    return RawData(rows, count, issues, managed, capacities, effective, backends, summary)
 
 
 def check_metadata(value: object, cap: int) -> RawMetadata:
@@ -185,7 +185,7 @@ def check_unsupported(value: object) -> tuple[str, tuple[str | int, ...] | None,
         return None
     if not _code(feature) or (path is not None and not _path(path)) or (rule_id is not None and not _text(rule_id, 64)):
         _invalid("unsupported reason")
-    return feature, path, rule_id  # type: ignore[return-value]
+    return feature, path, rule_id
 
 
 def raise_failure(value: object) -> None:
@@ -213,11 +213,11 @@ def raise_failure(value: object) -> None:
     elif code == "count_overflow":
         error = CountOverflowError(text)
     elif code == "memory_budget" and type(detail) is tuple and len(detail) == 2:
-        error = MemoryBudgetError(detail[0], detail[1])  # type: ignore[arg-type]
+        error = MemoryBudgetError(detail[0], detail[1])
     elif code == "limit" and type(detail) is tuple and len(detail) == 2:
-        error = LimitExceededError(detail[0], detail[1])  # type: ignore[arg-type]
+        error = LimitExceededError(detail[0], detail[1])
     elif code == "json_document" and type(detail) is tuple and len(detail) == 2:
-        error = JsonDocumentError(detail[0], detail[1])  # type: ignore[arg-type]
+        error = JsonDocumentError(detail[0], detail[1])
     else:
         error = AdapterProtocolError("invalid adapter failure")
     raise error from cause
@@ -262,7 +262,7 @@ class Translator:
             if struct is None:
                 output.append(segment)  # type: ignore[arg-type]
                 continue
-            binding = struct.wire_names(self.mode).get(segment)  # type: ignore[arg-type]
+            binding = struct.wire_names(self.mode).get(segment)  # type: ignore[call-overload]
             if binding is None:
                 output.append(segment)  # type: ignore[arg-type]
                 struct = None
@@ -279,12 +279,12 @@ class Translator:
 
     def issue(self, item: tuple[object, ...], row_offset: int = 0) -> ValidationIssue:
         row, index, name, code_text = item[:4]
-        wire_path = item[4] if len(item) >= 6 else None
+        wire_path = cast("tuple[object, ...] | None", item[4]) if len(item) >= 6 else None
         truncated = bool(item[5]) if len(item) >= 6 else False
         component = item[6] if len(item) >= 7 else None
         rule_id = item[7] if len(item) == 8 else None
         try:
-            code = DiagnosticCode(code_text)
+            code = DiagnosticCode(cast(str, code_text))
         except ValueError:
             _invalid(f"unknown diagnostic code {code_text!r}")
         global_row = row + row_offset  # type: ignore[operator]
@@ -304,16 +304,16 @@ class Translator:
         if code in _PREDICATES:
             if wire_path and python_name is not None:
                 return self._make(DiagnosticScope.ITEM, code, global_row, python_name, index,  # type: ignore[arg-type]
-                                  self.path(wire_path), truncated, rule_id=rule_id)  # type: ignore[arg-type]
-            return self._make(DiagnosticScope.ROW, code, global_row, None, None, (), truncated, rule_id=rule_id)  # type: ignore[arg-type]
+                                  self.path(wire_path), truncated, rule_id=rule_id)
+            return self._make(DiagnosticScope.ROW, code, global_row, None, None, (), truncated, rule_id=rule_id)
         if code in _DATASET_UNBOUND:
-            return self._make(DiagnosticScope.DATASET, code, global_row, None, None, (), truncated, rule_id=rule_id)  # type: ignore[arg-type]
+            return self._make(DiagnosticScope.DATASET, code, global_row, None, None, (), truncated, rule_id=rule_id)
         scope = DiagnosticScope.DATASET if code in _DATASET_FIELD else DiagnosticScope.FIELD
         if python_name is None:
             _invalid("field finding without a field binding")
         path = self.path(wire_path) if wire_path else (python_name,)
         return self._make(scope, code, global_row, python_name, index, path, truncated,  # type: ignore[arg-type]
-                          rule_id=rule_id, component=component)  # type: ignore[arg-type]
+                          rule_id=rule_id, component=component)
 
     def _make(
         self, scope: DiagnosticScope, code: DiagnosticCode, row: int | None, field: str | None,
@@ -333,14 +333,14 @@ class Translator:
         )
 
     def schema_issue(self, item: dict[str, object], aliases: tuple[str | None, ...]) -> ValidationIssue:
-        code = DiagnosticCode(item["code"])
+        code = DiagnosticCode(cast(str, item["code"]))
         index = item["declaration_index"]
         source = item["name"]
         source_index = item["source_index"]
         if code is DiagnosticCode.EXTRA_FIELD or (code is DiagnosticCode.DUPLICATE_FIELD and index is None):
             return self._make(
                 DiagnosticScope.SCHEMA, code, None, None, None, (), False,
-                source_name=self.source_names.get(source, source), source_index=source_index,  # type: ignore[arg-type]
+                source_name=self.source_names.get(source, source), source_index=source_index,  # type: ignore[call-overload]
             )
         python_name = self.field_name(index)
         if python_name is None:
@@ -348,7 +348,7 @@ class Translator:
         alias = aliases[index] if code is DiagnosticCode.PHYSICAL_TYPE and type(index) is int and index < len(aliases) else None
         return self._make(
             DiagnosticScope.SCHEMA, code, None, python_name, index, (python_name,), False,  # type: ignore[arg-type]
-            source_name=None if code is DiagnosticCode.MISSING_FIELD else self.source_names.get(source, source),  # type: ignore[arg-type]
+            source_name=None if code is DiagnosticCode.MISSING_FIELD else self.source_names.get(source, source),  # type: ignore[call-overload]
             source_index=None if code is DiagnosticCode.MISSING_FIELD else source_index,
             expected_type=item["expected_type"], actual_type=item["actual_type"], annotation_alias=alias,
         )

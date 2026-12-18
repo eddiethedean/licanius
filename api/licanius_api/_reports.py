@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, NoReturn, cast
 
 from ._errors import (
     AdapterProtocolError, InvalidOptionError, SchemaMismatchError, UnsupportedOperationError,
@@ -137,6 +137,7 @@ class ValidationIssue:
     source_name: str | None
     source_index: int | None
     annotation_alias: str | None
+    _description: object
 
     def __init__(self, *_: object, **__: object) -> None:
         raise TypeError("ValidationIssue instances are created by readers")
@@ -230,8 +231,8 @@ def _restore_issue(values: tuple[object, ...], description: object) -> Validatio
     if type(values) is not tuple or len(values) != len(_ISSUE_SLOTS):
         raise ValueError("invalid serialized ValidationIssue")
     data = dict(zip(_ISSUE_SLOTS, values))
-    scope = DiagnosticScope(data.pop("scope"))
-    code = DiagnosticCode(data.pop("code"))
+    scope = DiagnosticScope(cast(str, data.pop("scope")))
+    code = DiagnosticCode(cast(str, data.pop("code")))
     _check_issue(scope, code, data)
     from ._messages import RuleDescription
 
@@ -429,7 +430,7 @@ def _restore_report(values: tuple[object, ...]) -> ValidationReport:
     if type(values) is not tuple or len(values) != len(_REPORT_SLOTS) + 1:
         raise ValueError("invalid serialized ValidationReport")
     operation, stage, rows, errors, summary, execution, workspace, result = values
-    operation = ValidationOperation(operation)
+    operation = ValidationOperation(cast(str, operation))
     if type(execution) is not ExecutionStats or type(workspace) is not WorkspaceUsage:
         raise ValueError("invalid serialized ValidationReport")
     if type(errors) is not tuple or any(type(item) is not ValidationIssue for item in errors):
@@ -441,7 +442,7 @@ def _restore_report(values: tuple[object, ...]) -> ValidationReport:
             operation, result, requested_workers=execution.requested_workers,
             limit_bytes=workspace.limit_bytes,
         )
-    stage = ValidationStage(stage)
+    stage = ValidationStage(cast(str, stage))
     if type(result) is not int or type(rows) is not int:
         raise ValueError("invalid serialized ValidationReport")
     cap = len(errors) if result > len(errors) else max(len(errors), 1 << 32)

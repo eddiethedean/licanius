@@ -44,7 +44,7 @@ def scalar_cost(value: object) -> int:
     if value is None or kind is bool or kind is int or kind is float:
         return SMALL_SCALAR
     if kind is str:
-        return TEXT_BASE + len(value.encode("utf-8", "surrogatepass"))  # type: ignore[union-attr]
+        return TEXT_BASE + len(value.encode("utf-8", "surrogatepass"))  # type: ignore[attr-defined]
     if kind is bytes:
         return TEXT_BASE + len(value)  # type: ignore[arg-type]
     if kind is _decimal.Decimal:

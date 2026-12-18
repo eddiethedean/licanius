@@ -7,10 +7,10 @@ import decimal as _decimal
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Annotated, Literal, NamedTuple, Self, cast
 
-from ._errors import SchemaError
-from ._field import Alias, Field, Nullable, _EMPTY, _Extend, _Exclude, _SimpleType, exclude, extend
+from ._errors import SchemaError as SchemaError
+from ._field import Alias, Field, Nullable as Nullable, _EMPTY, _Extend, _Exclude, _SimpleType, exclude, extend
 from ._exact import (
-    Coefficient, Component, Date32, Date64, DayTimeInterval,
+    Coefficient, Component as Component, Date32, Date64, DayTimeInterval,
     Decimal32 as _Decimal32, Decimal64 as _Decimal64, Decimal128 as _Decimal128,
     Decimal256 as _Decimal256, Duration as _DurationMarker, MonthDayNanoInterval,
     Ticks, Time32 as _Time32Marker, Time64 as _Time64Marker, Timestamp as _TimestampMarker,
@@ -243,6 +243,8 @@ class List(Field):
 
     __slots__ = ("item",)
 
+    item: object
+
     def __init__(self, item: object) -> None:
         object.__setattr__(self, "item", item)
 
@@ -262,6 +264,7 @@ class Struct(Field):
     """A nested model or required-key TypedDict."""
 
     __slots__ = ("model",)
+    model: type
 
     def __init__(self, model: type) -> None:
         object.__setattr__(self, "model", model)

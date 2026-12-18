@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import typing
 from dataclasses import dataclass, field
-from typing import Annotated, Literal, get_args, get_origin
+from typing import Annotated, Any, Literal, get_args, get_origin
 
 from ._errors import SchemaError
 from ._model import ExtraPolicy, ModelResolver, ResolvedModel
@@ -92,9 +92,9 @@ def _strip(annotation: object) -> tuple[object, bool]:
                 nullable = True
             continue
         if origin in (typing.Union, typing.get_origin(int | None)):
-            args = [arg for arg in get_args(annotation) if arg is not type(None)]
-            if len(args) == 1:
-                annotation = args[0]
+            members = [arg for arg in get_args(annotation) if arg is not type(None)]
+            if len(members) == 1:
+                annotation = members[0]
                 nullable = True
                 continue
         if origin in (typing.Required, typing.NotRequired):
@@ -306,7 +306,7 @@ def translate_predicates(root: StructBinding, predicates: tuple[object, ...], mo
             raise SchemaError("predicate paths require FieldRef")
         return FieldRef(*translate_reference(scope, value.segments, mode))
 
-    def expression(scope: StructBinding, value: object) -> object:
+    def expression(scope: StructBinding, value: object) -> Any:
         if type(value) is Compare:
             return Compare(ref(scope, value.left), value.op, ref(scope, value.right))
         if type(value) is AllOf:
@@ -314,18 +314,18 @@ def translate_predicates(root: StructBinding, predicates: tuple[object, ...], mo
         if type(value) is AnyOf:
             return AnyOf(*(expression(scope, child) for child in value.expressions))
         if type(value) is Not:
-            return Not(expression(scope, value.expression))  # type: ignore[arg-type]
+            return Not(expression(scope, value.expression))
         return value
 
     output: list[object] = []
     for predicate in predicates:
         if type(predicate) is RowPredicate:
-            output.append(RowPredicate(predicate.rule_id, expression(root, predicate.expression), on_null=predicate.on_null))  # type: ignore[arg-type]
+            output.append(RowPredicate(predicate.rule_id, expression(root, predicate.expression), on_null=predicate.on_null))
         elif type(predicate) is ItemPredicate:
             scope = ref(root, predicate.scope)
             if type(predicate.scope) is FieldRef:
                 item_scope = _struct_at(root, predicate.scope.segments)
-            output.append(ItemPredicate(predicate.rule_id, scope, expression(item_scope, predicate.expression), on_null=predicate.on_null))  # type: ignore[arg-type]
+            output.append(ItemPredicate(predicate.rule_id, scope, expression(item_scope, predicate.expression), on_null=predicate.on_null))
         else:
             output.append(predicate)
     return tuple(output)
@@ -347,8 +347,8 @@ def translate_dataset_rules(root: StructBinding, rules: tuple[object, ...], mode
 
     output: list[object] = []
     for rule in rules:
-        if type(rule) in (Monotonic, SequenceStep):
-            output.append(replace(rule, field=ref(rule.field)))  # type: ignore[type-var]
+        if isinstance(rule, (Monotonic, SequenceStep)) and type(rule) in (Monotonic, SequenceStep):
+            output.append(replace(rule, field=ref(rule.field)))  # type: ignore[arg-type]
         elif type(rule) is GroupCount:
             by = tuple(ref(key) for key in rule.by) if type(rule.by) is tuple else rule.by
             output.append(replace(rule, by=by))  # type: ignore[arg-type]

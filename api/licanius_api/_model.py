@@ -62,7 +62,7 @@ def _split_annotation(name: str, annotation: object) -> tuple[object, Alias | No
         raise SchemaError(f"field {name!r} declares more than one alias")
     rest = tuple(lower_metadata(item) for item in args[1:] if not isinstance(item, Alias))
     _reject_nested_alias(name, args[0])
-    stripped = Annotated[(args[0], *rest)] if rest else args[0]  # type: ignore[valid-type]
+    stripped = Annotated[(args[0], *rest)] if rest else args[0]
     return stripped, aliases[0] if aliases else None
 
 
@@ -119,7 +119,7 @@ def _append_rules(name: str, definition: FieldDef, rules: tuple[object, ...]) ->
     for rule in rules:
         if isinstance(rule, (Alias, Field, _Extend, _Exclude)):
             raise SchemaError(f"extend() for {name!r} accepts constraints only")
-    annotation = Annotated[(definition.annotation, *(lower_metadata(rule) for rule in rules))]  # type: ignore[valid-type]
+    annotation = Annotated[(definition.annotation, *(lower_metadata(rule) for rule in rules))]  # type: ignore[name-defined]
     return FieldDef(annotation, definition.alias, definition.format, definition.format_set, definition.family)
 
 

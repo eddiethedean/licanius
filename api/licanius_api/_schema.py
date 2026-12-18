@@ -37,6 +37,8 @@ class CompiledSchema:
         "_wires", "_family", "__weakref__",
     )
 
+    _model_name: str
+    _fields: tuple[str, ...]
     _binding: StructBinding
     _predicates: tuple[RowPredicate | ItemPredicate, ...]
     _dataset_rules: tuple[DatasetRule, ...]
@@ -75,7 +77,7 @@ class CompiledSchema:
     @property
     def fields(self) -> tuple[str, ...]:
         """Active top-level Python field names in model order."""
-        return self._fields  # type: ignore[no-any-return]
+        return self._fields
 
     def __repr__(self) -> str:
         return f"CompiledSchema({self._model_name}, fields={self.fields!r})"
@@ -122,7 +124,7 @@ class ValidationModel:
     __licanius_family__: str | None = None
 
     def __init_subclass__(cls, *, extra: Literal["forbid", "ignore"] | None = None, **kwargs: object) -> None:
-        super().__init_subclass__(**kwargs)  # type: ignore[arg-type]
+        super().__init_subclass__(**kwargs)
         if extra is not None and (type(extra) is not str or extra not in ("forbid", "ignore")):
             raise SchemaError("extra must be 'forbid' or 'ignore'")
         type.__setattr__(cls, "__licanius_extra__", extra)

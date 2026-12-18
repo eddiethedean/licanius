@@ -204,7 +204,7 @@ def loads_exact(data: bytes) -> object:
 def dumps_exact(value: object) -> str:
     """Encode a decoded document, writing preserved number tokens unchanged."""
     parts: list[str] = []
-    encode = _json.encoder.encode_basestring_ascii  # type: ignore[attr-defined]
+    encode = _json.encoder.encode_basestring_ascii
 
     def write(item: object) -> None:
         if isinstance(item, _Token):
