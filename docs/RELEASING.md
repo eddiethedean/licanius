@@ -40,7 +40,7 @@ Download the `release-distributions` artifact from the candidate's CI run. The c
 ```sh
 python scripts/adapter_release.py check ./release-distributions --out ./review-manifest.json
 python -m venv .venv
-.venv/bin/python -m pip install --no-index --find-links ./release-distributions 'licanius[json]==0.12.1'
+.venv/bin/python -m pip install --no-index --find-links ./release-distributions 'licanius[json]==0.12.2'
 ```
 
 Use `.venv\Scripts\python.exe` on Windows. For an Arrow producer that uses the C Data or C Stream interface, add the matching `licanius-arrow` wheel. Before installing the combined extra offline, add the PyArrow wheel for the review interpreter and platform. [Adapter installation selections](guide/MIGRATIONS.md#upgrade-from-0110)

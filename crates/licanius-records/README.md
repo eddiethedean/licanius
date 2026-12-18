@@ -18,4 +18,4 @@ schema = Reading.compile()
 assert schema.records.validate_one({"value": 1}).valid
 ```
 
-Records validation works without Arrow or PyArrow. See the [records guide](https://licanius.readthedocs.io/en/v0.12.1/docs/guide/ROWS/) for supported inputs and explicit conversion.
+Records validation works without Arrow or PyArrow. See the [records guide](https://licanius.readthedocs.io/en/v0.12.2/docs/guide/ROWS/) for supported inputs and explicit conversion.

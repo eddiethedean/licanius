@@ -14,10 +14,10 @@ name = "_json_native"
 crate-type = ["cdylib"]
 
 [dependencies]
-licanius-engine = { path = "../licanius-engine", version = "=0.12.1" }
-licanius-pyo3 = { path = "../licanius-pyo3", version = "=0.12.1" }
+licanius-engine = { path = "../licanius-engine", version = "=0.12.2" }
+licanius-pyo3 = { path = "../licanius-pyo3", version = "=0.12.2" }
 pyo3 = "=0.29.0"
 simdutf8 = "=0.1.5"
 
 [dev-dependencies]
-licanius-engine = { path = "../licanius-engine", version = "=0.12.1", features = ["capture-index-test"] }
+licanius-engine = { path = "../licanius-engine", version = "=0.12.2", features = ["capture-index-test"] }
