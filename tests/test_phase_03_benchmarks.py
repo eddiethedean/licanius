@@ -179,7 +179,7 @@ def test_benchmark_snapshot_uses_wheel_source_even_with_stale_bytecode(benchmark
     module.write_text("original = False\n", encoding="utf-8")
     assert not (snapshot / "licanius/__pycache__").exists()
     output = subprocess.check_output(
-        [sys.executable, "-c", "from licanius_api._bridge import original; print(original)"],
+        [sys.executable, "-c", "from licanius._bridge import original; print(original)"],
         cwd=tmp_path, env=snapshot_environment(snapshot), text=True,
     )
     assert output.strip() == "True"
@@ -401,11 +401,11 @@ def test_worker_rejects_a_preloaded_install(benchmark, monkeypatch, tmp_path, pa
     previous_write = sys.dont_write_bytecode
     if package_matches:
         monkeypatch.setattr(licanius, "__file__", str(tmp_path / "licanius" / "__init__.py"))
-    module = "licanius_api._native" if package_matches else "licanius"
+    module = "licanius._native" if package_matches else "licanius"
     if package_matches:
         from types import SimpleNamespace
 
-        legacy = SimpleNamespace(__name__="licanius_api._native", __file__=str(tmp_path / "other_install" / "_native.abi3.so"))
+        legacy = SimpleNamespace(__name__="licanius._native", __file__=str(tmp_path / "other_install" / "_native.abi3.so"))
         monkeypatch.setattr(licanius, "_native", legacy, raising=False)
     with pytest.raises(RuntimeError, match=f"expected {module} in"):
         benchmark.worker(Namespace(package_path=str(tmp_path)))
@@ -418,7 +418,7 @@ def test_worker_reads_verified_source_with_an_empty_bytecode_cache(benchmark, mo
     monkeypatch.setattr(licanius, "__file__", str(package / "__init__.py"))
     from types import SimpleNamespace
 
-    legacy = SimpleNamespace(__name__="licanius_api._native", __file__=str(package / benchmark.NATIVE_MODULE_FILES[0]))
+    legacy = SimpleNamespace(__name__="licanius._native", __file__=str(package / benchmark.NATIVE_MODULE_FILES[0]))
     monkeypatch.setattr(licanius, "_native", legacy, raising=False)
     previous_cache = sys.pycache_prefix
 

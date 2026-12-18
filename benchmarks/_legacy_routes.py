@@ -10,9 +10,18 @@ of any distribution and adds no public API.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from importlib import import_module
 from typing import Any
 
-import licanius as lc
+
+class _Licanius:
+    """Import licanius on first use, after a benchmark worker selects its installation."""
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(import_module("licanius"), name)
+
+
+lc: Any = _Licanius()
 
 _BUDGET = 64 * 1024**2
 

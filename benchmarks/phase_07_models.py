@@ -2,13 +2,13 @@
 
 from typing import Annotated
 
-from licanius import Column, Ge, MaxLength, MinLength, PositiveFloat, PositiveInt, UInt64, ValidationModel
+from licanius import Alias, Ge, MaxLength, MinLength, PositiveFloat, PositiveInt, UInt64, ValidationModel
 
 
 class Address(ValidationModel):
     street: str
     city: str
-    postal_code: Annotated[str, Column("postalCode")]
+    postal_code: Annotated[str, Alias("postalCode")]
 
 
 class Product(ValidationModel):
