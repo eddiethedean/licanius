@@ -223,6 +223,9 @@ def worker(args):
         raise RuntimeError("oversized detail capacity was admitted")
 
     split_plans = getattr(schema, "_plans", None)
+    if split_plans is None and hasattr(schema, "_wire"):
+        # 0.13 keeps a plan cache per lowered wire mode.
+        split_plans = schema._wire(schema._preferred_mode).plans
     retained = None
     if split_plans is not None:
         entries = split_plans._plans

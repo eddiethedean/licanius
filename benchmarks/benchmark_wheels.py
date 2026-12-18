@@ -197,11 +197,27 @@ def require_licanius_installation(site: Path, adapter):
 
 
 def prepared_rule_bytes(schema):
+    if hasattr(schema, "_wire"):
+        # 0.13 keeps one lowered description per wire mode.
+        from licanius_records._provider import _plan
+
+        description = schema._wire(schema._preferred_mode).description
+        return _plan(description, None).prepared_scalar_bytes
     if hasattr(schema, "_description"):
         from licanius_records import _plan
 
         return _plan(schema._description, None).prepared_scalar_bytes
     return schema._native_schema.prepared_scalar_bytes
+
+
+def prepared_predicate_bytes(schema):
+    """Retained predicate bytes for a compiled 0.13 schema, or 0 when absent."""
+    if hasattr(schema, "_wire"):
+        from licanius_records._provider import _plan
+
+        description = schema._wire(schema._preferred_mode).description
+        return _plan(description, None).prepared_predicate_bytes
+    return getattr(schema._native_schema, "prepared_predicate_bytes", 0)
 
 
 def snapshot_licanius(python, wheel: Path, snapshot: Path, *, site: Path | None = None):

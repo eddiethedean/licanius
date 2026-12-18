@@ -113,10 +113,11 @@ def oracle():
 
 def make_licanius(batch):
     import licanius as lc
+    import licanius_arrow as lca
 
-    class Ledger(lc.ValidationModel):
+    class Ledger(lca.Model):
         posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))]
-        amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
+        amount: Annotated[Decimal, lca.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
 
     schema = Ledger.compile()
     stats = {}

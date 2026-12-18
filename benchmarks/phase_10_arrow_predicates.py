@@ -4,6 +4,10 @@ try:
     from benchmarks._legacy_routes import legacy
 except ImportError:  # Run as a script from the benchmarks directory.
     from _legacy_routes import legacy
+try:
+    from benchmarks.benchmark_wheels import prepared_predicate_bytes
+except ImportError:  # Run as a script from the benchmarks directory.
+    from benchmark_wheels import prepared_predicate_bytes
 import argparse
 import json
 import platform
@@ -190,7 +194,7 @@ def main():
     if args.engine != "pyarrow-count":
         result["effective_workers"] = report.effective_workers
         result["managed_bytes"] = report.managed_bytes
-        result["compiled_predicate_bytes"] = getattr(schema._native_schema, "prepared_predicate_bytes", 0)
+        result["compiled_predicate_bytes"] = prepared_predicate_bytes(schema)
         result["reservations"] = dict(report.capacities)
     print(json.dumps(result, sort_keys=True))
 

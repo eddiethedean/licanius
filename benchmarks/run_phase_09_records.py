@@ -84,6 +84,8 @@ def parse_host(rows, schema):
 
 
 def setup_case(lc, case):
+    import licanius_arrow as lca
+
     route, count, density, operation = case
     numeric = route == "numeric-text"
     nested = route == "rich-text-nested"
@@ -100,7 +102,7 @@ def setup_case(lc, case):
         annotations = {
             "day": date,
             "posted": Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))],
-            "amount": Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))],
+            "amount": Annotated[Decimal, lca.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))],
         }
         scalar = route.removeprefix("rich-text-")
         if scalar in annotations:
@@ -116,9 +118,9 @@ def setup_case(lc, case):
             entry = payload(i, fields, False)
             return {"entries": [entry], "id": i} if nested else entry
 
-    model = type("Entry", (lc.ValidationModel,), {"__annotations__": annotations})
+    model = type("Entry", (lca.Model,), {"__annotations__": annotations})
     if nested:
-        model = type("Ledger", (lc.ValidationModel,), {"__annotations__": {"entries": list[model], "id": lc.UInt64}})
+        model = type("Ledger", (lca.Model,), {"__annotations__": {"entries": list[model], "id": lc.UInt64}})
     schema = model.compile()
     rows = [fixture(i) for i in range(count)]
 
@@ -170,14 +172,15 @@ def setup_case(lc, case):
 
 def run_worker(installed, round_index, repeats):
     import licanius as lc
+    import licanius_arrow as lca
 
     assert version("licanius") == installed
     assert Path(lc.__file__).is_relative_to(Path(os.environ["PYTHONPATH"]))
 
-    class Probe(lc.ValidationModel):
+    class Probe(lca.Model):
         day: date
         posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC")]
-        amount: Annotated[Decimal, lc.Decimal256(76, 2)]
+        amount: Annotated[Decimal, lca.Decimal256(76, 2)]
 
     probe_schema = Probe.compile()
     probe_report = legacy(probe_schema).validate_rows([payload(0, ("day", "posted", "amount"), True)], coerce=True)

@@ -761,15 +761,15 @@ import sys
 from types import SimpleNamespace
 
 sys.path.insert(0, sys.argv[1])
-from run_phase_05 import prepare
+import licanius as lc
+from run_phase_05 import compile_schema, prepare
 
 for scenario, engine, bad_result, message in (
     ("text:100:unicode:sparse:32:100:1:combined", "pyarrow", ({}, []),
      "PyArrow result differs"),
     ("records:10:ascii:sparse:32:100:1:output", "candidate", None,
      "normalized record differs"),
-    ("compile:2", "candidate",
-     SimpleNamespace(validate_row=lambda row: SimpleNamespace(valid=False)),
+    ("compile:2", "candidate", compile_schema((lc.OneOf("other"),), 32),
      "compiled schema rejected"),
 ):
     call, verify, _, _ = prepare(scenario, engine)
