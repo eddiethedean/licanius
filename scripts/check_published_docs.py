@@ -128,7 +128,7 @@ def required_navigation(version, benchmark):
         "docs/guide/INSTALL/": {"tested-compatibility", "build-from-source"},
         COMPATIBILITY: {"verify-release-artifacts"},
         "docs/guide/JSON_DIAGNOSTICS/": {"document-errors", "resource-limits"},
-        "docs/API/": {"validate_many", "validate_rows", "validate_json", "options-and-limits"},
+        "docs/API/": {"readers", "validate", "normalize", "check_schema", "options-and-limits"},
         RELEASES: {"releases-and-publication"},
         f"{RELEASES}{version}/": {"publication"},
     }

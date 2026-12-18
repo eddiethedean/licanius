@@ -97,7 +97,7 @@ Call `lc.arrow(source, text_sources=...).validate(Model, coerce=True)` for a rep
 
 For supported flat targets, row predicates compare successfully converted mapped values and strict unmapped values. A failed predicate prevents typed output.
 
-The output call requires integer ceilings for `max_batches` and `max_output_bytes`. A report with findings returns `None` for the table. Converted buffers are owned by the table. A table, chunk, or slice of an unmapped column can keep source storage alive, even after the original table or reader has been dropped. Keep any writable aliases stable until all sharing views are released. [Runnable Arrow order example](../phases/0.9.md#1-installed-order-workflow) · [Supported targets and layouts](../phases/0.9.md#2-public-routes-and-support) · [Output limits](RESOURCES.md#arrow-text-output-limits)
+The output call requires integer ceilings for `max_batches` and `max_output_bytes`. A report with findings returns `None` for the table. Converted buffers are owned by the table. A table, chunk, or slice of an unmapped column can keep source storage alive, even after the original table or reader has been dropped. Keep any writable aliases stable until all sharing views are released. [Runnable Arrow order example](../phases/0.9.md#1-installed-order-workflow) · [Supported targets and layouts](../phases/0.9.md#2-public-routes-and-support) · [Output limits](RESOURCES.md#output-limits)
 
 ## Native partitions
 
@@ -192,7 +192,7 @@ The same declaration accepts logical scalar values on the Python-record path. In
 Install the matching Arrow adapter with Polars 1.39.3. The example checks the CPU Arrow stream exported by Polars and runs without PyArrow.
 
 ~~~bash
-python -m pip install --only-binary=:all: "licanius==0.12.2" "licanius-arrow==0.12.2" "polars==1.39.3"
+python -m pip install --only-binary=:all: "licanius==0.13.0" "licanius-arrow==0.13.0" "polars==1.39.3"
 ~~~
 
 ~~~python
