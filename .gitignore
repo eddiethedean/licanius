@@ -1,5 +1,7 @@
 /target/
 /dist/
+/build/
+/python/licanius.egg-info/
 .venv/
 __pycache__/
 *.py[cod]

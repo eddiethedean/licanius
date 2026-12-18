@@ -377,17 +377,16 @@ def test_routes_preflight_and_normalization_is_atomic():
         value: Annotated[datetime, lc.Timestamp("s", timezone="+00:00")]
 
     for exact in (schema, ArrowOnly.compile()):
-        with pytest.raises(lc.SchemaError):
-            exact.validate_json(b"[]")
-        with pytest.raises(lc.SchemaError):
+        assert exact.validate_json(b"[]").unsupported.feature == "json_exact_conversion"
+        with pytest.raises(lc.UnsupportedOperationError):
             exact.estimate_workspace(mode="json")
-    with pytest.raises(lc.SchemaError):
-        ArrowOnly.compile().coerce_json(b"[]")
+    arrow_only = ArrowOnly.compile()
+    report, output = arrow_only.coerce_json(b"[]")
+    assert report.status == "unsupported" and output is None
     assert schema.coerce_json(b"[]")[1] == []
-    with pytest.raises(lc.SchemaError):
-        ArrowOnly.compile().validate_rows(Untouched())
-    with pytest.raises(lc.SchemaError):
-        ArrowOnly.compile().coerce_rows([])
+    assert arrow_only.validate_rows(Untouched()).unsupported.feature == "record_timestamp_timezone"
+    report, output = arrow_only.coerce_rows([])
+    assert report.status == "unsupported" and output is None
     plan = schema.estimate_workspace(mode="rows_output")
     with pytest.raises(lc.MemoryBudgetError) as short:
         schema.coerce_rows([], memory_budget=plan.required_bytes - 1)

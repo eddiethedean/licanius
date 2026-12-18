@@ -3,7 +3,8 @@
 from contextlib import contextmanager
 from email.parser import BytesHeaderParser
 import hashlib
-from importlib.machinery import EXTENSION_SUFFIXES
+from importlib import import_module
+from importlib.machinery import EXTENSION_SUFFIXES, PathFinder
 from importlib.util import source_from_cache
 import os
 from pathlib import Path
@@ -141,7 +142,7 @@ def snapshot_environment(snapshot: Path) -> dict[str, str]:
 
 
 @contextmanager
-def use_verified_installation(site: Path):
+def use_verified_installation(site: Path, adapter="arrow"):
     """Select a wheel-checked installation before importing its Python and native modules."""
     expected = site.resolve() / "licanius"
     # Measure the verified sources even if a reused installation has stale bytecode.
@@ -152,10 +153,7 @@ def use_verified_installation(site: Path):
         sys.dont_write_bytecode = True
         sys.path.insert(0, str(expected.parent))
         try:
-            import licanius
-            from licanius import _native
-
-            require_loaded_package(licanius, _native, site)
+            require_licanius_installation(site, adapter)
             yield
         finally:
             sys.path.remove(str(expected.parent))
@@ -163,18 +161,47 @@ def use_verified_installation(site: Path):
             sys.dont_write_bytecode = previous_write
 
 
+def _require_module(module, expected: Path, names):
+    loaded_from = getattr(module, "__file__", None)
+    if loaded_from is None or Path(loaded_from).resolve() not in {expected / name for name in names}:
+        raise RuntimeError(f"expected {module.__name__} in {expected}, loaded from {loaded_from}")
+
+
 def require_loaded_package(package, native, site: Path):
     """Check that imports came from the wheel snapshot before measuring."""
     expected = site.resolve() / package.__name__
     native_name = native.__name__.rsplit(".", 1)[-1]
-    native_files = tuple(f"{native_name}{suffix}" for suffix in EXTENSION_SUFFIXES)
-    # Startup hooks can import another installation before the worker sets its path.
-    for module, names in ((package, ("__init__.py",)), (native, native_files)):
-        loaded_from = getattr(module, "__file__", None)
-        if loaded_from is None or Path(loaded_from).resolve() not in {expected / name for name in names}:
-            raise RuntimeError(
-                f"expected {module.__name__} in {expected}, loaded from {loaded_from}"
-            )
+    _require_module(package, expected, ("__init__.py",))
+    _require_module(native, expected, tuple(f"{native_name}{suffix}" for suffix in EXTENSION_SUFFIXES))
+
+
+def licanius_native_module(adapter):
+    import licanius
+
+    # Published comparison wheels before 0.12 use the combined namespace.
+    loaded = getattr(licanius, "_native", None)
+    if loaded is not None:
+        return loaded
+    if PathFinder.find_spec("licanius._native", licanius.__path__) is not None:
+        return import_module("licanius._native")
+    return import_module(f"licanius_{adapter}._{adapter}_native")
+
+
+def require_licanius_installation(site: Path, adapter):
+    import licanius
+
+    _require_module(licanius, site.resolve() / "licanius", ("__init__.py",))
+    native = licanius_native_module(adapter)
+    package = import_module(native.__name__.rsplit(".", 1)[0])
+    require_loaded_package(package, native, site)
+
+
+def prepared_rule_bytes(schema):
+    if hasattr(schema, "_description"):
+        from licanius_records import _plan
+
+        return _plan(schema._description, None).prepared_scalar_bytes
+    return schema._native_schema.prepared_scalar_bytes
 
 
 def snapshot_licanius(python, wheel: Path, snapshot: Path, *, site: Path | None = None):

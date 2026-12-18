@@ -8,14 +8,12 @@ mod arrow_kernels;
 mod arrow_layout;
 #[doc(hidden)]
 pub mod dataset;
-mod diagnostics;
 mod dictionary_cache;
 mod encoded;
 mod error;
 #[doc(hidden)]
 pub mod exact;
 mod execution;
-mod formats;
 #[doc(hidden)]
 pub mod nested;
 #[doc(hidden)]
@@ -36,25 +34,21 @@ mod summary;
 pub mod text_conversion;
 mod workspace;
 
-#[doc(hidden)]
-pub use diagnostics::{checked_count_add, prefix_has_room};
 pub use error::CoreError;
 pub use execution::ArrowExecution;
 #[doc(hidden)]
 pub use execution::text::{check_text_buffers, converted_value};
-pub use formats::StringFormat;
-pub use numeric::{PreparedRule, ScalarValue, float_is_multiple};
+pub use licanius_engine::numeric::{Bound, BoundValue, FieldRules, ScalarValue, float_is_multiple};
+pub use licanius_engine::{BoundedText, ErrorCode, StringFormat, bounded_text};
+#[doc(hidden)]
+pub use licanius_engine::{checked_count_add, prefix_has_room};
+pub use numeric::PreparedRule;
 pub use pattern::PatternScratch;
-pub use report::{
-    BoundedText, ErrorCode, ErrorSample, SAMPLE_BYTES, ValidationReport, bounded_text,
-};
+pub use report::{ErrorSample, SAMPLE_BYTES, ValidationReport};
 pub use scalar_rules::{
     LengthLimits, Member, RULE_LITERAL_BYTES, RULE_SCHEMA_BYTES, ScalarRuleDeclaration, ScalarRules,
 };
-pub use schema::{
-    ArrowStorage, Bound, BoundValue, CompiledField, CompiledSchema, FieldRules, FieldSpec,
-    PrimitiveType,
-};
+pub use schema::{ArrowStorage, CompiledField, CompiledSchema, FieldSpec, PrimitiveType};
 pub use schema_match::{
     SCHEMA_ISSUE_BYTES, SchemaComparisonError, SchemaFields, SchemaIssue, SchemaIssueCode,
     SchemaReport, SourceField, SourceLayout, SourceType, check_record_root, compare_field_layouts,

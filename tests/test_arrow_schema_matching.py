@@ -120,7 +120,7 @@ def test_validation_budgets_name_lookup_alongside_scan_workspace(stream):
     metadata = mismatched_metadata()
     batch = pa.RecordBatch.from_arrays([pa.array([], type=f.type) for f in metadata], schema=metadata)
     report = schema.check_schema(metadata)
-    budget = schema.estimate_workspace(workers=4, summarize=True).required_bytes
+    budget = schema.estimate_workspace(mode="arrow", workers=4, summarize=True).required_bytes
     budget += dict(report.capacities)["schema_name_lookup"]
 
     class ArrayOnly:

@@ -282,7 +282,7 @@ def test_matching_schema_fast_path_keeps_extension_rejection_and_budget():
     model = type('WideArrow', (ValidationModel,), {'__annotations__': dict.fromkeys(names, UInt64)})
     schema = model.compile()
     source = pa.table({name: pa.array([1], type=pa.uint64()) for name in names})
-    estimate = schema.estimate_workspace(max_errors=3)
+    estimate = schema.estimate_workspace(mode="arrow", max_errors=3)
     assert schema.validate_many(source, max_errors=3, memory_budget=estimate.required_bytes).valid
     assert schema.check_schema(source.schema).valid
     extended = source.schema.set(4, pa.field(names[4], pa.uint64(), metadata={b'ARROW:extension:name': b'test.extension'}))

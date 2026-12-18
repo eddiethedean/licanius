@@ -4,7 +4,7 @@ Use a row predicate to compare two fields in the same record. Use an item predic
 
 ## Check an order and its items
 
-This example uses only Licanius. The order exceeds its approval limit, the second item ships too many units, and its price is negative. The predicate and price failures are independent.
+Install the [JSON extra](INSTALL.md#raw-json) to run both the Python records and JSON checks. The order exceeds its approval limit, the second item ships too many units, and its price is negative. The predicate and price failures are independent.
 
 ```python
 import json

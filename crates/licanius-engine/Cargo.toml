@@ -1,0 +1,16 @@
+[package]
+name = "licanius-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license-file.workspace = true
+description = "Shared validation semantics and diagnostics for Licanius"
+publish.workspace = true
+
+[features]
+capture-index-test = []
+
+[dependencies]
+ethnum = { version = "=1.5.2", default-features = false }
+regex-automata = { version = "=0.4.19", default-features = false, features = ["std", "syntax", "unicode", "nfa-thompson"] }

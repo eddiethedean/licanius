@@ -1,25 +1,30 @@
 [build-system]
-requires = ["maturin==1.14.1"]
-build-backend = "maturin"
+requires = ["setuptools==80.10.2", "wheel==0.46.3"]
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "licanius"
-version = "0.11.0"
-description = "Native validation for flat and nested Arrow data, Python records, and JSON"
+version = "0.12.0"
+description = "Validation for Python records, Arrow data, and JSON"
 requires-python = ">=3.11"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md", "LICENSES/third_party/*"]
-dependencies = []
+dependencies = ["licanius-records==0.12.0"]
 
 [project.urls]
 Repository = "https://github.com/eddiethedean/licanius"
-Documentation = "https://licanius.readthedocs.io/en/v0.11.0/"
-Changelog = "https://licanius.readthedocs.io/en/v0.11.0/CHANGELOG/"
+Documentation = "https://licanius.readthedocs.io/en/v0.12.0/"
+Changelog = "https://licanius.readthedocs.io/en/v0.12.0/CHANGELOG/"
 Issues = "https://github.com/eddiethedean/licanius/issues"
 
-[tool.maturin]
-manifest-path = "crates/licanius-python/Cargo.toml"
-python-source = "python"
-module-name = "licanius._native"
-features = ["pyo3/abi3-py311"]
+[project.optional-dependencies]
+arrow = ["licanius-arrow==0.12.0", "pyarrow"]
+json = ["licanius-json==0.12.0"]
+
+[tool.setuptools]
+package-dir = { "" = "python" }
+packages = ["licanius"]
+
+[tool.setuptools.package-data]
+licanius = ["py.typed"]

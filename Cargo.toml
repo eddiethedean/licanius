@@ -1,14 +1,14 @@
 [workspace]
-members = ["crates/licanius-core", "crates/licanius-python"]
+members = ["crates/licanius-core", "crates/licanius-engine", "crates/licanius-pyo3", "crates/licanius-records", "crates/licanius-json", "crates/licanius-arrow"]
 resolver = "3"
 
 [workspace.package]
-version = "0.11.0"
+version = "0.12.0"
 edition = "2024"
 rust-version = "1.96"
 repository = "https://github.com/eddiethedean/licanius"
 license-file = "LICENSE"
-description = "Rust-first validation for Arrow data and Python records"
+description = "Rust-first validation for Arrow data, Python records, and JSON"
 publish = ["crates-io"]
 
 [profile.release]

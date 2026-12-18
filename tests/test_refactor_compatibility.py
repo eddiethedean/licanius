@@ -37,7 +37,7 @@ def test_public_types_support_source_lookup_and_original_pickle_names():
         *PHASE_03_EXPORTS, "Dictionary", "RunEndEncoded", "Utf8", "LargeUtf8", "Binary", "LargeBinary",
         "MinLength", "MaxLength", "ExactLength", "MinByteLength", "MaxByteLength", "ExactByteLength",
         "StartsWith", "EndsWith", "Contains", "NonEmptyStr", "NotBlank", "Pattern", "OneOf",
-        "Email", "Url", "Uuid", "JsonDocumentError",
+        "Email", "Url", "Uuid", "JsonDocumentError", "UnsupportedOperationError", "UnsupportedReason", "SupportResult",
     )
     exact_exports = (
         "Date32", "Date64", "Time32", "Time64", "Timestamp", "Duration",
@@ -64,21 +64,19 @@ def test_public_types_support_source_lookup_and_original_pickle_names():
             assert pickle.loads(pickle.dumps(value)) is value
 
 
-def test_native_schema_identity_and_workspace_option_precedence_are_stable():
-    from licanius import _native
+def test_format_plan_types_are_separate_and_workspace_options_are_checked():
+    from licanius_arrow import _plan as arrow_plan
+    from licanius_json import _plan as json_plan
+    from licanius_records import _plan as records_plan
 
     schema = Model.compile()
-    assert type(schema._native_schema) is _native.NativeSchema
-    assert _native.NativeSchema.__module__ == "licanius._native"
-    assert _native.NativeSchema.__qualname__ == "NativeSchema"
-
-    with pytest.raises(_native.NativeInvalidOptionError) as error:
-        schema._native_schema.estimate_workspace(mode="unknown", workers=2)
-    assert str(error.value) == "row modes require workers=1"
-
-    with pytest.raises(_native.NativeInvalidOptionError) as error:
-        schema._native_schema.estimate_workspace(mode="unknown", workers=1)
-    assert str(error.value) == "mode must be arrow, rows, rows_coerce, or rows_output"
+    description = schema._description
+    assert type(arrow_plan(description)).__module__ == "licanius_arrow._arrow_native"
+    assert type(json_plan(description)).__module__ == "licanius_json._json_native"
+    assert type(records_plan(description, None)).__module__ == "licanius_records._records_native"
+    for workers in (1, 2):
+        with pytest.raises(licanius.InvalidOptionError, match="unknown workspace mode"):
+            schema.estimate_workspace(mode="unknown", workers=workers)
 
 
 def test_unbound_public_methods_pickle_through_the_package():
@@ -119,7 +117,7 @@ SUMMARY = ("summarize", False)
     [
         ("compile", None, (("predicates", ()), ("dataset_rules", ()))),
         ("clear_schema_cache", None, ()),
-        ("estimate_workspace", None, (("max_errors", 100), ("mode", "arrow"), ("workers", 1), SUMMARY, ("large_string_cache", False), ("text_sources", None))),
+        ("estimate_workspace", None, (("mode", Parameter.empty), ("max_errors", 100), ("workers", 1), SUMMARY, ("large_string_cache", False), ("text_sources", None))),
         ("check_schema", "metadata", BASE_OPTIONS),
         ("validate_many", "source", (*BASE_OPTIONS, ("max_batches", None), ("workers", 1), SUMMARY)),
         ("validate_arrow_text", "source", (("text_sources", Parameter.empty), *BASE_OPTIONS, ("max_batches", None), ("workers", 1), SUMMARY)),
@@ -165,6 +163,7 @@ def test_row_report_fields_and_reservation_categories():
         "requested_workers": 1,
         "effective_workers": 1,
         "simd_backends": (),
+        "unsupported": None,
         "failure_summary": (
             {"field_index": 0, "field": "x", "code": "out_of_range", "count": 1},
             {"field_index": None, "field": None, "code": "extra_field", "count": 1},
@@ -226,7 +225,7 @@ def test_short_workspace_fails_before_row_iteration_or_arrow_export():
     assert not rows.iterated
 
     pa = pytest.importorskip("pyarrow")
-    arrow_estimate = schema.estimate_workspace(max_errors=1)
+    arrow_estimate = schema.estimate_workspace(mode="arrow", max_errors=1)
 
     class ArrowSource:
         exported = False
@@ -248,7 +247,7 @@ def test_arrow_workspace_plan_matches_reserved_prefix_at_cap_boundaries(cap):
     schema = PositiveValue.compile()
     rows = 1_300
     source = pa.table({"x": pa.array([0] * rows, type=pa.uint8())})
-    estimate = schema.estimate_workspace(max_errors=cap)
+    estimate = schema.estimate_workspace(mode="arrow", max_errors=cap)
     report = schema.validate_many(source, max_errors=cap, memory_budget=estimate.required_bytes)
     assert report.managed_bytes == estimate.required_bytes
     assert report.capacities == estimate.categories
@@ -388,7 +387,7 @@ def test_json_workspace_modes_and_normalized_output_are_pinned():
 def test_arrow_report_and_estimate_stay_on_the_public_baseline():
     pa = pytest.importorskip("pyarrow")
     schema = JsonRecord.compile()
-    estimate = schema.estimate_workspace(max_errors=3, summarize=True)
+    estimate = schema.estimate_workspace(mode="arrow", max_errors=3, summarize=True)
     source = pa.table({
         "ident": pa.array([9007199254740993, 9007199254740994], type=pa.uint64()),
         "quantity": pa.array([0, 1], type=pa.uint16()),
@@ -425,15 +424,27 @@ def test_nested_summary_groups_codes_in_lexicographic_order(route):
     ]
 
 
-@pytest.mark.parametrize("method", [name for name in PUBLIC_METHODS["CompiledSchema"] if name != "estimate_workspace"])
-def test_native_memory_budget_default_is_visible(method):
-    native = Model.compile()._native_schema
-    assert signature(getattr(native, method)).parameters["memory_budget"].default == 67_108_864
+@pytest.mark.parametrize(("module", "name"), [
+    ("licanius_records", "validate_row"),
+    ("licanius_records", "validate_rows"),
+    ("licanius_records", "coerce_rows"),
+    ("licanius_json", "validate_json"),
+    ("licanius_json", "coerce_json"),
+    ("licanius_arrow", "validate_many"),
+    ("licanius_arrow", "check_schema"),
+    ("licanius_arrow", "arrow_text"),
+])
+def test_native_memory_budget_default_is_visible(module, name):
+    from importlib import import_module
+
+    arguments = (Model.compile()._description,)
+    if module == "licanius_records":
+        arguments += (None,)
+    native = import_module(module)._plan(*arguments)
+    assert signature(getattr(native, name)).parameters["memory_budget"].default == 67_108_864
 
 
 @pytest.mark.parametrize("mode", ["json", "json_coerce", "json_output"])
-def test_native_json_workspace_rejects_summary(mode):
-    from licanius import _native
-
-    with pytest.raises(_native.NativeInvalidOptionError, match="summarize is unavailable"):
-        Model.compile()._native_schema.estimate_workspace(mode=mode, summarize=True)
+def test_json_workspace_rejects_summary_before_preparation(mode):
+    with pytest.raises(licanius.InvalidOptionError, match="summarize is unavailable"):
+        Model.compile().estimate_workspace(mode=mode, summarize=True)

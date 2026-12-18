@@ -923,7 +923,9 @@ def test_nested_json_uses_whole_extra_keys_for_duplicate_checks():
     issue, = report.errors
     assert issue.code == "extra_field"
     assert issue.path_truncated
-    assert issue.path == ("é" * 126,)
+    # Brackets, quotes and the ellipsis use seven bytes of the path budget.
+    assert issue.path == ("é" * 124,)
+    assert len(issue.render_path().encode("utf-8")) == 255
 
     duplicate = encoded[:-2] + b',' + json.dumps(prefix + "a").encode() + b':0}]'
     with pytest.raises(JsonDocumentError) as error:

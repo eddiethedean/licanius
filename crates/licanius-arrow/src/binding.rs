@@ -1,0 +1,274 @@
+use licanius_core::{
+    CompiledSchema,
+    nested::{NestedSchema, Node},
+};
+use licanius_pyo3::diagnostic_path::capability_path;
+use licanius_pyo3::estimate::workspace_estimate_to_dict;
+use pyo3::{
+    prelude::*,
+    types::{PyDict, PyList, PyTuple},
+};
+
+use std::collections::HashSet;
+
+use crate::{
+    arrow::{self, ArrowRequest, ArrowSchemaState, SchemaRequest},
+    schema::{
+        self, NativeDatasetRule, NativeFieldDeclaration, NativePredicate, NativeStorageDeclaration,
+        PythonFieldKeys,
+    },
+};
+
+#[pyclass(module = "licanius_arrow._arrow_native", frozen)]
+pub struct ArrowPlan {
+    schema: CompiledSchema,
+    nested: Option<NestedSchema>,
+    arrow: ArrowSchemaState,
+    python_keys: PythonFieldKeys,
+}
+
+#[pymethods]
+impl ArrowPlan {
+    #[new]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None, dataset_rules=None))]
+    fn new(
+        py: Python<'_>,
+        fields: Vec<NativeFieldDeclaration>,
+        storage: Option<Vec<NativeStorageDeclaration>>,
+        scalar_rules: Option<&Bound<'_, PyList>>,
+        nested_tree: Option<&Bound<'_, PyAny>>,
+        exact_rules: Option<&Bound<'_, PyList>>,
+        predicates: Option<Vec<NativePredicate<'_>>>,
+        dataset_rules: Option<Vec<NativeDatasetRule<'_>>>,
+    ) -> PyResult<Self> {
+        let (schema, nested, python_keys) = schema::prepare(
+            py,
+            fields,
+            storage,
+            scalar_rules,
+            nested_tree,
+            exact_rules,
+            predicates,
+            dataset_rules,
+        )?;
+        Ok(Self {
+            schema,
+            nested,
+            python_keys,
+            arrow: ArrowSchemaState::default(),
+        })
+    }
+
+    #[pyo3(signature = (source, *, max_errors=100, memory_budget=67_108_864, max_batches=None, workers=1, summarize=false))]
+    fn validate_many(
+        &self,
+        source: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        max_batches: Option<usize>,
+        workers: usize,
+        summarize: bool,
+    ) -> PyResult<Py<PyTuple>> {
+        arrow::validate_many(
+            &self.schema,
+            self.nested.as_ref(),
+            &self.arrow,
+            self.python_keys.report_names(),
+            source,
+            ArrowRequest {
+                metadata: SchemaRequest {
+                    max_errors,
+                    memory_budget,
+                },
+                max_batches,
+                workers,
+                summarize,
+            },
+        )
+    }
+
+    #[pyo3(signature = (metadata, *, max_errors=100, memory_budget=67_108_864))]
+    fn check_schema(
+        &self,
+        metadata: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+    ) -> PyResult<Py<PyDict>> {
+        arrow::check_schema(
+            &self.schema,
+            self.nested.as_ref(),
+            metadata,
+            SchemaRequest {
+                max_errors,
+                memory_budget,
+            },
+        )
+    }
+
+    #[getter]
+    fn retained_rule_bytes(&self) -> usize {
+        self.schema.prepared_scalar_bytes()
+            + self
+                .schema
+                .predicates()
+                .map_or(0, licanius_core::predicate::Plan::retained_bytes)
+            + self
+                .schema
+                .dataset()
+                .map_or(0, licanius_core::dataset::Plan::retained_bytes)
+    }
+
+    fn field_name_blocker(&self) -> Option<Vec<String>> {
+        if let Some(tree) = &self.nested {
+            // Common valid schemas need no traversal state. The search follows
+            // declaration order and visits shared definitions only once.
+            if !tree.names().iter().any(|name| name.contains('\0')) {
+                return None;
+            }
+            let mut path = Vec::new();
+            find_unrepresentable_name(tree, tree.root(), &mut HashSet::new(), &mut path)
+                .then(|| capability_path(path.into_iter()))
+        } else {
+            self.schema
+                .fields()
+                .iter()
+                .find(|field| field.name.contains('\0'))
+                .map(|field| capability_path(std::iter::once(field.name.as_str())))
+        }
+    }
+
+    fn text_capability(
+        &self,
+        text_sources: &Bound<'_, PyDict>,
+    ) -> PyResult<Option<(&'static str, Vec<String>)>> {
+        if self.nested.is_some() {
+            return Ok(Some(("nested_arrow_text", Vec::new())));
+        }
+        for (index, field) in self.schema.fields().iter().enumerate() {
+            let blocker = if field.name.contains('\0') {
+                Some("arrow_field_name")
+            } else {
+                arrow::text::column_blocker(
+                    &self.schema,
+                    index,
+                    text_sources.contains(field.name.as_str())?,
+                )
+            };
+            if let Some(feature) = blocker {
+                return Ok(Some((
+                    feature,
+                    capability_path(std::iter::once(field.name.as_str())),
+                )));
+            }
+        }
+        Ok(None)
+    }
+
+    #[pyo3(signature = (source, *, text_sources, max_errors=100, memory_budget=67_108_864, max_batches=None, workers=1, summarize=false, max_output_bytes=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn arrow_text(
+        &self,
+        source: &Bound<'_, PyAny>,
+        text_sources: &Bound<'_, PyAny>,
+        max_errors: usize,
+        memory_budget: usize,
+        max_batches: Option<usize>,
+        workers: usize,
+        summarize: bool,
+        max_output_bytes: Option<usize>,
+    ) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
+        self.require_no_dataset_rules()?;
+        let selection =
+            arrow::text::Selection::new(&self.schema, self.nested.is_some(), text_sources)?;
+        arrow::text::run(
+            &self.schema,
+            selection,
+            self.python_keys.report_names(),
+            source,
+            ArrowRequest {
+                metadata: SchemaRequest {
+                    max_errors,
+                    memory_budget,
+                },
+                max_batches,
+                workers,
+                summarize,
+            },
+            max_output_bytes,
+        )
+    }
+
+    fn estimate_arrow_text(
+        &self,
+        text_sources: &Bound<'_, PyAny>,
+        mode: &str,
+        max_errors: usize,
+        workers: usize,
+        summarize: bool,
+    ) -> PyResult<Py<PyDict>> {
+        self.require_no_dataset_rules()?;
+        crate::validate_count(max_errors)?;
+        let selection =
+            arrow::text::Selection::new(&self.schema, self.nested.is_some(), text_sources)?;
+        let fields =
+            arrow::estimate::text_fields(&self.schema, &selection, max_errors, workers, summarize)?;
+        workspace_estimate_to_dict(text_sources.py(), mode, fields)
+    }
+
+    fn estimate_workspace(
+        &self,
+        py: Python<'_>,
+        max_errors: usize,
+        workers: usize,
+        summarize: bool,
+    ) -> PyResult<Py<PyDict>> {
+        let fields = arrow::estimate::strict_fields(
+            &self.schema,
+            self.nested.as_ref(),
+            max_errors,
+            workers,
+            summarize,
+        )?;
+        workspace_estimate_to_dict(py, "arrow", fields)
+    }
+}
+
+impl ArrowPlan {
+    fn require_no_dataset_rules(&self) -> PyResult<()> {
+        if self.schema.dataset().is_some() {
+            return Err(crate::NativeUnsupportedInputError::new_err(
+                "dataset rules require strict Arrow validation",
+            ));
+        }
+        Ok(())
+    }
+}
+
+// Arrow C Data and C Stream carry field names as NUL-terminated strings.
+fn find_unrepresentable_name<'a>(
+    tree: &'a NestedSchema,
+    node: &Node,
+    seen: &mut HashSet<*const Node>,
+    path: &mut Vec<&'a str>,
+) -> bool {
+    if !seen.insert(std::ptr::from_ref(node)) {
+        return false;
+    }
+    match node {
+        Node::Struct { fields, .. } => {
+            for field in fields {
+                let name = tree.name(field.name_id);
+                path.push(name);
+                if name.contains('\0') || find_unrepresentable_name(tree, &field.node, seen, path) {
+                    return true;
+                }
+                path.pop();
+            }
+            false
+        }
+        Node::Nullable { inner, .. } => find_unrepresentable_name(tree, inner, seen, path),
+        Node::List { item, .. } => find_unrepresentable_name(tree, item, seen, path),
+        Node::Scalar { .. } => false,
+    }
+}

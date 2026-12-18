@@ -185,7 +185,12 @@ def installed_worker(args) -> int:
     payload = Path(args.input).read_bytes()
     schema = compile_schema(args.text_heavy)
     package_file = str(Path(licanius.__file__).resolve())
-    extension_file = str(Path(licanius._native.__file__).resolve())
+    if __package__:
+        from .benchmark_wheels import licanius_native_module
+    else:
+        from benchmark_wheels import licanius_native_module
+
+    extension_file = str(Path(licanius_native_module("json").__file__).resolve())
     resource = None
     if args.measure_rss and sys.platform in {"linux", "darwin"}:
         import resource

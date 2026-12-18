@@ -1,0 +1,486 @@
+//! Arrow protocol selection, metadata preflight, and batch-scoped execution.
+pub(super) use array::ImportSchema;
+use arrow_array::{Array, RecordBatch, StructArray};
+use licanius_core::exact::SCHEMA_PREFLIGHT_BYTES;
+use licanius_core::{
+    ArrowExecution, CompiledSchema, SchemaBudget, SchemaIssue, SchemaPlan, SchemaReport,
+    WorkspacePlan, compare_text_schema_fields, reserve_schema_issues,
+};
+use pyo3::intern;
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyString, PyTuple};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::OnceLock;
+
+use crate::errors::{
+    InputLimit, NativeCountOverflowError, NativeProducerError, NativeUnsupportedInputError,
+    invalid_option, map_core_error, map_schema_error, memory_budget_error,
+};
+use crate::protocol::optional_protocol;
+use crate::reports::{render_validation_report, schema_mismatch, schema_report_to_dict};
+use crate::validate_count;
+
+mod array;
+mod capsule;
+pub(crate) mod dataset;
+pub(crate) mod estimate;
+mod metadata;
+mod nested;
+mod stream;
+pub(super) mod text;
+
+use capsule::{take_array_capsule, take_schema_capsule, take_stream_capsule, unpack_capsule_pair};
+use dataset::DatasetScan;
+use metadata::RecordSchema;
+use stream::RecordStream;
+
+/// Arrow import layout cached independently from Python field-key ownership.
+#[derive(Default)]
+pub(super) struct ArrowSchemaState {
+    import_schema: OnceLock<ImportSchema>,
+}
+
+impl ArrowSchemaState {
+    fn import_schema(
+        &self,
+        schema: &CompiledSchema,
+        nested: Option<&licanius_core::nested::NestedSchema>,
+    ) -> &ImportSchema {
+        self.import_schema.get_or_init(|| {
+            let logical = nested.map_or_else(
+                || schema.arrow_import_schema(),
+                |nested| nested.arrow_import_schema(),
+            );
+            ImportSchema::new(logical)
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct SchemaRequest {
+    pub(super) max_errors: usize,
+    pub(super) memory_budget: usize,
+}
+
+pub(super) struct ArrowRequest {
+    pub(super) metadata: SchemaRequest,
+    pub(super) max_batches: Option<usize>,
+    pub(super) workers: usize,
+    pub(super) summarize: bool,
+}
+
+pub(super) use nested::estimate_workspace as estimate_nested_workspace;
+
+/// Workspace held before accessing a producer's metadata.
+struct SchemaReservation {
+    max_errors: usize,
+    issues: Vec<SchemaIssue>,
+}
+
+impl SchemaReservation {
+    fn reserve(py: Python<'_>, request: SchemaRequest, required_bytes: usize) -> PyResult<Self> {
+        let issues = reserve_schema_issues(request.max_errors)
+            .map_err(|_| memory_budget_error(py, required_bytes, request.memory_budget))?;
+        Ok(Self {
+            max_errors: request.max_errors,
+            issues,
+        })
+    }
+
+    fn compare(
+        self,
+        py: Python<'_>,
+        expected: &CompiledSchema,
+        actual: &RecordSchema<'_>,
+        budget: SchemaBudget,
+        text: &[Option<licanius_core::PrimitiveType>],
+    ) -> PyResult<SchemaReport> {
+        let scratch = exact_schema_scratch(expected);
+        let other_bytes = budget
+            .other_bytes
+            .checked_add(scratch)
+            .ok_or_else(|| invalid_option(licanius_core::CoreError::WorkspaceOverflow))?;
+        if expected.has_exact_rules() {
+            actual
+                .preflight_nested()
+                .map_err(|error| map_core_error(py, error, budget.limit))?;
+        }
+        let mut report = compare_text_schema_fields(
+            expected,
+            actual.len(),
+            |index| actual.field(index),
+            self.max_errors,
+            self.issues,
+            SchemaBudget {
+                other_bytes,
+                limit: budget.limit,
+            },
+            text,
+        )
+        .map_err(|error| map_schema_error(py, error, budget.limit))?;
+        report.report_bytes += scratch;
+        report.managed_bytes += scratch;
+        Ok(report)
+    }
+
+    fn require_match(
+        self,
+        py: Python<'_>,
+        expected: &CompiledSchema,
+        actual: &RecordSchema<'_>,
+        plan: WorkspacePlan,
+        memory_budget: usize,
+        text: &[Option<licanius_core::PrimitiveType>],
+    ) -> PyResult<()> {
+        let max_errors = self.max_errors;
+        let budget = SchemaBudget {
+            other_bytes: plan.required_bytes - plan.schema_bytes,
+            limit: memory_budget,
+        };
+        let cap = max_errors.min(self.issues.capacity());
+        let report = Self {
+            max_errors: cap,
+            issues: self.issues,
+        }
+        .compare(py, expected, actual, budget, text)?;
+        if report.issue_count == 0 {
+            return Ok(());
+        }
+        let needed = max_errors.min(usize::try_from(report.issue_count).unwrap_or(usize::MAX));
+        if needed <= cap {
+            return Err(schema_mismatch(py, report));
+        }
+
+        // Validation with a large cell cap budgets structural details only once
+        // metadata reveals an incompatibility. Retain the exact original prefix.
+        let required = SchemaPlan::for_cap(needed)
+            .map_err(invalid_option)?
+            .sample_bytes
+            .checked_add(report.managed_bytes)
+            .and_then(|bytes| bytes.checked_add(budget.other_bytes))
+            .ok_or_else(|| {
+                map_core_error(
+                    py,
+                    licanius_core::CoreError::WorkspaceOverflow,
+                    budget.limit,
+                )
+            })?;
+        if required > budget.limit {
+            return Err(memory_budget_error(py, required, budget.limit));
+        }
+        let reservation = SchemaReservation::reserve(
+            py,
+            SchemaRequest {
+                max_errors: needed,
+                memory_budget: budget.limit,
+            },
+            required,
+        )?;
+        Err(schema_mismatch(
+            py,
+            reservation.compare(py, expected, actual, budget, text)?,
+        ))
+    }
+}
+
+struct ArrowCall<'a> {
+    schema: &'a CompiledSchema,
+    arrow_schema: &'a ArrowSchemaState,
+    report_names: &'a [Py<PyString>],
+    reservation: SchemaReservation,
+    max_batches: Option<usize>,
+    memory_budget: usize,
+    dataset: Option<DatasetScan<'a>>,
+    requested_workers: usize,
+}
+
+pub(super) fn validate_many(
+    schema: &CompiledSchema,
+    nested: Option<&licanius_core::nested::NestedSchema>,
+    arrow_schema: &ArrowSchemaState,
+    report_names: &[Py<PyString>],
+    source: &Bound<'_, PyAny>,
+    request: ArrowRequest,
+) -> PyResult<Py<PyTuple>> {
+    if let Some(nested) = nested {
+        return nested::validate_many(schema, nested, arrow_schema, source, request);
+    }
+    let py = source.py();
+    let SchemaRequest {
+        max_errors,
+        memory_budget,
+    } = request.metadata;
+    validate_count(max_errors)?;
+    if !(1..=64).contains(&request.workers) {
+        return Err(invalid_option(licanius_core::CoreError::InvalidOption(
+            "workers must be between 1 and 64",
+        )));
+    }
+    let workers = if schema.dataset().is_some() {
+        1
+    } else {
+        request.workers
+    };
+    let dataset = if schema.dataset().is_some() {
+        let base = WorkspacePlan::with_deferred_schema_issues(
+            schema,
+            max_errors,
+            workers,
+            request.summarize,
+        )
+        .map_err(invalid_option)?;
+        DatasetScan::reserve(
+            py,
+            schema,
+            schema.fields().len(),
+            base.required_bytes,
+            &request,
+        )?
+    } else {
+        None
+    };
+    let (execution, issues) = ArrowExecution::try_new_with_deferred_schema_issues(
+        schema,
+        max_errors,
+        workers,
+        request.summarize,
+        memory_budget,
+    )
+    .map_err(|error| match error {
+        licanius_core::CoreError::WorkspaceOverflow => invalid_option(error),
+        error => map_core_error(py, error, memory_budget),
+    })?;
+    DatasetScan::combined_capacity(
+        py,
+        dataset.as_ref(),
+        execution.plan().required_bytes,
+        memory_budget,
+    )?;
+    let call = ArrowCall {
+        schema,
+        arrow_schema,
+        report_names,
+        reservation: SchemaReservation { max_errors, issues },
+        max_batches: request.max_batches,
+        memory_budget,
+        dataset,
+        requested_workers: request.workers,
+    };
+    let work = AssertUnwindSafe(|| {
+        if let Some(method) = optional_protocol(source, intern!(py, "__arrow_c_stream__"))? {
+            let capsule = method.call0()?;
+            return validate_stream(py, &capsule, call, execution);
+        }
+        if let Some(method) = optional_protocol(source, intern!(py, "__arrow_c_array__"))? {
+            let pair = method.call0()?;
+            return validate_array(py, &pair, call, execution);
+        }
+        Err(NativeUnsupportedInputError::new_err(
+            "source implements neither __arrow_c_stream__ nor __arrow_c_array__",
+        ))
+    });
+    match catch_unwind(work) {
+        Ok(result) => result,
+        Err(_) => Err(NativeProducerError::new_err(
+            "native validation failed safely after an internal panic",
+        )),
+    }
+}
+
+fn exact_schema_scratch(schema: &CompiledSchema) -> usize {
+    if schema.has_exact_rules() {
+        SCHEMA_PREFLIGHT_BYTES
+    } else {
+        0
+    }
+}
+
+pub(super) fn check_schema(
+    schema: &CompiledSchema,
+    nested: Option<&licanius_core::nested::NestedSchema>,
+    metadata: &Bound<'_, PyAny>,
+    request: SchemaRequest,
+) -> PyResult<Py<PyDict>> {
+    if let Some(nested) = nested {
+        return nested::check_schema(nested, metadata, request);
+    }
+    let py = metadata.py();
+    let SchemaRequest {
+        max_errors,
+        memory_budget,
+    } = request;
+    validate_count(max_errors)?;
+    let required_for = |cap| {
+        SchemaPlan::for_cap(cap)?
+            .required_bytes
+            .checked_add(exact_schema_scratch(schema))
+            .ok_or(licanius_core::CoreError::WorkspaceOverflow)
+    };
+    let required = required_for(max_errors).map_err(invalid_option)?;
+    if required > memory_budget {
+        return Err(memory_budget_error(py, required, memory_budget));
+    }
+    let reservation = SchemaReservation::reserve(py, request, required)?;
+    let reserved_bytes = required_for(reservation.issues.capacity()).map_err(invalid_option)?;
+    if reserved_bytes > memory_budget {
+        return Err(memory_budget_error(py, reserved_bytes, memory_budget));
+    }
+    let method =
+        optional_protocol(metadata, intern!(py, "__arrow_c_schema__"))?.ok_or_else(|| {
+            NativeUnsupportedInputError::new_err("metadata does not implement __arrow_c_schema__")
+        })?;
+    let schema_capsule = method.call0()?;
+    let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
+    let arrow_schema =
+        RecordSchema::new(&ffi_schema).map_err(|error| map_core_error(py, error, memory_budget))?;
+    let report = reservation.compare(
+        py,
+        schema,
+        &arrow_schema,
+        SchemaBudget {
+            other_bytes: 0,
+            limit: memory_budget,
+        },
+        &[],
+    )?;
+    schema_report_to_dict(py, report)
+}
+
+fn validate_array(
+    py: Python<'_>,
+    pair: &Bound<'_, PyAny>,
+    call: ArrowCall<'_>,
+    mut execution: ArrowExecution<'_>,
+) -> PyResult<Py<PyTuple>> {
+    let ArrowCall {
+        schema,
+        arrow_schema,
+        report_names,
+        reservation,
+        max_batches,
+        memory_budget,
+        mut dataset,
+        requested_workers,
+    } = call;
+    let (schema_capsule, array_capsule) = unpack_capsule_pair(pair)?;
+    let ffi_schema = take_schema_capsule(py, &schema_capsule)?;
+    let actual =
+        RecordSchema::new(&ffi_schema).map_err(|error| map_core_error(py, error, memory_budget))?;
+    let mut plan = execution.plan();
+    plan.required_bytes += dataset.as_ref().map_or(0, DatasetScan::bytes);
+    reservation.require_match(py, schema, &actual, plan, memory_budget, &[])?;
+    drop(ffi_schema);
+    if max_batches == Some(0) {
+        return Err(InputLimit::Batches.exceeded(py, 0));
+    }
+    let ffi_array = take_array_capsule(py, &array_capsule)?;
+    let import_schema = arrow_schema.import_schema(schema, None);
+    let batch = array::import_batch(ffi_array, import_schema)?;
+    scan_arrow_batch(py, &batch, &mut execution, memory_budget)?;
+    if let Some(dataset) = &mut dataset {
+        dataset.scan(py, &batch, schema, memory_budget)?;
+    }
+    let mut report = execution
+        .finish()
+        .map_err(|error| map_core_error(py, error, memory_budget))?;
+    report.plan.requested_workers = requested_workers;
+    let dataset = dataset
+        .map(|state| state.finish(py, memory_budget))
+        .transpose()?;
+    render_validation_report(
+        py,
+        report,
+        schema.fields(),
+        report_names,
+        schema.predicates(),
+        dataset,
+    )
+}
+
+fn validate_stream(
+    py: Python<'_>,
+    capsule: &Bound<'_, PyAny>,
+    call: ArrowCall<'_>,
+    mut execution: ArrowExecution<'_>,
+) -> PyResult<Py<PyTuple>> {
+    let ArrowCall {
+        schema,
+        arrow_schema,
+        report_names,
+        reservation,
+        max_batches,
+        memory_budget,
+        mut dataset,
+        requested_workers,
+    } = call;
+    let stream = take_stream_capsule(py, capsule)?;
+    let mut reader = RecordStream::try_new(stream)?;
+    let ffi_schema = reader.read_schema()?;
+    let actual =
+        RecordSchema::new(&ffi_schema).map_err(|error| map_core_error(py, error, memory_budget))?;
+    let mut plan = execution.plan();
+    plan.required_bytes += dataset.as_ref().map_or(0, DatasetScan::bytes);
+    reservation.require_match(py, schema, &actual, plan, memory_budget, &[])?;
+    drop(ffi_schema);
+    let import_schema = arrow_schema.import_schema(schema, None);
+
+    let mut batches = 0usize;
+    loop {
+        py.check_signals()?;
+        if let Some(limit) = max_batches.filter(|&limit| batches >= limit) {
+            if reader.probe_batch()? {
+                return Err(InputLimit::Batches.exceeded(py, limit));
+            }
+            break;
+        }
+        let Some(batch) = reader.next_batch(import_schema)? else {
+            break;
+        };
+        scan_arrow_batch(py, &batch, &mut execution, memory_budget)?;
+        if let Some(dataset) = &mut dataset {
+            dataset.scan(py, &batch, schema, memory_budget)?;
+        }
+        batches = batches
+            .checked_add(1)
+            .ok_or_else(|| NativeCountOverflowError::new_err("batch count overflow"))?;
+    }
+    py.check_signals()?;
+    let mut report = execution
+        .finish()
+        .map_err(|error| map_core_error(py, error, memory_budget))?;
+    report.plan.requested_workers = requested_workers;
+    let dataset = dataset
+        .map(|state| state.finish(py, memory_budget))
+        .transpose()?;
+    render_validation_report(
+        py,
+        report,
+        schema.fields(),
+        report_names,
+        schema.predicates(),
+        dataset,
+    )
+}
+
+fn scan_arrow_batch(
+    py: Python<'_>,
+    batch: &RecordBatch,
+    execution: &mut ArrowExecution<'_>,
+    memory_budget: usize,
+) -> PyResult<()> {
+    // The scoped native operation borrows the imported batch. All tasks
+    // complete before detach returns and before the attached owner can drop.
+    py.check_signals()?;
+    py.detach(|| execution.add_imported_batch(batch))
+        .map_err(|error| map_core_error(py, error, memory_budget))?;
+    py.check_signals()
+}
+
+fn ensure_nonnull_record_root(root: &StructArray) -> PyResult<()> {
+    if root.null_count() != 0 {
+        return Err(NativeUnsupportedInputError::new_err(
+            "Arrow record root may not contain null rows",
+        ));
+    }
+    Ok(())
+}

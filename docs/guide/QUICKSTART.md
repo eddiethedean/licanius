@@ -1,18 +1,19 @@
-# Start with Licanius 0.11.0
+# Start with Licanius 0.12.0
 
 Compile one schema and reuse it to check batches. Choose the route that matches your existing data. Save your chosen example as `validate_readings.py` and run `python validate_readings.py` in the environment where you installed Licanius.
 
 | Existing input | Start here | Install |
 |---|---|---|
-| Python dictionaries | [Python records](#python-records) | Licanius |
-| Arrow table, batch, or stream | [Arrow tables](#arrow-tables) | Licanius and PyArrow for this example |
-| Ordered Arrow events across batches | [Sequence gaps and group totals](DATASETS.md) | Licanius and PyArrow for this example |
-| Arrow columns stored as UTF-8 or Large UTF-8 | [Explicit Arrow text conversion](../phases/0.9.md#1-installed-order-workflow) | Licanius and PyArrow for this example |
-| UTF-8 bytes containing one array of flat objects | [Flat JSON](#flat-json) | Licanius |
+| Python dictionaries | [Python records](#python-records) | `licanius` |
+| Arrow table, batch, or stream | [Arrow tables](#arrow-tables) | `licanius[arrow]` |
+| Ordered Arrow events across batches | [Sequence gaps and group totals](DATASETS.md) | `licanius[arrow]` |
+| Arrow columns stored as UTF-8 or Large UTF-8 | [Explicit Arrow text conversion](../phases/0.9.md#1-installed-order-workflow) | `licanius[arrow]` |
+| UTF-8 bytes containing one array of flat objects | [Flat JSON](#flat-json) | `licanius[json]` |
+| Nested dictionaries and matching JSON | [Nested records](#nested-records) | `licanius[json]` |
 
 [Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md) · [Nested order example](#nested-records) · [Compare fields within a record or list item](PREDICATES.md) · [Timestamp and Decimal256 ledger](../phases/0.8.md#1-installed-ledger-workflow)
 
-If you already have a compatible CPU Arrow producer, `validate_arrow_text` can return a report without importing PyArrow. Returning a typed table with `coerce_arrow_text` requires PyArrow. [Arrow text options](ARROW.md#explicit-arrow-text-conversion)
+If you already have a compatible CPU Arrow producer, [install the Arrow adapter directly](INSTALL.md#use-a-direct-arrow-producer) to validate without PyArrow. Returning a typed table with `coerce_arrow_text` requires PyArrow. [Arrow text options](ARROW.md#explicit-arrow-text-conversion)
 
 ## Python records
 
@@ -84,7 +85,7 @@ Expected output:
 
 ## Flat JSON
 
-Follow the [Licanius-only install steps](INSTALL.md#python-records). Pass bytes containing one JSON array of flat records. This example applies the same lower bound as the dictionary and Arrow examples.
+Follow the [JSON install steps](INSTALL.md#raw-json). Pass bytes containing one JSON array of flat records. This example applies the same lower bound as the dictionary and Arrow examples.
 
 ```python
 from typing import Annotated
@@ -114,7 +115,7 @@ A completed scan can report bad values. A malformed document raises `JsonDocumen
 
 ## Nested records
 
-Install the [Licanius wheel](INSTALL.md#python-records) to run this example.
+Install the [JSON extra](INSTALL.md#raw-json) to run both checks. It includes the records adapter.
 
 Declare each product once, then reuse it as the item type of the order's list. This example checks matching Python and JSON records and locates a failure in the second product.
 

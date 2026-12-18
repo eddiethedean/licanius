@@ -2,6 +2,10 @@
 
 Compare validation calls on Arrow data, Python records, and JSON. Each table identifies the measured workload and reporting contract.
 
+## 0.12.0 adapter comparison
+
+Benchmarks of the released artifacts are pending verification. See the [0.12.0 release review](releases/0.12.0.md) for comparisons of earlier candidates with 0.11.0.
+
 ## 0.11.0 ordered Arrow datasets
 
 The installed macOS ARM64 candidate checked 1M ordered events in **43.258 ms** with one worker. The call checked sequence continuity and the count and sum for each of 1,000 groups. It reported 259 issues and retained the first 100. The same schema reserved **61,368 managed bytes** at 100K, 1M and 5M rows. [Timing and RSS methodology](releases/0.11.0.md#benchmark-evidence) · [Raw measurements](benchmark-results/phase-0.11.0-qualification-macos-arm64.json) · [Reproduction commands](../benchmarks/README.md#phase-011-ordered-arrow-datasets)

@@ -13,11 +13,11 @@ publish.workspace = true
 portable-only = []
 dictionary-uncached = []
 # Count capture-index hashes in native integration tests.
-capture-index-test = []
+capture-index-test = ["licanius-engine/capture-index-test"]
 
 [dependencies]
+licanius-engine = { path = "../licanius-engine", version = "=0.12.0" }
 arrow-array = { version = "=60.1.0", default-features = false, features = ["ffi"] }
 arrow-buffer = { version = "=60.2.0", default-features = false }
 arrow-schema = { version = "=60.1.0", default-features = false }
 rayon = "=1.12.0"
-regex-automata = { version = "=0.4.19", default-features = false, features = ["std", "syntax", "unicode", "nfa-thompson"] }

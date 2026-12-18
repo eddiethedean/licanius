@@ -1,6 +1,6 @@
 # Dependency and license inventory
 
-This inventory reflects the phase 0.5 lockfile and its 77 registry packages. Cargo reports license metadata with `cargo metadata --format-version 1 --locked`. The chosen upstream license option and copied source license/notice files are recorded in [the bundled third-party inventory](../LICENSES/THIRD-PARTY-NOTICES.md).
+This inventory includes the 0.12 engine split and its 79 locked registry packages. Cargo reports license metadata with `cargo metadata --format-version 1 --locked`. The chosen upstream license option and copied source license/notice files are recorded in [the bundled third-party inventory](../LICENSES/THIRD-PARTY-NOTICES.md).
 
 ## Direct dependencies
 
@@ -9,6 +9,7 @@ This inventory reflects the phase 0.5 lockfile and its 77 registry packages. Car
 | `arrow-array` | `60.1.0` | `default-features = false`, `ffi` feature enabled |
 | `arrow-schema` | `60.1.0` | `default-features = false` |
 | `arrow-buffer` | `60.2.0` | Direct use of the already-locked bitmap iterators |
+| `ethnum` | `1.5.2` | Signed 256-bit decimal coefficients in the engine, default features disabled |
 | `rayon` | `1.12.0` | Call-owned pool and scoped native batch tasks |
 | `regex-automata` | `0.4.19` | Thompson construction, syntax and Unicode with default features disabled |
 | `pyo3` | `0.29.0` | `extension-module`; build enables `abi3-py311` |
@@ -42,6 +43,7 @@ This inventory reflects the phase 0.5 lockfile and its 77 registry packages. Car
 | `crossbeam-utils` | `0.8.23` | `MIT OR Apache-2.0` |
 | `crunchy` | `0.2.4` | `MIT` |
 | `either` | `1.19.0` | `MIT OR Apache-2.0` |
+| `ethnum` | `1.5.2` | `MIT OR Apache-2.0` |
 | `find-msvc-tools` | `0.1.16` | `MIT OR Apache-2.0` |
 | `futures-core` | `0.3.34` | `MIT OR Apache-2.0` |
 | `futures-task` | `0.3.34` | `MIT OR Apache-2.0` |

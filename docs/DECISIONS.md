@@ -53,7 +53,26 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-040 | implemented in development | Bind Phase 0.10 predicates to explicit row and item scopes with exact scalar operands. |
 | ADR-041 | implemented in candidate | Validate ordered Arrow datasets with fixed-capacity adjacent and grouped state and exact totals. |
 
+| ADR-042 | accepted planning principle | Require a concrete design or portability benefit for each proposed 0.12 compatibility break. |
+| ADR-043 | accepted for planning | Dedicate 0.12 to the architecture redesign and move portable contracts, Node.js and Arrow coverage to 0.13–0.18. |
+
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-043 — 2026-12-17 — Architecture before portable contracts
+
+- **Context.** Finalizing the portable file format while changing schema compilation, native package boundaries and adapter capabilities would couple the file format to an evolving implementation.
+- **Options.** Ship the redesign and portable contracts together or stabilize the internal schema and adapter protocol in a dedicated release first.
+- **Decision.** The project owner approved the [architecture-first sequence](../ROADMAP.md#0120--validation-engine-and-python-adapters). Phase 0.12 covers the shared engine, typed adapter interfaces, capability checks, uniform reporting, distribution and migration. Apply ADR-042 to compatibility changes.
+- **Consequences.** This supersedes the affected schedules in ADR-032 through ADR-035. Former gates 12A–12C become 13A–13C. Node gates 13A–13E become 14A–14E. Arrow coverage gates 14–17 move to 15–18 with their letter suffixes preserved. Retain the installed 0.13 export for gate 14D and the unversioned final qualification before 1.0.
+- **Evidence.** The [0.12 plan](ADAPTERS.md) defines new gates 12A–12D. Implementation approval, installed-artifact evidence and release approval are pending.
+
+### ADR-042 — 2026-12-17 — Compatibility decisions for 0.12
+
+- **Context.** Moving format handling into separate packages affects installations, adapter selection and the meaning of a completed report.
+- **Options.** Preserve every 0.11 behavior, redesign without compatibility constraints, or evaluate changes individually against the closest compatible design.
+- **Decision.** The project owner chose the third approach. Plan a break when the improvement in design, portability or adherence to SOLID principles justifies the migration cost. Preserve public behavior when a compatible approach achieves the same outcome.
+- **Consequences.** For each proposed break, record the affected callers, alternative, benefit, migration and verification in the [adapter plan](ADAPTERS.md#compatibility-decisions). Retain strict validation, explicit conversion, bounded diagnostics, resource and ownership guarantees.
+- **Review and evidence.** The principle guides planning. Individual changes and their installed-artifact evidence remain subject to phase review.
 
 ### ADR-041 — 2026-12-17 — Ordered Arrow datasets and exact group totals
 

@@ -64,8 +64,7 @@ def test_host_nested_parity_and_atomicity():
     assert rows[0]["entries"][0]["amount"].as_tuple() == Decimal("-0.05").as_tuple()
     assert rows[0]["entries"][0]["day"] == date(2000, 2, 29)
     assert schema.validate_rows(rows).valid
-    with pytest.raises(lc.SchemaError):
-        schema.validate_json(b"[]")
+    assert schema.validate_json(b"[]").unsupported.feature == "json_exact_conversion"
     with pytest.raises(lc.JsonDocumentError):
         schema.coerce_json(json_bytes([{"entries": [entry(day="bad")]}]) + b"x", max_errors=0)
 

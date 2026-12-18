@@ -1,1 +1,4 @@
 maturin==1.14.1
+setuptools==80.10.2
+wheel==0.46.3
+build==1.5.0

@@ -11,6 +11,8 @@ This is the engineering contract and forward design for Licanius. The [API refer
 
 Stable 1.0 consideration requires shipped, verified strict native validation for the Arrow types and layouts listed in the [full Arrow type coverage gate](../ROADMAP.md#full-arrow-type-coverage-before-10).
 
+The [0.12 compatibility review](ADAPTERS.md#compatibility-decisions) weighs design and portability gains against migration costs. In 0.12, validation and normalization report `status="unsupported"` by default when an installed adapter cannot execute a valid request. This outcome has `valid=False`, no error count and no normalized output. Missing packages, malformed inputs and execution failures remain exceptions. See the [migration table](ADAPTERS.md#migrating-from-011).
+
 ## API shape
 
 ```python
@@ -181,7 +183,7 @@ TypedDict keys must describe the keys actually present in the preserved source d
 
 Host-language mappings and discriminated unions require dedicated decisions and gates. Use an explicit discriminator and literal-to-compiled-variant mapping for host unions. Reject missing, unknown and ambiguous tags and verify variant-specific paths and any OpenAPI mapping. Typed mappings require explicit key and value descriptors, duplicate and null-key policies, defined ordering and bounded traversal. Recursive model declarations require explicit schema reference resolution, checked maximum data depth and active-path cycle detection. Generic models require fully resolved type parameters at compilation, stable canonical descriptor identity and static rule dispatch. Each supported source requires a defined representation and independent correctness, ownership, managed-budget and benchmark evidence.
 
-### Planned Arrow collections and encodings (0.15–0.16)
+### Planned Arrow collections and encodings (0.16–0.17)
 
 - Extend the 0.7 traversal to each reachable logical occurrence. A shared physical slot can contribute one primary failure at each reachable logical path. Keep global row and declared field order, then traverse list positions and map entries in their stored logical order. Within a map entry, visit the key before the value. A union visits its active variant. Dictionary indices, physical child offsets and run indices are storage coordinates. Render diagnostics using the logical position and typed path segments.
 - Check structural metadata required for safe traversal under the producer trust contract before using it. An invalid live reference, inconsistent child layout or overflowing coordinate is a structural failure at any cap. User rules visit values reachable through present parents and active variants. A null parent follows its own nullability rule and suppresses descendant rule failures. Define layout-specific checks on unused storage in the phase plan so structural conformance is independent of which user rules are present.
@@ -263,7 +265,7 @@ Phase 0.8 defines strict native and host domains. The [0.9 boundary fixtures](ph
 | Supported Python or JSON timestamp string | Coercibility or explicit normalization to Python `datetime` | A whole-microsecond value in range passes. A nonzero sub-microsecond remainder fails explicitly in both modes. |
 | Text decimal `12.345` | Exact conversion to a fixed-scale decimal with scale 2 | Reject precision loss. |
 
-### 0.14 Arrow text and binary views
+### 0.15 Arrow text and binary views
 
 - Strict schemas declare `Utf8View` or `BinaryView` as exact physical layouts. Check inline and referenced spans before applying the existing text or binary rules. Validate directly from the original buffers. Explicit `Utf8View` conversion uses the same checked spans and typed output limits as 0.9.
 
@@ -287,15 +289,29 @@ API names for 0.1 and 0.2 are implemented; later names are proposals.
 
 - Phase 0.3 `summarize=True` provides an immutable `failure_summary` of exact counts grouped by declared field index and stable primary code on Arrow, strict rows and opt-in coercion/output. Non-field shape errors and unknown keys group by code under `None`, not dynamic names. Disabled mode returns `None`, enabled valid mode an empty tuple. Counts reconcile with `error_count` for every detail cap (including zero). Use bounded schema/rule-sized counters, checked worker reduction, deterministic field/code order, and explicit workspace reservation. No input values or per-failure allocation. Row indices in retained error details remain zero-based and sampled; a truncated report cannot identify all invalid rows. Complete row partitioning is not part of this phase. See [the summary contract](phases/0.3.md#4-exact-summaries-and-bounded-sample-semantics).
 
-### Portable contracts (0.12)
+### Engine and Python adapters (0.12)
 
-- A versioned artifact round-trips the supported declarative schema into equivalent compiled validation. Encode rule literals losslessly, including integers beyond the JavaScript safe integer range and decimal precision and scale. Preserve field order, source names, nullability, nested paths, exact Arrow layout and supported rule options. Reject unsupported versions, types and rules during loading. Loading executes no user code.
+Use `ScalarSchema::field` for the compiled fixed-width scalar check in Rust. It applies representation checks, numeric constraints and membership in that order. Numeric conversion rejects targets outside its supported types.
+
+The Rust interval checker accepts three slots in physical component order. Require zero in unused slots for YearMonth and DayTime. Reject nonzero padding as out of range before evaluating interval constraints.
+
+Render ASCII identifiers in dotted paths and quote other field names in brackets. Use this grammar when clipping and rendering paths in both Rust and Python so saved reports are independent of adapter imports and Unicode database versions.
+
+The [architecture plan](ADAPTERS.md) defines one internal schema description, a format-independent Rust engine and typed accessors for records, Arrow and JSON. Keep strict defaults and explicit normalization. Test the same bounded validation report on equivalent inputs within each shared domain. Adapter execution metadata may differ.
+
+Use [capability inspection](ADAPTERS.md#typed-adapters-and-capability-checks) to check an operation without reading the source. Reuse its preparation rules at execution. A valid but unsupported combination returns the same bounded reason before reading input. Invalid declarations, missing dependencies and operational failures remain exceptions. A successful check alone never certifies the input.
+
+An embedded NUL in an external field name is valid for Python records and JSON. Arrow C schemas use NUL-terminated names, so Arrow preparation rejects such a name with `arrow_field_name` before requesting an export.
+
+### Portable contracts (0.13)
+
+- A versioned artifact round-trips supported declarations into the same internal description as the 0.12 class compiler. Encode rule literals losslessly, including integers beyond the JavaScript safe integer range and decimal precision and scale. Preserve field order, source names, nullability, nested paths, exact Arrow layout and supported rule options. Reject unsupported versions, types and rules during loading. Loading executes no user code.
 - The library loader enforces documented artifact byte and nesting-depth limits. Check managed workspace reservations for parsing and compilation before allocating scratch, and account for input bytes and the retained compiled schema separately. Reject limit and budget failures explicitly without returning a partial compiled schema.
 - The runtime compiler accepts ordered scalar field descriptors with explicit physical types, source names, nullability and supported constraints. It builds the same immutable plan as equivalent class declarations and artifact loads. Like the artifact loader, it checks compile-time workspace reservations before allocating managed scratch, accounts for the retained plan separately, and returns no partial plan on an insufficient budget. Reject invalid, unsupported, ambiguous or oversized descriptors before reading validation input.
-- A reader must preserve validation semantics for every artifact version it declares supported. An incompatible format or rule-semantics change requires a new artifact version. When a reader drops support for an older version, report the unsupported version and document the explicit migration path. Phase 0.13 loads the original 0.12 shared-model artifact directly in both bindings.
-- **Shared model acceptance example (0.13).** Author one Python order model with a `UInt64` order ID constrained by `Eq(9007199254740993)` (`2**53 + 1`), a nullable field, and a list of structs with a positive quantity constraint. Export the contract using the installed 0.12 release. In 0.13, the Python example loads that artifact and validates Arrow batches from a PyArrow IPC reader. The plain JavaScript example loads the identical artifact bytes and validates the same Arrow IPC fixtures through the Node binding. Include an all-valid dataset and a failing dataset with multiple batches and a nested quantity failure. Verify that `9007199254740993` passes and the adjacent IDs `9007199254740992` and `9007199254740994` both fail. Require the same schema acceptance, exact counts, and ordered diagnostic coordinates and codes at the same cap. The JavaScript example uses the exported artifact, input data and installed npm package.
+- A reader must preserve validation semantics for every artifact version it declares supported. An incompatible format or rule-semantics change requires a new artifact version. When a reader drops support for an older version, report the unsupported version and document the explicit migration path. Phase 0.14 loads the original 0.13 shared-model artifact directly in both bindings.
+- **Shared model acceptance example (0.14).** Author one Python order model with a `UInt64` order ID constrained by `Eq(9007199254740993)` (`2**53 + 1`), a nullable field, and a list of structs with a positive quantity constraint. Export the contract using the installed 0.13 release. In 0.14, the Python example loads that artifact and validates Arrow batches from a PyArrow IPC reader. The plain JavaScript example loads the identical artifact bytes and validates the same Arrow IPC fixtures through the Node binding. Include an all-valid dataset and a failing dataset with multiple batches and a nested quantity failure. Verify that `9007199254740993` passes and the adjacent IDs `9007199254740992` and `9007199254740994` both fail. Require the same schema acceptance, exact counts, and ordered diagnostic coordinates and codes at the same cap. The JavaScript example uses the exported artifact, input data and installed npm package.
 
-### Node.js Arrow ingestion (0.13)
+### Node.js Arrow ingestion (0.14)
 
 - The installed npm package accepts supported CPU Arrow IPC and declared Arrow JS table layouts through the same compiled schema and strict rules as Python. Document accepted producer versions, copies, lifetimes and the synchronous execution model for each public route.
 - For previously covered layouts that Arrow JS cannot supply, verify a public native route with independently produced fixtures. Preserve exact temporal and decimal layout parameters, logical nulls, counts and ordered diagnostic prefixes across the declared routes. The shared portable artifact fixture exercises the installed Python and Node entry points.

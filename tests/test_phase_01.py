@@ -79,7 +79,7 @@ def test_declarative_schema_aliases_rules_and_good_arrow_input(employee_schema):
     assert report.rows_examined == 3
     assert report.error_count == 0
     assert report.errors == ()
-    assert report.managed_bytes == employee_schema.estimate_workspace().required_bytes
+    assert report.managed_bytes == employee_schema.estimate_workspace(mode="arrow").required_bytes
     assert table.to_pydict() == before
 
 
@@ -114,7 +114,7 @@ def test_zero_error_cap_counts_without_retaining_samples(employee_schema):
     assert report.error_count == 6
     assert report.errors == ()
     assert report.truncated
-    assert report.managed_bytes == employee_schema.estimate_workspace(max_errors=0).required_bytes
+    assert report.managed_bytes == employee_schema.estimate_workspace(mode="arrow", max_errors=0).required_bytes
 
 
 def test_nullable_null_skips_payload_checks_and_required_null_is_reported(employee_schema):
@@ -431,7 +431,7 @@ def test_incompatible_types_order_missing_extra_duplicates_are_rejected(employee
 
 
 def test_budget_preflight_happens_before_any_export(employee_schema):
-    estimate = employee_schema.estimate_workspace(max_errors=1)
+    estimate = employee_schema.estimate_workspace(mode="arrow", max_errors=1)
 
     class MustNotExport:
         called = False
@@ -451,7 +451,7 @@ def test_budget_preflight_happens_before_any_export(employee_schema):
 
 
 def test_exact_workspace_budget_succeeds_and_reports_the_reserved_capacity(employee_schema):
-    estimate = employee_schema.estimate_workspace(max_errors=1)
+    estimate = employee_schema.estimate_workspace(mode="arrow", max_errors=1)
     report = employee_schema.validate_many(
         employee_table(ids=[0, 2, 3]),
         max_errors=1,
@@ -468,7 +468,7 @@ def test_call_options_reject_bool_negative_and_float(employee_schema, name, valu
 
 
 def test_workspace_is_exact_and_independent_of_row_count(employee_schema):
-    estimate = employee_schema.estimate_workspace(max_errors=100)
+    estimate = employee_schema.estimate_workspace(mode="arrow", max_errors=100)
     small = employee_schema.validate_many(employee_table(), max_errors=100)
     big_table = employee_table(
         ids=list(range(1, 1001)),

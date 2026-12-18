@@ -662,7 +662,7 @@ def test_compilation_cache_is_serialized_and_snapshot_is_immutable(monkeypatch):
     with pytest.raises(AttributeError):
         del a.fields
     with pytest.raises(AttributeError):
-        a.__init__(a._native_schema, ("different",), "Different")
+        a.__init__(a._description, ("different",), "Different")
     assert Row.compile().fields == ("value",)
     Row.clear_schema_cache()
     assert Row.compile() is not a
@@ -840,7 +840,7 @@ def test_published_report_and_estimate_pickles_restore_with_execution_defaults()
     schema = Record.compile()
     current = (
         schema.validate_rows([{"id": -1}], summarize=True),
-        schema.estimate_workspace(workers=4, summarize=True),
+        schema.estimate_workspace(mode="arrow", workers=4, summarize=True),
     )
     for original in (report, estimate, *current):
         restored = pickle.loads(pickle.dumps(original))

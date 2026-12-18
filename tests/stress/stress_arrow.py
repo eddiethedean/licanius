@@ -75,7 +75,7 @@ def buffer_hashes(batch):
 @pytest.mark.parametrize(("workers", "cap"), [(1, 0), (4, 100)], ids=["serial-count", "parallel-prefix"])
 def test_hundred_million_arrow_rows_hold_workspace_and_order(workers, cap):
     schema = ArrowRecord.compile()
-    estimate = schema.estimate_workspace(workers=workers, max_errors=cap, summarize=True)
+    estimate = schema.estimate_workspace(mode="arrow", workers=workers, max_errors=cap, summarize=True)
     pattern = tuple(failures for _, failures in ARROW_CASES)
     batch = make_backing_batch()
     original = buffer_hashes(batch)
@@ -112,7 +112,7 @@ class ArrowId(ValidationModel):
 def verify_stream_recovery(schema, pool, first_pull, track_arrow_stream):
     row_count = 1_100_003
     batch = pa.record_batch([pa.array([7] * row_count, type=pa.uint64(), memory_pool=pool)], names=["id"])
-    estimate = schema.estimate_workspace(workers=2, max_errors=1, summarize=True)
+    estimate = schema.estimate_workspace(mode="arrow", workers=2, max_errors=1, summarize=True)
     options = dict(workers=2, max_errors=1, summarize=True, memory_budget=estimate.required_bytes)
     for mode in ("valid", "limited", "producer_error", "valid"):
         pulls = []

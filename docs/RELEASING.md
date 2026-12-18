@@ -2,7 +2,9 @@
 
 The current Python and Rust release path starts by merging a finished version to `main` and pushing its version tag. GitHub Actions tests, builds, verifies and publishes that exact commit. The protected tag identifies the approved commit directly. The same commit approval applies to the [planned npm release](#planned-npm-release-gates).
 
-## Release steps
+## Release steps for 0.11 and earlier
+
+For the split 0.12 candidate, use the [coordinated distribution gates](#planned-012-adapter-distribution-gates).
 
 1. Finish the phase or patch plan and its required checks. Update the changelog and set the same final numeric version in `pyproject.toml`, `Cargo.toml`, and `Cargo.lock`. Use `0.x.0` for a completed feature phase and increment the patch component for an approved follow-up within that phase. Update the exact `licanius-core` dependency version in `crates/licanius-python/Cargo.toml` to match. Point the README's hosted documentation links and the package's `Documentation` and `Changelog` URLs at the same Read the Docs version. Before tagging, add the new version's `#publication` link to the release index and the compatibility guide. Use the [release record template](releases/TEMPLATE.md) for the version's evidence page. In PR CI, verify the selected wheel targets, the source-archive rebuild, the assembled distribution bundle, and the Cargo package dry run. For Phase 0.2 candidate evidence, the optional `release-benchmarks` PR label runs the benchmark suite on its own ephemeral Ubuntu runner, independently of the build/test jobs. PR checks use no publishing credentials. Merge to `main` only after gates and CI pass.
 2. Once per repository, create the PyPI project and add a project-scoped token as the repository Actions secret `PYPI_API_TOKEN`. Add a crates.io API token as repository Actions secret `CARGO_REGISTRY_TOKEN` with permission to publish `licanius-core` and `licanius-python`, including first publication when applicable. Set the Actions variable `RELEASE_MAINTAINERS` to a comma-separated list of GitHub usernames allowed to publish by tagging; if unset, only the repository owner is allowed. Protect `v*` tags so only release maintainers can create them. The active [Maintainer release tags ruleset](https://github.com/eddiethedean/licanius/rules/28511381) limits creation to the owner, matching the default workflow allowlist; if maintainers are added, update both this ruleset and the variable.
@@ -27,9 +29,46 @@ If GitHub Release publishing fails after the registry jobs succeed, select **Re-
 
 The release workflow performs build, test, package and version checks. It does not certify manual phase gates. Complete the required correctness, ownership, memory, performance, documentation and support evidence in the relevant [roadmap phase](../ROADMAP.md) before tagging. Keep benchmark results and known tradeoffs in the release notes or evidence record; the CI manifest is automatically generated from the release build.
 
+## Planned 0.12 adapter distribution gates
+
+The [adapter redesign](ADAPTERS.md#migration-and-acceptance-gates) changes the distribution set. Before 0.12 release approval, rehearse a coordinated build from one commit for the pure Python interface, the three adapters and the shared Rust libraries. Verify the exact wheels, source distributions and packaged crates in clean environments. Include records-only, each extra, combined extras and direct Arrow installation without PyArrow. Record supported platforms and hashes per distribution.
+
+Run the credential-free CI workflow on the candidate PR. It builds three native wheels for each of the eight declared targets, one pure interface wheel, four source distributions and three Cargo archives. It tests installed distribution selections and rebuilds the Python wheels from their source archives. Windows ARM64 also runs the raw C producer cases in an installation without PyArrow. The `release-distributions` artifact carries the checked manifest and all files. For the split candidate, the Apple Silicon job runs on `macos-26` and builds wheels with a macOS 11.0 deployment target. [Hosted runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+
+Download the `release-distributions` artifact from the candidate's CI run. The checker rebuilds the artifact inventory and verifies it against the supplied manifest. It checks Python artifact hashes against the `.provenance.json` records written by the build jobs and requires one revision across those records and the Cargo archives. Compare that revision with the Actions checkout log using `--expected-commit`. The distribution jobs build the exact pull request head commit. Retain the verified bundle for approval.
+
+```sh
+python scripts/adapter_release.py check ./release-distributions --out ./review-manifest.json
+python -m venv .venv
+.venv/bin/python -m pip install --no-index --find-links ./release-distributions 'licanius[json]==0.12.0'
+```
+
+Use `.venv\Scripts\python.exe` on Windows. For an Arrow producer that uses the C Data or C Stream interface, add the matching `licanius-arrow` wheel. Before installing the combined extra offline, add the PyArrow wheel for the review interpreter and platform. [Adapter installation selections](guide/MIGRATIONS.md#upgrade-from-0110)
+
+
+From a clean checkout on a matching local host, build the files in `dist` and verify the appropriate target. When collecting files from build jobs, keep the provenance records with their Python artifacts. A full matrix manifest checks all eight targets by default.
+
+```sh
+python scripts/build_adapter_wheels.py --record-provenance --out dist
+python scripts/build_adapter_wheels.py --record-provenance --sdist --out dist
+cargo package --locked -p licanius-engine -p licanius-core -p licanius-pyo3
+cp target/package/*.crate dist/
+python scripts/adapter_release.py check dist --target macos-aarch64 --out dist/manifest.json
+```
+
+Rehearse dependency order and recovery in a new local directory. The script verifies every previously copied hash before writing anything else. An interrupted rehearsal resumes only missing files. Hash divergence halts the rehearsal. A changed artifact set requires a new version. Use the same artifact order for an authorized publication.
+
+```sh
+registry=$(mktemp -d)
+python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry" --stop-after 5
+python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry"
+```
+
+The legacy tag workflow blocks 0.12 while the coordinated candidate is under review. Separate authorization must identify the exact revision, version and manifest before publication. All U1–U9 gates still apply.
+
 ## Planned npm release gates
 
-[Phase 0.13](../ROADMAP.md#0130--nodejs-arrow-validation) defines the npm package identity, native artifact layout, support matrix and reviewed tag workflow before implementation. Apply U1–U6 to the declared Node support matrix. For npm distribution use these equivalents of U7–U9.
+[Phase 0.14](../ROADMAP.md#0140--nodejs-arrow-validation) defines the npm package identity, native artifact layout, support matrix and reviewed tag workflow before implementation. Apply U1–U6 to the declared Node support matrix. For npm distribution use these equivalents of U7–U9.
 
 | Gate | npm evidence |
 |---|---|
@@ -37,7 +76,7 @@ The release workflow performs build, test, package and version checks. It does n
 | U8 — documentation | Complete the release evidence, npm README, versioned install and API examples, changelog, platform and producer support, known limitations and applicable migration notes. Include benchmark graphics grounded in the release measurements. |
 | U9 — publication | Rehearse the reviewed protected-tag procedure. Have an authorized maintainer approve the exact commit, version and artifact manifest before publication. Verify public artifact hashes and reinstall from npm in a clean environment to rerun the public smoke examples. |
 
-For 0.13, retain the contract exported by the installed Python 0.12 wheel and verify shared-contract behavior with both installed bindings. For the combined releases in 0.14–0.17, satisfy the Python and Rust release steps and the npm gates from the same approved commit. Keep separate manifests and installed-route evidence for each distribution in the release record. During a partial publication, verify artifacts already accepted by their registries against the approved manifests and resume only the missing publications from that tag. Use a new version for source changes after publication.
+For 0.14, retain the contract exported by the installed Python 0.13 wheel and verify shared-contract behavior with both installed bindings. For the combined releases in 0.15–0.18, satisfy the Python and Rust release steps and the npm gates from the same approved commit. Keep separate manifests and installed-route evidence for each distribution in the release record. During a partial publication, verify artifacts already accepted by their registries against the approved manifests and resume only the missing publications from that tag. Use a new version for source changes after publication.
 
 ## Review a candidate wheel
 
@@ -113,7 +152,7 @@ The handoff relies on the maintainer's approval of the locally built bytes. The 
 
 ## Verify the public install and docs
 
-After the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching source ref. The check installs the exact public PyPI wheel in a fresh environment, runs the README and documentation examples, and checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
+After the release artifacts and tagged docs are live, run **Verify public installation and docs** on the matching source ref. The 0.12 check starts with the exact public base install, adds the JSON extra without PyArrow, then installs both extras for the README and API examples. It checks rendered onboarding links and any benchmark cards. It follows the package and README links to the matching tagged site and checks the stable publication and compatibility destinations. A failed link or missing anchor identifies the destination to repair.
 
 ```bash
 gh workflow run public-release-smoke.yml --ref vX.Y.Z -f version=X.Y.Z
@@ -136,7 +175,7 @@ Release wheels use PyO3's CPython 3.11 stable ABI (`cp311-abi3`) for CPython 3.1
 | Windows x86_64 | x86_64-pc-windows-msvc | windows-2022 | win_amd64 |
 | Windows ARM64 | aarch64-pc-windows-msvc | windows-11-arm | win_arm64 |
 
-Regular commit and PR CI run the six Linux and Windows wheel jobs by default. Use the `macos-wheels` label on a PR or the `macos_wheels` input on a manual CI run to include both Mac jobs. Tagged release CI always requires the Apple Silicon job. Set the repository Actions variable `RELEASE_MACOS_INTEL` to `true` before tagging to require the Intel job as well. The publish job verifies the selected wheels before uploading to PyPI. Intel Mac users can [build from source](guide/INSTALL.md#build-from-source) if their release has no wheel. The manifest lists the files built and tested in that run.
+For releases through 0.11, regular commit and PR CI run the six Linux and Windows wheel jobs by default. Use the `macos-wheels` label on a PR or the `macos_wheels` input on a manual CI run to include both Mac jobs. Tagged release CI always requires the Apple Silicon job. Set the repository Actions variable `RELEASE_MACOS_INTEL` to `true` before tagging to require the Intel job as well. The publish job verifies the selected wheels before uploading to PyPI. Intel Mac users can [build from source](guide/INSTALL.md#build-from-source) if their release has no wheel. The manifest lists the files built and tested in that run.
 
 The macOS Apple Silicon job uses the standard ARM64 hosted `macos-15` runner. The wheel targets macOS 11.0 and later through `MACOSX_DEPLOYMENT_TARGET=11.0`. See the [GitHub-hosted runner labels](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job).
 

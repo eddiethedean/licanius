@@ -29,6 +29,7 @@ Regenerate this inventory when `Cargo.lock` changes.
 | `crossbeam-utils` | `0.8.23` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](third_party/a60eea8175145316-LICENSE-APACHE), [`5734ed989dfca1f6-LICENSE-MIT`](third_party/5734ed989dfca1f6-LICENSE-MIT) |
 | `crunchy` | `0.2.4` | `MIT` | `MIT` | [`3eab77734a181b2a-LICENSE`](third_party/3eab77734a181b2a-LICENSE) |
 | `either` | `1.19.0` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](third_party/a60eea8175145316-LICENSE-APACHE), [`7576269ea71f767b-LICENSE-MIT`](third_party/7576269ea71f767b-LICENSE-MIT) |
+| `ethnum` | `1.5.2` | `MIT OR Apache-2.0` | `MIT` | [`0d542e0c8804e39a-LICENSE-APACHE`](third_party/0d542e0c8804e39a-LICENSE-APACHE), [`6b2702e491e967c9-LICENSE-MIT`](third_party/6b2702e491e967c9-LICENSE-MIT) |
 | `find-msvc-tools` | `0.1.16` | `MIT OR Apache-2.0` | `MIT` | [`a60eea8175145316-LICENSE-APACHE`](third_party/a60eea8175145316-LICENSE-APACHE), [`378f5840b258e277-LICENSE-MIT`](third_party/378f5840b258e277-LICENSE-MIT) |
 | `futures-core` | `0.3.34` | `MIT OR Apache-2.0` | `MIT` | [`275c491d6d116055-LICENSE-APACHE`](third_party/275c491d6d116055-LICENSE-APACHE), [`6652c868f35dfe5e-LICENSE-MIT`](third_party/6652c868f35dfe5e-LICENSE-MIT) |
 | `futures-task` | `0.3.34` | `MIT OR Apache-2.0` | `MIT` | [`275c491d6d116055-LICENSE-APACHE`](third_party/275c491d6d116055-LICENSE-APACHE), [`6652c868f35dfe5e-LICENSE-MIT`](third_party/6652c868f35dfe5e-LICENSE-MIT) |

@@ -44,11 +44,16 @@ from . import (
     UInt32,
     UInt64,
     Utf8,
-    _native,
+)
+from ._adapter_protocol import (
+    FieldDeclaration,
+    NullableNode,
+    SchemaDescription,
+    StructNode,
 )
 from ._annotations import _check_typed_dict_annotations, _resolved_type_hints
-from ._exact_compiler import ExactDeclaration, is_marker, lower_exact
 from ._dataset import _DatasetDeclaration
+from ._exact_compiler import ExactDeclaration, is_marker, lower_exact
 from ._predicates import _PredicateDeclaration
 from ._scalar_compiler import (
     BUDGET,
@@ -395,7 +400,20 @@ class _ModelFields:
 def compile_model(
     model: type, base: type, predicates: list[_PredicateDeclaration] | None = None,
     dataset_rules: list[_DatasetDeclaration] | None = None,
-) -> tuple[_native.NativeSchema, tuple[str, ...], tuple[str | None, ...]]:
+) -> SchemaDescription:
+    from . import _providers
+
+    description = describe_model(model, base, predicates, dataset_rules)
+    failure = _providers.schema_checker(description)
+    if failure is not None:
+        raise SchemaError(str(failure.detail)) from failure.cause
+    return description
+
+
+def describe_model(
+    model: type, base: type, predicates: list[_PredicateDeclaration] | None = None,
+    dataset_rules: list[_DatasetDeclaration] | None = None,
+) -> SchemaDescription:
     model_fields = _ModelFields(base)
     resolved = model_fields.fields(model)
     if not resolved:
@@ -417,22 +435,11 @@ def compile_model(
             _scalar_alias(_bound_items(annotation)[0])
             for annotation in resolved.values()
         )
-        try:
-            native = _native.NativeSchema(
-                compiler.leaf_fields,
-                compiler.leaf_storage,
-                compiler.leaf_rules if any(compiler.leaf_rules) else None,
-                tree,
-                compiler.leaf_exact if any(compiler.leaf_exact) else None,
-                predicates,
-                dataset_rules,
-            )
-        except MemoryError:
-            raise
-        except Exception as error:
-            raise SchemaError(str(error)) from error
-        return native, tuple(resolved), aliases
-    fields: list[_native._FieldDeclaration] = []
+        return SchemaDescription.from_lowered(
+            compiler.leaf_fields, compiler.leaf_storage, compiler.leaf_rules, tree,
+            compiler.leaf_exact, predicates, dataset_rules, tuple(resolved), aliases,
+        )
+    fields: list[FieldDeclaration] = []
     storage: list[tuple[str, str] | None] = []
     scalar_rules: list[_ScalarRules | None] = []
     exact_rules: list[ExactDeclaration | None] = []
@@ -473,21 +480,10 @@ def compile_model(
         storage.append(layout)
         exact_rules.append(exact)
         annotation_aliases.append(alias)
-    try:
-        native = _native.NativeSchema(
-            fields, storage, scalar_rules if any(scalar_rules) else None,
-            exact_rules=exact_rules if any(exact_rules) else None,
-            predicates=predicates,
-            dataset_rules=dataset_rules,
-        )
-    except MemoryError:
-        raise
-    except Exception as error:
-        raise SchemaError(str(error)) from error
-    external_names = [item[0] for item in fields]
-    if len(set(external_names)) != len(external_names):
-        raise SchemaError("Column mappings must be unique within a model")
-    return native, tuple(resolved), tuple(annotation_aliases)
+    return SchemaDescription.from_lowered(
+        fields, storage, scalar_rules, None, exact_rules, predicates, dataset_rules,
+        tuple(resolved), tuple(annotation_aliases),
+    )
 
 
 class _NestedCompiler:
@@ -500,8 +496,8 @@ class _NestedCompiler:
         self.model_fields = model_fields
         self.nodes = 0
         self.active: set[int] = set()
-        self.memo: dict[int, tuple[object, ...]] = {}
-        self.leaf_fields: list[_native._FieldDeclaration] = []
+        self.memo: dict[int, StructNode] = {}
+        self.leaf_fields: list[FieldDeclaration] = []
         self.leaf_storage: list[None] = []
         self.leaf_rules: list[_ScalarRules | None] = []
         self.leaf_exact: list[ExactDeclaration | None] = []
@@ -531,7 +527,7 @@ class _NestedCompiler:
             fields[name] = resolved[name]
         return fields
 
-    def model_node(self, model: type, *, depth: int = 1) -> tuple[object, ...]:
+    def model_node(self, model: type, *, depth: int = 1) -> StructNode:
         identity = id(model)
         if identity in self.active:
             raise SchemaError("recursive nested schema declarations are not supported")
@@ -542,7 +538,7 @@ class _NestedCompiler:
         fields = self._typed_dict_fields(model) if is_typed_dict else self.model_fields.fields(model)
         required_keys = getattr(model, "__required_keys__", None) if is_typed_dict else None
         self.active.add(identity)
-        output: list[tuple[object, ...]] = []
+        output: list[tuple[str, NullableNode]] = []
         external_seen: set[str] = set()
         try:
             for name, annotation in fields.items():
@@ -559,7 +555,7 @@ class _NestedCompiler:
             self.active.remove(identity)
         if not output:
             raise SchemaError("nested models must declare at least one supported field")
-        result = ("struct", tuple(output))
+        result: StructNode = ("struct", tuple(output))
         self.memo[identity] = result
         # The root descriptor carries nullable=False because the public row
         # API itself requires a record. Nested uses wrap this node at the use site.
@@ -567,7 +563,7 @@ class _NestedCompiler:
 
     def field_node(
         self, name: str, annotation: object, *, depth: int, typed_dict_required: bool | None,
-    ) -> tuple[str, tuple[object, ...]]:
+    ) -> tuple[str, NullableNode]:
         primitive, nullable, metadata = _bound_items(annotation, typed_dict_required=typed_dict_required)
         columns = [item for item in metadata if type(item) is Column]
         if len(columns) > 1:
@@ -587,7 +583,7 @@ class _NestedCompiler:
 
     def _scalar_node(
         self, primitive: object, nullable: bool, metadata: list[object], parent_depth: int,
-    ) -> tuple[object, ...]:
+    ) -> NullableNode:
         self._charge_node(parent_depth)
         if any(_is_arrow_storage(item) for item in metadata):
             raise SchemaError("nested Arrow scalar storage must be unencoded")
@@ -599,7 +595,7 @@ class _NestedCompiler:
         leaf_name = f"__licanius_leaf_{leaf_index}"
         exact, self.remaining = lower_exact(primitive, metadata, self.remaining)
         if exact is not None:
-            declaration: _native._FieldDeclaration = (leaf_name, "Int32", False, None, None, ())
+            declaration: FieldDeclaration = (leaf_name, "Int32", False, None, None, ())
             rules = None
         else:
             if any(type(rule) is Component for rule in metadata):
@@ -622,7 +618,7 @@ class _NestedCompiler:
     def annotation_node(
         self, primitive: object, nullable: bool, metadata: list[object], parent_depth: int,
         *, field_level: bool = False,
-    ) -> tuple[object, ...]:
+    ) -> NullableNode:
         if get_origin(primitive) is list:
             self._charge_node(parent_depth + 1, count=2)
             args = get_args(primitive)
@@ -646,8 +642,8 @@ class _NestedCompiler:
                     raise SchemaError("unsupported list constraint")
             if minimum is not None and maximum is not None and minimum > maximum:
                 raise SchemaError("list length constraints are contradictory")
-            node = ("list", minimum, maximum, self.annotation_node(*_bound_items(args[0]), parent_depth + 1))
-            return ("nullable", nullable, node)
+            child = self.annotation_node(*_bound_items(args[0]), parent_depth + 1)
+            return ("nullable", nullable, ("list", minimum, maximum, child))
         if isinstance(primitive, type) and issubclass(primitive, self.model_fields.base):
             self._validate_struct_metadata(metadata, field_level=field_level)
             model = self.model_node(primitive, depth=parent_depth + 1)

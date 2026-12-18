@@ -33,6 +33,7 @@ from licanius import (
     Pattern,
     RunEndEncoded,
     SchemaError,
+    UnsupportedOperationError,
     UnsupportedInputError,
     UInt8,
     UInt16,
@@ -495,14 +496,12 @@ def test_workspace_estimates_match_reserved_report_and_output_capacity():
 def test_unsupported_descriptors_fail_before_parsing(descriptor):
     schema = type("Unsupported", (ValidationModel,), {"__annotations__": {"value": descriptor}}).compile()
     for payload in (b"[]", b'[{"value":1}]', b"not JSON", "[]"):
-        with pytest.raises(SchemaError):
-            schema.validate_json(payload, memory_budget=0)
-        with pytest.raises(SchemaError):
-            schema.validate_json(payload, coerce=True, memory_budget=0)
-        with pytest.raises(SchemaError):
-            schema.coerce_json(payload, memory_budget=0)
+        assert schema.validate_json(payload, memory_budget=0).status == "unsupported"
+        assert schema.validate_json(payload, coerce=True, memory_budget=0).status == "unsupported"
+        report, output = schema.coerce_json(payload, memory_budget=0)
+        assert report.status == "unsupported" and output is None
     for mode in ("json", "json_coerce", "json_output"):
-        with pytest.raises(SchemaError):
+        with pytest.raises(UnsupportedOperationError):
             schema.estimate_workspace(mode=mode)
 
 

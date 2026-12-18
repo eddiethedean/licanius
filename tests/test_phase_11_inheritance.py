@@ -654,8 +654,7 @@ def test_inherited_dataset_rule_routes_and_release():
     row = {"account.id": 7, "sequence": 1}
     assert EventKey.compile().validate_row(row).valid
     assert Payment.compile().validate_row({**row, "cents": 1}).valid
-    with pytest.raises(lc.UnsupportedInputError):
-        parent.validate_row(row)
+    assert parent.validate_row(row).unsupported.feature == "ordered_dataset"
 
     class Untouched:
         def __iter__(self):
@@ -664,7 +663,7 @@ def test_inherited_dataset_rule_routes_and_release():
         def __arrow_c_stream__(self):
             pytest.fail("exported source during preflight")
 
-    budget = schema.estimate_workspace(max_errors=0).required_bytes
+    budget = schema.estimate_workspace(mode="arrow", max_errors=0).required_bytes
     with pytest.raises(lc.MemoryBudgetError):
         schema.validate_many(Untouched(), max_errors=0, memory_budget=budget - 1)
     for method, options in (
@@ -674,8 +673,13 @@ def test_inherited_dataset_rule_routes_and_release():
         (schema.coerce_arrow_text, {"text_sources": {"cents": lc.Utf8}, "max_batches": 3,
                                     "max_output_bytes": 64}),
     ):
-        with pytest.raises(lc.UnsupportedInputError):
-            method(Untouched(), **options)
+        result = method(Untouched(), **options)
+        if isinstance(result, tuple):
+            report, output = result
+            assert output is None
+        else:
+            report = result
+        assert report.unsupported.feature == "ordered_dataset"
 
     batch = pa.record_batch([
         pa.array([7], pa.uint64()), pa.array([1], pa.uint64()), pa.array([1], pa.int64()),

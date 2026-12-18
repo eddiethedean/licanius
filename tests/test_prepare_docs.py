@@ -14,6 +14,16 @@ import pytest
 from scripts.prepare_docs import MARKER, ROOT, documentation_version, homepage_benchmark, homepage_metadata, prepare
 
 
+def test_contributor_build_examples_use_the_coordinated_distributions():
+    guide = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    assert len(re.findall(r"^python scripts/build_adapter_wheels.py --out dist$", guide, re.M)) == 3
+    assert "python scripts/build_adapter_wheels.py --sdist --out dist" in guide
+    assert not re.search(r"^maturin (develop|build|sdist)\b", guide, re.M)
+    for extra in ("json", "arrow,json"):
+        assert f'--find-links dist "licanius[{extra}]=={version}"' in guide
+
+
 def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     destination = tmp_path / "docs-source"
     original_readme = (ROOT / "README.md").read_bytes()
@@ -40,7 +50,13 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "https://licanius.readthedocs.io/en/" not in home
     package_version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     version = documentation_version(ROOT)
-    assert version == package_version
+    from packaging.version import Version
+
+    candidate = Version(package_version)
+    if candidate.is_devrelease:
+        assert candidate > Version(version)
+    else:
+        assert version == package_version
     versioned_docs = f"https://licanius.readthedocs.io/en/v{version}/"
     readme_links = re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", original_readme.decode())
     assert readme_links and all(link.startswith(versioned_docs) for link in readme_links)
@@ -60,9 +76,13 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     publication = (destination / f"docs/releases/{version}.md").read_text(encoding="utf-8").split(
         "\n## Publication\n", 1
     )[1]
-    assert f"https://github.com/eddiethedean/licanius/releases/tag/v{version}" in publication
-    assert f"https://pypi.org/pypi/licanius/{version}/json" in publication
     assert "`manifest.json`" in publication and "`digests.sha256`" in publication
+    if "The public release links and artifact checksums are pending verification." in publication:
+        for project in ("licanius", "licanius-records", "licanius-json", "licanius-arrow"):
+            assert f"`{project}`" in publication
+    else:
+        assert f"https://github.com/eddiethedean/licanius/releases/tag/v{version}" in publication
+        assert f"https://pypi.org/pypi/licanius/{version}/json" in publication
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
     for heading, previous_slug in (
         ("Python records", "quick-start"),
@@ -374,21 +394,21 @@ def test_reference_documents_all_public_names_and_report_fields():
         if name == "check_schema":
             assert len(blocks) == 1
         elif name == "validate_json":
-            assert tabs == ["0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"]
+            assert tabs == ["0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"]
             assert len(blocks) == 1
         elif name == "coerce_json":
-            assert tabs == ["0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0", "0.6.0"]
+            assert tabs == ["0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0", "0.6.0"]
             assert len(blocks) == 2
             assert "large_string_cache" not in blocks[1]
         elif name == "estimate_workspace":
-            assert tabs == ["0.11.0 / 0.10.0 / 0.9.0", "0.8.0 / 0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
-            assert len(blocks) == 4
-            assert all("text_sources" not in block for block in blocks[1:])
-            assert all("large_string_cache" not in block for block in blocks[2:])
-            assert "workers=" not in blocks[3]
-            assert "summarize=" not in blocks[3]
+            assert tabs == ["0.12.0", "0.11.0 / 0.10.0 / 0.9.0", "0.8.0 / 0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
+            assert len(blocks) == 5
+            assert all("text_sources" not in block for block in blocks[2:])
+            assert all("large_string_cache" not in block for block in blocks[3:])
+            assert "workers=" not in blocks[4]
+            assert "summarize=" not in blocks[4]
         else:
-            assert tabs == ["0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
+            assert tabs == ["0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
             assert len(blocks) == 2
             assert "workers=" not in blocks[1]
             assert "summarize=" not in blocks[1]

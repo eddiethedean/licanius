@@ -1,6 +1,6 @@
 # API reference
 
-This reference covers Licanius 0.11.0, including CPU Arrow data, Python records, and JSON. PyArrow is optional and is required for typed Arrow output.
+This reference covers Licanius 0.12.0. Python records work with the base installation. JSON and Arrow require their format adapters. PyArrow is required for typed Arrow output. [Install by input format](guide/INSTALL.md)
 
 | Task | Method |
 |---|---|
@@ -12,9 +12,10 @@ This reference covers Licanius 0.11.0, including CPU Arrow data, Python records,
 | Return normalized Python records | [coerce_rows](#coerce_rows) |
 | Validate or normalize a JSON array of records | [validate_json](#validate_json), [coerce_json](#coerce_json) |
 | Check Arrow metadata without scanning values | [check_schema](#check_schema) |
+| Choose a format adapter or check capability | [Typed adapters](#typed-adapters-in-012) |
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.11.0 release notes](releases/0.11.0.md) for changes and verification.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.12.0 release review](releases/0.12.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-from-0110) for changes.
 
 ## Models and descriptors
 
@@ -64,7 +65,7 @@ Use `Ticks(n)` with temporal constraints and `Coefficient(n)` with decimal const
 
 `YearMonthInterval(months)`, `DayTimeInterval(days, milliseconds)`, and `MonthDayNanoInterval(months, days, nanoseconds)` represent independent signed components. `Eq`, `Ne`, and `OneOf` use the component tuple. Apply integer rules with `Component(name, rule)`, for example `Component("days", Ge(0))`. A read-only `ValidationIssue.component` identifies the first failing component in physical order. Other findings have `component=None`. Component findings retain the interval's path and the summary group for its existing error code.
 
-`validate_many` and `check_schema` support these unencoded leaves in flat schemas and in supported nested structs and lists. Strict Python validation requires exact host values. Explicit Python and JSON coercion accept text for [the supported Date32, timestamp and decimal subset](phases/0.9.md#python-and-json-entry-points). Strict JSON raises `SchemaError` for schemas containing temporal and decimal fields. See the [ledger example](phases/0.8.md#1-installed-ledger-workflow) and the [exact domain table](phases/0.8.md#2-declarations-and-exact-domains).
+`validate_many` and `check_schema` support these unencoded leaves in flat schemas and in supported nested structs and lists. Strict Python validation requires exact host values. Explicit Python and JSON coercion accept text for [the supported Date32, timestamp and decimal subset](phases/0.9.md#python-and-json-entry-points). Strict JSON returns an unsupported report for schemas containing temporal, interval or decimal fields. See the [ledger example](phases/0.8.md#1-installed-ledger-workflow) and the [exact domain table](phases/0.8.md#2-declarations-and-exact-domains).
 
 ## Example setup
 
@@ -169,8 +170,10 @@ Use an exact `bool` for `strict` and either `"skip"` or `"fail"` for `on_null`. 
 Steps and integer bounds require exact Python integers. For an integer type with endpoints `lo` and `hi`, steps range from `lo - hi` through `hi - lo`. Counts range from zero through `2**64 - 1`. Sum bounds must fit the mathematical total domain of up to that many rows, including zero. Supply at least one bound. If both are present, `lower <= upper` must hold.
 
 With dataset rules, `check_schema` only verifies metadata. Record, JSON and
-Arrow text routes raise `UnsupportedInputError`. Only the `arrow` workspace
-mode is available. Use the same cap and summary settings as validation.
+Arrow text validation return an unsupported report before reading the source.
+Normalization returns `(report, None)`. Only the `arrow` workspace mode is
+available. Estimates in other modes raise `UnsupportedOperationError`. Use the
+same cap and summary settings as validation.
 The estimate includes fixed state under `dataset_rules`, dataset and cell details
 under `sample_records` and summary counters under `failure_summary` when enabled.
 Execution is serial at every cap. The report preserves the requested worker
@@ -182,7 +185,7 @@ Construct using `Model.compile()`, with optional `predicates` and `dataset_rules
 
 ### validate_many
 
-=== "0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_many(
@@ -230,11 +233,11 @@ assert report.error_count == 1 and report.errors == ()
 
 `coerce_arrow_text(source, *, text_sources, max_output_bytes, max_batches, max_errors=100, memory_budget=64 * 1024**2, workers=1, summarize=False)` returns `(report, table)`. A report with findings carries `None` in place of the table. Both required ceilings count across the entire call. The byte ceiling covers converted value buffers and the declared nullable bitmap charge. Shared unmapped buffers keep their source owners alive through the last output view. [Installed order example and support matrix](phases/0.9.md#1-installed-order-workflow) · [Ownership and limits](phases/0.9.md#4-ownership-diagnostics-and-limits)
 
-Both methods retain the existing Arrow exception taxonomy, batch limit probe, capped order and summaries. An unavailable PyArrow dependency raises `ImportError` on the output path before export. Use `estimate_workspace(mode="arrow_text", text_sources=...)` or `mode="arrow_text_output"` with the same cap, worker and summary options.
+Both methods check schema capability before export. An unsupported conversion returns an unsupported report and, for `coerce_arrow_text`, `None` for the table. An unavailable PyArrow dependency raises `ImportError` on the output path before export. Use `estimate_workspace(mode="arrow_text", text_sources=...)` or `mode="arrow_text_output"` with the same cap, worker and summary options.
 
 ### validate_row
 
-=== "0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_row(
@@ -274,7 +277,7 @@ assert (report.errors[0].row, report.errors[0].code) == (0, "lower_bound")
 
 ### validate_rows
 
-=== "0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     validate_rows(
@@ -316,7 +319,7 @@ assert report.rows_examined == 2 and report.errors[0].row == 1
 
 ### coerce_rows
 
-=== "0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
+=== "0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0"
 
     ```text
     coerce_rows(
@@ -353,7 +356,7 @@ assert report.rows_examined == 2 and report.errors[0].row == 1
 
 **Inputs** An exact built-in list of records. Scalar conversions follow the [coercion rules](guide/COERCION.md#conversion-rules).
 
-**Returns** `(report, normalized)`. A valid canonical list is returned by identity. Conversions copy only the dictionaries and lists on paths to changed leaves, sharing unchanged subtrees. Invalid records produce `(report, None)`.
+**Returns** `(report, normalized)`. A valid canonical list is returned by identity. Conversions copy only the dictionaries and lists on paths to changed leaves, sharing unchanged subtrees. Invalid or unsupported reports produce `(report, None)`.
 
 **Raises** `UnsupportedInputError` for an unsupported top-level input or a cycle encountered during nested traversal, `LimitExceededError` for excess records, and `MemoryBudgetError` or `InvalidOptionError` for resource or option failures.
 
@@ -366,7 +369,7 @@ assert report.valid and normalized == [{"value": 2}]
 
 ### validate_json
 
-=== "0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"
+=== "0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"
 
     ~~~text
     validate_json(
@@ -381,13 +384,13 @@ assert report.valid and normalized == [{"value": 2}]
 
 **Inputs** Exact built-in `bytes` containing one UTF-8 JSON array. Version 0.6.0 supports flat schemas. Starting in 0.7.0, JSON also supports nested declarations. Strict mode accepts integer, float, Boolean, and text leaves. With `coerce=True`, 0.9.0 also accepts JSON strings for Date32, naive or UTC timestamps, and supported fixed-scale decimals, including at nested leaves. The source is borrowed for the call. Strings, byte subclasses, mutable buffers, memory views, paths, and file-like objects are unsupported. [Exact conversion support and grammar](phases/0.9.md#python-and-json-entry-points)
 
-**Returns** A `ValidationReport` with zero-based array row indices, exact counts, and the deterministic capped prefix. Non-object array elements produce one `invalid_row` finding. Missing keys, nullability, declared value rules and unexpected keys follow the compiled schema. Strict mode is the default. JSON reports have no grouped summary and the methods have no `summarize` option.
+**Returns** A `ValidationReport` with zero-based array row indices, exact counts, and the deterministic capped prefix. Non-object array elements produce one `invalid_row` finding. Missing keys, nullability, declared value rules and unexpected keys follow the compiled schema. Strict mode is the default. JSON reports have no grouped summary and the methods have no `summarize` option. A valid schema with binary fields, Arrow encodings, dataset rules, or an exact type outside the selected mode's supported subset returns an unsupported report before scanning the input.
 
-**Raises** `JsonDocumentError` for malformed framing or JSON, invalid UTF-8, duplicate decoded keys, unpaired surrogate keys, or trailing input. It carries `code` and a zero-based `byte_offset`. Key checks apply in ignored subtrees. `LimitExceededError` reports parser ceilings or a caller-supplied `max_rows`. Binary and Arrow encoding declarations raise `SchemaError`. Strict JSON also raises `SchemaError` for temporal or decimal declarations, and explicit JSON coercion raises it for declarations outside the supported subset. [JSON diagnostics and limits](guide/JSON_DIAGNOSTICS.md)
+**Raises** `JsonDocumentError` for malformed framing or JSON, invalid UTF-8, duplicate decoded keys, unpaired surrogate keys, or trailing input. It carries `code` and a zero-based `byte_offset`. Key checks apply in ignored subtrees. `LimitExceededError` reports parser ceilings or a caller-supplied `max_rows`. [JSON diagnostics and limits](guide/JSON_DIAGNOSTICS.md)
 
 ### coerce_json
 
-=== "0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0"
+=== "0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0"
 
     ~~~text
     coerce_json(
@@ -416,7 +419,7 @@ assert report.valid and normalized == [{"value": 2}]
 
 **Cache option** Starting in 0.7.0, pass `large_string_cache=True` for a nested schema to reserve 64 short-string cache entries for the call. The default reserves eight. For a matching reservation, pass the same option to `estimate_workspace(mode="json_output")`. The estimate and call require an exact bool, and `True` on a flat schema raises `InvalidOptionError`.
 
-**Returns** `(report, normalized)`. A fully valid document returns new Python rows with object keys in schema order. Any validation finding returns `(report, None)`. A late document or limit failure discards staged output.
+**Returns** `(report, normalized)`. A fully valid document returns new Python rows with object keys in schema order. An invalid or unsupported report returns `(report, None)`. A late document or limit failure discards staged output.
 
 Example:
 
@@ -440,7 +443,7 @@ check_schema(
 
 **Returns** A `SchemaReport` with compatibility issues for readable metadata. Its `valid` field describes structure. Use `validate_many` to scan values.
 
-**Raises** `UnsupportedInputError` for unsupported metadata, `ProducerError` for a failed export, and `MemoryBudgetError` or `InvalidOptionError` for resource or option failures.
+**Raises** `UnsupportedOperationError` when the schema cannot be represented in Arrow, `UnsupportedInputError` for unsupported metadata, `ProducerError` for a failed export, and `MemoryBudgetError` or `InvalidOptionError` for resource or option failures.
 
 **Example**
 
@@ -450,7 +453,35 @@ import pyarrow as pa
 assert schema.check_schema(pa.schema([("value", pa.uint64())])).valid
 ```
 
+### Typed adapters in 0.12
+
+| Accessor | Operations |
+|---|---|
+| `schema.records` | `validate_one`, `validate`, `coerce` |
+| `schema.json` | `validate`, `coerce` |
+| `schema.arrow` | `validate`, `check_schema`, `validate_text`, `coerce_text` |
+
+Use `schema.check_support(adapter="records", operation="validate")` without a source. Its `SupportResult` exposes `supported: bool` and `reason: UnsupportedReason | None`. Use the same options you intend to pass to the selected operation. The check covers the schema and options. Buffer validity, producer failures and available memory are determined during execution.
+
+The existing format-specific methods retain their keyword defaults and delegate to these accessors. A capability gap returns an [unsupported report](#reports-and-issues) before the adapter reads the source. Normalization pairs it with `None`. Metadata checks and estimates raise `UnsupportedOperationError` for a capability gap. A missing adapter or required producer dependency raises `ImportError`. [Adapter method mapping](ADAPTERS.md#typed-adapters-and-capability-checks) · [Upgrade from 0.11.0](guide/MIGRATIONS.md#upgrade-from-0110)
+
 ### estimate_workspace
+
+In 0.12, pass `mode` explicitly. For example, pass `mode="arrow"` for strict Arrow validation. The 0.12 `CompiledSchema.check_support()` method returns a frozen `SupportResult` with a capability decision and an optional `UnsupportedReason`. It uses the same preparation path as the typed adapters. See [adapter operations and capability checks](ADAPTERS.md#typed-adapters-and-capability-checks).
+
+=== "0.12.0"
+
+    ```text
+    estimate_workspace(
+        *,
+        mode,
+        max_errors=100,
+        workers=1,
+        summarize=False,
+        large_string_cache=False,
+        text_sources=None,
+    ) -> WorkspaceEstimate
+    ```
 
 === "0.11.0 / 0.10.0 / 0.9.0"
 
@@ -507,7 +538,7 @@ Use `large_string_cache=True` only with `mode="json_output"` on a nested schema.
 
 **Returns** A `WorkspaceEstimate` in managed native bytes. Its status describes the reservation assumptions. See [workspace estimate statuses](#workspace-estimate-statuses).
 
-**Raises** `InvalidOptionError` for invalid modes, options, or overflow in a checked capacity calculation.
+**Raises** `UnsupportedOperationError` for a capability gap and `InvalidOptionError` for invalid modes, options, or overflow in a checked capacity calculation.
 
 **Example**
 
@@ -533,21 +564,25 @@ Reports, issues and estimates are frozen dataclasses. Tuples are immutable; no r
 
 | `ValidationReport` field | Meaning |
 |---|---|
-| `rows_examined: int` | Number of rows examined across the full completed input |
-| `error_count: int` | Exact total issues, not just the retained detail count |
+| `status: str` | `valid`, `invalid`, or `unsupported` |
+| `rows_examined: int` | Number of rows examined. Zero for an unsupported operation. |
+| `error_count: int \| None` | Exact total issues for a completed scan. An unsupported outcome has no count. |
 | `errors: tuple[ValidationIssue, ...]` | Deterministic prefix of retained details |
-| `valid: bool` | True if `error_count == 0` |
-| `truncated: bool` | True if `error_count > len(errors)` |
+| `valid: bool` | True after a completed scan with no findings |
+| `truncated: bool` | True when a completed scan has more findings than retained details |
+| `unsupported: UnsupportedReason \| None` | Records a capability gap. Completed reports carry `None`. |
 | `managed_bytes: int` | Accounted native workspace capacity in bytes |
 | `capacities: tuple[tuple[str, int], ...]` | Itemized managed byte categories |
 
+An `UnsupportedReason` includes the adapter, operation, stable feature code and optional path and rule ID. Use `report.valid` to accept data. An unsupported report has `error_count=None` and `errors=()`.
+
 `str(report)` summarizes `rows_examined`, `error_count`, `retained_errors` (the length of `report.errors`), `truncated`, and `managed_bytes`. Read `report.errors` for the individual retained issues.
 
-**Inputs** `ValidationReport.raise_for_errors()` uses the completed report and takes no arguments.
+**Inputs** `ValidationReport.raise_for_errors()` takes no arguments.
 
 **Returns** `None` when the report is valid.
 
-**Raises** `ValidationError` containing the same report when the report is invalid.
+**Raises** `ValidationError` for an invalid report or `UnsupportedOperationError` for an unsupported report. Both exceptions carry the original report.
 
 **Example**
 
@@ -684,6 +719,7 @@ All package-defined exceptions derive from `LicaniusError`. Ordinary invalid val
 | `SchemaError` (also `ValueError`) | Unsupported or inconsistent schema declaration |
 | `InvalidOptionError` (also `ValueError`) | Invalid option or checked size calculation |
 | `UnsupportedInputError` | Unsupported source or representation, including a cycle encountered during Python record traversal |
+| `UnsupportedOperationError` (subclass of `UnsupportedInputError`) | Capability gap raised by metadata checks, workspace estimates, or the explicit raising helper. Carries `report: ValidationReport`. |
 | `SchemaMismatchError` (subclass of `UnsupportedInputError`) | Readable incompatible Arrow data schema; `report: SchemaReport` |
 | `MemoryBudgetError` (also `MemoryError`) | Managed reservation exceeds budget; `required_bytes: int \| None`, `budget_bytes: int` |
 | `CountOverflowError` (also `OverflowError`) | Exact count exceeded its supported native range |
@@ -729,4 +765,4 @@ assert Event.compile().validate_row({
 
 ## Release scope
 
-Use the [input matrix](guide/INPUTS.md) for 0.11.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.
+Use the [input matrix](guide/INPUTS.md) for 0.12.0. The [roadmap](../ROADMAP.md) and [engineering contract](CONTRACT.md) describe proposed coverage.

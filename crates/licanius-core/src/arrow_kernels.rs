@@ -824,24 +824,6 @@ fn known_null_count(nulls: &NullBuffer, len: usize) -> Option<usize> {
     }
 }
 
-impl PreparedRule {
-    pub(crate) fn validates_values(self) -> bool {
-        macro_rules! values_needed {
-            ($($kind:ident: $native:ty),+ $(,)?) => {
-                match self {
-                    $(Self::$kind(range) => !range.is_some_and(|(lo, hi)| <$native>::full_domain(lo, hi)),)+
-                    Self::Bool(false_code, true_code) => false_code.is_some() || true_code.is_some(),
-                    Self::Variable => false,
-                }
-            };
-        }
-        values_needed!(
-            UInt8: u8, UInt16: u16, UInt32: u32, UInt64: u64,
-            Int8: i8, Int16: i16, Int32: i32, Int64: i64, Float32: f32, Float64: f64,
-        )
-    }
-}
-
 /// Range-only plans normalize exclusive endpoints to the first/last representable
 /// value. The slow scalar checker remains authoritative for diagnostic codes and
 /// for rule combinations; all ranges here are validated before entering the loop.
@@ -917,8 +899,8 @@ impl TileCounts for RangeCounts {
 
 pub(crate) trait RangeKernel: Copy {
     fn count(values: &[Self], lo: Self, hi: Self) -> usize;
-    fn full_domain(lo: Self, hi: Self) -> bool;
     fn summarize_range(values: &[Self], lo: Self, hi: Self) -> RangeCounts;
+    fn full_domain(lo: Self, hi: Self) -> bool;
     fn bad(value: Self, lo: Self, hi: Self) -> bool;
     fn reducer(_lo: Self, _hi: Self, _len: usize, _native: bool) -> (Reducer<Self>, u8) {
         (Self::count, PORTABLE)

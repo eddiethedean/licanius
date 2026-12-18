@@ -8,7 +8,7 @@ use arrow_array::{
 };
 use arrow_buffer::NullBuffer;
 
-use crate::numeric::check_scalar;
+use crate::numeric::check_scalar_without_membership;
 use crate::{
     ArrowStorage, CompiledField, CoreError, ErrorCode, FieldSpec, PatternScratch, PrimitiveType,
     ScalarValue,
@@ -90,7 +90,7 @@ impl<'a> ScalarView<'a> {
         if self.nulls.is_some_and(|nulls| nulls.is_null(index)) {
             return (!field.nullable).then_some(ErrorCode::NullNotAllowed);
         }
-        check_scalar(field, self.values.scalar(index))
+        check_scalar_without_membership(field, self.values.scalar(index))
     }
 
     pub(crate) fn extended_code(

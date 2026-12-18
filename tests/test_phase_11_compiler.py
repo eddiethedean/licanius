@@ -106,13 +106,13 @@ def test_dataset_route_rejection_precedes_python_timestamp_compatibility(nested,
             pytest.fail("iterated an unsupported dataset input")
 
     model = NestedEvent if nested else Event
-    with pytest.raises(lc.SchemaError, match="Python row timestamps"):
-        model.compile().validate_row({})
+    assert model.compile().validate_row({}).unsupported.feature == "record_timestamp_timezone"
 
     schema = model.compile(dataset_rules=(lc.Monotonic("clock", ref("time")),))
     for method, source in ((schema.validate_row, {}), (schema.validate_rows, Untouched())):
-        with pytest.raises(lc.UnsupportedInputError, match="dataset rules require strict Arrow"):
-            method(source, coerce=coerce)
+        report = method(source, coerce=coerce)
+        assert report.unsupported.feature == "ordered_dataset"
+        assert report.unsupported.rule_id == "clock"
 
 
 @pytest.mark.parametrize("nested", [False, True])
@@ -129,7 +129,7 @@ def test_combined_budget_and_serial_estimate_before_export(nested, cap):
 
     schema = Record.compile(dataset_rules=(lc.GroupCount("count", by=(ref("key"),), lower=1),))
     options = dict(workers=64, max_errors=cap, summarize=True)
-    estimate = schema.estimate_workspace(**options)
+    estimate = schema.estimate_workspace(mode="arrow", **options)
     assert estimate.requested_workers == 64 and estimate.effective_workers_upper_bound == 1
     assert "serial" in " ".join(estimate.worker_assumptions)
     assert sum(dict(estimate.categories).values()) == estimate.required_bytes
@@ -142,9 +142,9 @@ def test_combined_budget_and_serial_estimate_before_export(nested, cap):
     for mode in ("rows", "rows_coerce", "rows_output", "json", "json_coerce", "json_output",
                  "arrow_text", "arrow_text_output"):
         kwargs = {"text_sources": {"key": lc.Utf8}} if mode.startswith("arrow") else {}
-        with pytest.raises(lc.InvalidOptionError):
+        with pytest.raises(lc.UnsupportedOperationError) as error:
             schema.estimate_workspace(mode=mode, **kwargs)
+        assert error.value.report.unsupported.feature == "ordered_dataset"
     for method, source in ((schema.validate_row, {}), (schema.validate_rows, []),
                            (schema.validate_json, b"malformed")):
-        with pytest.raises(lc.UnsupportedInputError):
-            method(source, coerce=True)
+        assert method(source, coerce=True).unsupported.feature == "ordered_dataset"

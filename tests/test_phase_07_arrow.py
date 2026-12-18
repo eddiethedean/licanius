@@ -377,7 +377,7 @@ def test_nested_arrow_exact_workspace(cap, workers, summarize):
 
     schema = Record.compile()
     options = dict(max_errors=cap, workers=workers, summarize=summarize)
-    estimate = schema.estimate_workspace(**options)
+    estimate = schema.estimate_workspace(mode="arrow", **options)
     required = estimate.required_bytes
     categories = dict(estimate.categories)
     assert sum(categories.values()) == required

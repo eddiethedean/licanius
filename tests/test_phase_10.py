@@ -144,7 +144,7 @@ def test_flat_arrow_report_prefix_parallel_and_large_caps():
     batch = pa.record_batch([pa.array([0] * count), pa.array([1] * count)], names=["a", "b"])
     for cap, workers in [(0, 4), (3, 4), (100, 4), (1500, 4), (1500, 1)]:
         stream = pa.RecordBatchReader.from_batches(batch.schema, [batch.slice(0, 50_000), batch.slice(50_000)])
-        estimate = schema.estimate_workspace(max_errors=cap, workers=workers, summarize=True)
+        estimate = schema.estimate_workspace(mode="arrow", max_errors=cap, workers=workers, summarize=True)
         report = schema.validate_many(stream, max_errors=cap, workers=workers,
                                       summarize=True, memory_budget=estimate.required_bytes)
         assert report.error_count == count * 3
@@ -453,8 +453,7 @@ def test_flat_predicate_keeps_json_cache_option_and_encoding_boundaries():
         WithDictionary.compile(predicates=(lc.RowPredicate("bad", compare("a", "==", "extra")),))
     compiled = WithDictionary.compile(predicates=(lc.RowPredicate("same", compare("a", "==", "b")),))
     assert compiled.validate_row({"a": 1, "b": 1, "extra": 2}).valid
-    with pytest.raises(lc.SchemaError):
-        compiled.validate_json(b"[]")
+    assert compiled.validate_json(b"[]").unsupported.feature == "encoded_json_field"
     pa = pytest.importorskip("pyarrow")
     extra = pa.DictionaryArray.from_arrays(pa.array([0], type=pa.int16()), pa.array([2]))
     batch = pa.record_batch([pa.array([1]), pa.array([2]), extra], names=["a", "b", "extra"])
@@ -644,15 +643,17 @@ def test_large_predicate_prefix_preserves_previous_rows_and_descendant_order():
 
 
 def test_flat_predicate_metadata_accounts_for_host_tree():
+    from licanius_records import _plan
+
     def prepared_bytes(width):
         model = type(
             "Wide",
             (lc.ValidationModel,),
             {"__annotations__": {f"f{i}": int for i in range(width)}},
         )
-        assert model.compile()._native_schema.prepared_predicate_bytes == 0
+        assert _plan(model.compile()._description, None).prepared_predicate_bytes == 0
         schema = model.compile(predicates=(lc.RowPredicate("eq", compare("f0", "==", "f1")),))
-        return schema._native_schema.prepared_predicate_bytes
+        return _plan(schema._description, None).prepared_predicate_bytes
 
     narrow = prepared_bytes(2)
     assert narrow > 0

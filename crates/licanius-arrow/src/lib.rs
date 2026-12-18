@@ -1,0 +1,46 @@
+//! Private native extension for Arrow producer discovery and ownership.
+use licanius_pyo3::{
+    boundary::{check_scan_signals, scan_signal_error, validate_count},
+    diagnostic_path, protocol,
+};
+use pyo3::prelude::*;
+
+mod arrow;
+mod arrow_report;
+mod binding;
+mod errors;
+mod schema;
+
+mod reports {
+    pub(crate) use crate::arrow_report::*;
+}
+
+use errors::{NativeProducerError, NativeSchemaMismatchError, NativeUnsupportedInputError};
+
+#[pyfunction]
+fn require_pyarrow(py: Python<'_>) -> PyResult<()> {
+    arrow::text::import_pyarrow(py).map(drop)
+}
+
+const REPORT_LAYOUT: licanius_pyo3::wire::ValidationLayout =
+    licanius_pyo3::wire::ValidationLayout {
+        field_capacity: "primitive_field_views",
+        row_capacities: false,
+    };
+
+#[pyfunction]
+fn workspace_data<'py>(
+    raw: &Bound<'py, pyo3::types::PyDict>,
+) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
+    licanius_pyo3::wire::workspace_data(raw, REPORT_LAYOUT)
+}
+
+#[pymodule]
+fn _arrow_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<binding::ArrowPlan>()?;
+    module.add_function(wrap_pyfunction!(require_pyarrow, module)?)?;
+    module.add_function(wrap_pyfunction!(workspace_data, module)?)?;
+    module.add_function(wrap_pyfunction!(licanius_pyo3::wire::schema_data, module)?)?;
+    module.add_function(wrap_pyfunction!(licanius_pyo3::wire::failure_data, module)?)?;
+    Ok(())
+}

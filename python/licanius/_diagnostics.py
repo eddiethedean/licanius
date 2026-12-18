@@ -1,0 +1,68 @@
+"""Diagnostic path policy for use without the optional native diagnostic helpers."""
+
+from __future__ import annotations
+
+from ._adapter_protocol import Path
+
+_PATH_BYTES = 256
+_MARKER = "…"
+_ESCAPES = {
+    '"': r'\"', "\\": r"\\", "\n": r"\n", "\r": r"\r", "\t": r"\t", "\b": r"\b", "\f": r"\f",
+}
+
+
+def _escape(ch: str) -> str:
+    escaped = _ESCAPES.get(ch)
+    if escaped is not None:
+        return escaped
+    code = ord(ch)
+    if code < 32 or 127 <= code < 160:
+        return f"\\u{code:04x}"
+    return ch
+
+
+def _display(path: Path, limit: int) -> tuple[str, bool]:
+    parts: list[str] = []
+    used = 0
+    for value in path:
+        if type(value) is int:
+            index = f"[{value}]"
+            if used + len(index) > limit:
+                return "".join(parts), True
+            parts.append(index)
+            used += len(index)
+            continue
+        assert isinstance(value, str)
+        ordinary = (
+            bool(value) and len(value) <= _PATH_BYTES and value.isascii()
+            and all(ch == "_" or ch.isalpha() or (i > 0 and ch.isdigit()) for i, ch in enumerate(value))
+        )
+        start, finish = (("." if used else ""), "") if ordinary else ('["', '"]')
+        width = len(start) + len(finish)
+        if used + width > limit:
+            return "".join(parts), True
+        retained: list[str] = []
+        for ch in value:
+            escaped = _escape(ch)
+            size = len(escaped.encode("utf-8"))
+            if used + width + size > limit:
+                if retained:
+                    parts.extend((start, "".join(retained), finish))
+                return "".join(parts), True
+            retained.append(escaped)
+            width += size
+        parts.extend((start, "".join(retained), finish))
+        used += width
+    return "".join(parts), False
+
+
+def path_fits(path: Path, truncated: bool = False) -> bool:
+    return not _display(path, _PATH_BYTES - (3 if truncated else 0))[1]
+
+
+def render_issue_path(path: Path, truncated: bool) -> str:
+    prefix = path[:_PATH_BYTES]
+    display, clipped = _display(prefix, _PATH_BYTES)
+    if clipped or truncated or len(prefix) != len(path):
+        display = _display(prefix, _PATH_BYTES - 3)[0] + _MARKER
+    return display
