@@ -5,6 +5,10 @@ Use the installed Phase 0.8 candidate, PyArrow 23.0.1, pandas 3.0.0 and
 Polars 1.39.3. The probe checks metadata and value addresses outside timing.
 """
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Annotated
@@ -39,7 +43,7 @@ for name, (annotation, column) in fixtures.items():
     model = type("Exact", (lc.ValidationModel,), {"__annotations__": {"value": annotation | None}})
     schema = model.compile()
     expected_type = str(column.type)
-    assert schema.validate_many(table).valid
+    assert legacy(schema).validate_many(table).valid
     evidence = {"pyarrow": {"exported": expected_type, "valid": True}}
     for label, frame in (
         ("pandas", lambda: table.to_pandas(types_mapper=pd.ArrowDtype)),
@@ -55,7 +59,7 @@ for name, (annotation, column) in fixtures.items():
                 "shares_original_values": exported.buffers()[1].address == column.buffers()[1].address,
             }
             try:
-                observed["valid"] = schema.validate_many(producer).valid
+                observed["valid"] = legacy(schema).validate_many(producer).valid
             except lc.SchemaMismatchError:
                 observed["valid"] = False
                 observed["outcome"] = "SchemaMismatchError"

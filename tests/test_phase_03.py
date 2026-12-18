@@ -1,3 +1,4 @@
+from _legacy import Issue, legacy
 from array import array
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +15,7 @@ import pytest
 
 from licanius import (
     Bool, Eq, FailureCount, Float64, InvalidOptionError, MemoryBudgetError, MultipleOf,
-    Ne, Range, SchemaMismatchError, UInt8, UInt64, ValidationIssue, ValidationModel,
+    Ne, Range, SchemaMismatchError, UInt8, UInt64, ValidationModel,
 )
 
 REQUIRE_PARALLEL = os.environ.get("LICANIUS_TEST_REQUIRE_PARALLEL") == "1"
@@ -59,7 +60,7 @@ def parallel_data():
             if code:
                 groups[field, code] += 1
                 if len(prefix) < 1500:
-                    prefix.append(ValidationIssue(row, field, names[field], code))
+                    prefix.append(Issue(row, field, names[field], code))
     summary = tuple(FailureCount(f, names[f], code, n) for (f, code), n in sorted(groups.items()))
     return make_batch(ids, ages, salaries).slice(start), prefix, summary
 
@@ -70,8 +71,8 @@ def test_parallel_arrow_matches_independent_ordered_oracle(parallel_data, worker
     batch, prefix, summary = parallel_data
     schema = Primitive.compile()
     for summarize in (False, True):
-        estimate = schema.estimate_workspace(mode="arrow", workers=workers, max_errors=cap, summarize=summarize)
-        report = schema.validate_many(
+        estimate = legacy(schema).estimate_workspace(mode="arrow", workers=workers, max_errors=cap, summarize=summarize)
+        report = legacy(schema).validate_many(
             batch, workers=workers, max_errors=cap, summarize=summarize,
             memory_budget=estimate.required_bytes,
         )
@@ -134,7 +135,7 @@ def test_masked_ranges_preserve_sliced_summary_and_workspace(nullable, fragmente
         if index >= offset and code is not None:
             counts[code] += 1
             if len(prefix) < 1025:
-                prefix.append(ValidationIssue(index - offset, 1, "value", code))
+                prefix.append(Issue(index - offset, 1, "value", code))
 
     column = pa.Array.from_buffers(pa.float64(), size, [
         pa.py_buffer(validity), pa.py_buffer(values),
@@ -147,10 +148,10 @@ def test_masked_ranges_preserve_sliced_summary_and_workspace(nullable, fragmente
     for workers in (1, 4):
         for cap in (0, 1, 100, 1025):
             options = {"workers": workers, "max_errors": cap, "summarize": True}
-            plan = schema.estimate_workspace(mode="arrow", **options)
+            plan = legacy(schema).estimate_workspace(mode="arrow", **options)
             with pytest.raises(MemoryBudgetError):
-                schema.validate_many(batch, memory_budget=plan.required_bytes - 1, **options)
-            report = schema.validate_many(batch, memory_budget=plan.required_bytes, **options)
+                legacy(schema).validate_many(batch, memory_budget=plan.required_bytes - 1, **options)
+            report = legacy(schema).validate_many(batch, memory_budget=plan.required_bytes, **options)
             assert report.rows_examined == n
             assert report.error_count == count and report.truncated == (count > cap)
             assert report.errors == tuple(prefix[:cap])
@@ -169,7 +170,7 @@ def test_parallel_stream_prefix_survives_repeated_and_concurrent_calls(parallel_
 
     def validate(workers):
         reader = pa.RecordBatchReader.from_batches(batch.schema, chunks)
-        return schema.validate_many(reader, workers=workers, summarize=True)
+        return legacy(schema).validate_many(reader, workers=workers, summarize=True)
 
     with ThreadPoolExecutor(3) as clients:
         reports = list(clients.map(validate, [4, 8, 2, 4, 8, 2]))
@@ -199,15 +200,15 @@ def test_invalid_options_leave_producer_untouched(options):
 
     schema = Primitive.compile()
     with pytest.raises(InvalidOptionError):
-        schema.validate_many(Producer(), **options)
+        legacy(schema).validate_many(Producer(), **options)
     with pytest.raises(InvalidOptionError):
-        schema.estimate_workspace(mode="arrow", **options)
+        legacy(schema).estimate_workspace(mode="arrow", **options)
 
 
 @pytest.mark.parametrize("cap", [0, 100, 1025])
 def test_arrow_workspace_preflight_and_stable_empty_capacity(cap):
     schema = Primitive.compile()
-    estimate = schema.estimate_workspace(mode="arrow", workers=8, summarize=True, max_errors=cap)
+    estimate = legacy(schema).estimate_workspace(mode="arrow", workers=8, summarize=True, max_errors=cap)
     assert estimate.effective_workers_upper_bound == 8
     assert "conservative" in estimate.estimate
 
@@ -218,20 +219,20 @@ def test_arrow_workspace_preflight_and_stable_empty_capacity(cap):
 
     for budget in (0, estimate.required_bytes - 1):
         with pytest.raises(MemoryBudgetError) as caught:
-            schema.validate_many(Producer(), workers=8, summarize=True, max_errors=cap, memory_budget=budget)
+            legacy(schema).validate_many(Producer(), workers=8, summarize=True, max_errors=cap, memory_budget=budget)
         assert caught.value.required_bytes == estimate.required_bytes
         assert caught.value.budget_bytes == budget
 
     for length in (0, 1, 101):
         batch = make_batch([1] * length, [18] * length, [0.0] * length)
-        report = schema.validate_many(batch, workers=8, summarize=True, max_errors=cap,
+        report = legacy(schema).validate_many(batch, workers=8, summarize=True, max_errors=cap,
                                       memory_budget=estimate.required_bytes)
         assert report.valid and report.failure_summary == ()
         assert report.effective_workers == min(length, 1)
         assert report.simd_backends == (("portable",) if length else ())
         assert report.managed_bytes == estimate.required_bytes
     with pytest.raises(SchemaMismatchError):
-        schema.validate_many(pa.record_batch([pa.array([1])], names=["wrong"]),
+        legacy(schema).validate_many(pa.record_batch([pa.array([1])], names=["wrong"]),
                              workers=8, summarize=True)
 
 
@@ -243,7 +244,7 @@ def test_vacuous_fields_skip_kernels_even_with_nullable_payloads():
     batch = pa.record_batch([pa.array([None, 0], pa.uint64()), pa.array([False, True])],
                             names=["value", "flag"])
     for summarize in (False, True):
-        report = Vacuous.compile().validate_many(batch, workers=64, summarize=summarize)
+        report = legacy(Vacuous.compile()).validate_many(batch, workers=64, summarize=summarize)
         assert report.valid and report.effective_workers == 1
         assert report.simd_backends == ()
 
@@ -276,11 +277,11 @@ def test_installed_wheel_simd_backend_matches_unsigned_scalar_oracle():
     for offset in range(16):
         length = 256 + offset
         expected = [
-            ValidationIssue(row, 0, "value", "lower_bound" if value < low else "upper_bound")
+            Issue(row, 0, "value", "lower_bound" if value < low else "upper_bound")
             for row, value in enumerate(values[offset:offset + length])
             if not low <= value <= high
         ]
-        report = compiled.validate_many(batch.slice(offset, length), max_errors=100)
+        report = legacy(compiled).validate_many(batch.slice(offset, length), max_errors=100)
         assert report.simd_backends == (backend,)
         assert report.error_count == len(expected)
         assert report.errors == tuple(expected[:100])
@@ -311,12 +312,12 @@ def test_offsets_validity_density_and_combined_rules_against_scalar_oracle():
                         "upper_bound" if v > 255 else "forbidden_value" if v == 7 else
                         "not_multiple_of" if v % 2 else None)
                 if code:
-                    issues.append(ValidationIssue(row, 0, "v", code))
+                    issues.append(Issue(row, 0, "v", code))
                 if b is False:
-                    issues.append(ValidationIssue(row, 1, "b", "not_equal"))
+                    issues.append(Issue(row, 1, "b", "not_equal"))
             groups = Counter((e.field_index, e.field, e.code) for e in issues)
             for summarize in (False, True):
-                report = Mixed.compile().validate_many(batch.slice(offset, count), workers=4,
+                report = legacy(Mixed.compile()).validate_many(batch.slice(offset, count), workers=4,
                                                       summarize=summarize, max_errors=100)
                 assert report.error_count == len(issues)
                 assert report.errors == tuple(issues[:100])

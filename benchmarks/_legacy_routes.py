@@ -1,0 +1,301 @@
+"""Oracle harness for the engine conformance suites and benchmarks written before 0.13.
+
+Phase 0.13 removed the schema-first entry points. These suites still encode
+the engine guarantees (rows, paths, codes, counts, limits and output). This
+module runs each historical call through the 0.13 readers and converts the
+unified report back to the flat 0.12 shape the assertions use. It is not part
+of any distribution and adds no public API.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+import licanius as lc
+
+_BUDGET = 64 * 1024**2
+
+
+@dataclass(frozen=True)
+class Issue:
+    row: int | None
+    field_index: int | None
+    field: str | None
+    code: str
+    path: tuple[str | int, ...] = ()
+    path_truncated: bool = False
+    rule_id: str | None = None
+    component: str | None = None
+
+    _source: Any = field(default=None, compare=False, repr=False)
+
+    def __str__(self) -> str:
+        return str(self._source)
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("__") or name == "_source":
+            raise AttributeError(name)
+        return getattr(self._source, name)
+
+
+@dataclass(frozen=True)
+class Report:
+    rows_examined: int
+    error_count: int | None
+    errors: tuple[Issue, ...]
+    valid: bool
+    truncated: bool
+    managed_bytes: int
+    capacities: tuple[tuple[str, int], ...]
+    requested_workers: int = field(default=1, compare=False)
+    effective_workers: int | None = field(default=None, compare=False)
+    simd_backends: tuple[str, ...] = field(default=(), compare=False)
+    failure_summary: tuple[lc.FailureCount, ...] | None = None
+    unsupported: lc.UnsupportedReason | None = None
+    report: Any = field(default=None, compare=False, repr=False)
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("__") or name == "report":
+            raise AttributeError(name)
+        return getattr(self.report, name)
+
+
+@dataclass(frozen=True)
+class SchemaIssue:
+    code: str
+    name: str
+    declaration_index: int | None = None
+    source_index: int | None = None
+    expected_type: str | None = None
+    actual_type: str | None = None
+    annotation_alias: str | None = None
+
+
+@dataclass(frozen=True)
+class SchemaReport:
+    issue_count: int
+    issues: tuple[SchemaIssue, ...]
+    valid: bool
+    truncated: bool
+    managed_bytes: int
+    capacities: tuple[tuple[str, int], ...]
+
+
+def _issue(item: lc.ValidationIssue, flat: bool = True) -> Issue:
+    code = str(item.code)
+    if code in ("extra_field", "invalid_key") and item.source_name is not None:
+        return Issue(item.row, None, item.source_name, code, (*item.path, item.source_name), item.path_truncated, _source=item)
+    if code == "invalid_row":
+        return Issue(item.row, None, None, code, item.path, item.path_truncated, _source=item)
+    path = () if flat and item.path == (item.field,) and item.field is not None else item.path
+    return Issue(
+        item.row, item.field_index, item.field, code, path, item.path_truncated,
+        item.rule_id, item.component, _source=item,
+    )
+
+
+def _schema_issue(item: lc.ValidationIssue) -> SchemaIssue:
+    name = item.source_name if item.field is None or str(item.code) in ("extra_field",) else item.field
+    return SchemaIssue(
+        str(item.code), name or "", item.field_index, item.source_index,
+        item.expected_type, item.actual_type, item.annotation_alias,
+    )
+
+
+def report(new: lc.ValidationReport, flat: bool = True) -> Report:
+    if new.status == "unsupported":
+        return Report(0, None, (), False, False, 0, (), new.execution.requested_workers, None, (), None,
+                      new.unsupported, new)
+    if new.stage == "metadata":
+        raise _mismatch(new)
+    return Report(
+        new.rows_examined, new.error_count, tuple(_issue(item, flat) for item in new.errors), new.valid,
+        new.truncated, new.workspace.managed_bytes, new.workspace.categories,
+        new.execution.requested_workers, new.execution.effective_workers, new.execution.simd_backends,
+        new.failure_summary, None, new,
+    )
+
+
+def _mismatch(new: lc.ValidationReport) -> BaseException:
+    error = lc.SchemaMismatchError(new)
+    error.report = schema_report(new)  # type: ignore[assignment]
+    error.args = (f"Arrow schema has {new.error_count} compatibility issue(s)",)
+    return error
+
+
+def schema_report(new: lc.ValidationReport) -> SchemaReport:
+    return SchemaReport(
+        new.error_count or 0, tuple(_schema_issue(item) for item in new.errors), new.valid, new.truncated,
+        new.workspace.managed_bytes, new.workspace.categories,
+    )
+
+
+def _options(max_errors: int, memory_budget: int, summarize: bool = False) -> lc.ValidationOptions:
+    return lc.ValidationOptions(max_workspace_bytes=memory_budget, max_errors=max_errors, summarize=summarize)
+
+
+def _pair(result: tuple[lc.ValidationReport, Any], flat: bool = True) -> tuple[Report, Any]:
+    new, output = result
+    return report(new, flat), output
+
+
+def report_for(schema: Any, new: lc.ValidationReport) -> Report:
+    return report(new, _flat(schema))
+
+
+def pair_for(schema: Any, result: tuple[lc.ValidationReport, Any]) -> tuple[Report, Any]:
+    return _pair(result, _flat(schema))
+
+
+def _flat(schema: Any) -> bool:
+    compiled = schema if isinstance(schema, lc.CompiledSchema) else schema.compile()
+    return all(item.node.kind == "scalar" for item in compiled._binding.fields)
+
+
+class Legacy:
+    """Historical schema-first calls, executed through 0.13 readers."""
+
+    def __init__(self, schema: Any):
+        self.schema = schema
+
+    @property
+    def records(self) -> _Records:
+        return _Records(self)
+
+    @property
+    def arrow(self) -> _Arrow:
+        return _Arrow(self)
+
+    @property
+    def json(self) -> _Json:
+        return _Json(self)
+
+    def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
+                     coerce: bool = False, summarize: bool = False) -> Report:
+        return report_for(self.schema, lc.record(row).validate(  # type: ignore[arg-type]
+            self.schema, coerce=coerce, options=_options(max_errors, memory_budget, summarize)))
+
+    def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
+                      max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> Report:
+        return report_for(self.schema, lc.records(rows, max_rows=max_rows).validate(  # type: ignore[arg-type]
+            self.schema, coerce=coerce, options=_options(max_errors, memory_budget, summarize)))
+
+    def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
+                    max_rows: int | None = None, summarize: bool = False) -> tuple[Report, Any]:
+        if type(rows) is not list:
+            raise lc.UnsupportedInputError("coerce_rows requires an exact list")
+        return pair_for(self.schema, lc.records(rows, max_rows=max_rows).normalize(
+            self.schema, coerce=True, options=_options(max_errors, memory_budget, summarize),
+            max_output_bytes=2**62))
+
+    def validate_json(self, source: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
+                      max_rows: int | None = None, coerce: bool = False) -> Report:
+        return report_for(self.schema, lc.json(source, max_rows=max_rows).validate(  # type: ignore[arg-type]
+            self.schema, coerce=coerce, options=_options(max_errors, memory_budget)))
+
+    def coerce_json(self, source: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
+                    max_rows: int | None = None, large_string_cache: bool = False) -> tuple[Report, Any]:
+        return pair_for(self.schema, lc.json(source, max_rows=max_rows, large_string_cache=large_string_cache).normalize(  # type: ignore[arg-type]
+            self.schema, coerce=True, options=_options(max_errors, memory_budget), max_output_bytes=2**62))
+
+    def validate_many(self, source: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
+                      max_batches: int | None = None, workers: int = 1, summarize: bool = False) -> Report:
+        return report_for(self.schema, lc.arrow(source, max_batches=max_batches, workers=workers).validate(
+            self.schema, options=_options(max_errors, memory_budget, summarize)))
+
+    def validate_arrow_text(self, source: object, *, text_sources: Any, max_errors: int = 100,
+                            memory_budget: int = _BUDGET, max_batches: int | None = None, workers: int = 1,
+                            summarize: bool = False) -> Report:
+        return report_for(self.schema, lc.arrow(source, max_batches=max_batches, workers=workers, text_sources=text_sources).validate(
+            self.schema, coerce=True, options=_options(max_errors, memory_budget, summarize)))
+
+    def coerce_arrow_text(self, source: object, *, text_sources: Any, max_output_bytes: int, max_batches: int,
+                          max_errors: int = 100, memory_budget: int = _BUDGET, workers: int = 1,
+                          summarize: bool = False) -> tuple[Report, Any]:
+        return pair_for(self.schema, lc.arrow(source, max_batches=max_batches, workers=workers, text_sources=text_sources).normalize(
+            self.schema, coerce=True, options=_options(max_errors, memory_budget, summarize),
+            max_output_bytes=max_output_bytes))
+
+    def check_schema(self, metadata: object, *, max_errors: int = 100, memory_budget: int = _BUDGET) -> SchemaReport:
+        return schema_report(lc.arrow(None).check_schema(self.schema, metadata,
+                                                         options=_options(max_errors, memory_budget)))
+
+    check_arrow_schema = check_schema
+
+    def estimate_workspace(self, *, mode: str, max_errors: int = 100, workers: int = 1, summarize: bool = False,
+                           large_string_cache: bool = False, text_sources: Any = None) -> Any:
+        options = lc.ValidationOptions(max_errors=max_errors, summarize=summarize)
+        coerce = mode in ("rows_coerce", "rows_output", "json_coerce", "json_output", "arrow_text", "arrow_text_output")
+        operation = "normalize" if mode.endswith("_output") else "validate"
+        if mode.startswith("rows"):
+            reader: Any = lc.records([])
+        elif mode.startswith("json"):
+            reader = lc.json(b"[]", large_string_cache=large_string_cache)
+        elif mode.startswith("arrow"):
+            reader = lc.arrow(None, workers=workers, text_sources=text_sources)
+        else:
+            raise lc.InvalidOptionError("unknown workspace mode")
+        result = reader.estimate_workspace(self.schema, operation=operation, coerce=coerce, options=options)
+        if isinstance(result, lc.UnsupportedReason):
+            raise lc.UnsupportedOperationError(result)
+        return result
+
+    def check_support(self, *, adapter: str, operation: str = "validate", **options: Any) -> Any:
+        coerce = bool(options.pop("coerce", False)) or operation in ("coerce", "coerce_text", "validate_text")
+        summarize = bool(options.pop("summarize", False))
+        name = "normalize" if operation in ("coerce", "coerce_text") else (
+            "check_schema" if operation == "check_schema" else "validate")
+        text = options.pop("text_sources", None)
+        if adapter == "records":
+            reader: Any = lc.records([])
+        elif adapter == "json":
+            reader = lc.json(b"[]")
+        elif adapter == "arrow":
+            reader = lc.arrow(None, text_sources=text)
+        else:
+            raise lc.InvalidOptionError("unknown adapter")
+        return reader.check_support(self.schema, operation=name, coerce=coerce,
+                                    options=lc.ValidationOptions(summarize=summarize))
+
+
+class _Ops:
+    def __init__(self, legacy: Legacy):
+        self.legacy = legacy
+
+
+class _Records(_Ops):
+    def validate_one(self, row: object, **kw: Any) -> Report:
+        return self.legacy.validate_row(row, **kw)
+
+    def validate(self, rows: object, **kw: Any) -> Report:
+        return self.legacy.validate_rows(rows, **kw)
+
+    def coerce(self, rows: object, **kw: Any) -> tuple[Report, Any]:
+        return self.legacy.coerce_rows(rows, **kw)
+
+
+class _Json(_Ops):
+    def validate(self, source: object, **kw: Any) -> Report:
+        return self.legacy.validate_json(source, **kw)
+
+    def coerce(self, source: object, **kw: Any) -> tuple[Report, Any]:
+        return self.legacy.coerce_json(source, **kw)
+
+
+class _Arrow(_Ops):
+    def validate(self, source: object, **kw: Any) -> Report:
+        return self.legacy.validate_many(source, **kw)
+
+    def validate_text(self, source: object, **kw: Any) -> Report:
+        return self.legacy.validate_arrow_text(source, **kw)
+
+    def coerce_text(self, source: object, **kw: Any) -> tuple[Report, Any]:
+        return self.legacy.coerce_arrow_text(source, **kw)
+
+    def check_schema(self, metadata: object, **kw: Any) -> SchemaReport:
+        return self.legacy.check_schema(metadata, **kw)
+
+
+def legacy(schema: Any) -> Legacy:
+    return Legacy(schema)

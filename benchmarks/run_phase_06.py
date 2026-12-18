@@ -3,6 +3,10 @@
 
 from __future__ import annotations
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from dataclasses import dataclass
 import hashlib
@@ -209,8 +213,8 @@ def installed_worker(args) -> int:
     def call():
         if args.engine == "native":
             if args.mode == "output":
-                return schema.coerce_json(payload, max_errors=args.max_errors)
-            return schema.validate_json(
+                return legacy(schema).coerce_json(payload, max_errors=args.max_errors)
+            return legacy(schema).validate_json(
                 payload,
                 max_errors=args.max_errors,
                 coerce=args.mode == "coerce",
@@ -218,8 +222,8 @@ def installed_worker(args) -> int:
 
         decoded = json.loads(payload)
         if args.mode == "output":
-            return schema.coerce_rows(decoded, max_errors=args.max_errors)
-        return schema.validate_rows(
+            return legacy(schema).coerce_rows(decoded, max_errors=args.max_errors)
+        return legacy(schema).validate_rows(
             decoded,
             max_errors=args.max_errors,
             coerce=args.mode == "coerce",

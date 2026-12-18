@@ -1,5 +1,9 @@
 """Check multicore alternatives for the Licanius 0.3.0 Arrow peer workload."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import gc
@@ -176,7 +180,7 @@ def run_case(engine, workers, pattern):
         return sum((reduced[name][0].as_py() or 0) for name in FIELDS)
 
     validate = {
-        "licanius-direct": lambda table: licanius_schema.validate_many(table, workers=workers, max_errors=CAP),
+        "licanius-direct": lambda table: legacy(licanius_schema).validate_many(table, workers=workers, max_errors=CAP),
         "polars-direct": lambda table: polars_count(pl.from_arrow(table, rechunk=False)),
         "proofframe-partitions": run_proof_partitions,
         "proofframe-external": run_proof_external,

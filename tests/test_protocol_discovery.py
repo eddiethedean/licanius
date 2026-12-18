@@ -1,3 +1,4 @@
+from _legacy import legacy
 import pytest
 
 from licanius import ProducerError, UInt64, UnsupportedInputError, ValidationModel
@@ -105,7 +106,7 @@ def test_arrow_descriptor_installed_during_lookup_keeps_original_failure():
             return batch.__arrow_c_array__()
 
     with pytest.raises(ProducerError) as error:
-        Event.compile().validate_many(Source())
+        legacy(Event.compile()).validate_many(Source())
     assert error.value.__cause__ is failure
     assert not fallback_calls
 
@@ -118,7 +119,7 @@ def test_iterator_descriptor_failure_preserves_cause():
         __iter__ = descriptor
 
     with pytest.raises(ProducerError) as error:
-        Event.compile().validate_rows(Source())
+        legacy(Event.compile()).validate_rows(Source())
     assert error.value.__cause__ is failure
     assert descriptor.class_accesses == 0
     assert descriptor.instance_accesses == 1
@@ -132,4 +133,4 @@ def test_explicitly_disabled_iterator_does_not_fall_back_to_getitem():
             raise AssertionError("disabled iterators cannot use sequence fallback")
 
     with pytest.raises(UnsupportedInputError):
-        Event.compile().validate_rows(Source())
+        legacy(Event.compile()).validate_rows(Source())

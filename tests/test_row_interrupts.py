@@ -1,3 +1,4 @@
+from _legacy import legacy
 import itertools
 import operator
 import signal
@@ -33,7 +34,7 @@ def run_interrupt_check(coerce_output):
         row = {"id": "12345", "unchanged": unchanged}
         row_count = 1_000_000
         rows = [row] * row_count
-        validate = schema.coerce_rows
+        validate = legacy(schema).coerce_rows
         original_references = sys.getrefcount(unchanged)
         output_counts = []
     else:
@@ -42,7 +43,7 @@ def run_interrupt_check(coerce_output):
         # A native iterator lets us check how far the scan went without Python
         # bytecode running between rows and handling the signal on its own.
         rows = itertools.repeat(row, row_count)
-        validate = schema.validate_rows
+        validate = legacy(schema).validate_rows
 
     def interrupt(signum, frame):
         if coerce_output:

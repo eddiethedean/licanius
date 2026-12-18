@@ -1,5 +1,6 @@
 """Strict Arrow C producer conformance without a PyArrow producer."""
 
+from _legacy import legacy
 from collections import Counter
 import ctypes as c
 from importlib.util import find_spec
@@ -9,6 +10,7 @@ import pytest
 
 from arrow_ffi import _CArrowArray, _CArrowArrayStream, _CArrowSchema
 import licanius as lc
+import licanius_arrow as lca
 
 _RELEASE = c.CFUNCTYPE(None, c.c_void_p)
 _CALLBACK = c.CFUNCTYPE(c.c_int, c.c_void_p, c.c_void_p)
@@ -18,7 +20,7 @@ _CAPSULE.argtypes = [c.c_void_p, c.c_char_p, c.c_void_p]
 _CAPSULE.restype = c.py_object
 
 
-class Order(lc.ValidationModel):
+class Order(lca.Model):
     qty: Annotated[lc.Int64, lc.Ge(1)]
 
 
@@ -140,9 +142,9 @@ class Stream(Producer):
 def test_strict_arrow_metadata_and_array_need_no_pyarrow():
     schema = Order.compile()
     source = Batch()
-    assert schema.arrow.check_schema(source).valid
+    assert legacy(schema).arrow.check_schema(source).valid
     assert source.exports == {"metadata": 1}
-    report = schema.arrow.validate(source, max_errors=1, summarize=True)
+    report = legacy(schema).arrow.validate(source, max_errors=1, summarize=True)
     assert source.exports == {"metadata": 1, "array": 1}
     assert report.rows_examined == 3 and report.error_count == 2
     assert [(e.row, e.field, e.code) for e in report.errors] == [(1, "qty", "lower_bound")]
@@ -152,12 +154,12 @@ def test_strict_arrow_metadata_and_array_need_no_pyarrow():
 def test_strict_arrow_ordered_stream_release_and_probe():
     schema = Order.compile(dataset_rules=(lc.Monotonic("sequence", lc.FieldRef("qty")),))
     opts = {"max_errors": 1, "workers": 4, "summarize": True}
-    budget = schema.estimate_workspace(mode="arrow", **opts).required_bytes
+    budget = legacy(schema).estimate_workspace(mode="arrow", **opts).required_bytes
     source = Stream(((3,), (), (0, -1)))
     with pytest.raises(lc.MemoryBudgetError):
-        schema.arrow.validate(source, memory_budget=budget - 1, **opts)
+        legacy(schema).arrow.validate(source, memory_budget=budget - 1, **opts)
     assert source.exports == {} and source.pulls == 0
-    report = schema.arrow.validate(source, memory_budget=budget, max_batches=3, **opts)
+    report = legacy(schema).arrow.validate(source, memory_budget=budget, max_batches=3, **opts)
     assert report.error_count == 4 and report.effective_workers == 1
     assert source.pulls == 4
     assert source.releases == {
@@ -167,7 +169,7 @@ def test_strict_arrow_ordered_stream_release_and_probe():
 
     limited = Stream(((3,), (2,), (1,)))
     with pytest.raises(lc.LimitExceededError) as error:
-        schema.arrow.validate(limited, max_batches=1)
+        legacy(schema).arrow.validate(limited, max_batches=1)
     assert error.value.limit_name == "max_batches" and limited.pulls == 2
     assert limited.releases["batch"] == 2 and limited.releases["stream"] == 1
 
@@ -204,14 +206,14 @@ class TextBatch(Producer):
         )
 
 
-@pytest.mark.parametrize(("large", "width"), [(False, lc.Utf8), (True, lc.LargeUtf8)])
+@pytest.mark.parametrize(("large", "width"), [(False, lc.Utf8), (True, lca.LargeUtf8)])
 def test_report_only_arrow_text_accepts_both_c_data_text_widths(large, width):
     schema = Order.compile()
     source = TextBatch(large)
     mapping = {"qty": width}
-    assert schema.check_support(adapter="arrow", operation="validate_text", text_sources=mapping).supported
-    plan = schema.estimate_workspace(mode="arrow_text", text_sources=mapping, max_errors=1)
-    report = schema.arrow.validate_text(source, text_sources=mapping, max_errors=1, memory_budget=plan.required_bytes)
+    assert legacy(schema).check_support(adapter="arrow", operation="validate_text", text_sources=mapping).supported
+    plan = legacy(schema).estimate_workspace(mode="arrow_text", text_sources=mapping, max_errors=1)
+    report = legacy(schema).arrow.validate_text(source, text_sources=mapping, max_errors=1, memory_budget=plan.required_bytes)
     assert report.error_count == 2 and report.errors[0].row == 1 and report.truncated
     assert source.releases == {"schema": 1, "field_schema": 1, "batch": 1, "column": 1}
 
@@ -224,7 +226,7 @@ def test_missing_pyarrow_for_text_output_is_reported_before_export(blocker):
     if blocker == "ordered_dataset":
         schema = Order.compile(dataset_rules=(lc.Monotonic("sequence", lc.FieldRef("qty")),))
     elif blocker == "arrow_text_target":
-        class TextOrder(lc.ValidationModel):
+        class TextOrder(lca.Model):
             qty: str
 
         schema = TextOrder.compile()
@@ -232,10 +234,10 @@ def test_missing_pyarrow_for_text_output_is_reported_before_export(blocker):
         schema = Order.compile()
     options = dict(text_sources={"qty": lc.Utf8}, max_batches=1, max_output_bytes=1024)
     with pytest.raises(ImportError, match=r"install licanius\[arrow\]") as error:
-        schema.check_support(adapter="arrow", operation="coerce_text", **options)
+        legacy(schema).check_support(adapter="arrow", operation="coerce_text", **options)
     assert isinstance(error.value.__cause__, ModuleNotFoundError)
     with pytest.raises(ImportError, match=r"install licanius\[arrow\]") as error:
-        schema.arrow.coerce_text(source, **options)
+        legacy(schema).arrow.coerce_text(source, **options)
     assert isinstance(error.value.__cause__, ModuleNotFoundError)
     assert source.exports == {} and source.releases == {}
 
@@ -243,16 +245,16 @@ def test_missing_pyarrow_for_text_output_is_reported_before_export(blocker):
 def test_wide_arrow_text_selection_uses_schema_order_and_rejects_unknown_names():
     pa = pytest.importorskip("pyarrow")
     names = [f"qty{i}" for i in range(2048)]
-    model = type("WideOrder", (lc.ValidationModel,), {
+    model = type("WideOrder", (lca.Model,), {
         "__annotations__": dict.fromkeys(names, Annotated[lc.Int64, lc.Ge(1)]),
     })
     schema = model.compile()
     layouts = dict.fromkeys(reversed(names), lc.Utf8)
     source = pa.record_batch([pa.array(["0"])] * len(names), names=names)
 
-    assert schema.check_support(adapter="arrow", operation="validate_text", text_sources=layouts).supported
+    assert legacy(schema).check_support(adapter="arrow", operation="validate_text", text_sources=layouts).supported
     for mapping in (layouts, dict.fromkeys(names, lc.Utf8)):
-        report = schema.arrow.validate_text(source, text_sources=mapping)
+        report = legacy(schema).arrow.validate_text(source, text_sources=mapping)
         assert report.error_count == len(names)
         assert [issue.field for issue in report.errors] == names[:100]
 
@@ -260,20 +262,20 @@ def test_wide_arrow_text_selection_uses_schema_order_and_rejects_unknown_names()
     layouts["unknown"] = lc.Utf8
     for mapping in (layouts, {"unknown": lc.Utf8}):
         with pytest.raises(lc.InvalidOptionError, match="unknown text source field"):
-            schema.arrow.validate_text(source, text_sources=mapping)
+            legacy(schema).arrow.validate_text(source, text_sources=mapping)
 
 
 @pytest.mark.parametrize("layout", ["flat", "struct_field", "list_item"])
 def test_arrow_rejects_nul_field_names_before_export(layout):
     name = "qty\0internal"
 
-    class Item(lc.ValidationModel):
-        qty: Annotated[lc.Int64, lc.Column(name)]
+    class Item(lca.Model):
+        qty: Annotated[lc.Int64, lc.Alias(name)]
 
-    class Group(lc.ValidationModel):
+    class Group(lca.Model):
         item: Item
 
-    class ItemList(lc.ValidationModel):
+    class ItemList(lca.Model):
         items: list[Item]
 
     record, path, model = {
@@ -282,14 +284,14 @@ def test_arrow_rejects_nul_field_names_before_export(layout):
         "list_item": ({"items": [{name: 1}]}, ("items", name), ItemList),
     }[layout]
     schema = model.compile()
-    assert schema.records.validate_one(record).valid
+    assert legacy(schema).records.validate_one(record).valid
 
     producer = Stream([(1,)])
-    support = schema.check_support(adapter="arrow", max_errors=0)
+    support = legacy(schema).check_support(adapter="arrow", max_errors=0)
     assert not support.supported
     assert support.reason.feature == "arrow_field_name"
     assert support.reason.path == path
-    report = schema.validate_many(producer, max_errors=0)
+    report = legacy(schema).validate_many(producer, max_errors=0)
     assert report.status == "unsupported"
     assert report.unsupported == support.reason
 
@@ -297,7 +299,7 @@ def test_arrow_rejects_nul_field_names_before_export(layout):
         ("check_schema", schema.check_schema, (producer,), {}),
         ("estimate_workspace", schema.estimate_workspace, (), {"mode": "arrow"}),
     ):
-        support = schema.check_support(adapter="arrow", operation=operation, **options)
+        support = legacy(schema).check_support(adapter="arrow", operation=operation, **options)
         assert not support.supported
         assert support.reason.feature == "arrow_field_name"
         assert support.reason.path == path
@@ -310,14 +312,14 @@ def test_arrow_rejects_nul_field_names_before_export(layout):
 def test_arrow_text_rejects_nul_field_names_before_export():
     name = "qty\0internal"
 
-    class Item(lc.ValidationModel):
-        qty: Annotated[lc.Int64, lc.Column(name)]
+    class Item(lca.Model):
+        qty: Annotated[lc.Int64, lc.Alias(name)]
 
     schema = Item.compile()
     options = {"text_sources": {name: lc.Utf8}}
-    support = schema.check_support(adapter="arrow", operation="validate_text", **options)
+    support = legacy(schema).check_support(adapter="arrow", operation="validate_text", **options)
     producer = Batch()
-    report = schema.arrow.validate_text(producer, **options)
+    report = legacy(schema).arrow.validate_text(producer, **options)
     assert not support.supported
     assert support.reason.feature == "arrow_field_name"
     assert support.reason.path == (name,)

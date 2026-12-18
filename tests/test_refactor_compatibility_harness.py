@@ -39,13 +39,13 @@ _check_report(report, [], 4)
 
 
 @pytest.mark.parametrize("worker", [harness._capture_worker, harness._measurement_worker])
-@pytest.mark.parametrize("mismatched_module", ["licanius", "licanius._native"])
+@pytest.mark.parametrize("mismatched_module", ["licanius", "licanius_api._native"])
 def test_worker_rejects_imports_that_do_not_match_wheel(monkeypatch, tmp_path, worker, mismatched_module):
     site = tmp_path / "site"
     wheel = tmp_path / "licanius.whl"
     modules = {}
     with ZipFile(wheel, "w") as archive:
-        for name, filename in (("licanius", "__init__.py"), ("licanius._native", "_native.so")):
+        for name, filename in (("licanius", "__init__.py"), ("licanius_api._native", "_native.so")):
             member = f"licanius/{filename}"
             installed = site / member
             installed.parent.mkdir(parents=True, exist_ok=True)

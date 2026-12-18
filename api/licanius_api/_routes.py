@@ -20,7 +20,7 @@ from . import _providers
 from ._adapter_protocol import ADAPTER_PROTOCOL, AdapterName
 from ._canonical import Canonicalizer, Finding, JsonFormat, dumps_exact, loads_exact
 from ._errors import (
-    InvalidOptionError, JsonDocumentError, LimitExceededError, SchemaError,
+    InvalidOptionError, JsonDocumentError, LicaniusError, LimitExceededError, ProducerError, SchemaError,
 )
 from ._execution import (
     RawData, Translator, check_data, check_metadata, check_unsupported, raise_failure,
@@ -211,16 +211,6 @@ def _target(root: StructBinding, path: tuple[str, ...]) -> FieldBinding:
     return binding
 
 
-def _foreign_field(schema: CompiledSchema, adapter: str) -> tuple[str | int, ...] | None:
-    """Return the first field whose declaration needs another adapter family."""
-    from ._compiled import iter_fields
-
-    for binding in iter_fields(schema._binding):
-        if binding.active and binding.family is not None and binding.family != adapter:
-            return (binding.name,)
-    return None
-
-
 def _mode_for(schema: CompiledSchema, formats: dict[tuple[str, ...], object]) -> WireMode:
     if formats or not schema._binding.simple:
         return "canonical"
@@ -330,11 +320,18 @@ def _take_rows(source: Iterable[object], limit: int | None) -> list[object]:
         iterator = iter(source)
     except TypeError:
         raise InvalidOptionError("records source must be an iterable of dicts") from None
-    for row in iterator:
+    while True:
+        try:
+            row = next(iterator)
+        except StopIteration:
+            return rows
+        except (LicaniusError, MemoryError):
+            raise
+        except Exception as error:
+            raise ProducerError("records source raised while producing a row") from error
         if limit is not None and len(rows) >= limit:
             raise LimitExceededError("max_rows", limit)
         rows.append(row)
-    return rows
 
 
 # ---------------------------------------------------------------------------
@@ -393,9 +390,6 @@ def prepare_records(
     op = req.operation
     if op is ValidationOperation.CHECK_SCHEMA:
         return _reason(adapter, op, "check_schema")
-    foreign = _foreign_field(schema, adapter)
-    if foreign is not None:
-        return _reason(adapter, op, "adapter_family", path=foreign)
     if schema._dataset_rules:
         rule = schema._dataset_rules[0]
         return _reason(adapter, op, "ordered_dataset", rule_id=getattr(rule, "rule_id", None) or getattr(rule, "id", None))
@@ -485,9 +479,6 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
     op = req.operation
     if op is ValidationOperation.CHECK_SCHEMA:
         return _reason(adapter, op, "check_schema")
-    foreign = _foreign_field(schema, adapter)
-    if foreign is not None:
-        return _reason(adapter, op, "adapter_family", path=foreign)
     if schema._dataset_rules:
         rule = schema._dataset_rules[0]
         return _reason(adapter, op, "ordered_dataset", rule_id=getattr(rule, "rule_id", None) or getattr(rule, "id", None))
@@ -649,7 +640,10 @@ def _arrow_table(pa: object, source: object, limit: int) -> object:
             raise LimitExceededError("max_batches", limit)
         return pa.Table.from_batches([source])  # type: ignore[attr-defined]
     if hasattr(source, "__arrow_c_stream__"):
-        reader = pa.RecordBatchReader.from_stream(source)  # type: ignore[attr-defined]
+        try:
+            reader = pa.RecordBatchReader.from_stream(source)  # type: ignore[attr-defined]
+        except TypeError:
+            reader = pa.RecordBatchReader._import_from_c_capsule(source.__arrow_c_stream__())  # type: ignore[attr-defined]
         batches = []
         for batch in reader:
             if len(batches) >= limit:
@@ -659,7 +653,12 @@ def _arrow_table(pa: object, source: object, limit: int) -> object:
     if hasattr(source, "__arrow_c_array__"):
         if limit < 1:
             raise LimitExceededError("max_batches", limit)
-        return pa.Table.from_batches([pa.record_batch(source)])  # type: ignore[attr-defined]
+        try:
+            batch = pa.record_batch(source)  # type: ignore[attr-defined]
+        except TypeError:
+            schema_capsule, array_capsule = source.__arrow_c_array__()  # type: ignore[attr-defined]
+            batch = pa.RecordBatch._import_from_c_capsule(schema_capsule, array_capsule)  # type: ignore[attr-defined]
+        return pa.Table.from_batches([batch])  # type: ignore[attr-defined]
     raise InvalidOptionError("unsupported Arrow source")
 
 
@@ -804,6 +803,8 @@ def prepare_arrow(
         issues = [tr.schema_issue(item, schema._wire(mode).description.annotation_aliases) for item in raw.issues]
         merged = sorted(issues + extra, key=lambda issue: (issue.field_index is None, issue.field_index or 0))
         count = raw.count + len(extra)
+        if count == 0 and op is not ValidationOperation.CHECK_SCHEMA:
+            return None  # type: ignore[return-value]
         summary = None
         if req.summarize:
             counts: dict[tuple[int | None, DiagnosticCode], int] = {}
@@ -952,7 +953,7 @@ def prepare_arrow(
         if arrow_schema is None or not isinstance(arrow_schema, pa.Schema):  # type: ignore[attr-defined]
             return None
         report = metadata_report(arrow_schema, [], {})
-        return report if not report.valid else None
+        return report if report is not None and not report.valid else None
 
     def run(source: object) -> object:
         if metadata:

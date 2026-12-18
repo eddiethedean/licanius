@@ -1,5 +1,6 @@
 """Exercise the interface using replaceable, source-free provider preparations."""
 
+from _legacy import legacy
 from dataclasses import FrozenInstanceError
 from importlib import import_module
 from inspect import Parameter, signature
@@ -10,12 +11,13 @@ from typing import Annotated
 import pytest
 
 import licanius as lc
-from licanius import _providers
-from licanius._adapter_protocol import ADAPTER_PROTOCOL, Adapter, Failure
+import licanius_arrow as lca
+from licanius_api import _providers
+from licanius_api._adapter_protocol import ADAPTER_PROTOCOL, Adapter, Failure
 
 
-class Model(lc.ValidationModel):
-    qty: Annotated[lc.Int64, lc.Column("order qty")]
+class Model(lca.Model):
+    qty: Annotated[lc.Int64, lc.Alias("order qty")]
 
 
 def _validation():
@@ -60,39 +62,39 @@ def test_interface_checks_identity_lazily_and_preserves_import_errors(substitute
     assert set(imports) == {"licanius_records"}
     imports.clear()
     with pytest.raises(TypeError, match="mode"):
-        schema.estimate_workspace()
+        legacy(schema).estimate_workspace()
     with pytest.raises(lc.InvalidOptionError, match="unknown workspace mode"):
-        schema.estimate_workspace(mode="mystery")
+        legacy(schema).estimate_workspace(mode="mystery")
     with pytest.raises(lc.InvalidOptionError, match="unknown adapter"):
-        schema.check_support(adapter="parquet")
+        legacy(schema).check_support(adapter="parquet")
     with pytest.raises(lc.InvalidOptionError, match="unknown adapter operation"):
-        schema.check_support(adapter="json", operation="inspect")
+        legacy(schema).check_support(adapter="json", operation="inspect")
     with pytest.raises(lc.InvalidOptionError, match="unknown option"):
-        schema.check_support(adapter="json", summarize=False)
+        legacy(schema).check_support(adapter="json", summarize=False)
     with pytest.raises(lc.InvalidOptionError, match="max_errors"):
-        schema.check_support(adapter="json", max_errors=2**32)
+        legacy(schema).check_support(adapter="json", max_errors=2**32)
     assert imports == []
     with pytest.raises(ImportError, match=r"licanius\[json\]") as absent:
-        schema.json.validate(object())
+        legacy(schema).json.validate(object())
     assert absent.value.__cause__.name == "licanius_json"
     with pytest.raises(ModuleNotFoundError, match="missing internal library") as broken:
-        schema.arrow.validate(object())
+        legacy(schema).arrow.validate(object())
     assert broken.value.name == "adapter_internal"
     assert imports == ["licanius_json", "licanius_arrow"]
 
 
 def test_invalid_options_cannot_reuse_the_default_plan(substitute):
     schema = Model.compile()
-    assert schema.records.validate([]).valid
+    assert legacy(schema).records.validate([]).valid
     with pytest.raises(lc.InvalidOptionError, match="coerce"):
-        schema.records.validate([], coerce=0)
+        legacy(schema).records.validate([], coerce=0)
     with pytest.raises(lc.InvalidOptionError, match="max_errors"):
-        schema.records.validate([], max_errors=100.0)
+        legacy(schema).records.validate([], max_errors=100.0)
 
     substitute("arrow", lambda *_: lambda source: _validation())
-    assert schema.arrow.validate(object()).valid
+    assert legacy(schema).arrow.validate(object()).valid
     with pytest.raises(lc.InvalidOptionError, match="workers"):
-        schema.arrow.validate(object(), workers=True)
+        legacy(schema).arrow.validate(object(), workers=True)
 
 
 @pytest.mark.parametrize(("name", "version", "message"), [
@@ -107,7 +109,7 @@ def test_incompatible_provider_fails_before_preparation(substitute, name, versio
     module = substitute("arrow", fail)
     module.ADAPTER = Adapter(name, version, fail)
     with pytest.raises(ImportError, match=message):
-        Model.compile().check_support(adapter="arrow")
+        legacy(Model.compile()).check_support(adapter="arrow")
 
 
 def test_inspection_and_execution_share_a_cached_source_free_operation(substitute):
@@ -128,14 +130,14 @@ def test_inspection_and_execution_share_a_cached_source_free_operation(substitut
 
     substitute("records", prepare, validate_one=prepare)
     schema = Model.compile()
-    assert schema.check_support(adapter="records").supported
+    assert legacy(schema).check_support(adapter="records").supported
     assert not sources
     value = object()
-    assert schema.records.validate(value).valid
-    assert schema.validate_rows(value).valid
+    assert legacy(schema).records.validate(value).valid
+    assert legacy(schema).validate_rows(value).valid
     assert sources == [value, value]
     assert len(preparations) == 1 and preparations[0]["coerce"] is False
-    assert schema.records.validate_one(value, coerce=True).valid
+    assert legacy(schema).records.validate_one(value, coerce=True).valid
     assert len(preparations) == 2 and preparations[-1]["coerce"] is True
 
 
@@ -152,15 +154,15 @@ def test_first_blocker_is_reused_for_direct_execution_without_touching_source(su
         lc.Monotonic("first", lc.FieldRef("order qty")),
         lc.SequenceStep("second", lc.FieldRef("order qty")),
     ))
-    report = schema.records.validate(Untouched(), max_errors=0)
-    support = schema.check_support(adapter="records", max_errors=0)
+    report = legacy(schema).records.validate(Untouched(), max_errors=0)
+    support = legacy(schema).check_support(adapter="records", max_errors=0)
     assert not support.supported and report.unsupported == support.reason
     assert support.reason.rule_id == "first"
     assert report.status == "unsupported" and report.error_count is None
     assert not report.errors and report.managed_bytes == 0
     with pytest.raises(FrozenInstanceError):
         support.supported = True
-    report, output = schema.records.coerce(Untouched())
+    report, output = legacy(schema).records.coerce(Untouched())
     assert report.status == "unsupported" and output is None
 
 
@@ -178,11 +180,11 @@ def test_typed_failure_preserves_cause_and_preparation_can_retry(substitute):
     substitute("records", prepare)
     schema = Model.compile()
     with pytest.raises(lc.InvalidOptionError) as invalid:
-        schema.records.validate([])
+        legacy(schema).records.validate([])
     assert invalid.value.__cause__ is cause
-    assert schema.check_support(adapter="records").supported
+    assert legacy(schema).check_support(adapter="records").supported
     with pytest.raises(lc.LimitExceededError) as limit:
-        schema.records.validate([])
+        legacy(schema).records.validate([])
     assert limit.value.limit_name == "max_rows" and limit.value.limit == 1
     assert limit.value.__cause__ is cause
     assert attempts == 2
@@ -206,7 +208,7 @@ def test_all_workspace_modes_and_typed_routes(substitute):
         "arrow", "arrow_text", "arrow_text_output",
     ):
         options = {"text_sources": {"order qty": lc.Utf8}} if mode.startswith("arrow_text") else {}
-        assert schema.estimate_workspace(mode=mode, **options).required_bytes == 8
+        assert legacy(schema).estimate_workspace(mode=mode, **options).required_bytes == 8
         assert seen[-1]["mode"] == mode
         if options:
             assert seen[-1]["text_sources"] == (("order qty", "Utf8"),)
@@ -215,21 +217,21 @@ def test_all_workspace_modes_and_typed_routes(substitute):
         {"mode": "json", "summarize": True},
         {"mode": "json_output", "large_string_cache": True},
         {"mode": "arrow_text"},
-        {"mode": "arrow_text", "text_sources": {"qty": lc.LargeUtf8}},
-        {"mode": "arrow", "text_sources": {"order qty": lc.LargeUtf8}},
+        {"mode": "arrow_text", "text_sources": {"qty": lca.LargeUtf8}},
+        {"mode": "arrow", "text_sources": {"order qty": lca.LargeUtf8}},
     ):
         with pytest.raises(lc.InvalidOptionError):
-            schema.estimate_workspace(**options)
+            legacy(schema).estimate_workspace(**options)
     for legacy, typed in (
-        (schema.validate_rows, schema.records.validate),
-        (schema.validate_row, schema.records.validate_one),
-        (schema.coerce_rows, schema.records.coerce),
-        (schema.validate_many, schema.arrow.validate),
+        (legacy(schema).validate_rows, schema.records.validate),
+        (legacy(schema).validate_row, schema.records.validate_one),
+        (legacy(schema).coerce_rows, schema.records.coerce),
+        (legacy(schema).validate_many, schema.arrow.validate),
         (schema.check_schema, schema.arrow.check_schema),
-        (schema.validate_arrow_text, schema.arrow.validate_text),
-        (schema.coerce_arrow_text, schema.arrow.coerce_text),
-        (schema.validate_json, schema.json.validate),
-        (schema.coerce_json, schema.json.coerce),
+        (legacy(schema).validate_arrow_text, schema.arrow.validate_text),
+        (legacy(schema).coerce_arrow_text, schema.arrow.coerce_text),
+        (legacy(schema).validate_json, schema.json.validate),
+        (legacy(schema).coerce_json, schema.json.coerce),
     ):
         assert [
             item.replace(annotation=Parameter.empty)
@@ -253,9 +255,9 @@ def test_invalid_bound_provider_is_rejected(substitute, binding, name, version, 
     substitute("records", unexpected, **{binding: lambda _: bound})
     schema = Model.compile()
     with pytest.raises(ImportError, match=message):
-        schema.check_support(adapter="records")
+        legacy(schema).check_support(adapter="records")
     with pytest.raises(ImportError, match=message):
-        schema.records.validate(object())
+        legacy(schema).records.validate(object())
 
 
 def test_capability_path_with_validation_only_provider(substitute, monkeypatch):
@@ -263,9 +265,9 @@ def test_capability_path_with_validation_only_provider(substitute, monkeypatch):
     rejection = {"unsupported": "test_rule", "path": ('a"b',), "rule_id": None}
     substitute("records", lambda *_: rejection)
     schema = Model.compile()
-    inspected = schema.check_support(adapter="records")
+    inspected = legacy(schema).check_support(adapter="records")
     assert not inspected.supported and inspected.reason.path == ('a"b',)
-    assert schema.records.validate(object()).unsupported == inspected.reason
+    assert legacy(schema).records.validate(object()).unsupported == inspected.reason
 
 
 @pytest.mark.parametrize(("adapter", "options", "message"), [

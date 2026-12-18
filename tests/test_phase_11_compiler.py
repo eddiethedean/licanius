@@ -1,11 +1,13 @@
 """Phase 0.11 compilation and preflight work without an Arrow producer."""
 
+from _legacy import legacy
 from datetime import datetime
 from decimal import Decimal
 import sys
 from typing import Annotated
 
 import licanius as lc
+import licanius_arrow as lca
 import pytest
 
 
@@ -18,7 +20,7 @@ N = 2**64 - 1
 def test_integer_step_and_total_domains(bits, signed):
     dtype = getattr(lc, ("Int" if signed else "UInt") + str(bits))
 
-    class Counter(lc.ValidationModel):
+    class Counter(lca.Model):
         value: dtype
 
     lo = -(2 ** (bits - 1)) if signed else 0
@@ -42,7 +44,7 @@ def test_integer_step_and_total_domains(bits, signed):
 
 def test_key_count_identifier_and_declaration_limits():
     keys = tuple(ref(f"k{i}") for i in range(9))
-    model = type("Keys", (lc.ValidationModel,), {"__annotations__": {f"k{i}": int for i in range(9)}})
+    model = type("Keys", (lca.Model,), {"__annotations__": {f"k{i}": int for i in range(9)}})
     count = lc.GroupCount("x", by=keys[:1], lower=0, upper=N)
     model.compile(dataset_rules=(count, lc.GroupCount("_" * 64, by=keys[:8], upper=N)))
     for declarations in (
@@ -61,13 +63,13 @@ def test_key_count_identifier_and_declaration_limits():
 
 
 def test_field_binding_and_scope_collisions():
-    class Item(lc.ValidationModel):
+    class Item(lca.Model):
         n: int
 
-    class Record(lc.ValidationModel):
+    class Record(lca.Model):
         items: list[Item]
         key: int
-        amount: Annotated[Decimal, lc.Decimal128(18, 2)]
+        amount: Annotated[Decimal, lca.Decimal128(18, 2)]
         rate: float
 
     keys = (ref("key"),)
@@ -84,9 +86,9 @@ def test_field_binding_and_scope_collisions():
         with pytest.raises(lc.SchemaError):
             Record.compile(predicates=(predicate,), dataset_rules=(rule,))
 
-    class Ambiguous(lc.ValidationModel):
-        a: Annotated[int, lc.Column("x")]
-        b: Annotated[int, lc.Column("x")]
+    class Ambiguous(lca.Model):
+        a: Annotated[int, lc.Alias("x")]
+        b: Annotated[int, lc.Alias("x")]
 
     with pytest.raises(lc.SchemaError):
         Ambiguous.compile(dataset_rules=(lc.Monotonic("order", ref("x")),))
@@ -95,7 +97,7 @@ def test_field_binding_and_scope_collisions():
 @pytest.mark.parametrize("nested", [False, True])
 @pytest.mark.parametrize("coerce", [False, True])
 def test_dataset_route_rejection_precedes_python_timestamp_compatibility(nested, coerce):
-    class Event(lc.ValidationModel):
+    class Event(lca.Model):
         time: Annotated[datetime, lc.Timestamp("ms", timezone="Europe/London")]
 
     class NestedEvent(Event):
@@ -106,10 +108,10 @@ def test_dataset_route_rejection_precedes_python_timestamp_compatibility(nested,
             pytest.fail("iterated an unsupported dataset input")
 
     model = NestedEvent if nested else Event
-    assert model.compile().validate_row({}).unsupported.feature == "record_timestamp_timezone"
+    assert legacy(model.compile()).validate_row({}).unsupported.feature == "record_timestamp_timezone"
 
     schema = model.compile(dataset_rules=(lc.Monotonic("clock", ref("time")),))
-    for method, source in ((schema.validate_row, {}), (schema.validate_rows, Untouched())):
+    for method, source in ((legacy(schema).validate_row, {}), (legacy(schema).validate_rows, Untouched())):
         report = method(source, coerce=coerce)
         assert report.unsupported.feature == "ordered_dataset"
         assert report.unsupported.rule_id == "clock"
@@ -118,7 +120,7 @@ def test_dataset_route_rejection_precedes_python_timestamp_compatibility(nested,
 @pytest.mark.parametrize("nested", [False, True])
 @pytest.mark.parametrize("cap", [0, 100, 1025])
 def test_combined_budget_and_serial_estimate_before_export(nested, cap):
-    class Record(lc.ValidationModel):
+    class Record(lca.Model):
         key: int
         data: list[int] if nested else int
 
@@ -129,22 +131,22 @@ def test_combined_budget_and_serial_estimate_before_export(nested, cap):
 
     schema = Record.compile(dataset_rules=(lc.GroupCount("count", by=(ref("key"),), lower=1),))
     options = dict(workers=64, max_errors=cap, summarize=True)
-    estimate = schema.estimate_workspace(mode="arrow", **options)
+    estimate = legacy(schema).estimate_workspace(mode="arrow", **options)
     assert estimate.requested_workers == 64 and estimate.effective_workers_upper_bound == 1
     assert "serial" in " ".join(estimate.worker_assumptions)
     assert sum(dict(estimate.categories).values()) == estimate.required_bytes
     for budget in (0, estimate.required_bytes - 1):
         with pytest.raises(lc.MemoryBudgetError) as err:
-            schema.validate_many(Untouched(), memory_budget=budget, **options)
+            legacy(schema).validate_many(Untouched(), memory_budget=budget, **options)
         assert (err.value.required_bytes, err.value.budget_bytes) == (estimate.required_bytes, budget)
     with pytest.raises(lc.InvalidOptionError):
-        schema.validate_many(Untouched(), max_errors=sys.maxsize, memory_budget=0)
+        legacy(schema).validate_many(Untouched(), max_errors=sys.maxsize, memory_budget=0)
     for mode in ("rows", "rows_coerce", "rows_output", "json", "json_coerce", "json_output",
                  "arrow_text", "arrow_text_output"):
         kwargs = {"text_sources": {"key": lc.Utf8}} if mode.startswith("arrow") else {}
         with pytest.raises(lc.UnsupportedOperationError) as error:
-            schema.estimate_workspace(mode=mode, **kwargs)
+            legacy(schema).estimate_workspace(mode=mode, **kwargs)
         assert error.value.report.unsupported.feature == "ordered_dataset"
-    for method, source in ((schema.validate_row, {}), (schema.validate_rows, []),
-                           (schema.validate_json, b"malformed")):
+    for method, source in ((legacy(schema).validate_row, {}), (legacy(schema).validate_rows, []),
+                           (legacy(schema).validate_json, b"malformed")):
         assert method(source, coerce=True).unsupported.feature == "ordered_dataset"

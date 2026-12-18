@@ -6,6 +6,10 @@ separate site directories. The peer matrix remains run_phase_02.py.
 """
 from __future__ import annotations
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 import gc
 import importlib.metadata
@@ -110,7 +114,7 @@ def wide_declarations(li, width, rules):
 
 
 def estimate(schema, mode, cap, li, call, n, baseline=False):
-    e = schema.estimate_workspace(max_errors=cap, **({} if baseline else {"mode": mode}))
+    e = legacy(schema).estimate_workspace(max_errors=cap, **({} if baseline else {"mode": mode}))
     assert sum(v for _, v in e.categories) == e.required_bytes
     try:
         call(e.required_bytes - 1)
@@ -165,7 +169,7 @@ def prepare(case, engine, package_path):
                                 "salary": Annotated[li.Float64, li.Range(0.0, 1e9)] | None}).compile()
         else:
             schema = build_licanius_model(li, with_active=False)
-        run = lambda budget: schema.validate_many(table, max_errors=cap, memory_budget=budget)
+        run = lambda budget: legacy(schema).validate_many(table, max_errors=cap, memory_budget=budget)
         e = estimate(schema, "arrow", cap, li, run, n, baseline=engine == "baseline")
         if n in (100_000, 1_000_000, 5_000_000) and cap == 100:
             assert e.required_bytes <= 65536
@@ -208,12 +212,12 @@ def prepare(case, engine, package_path):
             source = pa.table(columns)
             metadata["layout"] = "offset 7, two chunks; sparse uses nullable fields"
             mode = "arrow"
-            run = lambda budget: schema.validate_many(source,max_errors=cap,memory_budget=budget)
+            run = lambda budget: legacy(schema).validate_many(source,max_errors=cap,memory_budget=budget)
         else:
             row = {name:value(k) for name,k in zip(names,kinds)}
             source = [dict(row) for _ in range(n)]
             mode = "rows"
-            run = lambda budget: schema.validate_rows(source,max_errors=cap,memory_budget=budget)
+            run = lambda budget: legacy(schema).validate_rows(source,max_errors=cap,memory_budget=budget)
         e = estimate(schema, mode, cap, li, run, n)
 
     elif group == "peer-invalid":
@@ -236,7 +240,7 @@ def prepare(case, engine, package_path):
                   for i in (range(min(n, cap)) if pattern == "dense" else (n-1,))]
         if engine == "current":
             schema = build_licanius_model(li, with_active=True)
-            run = lambda budget: schema.validate_rows(
+            run = lambda budget: legacy(schema).validate_rows(
                 source, coerce=coerce, max_errors=cap, memory_budget=budget)
             e = estimate(schema, "rows_coerce" if coerce else "rows", cap, li, run, n)
         else:
@@ -297,7 +301,7 @@ def prepare(case, engine, package_path):
             source[-1]["extra"] = 4; prefix = [(n-1,"extra","extra_field")]
         elif pattern == "sparse":
             source[-1][names[0]] = 0; prefix = [(n-1,names[0],"lower_bound")]
-        run = lambda budget: schema.validate_rows(source,max_errors=cap,memory_budget=budget)
+        run = lambda budget: legacy(schema).validate_rows(source,max_errors=cap,memory_budget=budget)
         e = estimate(schema,"rows",cap,li,run,n)
 
     elif group in ("typed", "coercion", "memory"):
@@ -330,9 +334,9 @@ def prepare(case, engine, package_path):
         prefix = ([(i,"age",code) for i in range(min(n,cap))] if pattern == "dense"
                   else [(n-1,"age",code)][:cap] if count else [])
         if output:
-            run = lambda budget: schema.coerce_rows(source,max_errors=cap,memory_budget=budget)
+            run = lambda budget: legacy(schema).coerce_rows(source,max_errors=cap,memory_budget=budget)
         else:
-            run = lambda budget: schema.validate_rows(
+            run = lambda budget: legacy(schema).validate_rows(
                 ((row for row in source) if case.get("source") == "generator" else source),
                 max_errors=cap,coerce=coerce,memory_budget=budget)
         mode_name = "rows_output" if output else "rows_coerce" if coerce else "rows"

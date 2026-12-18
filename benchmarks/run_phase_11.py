@@ -1,5 +1,9 @@
 """Run installed ordered Arrow benchmarks and sample worker RSS externally."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 import json
 import os
@@ -191,7 +195,7 @@ def measure(args):
             return elapsed, None
         source = pa.RecordBatchReader.from_batches(records.schema, parts)
         start = time.perf_counter_ns()
-        report = schema.validate_many(source, max_errors=args.cap, workers=args.workers)
+        report = legacy(schema).validate_many(source, max_errors=args.cap, workers=args.workers)
         elapsed = time.perf_counter_ns() - start
         assert report.rows_examined == args.rows and report.error_count == expected_count
         assert report.valid == (expected_count == 0)

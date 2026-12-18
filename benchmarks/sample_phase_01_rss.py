@@ -8,6 +8,10 @@ imports and warmups finish before the parent records the input-ready baseline.
 
 from __future__ import annotations
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 import json
 import os
@@ -37,7 +41,7 @@ def worker(args: argparse.Namespace) -> None:
     compiled_schema = None
     if args.competitor == "licanius":
         compiled_schema = build_licanius_schema(nullable_salary)
-        check = lambda: compiled_schema.validate_many(table, max_errors=100)
+        check = lambda: legacy(compiled_schema).validate_many(table, max_errors=100)
         effective_threads = 1
     elif args.competitor == "pyarrow":
         pa.set_cpu_count(1)

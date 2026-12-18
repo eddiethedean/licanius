@@ -3,6 +3,10 @@
 
 from __future__ import annotations
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from dataclasses import asdict
 import hashlib
@@ -169,8 +173,8 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
         (1, 2, "label", "missing_field"),
     ]
 
-    row_strict = schema.validate_rows(rows, max_errors=3, summarize=True)
-    json_strict = schema.validate_json(payload, max_errors=3)
+    row_strict = legacy(schema).validate_rows(rows, max_errors=3, summarize=True)
+    json_strict = legacy(schema).validate_json(payload, max_errors=3)
     _check_report(row_strict, strict_issues, 4)
     _check_report(json_strict, strict_issues, 4)
     _check_summary(row_strict, 4)
@@ -179,29 +183,29 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
         *strict_issues,
         (1, 2, "label", "missing_field"),
     ]
-    row_strict_full = schema.validate_rows(rows, max_errors=5, summarize=True)
-    json_strict_full = schema.validate_json(payload, max_errors=5)
+    row_strict_full = legacy(schema).validate_rows(rows, max_errors=5, summarize=True)
+    json_strict_full = legacy(schema).validate_json(payload, max_errors=5)
     _check_report(row_strict_full, strict_full_issues, 4)
     _check_report(json_strict_full, strict_full_issues, 4)
 
-    row_coercion = schema.validate_rows(rows, max_errors=3, coerce=True, summarize=True)
-    json_coercion = schema.validate_json(payload, max_errors=3, coerce=True)
+    row_coercion = legacy(schema).validate_rows(rows, max_errors=3, coerce=True, summarize=True)
+    json_coercion = legacy(schema).validate_json(payload, max_errors=3, coerce=True)
     _check_report(row_coercion, coercion_issues, 3)
     _check_report(json_coercion, coercion_issues, 3)
     _check_summary(row_coercion, 3)
 
-    row_output_report, row_output_failure = schema.coerce_rows(
+    row_output_report, row_output_failure = legacy(schema).coerce_rows(
         rows, max_errors=3, summarize=True,
     )
-    json_output_report, json_output_failure = schema.coerce_json(payload, max_errors=3)
+    json_output_report, json_output_failure = legacy(schema).coerce_json(payload, max_errors=3)
     _check_report(row_output_report, coercion_issues, 3)
     _check_report(json_output_report, coercion_issues, 3)
     _require(row_output_failure is json_output_failure is None, "invalid inputs produced normalized rows")
 
     valid_rows = [{"label": "ready", "quantity": "2", "ident": 9007199254740993}]
     valid_payload = b'[{"label":"ready","quantity":"2","ident":9007199254740993}]'
-    row_success_report, row_success = schema.coerce_rows(valid_rows, max_errors=3)
-    json_success_report, json_success = schema.coerce_json(valid_payload, max_errors=3)
+    row_success_report, row_success = legacy(schema).coerce_rows(valid_rows, max_errors=3)
+    json_success_report, json_success = legacy(schema).coerce_json(valid_payload, max_errors=3)
     _check_report(row_success_report, [], 0, expected_rows=1)
     _check_report(json_success_report, [], 0, expected_rows=1)
     expected_output = [{"ident": 9007199254740993, "quantity": 2, "label": "ready"}]
@@ -217,7 +221,7 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
         "quantity": pa.array([0, 1], type=pa.uint16()),
         "label": pa.array(["ok", "ready"], type=pa.string()),
     })
-    arrow_report = schema.validate_many(arrow_source, max_errors=3, summarize=True)
+    arrow_report = legacy(schema).validate_many(arrow_source, max_errors=3, summarize=True)
     arrow_issues = [(0, 1, "quantity", "lower_bound")]
     _check_report(arrow_report, arrow_issues, 1)
     _check_summary(arrow_report, 1)
@@ -227,21 +231,21 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
         "json", "json_coerce", "json_output",
     )
     estimates = {
-        mode: asdict(schema.estimate_workspace(max_errors=3, mode=mode))
+        mode: asdict(legacy(schema).estimate_workspace(max_errors=3, mode=mode))
         for mode in modes
     }
 
     estimates.update({
-        "arrow_summarize": asdict(schema.estimate_workspace(
+        "arrow_summarize": asdict(legacy(schema).estimate_workspace(
             max_errors=3, mode="arrow", summarize=True,
         )),
-        "rows_summarize": asdict(schema.estimate_workspace(
+        "rows_summarize": asdict(legacy(schema).estimate_workspace(
             max_errors=3, mode="rows", summarize=True,
         )),
-        "rows_coerce_summarize": asdict(schema.estimate_workspace(
+        "rows_coerce_summarize": asdict(legacy(schema).estimate_workspace(
             max_errors=3, mode="rows_coerce", summarize=True,
         )),
-        "rows_output_summarize": asdict(schema.estimate_workspace(
+        "rows_output_summarize": asdict(legacy(schema).estimate_workspace(
             max_errors=3, mode="rows_output", summarize=True,
         )),
     })
@@ -272,7 +276,7 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
 
     json_only_estimate = estimates["json"]
     try:
-        schema.validate_json(
+        legacy(schema).validate_json(
             valid_payload,
             max_errors=3,
             memory_budget=json_only_estimate["required_bytes"] - 1,
@@ -293,7 +297,7 @@ def _capture(licanius: ModuleType) -> dict[str, object]:
     )
 
     try:
-        schema.validate_json(b"[]x")
+        legacy(schema).validate_json(b"[]x")
     except licanius.JsonDocumentError as error:
         document_error = {
             "class": type(error).__name__,
@@ -432,35 +436,35 @@ def _dispatch_timings(
         "cached_compile": (model.compile, lambda result: _require(
             result is cached_schema, "cached compile returned a different schema",
         )),
-        "estimate_arrow": (lambda: schema.estimate_workspace(mode="arrow"), lambda result: _require(
+        "estimate_arrow": (lambda: legacy(schema).estimate_workspace(mode="arrow"), lambda result: _require(
             result.required_bytes > 0, "Arrow estimate was empty",
         )),
-        "estimate_rows": (lambda: schema.estimate_workspace(mode="rows"), lambda result: _require(
+        "estimate_rows": (lambda: legacy(schema).estimate_workspace(mode="rows"), lambda result: _require(
             result.required_bytes > 0, "row estimate was empty",
         )),
-        "estimate_json": (lambda: schema.estimate_workspace(mode="json"), lambda result: _require(
+        "estimate_json": (lambda: legacy(schema).estimate_workspace(mode="json"), lambda result: _require(
             result.required_bytes > 0, "JSON estimate was empty",
         )),
-        "check_schema": (lambda: schema.check_schema(metadata), lambda result: _require(
+        "check_schema": (lambda: legacy(schema).check_schema(metadata), lambda result: _require(
             result.valid, "schema check rejected the matching schema",
         )),
-        "validate_many": (lambda: schema.validate_many(table), lambda result: require_report(
+        "validate_many": (lambda: legacy(schema).validate_many(table), lambda result: require_report(
             result, "Arrow validation",
         )),
-        "validate_row": (lambda: schema.validate_row(row), lambda result: require_report(
+        "validate_row": (lambda: legacy(schema).validate_row(row), lambda result: require_report(
             result, "single-row validation",
         )),
-        "validate_rows": (lambda: schema.validate_rows(strict_rows), lambda result: require_report(
+        "validate_rows": (lambda: legacy(schema).validate_rows(strict_rows), lambda result: require_report(
             result, "row validation",
         )),
-        "coerce_rows": (lambda: schema.coerce_rows(rows), lambda result: (
+        "coerce_rows": (lambda: legacy(schema).coerce_rows(rows), lambda result: (
             require_report(result[0], "row normalization"),
             _check_normalized_output(result[1], expected, list(expected[0]), "row normalization"),
         )),
-        "validate_json": (lambda: schema.validate_json(payload), lambda result: require_report(
+        "validate_json": (lambda: legacy(schema).validate_json(payload), lambda result: require_report(
             result, "JSON validation",
         )),
-        "coerce_json": (lambda: schema.coerce_json(output_payload), lambda result: (
+        "coerce_json": (lambda: legacy(schema).coerce_json(output_payload), lambda result: (
             require_report(result[0], "JSON normalization"),
             _check_normalized_output(result[1], expected, list(expected[0]), "JSON normalization"),
         )),
@@ -525,13 +529,13 @@ def _scalar_batch_timings(
 
     options = {"max_errors": 100}
     cases = {
-        "prepared_rows": (lambda: schema.validate_rows(canonical, **options), False),
-        "numeric_rows_report": (lambda: schema.validate_rows(numeric, coerce=True, **options), False),
-        "text_rows_report": (lambda: schema.validate_rows(strings, coerce=True, **options), False),
-        "numeric_rows_output": (lambda: schema.coerce_rows(numeric, **options), True),
-        "numeric_json_report": (lambda: schema.validate_json(numeric_json, coerce=True, **options), False),
-        "text_json_report": (lambda: schema.validate_json(text_json, coerce=True, **options), False),
-        "numeric_json_output": (lambda: schema.coerce_json(numeric_json, **options), True),
+        "prepared_rows": (lambda: legacy(schema).validate_rows(canonical, **options), False),
+        "numeric_rows_report": (lambda: legacy(schema).validate_rows(numeric, coerce=True, **options), False),
+        "text_rows_report": (lambda: legacy(schema).validate_rows(strings, coerce=True, **options), False),
+        "numeric_rows_output": (lambda: legacy(schema).coerce_rows(numeric, **options), True),
+        "numeric_json_report": (lambda: legacy(schema).validate_json(numeric_json, coerce=True, **options), False),
+        "text_json_report": (lambda: legacy(schema).validate_json(text_json, coerce=True, **options), False),
+        "numeric_json_output": (lambda: legacy(schema).coerce_json(numeric_json, **options), True),
     }
     reports = {}
     samples = {}

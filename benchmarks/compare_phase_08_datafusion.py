@@ -1,6 +1,10 @@
 """Match the Phase 0.8 ledger report with a DataFusion query."""
 from __future__ import annotations
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from datetime import datetime
 from decimal import Decimal
@@ -118,7 +122,7 @@ def make_licanius(batch):
     stats = {}
 
     def call():
-        report = schema.validate_many(batch, workers=1, max_errors=CAP, summarize=False)
+        report = legacy(schema).validate_many(batch, workers=1, max_errors=CAP, summarize=False)
         assert report.failure_summary is None
         stats.update(managed_bytes=report.managed_bytes, capacities=dict(report.capacities),
                      requested_workers=report.requested_workers, effective_workers=report.effective_workers)

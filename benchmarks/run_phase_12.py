@@ -2,6 +2,10 @@
 """Compare the installed split candidate with the published 0.11 wheel."""
 
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 import hashlib
 import json
@@ -202,7 +206,7 @@ def worker(args):
     first, report = timed()
     prewarm = [timed()[0] for _ in range(PREWARM_CALLS)] if args.warmups else []
     warm = [timed()[0] for _ in range(args.warmups)]
-    plan = schema.estimate_workspace(mode=estimate_mode, max_errors=CAP, **estimate_options)
+    plan = legacy(schema).estimate_workspace(mode=estimate_mode, max_errors=CAP, **estimate_options)
     require(report.managed_bytes == plan.required_bytes, "workspace estimate differs from execution")
     verify(call(source_for_call(), max_errors=CAP, memory_budget=plan.required_bytes, **options))
     try:
@@ -212,7 +216,7 @@ def worker(args):
     else:
         raise RuntimeError("one-byte-short budget was admitted")
     try:
-        schema.estimate_workspace(mode=estimate_mode, max_errors=sys.maxsize, **estimate_options)
+        legacy(schema).estimate_workspace(mode=estimate_mode, max_errors=sys.maxsize, **estimate_options)
     except lc.InvalidOptionError:
         pass
     else:

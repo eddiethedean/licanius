@@ -5,9 +5,9 @@ from typing import Annotated
 
 import licanius as lc
 import pytest
-from licanius._compiler import describe_model
-from licanius._dataset import lower_dataset_rules
-from licanius_records import check_schema_description
+from licanius_api._compiler import describe_model
+from licanius_api._dataset import lower_dataset_rules
+from licanius_records._provider import check_schema_description
 
 
 def test_checker_accepts_ordered_fields_without_traversal():

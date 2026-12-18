@@ -1,5 +1,6 @@
 """Verify declaration checking and execution plan lifetime independently."""
 
+from _legacy import legacy
 import gc
 import weakref
 from typing import Annotated
@@ -7,7 +8,7 @@ from typing import Annotated
 import licanius as lc
 import licanius_records
 import pytest
-from licanius import _providers
+from licanius_api import _providers
 
 
 def test_compile_checks_declaration_and_defers_execution(monkeypatch):
@@ -31,17 +32,17 @@ def test_compile_checks_declaration_and_defers_execution(monkeypatch):
     with pytest.raises(lc.SchemaError):
         Invalid.compile()
     assert not prepared
-    assert schema.validate_row({"qty": 3}).valid
-    assert not schema.validate_row({"qty": "3"}).valid
-    assert schema.validate_row({"qty": "3"}, coerce=True).valid
+    assert legacy(schema).validate_row({"qty": 3}).valid
+    assert not legacy(schema).validate_row({"qty": "3"}).valid
+    assert legacy(schema).validate_row({"qty": "3"}, coerce=True).valid
     assert len(prepared) == 1
-    assert schema.validate_row({"qty": 3}).valid
+    assert legacy(schema).validate_row({"qty": 3}).valid
     assert len(prepared) == 1
     Order.clear_schema_cache()
     replacement = Order.compile()
     assert replacement is not schema
     assert len(prepared) == 1
-    assert replacement.validate_row({"qty": 3}).valid
+    assert legacy(replacement).validate_row({"qty": 3}).valid
     assert len(prepared) == 2
 
 
@@ -64,10 +65,10 @@ def test_preparation_retries_and_snapshot_releases(monkeypatch):
 
         compiled = Model.compile()
         with pytest.raises(MemoryError, match="injected"):
-            compiled.validate_row({"qty": 3})
+            legacy(compiled).validate_row({"qty": 3})
         source = ({"qty": qty} for qty in [1, 2])
         source_ref = weakref.ref(source)
-        assert compiled.validate_rows(source).valid and calls == 2
+        assert legacy(compiled).validate_rows(source).valid and calls == 2
         return weakref.ref(Model), weakref.ref(compiled), source_ref
 
     model, schema, source = model_refs()
@@ -112,7 +113,7 @@ def test_native_schema_is_shared_across_operation_cache_eviction(monkeypatch, ad
     schema = Label.compile()
     mode = "rows" if adapter == "records" else adapter
     for cap in range(_providers.PLAN_CACHE_SIZE + 2):
-        assert schema.check_support(adapter=adapter, max_errors=cap).supported
-    schema.estimate_workspace(mode=mode)
+        assert legacy(schema).check_support(adapter=adapter, max_errors=cap).supported
+    legacy(schema).estimate_workspace(mode=mode)
     assert len(prepared) == 1
     assert schema._plans.retained_rule_bytes() == prepared[0].retained_rule_bytes > 0

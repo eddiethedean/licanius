@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from _legacy import legacy
 import gc
 import json
 import sys
@@ -14,10 +15,11 @@ from typing import Annotated, ClassVar, Generic, TypeVar, no_type_check
 import pytest
 
 import licanius as lc
+import licanius_arrow as lca
 
 
-class EventKey(lc.ValidationModel):
-    account: Annotated[lc.UInt64, lc.Column("account.id")]
+class EventKey(lca.Model):
+    account: Annotated[lc.UInt64, lc.Alias("account.id")]
     sequence: lc.UInt64 | None
 
 
@@ -26,26 +28,26 @@ class Payment(EventKey):
     sequence: lc.UInt64
 
 
-class DirectPayment(lc.ValidationModel):
-    account: Annotated[lc.UInt64, lc.Column("account.id")]
+class DirectPayment(lca.Model):
+    account: Annotated[lc.UInt64, lc.Alias("account.id")]
     sequence: lc.UInt64
     cents: int
 
 
-class Envelope(lc.ValidationModel):
+class Envelope(lca.Model):
     header: EventKey
     payments: list[Payment]
 
 
-class DirectEnvelope(lc.ValidationModel):
+class DirectEnvelope(lca.Model):
     header: EventKey
     payments: list[DirectPayment]
 
 
 @pytest.mark.parametrize("nested", [False, True])
 def test_multiple_inheritance_annotations_and_metadata(nested):
-    class Root(lc.ValidationModel):
-        id: Annotated[int, lc.Column("account.id"), lc.Ge(1)]
+    class Root(lca.Model):
+        id: Annotated[int, lc.Alias("account.id"), lc.Ge(1)]
 
     class Left(Root):
         region: str
@@ -58,7 +60,7 @@ def test_multiple_inheritance_annotations_and_metadata(nested):
         id: ClassVar[int] = 5
         source: str
 
-    class Flag(lc.ValidationModel):
+    class Flag(lca.Model):
         active: bool
 
     class Extended(Root, Flag):
@@ -95,16 +97,16 @@ def test_multiple_inheritance_annotations_and_metadata(nested):
         assert schema.model_name == model.__name__
         assert schema.fields == fields
         if nested:
-            class Wrapper(lc.ValidationModel):
+            class Wrapper(lca.Model):
                 items: list[model]
 
-            assert Wrapper.compile().validate_row({"items": [row]}).valid
+            assert legacy(Wrapper.compile()).validate_row({"items": [row]}).valid
         else:
-            assert schema.validate_row(row).valid
+            assert legacy(schema).validate_row(row).valid
 
     both = Both.compile()
     row = {"account.id": 0, "source": "s", "region": "r"}
-    assert both.validate_row(row).errors[0].code == "lower_bound"
+    assert legacy(both).validate_row(row).errors[0].code == "lower_bound"
 
 
 def test_annotated_classvar_preserves_its_slot_for_reintroduction():
@@ -115,10 +117,10 @@ def test_annotated_classvar_preserves_its_slot_for_reintroduction():
         sequence: int
 
     assert Hidden.compile().fields == ("account", "cents")
-    assert Hidden.compile().validate_row({"account.id": 1, "cents": 1}).valid
+    assert legacy(Hidden.compile()).validate_row({"account.id": 1, "cents": 1}).valid
     restored = Restored.compile()
     assert restored.fields == ("account", "sequence", "cents")
-    report = restored.validate_row({"account.id": 1, "cents": 1})
+    report = legacy(restored).validate_row({"account.id": 1, "cents": 1})
     assert [(e.field_index, e.code) for e in report.errors] == [(1, "missing_field")]
 
 
@@ -127,7 +129,7 @@ def test_earlier_base_descriptor_cannot_shadow_a_later_base_field():
         def __get__(self, instance, owner):
             pytest.fail("descriptor invoked during compilation")
 
-    class Helpers(lc.ValidationModel):
+    class Helpers(lca.Model):
         sequence = Descriptor()
 
     class Ambiguous(Helpers, Payment):
@@ -146,10 +148,10 @@ def test_earlier_base_descriptor_cannot_shadow_a_later_base_field():
 def test_nested_base_and_child_bind_predicates(cap, route):
     predicates = (
         lc.RowPredicate("header_order", lc.Compare(
-            lc.FieldRef("header", "account.id"), "<=", lc.FieldRef("header", "sequence"),
+            lc.FieldRef("header", "account"), "<=", lc.FieldRef("header", "sequence"),
         ), on_null="fail"),
         lc.ItemPredicate("payment_order", lc.FieldRef("payments"), lc.Compare(
-            lc.FieldRef("account.id"), "<=", lc.FieldRef("sequence"),
+            lc.FieldRef("account"), "<=", lc.FieldRef("sequence"),
         ), on_null="fail"),
     )
     rows = [{
@@ -174,19 +176,19 @@ def test_nested_base_and_child_bind_predicates(cap, route):
 
     def validate(schema, data):
         if route == "rows":
-            return schema.validate_rows(data, max_errors=cap, summarize=True)
+            return legacy(schema).validate_rows(data, max_errors=cap, summarize=True)
         if route == "json":
-            return schema.validate_json(json.dumps(data).encode(), max_errors=cap)
+            return legacy(schema).validate_json(json.dumps(data).encode(), max_errors=cap)
         pa = pytest.importorskip("pyarrow")
         fields = [("account.id", pa.uint64()), ("sequence", pa.uint64())]
         layout = pa.schema([
             ("header", pa.struct(fields)),
             ("payments", pa.list_(pa.struct([*fields, ("cents", pa.int64())]))),
         ])
-        assert schema.check_schema(layout).valid
+        assert legacy(schema).check_schema(layout).valid
         batch = pa.RecordBatch.from_pylist(data, schema=layout)
         source = batch if route == "batch" else pa.RecordBatchReader.from_batches(layout, [batch])
-        return schema.validate_many(source, max_errors=cap, summarize=True)
+        return legacy(schema).validate_many(source, max_errors=cap, summarize=True)
 
     for model in (Envelope, DirectEnvelope):
         schema = model.compile(predicates=predicates)
@@ -207,19 +209,19 @@ def test_nested_base_and_child_bind_predicates(cap, route):
 def test_excluded_slots_and_overrides_align_arrow_diagnostics():
     pa = pytest.importorskip("pyarrow")
 
-    class Parent(lc.ValidationModel):
+    class Parent(lca.Model):
         removed: float
-        count: Annotated[int, lc.Column("old.count")]
-        label: Annotated[str, lc.Column("external.label")]
+        count: Annotated[int, lc.Alias("old.count")]
+        label: Annotated[str, lc.Alias("external.label")]
 
     class Child(Parent):
         removed: ClassVar[float] = 1.0
         count: float
         active: bool
 
-    class Direct(lc.ValidationModel):
+    class Direct(lca.Model):
         count: float
-        label: Annotated[str, lc.Column("external.label")]
+        label: Annotated[str, lc.Alias("external.label")]
         active: bool
 
     metadata = pa.schema([
@@ -227,26 +229,26 @@ def test_excluded_slots_and_overrides_align_arrow_diagnostics():
     ])
     expected = [(0, "count", "float"), (1, "external.label", "str"), (2, "active", "bool")]
     for cap in (0, 1, 3, 100):
-        report = Child.compile().check_schema(metadata, max_errors=cap)
-        assert report == Direct.compile().check_schema(metadata, max_errors=cap)
+        report = legacy(Child.compile()).check_schema(metadata, max_errors=cap)
+        assert report == legacy(Direct.compile()).check_schema(metadata, max_errors=cap)
         assert report.issue_count == 3 and report.truncated == (cap < 3)
         assert [(i.declaration_index, i.name, i.annotation_alias) for i in report.issues] == expected[:cap]
 
 
 def test_failed_child_compile_can_retry_without_clearing_any_cache():
     @no_type_check
-    class Parent(lc.ValidationModel):
+    class Parent(lca.Model):
         original: int
 
     class Child(Parent):
-        extra: Annotated[str, lc.Column("original")]
+        extra: Annotated[str, lc.Alias("original")]
 
     with pytest.raises(lc.SchemaError, match="duplicate field"):
         Child.compile()
     Child.__annotations__["extra"] = str
     schema = Child.compile()
     assert schema.fields == ("original", "extra")
-    assert schema.validate_row({"original": 1, "extra": "x"}).valid
+    assert legacy(schema).validate_row({"original": 1, "extra": "x"}).valid
     assert Child.compile() is schema
 
 
@@ -262,7 +264,7 @@ def test_compiled_example_ordered_rules_and_workspace():
     exec(compile(proposed, "<inheritance workflow>", "exec", dont_inherit=True), {})
     ns = {}
     exec(compile(workflow, "<ordered workflow>", "exec", dont_inherit=True), ns)
-    keys = (lc.FieldRef("account.id"),)
+    keys = (lc.FieldRef("account"),)
     rules = (
         lc.SequenceStep("event_step", lc.FieldRef("sequence")),
         lc.GroupCount("account_count", by=keys, lower=2, upper=3),
@@ -270,15 +272,15 @@ def test_compiled_example_ordered_rules_and_workspace():
     )
     schema = Payment.compile(dataset_rules=rules)
     batch = ns["batch"]((7, 10, 4), (7, 11, 6), (7, 13, 1), (8, 14, 5))
-    assert Payment.compile().validate_row({"account.id": 7, "sequence": 13, "cents": 1}).valid
+    assert legacy(Payment.compile()).validate_row({"account.id": 7, "sequence": 13, "cents": 1}).valid
     for workers in (1, 4):
         for cap in (0, 1, 2, 3, 100):
             options = dict(workers=workers, max_errors=cap, summarize=True)
-            estimate = schema.estimate_workspace(mode="arrow", **options)
+            estimate = legacy(schema).estimate_workspace(mode="arrow", **options)
             assert estimate == ns["schema"].estimate_workspace(mode="arrow", **options)
             for start in (1, 2, 3):
                 parts = (batch.slice(0, start), batch.slice(0, 0), batch.slice(start))
-                report = schema.validate_many(
+                report = legacy(schema).validate_many(
                     ns["reader"](*parts), memory_budget=estimate.required_bytes, **options,
                 )
                 assert report.error_count == 3 and report.truncated == (cap < 3)
@@ -288,13 +290,13 @@ def test_compiled_example_ordered_rules_and_workspace():
                 assert [(f.field_index, f.field, f.code, f.count)
                         for f in report.failure_summary] == ns["summary"]
             with pytest.raises(lc.MemoryBudgetError):
-                schema.validate_many(batch, memory_budget=estimate.required_bytes - 1, **options)
+                legacy(schema).validate_many(batch, memory_budget=estimate.required_bytes - 1, **options)
 
     class Renamed(Payment):
         account: lc.UInt64
 
     class NullableKey(Payment):
-        account: Annotated[lc.UInt64 | None, lc.Column("account.id")]
+        account: Annotated[lc.UInt64 | None, lc.Alias("account.id")]
 
     class TextSequence(Payment):
         sequence: str
@@ -305,14 +307,14 @@ def test_compiled_example_ordered_rules_and_workspace():
 
 
 def test_override_can_repair_layout_but_cannot_hide_invalid_declaration():
-    class Empty(lc.ValidationModel):
+    class Empty(lca.Model):
         pass
 
-    class Parent(lc.ValidationModel):
-        key: Annotated[int, lc.Column("id")]
+    class Parent(lca.Model):
+        key: Annotated[int, lc.Alias("id")]
 
-    class Other(lc.ValidationModel):
-        value: Annotated[int, lc.Column("id")]
+    class Other(lca.Model):
+        value: Annotated[int, lc.Alias("id")]
 
     class Collision(Parent, Other):
         pass
@@ -320,14 +322,14 @@ def test_override_can_repair_layout_but_cannot_hide_invalid_declaration():
     class Repaired(Collision, Empty):
         key: int
 
-    assert Repaired.compile().validate_row({"id": 2, "key": 1}).valid
+    assert legacy(Repaired.compile()).validate_row({"id": 2, "key": 1}).valid
     with pytest.raises(lc.SchemaError, match="duplicate field name"):
         Collision.compile()
 
-    class Unresolved(lc.ValidationModel):
+    class Unresolved(lca.Model):
         value: UndefinedInThisModule
 
-    class Default(lc.ValidationModel):
+    class Default(lca.Model):
         value: int = 1
 
     class Descriptor:
@@ -344,7 +346,7 @@ def test_override_can_repair_layout_but_cannot_hide_invalid_declaration():
 
     param = TypeVar("param")
 
-    class GenericModel(lc.ValidationModel, Generic[param]):
+    class GenericModel(lca.Model, Generic[param]):
         value: int
 
     class Concrete(GenericModel[int]):
@@ -380,21 +382,21 @@ class Child(Parent):
     replace: Width
 """, "<child>", "exec", dont_inherit=True), vars(child))
     schema = child.Child.compile()
-    assert schema.validate_row({"keep": 255, "replace": 256}).valid
-    assert [e.field for e in schema.validate_row({"keep": 256, "replace": 256}).errors] == ["keep"]
+    assert legacy(schema).validate_row({"keep": 255, "replace": 256}).valid
+    assert [e.field for e in legacy(schema).validate_row({"keep": 256, "replace": 256}).errors] == ["keep"]
 
 
 def test_child_uses_only_live_declaring_invocation():
     def declare():
         Width = lc.UInt8
 
-        class Parent(lc.ValidationModel):
+        class Parent(lca.Model):
             value: "Width"
 
         class Live(Parent):
             pass
 
-        assert Live.compile().validate_row({"value": 255}).valid
+        assert legacy(Live.compile()).validate_row({"value": 255}).valid
         return Parent
 
     class Expired(declare()):
@@ -408,7 +410,7 @@ def test_child_uses_only_live_declaring_invocation():
 def test_custom_subclass_hook_preserves_verified_annotation_scope(monkeypatch, cooperative):
     monkeypatch.setitem(globals(), "HookWidth", lc.UInt64)
 
-    class Hook(lc.ValidationModel):
+    class Hook(lca.Model):
         def __init_subclass__(cls):
             if cooperative:
                 super().__init_subclass__()
@@ -427,8 +429,8 @@ def test_custom_subclass_hook_preserves_verified_annotation_scope(monkeypatch, c
 
         if cooperative:
             schema = Child.compile()
-            assert schema.validate_row({"value": 255}).valid
-            assert schema.validate_row({"value": 256}).errors[0].code == "out_of_range"
+            assert legacy(schema).validate_row({"value": 255}).valid
+            assert legacy(schema).validate_row({"value": 256}).errors[0].code == "out_of_range"
         else:
             with pytest.raises(lc.SchemaError, match="declaration scope"):
                 Child.compile()
@@ -438,7 +440,7 @@ def test_custom_subclass_hook_preserves_verified_annotation_scope(monkeypatch, c
     child.clear_schema_cache()
     with pytest.raises(lc.SchemaError, match="declaration scope"):
         child.compile()
-    assert evaluated.compile().validate_row({"value": 256}).errors[0].code == "out_of_range"
+    assert legacy(evaluated.compile()).validate_row({"value": 256}).errors[0].code == "out_of_range"
 
 
 def test_expired_local_enclosing_class_cannot_redirect_a_late_base_binding(monkeypatch):
@@ -446,7 +448,7 @@ def test_expired_local_enclosing_class_cannot_redirect_a_late_base_binding(monke
 
     def factory():
         class Group:
-            class Parent(lc.ValidationModel):
+            class Parent(lca.Model):
                 value: LateWidth
 
             LateWidth = lc.UInt8
@@ -455,7 +457,7 @@ def test_expired_local_enclosing_class_cannot_redirect_a_late_base_binding(monke
             pass
 
         schema = Child.compile()
-        assert schema.validate_row({"value": 256}).errors[0].code == "out_of_range"
+        assert legacy(schema).validate_row({"value": 256}).errors[0].code == "out_of_range"
         return Group.Parent, Child
 
     parent, child = factory()
@@ -475,7 +477,7 @@ def test_snapshot_identity_and_lifetime(parent_first):
             return True
 
     def compile_family():
-        parent = Equal("Parent", (lc.ValidationModel,), {"__annotations__": {"id": lc.UInt8}})
+        parent = Equal("Parent", (lca.Model,), {"__annotations__": {"id": lc.UInt8}})
         child = Equal("Child", (parent,), {})
         sibling = Equal("Sibling", (parent,), {})
         if not parent_first:
@@ -493,8 +495,8 @@ def test_snapshot_identity_and_lifetime(parent_first):
     refs, cached, new = compile_family()
     gc.collect()
     assert all(ref() is None for ref in refs)
-    assert new.validate_row({"id": 256}).valid
-    assert all(schema.validate_row({"id": 256}).errors[0].code == "out_of_range"
+    assert legacy(new).validate_row({"id": 256}).valid
+    assert all(legacy(schema).validate_row({"id": 256}).errors[0].code == "out_of_range"
                for schema in cached)
 
 
@@ -502,19 +504,19 @@ def test_inherited_conversion_preserves_each_routes_output_order():
     schema = Payment.compile()
     rows = [{"cents": "4", "sequence": 10, "account.id": 7}]
     before = rows[0].copy()
-    assert not schema.validate_rows(rows).valid
-    report, output = schema.coerce_rows(rows)
+    assert not legacy(schema).validate_rows(rows).valid
+    report, output = legacy(schema).coerce_rows(rows)
     assert report.valid and list(output[0]) == list(before)
     assert output[0] == {**before, "cents": 4} and rows[0] == before
-    report, output = schema.coerce_json(json.dumps(rows).encode())
+    report, output = legacy(schema).coerce_json(json.dumps(rows).encode())
     assert report.valid and list(output[0]) == ["account.id", "sequence", "cents"]
     assert output[0]["cents"] == 4
-    report, output = schema.coerce_rows(rows + [{"account.id": 7, "sequence": 11, "cents": "x"}])
+    report, output = legacy(schema).coerce_rows(rows + [{"account.id": 7, "sequence": 11, "cents": "x"}])
     assert not report.valid and output is None and rows[0] == before
 
 
 def test_nested_limits_and_inherited_storage():
-    class Child(lc.ValidationModel):
+    class Child(lca.Model):
         value: int
 
     class Extended(Child):
@@ -523,19 +525,19 @@ def test_nested_limits_and_inherited_storage():
     def nest(levels):
         model = Extended
         for level in range(levels):
-            model = type(f"Level{level}", (lc.ValidationModel,), {"__annotations__": {"child": model}})
+            model = type(f"Level{level}", (lca.Model,), {"__annotations__": {"child": model}})
         return model
 
     for deep_first in (False, True):
         shapes = [("shallow", Extended), ("deep", nest(14))]
         if deep_first:
             shapes.reverse()
-        type("Valid", (lc.ValidationModel,), {"__annotations__": dict(shapes)}).compile()
+        type("Valid", (lca.Model,), {"__annotations__": dict(shapes)}).compile()
         shapes = [(key, nest(15) if key == "deep" else shape) for key, shape in shapes]
         with pytest.raises(lc.SchemaError, match="16-level depth limit"):
-            type("TooDeep", (lc.ValidationModel,), {"__annotations__": dict(shapes)}).compile()
+            type("TooDeep", (lca.Model,), {"__annotations__": dict(shapes)}).compile()
 
-    scalars = type("Scalars", (lc.ValidationModel,), {
+    scalars = type("Scalars", (lca.Model,), {
         "__annotations__": {f"x{i}": int for i in range(2045)},
     })
 
@@ -551,8 +553,8 @@ def test_nested_limits_and_inherited_storage():
     with pytest.raises(lc.SchemaError, match="4096-node limit"):
         TooWide.compile()
 
-    class Encoded(lc.ValidationModel):
-        kind: Annotated[str, lc.Dictionary(lc.Int8)]
+    class Encoded(lca.Model):
+        kind: Annotated[str, lca.Dictionary(lc.Int8)]
 
     class Nested(Encoded):
         child: Extended
@@ -566,10 +568,10 @@ def test_nested_limits_and_inherited_storage():
     class FlatAgain(Override):
         kind: str
 
-    assert Override.compile().validate_row({"kind": {"value": 4}}).valid
-    assert FlatAgain.compile().validate_row({"kind": "text"}).valid
+    assert legacy(Override.compile()).validate_row({"kind": {"value": 4}}).valid
+    assert legacy(FlatAgain.compile()).validate_row({"kind": "text"}).valid
 
-    class CycleBase(lc.ValidationModel):
+    class CycleBase(lca.Model):
         value: Cycle
 
     class Cycle(CycleBase):
@@ -580,7 +582,7 @@ def test_nested_limits_and_inherited_storage():
 
 
 def test_shared_ancestors_are_resolved_once(monkeypatch):
-    import licanius._compiler as compiler
+    import licanius_api._compiler as compiler
 
     seen = []
     resolve = compiler._own_model_annotations
@@ -591,7 +593,7 @@ def test_shared_ancestors_are_resolved_once(monkeypatch):
 
     monkeypatch.setattr(compiler, "_own_model_annotations", record)
 
-    class Root(lc.ValidationModel):
+    class Root(lca.Model):
         value: int
 
     model = Root
@@ -610,14 +612,14 @@ def test_inherited_arrow_text_conversion_and_preflight():
         pa.array([7], pa.uint64()), pa.array([10], pa.uint64()), pa.array(["4"]),
     ], names=["account.id", "sequence", "cents"])
     schema = Payment.compile()
-    assert not schema.check_schema(pa_source.schema).valid
+    assert not legacy(schema).check_schema(pa_source.schema).valid
     sources = {"cents": lc.Utf8}
-    assert schema.validate_arrow_text(pa_source, text_sources=sources).valid
-    report, typed = schema.coerce_arrow_text(
+    assert legacy(schema).validate_arrow_text(pa_source, text_sources=sources).valid
+    report, typed = legacy(schema).coerce_arrow_text(
         pa_source, text_sources=sources, max_batches=1, max_output_bytes=64,
     )
     assert report.valid and typed.to_pylist() == [{"account.id": 7, "sequence": 10, "cents": 4}]
-    assert schema.check_schema(typed.schema).valid
+    assert legacy(schema).check_schema(typed.schema).valid
     assert pa_source.column(2).to_pylist() == ["4"]
     assert typed.column(0).chunk(0).buffers()[1].address == pa_source.column(0).buffers()[1].address
 
@@ -625,10 +627,10 @@ def test_inherited_arrow_text_conversion_and_preflight():
 def test_combined_inherited_scalar_rule_budget_allows_replacement():
     heavy = Annotated[str, *((lc.StartsWith("x" * 4096),) * 1100)]
 
-    class Left(lc.ValidationModel):
+    class Left(lca.Model):
         first: heavy
 
-    class Right(lc.ValidationModel):
+    class Right(lca.Model):
         second: heavy
 
     class TooLarge(Left, Right):
@@ -641,7 +643,7 @@ def test_combined_inherited_scalar_rule_budget_allows_replacement():
     Right.compile()
     with pytest.raises(lc.SchemaError, match="schema size limit"):
         TooLarge.compile()
-    assert Replaced.compile().validate_row({"first": "", "second": "x" * 4096}).valid
+    assert legacy(Replaced.compile()).validate_row({"first": "", "second": "x" * 4096}).valid
 
 
 def test_inherited_dataset_rule_routes_and_release():
@@ -652,9 +654,9 @@ def test_inherited_dataset_rule_routes_and_release():
     schema = Payment.compile(dataset_rules=rules)
     parent = EventKey.compile(dataset_rules=rules)
     row = {"account.id": 7, "sequence": 1}
-    assert EventKey.compile().validate_row(row).valid
-    assert Payment.compile().validate_row({**row, "cents": 1}).valid
-    assert parent.validate_row(row).unsupported.feature == "ordered_dataset"
+    assert legacy(EventKey.compile()).validate_row(row).valid
+    assert legacy(Payment.compile()).validate_row({**row, "cents": 1}).valid
+    assert legacy(parent).validate_row(row).unsupported.feature == "ordered_dataset"
 
     class Untouched:
         def __iter__(self):
@@ -663,14 +665,14 @@ def test_inherited_dataset_rule_routes_and_release():
         def __arrow_c_stream__(self):
             pytest.fail("exported source during preflight")
 
-    budget = schema.estimate_workspace(mode="arrow", max_errors=0).required_bytes
+    budget = legacy(schema).estimate_workspace(mode="arrow", max_errors=0).required_bytes
     with pytest.raises(lc.MemoryBudgetError):
-        schema.validate_many(Untouched(), max_errors=0, memory_budget=budget - 1)
+        legacy(schema).validate_many(Untouched(), max_errors=0, memory_budget=budget - 1)
     for method, options in (
-        (schema.validate_row, {}), (schema.validate_rows, {"coerce": True}),
-        (schema.coerce_rows, {}), (schema.validate_json, {"coerce": True}),
-        (schema.coerce_json, {}), (schema.validate_arrow_text, {"text_sources": {"cents": lc.Utf8}}),
-        (schema.coerce_arrow_text, {"text_sources": {"cents": lc.Utf8}, "max_batches": 3,
+        (legacy(schema).validate_row, {}), (legacy(schema).validate_rows, {"coerce": True}),
+        (legacy(schema).coerce_rows, {}), (legacy(schema).validate_json, {"coerce": True}),
+        (legacy(schema).coerce_json, {}), (legacy(schema).validate_arrow_text, {"text_sources": {"cents": lc.Utf8}}),
+        (legacy(schema).coerce_arrow_text, {"text_sources": {"cents": lc.Utf8}, "max_batches": 3,
                                     "max_output_bytes": 64}),
     ):
         result = method(Untouched(), **options)
@@ -686,11 +688,11 @@ def test_inherited_dataset_rule_routes_and_release():
     ], names=["account.id", "sequence", "cents"])
     batches = [batch, batch.slice(0, 0), batch]
     producer = TrackedStream(batches)
-    assert schema.validate_many(producer, max_errors=0, memory_budget=budget).error_count == 1
+    assert legacy(schema).validate_many(producer, max_errors=0, memory_budget=budget).error_count == 1
     assert producer.released == {"schema": 1, "batch": 3, "stream": 1}
     malformed = TrackedStream(
         batches, patch_batch=lambda value: replace(value, "n_children", -1), bad_batch=3,
     )
     with pytest.raises(lc.UnsupportedInputError):
-        schema.validate_many(malformed, max_errors=0)
+        legacy(schema).validate_many(malformed, max_errors=0)
     assert malformed.released == producer.released
