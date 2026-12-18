@@ -182,8 +182,27 @@ class _Diagnostics:
 diagnostics: Diagnostics = _Diagnostics()
 
 
+def _schema_description_checker() -> Callable[..., object]:
+    """Use the shared engine checker from whichever adapter is installed.
+
+    Every adapter exports the same checker, so a JSON-only or Arrow-only
+    installation compiles models without the records adapter.
+    """
+    missing: ImportError | None = None
+    for name in ("records", "json", "arrow"):
+        try:
+            module = _provider_module(name)
+        except ImportError as error:
+            missing = missing or error
+            continue
+        checker = getattr(module, "check_schema_description", None)
+        if checker is not None:
+            return cast(Callable[..., object], checker)
+    raise ImportError("no Licanius adapter is installed; install licanius") from missing
+
+
 def _engine_check(description: SchemaDescription) -> Failure | None:
-    checker = getattr(_provider_module("records"), "check_schema_description")
+    checker = _schema_description_checker()
     try:
         _invoke_with_description(checker, description)
     except (ValueError, TypeError, OverflowError) as error:

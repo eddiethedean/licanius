@@ -4,6 +4,8 @@ from functools import cache
 
 from . import _json_native as _native
 
+check_schema_description = _native.check_schema_description
+
 
 def _rejection(feature, path=None, rule_id=None):
     return {"kind": "unsupported", "feature": feature, "path": path, "rule_id": rule_id}

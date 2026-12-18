@@ -40,6 +40,10 @@ fn _arrow_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<binding::ArrowPlan>()?;
     module.add_function(wrap_pyfunction!(require_pyarrow, module)?)?;
     module.add_function(wrap_pyfunction!(workspace_data, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        licanius_pyo3::checker::check_schema_description,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(licanius_pyo3::wire::schema_data, module)?)?;
     module.add_function(wrap_pyfunction!(licanius_pyo3::wire::failure_data, module)?)?;
     Ok(())
