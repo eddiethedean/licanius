@@ -16,7 +16,7 @@ Build or install the native extension with CPython and install `pytest==9.1.1` i
 
 ~~~powershell
 python -m pytest -q tests/test_phase_06.py tests/test_prepare_docs.py::test_dependency_free_docs
-python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py tests/test_exception_serialization.py tests/test_refactor_compatibility.py tests/test_column_metadata.py tests/test_phase_04_rows.py tests/test_phase_05_rows.py
+python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py tests/test_phase_13.py tests/test_column_metadata.py tests/test_phase_04_rows.py tests/test_phase_05_rows.py
 ~~~
 
 Tests requiring a producer may skip. The release matrix uses native CPython 3.14 on this target. See the [installed-wheel stress selection](#installed-wheel-stress-tests) for the separate row stress command.

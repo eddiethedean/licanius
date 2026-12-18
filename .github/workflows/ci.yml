@@ -181,7 +181,7 @@ jobs:
         shell: bash
         run: |
           python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py \
-            tests/test_exception_serialization.py tests/test_refactor_compatibility.py tests/test_column_metadata.py \
+            tests/test_phase_13.py tests/test_column_metadata.py \
             tests/test_phase_04_rows.py tests/test_phase_05_rows.py \
             tests/test_phase_07_rows.py tests/test_phase_07_oracle.py tests/test_phase_08_rows.py \
             tests/test_phase_10.py tests/test_phase_11_compiler.py tests/test_phase_11_inheritance.py
