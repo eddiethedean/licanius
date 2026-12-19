@@ -5,6 +5,7 @@ from functools import cache
 from . import _json_native as _native
 
 check_schema_description = _native.check_schema_description
+build_output = getattr(_native, "build_output", None)
 
 
 def _rejection(feature, path=None, rule_id=None):

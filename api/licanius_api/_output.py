@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import datetime as _dt
 import decimal as _decimal
-from typing import TYPE_CHECKING, Literal
+from collections.abc import Callable
+from sys import modules
+from typing import TYPE_CHECKING, Literal, cast
 
 from ._errors import LimitExceededError
 
@@ -54,6 +56,19 @@ def scalar_cost(value: object) -> int:
     return TEMPORAL  # Interval values and other exact temporal representations.
 
 
+_NativePlan = tuple[object, ...] | None
+_NativeBuild = Callable[[object, object, int, int, type, bool, bool, "list[object] | None"], "tuple[object, int] | None"]
+
+
+def _native_build() -> _NativeBuild | None:
+    """The copier exported by any loaded adapter, which applies this module's cost model."""
+    for name in ("licanius_records._provider", "licanius_json._provider", "licanius_arrow._provider"):
+        build = getattr(modules.get(name), "build_output", None)
+        if build is not None:
+            return cast(_NativeBuild, build)
+    return None
+
+
 def _text_target(node: NodeBinding) -> bool:
     """Whether a scalar position is declared as plain ``str`` or ``bytes``."""
     from ._compiled import _strip
@@ -65,15 +80,76 @@ def _text_target(node: NodeBinding) -> bool:
 class Builder:
     """Copy validated values into fresh containers named for the selected mode."""
 
-    __slots__ = ("mode", "names", "budget", "_keys", "_text", "_flat")
+    __slots__ = ("mode", "names", "budget", "fresh", "sources", "_keys", "_text", "_flat", "_native", "_identity")
 
-    def __init__(self, mode: WireMode, names: Names, budget: OutputBudget):
+    def __init__(
+        self, mode: WireMode, names: Names, budget: OutputBudget, *,
+        fresh: bool = False, sources: list[object] | None = None,
+    ):
         self.mode = mode
         self.names = names
         self.budget = budget
+        # The values were built for this call, so records keyed for output can be kept.
+        self.fresh = fresh
+        # The records given to a kernel that returns unchanged flat records as they came.
+        self.sources = sources
         self._keys: dict[int, tuple[tuple[str, str, NodeBinding], ...]] = {}
         self._text: dict[int, bool] = {}
         self._flat: dict[int, tuple[tuple[tuple[str, str], ...], int] | None] = {}
+        self._native: dict[int, tuple[object, ...]] = {}
+        self._identity: dict[int, bool] = {}
+
+    def _keeps_keys(self, struct: StructBinding) -> bool:
+        """Whether every nested record is keyed for output exactly as it arrives."""
+        same = self._identity.get(id(struct))
+        if same is None:
+            same = True
+            for wire_key, out_key, node in self._plan(struct):
+                while node.kind == "list" and node.item is not None:
+                    node = node.item
+                if wire_key != out_key or (
+                    node.kind == "struct" and node.struct is not None and not self._keeps_keys(node.struct)
+                ):
+                    same = False
+                    break
+            self._identity[id(struct)] = same
+        return same
+
+    def _native_plan(self, struct: StructBinding) -> tuple[object, ...]:
+        plan = self._native.get(id(struct))
+        if plan is None:
+            plan = ("struct", tuple(
+                (wire_key, out_key, self._native_node(node)) for wire_key, out_key, node in self._plan(struct)
+            ))
+            self._native[id(struct)] = plan
+        return plan
+
+    def _native_node(self, node: NodeBinding) -> _NativePlan:
+        if node.kind == "struct" and node.struct is not None:
+            return self._native_plan(node.struct)
+        if node.kind == "list" and node.item is not None:
+            return ("list", self._native_node(node.item))
+        return None
+
+    def _build(self, value: object, root: StructBinding, single: bool) -> object | None:
+        """Copy natively when an adapter provides the copier; ``None`` means build in Python."""
+        build = _native_build()
+        if build is None:
+            return None
+        budget = self.budget
+        copy, sources = True, None
+        if self._keeps_keys(root):
+            if self.fresh:
+                copy = False
+            elif self.sources is not None and not single and self._flat_plan(root) is not None:
+                copy, sources = False, self.sources
+        result = build(
+            value, self._native_plan(root), budget.limit, budget.used, _decimal.Decimal, single, copy, sources,
+        )
+        if result is None:
+            raise LimitExceededError("max_output_bytes", budget.limit)
+        output, budget.used = result
+        return output
 
     def _flat_plan(self, struct: StructBinding) -> tuple[tuple[tuple[str, str], ...], int] | None:
         """Key pairs and fixed cost for a struct whose fields are all scalars."""
@@ -103,8 +179,12 @@ class Builder:
         return plan
 
     def records(self, rows: list[object], root: StructBinding) -> list[dict[str, object]]:
+        if type(rows) is list:
+            built = self._build(rows, root, False)
+            if built is not None:
+                return cast(list[dict[str, object]], built)
         self.budget.charge(LIST_BASE + LIST_ITEM * len(rows))
-        return [self.struct(row, root) for row in rows]
+        return [self._struct(row, root) for row in rows]
 
     def record_growth(self, row: object, root: StructBinding) -> dict[str, object]:
         """Build one more record of a growing list, charging it before it is kept."""
@@ -157,6 +237,12 @@ class Builder:
         return text
 
     def struct(self, value: object, struct: StructBinding) -> dict[str, object]:
+        built = self._build(value, struct, True)
+        if built is not None:
+            return cast(dict[str, object], built)
+        return self._struct(value, struct)
+
+    def _struct(self, value: object, struct: StructBinding) -> dict[str, object]:
         flat = self._flat_plan(struct)
         if flat is not None:
             return self._flat_struct(value, *flat)
@@ -191,7 +277,7 @@ class Builder:
             self.budget.charge(SMALL_SCALAR)
             return None
         if node.kind == "struct" and node.struct is not None:
-            return self.struct(value, node.struct)
+            return self._struct(value, node.struct)
         if node.kind == "list" and node.item is not None:
             assert type(value) is list
             self.budget.charge(LIST_BASE + LIST_ITEM * len(value))

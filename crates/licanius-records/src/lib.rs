@@ -93,6 +93,10 @@ fn _records_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     use errors::*;
     module.add_class::<binding::RecordPlan>()?;
     module.add_function(wrap_pyfunction!(
+        licanius_pyo3::output::build_output,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         licanius_pyo3::checker::check_schema_description,
         module
     )?)?;

@@ -808,3 +808,68 @@ def test_adapter_from_another_release_is_named(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(_providers, "import_module", before_the_provider_protocol)
     with pytest.raises(ImportError, match=r"licanius-records .*is not compatible with licanius-api .*matching versions"):
         _providers._schema_description_checker()
+
+
+def test_native_output_copier_matches_the_python_cost_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    import datetime as dt
+    import decimal
+
+    import licanius_records._provider  # noqa: F401  # A normalization call loads it first.
+    from licanius_api import _output
+
+    assert _output._native_build() is not None
+
+    class Item(lc.ValidationModel):
+        label: Annotated[str, lc.Alias("Label")]
+        weight: float | None
+
+    # The copier keeps scalars as given; only their Python types set their cost.
+    class Row(lc.ValidationModel):
+        flag: bool
+        count: int
+        text: str
+        data: str
+        price: str
+        day: str
+        stamp: str
+        span: str
+        items: list[Item]
+        tags: list[str | None]
+
+    rows: list[object] = [
+        {
+            "flag": True, "count": 3, "text": "héllo \ud800", "data": b"\x00\x01", "price": decimal.Decimal("1.5"),
+            "day": dt.date(2026, 1, 2), "stamp": dt.datetime(2026, 1, 2, 3), "span": dt.timedelta(seconds=1),
+            "items": [{"Label": "a", "weight": None}, {"Label": "ünï", "weight": 2.5}], "tags": ["x", None],
+        },
+        {
+            "flag": False, "count": -1, "text": "", "data": b"", "price": decimal.Decimal("0"),
+            "day": dt.date(2026, 1, 3), "stamp": dt.datetime(2026, 1, 3), "span": dt.timedelta(0),
+            "items": [], "tags": [],
+        },
+    ]
+    root = Row.compile()._binding
+
+    def build(names: str, limit: int, native: bool, single: bool) -> tuple[object, int]:
+        if not native:
+            monkeypatch.setattr(_output, "_native_build", lambda: None)
+        try:
+            builder = _output.Builder("direct", names, _output.OutputBudget(limit))  # type: ignore[arg-type]
+            output = builder.struct(rows[0], root) if single else builder.records(rows, root)
+            return output, builder.budget.used
+        finally:
+            monkeypatch.undo()
+
+    for names in ("python", "alias"):
+        for single in (False, True):
+            python_output, total = build(names, 2**62, False, single)
+            native_output, native_total = build(names, 2**62, True, single)
+            assert native_output == python_output and native_total == total
+            built = [native_output] if single else native_output
+            assert all(row is not source for row, source in zip(built, rows))  # type: ignore[call-overload]
+            # The ceiling trips at the same byte in both implementations.
+            assert build(names, total, True, single)[1] == total
+            for native in (False, True):
+                with pytest.raises(lc.LimitExceededError):
+                    build(names, total - 1, native, single)
+    assert native_output["items"][1] == {"Label": "ünï", "weight": 2.5}  # type: ignore[index]

@@ -38,6 +38,10 @@ fn workspace_data<'py>(
 #[pymodule]
 fn _arrow_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<binding::ArrowPlan>()?;
+    module.add_function(wrap_pyfunction!(
+        licanius_pyo3::output::build_output,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(require_pyarrow, module)?)?;
     module.add_function(wrap_pyfunction!(workspace_data, module)?)?;
     module.add_function(wrap_pyfunction!(

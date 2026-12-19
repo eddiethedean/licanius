@@ -5,6 +5,7 @@ from functools import cache
 from . import _records_native as _native
 
 check_schema_description = _native.check_schema_description
+build_output = getattr(_native, "build_output", None)
 render_issue_path = _native.render_issue_path
 capability_path_fits = _native.capability_path_fits
 check_issue_prefix = _native.check_issue_prefix
