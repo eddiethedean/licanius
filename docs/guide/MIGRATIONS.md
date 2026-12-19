@@ -62,18 +62,6 @@ Review these behavior changes before switching:
 from typing import Annotated
 
 import licanius as lc
-import licanius_arrow as arrow
-
-
-class Reading(arrow.Model):
-    label: arrow.LargeUtf8
-    zone: Annotated[lc.UInt8, arrow.Dictionary(lc.Int16)]
-```
-
-```python
-from typing import Annotated
-
-import licanius as lc
 
 
 class Order(lc.ValidationModel):
@@ -109,6 +97,22 @@ else:
 ```
 
 An unsupported request leaves a one-pass source untouched, so you can hand it to another reader.
+
+### Declare Arrow-specific types
+
+Install the Arrow adapter to define models that use Arrow-specific storage types.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+import licanius_arrow as arrow
+
+
+class Reading(arrow.Model):
+    label: arrow.LargeUtf8
+    zone: Annotated[lc.UInt8, arrow.Dictionary(lc.Int16)]
+```
 
 ## Upgrade from the partial 0.12.0 publication
 
@@ -171,7 +175,7 @@ For Python and JSON, explicitly enable coercion to accept strings for Date32, na
 
 ## Move from decoded Python records to flat JSON
 
-Use `validate_json` when you already have immutable UTF-8 bytes containing one array of flat objects. Keep `validate_rows` when an upstream decoder supplies dictionaries, when you need grouped failure counts, or when the application intentionally applies its own JSON decoding or framing policy.
+Use `lc.json(payload).validate(schema)` when you already have immutable UTF-8 bytes containing one array of flat objects. Use `lc.records(rows).validate(schema)` when an upstream decoder supplies dictionaries, when you need grouped failure counts, or when the application intentionally applies its own JSON decoding or framing policy.
 
 For well-formed input with unique keys, compare exact counts and ordered findings on representative fixtures. The following example also exercises explicit normalization, token types, duplicate keys, framing, and caller limits.
 

@@ -308,7 +308,16 @@ def test_dependency_free_docs(capsys):
 
     for name in ("JSON", "MIGRATIONS", "PRODUCTION"):
         guide = ROOT / f"docs/guide/{name}.md"
-        run(guide, guide.read_text(encoding="utf-8"))
+        markdown = guide.read_text(encoding="utf-8")
+        run(guide, re.sub(r"^### Declare Arrow-specific types\n.*?(?=^## )", "", markdown, flags=re.M | re.S))
+
+
+def test_arrow_migration_example():
+    guide = ROOT / "docs/guide/MIGRATIONS.md"
+    markdown = guide.read_text(encoding="utf-8")
+    section = markdown.split("### Declare Arrow-specific types\n", 1)[1].split("\n## ", 1)[0]
+    example, = re.findall(r"```python\n(.*?)\n```", section, re.S)
+    exec(compile(example, str(guide), "exec"), {"__name__": "__main__"})
 
 
 def test_polars_producer_example():
