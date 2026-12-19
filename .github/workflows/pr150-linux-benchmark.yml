@@ -36,8 +36,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/baseline-wheels" "$RUNNER_TEMP/candidate-wheels"
           {
             git rev-parse HEAD
-            git rev-parse fc1b8ff575d0bb9fd9fd4af8644f30a175f69677
-            git diff --exit-code fc1b8ff575d0bb9fd9fd4af8644f30a175f69677 HEAD -- api python crates benchmarks
+            git rev-parse ca1a8656f090d1c95f993024543a76b0c763f5e9
+            git diff --exit-code ca1a8656f090d1c95f993024543a76b0c763f5e9 HEAD -- api python crates benchmarks
             git rev-parse 'HEAD^{tree}'
             uname -a
             lscpu
@@ -81,7 +81,7 @@ jobs:
           run-id: 50530354122
           name: pr150-linux-x86-64-1
           path: ${{ runner.temp }}/previous-artifact
-      - name: Compare three installed builds for record normalization
+      - name: Compare three builds for normalization and wide Arrow text
         run: |
           d="$RUNNER_TEMP"
           python -m pip install --no-deps --target "$d/previous" "$d/previous-artifact/candidate-wheels"/*.whl

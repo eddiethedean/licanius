@@ -13,13 +13,17 @@ import run_phase_12 as harness
 target = Path(sys.argv[1])
 sites = dict(zip(("baseline", "previous", "candidate"), map(Path, sys.argv[2:]), strict=True))
 results = {}
-for case in ("normalize_unchanged", "normalize_mixed"):
-    for count in (4096, 65536):
+for route, case, counts in (
+    ("records", "normalize_unchanged", (4096, 65536)),
+    ("records", "normalize_mixed", (4096, 65536)),
+    ("arrow", "wide_arrow_text", (0,)),
+):
+    for count in counts:
         runs = {key: [] for key in sites}
-        results[f"records.{case}.{count}"] = runs
+        results[f"{route}.{case}.{count}"] = runs
         for order in permutations(sites):
             for key in order:
-                run = harness.measure(sites[key], "records", case, count, 31)
+                run = harness.measure(sites[key], route, case, count, 31)
                 assert run["rows"] == count and run["error_count"] == 0 and run["prefix"] == []
                 assert len(run["budget_checks"]) == 3
                 runs[key].append(run)
