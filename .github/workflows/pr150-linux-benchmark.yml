@@ -1,15 +1,22 @@
-name: PR 150 Linux x86-64 record costs
+name: PR 150 Linux x86-64 normalization trials
 on:
   push:
     branches: [codex/pr150-linux-x86-bench]
 permissions:
   contents: read
   actions: read
+defaults:
+  run:
+    shell: bash
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  RUSTUP_TOOLCHAIN: "1.96.0"
+  PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
 jobs:
   profile:
     name: Linux x86-64 replicate ${{ matrix.replicate }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -28,23 +35,46 @@ jobs:
           run-id: 50537326637
           name: release-distributions
           path: ${{ runner.temp }}/release
-      - name: Decompose dictionary validation and output costs
-        shell: bash
+      - name: Build the revised records wheel and install the three versions
         run: |
           test "$(uname -m)" = x86_64
           d="$RUNNER_TEMP"
+          mkdir -p "$d/profile" "$d/baseline-wheels"
+          { git rev-parse HEAD; uname -a; lscpu; python -V; } > "$d/profile/environment.txt"
+          rustup toolchain install 1.96.0 --profile minimal
+          python -m pip install -r requirements-build.txt -r requirements-test.txt psutil==7.2.1 ziglang==0.15.2 patchelf==0.17.2.4
+          python - "$d/candidate-wheels" <<'PY'
+          from scripts.build_adapter_wheels import ROOT, license_bundle
+          import subprocess, sys
+          crate = ROOT / "crates/licanius-records"
+          with license_bundle(crate):
+              subprocess.run([sys.executable, "-m", "maturin", "build", "--locked", "--release",
+                              "--zig", "--target", "x86_64-unknown-linux-gnu", "--compatibility",
+                              "manylinux_2_17", "--out", sys.argv[1]], cwd=crate, check=True)
+          PY
+          python scripts/build_adapter_wheels.py --interface-only --out "$d/candidate-wheels"
+          python -m pip install --target "$d/candidate" --no-index --find-links "$d/candidate-wheels" licanius==0.13.0
           python -m pip install --target "$d/previous" --no-index --find-links "$d/release" licanius==0.13.0
-          python -m pip install --target "$d/base" --only-binary=:all: licanius==0.12.2
-          mkdir "$d/profile"
-          lscpu > "$d/profile/lscpu.txt"
+          python -m pip download --dest "$d/baseline-wheels" --only-binary=:all: licanius==0.12.2
+          python -m pip install --target "$d/baseline" --no-index --find-links "$d/baseline-wheels" licanius==0.12.2
+          sha256sum "$d"/{candidate,baseline}-wheels/*.whl > "$d/profile/wheels.txt"
+          PYTHONPATH="$d/candidate" python -m pytest tests/test_phase_13.py -q -k 'normalization or scalar_run or consecutive' --tb=short
+      - name: Compare public calls across three installed versions
+        run: |
+          d="$RUNNER_TEMP"
+          python .github/pr150-bench/compare_allocations.py "$d/profile/strategy.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/profile/strategy.txt"
+      - name: Decompose dictionary validation and output costs
+        run: |
+          d="$RUNNER_TEMP"
           cd .github/pr150-bench
           gcc -O3 -fPIC -shared $(python3-config --includes) -o record_probe.abi3.so record_probe.c
-          for site in base previous; do
+          for site in baseline candidate; do
             python record_probe.py "$d/profile/$site" "$d/$site" | tee "$d/profile/$site.txt"
           done
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: costs-linux-${{ matrix.replicate }}
+          name: records-linux-${{ matrix.replicate }}
           path: ${{ runner.temp }}/profile/
           if-no-files-found: error
           retention-days: 14

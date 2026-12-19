@@ -614,52 +614,11 @@ pub(super) fn normalize<'py>(
     }
 }
 
-/// Advance an iterator obtained from an exact list. The built-in iterator
-/// type remains alive through the iterator and has a fixed next slot.
-struct ListNext<'a, 'py> {
-    iterator: &'a mut Bound<'py, pyo3::types::PyIterator>,
-    slot: Option<ffi::iternextfunc>,
-}
-
-impl<'a, 'py> ListNext<'a, 'py> {
-    fn new(iterator: &'a mut Bound<'py, pyo3::types::PyIterator>) -> Self {
-        // SAFETY: The built-in list iterator keeps this exact type alive.
-        // Py_tp_iternext is the stable ABI identifier for iternextfunc.
-        let slot = unsafe { ffi::PyType_GetSlot(iterator.get_type_ptr(), ffi::Py_tp_iternext) };
-        let slot = (!slot.is_null()).then(|| {
-            // SAFETY: A non-null slot from Py_tp_iternext has this signature.
-            unsafe { std::mem::transmute::<*mut std::ffi::c_void, ffi::iternextfunc>(slot) }
-        });
-        Self { iterator, slot }
-    }
-
-    fn next(&mut self) -> PyResult<Option<Bound<'py, PyAny>>> {
-        let Some(next) = self.slot else {
-            return self.iterator.next().transpose();
-        };
-        let py = self.iterator.py();
-        // SAFETY: The source is an exact list iterator and Python is attached.
-        // A non-null result transfers one strong reference to the receiver.
-        let item = unsafe { next(self.iterator.as_ptr()) };
-        if item.is_null() {
-            return match PyErr::take(py) {
-                Some(error) if !error.is_instance_of::<pyo3::exceptions::PyStopIteration>(py) => {
-                    Err(error)
-                }
-                _ => Ok(None),
-            };
-        }
-        // SAFETY: The iterator returned a non-null owned Python reference.
-        Ok(Some(unsafe { Bound::from_owned_ptr(py, item) }))
-    }
-}
-
-/// Consume a run of exact, valid list entries in declaration order. Return
-/// the first row needing diagnostics, conversion or general key lookup to
-/// the caller without advancing the iterator past it a second time.
+/// Scan an exact list by index. The cursor always points at the first
+/// unconsumed row, including when a conversion or a diagnostic ends the run.
 fn valid_run<'py>(
     config: &RowValidationConfig<'_>,
-    source: &mut Bound<'py, pyo3::types::PyIterator>,
+    source: &Bound<'py, PyList>,
     workspace: &mut RowWorkspace,
     start: usize,
     limit: usize,
@@ -667,38 +626,41 @@ fn valid_run<'py>(
     uniform: &mut Option<Bound<'py, PyAny>>,
 ) -> PyResult<(usize, Option<Bound<'py, PyAny>>)> {
     let py = source.py();
-    let mut source = ListNext::new(source);
     let single = match (config.field_keys, config.row_rules) {
         ([key], [rule]) => Some((key.as_ptr(), *rule, config.schema.fields()[0].nullable)),
         _ => None,
     };
-    // A single fixed rule can reuse its first two successful immutable
-    // values by identity. Keep strong references only within this run.
+    // Keep at most two checked immutable values alive for identity comparisons.
     let mut first: Option<Bound<'_, PyAny>> = None;
     let mut second: Option<Bound<'_, PyAny>> = None;
     for index in start..limit {
         if index.is_multiple_of(1024) {
             py.check_signals()?;
         }
-        let Some(row) = source.next()? else {
-            if start == 0 && second.is_none() {
-                *uniform = first;
-            }
-            return Ok((index, None));
-        };
-        let Ok(dict) = row.cast_exact::<PyDict>() else {
-            return Ok((index, Some(row)));
+        #[cfg(Py_GIL_DISABLED)]
+        let owned = source.get_item(index)?;
+        #[cfg(Py_GIL_DISABLED)]
+        let row = owned.as_borrowed();
+        #[cfg(not(Py_GIL_DISABLED))]
+        // SAFETY: The GIL protects this exact list. No borrowed row crosses
+        // a signal check, a Python callback, or an iteration boundary. Take
+        // ownership on every exit to general processing or staging.
+        let row = unsafe {
+            pyo3::Borrowed::from_ptr_or_err(py, ffi::PyList_GetItem(source.as_ptr(), index as isize))?
         };
         let valid = if let Some((key, rule, nullable)) = single {
-            with_critical_section(dict, || {
+            let Ok(dict) = row.cast_exact::<PyDict>() else {
+                return Ok((index, Some(row.to_owned())));
+            };
+            with_critical_section(&dict, || {
                 if dict.len() != 1 {
                     return false;
                 }
                 let mut position = 0;
                 let mut name = std::ptr::null_mut();
                 let mut value = std::ptr::null_mut();
-                // SAFETY: Python is attached. The exact dict stays locked
-                // and alive. Neither borrowed pointer escapes the lock.
+                // SAFETY: Python is attached. This dictionary is live and
+                // locked. Compare the key and cached values by identity only.
                 if unsafe { ffi::PyDict_Next(dict.as_ptr(), &mut position, &mut name, &mut value) }
                     == 0
                     || name != key
@@ -710,10 +672,8 @@ fn valid_run<'py>(
                 {
                     return true;
                 }
-                // SAFETY: while this exact dictionary is locked, its entry
-                // keeps the value alive. Prepared rules only read exact
-                // immutable builtins, with no user callbacks. Hold strong
-                // references to the two retained values between rows.
+                // SAFETY: the dictionary owns the value throughout this
+                // check of exact immutable primitives, without user callbacks.
                 let value = unsafe { pyo3::Borrowed::from_ptr(py, value) };
                 let valid = if value.is_none() {
                     nullable
@@ -733,12 +693,10 @@ fn valid_run<'py>(
             ordered_fields::<false>(config, &row, workspace) == Some(0)
         };
         if !valid {
-            return Ok((index, Some(row)));
+            return Ok((index, Some(row.to_owned())));
         }
-        // Until a change, the input list itself holds the prefix. Afterwards
-        // the converter needs every row in its staging list, in input order.
         if let Some(list) = staging {
-            list.append(row)?;
+            list.append(row.to_owned())?;
         }
     }
     if start == 0 && second.is_none() {
@@ -784,7 +742,8 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     }
 
     let mut output = output_source.map(NormalizedRows::new);
-    let mut next = input.open(exact_list)?;
+    let list = exact_list.then(|| source.cast_exact::<PyList>()).transpose()?;
+    let mut next = if exact_list { None } else { input.open(false)? };
     // Avoid probing every row of a stream that needs the general path.
     let mut ordered = config.exact_rows.is_empty();
     let mut row_number = 0usize;
@@ -792,15 +751,14 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     let mut uniform = None;
     loop {
         let row = if probe_list
-            && let RowInput::Many { max_rows, .. } = input
-            && let Some(iterator) = &mut next
+            && let Some(rows) = list
         {
             let (index, row) = valid_run(
                 &config,
-                iterator,
+                rows,
                 &mut workspace,
                 row_number,
-                max_rows.unwrap_or(usize::MAX),
+                rows.len(),
                 output.as_ref().and_then(NormalizedRows::staging),
                 &mut uniform,
             )?;
@@ -812,7 +770,15 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                 break;
             };
             row
-        } else if let Some(row) = input.next(&mut next, row_number, exact_list)? {
+        } else if let Some(rows) = list {
+            if row_number >= rows.len() {
+                break;
+            }
+            if row_number.is_multiple_of(1024) {
+                py.check_signals()?;
+            }
+            rows.get_item(row_number)?
+        } else if let Some(row) = input.next(&mut next, row_number, false)? {
             row
         } else {
             break;

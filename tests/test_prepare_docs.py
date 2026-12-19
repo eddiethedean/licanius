@@ -58,7 +58,8 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     readme_links = re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", original_readme.decode())
     assert readme_links and all(link.startswith(versioned_docs) for link in readme_links)
     assert f"[Release notes](docs/releases/{version}.md)" in home
-    assert "[Run the benchmark](benchmarks/README.md#phase-011-ordered-arrow-datasets)" in home
+    assert f"[Workloads and measurements](docs/releases/{version}.md#linux-x86_64-benchmarks)" in home
+    assert "[Run the benchmark](benchmarks/README.md#phase-013-reader-comparison)" in home
     assert "[Nested models and lists](docs/API.md#nested-models-and-lists)" in home
     assert "[JSON guide and limits](docs/guide/JSON.md)" in home
     assert "[Validate timestamps and decimals](docs/guide/ARROW.md#validate-timestamps-and-decimals)" in home
@@ -213,7 +214,7 @@ def test_ordered_dataset_docs_match_measured_sweep():
     elapsed = f"{median(map(median, primary['times_ns'])) / 1e6:.3f} ms"
     workspace = f"{primary['managed_bytes']:,}"
     assert [card["value"] for card in benchmark["cards"]] == [elapsed, f"{workspace} bytes"]
-    for filename in ("README.md", "docs/BENCHMARKS.md", "docs/releases/0.11.0.md"):
+    for filename in ("docs/BENCHMARKS.md", "docs/releases/0.11.0.md"):
         text = (ROOT / filename).read_text(encoding="utf-8")
         assert elapsed in text and workspace in text
     chart = (ROOT / "docs/benchmark-graphics/phase-0.11.0-workspace.svg").read_text(encoding="utf-8")
@@ -221,6 +222,24 @@ def test_ordered_dataset_docs_match_measured_sweep():
         case = cases[key]
         assert f"{median(map(median, case['times_ns'])) / 1e6:.3f} ms" in chart
         assert f"{case['managed_bytes']:,} bytes" in chart
+
+
+def test_reader_homepage_benchmark_matches_both_candidate_runs():
+    import gzip
+
+    record = ROOT / "docs/releases/0.13.0-pr150-linux-x86_64.json.gz"
+    evidence = json.loads(gzip.decompress(record.read_bytes()))
+    benchmark = homepage_benchmark(ROOT, "0.13.0")
+    assert benchmark["evidence"] == "docs/releases/0.13.0/#linux-x86_64-benchmarks"
+    assert len(evidence["replicates"]) == 2
+    for route, card in zip(("records", "json", "arrow"), benchmark["cards"], strict=True):
+        samples = [
+            case["warm_medians_ns"]["candidate"] / 1e6
+            for replicate in evidence["replicates"]
+            for case in replicate["matched"]["cases"]
+            if case["case"] == "sparse" and case["route"] == route
+        ]
+        assert card["value"] == f"{min(samples):.3f}–{max(samples):.3f} ms"
 
 
 def test_homepage_code_example_is_executable(capsys):
@@ -289,7 +308,16 @@ def test_dependency_free_docs(capsys):
 
     for name in ("JSON", "MIGRATIONS", "PRODUCTION"):
         guide = ROOT / f"docs/guide/{name}.md"
-        run(guide, guide.read_text(encoding="utf-8"))
+        markdown = guide.read_text(encoding="utf-8")
+        run(guide, re.sub(r"^### Declare Arrow-specific types\n.*?(?=^## )", "", markdown, flags=re.M | re.S))
+
+
+def test_arrow_migration_example():
+    guide = ROOT / "docs/guide/MIGRATIONS.md"
+    markdown = guide.read_text(encoding="utf-8")
+    section = markdown.split("### Declare Arrow-specific types\n", 1)[1].split("\n## ", 1)[0]
+    example, = re.findall(r"```python\n(.*?)\n```", section, re.S)
+    exec(compile(example, str(guide), "exec"), {"__name__": "__main__"})
 
 
 def test_polars_producer_example():

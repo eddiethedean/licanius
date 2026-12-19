@@ -752,6 +752,18 @@ python benchmarks/run_phase_09_records.py --output records.json \
 
 Each version runs in three fresh processes with two checked warmups and five timed calls per case. The workload rotates version and case order and verifies the capped findings, normalized values, and nested copy-on-write behavior. The older wheels reject the new rich-text inputs, so the harness reports them as unsupported on the native path. The application parser is qualified on the valid fixture. [Results and profile](../docs/releases/0.9.0.md#python-record-normalization)
 
+## Phase 0.13 reader comparison
+
+Use isolated installations of the published 0.12.2 wheels and the candidate wheels with the same CPython and PyArrow versions. Keep the original wheel files in separate directories so the harness can record their hashes.
+
+```sh
+python benchmarks/run_phase_12.py --baseline "$baseline_site" --candidate "$candidate_site" \
+  --baseline-wheels "$baseline_wheels" --candidate-wheels "$candidate_wheels" \
+  --processes 5 --warmups 7 --out "$results"
+```
+
+Use `--route records --case normalize_unchanged` or `--case normalize_mixed` with `--rows 4096` and `65536` for the additional controls. The unchanged 0.12.2 path can return the input dictionaries. The 0.13 reader output owns its dictionaries. [Release measurements and raw results](../docs/releases/0.13.0.md#linux-x86_64-benchmarks)
+
 ## Phase 0.11 ordered Arrow datasets
 
 Install the wheel under test and the dependencies in `requirements-dev.txt`. Run from the repository root using the [output directory](#benchmarks) created above.
