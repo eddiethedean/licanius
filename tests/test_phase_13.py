@@ -1978,7 +1978,8 @@ def test_large_unchanged_records_obey_budgets_and_late_failures(coerce: bool) ->
     ]
 
 
-def test_repeated_flat_normalization_materializes_only_after_exact_budget(monkeypatch) -> None:
+@pytest.mark.parametrize("coerce", [False, True])
+def test_repeated_flat_normalization_materializes_only_after_exact_budget(monkeypatch, coerce: bool) -> None:
     from licanius_api import _output
 
     class Line(lc.ValidationModel):
@@ -1994,18 +1995,20 @@ def test_repeated_flat_normalization_materializes_only_after_exact_budget(monkey
             pytest.fail("the provider already materialized the output")
 
         scope.setattr(_output.Builder, "records", other_builder)
-        report, output = reader.normalize(schema, names="alias", coerce=True, max_output_bytes=exact)
+        report, output = reader.normalize(schema, names="alias", coerce=coerce, max_output_bytes=exact)
     assert report.valid and report.rows_examined == len(source)
+    assert report.operation is lc.ValidationOperation.NORMALIZE
     assert output == source and len(set(map(id, output))) == len(source)
     output[0]["qty"] = 5
     assert output[1]["qty"] == row["qty"] == 3
     with pytest.raises(lc.LimitExceededError):
-        reader.normalize(schema, names="alias", coerce=True, max_output_bytes=exact - 1)
-    report, renamed = reader.normalize(schema, names="python", coerce=True)
+        reader.normalize(schema, names="alias", coerce=coerce, max_output_bytes=exact - 1)
+    report, renamed = reader.normalize(schema, names="python", coerce=coerce)
     assert report.valid and renamed == [{"quantity": 3}] * len(source)
     source[-1] = {"qty": "0"}
-    report, output = reader.normalize(schema, names="alias", coerce=True, max_output_bytes=exact - 1)
-    assert output is None and findings(report) == [(4095, "quantity", "lower_bound")]
+    report, output = reader.normalize(schema, names="alias", coerce=coerce, max_output_bytes=exact - 1)
+    code = "lower_bound" if coerce else "type_mismatch"
+    assert output is None and findings(report) == [(4095, "quantity", code)]
 
 
 def test_exact_list_run_preserves_first_miss_and_tail_rows() -> None:
@@ -2019,6 +2022,49 @@ def test_exact_list_run_preserves_first_miss_and_tail_rows() -> None:
         assert output is None and report.error_count == 2
         assert report.rows_examined == len(rows)
         assert findings(report) == [(1025, "qty", "lower_bound"), (1026, None, "extra_field")]
+
+
+@pytest.mark.parametrize("kind", [lc.Int8, lc.Int16, lc.Int32, lc.Int64])
+@pytest.mark.parametrize("coerce", [False, True])
+def test_distinct_signed_records_preserve_bounds_and_diagnostics(kind, coerce: bool) -> None:
+    model = type("Quantities", (lc.ValidationModel,), {
+        "__annotations__": {"qty": Annotated[kind, lc.Ge(-5), lc.Le(99)]},
+    })
+    schema = model.compile()
+    options = lc.ValidationOptions(max_errors=2, summarize=True)
+    # After two distinct accepted values, the next exact int needs a new
+    # range check. Include both endpoints and the valid value -1.
+    rows = [{"qty": n} for n in (1, 2, -5, -1, 99, 0, 3)]
+    report, output = lc.records(rows).normalize(schema, coerce=coerce, options=options)
+    assert report.valid and output == rows
+    assert all(a is not b for a, b in zip(output, rows))
+    for value in (-6, 100, 128, -(2**100), 2**100, True, "7"):
+        source = [*rows, {"qty": value}, {"qty": 8}, {"qty": 9}, {"qty": 10}]
+        direct, output = lc.records(source).normalize(schema, coerce=coerce, options=options)
+        reference, expected = lc.records(iter(source)).normalize(schema, coerce=coerce, options=options)
+        assert direct == reference and output == expected
+        if coerce and value == "7":
+            assert direct.valid and output[len(rows)] == {"qty": 7}
+        else:
+            assert output is None and direct.error_count == 1
+            assert direct.errors[0].row == len(rows)
+        assert source[len(rows)]["qty"] is value
+
+
+def test_strict_normalization_without_provider_materialization(monkeypatch) -> None:
+    from licanius_records import _provider
+
+    class Line(lc.ValidationModel):
+        qty: int
+
+    monkeypatch.setattr(_provider, "supports_strict_output", False)
+    source = [{"qty": 3}] * 1024
+    reader = lc.records(source)
+    report, output = reader.normalize(Line)
+    assert report.valid and output == source and len(set(map(id, output))) == len(source)
+    source[-1] = {"qty": "3"}
+    report, output = reader.normalize(Line)
+    assert output is None and findings(report) == [(1023, "qty", "type_mismatch")]
 
 
 def test_scalar_run_cannot_reuse_a_check_for_an_equal_noncanonical_value() -> None:

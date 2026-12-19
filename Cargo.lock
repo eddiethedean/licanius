@@ -377,6 +377,7 @@ dependencies = [
  "licanius-engine",
  "licanius-pyo3",
  "pyo3",
+ "pyo3-build-config",
 ]
 
 [[package]]

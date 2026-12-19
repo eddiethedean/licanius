@@ -41,6 +41,17 @@ fn range_code<T: PartialOrd>(value: T, lo: T, hi: T) -> Option<ErrorCode> {
 }
 
 impl RowRule {
+    /// The full accepted range, including the storage type's limits.
+    pub(super) fn signed_bounds(self) -> Option<(i64, i64)> {
+        match self {
+            Self::I8(lo, hi) => Some((lo.into(), hi.into())),
+            Self::I16(lo, hi) => Some((lo.into(), hi.into())),
+            Self::I32(lo, hi) => Some((lo.into(), hi.into())),
+            Self::I64(lo, hi) => Some((lo, hi)),
+            _ => None,
+        }
+    }
+
     pub(crate) fn prepare(rule: PreparedRule, has_scalar_rules: bool) -> Self {
         match rule {
             PreparedRule::Variable => Self::Variable,

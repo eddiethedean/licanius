@@ -498,8 +498,9 @@ def workspace_usage(managed: int, capacities: tuple[tuple[str, int], ...], limit
 
 def prepare_validation_report(
     translator: Translator, cap: int, workers: int, limit: int, *, summarize: bool = False, arrow: bool = False,
+    operation: ValidationOperation = ValidationOperation.VALIDATE,
 ) -> Callable[[object], ValidationReport]:
-    """Bind a direct validation without canonical name findings.
+    """Bind a direct data report without canonical name findings.
 
     The native protocol checker validates every tuple including its tag,
     counters, runtime metadata and the ordered prefix. Consume those slots
@@ -507,7 +508,6 @@ def prepare_validation_report(
     """
     checker = _providers._native_diagnostic("check_validation_wire")
     arrow_checker = _providers._arrow_wire_checker() if arrow else None
-    operation = ValidationOperation.VALIDATE
     stage = ValidationStage.DATA
     # Both possible outcomes of this fixed operation and stage can be
     # checked against the immutable matrix once, during preparation.

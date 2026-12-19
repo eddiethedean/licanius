@@ -187,8 +187,9 @@ def _arrow_wire_checker() -> Callable[..., tuple[str | None, bool]] | None:
     return getattr(modules.get("licanius_arrow._provider"), "check_arrow_wire", None)
 
 
-def _records_repeat_output() -> bool:
-    return getattr(modules.get("licanius_records._provider"), "supports_repeat_output", False) is True
+def _records_repeat_output(*, strict: bool) -> bool:
+    capability = "supports_strict_output" if strict else "supports_repeat_output"
+    return getattr(modules.get("licanius_records._provider"), capability, False) is True
 
 
 def _render_issue_path(path: Path, truncated: bool) -> str:
