@@ -323,7 +323,12 @@ class RecordsReader(BaseReader[Iterable[dict[str, object]], list[dict[str, objec
 
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
         settings = self._bound_settings()
-        return _routes.prepare_records(_routes.resolve_model(model), settings, req, single=self._single)
+        schema = _routes.resolve_model(model)
+        single = self._single
+        return _routes.cached_prepare(
+            schema, "records", settings, req, single,
+            lambda: _routes.prepare_records(schema, settings, req, single=single),
+        )
 
     def _pass_source(self, source: object) -> object:
         if self._single:
@@ -344,7 +349,10 @@ class JsonReader(BaseReader[bytes, list[dict[str, object]]], Generic[SettingsT])
 
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
         settings = self._bound_settings()
-        return _routes.prepare_json(_routes.resolve_model(model), settings, req)
+        schema = _routes.resolve_model(model)
+        return _routes.cached_prepare(
+            schema, "json", settings, req, False, lambda: _routes.prepare_json(schema, settings, req),
+        )
 
 
 class ArrowReader(BaseReader[object, object], Generic[SettingsT]):
@@ -356,7 +364,10 @@ class ArrowReader(BaseReader[object, object], Generic[SettingsT]):
 
     def _prepare(self, model: object, req: _routes.Request) -> _routes.Prepared | UnsupportedReason:
         settings = self._bound_settings()
-        return _routes.prepare_arrow(_routes.resolve_model(model), settings, req)
+        schema = _routes.resolve_model(model)
+        return _routes.cached_prepare(
+            schema, "arrow", settings, req, False, lambda: _routes.prepare_arrow(schema, settings, req),
+        )
 
     def check_schema(
         self, model: ModelArg, schema: object, *, coerce: bool = False,

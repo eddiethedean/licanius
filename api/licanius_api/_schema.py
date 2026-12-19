@@ -35,7 +35,7 @@ class CompiledSchema:
 
     __slots__ = (
         "_model_name", "_fields", "_binding", "_predicates", "_dataset_rules",
-        "_wires", "_family", "__weakref__",
+        "_wires", "_family", "_prepared", "__weakref__",
     )
 
     _model_name: str
@@ -45,6 +45,8 @@ class CompiledSchema:
     _dataset_rules: tuple[DatasetRule, ...]
     _wires: dict[str, _Wire]
     _family: str | None
+    # Prepared reader operations, keyed by adapter, settings and request.
+    _prepared: dict[object, object]
 
     def __init__(self, *_: object, **__: object) -> None:
         raise TypeError("construct a CompiledSchema with Model.compile()")
@@ -63,6 +65,7 @@ class CompiledSchema:
         setter(schema, "_dataset_rules", dataset_rules)
         setter(schema, "_wires", wires)
         setter(schema, "_family", binding.family)
+        setter(schema, "_prepared", {})
         return schema
 
     def __setattr__(self, name: str, value: object) -> None:
