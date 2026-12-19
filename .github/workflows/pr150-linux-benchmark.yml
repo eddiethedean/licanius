@@ -1,4 +1,4 @@
-name: PR 150 Linux x86-64 paired follow-up
+name: PR 150 Linux x86-64 allocator and traversal comparison
 on:
   push:
     branches: [codex/pr150-linux-x86-bench]
@@ -14,7 +14,7 @@ jobs:
   benchmark:
     name: Linux x86-64 replicate ${{ matrix.replicate }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -64,17 +64,38 @@ jobs:
           for build in previous candidate; do
             python -m pip install --no-deps --target "$d/$build" "$d/$build-artifact/candidate-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5
           done
-      - name: Run paired controls on the tested wheels
+      - name: Build the candidate records variants
         run: |
           d="$RUNNER_TEMP"
-          python .github/pr150-bench/paired-records.py "$d/evidence/normalization-pairs.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/normalization-pairs.txt"
-          for build in baseline candidate; do
-            python -I -S .github/pr150-bench/profile_records.py "$PWD" "$d/$build" > "$d/evidence/$build-ownership-profile.json"
+          rustup toolchain install 1.96.0 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.0
+          python -m pip install -r requirements-build.txt -r requirements-test.txt ziglang==0.15.2 patchelf==0.17.2.4
+          for variant in cursor split; do
+            if [[ "$variant" == split ]]; then
+              sed -i 's/count >= SHARED_KEYS_MIN_ROWS/count >= 1024/' crates/licanius-pyo3/src/output.rs
+            fi
+            python - "$d/$variant-wheels" <<'PY'
+          from scripts.build_adapter_wheels import ROOT, license_bundle
+          import subprocess, sys
+          crate = ROOT / "crates/licanius-records"
+          with license_bundle(crate):
+              subprocess.run([sys.executable, "-m", "maturin", "build", "--locked", "--release",
+                              "--zig", "--target", "x86_64-unknown-linux-gnu", "--compatibility",
+                              "manylinux_2_17", "--out", sys.argv[1]], cwd=crate, check=True)
+          PY
+            python -m pip install --no-deps --target "$d/$variant" "$d/candidate-artifact/candidate-wheels"/licanius-*.whl "$d/candidate-artifact/candidate-wheels"/licanius_api-*.whl "$d/$variant-wheels"/*.whl
+            PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 PYTHONPATH="$d/$variant" python -m pytest tests/test_phase_13.py -q -k 'normalization or scalar_run or consecutive' --tb=short
           done
+      - name: Compare allocations and scan paths on the same host
+        run: |
+          d="$RUNNER_TEMP"
+          mv "$d/previous" "$d/earlier"
+          mv "$d/candidate" "$d/previous"
+          python .github/pr150-bench/compare_allocations.py "$d/evidence/strategy.json" "$d/baseline" "$d/previous" "$d/cursor" "$d/split" | tee "$d/evidence/strategy.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pr150-linux-x86-64-followup-${{ matrix.replicate }}
+          name: pr150-linux-x86-64-strategy-${{ matrix.replicate }}
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
           retention-days: 30
