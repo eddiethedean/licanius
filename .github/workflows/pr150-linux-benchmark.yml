@@ -49,54 +49,28 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 50540783853
-          name: pr150-linux-x86-64-1
-          path: ${{ runner.temp }}/measured
-      - name: Verify the wheels from the full Linux suite
-        run: |
-          d="$RUNNER_TEMP"
-          cp "$d/measured/candidate-wheels/"*.whl "$d/candidate-wheels/"
-          python - <<'PY'
-          from pathlib import Path
-          import json, os, hashlib
-          home = Path(os.environ["RUNNER_TEMP"])
-          data = json.loads((home/"measured/evidence/matched.json").read_bytes())
-          for wheel in data["candidate_wheels"]:
-              assert hashlib.sha256((home/"candidate-wheels"/wheel["filename"]).read_bytes()).hexdigest() == wheel["sha256"]
-          PY
-      - name: Verify baseline hashes and install both wheel sets
-        run: |
-          python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/baseline-wheels" licanius==0.12.2 licanius-records==0.12.2 licanius-json==0.12.2 licanius-arrow==0.12.2
-          python - <<'PY'
-          from pathlib import Path
-          import gzip, hashlib, json, os
-          evidence = next(Path("docs/releases").glob("0.13.0-linux-x86_64-benchmarks.json.gz"))
-          with gzip.open(evidence) as file:
-              baseline = json.load(file)["matched"]["baseline_wheels"]
-          directory = Path(os.environ["RUNNER_TEMP"]) / "baseline-wheels"
-          actual = {wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in directory.glob("*.whl")}
-          assert actual == {item["filename"]: item["sha256"] for item in baseline}, actual
-          PY
-          for build in baseline candidate; do
-            python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5
-          done
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 50537326637
+          run-id: 50541667481
           name: release-distributions
-          path: ${{ runner.temp }}/previous-artifact
-      - name: Repeat late Arrow normalization and the unchanged record controls
+          path: ${{ runner.temp }}/release
+      - name: Profile allocation and page faults with current and published wheels
         run: |
           d="$RUNNER_TEMP"
-          python -m pip install --no-index --target "$d/previous" --find-links "$d/previous-artifact" licanius==0.13.0 licanius-records==0.13.0 licanius-json==0.13.0 licanius-arrow==0.13.0
-          python -m pip install --no-deps --target "$d/previous" pyarrow==23.0.1 numpy==2.3.5
-          cp "$d/previous-artifact/manifest.json" "$d/evidence/previous-manifest.json"
-          python .github/pr150-bench/late.py "$d/evidence/late.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/late.txt"
+          python -m pip install --target "$d/candidate" --no-index --find-links "$d/release" licanius==0.13.0
+          python -m pip install --only-binary=:all: --target "$d/baseline" licanius==0.12.2
+          cd .github/pr150-bench
+          gcc -O3 -fPIC -shared $(python3-config --includes) -o order.abi3.so order.c
+          for variant in default malloc mimalloc; do
+            for v in baseline candidate; do
+              mode=control
+              if [[ "$variant" == default ]]; then mode=full; fi
+              dest="$d/evidence/$variant-$v"
+              PYTHONMALLOC="$variant" python -S memory.py "$d/$v" "$dest.json" "$mode" | tee "$dest.txt"
+            done
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cross-host-${{ matrix.replicate }}
+          name: allocation-${{ matrix.replicate }}
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
