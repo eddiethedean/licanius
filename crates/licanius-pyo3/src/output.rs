@@ -16,6 +16,8 @@ const SMALL_SCALAR: u64 = 32;
 const TEMPORAL: u64 = 64;
 const DECIMAL: u64 = 128;
 const TEXT_BASE: u64 = 64;
+const SHARED_KEYS_MIN_ROWS: usize = 8192;
+const SHARED_KEYS_INITIAL_ROWS: usize = 32;
 
 /// Materialize a validated uniform prefix after the complete output fits.
 /// The supplied key and value are independently owned immutable scalars.
@@ -42,16 +44,48 @@ pub fn repeat_flat_record<'py>(
         return Ok(None);
     }
     let py = value.py();
-    let template = PyDict::new(py);
-    template.set_item(key, value)?;
     let output = private_list(py, count)?;
-    for index in 0..count {
+    let (template, start) = if count >= SHARED_KEYS_MIN_ROWS {
+        // Fill a few instances so CPython can settle the size of its shared
+        // key layout. Every dictionary goes into the returned list.
+        let row_type = py
+            .get_type::<PyType>()
+            .call1(("_NormalizedRow", (), PyDict::new(py)))?
+            .cast_into_exact::<PyType>()?;
+        for index in 0..SHARED_KEYS_INITIAL_ROWS {
+            output.set_item(index, instance_dict(&row_type, key, value)?)?;
+        }
+        (
+            output
+                .get_item(SHARED_KEYS_INITIAL_ROWS - 1)?
+                .cast_into_exact::<PyDict>()?,
+            SHARED_KEYS_INITIAL_ROWS,
+        )
+    } else {
+        let template = PyDict::new(py);
+        template.set_item(key, value)?;
+        (template, 0)
+    };
+    for index in start..count {
         if index.is_multiple_of(1024) {
             py.check_signals()?;
         }
         output.set_item(index, template.copy()?)?;
     }
     Ok(Some(output.unbind()))
+}
+
+fn instance_dict<'py>(
+    row_type: &Bound<'py, PyType>,
+    key: impl IntoPyObject<'py>,
+    value: impl IntoPyObject<'py>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let item = row_type
+        .call0()?
+        .getattr(pyo3::intern!(row_type.py(), "__dict__"))?
+        .cast_into_exact::<PyDict>()?;
+    item.set_item(key, value)?;
+    Ok(item)
 }
 
 #[allow(unsafe_code)]
@@ -395,12 +429,11 @@ fn copy_prefix<'py>(
 ) -> PyResult<usize> {
     use pyo3::sync::critical_section::with_critical_section;
     // Allow the layout to settle before copying the last dictionary.
-    const INITIAL: usize = 32;
+    const INITIAL: usize = SHARED_KEYS_INITIAL_ROWS;
     let len = rows.len();
     if len <= INITIAL {
         return Ok(0);
     }
-    let py = rows.py();
     let mut iter = rows.try_iter()?;
     for index in 0..INITIAL {
         let Some(row) = iter.next().transpose()? else {
@@ -413,12 +446,7 @@ fn copy_prefix<'py>(
         let Some((key, value)) = row.iter().next() else {
             return Ok(index);
         };
-        let item = row_type
-            .call0()?
-            .getattr(pyo3::intern!(py, "__dict__"))?
-            .cast_into_exact::<PyDict>()?;
-        item.set_item(key, value)?;
-        output.set_item(index, item)?;
+        output.set_item(index, instance_dict(row_type, key, value)?)?;
     }
     let template = output.get_item(INITIAL - 1)?.cast_into_exact::<PyDict>()?;
     let Some((key, value)) = template.iter().next() else {
