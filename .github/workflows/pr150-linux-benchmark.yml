@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2]
+        replicate: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,7 +30,7 @@ jobs:
         with:
           python-version: "3.13.18"
           architecture: x64
-      - name: Record environment and install build dependencies
+      - name: Record the host and install the measurement dependency
         run: |
           test "$(uname -m)" = x86_64
           mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/baseline-wheels" "$RUNNER_TEMP/candidate-wheels"
@@ -50,7 +50,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 50540783853
-          name: pr150-linux-x86-64-${{ matrix.replicate }}
+          name: pr150-linux-x86-64-1
           path: ${{ runner.temp }}/measured
       - name: Verify the wheels from the full Linux suite
         run: |
@@ -96,7 +96,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: arrow-late-${{ matrix.replicate }}
+          name: cross-host-${{ matrix.replicate }}
           path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
           retention-days: 30
