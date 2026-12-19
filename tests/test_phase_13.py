@@ -1400,6 +1400,26 @@ def test_empty_arrow_stream_checks_budget_and_exhausts_once(track_arrow_stream) 
     assert stream.stream_releases == 1 and stream.batch_releases == ()
 
 
+def test_arrow_text_stream_at_zero_batch_limit_probes_and_releases(track_arrow_stream) -> None:
+    pa = pytest.importorskip("pyarrow")
+
+    class Entry(lc.ValidationModel):
+        qty: lc.Int64
+
+    arrow_schema = pa.schema([("qty", pa.string())])
+    empty = pa.record_batch([pa.array([], type=pa.string())], schema=arrow_schema)
+    settings = {"max_batches": 0, "text_sources": {"qty": lc.Utf8}}
+    ended = track_arrow_stream(pa.RecordBatchReader.from_batches(arrow_schema, []))
+    report = lc.arrow(ended, **settings).validate(Entry, coerce=True)
+    assert report.valid and report.rows_examined == 0 and report.stage == "data"
+    assert ended.stream_releases == 1 and ended.batch_releases == ()
+
+    live = track_arrow_stream(pa.RecordBatchReader.from_batches(arrow_schema, [empty]))
+    with pytest.raises(lc.LimitExceededError, match="max_batches"):
+        lc.arrow(live, **settings).validate(Entry, coerce=True)
+    assert live.stream_releases == 1 and live.batch_releases == (1,)
+
+
 @pytest.mark.parametrize("cap", [0, 1, 100, 101, 102])
 def test_arrow_dense_prefix_across_batches_keeps_exact_summary_and_budget(cap: int) -> None:
     pa = pytest.importorskip("pyarrow")

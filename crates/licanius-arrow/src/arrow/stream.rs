@@ -41,7 +41,7 @@ impl RecordStream {
         Ok(schema)
     }
 
-    fn next_array(&mut self) -> PyResult<Option<FFI_ArrowArray>> {
+    pub(super) fn next_array(&mut self) -> PyResult<Option<FFI_ArrowArray>> {
         let get_next = self.stream.get_next().ok_or_else(|| {
             NativeProducerError::new_err("input stream does not provide get_next")
         })?;
