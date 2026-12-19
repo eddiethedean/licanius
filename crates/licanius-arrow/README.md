@@ -1,6 +1,6 @@
 # licanius-arrow
 
-Native validation for CPU Arrow tables, record batches, and streams in Licanius. The Arrow extra installs the matching adapter and PyArrow. Use `licanius_arrow.arrow` to read a compatible producer, and derive from `licanius_arrow.Model` for Arrow-only declarations such as `LargeUtf8`, stored decimal widths, dictionaries and run-end encoding.
+Native validation for CPU Arrow tables, record batches, and streams in Licanius. The Arrow extra installs the matching adapter and PyArrow. Use `licanius_arrow.arrow` to read a compatible producer, or subclass `ArrowReader` to supply your own, and derive from `licanius_arrow.Model` for Arrow-only declarations such as `LargeUtf8`, stored decimal widths, dictionaries and run-end encoding.
 
 ```sh
 python -m pip install "licanius[arrow]"
