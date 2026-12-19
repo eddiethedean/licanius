@@ -958,3 +958,25 @@ def test_flat_output_charges_surrogate_text_like_python(monkeypatch: pytest.Monk
             monkeypatch.undo()
 
     assert used(True) == used(False)
+
+
+def test_text_source_settings_reuse_their_prepared_operation() -> None:
+    pytest.importorskip("pyarrow")
+    import pyarrow as pa
+
+    class Wide(lc.ValidationModel):
+        a: int
+        b: int
+
+    batch = pa.record_batch([pa.array(["1"]), pa.array(["2"])], names=["a", "b"])
+    schema = Wide.compile()
+    first = lc.arrow(batch, text_sources={"a": lc.String, "b": lc.String})
+    assert first.validate(schema, coerce=True).valid
+    prepared = len(schema._prepared)
+    # Equal snapshot mappings share one prepared operation; different ones do not.
+    assert lc.arrow(batch, text_sources={"a": lc.String, "b": lc.String}).validate(schema, coerce=True).valid
+    assert len(schema._prepared) == prepared
+    with pytest.raises(lc.InvalidOptionError):
+        lc.arrow(batch, text_sources={"a": lc.String, "c": lc.String}).validate(schema, coerce=True)
+    report = lc.arrow(batch, text_sources={"a": lc.String}).validate(schema, coerce=True)
+    assert not report.valid and len(schema._prepared) == prepared + 1
