@@ -540,6 +540,8 @@ def cached_prepare(
         # and a source of records have different input contracts.
         key = "record" if single else adapter
     elif settings is defaults and req.options is DEFAULT_OPTIONS:
+        # The two immutable defaults are implied. Keep every variable part
+        # of the request, including the output projection and byte ceiling.
         key = (adapter, single, req.operation, req.coerce, req.names, req.max_output_bytes)
     else:
         key = (adapter, single, type(settings), _settings_key(settings), req)

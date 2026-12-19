@@ -82,29 +82,6 @@ pub fn repeat_flat_record<'py>(
     #[cfg(not(Py_GIL_DISABLED))]
     {
         copies::extend(&output, &template, count - start)?;
-        let variant = std::env::var("TRIAL").unwrap_or_default();
-        match variant.as_str() {
-            "reverse" => output.reverse()?,
-            "front" => {
-                copies::distribute_tail(&output)?;
-                output.reverse()?;
-            }
-            "back" => {
-                output.reverse()?;
-                copies::distribute_tail(&output)?;
-                output.reverse()?;
-            }
-            _ => if let Some(step)=variant.strip_prefix("split-") {
-                let block = step.parse::<usize>().unwrap().min(count);
-                if count%block==0 {
-                    for i in (0..count).step_by(block) {
-                        let chunk = output.get_slice(i,i+block);
-                        chunk.reverse()?;
-                        output.set_slice(i,i+block,&chunk)?;
-                    }
-                }
-            },
-        }
         copies::distribute_tail(&output)?;
     }
     #[cfg(Py_GIL_DISABLED)]

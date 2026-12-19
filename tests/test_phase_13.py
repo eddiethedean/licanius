@@ -2027,6 +2027,30 @@ def test_exact_list_run_preserves_first_miss_and_tail_rows() -> None:
         assert findings(report) == [(1025, "qty", "lower_bound"), (1026, None, "extra_field")]
 
 
+def test_uniform_prefix_keeps_request_limits_and_checks_the_last_row() -> None:
+    class Line(lc.ValidationModel):
+        quantity: Annotated[lc.Int64, lc.Alias("qty"), lc.Ge(1)]
+
+    schema = Line.compile()
+    source = [{"qty": 3} for _ in range(65536)]
+    reader = lc.records(source)
+    exact = 64 + len(source) * (8 + 64 + 48 + 3 + 32)
+    report, rows = reader.normalize(schema, names="alias", coerce=True, max_output_bytes=exact)
+    assert report.valid and rows == source
+    assert len(set(map(id, rows))) == len(rows)
+    rows[-1].clear()
+    assert rows[0] == source[-1] == {"qty": 3}
+    with pytest.raises(lc.LimitExceededError):
+        reader.normalize(schema, names="alias", coerce=True, max_output_bytes=exact - 1)
+    with pytest.raises(lc.LimitExceededError):
+        reader.normalize(schema, names="python", coerce=True, max_output_bytes=exact)
+    source[-1] = {"qty": "4"}
+    strict, output = reader.normalize(schema, names="alias", max_output_bytes=exact)
+    assert output is None and findings(strict) == [(65535, "quantity", "type_mismatch")]
+    converted, output = reader.normalize(schema, names="alias", coerce=True, max_output_bytes=exact)
+    assert converted.valid and output[-1] == {"qty": 4} and source[-1] == {"qty": "4"}
+
+
 @pytest.mark.parametrize("kind", [lc.Int8, lc.Int16, lc.Int32, lc.Int64])
 @pytest.mark.parametrize("coerce", [False, True])
 def test_distinct_signed_records_preserve_bounds_and_diagnostics(kind, coerce: bool) -> None:
