@@ -1,5 +1,13 @@
 """Supplement the phase 0.10 primary benchmark with route and layout controls."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
+try:
+    from benchmarks.benchmark_wheels import prepared_predicate_bytes
+except ImportError:  # Run as a script from the benchmarks directory.
+    from benchmark_wheels import prepared_predicate_bytes
 import argparse
 import json
 from statistics import median
@@ -78,7 +86,7 @@ def nested_control(layout):
         # Only the shipped leaf accepts null, and its rule uses the default
         # null policy. Keep the other field and list checks from the primary case.
         class NullableProduct(lc.ValidationModel):
-            ordered: Annotated[int, lc.Column("qty.ordered")]
+            ordered: Annotated[int, lc.Alias("qty.ordered")]
             shipped: int | None
             price: Annotated[int, lc.Ge(0)]
 
@@ -113,7 +121,7 @@ def nested_control(layout):
         source = batch
 
     def call():
-        return schema.validate_many(source, max_errors=100, workers=4)
+        return legacy(schema).validate_many(source, max_errors=100, workers=4)
 
     def verify(report):
         assert report.rows_examined == rows and report.error_count == len(expected)
@@ -142,22 +150,22 @@ def host_control(route, shape):
     if route == "json":
         data = json.dumps(records).encode()
         call = (
-            (lambda: schema.coerce_json(data))
+            (lambda: legacy(schema).coerce_json(data))
             if normalize
-            else (lambda: schema.validate_json(data))
+            else (lambda: legacy(schema).validate_json(data))
         )
         bytes_in = len(data)
     elif route == "rows":
         call = (
-            (lambda: schema.coerce_rows(records))
+            (lambda: legacy(schema).coerce_rows(records))
             if normalize
-            else (lambda: schema.validate_rows(records))
+            else (lambda: legacy(schema).validate_rows(records))
         )
         bytes_in = None
     else:
         batch = pa.RecordBatch.from_pylist(records)
         mapping = {"shipped": lc.Utf8}
-        call = lambda: schema.coerce_arrow_text(
+        call = lambda: legacy(schema).coerce_arrow_text(
             batch, text_sources=mapping, max_batches=1, max_output_bytes=4096
         )
         bytes_in = batch.get_total_buffer_size()
@@ -288,7 +296,7 @@ def main():
         call = compile_predicates
 
         def verify(schema):
-            assert schema._native_schema.prepared_predicate_bytes > 0
+            assert prepared_predicate_bytes(schema) > 0
 
         metrics = {}
     elif args.route == "pyarrow":

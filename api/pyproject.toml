@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools==80.10.2", "wheel==0.46.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "licanius-api"
+version = "0.13.0"
+description = "Shared pure-Python reader API for Licanius"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSES/LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md", "LICENSES/third_party/*"]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/eddiethedean/licanius"
+
+[tool.setuptools]
+packages = ["licanius_api"]
+
+[tool.setuptools.package-data]
+licanius_api = ["py.typed"]

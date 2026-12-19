@@ -1,5 +1,13 @@
 """Frozen 0.5.1 workloads and independent result oracles."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
+try:
+    from benchmarks.benchmark_wheels import prepared_rule_bytes
+except ImportError:  # Run as a script from the benchmarks directory.
+    from benchmark_wheels import prepared_rule_bytes
 from collections import Counter
 import random
 import re
@@ -61,10 +69,13 @@ MEMORY_CASES = (
 ARROW_SPEED_CASES = tuple(case for case in ARROW_FULL if case.endswith(":1"))
 
 
-def build_model(annotations):
+def build_model(annotations, *, arrow=False):
     import licanius as lc
+    import licanius_arrow as lca
 
-    return type("Record", (lc.ValidationModel,), {"__annotations__": annotations}).compile()
+    # 0.13 moved the 64-bit offset layouts to the Arrow adapter's model family.
+    base = lca.Model if arrow else lc.ValidationModel
+    return type("Record", (base,), {"__annotations__": annotations}).compile()
 
 
 def text_rules(minimum, maximum, pattern):
@@ -78,16 +89,16 @@ def record_report(annotations, rows, failures, *, cap=CAP, mode="list"):
     verify = report_verifier(
         len(rows), Counter((f, code) for _, f, code in failures), failures, cap, list(annotations), True,
     )
-    estimate = schema.estimate_workspace(mode="rows", max_errors=cap, summarize=True)
+    estimate = legacy(schema).estimate_workspace(mode="rows", max_errors=cap, summarize=True)
     options = {"max_errors": cap, "summarize": True}
     metadata = {"rows": len(rows), "max_errors": cap, "summarize": True, "input": mode}
     if mode == "row":
         metadata["timing_batch_size"] = 512
-        call = lambda: schema.validate_row(rows[0], **options)
+        call = lambda: legacy(schema).validate_row(rows[0], **options)
     else:
         if len(rows) == 1:
             metadata["timing_batch_size"] = 512
-        call = lambda: schema.validate_rows(rows, **options)
+        call = lambda: legacy(schema).validate_rows(rows, **options)
 
     def check(report):
         observation = verify(report)
@@ -240,9 +251,9 @@ def mixed_case(mode):
     opts = {"max_errors": CAP, "summarize": True}
     verify = report_verifier(len(rows), {}, [], CAP, WIDE_FIELDS, True)
     if mode == "output":
-        call = lambda: schema.coerce_rows(rows, **opts)
+        call = lambda: legacy(schema).coerce_rows(rows, **opts)
     else:
-        call = lambda: schema.validate_rows(iter(rows) if mode == "iterator" else rows, coerce=converts, **opts)
+        call = lambda: legacy(schema).validate_rows(iter(rows) if mode == "iterator" else rows, coerce=converts, **opts)
 
     def check(result):
         require(all(row is source for row, source in zip(rows, original, strict=True)) and rows == snapshot,
@@ -318,10 +329,12 @@ def arrow_pattern_case(n, mode, variant, layout, cap, workers):
     import pyarrow as pa
 
     wide = layout == "sliced"
+    import licanius_arrow as lca
+
     schema = build_model({
-        "text": Annotated[lc.LargeUtf8 if wide else str, lc.Pattern(ARROW_PATTERN, mode=mode)],
-        "raw": Annotated[lc.LargeBinary if wide else bytes, lc.ExactLength(len(RAW))],
-    })
+        "text": Annotated[lca.LargeUtf8 if wide else str, lc.Pattern(ARROW_PATTERN, mode=mode)],
+        "raw": Annotated[lca.LargeBinary if wide else bytes, lc.ExactLength(len(RAW))],
+    }, arrow=wide)
     texts = run_phase_05.token_cases("unicode") + ["é中"]
     payloads = [RAW] * (len(texts) - 1) + [b"short"]
     ids = np.arange(n + int(wide), dtype=np.int32) % (len(texts) - 1)
@@ -368,7 +381,7 @@ def arrow_pattern_case(n, mode, variant, layout, cap, workers):
     metadata = {"rows": n, "max_errors": cap, "summarize": True, "requested_workers": workers,
                 "input": layout, "producer_buffer_bytes": data.get_total_buffer_size(),
                 "input_logical_bytes": data.nbytes}
-    return lambda: schema.validate_many(data, max_errors=cap, summarize=True, workers=workers), check, metadata, None
+    return lambda: legacy(schema).validate_many(data, max_errors=cap, summarize=True, workers=workers), check, metadata, None
 
 
 def compile_case(kind):
@@ -389,8 +402,8 @@ def compile_case(kind):
         row = {key: allowed[0] if key.startswith("member") else "token42" for key in annotations}
 
     def verify(schema):
-        require(schema.validate_row(row).valid, "cold compile produced an invalid schema")
-        return {"prepared_rule_bytes": schema._native_schema.prepared_scalar_bytes}
+        require(legacy(schema).validate_row(row).valid, "cold compile produced an invalid schema")
+        return {"prepared_rule_bytes": prepared_rule_bytes(schema)}
 
     metadata = {"rows": 0, "schema_fields": len(annotations)}
     if kind != "aggregate":

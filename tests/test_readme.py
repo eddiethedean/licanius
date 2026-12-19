@@ -11,16 +11,22 @@ def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
     expected = (
-        ("sequence null_not_allowed", False),  # Subclass tightens nullability
-        ("2 sequence_step next_event", True),  # Sequence gap between Arrow batches
-        ("", False),  # Typed item predicate over JSON
-        ("", True),  # Nested Python, Arrow, and JSON
-        ("3 1", True),
-        ("", True),  # Explicit Arrow text conversion
-        ("2 True\n1 reading lower_bound", False),
-        ("", False),
-        ("", False),
-        ("2 2", True),
+        ("1 type_mismatch\n[{'order_id': 1, 'quantity': 2}, {'order_id': 2, 'quantity': 3}]", False),  # Readers
+        ("1 1 quantity", False),  # Custom records reader
+        (
+            "\n".join(
+                [
+                    "invalid 3 3 True",
+                    "0 quantity lower_bound Value does not meet the lower bound.",
+                    "1 order_id type_mismatch Value has the wrong type.",
+                    "order_id type_mismatch 1",
+                    "quantity lower_bound 2",
+                    "True",
+                ]
+            ),
+            False,
+        ),  # Reports
+        ("\n".join(["products[1].quantity lower_bound"] * 3), True),  # Nested records, JSON and Arrow
     )
     for number, (example, (output, uses_arrow)) in enumerate(zip(examples, expected, strict=True), start=1):
         namespace = {"__name__": "__main__"}
@@ -37,12 +43,11 @@ def test_adapter_readme_example(adapter):
     exec(compile(example, str(readme), "exec"), {"__name__": "__main__"})
 
 
-def test_readme_arrow_text_benchmark_matches_qualification_evidence():
+def test_arrow_text_benchmark_matches_qualification_evidence():
     import gzip
     import json
 
     root = Path(__file__).resolve().parents[1]
-    readme = (root / "README.md").read_text(encoding="utf-8")
     benchmarks = (root / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
     config = tomllib.loads((root / "docs/site-benchmarks.toml").read_text(encoding="utf-8"))
     with gzip.open(root / config["0.9.0"]["record"], "rt") as handle:
@@ -51,13 +56,9 @@ def test_readme_arrow_text_benchmark_matches_qualification_evidence():
     output = "output-1000000-utf8-valid-unique-1"
     for key in (report, output):
         milliseconds = evidence["metrics"][key]["median_ns"] / 1e6
-        assert f"**{milliseconds:.3f} ms**" in readme
         assert f"**{milliseconds:.3f} ms**" in benchmarks
     capacity, = {trial[report]["managed_bytes"] for trial in evidence["trials"]}
-    assert f"**{capacity:,} managed bytes**" in readme
     assert f"**{capacity:,} managed bytes**" in benchmarks
-    retained, = {trial[output]["retained_arrow_bytes"] for trial in evidence["trials"]}
-    assert f"{retained:,} bytes of converted values" in readme
 
 
 def test_nested_json_candidate_evidence():
@@ -536,3 +537,20 @@ def test_phase_03_release_explorer_matches_raw_timings():
     explorer = (graphics / "phase-0.3.0-explorer.html").read_text(encoding="utf-8")
     assert 'href="phase-0.3.0.csv" download' in explorer
     assert explorer.count("<tr title=") == len(rows)
+
+
+@pytest.mark.parametrize("adapter", ("records", "json", "arrow"))
+def test_adapter_readme_benchmarks_match_evidence(adapter):
+    import json
+
+    root = Path(__file__).resolve().parents[1]
+    readme = (root / "crates" / f"licanius-{adapter}" / "README.md").read_text(encoding="utf-8")
+    evidence = json.loads((root / "docs/benchmark-results/adapter-competitors-linux-x86_64.json").read_text())
+    assert f"docs/benchmark-graphics/adapter-competitors-{adapter}.png" in readme
+    assert (root / f"docs/benchmark-graphics/adapter-competitors-{adapter}.png").is_file()
+    results = [r for r in evidence["results"] if r["adapter"] == adapter]
+    assert {r["engine"] for r in results} >= {"licanius"}
+    for result in results:
+        assert result["failed_cells"] == (0 if result["scenario"] == "valid" else result["rows"] // 100)
+        assert f"{result['median_ns'] / 1e6:.1f}" in readme
+    assert f"published {evidence['versions']['licanius']} wheels" in readme

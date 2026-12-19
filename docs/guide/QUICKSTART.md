@@ -1,19 +1,19 @@
-# Start with Licanius 0.12.2
+# Start with Licanius 0.13.0
 
-Compile one schema and reuse it to check batches. Choose the route that matches your existing data. Save your chosen example as `validate_readings.py` and run `python validate_readings.py` in the environment where you installed Licanius.
+Declare one model and pass it to a reader for each batch. Choose the route that matches your existing data. Save your chosen example as `validate_readings.py` and run `python validate_readings.py` in the environment where you installed Licanius.
 
 | Existing input | Start here | Install |
 |---|---|---|
 | Python dictionaries | [Python records](#python-records) | `licanius` |
 | Arrow table, batch, or stream | [Arrow tables](#arrow-tables) | `licanius[arrow]` |
 | Ordered Arrow events across batches | [Sequence gaps and group totals](DATASETS.md) | `licanius[arrow]` |
-| Arrow columns stored as UTF-8 or Large UTF-8 | [Explicit Arrow text conversion](../phases/0.9.md#1-installed-order-workflow) | `licanius[arrow]` |
+| Arrow columns stored as UTF-8 or Large UTF-8 | [Explicit Arrow text conversion](ARROW.md#explicit-arrow-text-conversion) | `licanius[arrow]` |
 | UTF-8 bytes containing one array of flat objects | [Flat JSON](#flat-json) | `licanius[json]` |
 | Nested dictionaries and matching JSON | [Nested records](#nested-records) | `licanius[json]` |
 
-[Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md) · [Nested order example](#nested-records) · [Compare fields within a record or list item](PREDICATES.md) · [Timestamp and Decimal256 ledger](../phases/0.8.md#1-installed-ledger-workflow)
+[Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md) · [Nested order example](#nested-records) · [Compare fields within a record or list item](PREDICATES.md) · [Timestamp and Decimal256 ledger](ARROW.md#validate-timestamps-and-decimals)
 
-If you already have a compatible CPU Arrow producer, [install the Arrow adapter directly](INSTALL.md#use-a-direct-arrow-producer) to validate without PyArrow. Returning a typed table with `coerce_arrow_text` requires PyArrow. [Arrow text options](ARROW.md#explicit-arrow-text-conversion)
+If you already have a compatible CPU Arrow producer, [install the Arrow adapter directly](INSTALL.md#use-a-direct-arrow-producer) to validate without PyArrow. Returning a typed table with `lc.arrow(source, text_sources=...).normalize(Model, coerce=True)` requires PyArrow. [Arrow text options](ARROW.md#explicit-arrow-text-conversion)
 
 ## Python records
 
@@ -31,7 +31,7 @@ class Reading(lc.ValidationModel):
 
 schema = Reading.compile()
 rows = [{"value": 2}, {"value": 0}]
-report = schema.validate_rows(rows, max_errors=1)
+report = lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=1))
 print(report.rows_examined, report.error_count, report.valid)
 print(report.errors[0].row, report.errors[0].code)
 ```
@@ -43,7 +43,7 @@ Expected output:
 1 lower_bound
 ```
 
-Use `validate_row` for one dictionary and `validate_rows` for a finite iterable. Supply every declared key, including nullable keys. To add a sensor ID while keeping the same bound on `value`, [subclass `Reading`](SCHEMAS.md#share-fields-with-inheritance) and declare the new field.
+Use `lc.record(row).validate` for one dictionary and `lc.records(rows).validate` for a finite iterable. Supply every declared key, including nullable keys. To add a sensor ID while keeping the same bound on `value`, [subclass `Reading`](SCHEMAS.md#share-fields-with-inheritance) and declare the new field.
 
 [Validate CSV records](CSV_RECORDS.md) · [Opt into conversion](COERCION.md)
 
@@ -64,10 +64,10 @@ class Reading(lc.ValidationModel):
 
 schema = Reading.compile()
 table = pa.table({"value": pa.array([2, 0], type=pa.uint64())})
-assert schema.check_schema(table.schema).valid
-assert schema.validate_many(table.slice(0, 1)).valid
+assert lc.arrow(table).check_schema(schema, table.schema).valid
+assert lc.arrow(table.slice(0, 1)).validate(schema).valid
 
-report = schema.validate_many(table, max_errors=1)
+report = lc.arrow(table).validate(schema, options=lc.ValidationOptions(max_errors=1))
 print(report.rows_examined, report.error_count, report.valid)
 print(report.errors[0].row, report.errors[0].code)
 ```
@@ -99,7 +99,7 @@ class Reading(lc.ValidationModel):
 
 schema = Reading.compile()
 payload = b'[{"value": 2}, {"value": 0}]'
-report = schema.validate_json(payload, max_errors=1)
+report = lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=1))
 print(report.rows_examined, report.error_count, report.valid)
 print(report.errors[0].row, report.errors[0].code)
 ```
@@ -137,11 +137,11 @@ class Order(lc.ValidationModel):
 schema = Order.compile()
 row = {"id": 9007199254740993, "products": [{"quantity": 1}, {"quantity": 0}]}
 payload = b'[{"id":9007199254740993,"products":[{"quantity":1},{"quantity":0}]}]'
-for report in (schema.validate_row(row), schema.validate_json(payload)):
+for report in (lc.record(row).validate(schema), lc.json(payload).validate(schema)):
     issue, = report.errors
     assert issue.row == 0 and issue.code == "lower_bound"
     assert issue.path == ("products", 1, "quantity")
     assert issue.render_path() == "products[1].quantity"
 ```
 
-The row and list indices start at zero. Use `Column` to match an external key, and `T | None` to allow a present null. The same nested declaration accepts matching CPU Arrow batches. [Define nested schemas](SCHEMAS.md#nested-models-and-lists) · [Build a nested Arrow batch](ARROW.md#nested-structs-and-lists)
+The row and list indices start at zero. Use `Alias` to match an external key, and `T | None` to allow a present null. The same nested declaration accepts matching CPU Arrow batches. [Define nested schemas](SCHEMAS.md#nested-models-and-lists) · [Build a nested Arrow batch](ARROW.md#nested-structs-and-lists)

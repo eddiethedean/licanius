@@ -4,12 +4,12 @@ Licanius checks flat and nested batches against a compiled schema. Reports give 
 
 | What you have | What to call | What you get |
 |---|---|---|
-| A CPU Arrow table, record batch, or finite stream | `validate_many` | A report across batches. Physical types, names, and column order must match. |
-| Ordered CPU Arrow rows in one or more batches | Compile [dataset rules](DATASETS.md) and call `validate_many` once | Adjacent comparisons and exact counts or sums for contiguous groups. |
-| Flat CPU Arrow data with selected UTF-8 or Large UTF-8 columns to convert | `validate_arrow_text` or `coerce_arrow_text` | A coercibility report or a report and a bounded typed PyArrow table. Declare the source layout by external field name. |
-| Python dictionaries | `validate_row` or `validate_rows` | A report from one dictionary or a finite iterable. Key order is immaterial. |
-| One UTF-8 JSON array as exact `bytes` | `validate_json` | A report across element positions, or a document exception for bad framing or syntax. |
-| Python dictionaries or JSON that need scalar conversion | `validate_rows(..., coerce=True)` or `validate_json(..., coerce=True)` | Report on coercibility. Use `coerce_rows` or `coerce_json` when you need normalized rows. |
+| A CPU Arrow table, record batch, or finite stream | `lc.arrow(source).validate` | A report across batches. Physical types, names, and column order must match. |
+| Ordered CPU Arrow rows in one or more batches | Compile [dataset rules](DATASETS.md) and call `lc.arrow(source).validate` once | Adjacent comparisons and exact counts or sums for contiguous groups. |
+| Flat CPU Arrow data with selected UTF-8 or Large UTF-8 columns to convert | `lc.arrow(source, text_sources=...).validate(Model, coerce=True)` or `lc.arrow(source, text_sources=...).normalize(Model, coerce=True)` | A coercibility report or a report and a bounded typed PyArrow table. Key the source layout by Python field name. |
+| Python dictionaries | `lc.record(row).validate` or `lc.records(rows).validate` | A report from one dictionary or a finite iterable. Key order is immaterial. |
+| One UTF-8 JSON array as exact `bytes` | `lc.json(data).validate` | A report across element positions, or a document exception for bad framing or syntax. |
+| Python dictionaries or JSON that need scalar conversion | `lc.records(rows).validate(Model, coerce=True)` or `lc.json(data).validate(Model, coerce=True)` | Report on coercibility. Use `lc.records(rows).normalize` or `lc.json(data).normalize` when you need normalized rows. |
 | CSV or Parquet files | [CSV tutorial](CSV_RECORDS.md) or [Parquet tutorial](PARQUET.md) | Read through the producer, then validate dictionaries or an Arrow reader. |
 
 Use the [exact representation table](../phases/0.8.md#2-declarations-and-exact-domains) for declared units, ranges, timezone labels, precision, and scale. Explicit coercion also accepts text for Date32, naive or UTC timestamps, and supported fixed-scale decimals. Python records and JSON support conversion at nested leaves. [Coercion support matrix](../phases/0.9.md#2-public-routes-and-support)
@@ -21,18 +21,18 @@ Use the [exact representation table](../phases/0.8.md#2-declarations-and-exact-d
 | `Int8`–`Int64` and `UInt8`–`UInt64` | Matching signed/unsigned width | Exact built-in `int` in range | Integer token in range |
 | `Float32`, `Float64` | Matching floating-point width, finite values | Exact built-in finite `float`. Float32 must narrow losslessly. | Fraction or exponent token, parsed as finite binary64. Float32 must narrow losslessly. |
 | `bool`, `Bool` | Bit-packed Boolean | Exact built-in `bool` | `true` or `false` |
-| `str`, `Utf8`, `LargeUtf8` | Flat UTF-8 with matching 32- or 64-bit offsets | Exact built-in `str` with Unicode scalar values | JSON string |
-| `bytes`, `Binary`, `LargeBinary` | Flat binary with matching 32- or 64-bit offsets | Exact built-in `bytes` | Unsupported schema |
+| `str`, `Utf8`, `licanius_arrow.LargeUtf8` | Flat UTF-8 with matching 32- or 64-bit offsets | Exact built-in `str` with Unicode scalar values | JSON string |
+| `bytes`, `Binary`, `licanius_arrow.LargeBinary` | Flat binary with matching 32- or 64-bit offsets | Exact built-in `bytes` | Unsupported schema |
 | Dates, times, timestamps, and durations | Unencoded. Match the date width, time width, unit, and timestamp label as declared. | Exact `datetime.date`, `time`, `datetime`, or `timedelta` representable in the declared type | Unsupported schema |
 | YearMonth, DayTime, and MonthDayNano intervals | Unencoded. Match the interval kind. | Exact Licanius interval value with matching components | Unsupported schema |
-| Decimal32, Decimal64, Decimal128, and Decimal256 | Unencoded. Match the declared width, precision, and scale. | Exact finite `decimal.Decimal` with the declared exponent and a fitting coefficient | Unsupported schema |
+| `lc.Decimal` and `licanius_arrow.Decimal32`–`Decimal256` | Unencoded. Match the declared width, precision, and scale. | Exact finite `decimal.Decimal` with the declared exponent and a fitting coefficient | Unsupported schema |
 | Dictionary and run-end storage of integers, floats, and Booleans | Flat column with the declared encoding and integer key or run-end width | Logical scalar values | Unsupported schema |
 | Nullable scalar | Null slot permitted | Key must be present, with `None` allowed | Key must be present, with `null` allowed |
 | Fixed-shape nested records and homogeneous lists | Unencoded `Struct` and standard 32-bit-offset `List` with supported leaves | Exact built-in dictionaries and lists with supported leaves | Objects and arrays with text, Boolean, or numeric leaves |
-| Schema with nonempty `dataset_rules` | Strict `validate_many` only. Rule operands must be unencoded top-level scalars. | Unsupported schema | Unsupported schema |
+| Schema with nonempty `dataset_rules` | Strict `lc.arrow(source).validate` only. Rule operands must be unencoded top-level scalars. | Unsupported schema | Unsupported schema |
 | Arrow views, fixed-size binary, encoded text or binary, extension types, GPU or device-only producers | Unsupported | Use a supported scalar representation | Use a supported scalar representation |
 
-Arrow field names are case-sensitive and follow declaration order. For readable metadata, `check_schema` can explain incompatible source types. Python records require exact built-in dictionaries with exact string keys. JSON requires one array of records. NDJSON, a single object, and file handles require input preparation. Every route reports violations of declared rules. [Declare constraints](SCHEMAS.md) · [Arrow input and ownership](ARROW.md#input-and-ownership) · [JSON diagnostics](JSON_DIAGNOSTICS.md)
+Names prefixed `licanius_arrow.` need the Arrow extra and a model derived from `licanius_arrow.Model`. Arrow field names are case-sensitive and follow declaration order. For readable metadata, `check_schema` can explain incompatible source types. Python records require exact built-in dictionaries with exact string keys. JSON requires one array of records. NDJSON, a single object, and file handles require input preparation. Every route reports violations of declared rules. [Declare constraints](SCHEMAS.md) · [Arrow input and ownership](ARROW.md#input-and-ownership) · [JSON diagnostics](JSON_DIAGNOSTICS.md)
 
 ## Decide whether it fits
 

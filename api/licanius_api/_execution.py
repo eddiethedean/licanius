@@ -1,0 +1,472 @@
+"""Check adapter payloads and translate wire findings into public reports."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from sys import maxsize
+from typing import TYPE_CHECKING, NoReturn, TypeGuard, cast
+
+from . import _diagnostics, _providers
+from ._errors import (
+    AdapterProtocolError, CountOverflowError, InvalidOptionError, JsonDocumentError,
+    LimitExceededError, MemoryBudgetError, ProducerError, SchemaError, UnsupportedInputError,
+)
+from ._generated import DIAGNOSTIC_USES, DiagnosticCode, DiagnosticScope, ValidationOperation
+from ._reports import _new_issue
+from ._reports import (
+    ExecutionStats, FailureCount, UnsupportedReason, ValidationIssue, ValidationReport, WorkspaceUsage,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from ._compiled import StructBinding, WireMode
+    from ._messages import RuleDescription
+
+COUNT_MAX = (1 << 64) - 1
+FIELD_MAX = (1 << 32) - 1
+
+_CODES: dict[object, DiagnosticCode] = {code.value: code for code in DiagnosticCode}
+_TEMPLATE_LIMIT = 1024
+_UNBOUND_ROW = frozenset({DiagnosticCode.EXTRA_FIELD, DiagnosticCode.INVALID_ROW, DiagnosticCode.INVALID_KEY})
+_PREDICATES = frozenset({DiagnosticCode.PREDICATE_FAILED, DiagnosticCode.PREDICATE_NULL})
+_DATASET_FIELD = frozenset({DiagnosticCode.DATASET_NULL, DiagnosticCode.NOT_MONOTONIC, DiagnosticCode.SEQUENCE_STEP})
+_DATASET_UNBOUND = frozenset({
+    DiagnosticCode.GROUP_COUNT_BOUNDS, DiagnosticCode.GROUP_KEY_ORDER, DiagnosticCode.GROUP_SUM_BOUNDS,
+})
+
+
+def _invalid(name: str) -> NoReturn:
+    raise AdapterProtocolError(f"invalid adapter result: {name}")
+
+
+def _integer(value: object, maximum: int) -> TypeGuard[int]:
+    return type(value) is int and 0 <= value <= maximum
+
+
+def _text(value: object, limit: int, *, allow_empty: bool = False) -> TypeGuard[str]:
+    if type(value) is not str or (not value and not allow_empty) or len(value) > limit:
+        return False
+    try:
+        return len(value.encode("utf-8")) <= limit
+    except UnicodeError:
+        return False
+
+
+_CODES_SEEN: set[str] = set()
+
+
+def _code(value: object) -> TypeGuard[str]:
+    if type(value) is not str:
+        return False
+    if value in _CODES_SEEN:
+        return True
+    valid = 0 < len(value) <= 64 and value.isascii() and value.replace("_", "a").isalnum()
+    if valid and len(_CODES_SEEN) < 1024:
+        # Validity depends on the text alone, and adapters repeat a few names.
+        _CODES_SEEN.add(value)
+    return valid
+
+
+def _path(value: object) -> TypeGuard[tuple[str | int, ...]]:
+    return type(value) is tuple and len(value) <= 16 and all(
+        _integer(segment, maxsize) or _text(segment, 256, allow_empty=True) for segment in value
+    )
+
+
+def capacities_ok(value: object) -> TypeGuard[tuple[tuple[str, int], ...]]:
+    if type(value) is not tuple or len(value) > 64:
+        return False
+    for item in value:
+        if type(item) is not tuple or len(item) != 2 or not _code(item[0]) or not _integer(item[1], maxsize):
+            return False
+    return True
+
+
+@dataclass(frozen=True, slots=True)
+class RawData:
+    """A checked data result before name translation."""
+
+    rows: int
+    count: int
+    issues: tuple[tuple[object, ...], ...]
+    managed: int
+    capacities: tuple[tuple[str, int], ...]
+    effective: int
+    backends: tuple[str, ...]
+    summary: tuple[tuple[int | None, str | None, str, int], ...] | None
+
+
+@dataclass(frozen=True, slots=True)
+class RawMetadata:
+    count: int
+    issues: tuple[dict[str, object], ...]
+    managed: int
+    capacities: tuple[tuple[str, int], ...]
+
+
+def check_data(value: object, cap: int, workers: int) -> RawData:
+    """Check a protocol 2 data tuple or dictionary from an adapter."""
+    if type(value) is tuple:
+        if len(value) != 9 or type(value[0]) is not str or value[0] != "data":
+            _invalid("data layout")
+        checker = _providers._native_diagnostic("check_validation_wire")
+        if checker is not None:
+            reason = checker(value, cap, workers)
+            if reason is not None:
+                _invalid(str(reason))
+        _, rows, count, issues, managed, capacities, effective, backends, summary = value
+        if checker is not None:
+            # The native check covers everything below except the summary.
+            _check_summary(summary, count)
+            return RawData(rows, count, issues, managed, capacities, effective, backends, summary)
+    elif type(value) is dict:
+        expected = {"kind", "rows_examined", "error_count", "errors", "managed_bytes", "capacities",
+                    "effective_workers", "simd_backends", "failure_summary"}
+        if value.keys() != expected or value["kind"] != "data":
+            _invalid("data fields")
+        rows, count, issues = value["rows_examined"], value["error_count"], value["errors"]
+        managed, capacities = value["managed_bytes"], value["capacities"]
+        effective, backends = value["effective_workers"], value["simd_backends"]
+        summary = value["failure_summary"]
+    else:
+        _invalid("data layout")
+    if not _integer(rows, COUNT_MAX) or not _integer(count, COUNT_MAX):
+        _invalid("counts")
+    if type(issues) is not tuple or len(issues) != min(cap, count):
+        _invalid("diagnostic prefix")
+    if not capacities_ok(capacities) or not _integer(managed, maxsize):
+        _invalid("capacities")
+    if not _integer(effective, workers) or type(backends) is not tuple or len(backends) > 3 or not all(
+        type(name) is str and name in ("portable", "neon", "avx2") for name in backends
+    ):
+        _invalid("runtime metadata")
+    previous = 0
+    for item in issues:
+        if type(item) is not tuple or len(item) not in (4, 6, 7, 8):
+            _invalid("issue fields")
+        row = item[0]
+        if type(row) is not int or not previous <= row < rows:
+            _invalid("issue row")
+        previous = row
+        if not _code(item[3]):
+            _invalid("issue code")
+        if len(item) >= 6 and item[4] is not None and not _path(item[4]):
+            _invalid("issue path")
+    _check_summary(summary, count)
+    return RawData(rows, count, issues, managed, capacities, effective, backends, summary)
+
+
+def _check_summary(summary: object, count: int) -> None:
+    if summary is None:
+        return
+    if type(summary) is not tuple:
+        _invalid("summary")
+    total = 0
+    for bucket in summary:
+        if type(bucket) is not tuple or len(bucket) != 4 or not _integer(bucket[3], COUNT_MAX) or bucket[3] == 0:
+            _invalid("summary bucket")
+        total += bucket[3]
+    if total != count:
+        _invalid("summary count")
+
+
+def check_metadata(value: object, cap: int) -> RawMetadata:
+    if type(value) is not dict or value.keys() != {"kind", "error_count", "errors", "managed_bytes", "capacities", "failure_summary"}:
+        _invalid("metadata fields")
+    if value["kind"] != "metadata":
+        _invalid("metadata tag")
+    count, issues = value["error_count"], value["errors"]
+    if not _integer(count, COUNT_MAX) or type(issues) is not tuple or len(issues) != min(count, cap):
+        _invalid("metadata counts")
+    if not _integer(value["managed_bytes"], maxsize) or not capacities_ok(value["capacities"]):
+        _invalid("metadata workspace")
+    for item in issues:
+        if type(item) is not dict or item.keys() != {
+            "name", "code", "declaration_index", "source_index", "expected_type", "actual_type",
+        }:
+            _invalid("schema issue fields")
+        if not _code(item["code"]) or not _text(item["name"], 256, allow_empty=True):
+            _invalid("schema issue coordinates")
+        for key in ("declaration_index", "source_index"):
+            if item[key] is not None and not _integer(item[key], FIELD_MAX):
+                _invalid("schema issue coordinates")
+        for key in ("expected_type", "actual_type"):
+            if item[key] is not None and not _text(item[key], 1024):
+                _invalid("schema issue labels")
+    return RawMetadata(count, issues, value["managed_bytes"], value["capacities"])
+
+
+def check_unsupported(value: object) -> tuple[str, tuple[str | int, ...] | None, str | None] | None:
+    if type(value) is dict and value.get("kind") == "unsupported":
+        if value.keys() != {"kind", "feature", "path", "rule_id"}:
+            _invalid("unsupported fields")
+        feature, path, rule_id = value["feature"], value["path"], value["rule_id"]
+    elif type(value) is tuple and len(value) == 4 and value[0] == "unsupported":
+        _, feature, path, rule_id = value
+    else:
+        return None
+    if not _code(feature) or (path is not None and not _path(path)) or (rule_id is not None and not _text(rule_id, 64)):
+        _invalid("unsupported reason")
+    return feature, path, rule_id
+
+
+def raise_failure(value: object) -> None:
+    """Raise a structured adapter failure, if ``value`` is one."""
+    if type(value) is tuple and len(value) == 4 and value[0] == "failure":
+        _, code, detail, cause = value
+    elif type(value) is dict and value.get("kind") == "failure":
+        if value.keys() != {"kind", "code", "detail", "cause"}:
+            _invalid("failure fields")
+        code, detail, cause = value["code"], value["detail"], value["cause"]
+    else:
+        return
+    if not _code(code) or (cause is not None and not isinstance(cause, BaseException)):
+        _invalid("failure fields")
+    text = _bounded_text(detail) if type(detail) is str else str(code)
+    error: BaseException
+    if code == "unsupported_input":
+        error = UnsupportedInputError(text)
+    elif code == "invalid_option":
+        error = InvalidOptionError(text)
+    elif code == "invalid_schema":
+        error = SchemaError(text)
+    elif code == "producer":
+        error = ProducerError(text)
+    elif code == "count_overflow":
+        error = CountOverflowError(text)
+    elif code == "memory_budget" and type(detail) is tuple and len(detail) == 2:
+        error = MemoryBudgetError(detail[0], detail[1])
+    elif code == "limit" and type(detail) is tuple and len(detail) == 2:
+        error = LimitExceededError(detail[0], detail[1])
+    elif code == "json_document" and type(detail) is tuple and len(detail) == 2:
+        error = JsonDocumentError(detail[0], detail[1])
+    else:
+        error = AdapterProtocolError("invalid adapter failure")
+    raise error from cause
+
+
+def _bounded_text(text: str) -> str:
+    prefix = text[:1024].encode("utf-8", errors="replace")
+    if len(text) <= 1024 and len(prefix) <= 1024:
+        return prefix.decode("utf-8")
+    return prefix[:1021].decode("utf-8", errors="ignore") + "…"
+
+
+# ---------------------------------------------------------------------------
+# Name translation
+
+
+class Translator:
+    """Translate wire names, paths and codes into public issues for one binding."""
+
+    __slots__ = ("root", "mode", "describe", "source_names", "_templates")
+
+    def __init__(
+        self, root: StructBinding, mode: WireMode,
+        describe: object = None, source_names: dict[str, str] | None = None,
+    ):
+        self.root = root
+        self.mode = mode
+        self.describe = describe
+        self.source_names = source_names or {}
+        # Everything but the row, per distinct wire finding: issues of one rule share it.
+        self._templates: dict[tuple[object, ...], tuple[tuple[object, ...], object]] = {}
+
+    def path(self, path: tuple[object, ...]) -> tuple[str | int, ...]:
+        struct: StructBinding | None = self.root
+        node = None
+        output: list[str | int] = []
+        for segment in path:
+            if type(segment) is int:
+                output.append(segment)
+                if node is not None and node.kind == "list":
+                    node = node.item
+                    struct = node.struct if node is not None and node.kind == "struct" else None
+                continue
+            if struct is None:
+                output.append(segment)  # type: ignore[arg-type]
+                continue
+            binding = struct.wire_names(self.mode).get(segment)  # type: ignore[call-overload]
+            if binding is None:
+                output.append(segment)  # type: ignore[arg-type]
+                struct = None
+                continue
+            output.append(binding.name)
+            node = binding.node
+            struct = node.struct if node.kind == "struct" else None
+        return tuple(output)
+
+    def field_name(self, index: object) -> str | None:
+        if type(index) is int and 0 <= index < len(self.root.active):
+            return self.root.active[index].name
+        return None
+
+    def issue(self, item: tuple[object, ...], row_offset: int = 0) -> ValidationIssue:
+        key = item[1:]
+        try:
+            template = self._templates.get(key)
+        except TypeError:
+            return self._issue(item, row_offset)
+        if template is None:
+            built = self._issue(item, row_offset)
+            if len(self._templates) < _TEMPLATE_LIMIT:
+                self._templates[key] = built._shared, built._description
+            return built
+        return _new_issue(template[0], item[0] + row_offset, template[1])  # type: ignore[operator]
+
+    def issues(self, items: Iterable[tuple[object, ...]]) -> list[ValidationIssue]:
+        """Translate a whole diagnostic prefix; the same as ``issue`` per item."""
+        templates = self._templates
+        output: list[ValidationIssue] = []
+        append = output.append
+        for item in items:
+            try:
+                template = templates.get(item[1:])
+            except TypeError:
+                template = None
+            if template is None:
+                append(self.issue(item))
+            else:
+                append(_new_issue(template[0], item[0], template[1]))  # type: ignore[arg-type]
+        return output
+
+    def _issue(self, item: tuple[object, ...], row_offset: int) -> ValidationIssue:
+        row, index, name, code_text = item[:4]
+        wire_path = cast("tuple[object, ...] | None", item[4]) if len(item) >= 6 else None
+        truncated = bool(item[5]) if len(item) >= 6 else False
+        component = item[6] if len(item) >= 7 else None
+        rule_id = item[7] if len(item) == 8 else None
+        code = _CODES.get(code_text) if type(code_text) is str else None
+        if code is None:
+            _invalid(f"unknown diagnostic code {code_text!r}")
+        global_row = row + row_offset  # type: ignore[operator]
+        if code in _UNBOUND_ROW:
+            if wire_path is None:
+                container: tuple[str | int, ...] = ()
+                source = name if code is not DiagnosticCode.INVALID_ROW else None
+            elif code is DiagnosticCode.INVALID_ROW:
+                container, source = self.path(wire_path), None
+            else:
+                container = self.path(wire_path[:-1])
+                last = wire_path[-1] if wire_path else None
+                source = last if type(last) is str else None
+            return self._make(DiagnosticScope.ROW, code, global_row, None, None, container, truncated,
+                              source_name=source if type(source) is str else None)
+        python_name = self.field_name(index)
+        if code in _PREDICATES:
+            if wire_path and python_name is not None:
+                return self._make(DiagnosticScope.ITEM, code, global_row, python_name, index,  # type: ignore[arg-type]
+                                  self.path(wire_path), truncated, rule_id=rule_id)
+            return self._make(DiagnosticScope.ROW, code, global_row, None, None, (), truncated, rule_id=rule_id)
+        if code in _DATASET_UNBOUND:
+            return self._make(DiagnosticScope.DATASET, code, global_row, None, None, (), truncated, rule_id=rule_id)
+        scope = DiagnosticScope.DATASET if code in _DATASET_FIELD else DiagnosticScope.FIELD
+        if python_name is None:
+            _invalid("field finding without a field binding")
+        path = self.path(wire_path) if wire_path else (python_name,)
+        return self._make(scope, code, global_row, python_name, index, path, truncated,  # type: ignore[arg-type]
+                          rule_id=rule_id, component=component)
+
+    def _make(
+        self, scope: DiagnosticScope, code: DiagnosticCode, row: int | None, field: str | None,
+        index: int | None, path: tuple[str | int, ...], truncated: bool, **extra: object,
+    ) -> ValidationIssue:
+        owner = "field" if index is not None else "unbound"
+        if (code, scope, owner) not in DIAGNOSTIC_USES:
+            _invalid(f"unregistered diagnostic use {code.value}/{scope.value}/{owner}")
+        if path and not _diagnostics.path_fits(path, truncated):
+            truncated = True
+        description: RuleDescription | None = None
+        if self.describe is not None and scope is DiagnosticScope.FIELD:
+            description = self.describe(code, path)  # type: ignore[operator]
+        return ValidationIssue._create(
+            scope, code, row=row, field=field, field_index=index, path=path, path_truncated=truncated,
+            description=description, **extra,  # type: ignore[arg-type]
+        )
+
+    def schema_issue(self, item: dict[str, object], aliases: tuple[str | None, ...]) -> ValidationIssue:
+        code = DiagnosticCode(cast(str, item["code"]))
+        index = item["declaration_index"]
+        source = item["name"]
+        source_index = item["source_index"]
+        if code is DiagnosticCode.EXTRA_FIELD or (code is DiagnosticCode.DUPLICATE_FIELD and index is None):
+            return self._make(
+                DiagnosticScope.SCHEMA, code, None, None, None, (), False,
+                source_name=self.source_names.get(source, source), source_index=source_index,  # type: ignore[call-overload]
+            )
+        python_name = self.field_name(index)
+        if python_name is None:
+            _invalid("schema finding without a field binding")
+        alias = aliases[index] if code is DiagnosticCode.PHYSICAL_TYPE and type(index) is int and index < len(aliases) else None
+        return self._make(
+            DiagnosticScope.SCHEMA, code, None, python_name, index, (python_name,), False,  # type: ignore[arg-type]
+            source_name=None if code is DiagnosticCode.MISSING_FIELD else self.source_names.get(source, source),  # type: ignore[call-overload]
+            source_index=None if code is DiagnosticCode.MISSING_FIELD else source_index,
+            expected_type=item["expected_type"], actual_type=item["actual_type"], annotation_alias=alias,
+        )
+
+    def summary(self, buckets: tuple[tuple[int | None, str | None, str, int], ...]) -> tuple[FailureCount, ...]:
+        merged: dict[tuple[int | None, DiagnosticCode], int] = {}
+        for index, _name, code_text, count in buckets:
+            code = DiagnosticCode(code_text)
+            key_index = None if code in _UNBOUND_ROW or code in _DATASET_UNBOUND else index
+            if code in _PREDICATES and index is None:
+                key_index = None
+            merged[(key_index, code)] = merged.get((key_index, code), 0) + count
+        ordered = sorted(
+            merged.items(),
+            key=lambda entry: (entry[0][0] is None, entry[0][0] or 0, entry[0][1].value),
+        )
+        return tuple(
+            FailureCount(index, self.field_name(index) if index is not None else None, code, count)
+            for (index, code), count in ordered
+        )
+
+
+def merge_summaries(*groups: tuple[FailureCount, ...] | None) -> tuple[FailureCount, ...]:
+    merged: dict[tuple[int | None, str | None, DiagnosticCode], int] = {}
+    for group in groups:
+        for item in group or ():
+            key = (item.field_index, item.field, item.code)
+            merged[key] = merged.get(key, 0) + item.count
+    ordered = sorted(
+        ((key, count) for key, count in merged.items() if count),
+        key=lambda entry: (entry[0][0] is None, entry[0][0] or 0, entry[0][2].value),
+    )
+    return tuple(FailureCount(index, name, code, count) for (index, name, code), count in ordered)
+
+
+def workspace_usage(managed: int, capacities: tuple[tuple[str, int], ...], limit: int) -> WorkspaceUsage:
+    total = sum(size for _, size in capacities)
+    if total != managed:
+        # Keep the breakdown exact: account the remainder of the peak explicitly.
+        if total < managed:
+            capacities = (*capacities, ("unattributed", managed - total))
+        else:
+            managed = total
+    return WorkspaceUsage(managed, limit, capacities)
+
+
+def data_report(
+    operation: ValidationOperation, raw: RawData, translator: Translator, *, cap: int,
+    summarize: bool, workers: int, limit: int,
+) -> ValidationReport:
+    issues = tuple(translator.issues(raw.issues))
+    summary = translator.summary(raw.summary) if raw.summary is not None else None
+    if summarize and summary is None:
+        _invalid("summary missing")
+    return ValidationReport._data(
+        operation, raw.rows, raw.count, issues, summary if summarize else None,
+        max_errors=cap, summarize=summarize,
+        execution=ExecutionStats(workers, raw.effective if raw.rows else 0, raw.backends if raw.rows else ()),
+        workspace=workspace_usage(raw.managed, raw.capacities, limit),
+    )
+
+
+def unsupported_report(
+    operation: ValidationOperation, adapter: str, feature: str, path: tuple[str | int, ...] | None = None,
+    rule_id: str | None = None, *, workers: int = 1, limit: int,
+) -> ValidationReport:
+    reason = UnsupportedReason(adapter, operation, feature, path, rule_id)
+    return ValidationReport._unsupported(operation, reason, requested_workers=workers, limit_bytes=limit)

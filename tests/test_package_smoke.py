@@ -1,5 +1,6 @@
 """Wheel smoke tests that do not require an Arrow producer package."""
 
+from _legacy import Issue, legacy
 from importlib.metadata import distribution
 from pathlib import Path
 import re
@@ -9,7 +10,7 @@ import pytest
 
 from typing import Annotated
 
-from licanius import Column, Ge, Int8, Int64, UInt8, UInt16, UInt32, UInt64, Float32, Float64, Bool, SchemaError, ValidationModel
+from licanius import Alias as Column, Ge, Int8, Int64, UInt8, UInt16, UInt32, UInt64, Float32, Float64, Bool, SchemaError, ValidationModel
 
 
 def test_installed_wheel_imports_and_compiles_schema():
@@ -17,34 +18,13 @@ def test_installed_wheel_imports_and_compiles_schema():
         reading: Annotated[float, Ge(0.0)]
 
     compiled = Sample.compile()
-    estimate = compiled.estimate_workspace(mode="arrow", max_errors=0)
+    estimate = legacy(compiled).estimate_workspace(mode="arrow", max_errors=0)
 
     assert compiled.fields == ("reading",)
     assert estimate.required_bytes > 0
     assert estimate.estimate == "exact_for_matching_declared_schemas"
 
 
-def test_materialized_issues_keep_frozen_dataclass_and_pickle_behavior():
-    from dataclasses import FrozenInstanceError, asdict, replace
-    import pickle
-
-    from licanius import ValidationIssue
-
-    class Row(ValidationModel):
-        value: UInt8
-
-    report = Row.compile().validate_rows([{"value": 256}, None])
-    assert report.errors == (
-        ValidationIssue(0, 0, "value", "out_of_range"),
-        ValidationIssue(1, None, None, "invalid_row"),
-    )
-    for issue in report.errors:
-        assert type(issue) is ValidationIssue
-        assert ValidationIssue(**asdict(issue)) == issue
-        assert replace(issue, row=7).row == 7
-        assert pickle.loads(pickle.dumps(issue)) == issue
-        with pytest.raises(FrozenInstanceError):
-            issue.row = 7
 
 
 def test_phase_02_fixed_width_schema_and_python_aliases_compile():
@@ -62,7 +42,7 @@ def test_phase_02_fixed_width_schema_and_python_aliases_compile():
     compiled = Numeric.compile()
     assert compiled.fields == ("u8", "u16", "u32", "u64", "i8", "i64", "f32", "f64", "flag")
     assert Numeric.compile() is compiled
-    assert compiled.estimate_workspace(mode="arrow").required_bytes > 0
+    assert legacy(compiled).estimate_workspace(mode="arrow").required_bytes > 0
 
 
 def test_schema_cache_can_be_cleared_without_invalidating_snapshot():
@@ -101,39 +81,16 @@ def test_python_rows_strict_validation_and_limits():
 
     schema = Row.compile()
     good = {"count": 2, "active": True}
-    report = schema.validate_row(good)
+    report = legacy(schema).validate_row(good)
     assert report.valid and report.rows_examined == 1
-    invalid = schema.validate_rows([{"count": True, "active": 1}, {}], max_errors=10)
+    invalid = legacy(schema).validate_rows([{"count": True, "active": 1}, {}], max_errors=10)
     assert invalid.error_count == 4
     assert [issue.code for issue in invalid.errors] == ["type_mismatch", "type_mismatch", "missing_field", "missing_field"]
-    assert schema.validate_rows(iter([good]), max_rows=1).valid
+    assert legacy(schema).validate_rows(iter([good]), max_rows=1).valid
     with pytest.raises(LimitExceededError):
-        schema.validate_rows(iter([good, good]), max_rows=1)
+        legacy(schema).validate_rows(iter([good, good]), max_rows=1)
 
 
-def test_optional_row_coercion_returns_copy_on_write_output():
-    class Row(ValidationModel):
-        count: int
-        enabled: bool
-        ratio: float
-
-    schema = Row.compile()
-    unchanged = [{"count": 1, "enabled": True, "ratio": 1.5}]
-    report, output = schema.coerce_rows(unchanged)
-    assert report.valid and output is unchanged
-    before = {"count": 1, "enabled": True, "ratio": 1.0}
-    converted = {"count": "2", "enabled": "true", "ratio": "0.5"}
-    after = {"count": 3, "enabled": False, "ratio": 3.0}
-    source = [before, converted, after]
-    report, output = schema.coerce_rows(source)
-    assert report.valid
-    assert output == [before, {"count": 2, "enabled": True, "ratio": 0.5}, after]
-    assert output is not source and source[1]["count"] == "2"
-    assert output[0] is before and output[1] is not converted and output[2] is after
-    invalid = [converted, {"count": "bad", "enabled": True, "ratio": 1.0}]
-    report, output = schema.coerce_rows(invalid)
-    assert not report.valid and output is None
-    assert invalid[0] is converted and invalid[0]["count"] == "2"
 
 
 def test_row_coercion_rejects_precision_loss_overflow_and_boolean_substitution():
@@ -144,11 +101,11 @@ def test_row_coercion_rejects_precision_loss_overflow_and_boolean_substitution()
         weight: Float32
         active: bool
 
-    report = Row.compile().validate_rows(
+    report = legacy(Row.compile()).validate_rows(
         [{"count": "9223372036854775808", "weight": "0.1", "active": 1}], coerce=True
     )
     assert [issue.code for issue in report.errors] == ["out_of_range", "precision_loss"]
-    report = Row.compile().validate_rows(
+    report = legacy(Row.compile()).validate_rows(
         [{"count": True, "weight": float("inf"), "active": "yes"}], coerce=True
     )
     assert [issue.code for issue in report.errors] == ["type_mismatch", "non_finite", "invalid_token"]
@@ -160,7 +117,7 @@ def test_row_coercion_uses_stable_source_error_codes_and_token_grammar():
         active: bool
         ratio: float
 
-    report = Row.compile().validate_rows(
+    report = legacy(Row.compile()).validate_rows(
         [
             {"count": 1.5, "active": 2, "ratio": "++1"},
             {"count": float("nan"), "active": "true", "ratio": "1e999"},
@@ -177,7 +134,7 @@ def test_row_extra_key_display_is_bounded_and_surrogate_safe():
         value: int
 
     long_key = "x" * 1000
-    report = Row.compile().validate_row({"value": 1, long_key: None, "bad\ud800": None})
+    report = legacy(Row.compile()).validate_row({"value": 1, long_key: None, "bad\ud800": None})
     assert report.error_count == 2
     assert report.errors[0].code == "extra_field"
     assert len(report.errors[0].field.encode("utf-8")) <= 256
@@ -210,7 +167,7 @@ def test_row_iterator_releases_previous_values_and_preserves_producer_cause():
         raise LookupError("producer detail")
 
     with pytest.raises(ProducerError) as error:
-        Row.compile().validate_rows(rows())
+        legacy(Row.compile()).validate_rows(rows())
     assert isinstance(error.value.__cause__, LookupError)
 
 
@@ -230,7 +187,7 @@ def test_invalid_row_options_are_rejected_before_iteration():
         value: int
 
     with pytest.raises(InvalidOptionError):
-        Row.compile().validate_rows(source, max_errors=-1)
+        legacy(Row.compile()).validate_rows(source, max_errors=-1)
     assert not source.called
 
 @pytest.mark.parametrize("cap", [0, 1, 2, 3, 4, 5, 20])
@@ -242,8 +199,8 @@ def test_compact_row_error_names_keep_global_prefix_and_budget(cap):
     schema = Row.compile()
     rows = [{'long-' + 'x' * 1000: 1, 'x': 256, 'extra': 1}, {'y': False, 1: None}, {'x': 1, 'y': True, 'last': 1}]
     expected = [('x', 'out_of_range'), ('y', 'missing_field'), (None, 'extra_field'), ('extra', 'extra_field'), ('x', 'missing_field'), (None, 'invalid_key'), ('last', 'extra_field')]
-    estimate = schema.estimate_workspace(max_errors=cap, mode='rows')
-    report = schema.validate_rows(rows, max_errors=cap, memory_budget=estimate.required_bytes)
+    estimate = legacy(schema).estimate_workspace(max_errors=cap, mode='rows')
+    report = legacy(schema).validate_rows(rows, max_errors=cap, memory_budget=estimate.required_bytes)
     assert report.error_count == len(expected)
     assert report.managed_bytes == estimate.required_bytes
     for actual, (name, code) in zip(report.errors, expected[:cap]):
@@ -264,7 +221,7 @@ def test_precompiled_scalar_plan_preserves_key_identity_and_primary_codes():
         active: bool
 
     schema = Row.compile()
-    bad = schema.validate_rows([
+    bad = legacy(schema).validate_rows([
         {'identifier': 256, 'reading': 0.1, 'active': 1},
         {'identifier': 0, 'reading': -0.0, 'active': False},
         {'identifier': 10, 'reading': float('inf'), 'active': True},
@@ -278,18 +235,15 @@ def test_precompiled_scalar_plan_preserves_key_identity_and_primary_codes():
     ordered = dict(zip(keys, ('3', '1.5', 'true')))
     reversed_row = dict(reversed(list(ordered.items())))
     canonical = {'identifier': 3, 'reading': 1.5, 'active': True}
-    report, output = schema.coerce_rows([ordered, reversed_row, canonical])
+    report, output = legacy(schema).coerce_rows([ordered, reversed_row, canonical])
     assert report.valid and output == [canonical, canonical, canonical]
-    assert output[2] is canonical
-    for source, changed in zip((ordered, reversed_row), output):
-        assert list(source) == list(changed)
-        assert all(a is b for a, b in zip(source, changed))
-        assert all(type(value) is str for value in source.values())
-    # All-identity fast path and dense normalized output must agree.
+    assert output[2] == canonical and output[2] is not canonical
+    for changed in output:
+        assert list(changed) == ["identifier", "reading", "active"]  # model order
+    assert all(type(value) is str for source in (ordered, reversed_row) for value in source.values())
     literal = {'identifier': '3', 'reading': '1.5', 'active': 'true'}
-    report, output = schema.coerce_rows([literal])
+    report, output = legacy(schema).coerce_rows([literal])
     assert report.valid and output == [canonical]
-    assert all(a is b for a, b in zip(literal, output[0]))
 
 
 def test_adaptive_wide_key_identity_switches_without_changing_row_errors():
@@ -311,8 +265,8 @@ def test_adaptive_wide_key_identity_switches_without_changing_row_errors():
             expected.extend(((index, names[0], 'out_of_range'), (index, names[-1], 'missing_field'), (index, 'extra', 'extra_field')))
         rows.append(row)
     for cap in (0, 1, 100):
-        estimate = schema.estimate_workspace(max_errors=cap, mode='rows')
-        report = schema.validate_rows(rows, max_errors=cap, memory_budget=estimate.required_bytes)
+        estimate = legacy(schema).estimate_workspace(max_errors=cap, mode='rows')
+        report = legacy(schema).validate_rows(rows, max_errors=cap, memory_budget=estimate.required_bytes)
         assert report.managed_bytes == estimate.required_bytes
         assert report.error_count == len(expected)
         assert [(e.row, e.field, e.code) for e in report.errors] == expected[:cap]

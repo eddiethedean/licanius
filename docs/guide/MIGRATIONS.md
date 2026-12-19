@@ -4,6 +4,7 @@ Pin the installed version and compare reports on representative input before cha
 
 | Upgrade | What to review |
 |---|---|
+| 0.12.2 to 0.13.0 | [Move schema-first calls to readers](#upgrade-to-013). |
 | Partial 0.12.0 publication to 0.12.2 | [Install the complete adapter set](#upgrade-from-the-partial-0120-publication). |
 | 0.11.0 to 0.12.2 | [Select format adapters and handle unsupported reports](#upgrade-from-0110). |
 | 0.10.0 to 0.11.0 | [Check ordered Arrow datasets and reuse model fields](#upgrade-from-0100). |
@@ -16,6 +17,98 @@ Pin the installed version and compare reports on representative input before cha
 | 0.4.0 to 0.5.0 | [Text, binary, and scalar constraints](../releases/0.5.0.md). |
 | 0.3.0 to 0.4.0 | [Validate encoded Arrow columns directly](UPGRADE_04.md). |
 | Earlier releases | [0.3.0 release record](../releases/0.3.0.md) and [0.1 to 0.2 migration](../releases/0.2.0.md#compatibility-and-migration-from-01). |
+
+## Upgrade to 0.13
+
+0.13 replaces the schema-first calls with readers. Choose a reader for the source and pass it a model or a compiled schema. Each call returns one `ValidationReport`. The old methods are removed without a compatibility period. [Reader design](../READERS.md) · [0.13.0 release notes](../releases/0.13.0.md)
+
+Upgrade every Licanius distribution together. 0.13 adds the pure `licanius-api` package, which the facade and every adapter pin exactly. Regenerate your lockfile after installing.
+
+```bash
+python -m pip install --only-binary=:all: "licanius[arrow,json]==0.13.0"
+```
+
+| 0.12 call | 0.13 call |
+|---|---|
+| `schema.validate_row(row)` | `lc.record(row).validate(Model)` |
+| `schema.validate_rows(rows, max_rows=n)` | `lc.records(rows, max_rows=n).validate(Model)` |
+| `schema.coerce_rows(rows)` | `lc.records(rows).normalize(Model, coerce=True)` |
+| `schema.validate_json(data, coerce=True)` | `lc.json(data).validate(Model, coerce=True)` |
+| `schema.coerce_json(data)` | `lc.json(data).normalize(Model, coerce=True)` |
+| `schema.validate_many(source, workers=4)` | `lc.arrow(source, workers=4).validate(Model)` |
+| `schema.validate_arrow_text(source, text_sources=m)` | `lc.arrow(source, text_sources=m).validate(Model, coerce=True)` |
+| `schema.coerce_arrow_text(source, text_sources=m, ...)` | `lc.arrow(source, text_sources=m).normalize(Model, coerce=True)` |
+| `schema.check_schema(metadata)` | `lc.arrow(source).check_schema(Model, metadata)` |
+| `schema.estimate_workspace(mode=...)` | `reader.estimate_workspace(Model, operation=..., coerce=...)` |
+| `schema.check_support(adapter=...)` | `reader.check_support(Model, operation=...)` |
+| `max_errors=`, `memory_budget=`, `summarize=` | `options=lc.ValidationOptions(max_errors=..., max_workspace_bytes=..., summarize=...)` |
+| `lc.Column("name")` | `lc.Alias("name")`, plus `allow_name=True` to also accept the Python name |
+| `lc.LargeUtf8`, `lc.Decimal32`–`lc.Decimal256`, `lc.Dictionary`, `lc.RunEndEncoded` | The same names in `licanius_arrow`, on a model derived from `licanius_arrow.Model` |
+| `SchemaReport`, `SchemaIssue` | A metadata-stage `ValidationReport` and its `ValidationIssue` values |
+
+Review these behavior changes before switching:
+
+- Rule references, `formats`, `text_sources` and diagnostic paths use Python names, even when a field has an alias. Aliased fields reject their Python name with `forbidden_name` unless `allow_name=True`.
+- `normalize()` returns Python names by default. Pass `names="alias"` for output that revalidates against the same model.
+- Normalized records are always fresh containers. 0.12 copy-on-write output could share unchanged dicts and lists with the input.
+- Extra keys report `extra_field` at row scope with `source_name`. `report.workspace.managed_bytes` replaces `report.managed_bytes`, and `report.execution` holds worker and SIMD details.
+- With multiple bases, the winning field declaration follows normal Python MRO. In 0.12 the first direct base that exposed a field supplied it, even when a later base overrode it.
+- Records and JSON return an unsupported report for ordered dataset rules. JSON and calls with an embedded `formats` decoder return one for `summarize=True`.
+- `normalize()` output is bounded by `max_output_bytes`, which defaults to `lc.DEFAULT_MAX_OUTPUT_BYTES` (256 MiB). A larger result raises `LimitExceededError` instead of returning. Pass a higher limit if your 0.12 pipeline normalized larger batches. [Output limits](RESOURCES.md#output-limits)
+- On records and JSON, models with aliases, alternative spellings, ignored extras or exclusions run a Python pre-pass before native validation. So do records models with embedded formats. JSON and Arrow return an unsupported report for an embedded format, including a model default; clear the default with `formats={name: None}` to read those fields natively. Expect lower throughput on those models than on 0.12 and benchmark before switching a hot path.
+- Arrow-only declarations need a model derived from `licanius_arrow.Model`. For a decimal that works on every reader, use `lc.Decimal(precision=p, scale=s)` instead of `lc.Decimal128(p, s)`.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+import licanius_arrow as arrow
+
+
+class Reading(arrow.Model):
+    label: arrow.LargeUtf8
+    zone: Annotated[lc.UInt8, arrow.Dictionary(lc.Int16)]
+```
+
+```python
+from typing import Annotated
+
+import licanius as lc
+
+
+class Order(lc.ValidationModel):
+    qty: Annotated[lc.Int64, lc.Ge(1)]
+
+
+reader = lc.records([{"qty": 3}, {"qty": 0}])
+options = lc.ValidationOptions(max_errors=1)
+estimate = reader.estimate_workspace(Order, options=options)
+report = reader.validate(
+    Order, options=lc.ValidationOptions(max_errors=1, max_workspace_bytes=estimate.required_bytes)
+)
+assert report.status == "invalid"
+assert report.error_count == 1
+assert report.errors[0].code == "lower_bound"
+
+ordered = Order.compile(dataset_rules=(lc.Monotonic("order", lc.FieldRef("qty")),))
+source = iter([{"qty": 3}])
+reader = lc.records(source)
+decision = reader.check_support(ordered)
+report = reader.validate(ordered, options=lc.ValidationOptions(max_errors=0))
+assert report.status == "unsupported"
+assert report.unsupported == decision.reason
+assert report.error_count is None
+assert next(source) == {"qty": 3}
+
+try:
+    report.raise_for_errors()
+except lc.UnsupportedOperationError as exc:
+    assert exc.report is report
+else:
+    raise AssertionError("Expected an unsupported operation")
+```
+
+An unsupported request leaves a one-pass source untouched, so you can hand it to another reader.
 
 ## Upgrade from the partial 0.12.0 publication
 
@@ -39,45 +132,7 @@ Test in a clean environment. For an offline installation of all three routes, pl
 python -m pip install --no-index --find-links ./wheelhouse 'licanius[arrow,json]==0.12.2'
 ```
 
-Your existing format-specific methods delegate to the corresponding typed accessors. Pass an explicit mode when estimating workspace. For an old call to `schema.estimate_workspace()`, use `schema.estimate_workspace(mode="arrow")`. Use the same cap, worker and conversion options as the scan.
-
-```python
-from typing import Annotated
-
-import licanius as lc
-
-
-class Order(lc.ValidationModel):
-    qty: Annotated[lc.Int64, lc.Ge(1)]
-
-
-schema = Order.compile()
-estimate = schema.estimate_workspace(mode="rows", max_errors=1)
-report = schema.records.validate(
-    [{"qty": 3}, {"qty": 0}],
-    max_errors=1,
-    memory_budget=estimate.required_bytes,
-)
-assert report.status == "invalid"
-assert report.error_count == 1
-assert report.errors[0].code == "lower_bound"
-
-ordered = Order.compile(dataset_rules=(lc.Monotonic("order", lc.FieldRef("qty")),))
-source = iter([{"qty": 3}])
-decision = ordered.check_support(adapter="records")
-report = ordered.records.validate(source, max_errors=0)
-assert report.status == "unsupported"
-assert report.unsupported == decision.reason
-assert report.error_count is None
-assert next(source) == {"qty": 3}
-
-try:
-    report.raise_for_errors()
-except lc.UnsupportedOperationError as exc:
-    assert exc.report is report
-else:
-    raise AssertionError("Expected an unsupported operation")
-```
+In 0.12, the format-specific methods delegated to typed accessors and `estimate_workspace` took an explicit mode. The [0.12.2 migration guide](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/guide/MIGRATIONS.md#upgrade-from-0110) has the 0.12 example. In 0.13 use the reader calls in [Upgrade to 0.13](#upgrade-to-013).
 
 Use `report.valid` when accepting data. An unsupported report has `error_count=None` and an empty `errors` tuple. Use `report.raise_for_errors()` to raise `ValidationError` for findings or `UnsupportedOperationError` for a capability gap. Both exceptions carry the report. A missing package raises `ImportError` and names its extra. Dropping an optional adapter leaves the other installed routes available after restarting the application.
 
@@ -134,22 +189,22 @@ class Order(lc.ValidationModel):
 
 schema = Order.compile()
 payload = b'[{"order_id":9007199254740993,"quantity":3},{"order_id":2,"quantity":0}]'
-before = schema.validate_rows(json.loads(payload), max_errors=1)
-after = schema.validate_json(payload, max_errors=1)
+before = lc.records(json.loads(payload)).validate(schema, options=lc.ValidationOptions(max_errors=1))
+after = lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=1))
 assert (before.rows_examined, before.error_count, before.errors) == (
     after.rows_examined, after.error_count, after.errors
 )
-assert schema.validate_json(payload, max_errors=0).error_count == 1
+assert lc.json(payload).validate(schema, options=lc.ValidationOptions(max_errors=0)).error_count == 1
 
 convertible = b'[{"order_id":9007199254740993,"quantity":"3"}]'
-assert schema.validate_json(convertible).errors[0].code == "type_mismatch"
-assert schema.validate_json(convertible, coerce=True).valid
-report, normalized = schema.coerce_json(convertible)
+assert lc.json(convertible).validate(schema).errors[0].code == "type_mismatch"
+assert lc.json(convertible).validate(schema, coerce=True).valid
+report, normalized = lc.json(convertible).normalize(schema, coerce=True)
 assert report.valid and normalized == [{"order_id": 9007199254740993, "quantity": 3}]
-assert schema.coerce_json(payload)[1] is None
+assert lc.json(payload).normalize(schema, coerce=True)[1] is None
 
 fraction_token = b'[{"order_id":1,"quantity":3.0}]'
-assert schema.validate_json(fraction_token).errors[0].code == "type_mismatch"
+assert lc.json(fraction_token).validate(schema).errors[0].code == "type_mismatch"
 
 duplicate = b'[{"order_id":1,"quantity":0},{"order_id":2,"quantity":3,"quantity":4}]'
 assert json.loads(duplicate)[1]["quantity"] == 4
@@ -159,14 +214,14 @@ for bad_document, expected_code in (
     (b'{"order_id":1,"quantity":3}', "invalid_framing"),
 ):
     try:
-        schema.validate_json(bad_document)
+        lc.json(bad_document).validate(schema)
     except lc.JsonDocumentError as exc:
         assert exc.code == expected_code
     else:
         raise AssertionError("Expected a document error")
 
 try:
-    schema.validate_json(payload, max_rows=1)
+    lc.json(payload, max_rows=1).validate(schema)
 except lc.LimitExceededError as exc:
     assert (exc.limit_name, exc.limit) == ("max_rows", 1)
 else:

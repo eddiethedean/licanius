@@ -70,6 +70,7 @@ pub(super) fn prepare(
     exact_rules: Option<&Bound<'_, PyList>>,
     predicates: Option<Vec<NativePredicate<'_>>>,
     dataset_rules: Option<Vec<NativeDatasetRule<'_>>>,
+    rejected_names: Option<Vec<(String, usize)>>,
 ) -> PyResult<(CompiledSchema, Option<NestedSchema>, PythonFieldKeys)> {
     let mut budget = scalar_declarations::InputBudget::new();
     let (mut schema, field_keys) =
@@ -100,6 +101,34 @@ pub(super) fn prepare(
         let plan =
             Plan::compile(&schema, nested.as_ref(), declarations).map_err(PyValueError::new_err)?;
         schema.set_dataset(plan);
+    }
+    if let Some(names) = rejected_names.filter(|names| !names.is_empty()) {
+        // Rejected spellings name top-level declarations and must not collide
+        // with an accepted top-level name.
+        let declarations = nested
+            .as_ref()
+            .map_or(schema.fields().len(), NestedSchema::root_field_count);
+        let declared = |name: &str| match &nested {
+            Some(tree) => tree.root_field_index(name).is_some(),
+            None => schema.field_index(name).is_some(),
+        };
+        if names.iter().any(|(name, _)| declared(name)) {
+            return Err(PyValueError::new_err(
+                "a rejected field name cannot also be declared",
+            ));
+        }
+        let mut owned = Vec::new();
+        owned
+            .try_reserve_exact(names.len())
+            .map_err(|_| PyMemoryError::new_err("could not reserve rejected field names"))?;
+        owned.extend(
+            names
+                .into_iter()
+                .map(|(name, index)| (name.into_boxed_str(), index)),
+        );
+        schema
+            .set_rejected_names(owned, declarations)
+            .map_err(PyValueError::new_err)?;
     }
     let python_keys = PythonFieldKeys::new(py, &schema, field_keys)?;
     Ok((schema, nested, python_keys))

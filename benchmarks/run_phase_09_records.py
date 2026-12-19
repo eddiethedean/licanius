@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Paired end-to-end benchmarks of installed Licanius Python record APIs."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from datetime import date, datetime, timedelta, timezone
 from decimal import Context, Decimal, Inexact
@@ -76,10 +80,12 @@ def parse_host(rows, schema):
         }
         for row in rows
     ]
-    return schema.validate_rows(normalized, max_errors=CAP), normalized
+    return legacy(schema).validate_rows(normalized, max_errors=CAP), normalized
 
 
 def setup_case(lc, case):
+    import licanius_arrow as lca
+
     route, count, density, operation = case
     numeric = route == "numeric-text"
     nested = route == "rich-text-nested"
@@ -96,7 +102,7 @@ def setup_case(lc, case):
         annotations = {
             "day": date,
             "posted": Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))],
-            "amount": Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))],
+            "amount": Annotated[Decimal, lca.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))],
         }
         scalar = route.removeprefix("rich-text-")
         if scalar in annotations:
@@ -112,9 +118,9 @@ def setup_case(lc, case):
             entry = payload(i, fields, False)
             return {"entries": [entry], "id": i} if nested else entry
 
-    model = type("Entry", (lc.ValidationModel,), {"__annotations__": annotations})
+    model = type("Entry", (lca.Model,), {"__annotations__": annotations})
     if nested:
-        model = type("Ledger", (lc.ValidationModel,), {"__annotations__": {"entries": list[model], "id": lc.UInt64}})
+        model = type("Ledger", (lca.Model,), {"__annotations__": {"entries": list[model], "id": lc.UInt64}})
     schema = model.compile()
     rows = [fixture(i) for i in range(count)]
 
@@ -128,9 +134,9 @@ def setup_case(lc, case):
     if external:
         call = lambda: parse_host(rows, schema)
     elif returns_rows:
-        call = lambda: schema.coerce_rows(rows, max_errors=CAP)
+        call = lambda: legacy(schema).coerce_rows(rows, max_errors=CAP)
     else:
-        call = lambda: schema.validate_rows(rows, max_errors=CAP, coerce=not typed)
+        call = lambda: legacy(schema).validate_rows(rows, max_errors=CAP, coerce=not typed)
 
     def check(result, *, all_values=False):
         report, normalized = result if returns_rows else (result, None)
@@ -166,17 +172,18 @@ def setup_case(lc, case):
 
 def run_worker(installed, round_index, repeats):
     import licanius as lc
+    import licanius_arrow as lca
 
     assert version("licanius") == installed
     assert Path(lc.__file__).is_relative_to(Path(os.environ["PYTHONPATH"]))
 
-    class Probe(lc.ValidationModel):
+    class Probe(lca.Model):
         day: date
         posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC")]
-        amount: Annotated[Decimal, lc.Decimal256(76, 2)]
+        amount: Annotated[Decimal, lca.Decimal256(76, 2)]
 
     probe_schema = Probe.compile()
-    probe_report = probe_schema.validate_rows([payload(0, ("day", "posted", "amount"), True)], coerce=True)
+    probe_report = legacy(probe_schema).validate_rows([payload(0, ("day", "posted", "amount"), True)], coerce=True)
     assert probe_report.valid == (installed == "0.9.0")
     if installed != "0.9.0":
         assert [entry.code for entry in probe_report.errors] == ["type_mismatch"] * 3

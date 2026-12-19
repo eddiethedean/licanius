@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Paired installed-wheel check for the PR 6 Arrow execution refactor."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 import hashlib
 import json
@@ -97,7 +101,7 @@ def worker(args: argparse.Namespace) -> dict[str, object]:
     observed_workers: set[int] = set()
 
     def call():
-        return schema.validate_many(batch, workers=args.workers, max_errors=args.cap)
+        return legacy(schema).validate_many(batch, workers=args.workers, max_errors=args.cap)
 
     def verify(report) -> None:
         _check_report(report, expected_prefix, expected_count, args.rows)

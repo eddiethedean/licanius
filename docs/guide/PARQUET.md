@@ -24,24 +24,22 @@ schema = Reading.compile()
 values = [10, 0, 15]
 inferred = pa.table({"value": values})
 
-try:
-    schema.validate_many(inferred)
-except lc.SchemaMismatchError as exc:
-    issue, = exc.report.issues
-    assert issue.code == "physical_type"
-    print(issue.name, issue.expected_type, issue.actual_type)
-else:
-    raise AssertionError("Expected an Int64/UInt64 mismatch")
+report = lc.arrow(inferred).validate(schema)
+assert report.stage == "metadata" and not report.valid, "Expected an Int64/UInt64 mismatch"
+issue, = report.errors
+assert issue.code == "physical_type"
+print(issue.source_name, issue.expected_type, issue.actual_type)
 
 table = pa.table({"value": pa.array(values, type=pa.uint64())})
 with TemporaryDirectory() as directory:
     path = Path(directory) / "readings.parquet"
     pq.write_table(table, path)
     with pq.ParquetFile(path) as source:
-        assert schema.check_schema(source.schema_arrow).valid
         batches = source.iter_batches(batch_size=2)
-        with pa.RecordBatchReader.from_batches(source.schema_arrow, batches) as reader:
-            report = schema.validate_many(reader, max_errors=1, summarize=True)
+        with pa.RecordBatchReader.from_batches(source.schema_arrow, batches) as stream:
+            reader = lc.arrow(stream)
+            assert reader.check_schema(schema, source.schema_arrow).valid
+            report = reader.validate(schema, options=lc.ValidationOptions(max_errors=1, summarize=True))
 
 assert report.rows_examined == 3
 assert report.error_count == 1

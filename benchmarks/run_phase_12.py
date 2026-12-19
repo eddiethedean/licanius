@@ -1,7 +1,19 @@
 #!/usr/bin/env python3
-"""Compare the installed split candidate with the published 0.11 wheel."""
+"""Compare an installed candidate with a published baseline on matched workloads.
+
+The baseline may be a 0.11 or 0.12 wheel with schema-first methods. A 0.13 or later
+installation runs the same calls through its readers and is timed on the reader call alone.
+"""
 
 
+import sys
+from pathlib import Path
+
+try:
+    from benchmarks._legacy_routes import legacy, pair_for, report_for
+except ImportError:  # Run as a script; isolated workers omit the script directory.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from _legacy_routes import legacy, pair_for, report_for
 import argparse
 import hashlib
 import json
@@ -169,13 +181,23 @@ def worker(args):
     started = perf_counter_ns()
     schema = model.compile(**declarations)
     compile_ns = perf_counter_ns() - started
-    call = getattr(schema, method)
+    if hasattr(schema, method):
+        # Schema-first releases before 0.13.
+        api = schema
+        call = getattr(schema, method)
+        convert = lambda result: result
+    else:
+        # Readers: time the public reader call and convert its report outside the timing.
+        api = legacy(schema)
+        call = getattr(legacy(schema, raw=True), method)
+        convert = (lambda result: pair_for(schema, result)) if output else (lambda result: report_for(schema, result))
     expected_prefix = expected[:CAP]
 
     output_bytes = None
 
     def verify(result):
         nonlocal output_bytes
+        result = convert(result)
         report, data = result if output else (result, None)
         require(report.rows_examined == count and report.error_count == len(expected), "scan counts differ")
         require(report.valid == (not expected) and report.truncated == (len(expected) > CAP), "scan status differs")
@@ -202,8 +224,13 @@ def worker(args):
     first, report = timed()
     prewarm = [timed()[0] for _ in range(PREWARM_CALLS)] if args.warmups else []
     warm = [timed()[0] for _ in range(args.warmups)]
-    plan = schema.estimate_workspace(mode=estimate_mode, max_errors=CAP, **estimate_options)
-    require(report.managed_bytes == plan.required_bytes, "workspace estimate differs from execution")
+    plan = api.estimate_workspace(mode=estimate_mode, max_errors=CAP, **estimate_options)
+    reserved = {plan.required_bytes}
+    if api is not schema and output and expected:
+        # A 0.13 normalization that finds an issue stops after its validation pass.
+        check_mode = {"rows_output": "rows_coerce", "json_output": "json_coerce", "arrow_text_output": "arrow_text"}
+        reserved.add(api.estimate_workspace(mode=check_mode[estimate_mode], max_errors=CAP, **estimate_options).required_bytes)
+    require(report.managed_bytes in reserved, "workspace estimate differs from execution")
     verify(call(source_for_call(), max_errors=CAP, memory_budget=plan.required_bytes, **options))
     try:
         call(source_for_call(), max_errors=CAP, memory_budget=plan.required_bytes - 1, **options)
@@ -212,13 +239,16 @@ def worker(args):
     else:
         raise RuntimeError("one-byte-short budget was admitted")
     try:
-        schema.estimate_workspace(mode=estimate_mode, max_errors=sys.maxsize, **estimate_options)
+        api.estimate_workspace(mode=estimate_mode, max_errors=sys.maxsize, **estimate_options)
     except lc.InvalidOptionError:
         pass
     else:
         raise RuntimeError("oversized detail capacity was admitted")
 
     split_plans = getattr(schema, "_plans", None)
+    if split_plans is None and hasattr(schema, "_wire"):
+        # 0.13 keeps a plan cache per lowered wire mode.
+        split_plans = schema._wire(schema._preferred_mode).plans
     retained = None
     if split_plans is not None:
         entries = split_plans._plans

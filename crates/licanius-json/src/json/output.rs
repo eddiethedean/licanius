@@ -13,6 +13,62 @@ use super::schema::OutputValue;
 
 const CACHED_TEXT_BYTES: usize = 32;
 
+// The accounted output sizes of `licanius_api._output`. Native charging omits
+// key bytes, which depend on the requested names, so it never exceeds the
+// exact charge made when the result is copied for the caller.
+const LIST_BASE: usize = 64;
+const LIST_ITEM: usize = 8;
+const DICT_BASE: usize = 64;
+const DICT_FIELD: usize = 48;
+const SMALL_SCALAR: usize = 32;
+const TEMPORAL: usize = 64;
+const DECIMAL: usize = 128;
+const TEXT_BASE: usize = 64;
+
+/// A running least-output charge, checked against `max_output_bytes` as the
+/// output grows so a large result stops before it is fully built.
+pub(super) struct OutputCharge {
+    used: Cell<usize>,
+    limit: Option<usize>,
+}
+
+impl OutputCharge {
+    pub(super) fn new(limit: Option<usize>) -> Self {
+        Self {
+            used: Cell::new(0),
+            limit,
+        }
+    }
+
+    #[inline(always)]
+    fn add(&self, bytes: usize) {
+        if self.limit.is_some() {
+            self.used.set(self.used.get().saturating_add(bytes));
+        }
+    }
+
+    #[inline(always)]
+    fn charge(&self, py: Python<'_>, bytes: usize) -> PyResult<()> {
+        self.add(bytes);
+        match self.limit {
+            Some(limit) if self.used.get() > limit => {
+                Err(crate::errors::InputLimit::OutputBytes.exceeded(py, limit))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+#[inline(always)]
+fn leaf_cost(value: &OutputValue<'_>) -> usize {
+    match value {
+        OutputValue::Null | OutputValue::Scalar(_) => SMALL_SCALAR,
+        OutputValue::Text(text) => TEXT_BASE + text.len(),
+        OutputValue::Rich(licanius_core::text_conversion::RichValue::Decimal { .. }) => DECIMAL,
+        OutputValue::Rich(_) => TEMPORAL,
+    }
+}
+
 struct CachedText {
     bytes: [u8; CACHED_TEXT_BYTES],
     len: usize,
@@ -178,6 +234,7 @@ pub(super) struct JsonOutputBuilder<'py> {
     rows: Option<Bound<'py, PyList>>,
     values: Vec<Option<Py<PyAny>>>,
     cache: OutputTextCache,
+    charge: OutputCharge,
 }
 
 impl<'py> JsonOutputBuilder<'py> {
@@ -193,15 +250,19 @@ impl<'py> JsonOutputBuilder<'py> {
     pub(super) fn new(
         py: Python<'py>,
         fields: usize,
+        max_output_bytes: Option<usize>,
     ) -> Result<Self, std::collections::TryReserveError> {
         let mut values = Vec::new();
         values.try_reserve_exact(fields)?;
         values.resize_with(fields, || None);
+        let charge = OutputCharge::new(max_output_bytes);
+        charge.add(LIST_BASE);
         Ok(Self {
             py,
             rows: Some(PyList::empty(py)),
             values,
             cache: OutputTextCache::default(),
+            charge,
         })
     }
 
@@ -210,6 +271,9 @@ impl<'py> JsonOutputBuilder<'py> {
             .values
             .get_mut(index)
             .ok_or_else(|| crate::errors::internal_error("invalid JSON output field"))?;
+        if self.rows.is_some() {
+            self.charge.charge(self.py, leaf_cost(&value))?;
+        }
         *slot = Some(match value {
             OutputValue::Null => self.py.None(),
             OutputValue::Text(text) => self.cache.box_text(self.py, text)?,
@@ -224,6 +288,10 @@ impl<'py> JsonOutputBuilder<'py> {
             .rows
             .as_ref()
             .ok_or_else(|| crate::errors::internal_error("JSON output was discarded"))?;
+        self.charge.charge(
+            self.py,
+            DICT_BASE + DICT_FIELD * field_keys.len() + LIST_ITEM,
+        )?;
         let dictionary = PyDict::new(self.py);
         for (key, value) in field_keys.iter().zip(&mut self.values) {
             let value = value.take().ok_or_else(|| {
@@ -272,7 +340,15 @@ pub(super) struct PythonOutput<'py, 'schema, const SLOTS: usize>(
     pub(super) Python<'py>,
     pub(super) &'schema [Py<PyString>],
     pub(super) NestedOutputCache<SLOTS>,
+    pub(super) OutputCharge,
 );
+
+impl<const SLOTS: usize> PythonOutput<'_, '_, SLOTS> {
+    /// Charge the result list itself.
+    pub(super) fn start(&self) {
+        self.3.add(LIST_BASE);
+    }
+}
 
 impl<'py, const SLOTS: usize> Output for PythonOutput<'py, '_, SLOTS> {
     const MATCH_ORDERED_PREFIXES: bool = true;
@@ -282,10 +358,13 @@ impl<'py, const SLOTS: usize> Output for PythonOutput<'py, '_, SLOTS> {
     type Error = PyErr;
 
     fn object(&self) -> Self::Object {
+        // Checked at the next fallible step.
+        self.3.add(DICT_BASE);
         PyDict::new(self.0)
     }
 
     fn list(&self) -> Self::List {
+        self.3.add(LIST_BASE);
         PyList::empty(self.0)
     }
 
@@ -298,16 +377,19 @@ impl<'py, const SLOTS: usize> Output for PythonOutput<'py, '_, SLOTS> {
     }
 
     fn append(&self, list: &Self::List, value: Self::Value) -> PyResult<()> {
+        self.3.charge(self.0, LIST_ITEM)?;
         list.append(value)
     }
 
     #[inline(always)]
     fn set(&self, object: &Self::Object, name_id: u32, value: Self::Value) -> PyResult<()> {
+        self.3.charge(self.0, DICT_FIELD)?;
         object.set_item(self.1[name_id as usize].bind(self.0), value)
     }
 
     #[inline(always)]
     fn leaf(&self, index: usize, leaf: OutputValue<'_>) -> PyResult<Self::Value> {
+        self.3.charge(self.0, leaf_cost(&leaf))?;
         match leaf {
             OutputValue::Null => Ok(self.0.None().into_bound(self.0)),
             OutputValue::Rich(value) => crate::rich_text::box_rich(self.0, value),
@@ -321,6 +403,7 @@ impl<'py, const SLOTS: usize> Output for PythonOutput<'py, '_, SLOTS> {
 
     #[cold]
     fn decoded_text(&self, index: usize, bytes: &[u8]) -> PyResult<Option<Self::Value>> {
+        self.3.charge(self.0, TEXT_BASE + bytes.len())?;
         self.2.text(self.0, index, bytes).map(Some)
     }
 
@@ -334,7 +417,10 @@ impl<'py, const SLOTS: usize> Output for PythonOutput<'py, '_, SLOTS> {
         // Full cache hits equal previously validated bytes. Misses require a strict
         // UTF-8 decode. On malformed input, defer to the scalar error path for offsets.
         reader.try_decode_plain(nonempty, |bytes| match self.2.text(self.0, index, bytes) {
-            Ok(value) => Ok(Some(value)),
+            Ok(value) => {
+                self.3.charge(self.0, TEXT_BASE + bytes.len())?;
+                Ok(Some(value))
+            }
             Err(error)
                 if error.is_instance_of::<pyo3::exceptions::PyUnicodeDecodeError>(self.0) =>
             {

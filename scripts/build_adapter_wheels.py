@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @contextmanager
 def license_bundle(crate: Path) -> Iterator[None]:
-    """Include the shared notices in each independent native distribution."""
+    """Include the shared notices in each independent distribution built outside the root."""
     notices = crate / "LICENSES"
     shutil.copytree(ROOT / "LICENSES", notices)
     try:
@@ -99,13 +99,20 @@ def build(options: argparse.Namespace, output: Path) -> None:
                 sys.executable, "-m", "build", "--sdist", "--no-isolation",
                 "--outdir", str(output),
             ]
+            with license_bundle(ROOT / "api"):
+                subprocess.run(command, cwd=ROOT / "api", check=True)
+            subprocess.run(command, cwd=ROOT, check=True)
         else:
-            command = [
-                sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation",
-                "--wheel-dir", str(output), str(ROOT),
-            ]
-        subprocess.run(command, cwd=ROOT, check=True)
-
+            for project in (ROOT / "api", ROOT):
+                command = [
+                    sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation",
+                    "--wheel-dir", str(output), str(project),
+                ]
+                if project == ROOT:
+                    subprocess.run(command, cwd=ROOT, check=True)
+                    continue
+                with license_bundle(project):
+                    subprocess.run(command, cwd=ROOT, check=True)
 
 if __name__ == "__main__":
     main()

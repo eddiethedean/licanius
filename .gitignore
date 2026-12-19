@@ -19,3 +19,6 @@ benchmarks/results/
 
 /.license-refresh-*/
 /LICENSES/.license-refresh/
+api/build/
+api/*.egg-info/
+api/LICENSES/

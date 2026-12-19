@@ -10,6 +10,7 @@ pub mod estimate;
 pub mod exact_declarations;
 pub mod host;
 pub mod nested;
+pub mod output;
 pub mod protocol;
 pub mod report;
 pub mod rich_text;

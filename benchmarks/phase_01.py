@@ -8,6 +8,10 @@ measurements; they do not certify release gates on dedicated hardware.
 
 from __future__ import annotations
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 import gc
 import json
@@ -193,7 +197,7 @@ def main() -> None:
         compile_started = time.perf_counter_ns()
         compiled_schema = build_licanius_schema(nullable_salary)
         compile_ns = time.perf_counter_ns() - compile_started
-        check = lambda: compiled_schema.validate_many(table, max_errors=100).error_count
+        check = lambda: legacy(compiled_schema).validate_many(table, max_errors=100).error_count
         effective_threads = 1
 
     expected = expected_errors(args.rows, args.scenario)
@@ -244,7 +248,7 @@ def main() -> None:
 
         result["polars"] = pl.__version__
     if args.competitor == "licanius":
-        report = compiled_schema.validate_many(table, max_errors=100)
+        report = legacy(compiled_schema).validate_many(table, max_errors=100)
         result["managed_bytes"] = report.managed_bytes
         result["managed_capacities"] = dict(report.capacities)
 

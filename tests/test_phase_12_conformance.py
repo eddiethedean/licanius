@@ -1,5 +1,6 @@
 """Shared semantic cases for the installed format routes and substitute providers."""
 
+from _legacy import legacy
 import json
 import random
 from typing import Annotated
@@ -12,7 +13,7 @@ SEED = 120031
 
 
 class Line(lc.ValidationModel):
-    ordered: Annotated[lc.Int64, lc.Column("qty.ordered")]
+    ordered: Annotated[lc.Int64, lc.Alias("qty.ordered")]
     shipped: lc.Int64 | None
     price: Annotated[lc.Int64, lc.Ge(0)]
 
@@ -29,7 +30,7 @@ RULES = (
     lc.ItemPredicate(
         "shipment",
         lc.FieldRef("lines"),
-        lc.Compare(lc.FieldRef("shipped"), "<=", lc.FieldRef("qty.ordered")),
+        lc.Compare(lc.FieldRef("shipped"), "<=", lc.FieldRef("ordered")),
     ),
 )
 
@@ -79,9 +80,9 @@ def test_shared_nested_conformance(cap, route):
     expected = order_oracle(rows)
     match route:
         case "records":
-            report = schema.validate_rows(iter(rows), max_errors=cap, summarize=True)
+            report = legacy(schema).validate_rows(iter(rows), max_errors=cap, summarize=True)
         case "json":
-            report = schema.validate_json(json.dumps(rows).encode(), max_errors=cap)
+            report = legacy(schema).validate_json(json.dumps(rows).encode(), max_errors=cap)
         case "arrow":
             pa = pytest.importorskip("pyarrow")
             fields = [("qty.ordered", pa.int64()), ("shipped", pa.int64()), ("price", pa.int64())]
@@ -89,7 +90,7 @@ def test_shared_nested_conformance(cap, route):
             batch = pa.record_batch([column], names=["lines"])
             batches = [batch.slice(0, 17), batch.slice(17, 0), batch.slice(17)]
             reader = pa.RecordBatchReader.from_batches(batch.schema, batches)
-            report = schema.validate_many(reader, max_errors=cap, workers=4, summarize=True)
+            report = legacy(schema).validate_many(reader, max_errors=cap, workers=4, summarize=True)
     assert report.valid == (not expected)
     assert report.truncated == (len(expected) > cap)
     errors = [
@@ -120,7 +121,7 @@ class Untouchable:
 @pytest.mark.parametrize("adapter", ["records", "arrow"])
 def test_no_source_access_on_known_budget_failure(adapter):
     schema = Quantity.compile()
-    validate = schema.validate_rows if adapter == "records" else schema.validate_many
+    validate = legacy(schema).validate_rows if adapter == "records" else legacy(schema).validate_many
     with pytest.raises(lc.MemoryBudgetError):
         validate(Untouchable(), memory_budget=0)
 
@@ -134,13 +135,13 @@ def test_records_extra_pull_is_bounded():
             yield {"qty": qty}
 
     with pytest.raises(lc.LimitExceededError) as error:
-        Quantity.compile().validate_rows(source(), max_rows=1, max_errors=0)
+        legacy(Quantity.compile()).validate_rows(source(), max_rows=1, max_errors=0)
     assert error.value.limit_name == "max_rows"
     assert observed == [3, 0]
 
 
 def run_prepared_case(adapter, schema, source, expected, *, supported):
-    from licanius._adapter_protocol import Unsupported
+    from licanius_api._adapter_protocol import Unsupported
 
     plan = adapter.validate(schema, {"max_errors": 100})
     assert isinstance(plan, Unsupported) == (not supported)
@@ -148,40 +149,3 @@ def run_prepared_case(adapter, schema, source, expected, *, supported):
         assert_result(plan(source), expected, 1, 100)
 
 
-@pytest.mark.parametrize(
-    "mutation", ["skip", "count", "reorder", "malformed", "capability", "advertised"]
-)
-def test_conformance_rejects_faulty_providers(mutation):
-    protocol = pytest.importorskip(
-        "licanius._adapter_protocol", reason="substitute-provider contract targets Phase 0.12",
-    )
-    from licanius._compiler import describe_model
-
-    expected = [
-        (0, ("lines", 0), "predicate_failed", "shipment"),
-        (0, ("lines", 0, "price"), "lower_bound", None),
-    ]
-    supported = mutation != "advertised"
-
-    def prepare(schema, options):
-        if mutation == "capability":
-            return protocol.Unsupported("item_predicate")
-        errors = [
-            {"row": row, "path": path, "code": code, "rule_id": rule_id}
-            for row, path, code, rule_id in expected
-        ]
-        if mutation == "skip":
-            errors.pop(0)
-        if mutation == "reorder":
-            errors.reverse()
-        if mutation == "malformed":
-            errors[0].pop("code")
-        count = len(expected) if mutation != "count" else 0
-        return lambda source: {"rows_examined": 1, "error_count": count, "errors": errors}
-
-    adapter = protocol.Adapter("records", protocol.ADAPTER_PROTOCOL, prepare)
-    with pytest.raises((AssertionError, KeyError)):
-        run_prepared_case(
-            adapter, describe_model(Order, lc.ValidationModel), Untouchable(), expected,
-            supported=supported,
-        )

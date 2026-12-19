@@ -23,11 +23,11 @@ class Reading(lc.ValidationModel):
     value: Annotated[lc.UInt64, lc.Ge(1)]
 
 
-schema = Reading.compile()
-options = {"max_errors": 100, "workers": 1, "summarize": True}
+options = lc.ValidationOptions(max_errors=100, summarize=True)
 started = perf_counter_ns()
 values = pa.array([2] * 99_999 + [0], type=pa.uint64())
 table = pa.table({"value": values})
+reader = lc.arrow(table, workers=1)
 prepare_ns = perf_counter_ns() - started
 
 
@@ -42,21 +42,21 @@ def main():
         print("ready", flush=True)
         if input() != "start":
             raise SystemExit("Expected the sampler to release the ready process")
-        report = schema.validate_many(table, **options)
+        report = reader.validate(Reading, options=options)
         check_result(report)
-        print(json.dumps({"managed_bytes": report.managed_bytes}), flush=True)
+        print(json.dumps({"managed_bytes": report.workspace.managed_bytes}), flush=True)
         return
 
     for _ in range(2):
-        check_result(schema.validate_many(table, **options))
+        check_result(reader.validate(Reading, options=options))
     samples_ns = []
     for _ in range(5):
         started = perf_counter_ns()
-        report = schema.validate_many(table, **options)
+        report = reader.validate(Reading, options=options)
         samples_ns.append(perf_counter_ns() - started)
         check_result(report)
-        managed_bytes = report.managed_bytes
-        effective_workers = report.effective_workers
+        managed_bytes = report.workspace.managed_bytes
+        effective_workers = report.execution.effective_workers
         del report
 
     print(json.dumps({
@@ -66,7 +66,7 @@ def main():
         "platform": platform.platform(),
         "rows": table.num_rows,
         "schema": str(table.schema),
-        "options": options,
+        "options": {"max_errors": 100, "workers": 1, "summarize": True},
         "producer_buffer_bytes": table.get_total_buffer_size(),
         "prepare_ns": prepare_ns,
         "validation_ns": samples_ns,

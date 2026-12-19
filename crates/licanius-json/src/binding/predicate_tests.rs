@@ -83,8 +83,8 @@ fn schema(py: Python<'_>, names: &[String], distinct: bool) -> PyResult<JsonPlan
 
 fn assert_report(py: Python<'_>, report: &Py<PyTuple>) -> PyResult<()> {
     let report = report.bind(py);
-    assert_eq!(report.get_item(1)?.extract::<usize>()?, WIDTH + RULES);
-    let errors = report.get_item(2)?.cast_into::<PyTuple>()?;
+    assert_eq!(report.get_item(2)?.extract::<usize>()?, WIDTH + RULES);
+    let errors = report.get_item(3)?.cast_into::<PyTuple>()?;
     assert_eq!(errors.len(), CAP);
     Ok(())
 }
@@ -171,7 +171,7 @@ fn json_checks_long_text_once_when_compared_repeatedly_with_null() -> PyResult<(
             None,
             false,
         )?;
-        assert_eq!(report.bind(py).get_item(1)?.extract::<usize>()?, RULES);
+        assert_eq!(report.bind(py).get_item(2)?.extract::<usize>()?, RULES);
         assert_eq!(WORK.take().json_text_bytes, body.len());
         Ok(())
     })

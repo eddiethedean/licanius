@@ -1,5 +1,6 @@
 """Independent integer fixtures and C Data/C Stream handoff for Phase 0.8."""
 
+from _legacy import legacy
 from concurrent.futures import ThreadPoolExecutor
 import ctypes as c
 import os
@@ -13,6 +14,7 @@ from typing import Annotated
 import pytest
 
 import licanius as lc
+import licanius_arrow as lca
 from test_phase_08_rows import schema_for
 
 pa = pytest.importorskip("pyarrow")
@@ -76,9 +78,9 @@ def details(report):
     return [(e.row, e.field_index, e.code, e.path, e.component) for e in report.errors]
 
 
-class Entry(lc.ValidationModel):
+class Entry(lca.Model):
     posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))]
-    amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
+    amount: Annotated[Decimal, lca.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
 
 
 def ledger(ticks, amounts):
@@ -95,8 +97,8 @@ def test_installed_ledger_and_both_protocols(protocol, cap):
     batch = ledger([0, 0, -1, 1], [125, 125, 3, 2]).slice(1)
     empty = batch.slice(0, 0)
     source = source_for(protocol, [batch] if protocol == "array" else [batch.slice(0, 1), empty, batch.slice(1)])
-    plan = schema.estimate_workspace(mode="arrow", max_errors=cap, summarize=True)
-    report = schema.validate_many(source, max_errors=cap, summarize=True, memory_budget=plan.required_bytes)
+    plan = legacy(schema).estimate_workspace(mode="arrow", max_errors=cap, summarize=True)
+    report = legacy(schema).validate_many(source, max_errors=cap, summarize=True, memory_budget=plan.required_bytes)
     assert report.rows_examined == report.error_count == 3
     assert report.managed_bytes == plan.required_bytes == sum(dict(report.capacities).values())
     assert details(report) == [
@@ -109,7 +111,7 @@ def test_installed_ledger_and_both_protocols(protocol, cap):
     ]
     expect_releases(source, 1 if protocol == "array" else 3)
     for public in (batch, pa.Table.from_batches([empty, batch]), pa.RecordBatchReader.from_batches(batch.schema, [batch])):
-        assert details(schema.validate_many(public, max_errors=cap)) == details(report)
+        assert details(legacy(schema).validate_many(public, max_errors=cap)) == details(report)
 
 
 @pytest.mark.parametrize("protocol", ["array", "stream"])
@@ -140,8 +142,8 @@ def test_native_temporal_domains(protocol, kind, ticks, format_type, width, fail
     array = arrow_bytes(format_type, ticks, width)
     batch = pa.record_batch([array], names=["value"])
     source = source_for(protocol, [batch])
-    assert schema.check_schema(batch.schema).valid
-    report = schema.validate_many(source)
+    assert legacy(schema).check_schema(batch.schema).valid
+    report = legacy(schema).validate_many(source)
     assert details(report) == [(i, 0, "out_of_range", (), None) for i in failures]
     assert array.buffers()[1].to_pybytes() == b"".join(tick.to_bytes(width, sys.byteorder, signed=True) for tick in ticks)
     expect_releases(source, 1)
@@ -160,7 +162,7 @@ def test_decimals_against_signed_integer_oracle(protocol, width, precision, scal
         (1 << (width - 1)) - 1, low, low + 1, high, high - 1, member, member - 1,
     ] + [rng.randrange(-limit - 10, limit + 10) for _ in range(83)]
     validity = [i % 9 != 7 for i in range(len(values))]
-    marker = getattr(lc, f"Decimal{width}")(precision, scale)
+    marker = getattr(lca, f"Decimal{width}")(precision, scale)
     schema = schema_for(Annotated[
         Decimal, marker, lc.Range(lc.Coefficient(low), lc.Coefficient(high)),
         lc.Ne(lc.Coefficient(0)), lc.MultipleOf(lc.Coefficient(5)), lc.OneOf(lc.Coefficient(member)),
@@ -190,10 +192,10 @@ def test_decimals_against_signed_integer_oracle(protocol, width, precision, scal
         report_expected.append((i, 0, code, (), None))
     batch = pa.record_batch([array], names=["value"])
     source = source_for(protocol, [batch])
-    report = schema.validate_many(source)
+    report = legacy(schema).validate_many(source)
     assert report.error_count == len(report_expected)
     assert details(report) == report_expected
-    assert schema.check_schema(batch.schema).valid
+    assert legacy(schema).check_schema(batch.schema).valid
     expect_releases(source, 1)
 
 
@@ -231,10 +233,10 @@ def test_interval_layouts_and_exact_component_order(protocol, kind, tag, parts, 
             child(_CArrowSchema.from_address(GET_POINTER(capsule, b"arrow_schema")), 0).format = c.addressof(self.tag)
             return capsule
 
-    assert schema.check_schema(Metadata()).valid
+    assert legacy(schema).check_schema(Metadata()).valid
     source = source_for(protocol, [batch], patch_schema=lambda root: replace_format(child(root, 0), tag))
-    arrow_report = schema.validate_many(source)
-    row_report = schema.validate_rows([{"value": kind(*part)} for part in parts])
+    arrow_report = legacy(schema).validate_many(source)
+    row_report = legacy(schema).validate_rows([{"value": kind(*part)} for part in parts])
     wanted = [(i, 0, "lower_bound", (), name) for i in failures]
     assert details(arrow_report) == details(row_report) == wanted
     expect_releases(source, 1)
@@ -242,11 +244,11 @@ def test_interval_layouts_and_exact_component_order(protocol, kind, tag, parts, 
 
 @pytest.mark.parametrize("protocol", ["array", "stream"])
 def test_nested_decimal_scale_paths_and_unreachable_slots(protocol):
-    class Exact(lc.ValidationModel):
-        amount: Annotated[Decimal, lc.Decimal256(76, 256)]
+    class Exact(lca.Model):
+        amount: Annotated[Decimal, lca.Decimal256(76, 256)]
         instant: Annotated[datetime, lc.Timestamp("ns"), lc.Ge(lc.Ticks(0))]
 
-    class Journal(lc.ValidationModel):
+    class Journal(lca.Model):
         entries: Annotated[list[Exact], lc.MaxLength(1)] | None
 
     amounts = [1, 10**76, 1, 10**76]
@@ -258,14 +260,14 @@ def test_nested_decimal_scale_paths_and_unreachable_slots(protocol):
     batch = pa.record_batch([lists], names=["entries"]).slice(1)
     schema = Journal.compile()
     source = source_for(protocol, [batch])
-    report = schema.validate_many(source, workers=8, summarize=True)
+    report = legacy(schema).validate_many(source, workers=8, summarize=True)
     assert report.effective_workers == 1
     assert details(report) == [
         (0, 0, "max_length", ("entries",), None),
         (0, 0, "out_of_range", ("entries", 0, "amount"), None),
         (0, 0, "lower_bound", ("entries", 0, "instant"), None),
     ]
-    row_reports = schema.validate_rows([{
+    row_reports = legacy(schema).validate_rows([{
         "entries": [
             {"amount": Decimal((0, (1,) + (0,) * 76, -256)), "instant": datetime(1969, 12, 31, 23, 59, 59, 999999)},
             {"amount": Decimal("1e-256"), "instant": datetime(1970, 1, 1, 0, 0, 0, 1)},
@@ -278,12 +280,12 @@ def test_nested_decimal_scale_paths_and_unreachable_slots(protocol):
     wrong_entries = pa.StructArray.from_arrays([wrong_decimals, ticks], names=["amount", "instant"])
     wrong_lists = pa.ListArray.from_arrays(pa.array([0, 4], type=pa.int32()), wrong_entries)
     wrong = pa.record_batch([wrong_lists], names=["entries"])
-    mismatch = schema.check_schema(wrong.schema)
+    mismatch = legacy(schema).check_schema(wrong.schema)
     issue, = mismatch.issues
     assert issue.code == "physical_type"
     assert "Decimal256(76, 256)" in issue.expected_type and "Decimal256(76, 0)" in issue.actual_type
     with pytest.raises(lc.SchemaMismatchError) as caught:
-        schema.validate_many(source_for(protocol, [wrong]))
+        legacy(schema).validate_many(source_for(protocol, [wrong]))
     assert caught.value.report == mismatch
 
 
@@ -298,14 +300,14 @@ def test_exact_metadata_mismatch_before_pulling_rows(protocol, actual):
     batch = pa.record_batch([
         pa.array([], type=actual), pa.array([], type=pa.decimal256(76, 2)),
     ], names=["posted", "amount"])
-    expected = schema.check_schema(batch.schema)
+    expected = legacy(schema).check_schema(batch.schema)
     issue, = expected.issues
     assert (issue.code, issue.declaration_index) == ("physical_type", 0)
     assert issue.expected_type == 'Timestamp(ns, timezone="UTC")'
     assert len(issue.actual_type.encode()) <= 128
     source = source_for(protocol, [batch])
     with pytest.raises(lc.SchemaMismatchError) as caught:
-        schema.validate_many(source)
+        legacy(schema).validate_many(source)
     assert caught.value.report == expected
     if protocol == "stream":
         assert source.pulls == 0
@@ -315,11 +317,11 @@ def test_exact_metadata_mismatch_before_pulling_rows(protocol, actual):
 def test_date_alias_hint_and_domain_parity():
     wrong = pa.schema([("value", pa.date64())])
     alias, explicit = schema_for(date), schema_for(lc.Date32)
-    assert alias.estimate_workspace(mode="arrow") == explicit.estimate_workspace(mode="arrow")
-    assert alias.check_schema(wrong).issues[0].annotation_alias == "date"
-    assert explicit.check_schema(wrong).issues[0].annotation_alias is None
+    assert legacy(alias).estimate_workspace(mode="arrow") == legacy(explicit).estimate_workspace(mode="arrow")
+    assert legacy(alias).check_schema(wrong).issues[0].annotation_alias == "date"
+    assert legacy(explicit).check_schema(wrong).issues[0].annotation_alias is None
     batch = pa.record_batch([pa.array([date(2000, 2, 29)], type=pa.date32())], names=["value"])
-    assert alias.validate_many(batch) == explicit.validate_many(batch)
+    assert legacy(alias).validate_many(batch) == legacy(explicit).validate_many(batch)
 
 
 @pytest.mark.parametrize("protocol", ["array", "stream"])
@@ -348,7 +350,7 @@ def test_malformed_storage_fails_closed(protocol, cap, defect):
                if defect == "format" else {"patch_batch": patch})
     source = source_for(protocol, [batch], **patches)
     with pytest.raises(lc.UnsupportedInputError) as error:
-        schema.validate_many(source, max_errors=cap)
+        legacy(schema).validate_many(source, max_errors=cap)
     assert type(error.value) is lc.UnsupportedInputError
     expect_releases(source, 0 if protocol == "stream" and defect == "format" else 1)
 
@@ -367,13 +369,13 @@ def test_late_stream_failures_limit_and_dual_exporter():
             pytest.fail("dual exporter must not fall back to the array path")
 
     with pytest.raises(lc.UnsupportedInputError):
-        schema.validate_many(Dual(), max_errors=1)
+        legacy(schema).validate_many(Dual(), max_errors=1)
     expect_releases(source, 2)
     assert source.pulls == 2
 
     source = StreamOnly([batch, batch])
     with pytest.raises(lc.LimitExceededError):
-        schema.validate_many(source, max_batches=1)
+        legacy(schema).validate_many(source, max_batches=1)
     expect_releases(source, 2)
 
     source = StreamOnly([batch, batch])
@@ -389,7 +391,7 @@ def test_late_stream_failures_limit_and_dual_exporter():
     source.callbacks.append(fail)
     raw.get_next = c.cast(fail, c.c_void_p).value
     with pytest.raises(lc.ProducerError):
-        schema.validate_many(source, max_errors=1)
+        legacy(schema).validate_many(source, max_errors=1)
     expect_releases(source, 1)
 
 
@@ -405,8 +407,8 @@ def test_slices_parallel_prefix_caps_and_concurrent_calls():
     ) if i % divisor == 0]
     for workers in (1, 2, 4, 8):
         for cap in (0, 1, 100, 1024, 1025):
-            plan = schema.estimate_workspace(mode="arrow", workers=workers, max_errors=cap, summarize=True)
-            report = schema.validate_many(data, workers=workers, summarize=True, max_errors=cap,
+            plan = legacy(schema).estimate_workspace(mode="arrow", workers=workers, max_errors=cap, summarize=True)
+            report = legacy(schema).validate_many(data, workers=workers, summarize=True, max_errors=cap,
                                           memory_budget=plan.required_bytes)
             assert report.error_count == len(expected)
             assert details(report) == expected[:cap]
@@ -416,36 +418,36 @@ def test_slices_parallel_prefix_caps_and_concurrent_calls():
 
     validity = [i % 3 != 0 for i in range(90)]
     amounts = arrow_bytes(pa.decimal256(76, 2), [1] * 90, 32, validity)
-    decimal_only = schema_for(Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))] | None)
+    decimal_only = schema_for(Annotated[Decimal, lca.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))] | None)
     with ThreadPoolExecutor(max_workers=4) as executor:
         def sample(offset):
             batch = pa.record_batch([amounts.slice(offset, 20)], names=["value"])
-            return offset, details(decimal_only.validate_many(batch, max_errors=100))
+            return offset, details(legacy(decimal_only).validate_many(batch, max_errors=100))
 
         for offset, result in executor.map(sample, range(64)):
             assert result == [(i, 0, "not_multiple_of", (), None) for i in range(20) if validity[offset + i]]
 
 
 def test_mixed_encoded_sibling_and_budget_before_export():
-    class Mixed(lc.ValidationModel):
+    class Mixed(lca.Model):
         date: date
-        name_id: Annotated[lc.Int64, lc.Dictionary(lc.Int16), lc.Ge(0)]
+        name_id: Annotated[lc.Int64, lca.Dictionary(lc.Int16), lc.Ge(0)]
 
     data = pa.record_batch([
         pa.array([date(2020, 1, 1)], type=pa.date32()),
         pa.DictionaryArray.from_arrays(pa.array([0], type=pa.int16()), pa.array([-1], type=pa.int64())),
     ], names=["date", "name_id"])
     schema = Mixed.compile()
-    plan = schema.estimate_workspace(mode="arrow")
+    plan = legacy(schema).estimate_workspace(mode="arrow")
 
     class Uncalled:
         def __arrow_c_array__(self):
             pytest.fail("source called before reservation")
 
     with pytest.raises(lc.MemoryBudgetError) as caught:
-        schema.validate_many(Uncalled(), memory_budget=plan.required_bytes - 1)
+        legacy(schema).validate_many(Uncalled(), memory_budget=plan.required_bytes - 1)
     assert caught.value.required_bytes == plan.required_bytes
-    assert details(schema.validate_many(data, memory_budget=plan.required_bytes)) == [
+    assert details(legacy(schema).validate_many(data, memory_budget=plan.required_bytes)) == [
         (0, 1, "lower_bound", (), None),
     ]
 
@@ -461,9 +463,9 @@ def test_decimal256_wide_divisor_and_adjacent_equality():
         arrow_bytes(pa.decimal256(76, 2), [boundary + i % 2 for i in range(len(values) + 1)], 32),
     ], names=["amount", "adjacent"])
 
-    class Exact(lc.ValidationModel):
-        amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(step))]
-        adjacent: Annotated[Decimal, lc.Decimal256(76, 2), lc.Eq(lc.Coefficient(boundary))]
+    class Exact(lca.Model):
+        amount: Annotated[Decimal, lca.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(step))]
+        adjacent: Annotated[Decimal, lca.Decimal256(76, 2), lc.Eq(lc.Coefficient(boundary))]
 
     expected = []
     for i, value in enumerate(values + [0]):
@@ -473,13 +475,13 @@ def test_decimal256_wide_divisor_and_adjacent_equality():
             expected.append((i, 1, "not_equal", (), None))
     for protocol in ("array", "stream"):
         source = source_for(protocol, [data])
-        actual = Exact.compile().validate_many(source, max_errors=200)
+        actual = legacy(Exact.compile()).validate_many(source, max_errors=200)
         assert details(actual) == expected
         expect_releases(source, 1)
 
 
 def test_component_is_retained_by_large_prefix_reconstruction():
-    class Period(lc.ValidationModel):
+    class Period(lca.Model):
         value: Annotated[lc.MonthDayNanoInterval, lc.Component("days", lc.Ge(0)),
                          lc.Component("nanoseconds", lc.Ge(0))]
 
@@ -489,7 +491,7 @@ def test_component_is_retained_by_large_prefix_reconstruction():
     batch = pa.record_batch([fixed_interval(lc.MonthDayNanoInterval, parts)], names=["value"])
     for cap in (1, 1024, 1025, 2200):
         source = ArrayOnly(batch, patch_schema=lambda root: replace_format(child(root, 0), b"tin"))
-        report = Period.compile().validate_many(source, max_errors=cap, workers=4, summarize=True)
+        report = legacy(Period.compile()).validate_many(source, max_errors=cap, workers=4, summarize=True)
         assert report.error_count == len(parts)
         assert details(report) == [
             (i, 0, "lower_bound", (), "nanoseconds" if i % 2 else "days")
@@ -541,7 +543,7 @@ def test_interruption_discards_findings_and_releases_acquired_batches():
         thread.start()
         assert ready.wait(timeout=5)
         with pytest.raises(KeyboardInterrupt):
-            schema.validate_many(source, max_errors=1)
+            legacy(schema).validate_many(source, max_errors=1)
     finally:
         sys.setswitchinterval(interval)
         thread.join(timeout=5)
@@ -558,7 +560,7 @@ def test_decimal256_divisibility_specializations(protocol, divisor, with_bounds)
     rules = [lc.MultipleOf(lc.Coefficient(divisor))]
     if with_bounds:
         rules += [lc.Ge(lc.Coefficient(lower)), lc.Le(lc.Coefficient(upper))]
-    schema = schema_for(Annotated[Decimal, lc.Decimal256(76, 2), *rules])
+    schema = schema_for(Annotated[Decimal, lca.Decimal256(76, 2), *rules])
     coefficients = [-2**255, -limit, -limit + 1, lower - 1, lower, 0,
                     upper, upper + 1, limit - 1, limit, 2**255 - 1]
     rng = random.Random(8001)
@@ -581,7 +583,7 @@ def test_decimal256_divisibility_specializations(protocol, divisor, with_bounds)
     arr = arrow_bytes(pa.decimal256(76, 2), [0, *coefficients], 32).slice(1)
     batch = pa.record_batch([arr], names=["value"])
     source = source_for(protocol, [batch])
-    report = schema.validate_many(source, max_errors=100)
+    report = legacy(schema).validate_many(source, max_errors=100)
     assert report.error_count == len(expected)
     assert details(report) == expected[:100]
     expect_releases(source, 1)
@@ -589,7 +591,7 @@ def test_decimal256_divisibility_specializations(protocol, divisor, with_bounds)
 
 @pytest.mark.parametrize("cap", [0, 1, 100, 1025])
 def test_sliced_tick_ranges_with_and_without_summary(cap):
-    class Ranges(lc.ValidationModel):
+    class Ranges(lca.Model):
         posted: Annotated[datetime, lc.Timestamp("ns"), lc.Ge(lc.Ticks(-5)), lc.Le(lc.Ticks(5))]
         elapsed: Annotated[timedelta, lc.Duration("ns"), lc.Ge(lc.Ticks(0))]
         unrestricted: Annotated[datetime, lc.Timestamp("ns")]
@@ -611,8 +613,8 @@ def test_sliced_tick_ranges_with_and_without_summary(cap):
     schema = Ranges.compile()
     for summarize in (False, True):
         source = source_for("stream", [batch.slice(0, 290), batch.slice(290, 0), batch.slice(290)])
-        estimate = schema.estimate_workspace(mode="arrow", max_errors=cap, summarize=summarize)
-        report = schema.validate_many(source, max_errors=cap, summarize=summarize,
+        estimate = legacy(schema).estimate_workspace(mode="arrow", max_errors=cap, summarize=summarize)
+        report = legacy(schema).validate_many(source, max_errors=cap, summarize=summarize,
                                       memory_budget=estimate.required_bytes)
         assert report.error_count == len(expected)
         assert details(report) == expected[:cap]

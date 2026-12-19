@@ -1,5 +1,9 @@
 """Run installed ordered Arrow benchmarks and sample worker RSS externally."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 import json
 import os
@@ -69,6 +73,7 @@ def measure(args):
     from typing import Annotated
 
     import licanius as lc
+    import licanius_arrow as lca
     import numpy as np
     import pyarrow as pa
 
@@ -90,10 +95,10 @@ def measure(args):
         sequence: lc.UInt64 | None
         cents: int | None
 
-    class DecimalEvent(lc.ValidationModel):
+    class DecimalEvent(lca.Model):
         group: lc.UInt64
         sequence: lc.UInt64
-        cents: Annotated[Decimal, lc.Decimal256(76, 2)]
+        cents: Annotated[Decimal, lca.Decimal256(76, 2)]
 
     class Payload(lc.ValidationModel):
         cents: int
@@ -191,7 +196,7 @@ def measure(args):
             return elapsed, None
         source = pa.RecordBatchReader.from_batches(records.schema, parts)
         start = time.perf_counter_ns()
-        report = schema.validate_many(source, max_errors=args.cap, workers=args.workers)
+        report = legacy(schema).validate_many(source, max_errors=args.cap, workers=args.workers)
         elapsed = time.perf_counter_ns() - start
         assert report.rows_examined == args.rows and report.error_count == expected_count
         assert report.valid == (expected_count == 0)

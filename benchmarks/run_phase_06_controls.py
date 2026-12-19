@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Release controls for raw JSON, typed peers, and inherited Python records."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from dataclasses import dataclass
 from functools import partial
@@ -79,7 +83,7 @@ def peer_decoder(engine):
             note: str
 
         adapter = pydantic.TypeAdapter(list[Order])
-        return adapter.validate_json, pydantic.ValidationError, pydantic.__version__
+        return legacy(adapter).validate_json, pydantic.ValidationError, pydantic.__version__
 
     import msgspec
 
@@ -178,9 +182,9 @@ def inherited_call(args, payload, case, expected):
     schema = json_bench.compile_schema(case.text_heavy)
     rows = json.loads(payload)
     if case.mode == "output":
-        call = partial(schema.coerce_rows, rows, max_errors=case.max_errors)
+        call = partial(legacy(schema).coerce_rows, rows, max_errors=case.max_errors)
     else:
-        call = partial(schema.validate_rows, rows, max_errors=case.max_errors,
+        call = partial(legacy(schema).validate_rows, rows, max_errors=case.max_errors,
                        coerce=case.mode == "coerce")
 
     def verify(result, *, full=False):

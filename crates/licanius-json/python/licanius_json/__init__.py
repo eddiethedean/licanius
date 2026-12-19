@@ -1,81 +1,14 @@
-"""Internal provider for raw UTF-8 JSON documents."""
+"""Licanius reader for UTF-8 JSON documents and the shared JSON format."""
 
-from functools import cache
-
-from . import _json_native as _native
-
-
-def _rejection(feature, path=None, rule_id=None):
-    return {"unsupported": feature, "path": path, "rule_id": rule_id}
+from licanius_api import JsonReader, JsonSettings, json
+from licanius_api import ValidationModel as _ValidationModel
+from licanius_api._canonical import JsonFormat
 
 
-def _plan(schema):
-    scalar = [dict(rule) if rule is not None else None for rule in schema.scalar_rules]
-    predicates = [
-        (rule_id, path, fail_null, list(steps))
-        for rule_id, path, fail_null, steps in schema.predicates
-    ]
-    return _native.JsonPlan(
-        schema.fields, schema.storage, scalar if any(scalar) else None, schema.nested_tree,
-        list(schema.exact_rules) if any(schema.exact_rules) else None, predicates or None,
-    )
+class Model(_ValidationModel):
+    """Base model for JSON-family declarations."""
+
+    __licanius_family_base__ = True
 
 
-def _prepare(schema, options, operation, coerce, get_plan):
-    if schema.dataset_rules:
-        return _rejection("ordered_dataset", rule_id=schema.dataset_rules[0][1])
-    plan = get_plan(schema)
-    rejection = plan.capability(coerce)
-    if rejection is not None:
-        feature, path = rejection
-        return _rejection(feature, tuple(path))
-    kwargs = dict(options)
-    method = getattr(plan, operation)
-
-    def run(*source):
-        try:
-            result = method(*source, **kwargs)
-        except MemoryError:
-            raise
-        except Exception as error:
-            return _native.failure_data(error)
-        if operation == "estimate_workspace":
-            return _native.workspace_data(result)
-        return result
-
-    return run
-
-
-class _Provider:
-    name = "json"
-    version = 1
-
-    def __init__(self, schema=None):
-        self._bound_plan = cache(lambda: _plan(schema)) if schema is not None else None
-
-    def bind_schema(self, schema):
-        return type(self)(schema)
-
-    def _get_plan(self, schema):
-        if self._bound_plan is not None:
-            return self._bound_plan()
-        return _plan(schema)
-
-    def retained_rule_bytes(self):
-        plan = self._bound_plan
-        if plan is None or plan.cache_info().currsize == 0:
-            return 0
-        return plan().retained_rule_bytes
-
-    def validate(self, schema, options):
-        return _prepare(schema, options, "validate_json", options["coerce"], self._get_plan)
-
-    def coerce(self, schema, options):
-        return _prepare(schema, options, "coerce_json", True, self._get_plan)
-
-    def estimate_workspace(self, schema, options):
-        json_options = {key: options[key] for key in ("mode", "max_errors", "large_string_cache")}
-        return _prepare(schema, json_options, "estimate_workspace", options["mode"] != "json", self._get_plan)
-
-
-ADAPTER = _Provider()
+__all__ = ["JsonFormat", "JsonReader", "JsonSettings", "Model", "json"]

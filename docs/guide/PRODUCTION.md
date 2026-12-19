@@ -5,7 +5,7 @@ Use a compiled schema for repeated calls over matching data. Decide what your pi
 ## Choose a workspace budget
 
 1. Pick the input path, diagnostic cap, summary setting, and Arrow worker ceiling. `max_errors=0` keeps exact counts without detailed samples. Use `summarize=True` on Python record and Arrow calls when you need counts by field and code.
-2. Estimate the matching workspace with those options. Pass a per-call `memory_budget` in bytes. Check `report.managed_bytes` and `report.capacities` on representative inputs. Arrow compatibility diagnostics can require additional managed capacity after export.
+2. Estimate the matching workspace with those options. Pass a per-call `max_workspace_bytes` in bytes. Check `report.workspace.managed_bytes` and `report.workspace.categories` on representative inputs. Arrow compatibility diagnostics can require additional managed capacity after export.
 3. Allow separately for compiled schemas, producer buffers and realignment, Python objects, and retained normalized output. Measure process RSS with representative source and result lifetimes.
 4. Cap concurrent calls in the application. Four simultaneous calls each given a 16 MiB native budget can account for up to 64 MiB of managed workspace, plus the separate memory above. Account for concurrent worker requests on flat Arrow calls. Nested Arrow, ordered dataset and JSON scans are serial.
 
@@ -21,7 +21,7 @@ Set wall-clock deadlines on any reader or callback that can block. The validatio
 
 Use CPU Arrow exporters you trust. Keep values, offsets, validity buffers, and writable aliases stable throughout validation. Use the same immutability rule for Python records. [Arrow ownership](ARROW.md#input-and-ownership) · [Security policy](../../SECURITY.md)
 
-With `coerce_arrow_text`, unmapped columns can share the source storage. Keep that storage and all writable aliases stable until every sharing output view is released, including chunks or slices that outlive the result table. Keep the owner alive and coordinate access to shared NumPy or native storage over that lifetime. A small view can pin a larger source allocation. Include pinned bytes in the pipeline's memory budget alongside converted output and managed workspace. [Arrow text output limits](RESOURCES.md#arrow-text-output-limits)
+With `lc.arrow(source, text_sources=...).normalize(Model, coerce=True)`, unmapped columns can share the source storage. Keep that storage and all writable aliases stable until every sharing output view is released, including chunks or slices that outlive the result table. Keep the owner alive and coordinate access to shared NumPy or native storage over that lifetime. A small view can pin a larger source allocation. Include pinned bytes in the pipeline's memory budget alongside converted output and managed workspace. [Arrow text output limits](RESOURCES.md#output-limits)
 
 ## Log report metadata
 
@@ -48,7 +48,7 @@ class Order(lc.ValidationModel):
 
 schema = Order.compile()
 max_errors = 2
-workspace = schema.estimate_workspace(mode="json", max_errors=max_errors)
+workspace = lc.json(b'[]').estimate_workspace(schema, options=lc.ValidationOptions(max_errors=max_errors))
 
 
 def validate_file(path, *, max_input_bytes=1024, max_rows=100,
@@ -63,9 +63,7 @@ def validate_file(path, *, max_input_bytes=1024, max_rows=100,
     if len(payload) > max_input_bytes:
         return "reject", {"reason": "input_bytes"}
     try:
-        report = schema.validate_json(
-            payload, max_errors=max_errors, max_rows=max_rows, memory_budget=memory_budget,
-        )
+        report = lc.json(payload, max_rows=max_rows).validate(schema, options=lc.ValidationOptions(max_errors=max_errors, max_workspace_bytes=memory_budget))
     except lc.JsonDocumentError as exc:
         return "quarantine", {"reason": exc.code, "offset": exc.byte_offset}
     except lc.LimitExceededError as exc:
@@ -77,7 +75,7 @@ def validate_file(path, *, max_input_bytes=1024, max_rows=100,
         "rows": report.rows_examined,
         "issues": report.error_count,
         "truncated": report.truncated,
-        "managed_bytes": report.managed_bytes,
+        "managed_bytes": report.workspace.managed_bytes,
     }
     return ("accept" if report.valid else "quarantine"), metrics
 

@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 """Benchmark installed Phase 0.8 wheels with independent exact-value oracles."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
+try:
+    from benchmarks.benchmark_wheels import prepared_rule_bytes
+except ImportError:  # Run as a script from the benchmarks directory.
+    from benchmark_wheels import prepared_rule_bytes
 import argparse
 from datetime import datetime, time, timedelta, timezone
 from dataclasses import fields, is_dataclass
@@ -81,7 +89,7 @@ def oracle(codes):
 
 def record_workspace(workspace, schema, mode, max_errors=CAP):
     if workspace is not None:
-        estimate = schema.estimate_workspace(mode=mode, max_errors=max_errors)
+        estimate = legacy(schema).estimate_workspace(mode=mode, max_errors=max_errors)
         workspace.update(
             workspace_estimate_bytes=estimate.required_bytes,
             workspace_estimate_categories=dict(estimate.categories),
@@ -99,7 +107,7 @@ def case_control(name, *, workspace=None):
         expected = (rows, 0, []) if rows == 5_000_000 else (rows, rows * 3, [
             [cell // 3, cell % 3, "lower_bound", [], None] for cell in range(CAP)
         ])
-        return lambda: schema.validate_many(data, workers=1, max_errors=CAP), expected, data.nbytes
+        return lambda: legacy(schema).validate_many(data, workers=1, max_errors=CAP), expected, data.nbytes
 
     from phase_07_models import Order
     from run_phase_07 import Case, arrow_input, expected_findings, write_payload
@@ -115,18 +123,20 @@ def case_control(name, *, workspace=None):
     ])
     if arrow:
         data = arrow_input(case)
-        return lambda: schema.validate_many(data, workers=1, max_errors=CAP), expected, data.nbytes
+        return lambda: legacy(schema).validate_many(data, workers=1, max_errors=CAP), expected, data.nbytes
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "orders.json"
         write_payload(path, case)
         data = path.read_bytes()
-    return lambda: schema.validate_json(data, max_errors=CAP), expected, len(data)
+    return lambda: legacy(schema).validate_json(data, max_errors=CAP), expected, len(data)
 
 
 def ledger_case(name, lc, pa, np, *, profile=False, workspace=None):
-    class Entry(lc.ValidationModel):
+    import licanius_arrow as lca
+
+    class Entry(lca.Model):
         posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))]
-        amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
+        amount: Annotated[Decimal, lca.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
 
     if name == "compile-fresh":
         def compile_fresh():
@@ -154,9 +164,9 @@ def ledger_case(name, lc, pa, np, *, profile=False, workspace=None):
     valid = indexes % 3 != 0 if nulls else None
     schema = Entry.compile()
     if nulls:
-        class NullableLedger(lc.ValidationModel):
+        class NullableLedger(lca.Model):
             posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))] | None
-            amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))] | None
+            amount: Annotated[Decimal, lca.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))] | None
 
         schema = NullableLedger.compile()
     nested = name == "ledger-nested"
@@ -180,7 +190,7 @@ def ledger_case(name, lc, pa, np, *, profile=False, workspace=None):
         data = [{"posted": epoch + timedelta(microseconds=int(tick) // 1000),
                  "amount": Decimal((0, tuple(map(int, str(amount))), -2))}
                 for tick, amount in zip(ticks, amounts)]
-        return lambda: schema.validate_rows(data, max_errors=CAP), expected, None
+        return lambda: legacy(schema).validate_rows(data, max_errors=CAP), expected, None
     offset = int(name == "ledger-sliced")
     if offset:
         ticks = np.insert(ticks, 0, 0)
@@ -203,7 +213,7 @@ def ledger_case(name, lc, pa, np, *, profile=False, workspace=None):
     record_workspace(workspace, schema, "arrow")
     if profile:
         return memory_profile(pa, schema, data, expected)
-    return lambda: schema.validate_many(data, workers=1, max_errors=CAP), expected, data.nbytes
+    return lambda: legacy(schema).validate_many(data, workers=1, max_errors=CAP), expected, data.nbytes
 
 
 def memory_profile(pa, schema, batch, expected):
@@ -214,7 +224,7 @@ def memory_profile(pa, schema, batch, expected):
     array = pa.RecordBatch._import_from_c_capsule(*batch.__arrow_c_array__())
     stream = pa.RecordBatchReader.from_stream(batch).read_next_batch()
     require(addresses(array) == addresses(stream) == original, "ledger exporter value buffers")
-    report, rss = rss_sample(lambda: schema.validate_many(batch, workers=1, max_errors=CAP))
+    report, rss = rss_sample(lambda: legacy(schema).validate_many(batch, workers=1, max_errors=CAP))
     require(public_result(report) == expected, "profiled ledger")
 
     visited = set()
@@ -237,7 +247,7 @@ def memory_profile(pa, schema, batch, expected):
         "producer_array_values_shared": addresses(array) == original,
         "producer_stream_values_shared": addresses(stream) == original,
         "logical_value_bytes": batch.nbytes,
-        "retained_prepared_rule_bytes": schema._native_schema.prepared_scalar_bytes,
+        "retained_prepared_rule_bytes": prepared_rule_bytes(schema),
         "reachable_python_report_bytes": reachable_size(report),
         "rss": rss,
     }
@@ -255,7 +265,7 @@ def scalar_cases(name, lc, pa, np, *, workspace=None):
         schema = Window.compile()
         record_workspace(workspace, schema, "arrow")
         expected = summarize(ROWS, [[i, 0, "lower_bound", [], "days"] for i in range(999, ROWS, 1000)])
-        return lambda: schema.validate_many(data, max_errors=CAP), expected, data.nbytes
+        return lambda: legacy(schema).validate_many(data, max_errors=CAP), expected, data.nbytes
     kind, *unit, mode = name.split("-")
     if kind.startswith("decimal"):
         bits = int(kind.removeprefix("decimal"))
@@ -297,7 +307,7 @@ def scalar_cases(name, lc, pa, np, *, workspace=None):
     data = pa.record_batch([values], names=["value"])
     schema = type("ExactColumn", (lc.ValidationModel,), {"__annotations__": {"value": annotation}}).compile()
     record_workspace(workspace, schema, "arrow")
-    return lambda: schema.validate_many(data, max_errors=CAP), summarize(ROWS, oracle((code,) for code in codes)), data.nbytes
+    return lambda: legacy(schema).validate_many(data, max_errors=CAP), summarize(ROWS, oracle((code,) for code in codes)), data.nbytes
 
 
 def rss_sample(call):

@@ -1,0 +1,226 @@
+# Private catalog of report definitions and reportable findings.
+#
+# scripts/generate_catalog.py checks this file and writes
+# api/licanius_api/_generated.py. Readers and builds never read it at runtime.
+
+[report]
+operations = ["validate", "normalize", "check_schema"]
+statuses = ["valid", "invalid", "unsupported"]
+stages = ["metadata", "data"]
+
+[scopes]
+schema = "metadata"
+row = "data"
+field = "data"
+item = "data"
+dataset = "data"
+
+# `unstaged` is a private key for an absent stage. It never becomes a member.
+[outcomes.validate]
+metadata = ["invalid"]
+data = ["valid", "invalid"]
+unstaged = ["unsupported"]
+
+[outcomes.normalize]
+metadata = ["invalid"]
+data = ["valid", "invalid"]
+unstaged = ["unsupported"]
+
+[outcomes.check_schema]
+metadata = ["valid", "invalid"]
+unstaged = ["unsupported"]
+
+# Each code declares one bit per summary owner and its permitted uses.
+# `message` is the generic sentence. `recipe` selects a closed formatter that
+# may use a bounded, typed rule description; it falls back to `message`.
+
+[diagnostics.null_not_allowed]
+bits = { field = 0 }
+uses = [{ scope = "field", owner = "field", message = "Null is not allowed." }]
+
+[diagnostics.non_finite]
+bits = { field = 1 }
+uses = [{ scope = "field", owner = "field", message = "Value must be finite." }]
+
+[diagnostics.lower_bound]
+bits = { field = 2 }
+uses = [{ scope = "field", owner = "field", message = "Value does not meet the lower bound.", recipe = "lower" }]
+
+[diagnostics.upper_bound]
+bits = { field = 3 }
+uses = [{ scope = "field", owner = "field", message = "Value does not meet the upper bound.", recipe = "upper" }]
+
+[diagnostics.not_equal]
+bits = { field = 4 }
+uses = [{ scope = "field", owner = "field", message = "Value does not match the required value." }]
+
+[diagnostics.forbidden_value]
+bits = { field = 5 }
+uses = [{ scope = "field", owner = "field", message = "This value is forbidden." }]
+
+[diagnostics.not_multiple_of]
+bits = { field = 6 }
+uses = [{ scope = "field", owner = "field", message = "Value does not meet the divisibility requirement.", recipe = "multiple" }]
+
+[diagnostics.type_mismatch]
+bits = { field = 7 }
+uses = [{ scope = "field", owner = "field", message = "Value has the wrong type.", recipe = "types" }]
+
+[diagnostics.out_of_range]
+bits = { field = 8 }
+uses = [{ scope = "field", owner = "field", message = "Value is outside the representable range." }]
+
+[diagnostics.invalid_token]
+bits = { field = 9 }
+uses = [{ scope = "field", owner = "field", message = "Value cannot be converted." }]
+
+[diagnostics.precision_loss]
+bits = { field = 10 }
+uses = [{ scope = "field", owner = "field", message = "Value cannot be represented without losing precision." }]
+
+[diagnostics.missing_field]
+bits = { field = 11 }
+uses = [
+  { scope = "field", owner = "field", message = "Required field is missing." },
+  { scope = "schema", owner = "field", message = "Required column is missing." },
+]
+
+[diagnostics.invalid_row]
+bits = { unbound = 59 }
+uses = [{ scope = "row", owner = "unbound", message = "Expected a record." }]
+
+[diagnostics.extra_field]
+bits = { unbound = 60 }
+uses = [
+  { scope = "row", owner = "unbound", message = "Field is not declared." },
+  { scope = "schema", owner = "unbound", message = "Column is not declared." },
+]
+
+[diagnostics.invalid_key]
+bits = { unbound = 61 }
+uses = [{ scope = "row", owner = "unbound", message = "Record keys must be strings." }]
+
+[diagnostics.invalid_unicode]
+bits = { field = 12 }
+uses = [{ scope = "field", owner = "field", message = "Text is not valid Unicode." }]
+
+[diagnostics.min_length]
+bits = { field = 13 }
+uses = [{ scope = "field", owner = "field", message = "Value is too short.", recipe = "min_length" }]
+
+[diagnostics.max_length]
+bits = { field = 14 }
+uses = [{ scope = "field", owner = "field", message = "Value is too long.", recipe = "max_length" }]
+
+[diagnostics.min_byte_length]
+bits = { field = 15 }
+uses = [{ scope = "field", owner = "field", message = "UTF-8 length is too short.", recipe = "min_length" }]
+
+[diagnostics.max_byte_length]
+bits = { field = 16 }
+uses = [{ scope = "field", owner = "field", message = "UTF-8 length is too long.", recipe = "max_length" }]
+
+[diagnostics.blank]
+bits = { field = 17 }
+uses = [{ scope = "field", owner = "field", message = "Text must contain a non-whitespace character." }]
+
+[diagnostics.prefix_mismatch]
+bits = { field = 18 }
+uses = [{ scope = "field", owner = "field", message = "Text must start with the required prefix." }]
+
+[diagnostics.suffix_mismatch]
+bits = { field = 19 }
+uses = [{ scope = "field", owner = "field", message = "Text must end with the required suffix." }]
+
+[diagnostics.substring_missing]
+bits = { field = 20 }
+uses = [{ scope = "field", owner = "field", message = "Required text is missing." }]
+
+[diagnostics.not_in_set]
+bits = { field = 21 }
+uses = [{ scope = "field", owner = "field", message = "Value is outside the allowed set." }]
+
+[diagnostics.pattern_input_too_long]
+bits = { field = 22 }
+uses = [{ scope = "field", owner = "field", message = "Text is too long for pattern matching." }]
+
+[diagnostics.pattern_mismatch]
+bits = { field = 23 }
+uses = [{ scope = "field", owner = "field", message = "Text does not satisfy the pattern." }]
+
+[diagnostics.invalid_email]
+bits = { field = 24 }
+uses = [{ scope = "field", owner = "field", message = "Invalid email address." }]
+
+[diagnostics.invalid_url]
+bits = { field = 25 }
+uses = [{ scope = "field", owner = "field", message = "Invalid URL." }]
+
+[diagnostics.invalid_uuid]
+bits = { field = 26 }
+uses = [{ scope = "field", owner = "field", message = "Invalid UUID." }]
+
+[diagnostics.predicate_failed]
+bits = { field = 27, unbound = 62 }
+uses = [
+  { scope = "item", owner = "field", message = "Predicate failed." },
+  { scope = "row", owner = "unbound", message = "Predicate failed." },
+]
+
+[diagnostics.predicate_null]
+bits = { field = 28, unbound = 63 }
+uses = [
+  { scope = "item", owner = "field", message = "Predicate result is unknown." },
+  { scope = "row", owner = "unbound", message = "Predicate result is unknown." },
+]
+
+[diagnostics.duplicate_field]
+bits = { field = 29, unbound = 58 }
+uses = [
+  { scope = "field", owner = "field", message = "More than one key identifies this field." },
+  { scope = "schema", owner = "field", message = "More than one column identifies this field." },
+  { scope = "schema", owner = "unbound", message = "The source column name is repeated." },
+]
+
+[diagnostics.forbidden_name]
+bits = { field = 30 }
+uses = [
+  { scope = "field", owner = "field", message = "Use the field's declared alias instead of its Python name." },
+  { scope = "schema", owner = "field", message = "Use the field's declared alias instead of its Python name." },
+]
+
+[diagnostics.invalid_json]
+bits = { field = 31 }
+uses = [{ scope = "field", owner = "field", message = "Embedded JSON is malformed." }]
+
+[diagnostics.dataset_null]
+bits = { field = 32 }
+uses = [{ scope = "dataset", owner = "field", message = "This rule does not allow nulls." }]
+
+[diagnostics.not_monotonic]
+bits = { field = 33 }
+uses = [{ scope = "dataset", owner = "field", message = "Values are not in the required order.", recipe = "monotonic" }]
+
+[diagnostics.sequence_step]
+bits = { field = 34 }
+uses = [{ scope = "dataset", owner = "field", message = "Sequence step is incorrect.", recipe = "step" }]
+
+[diagnostics.group_count_bounds]
+bits = { unbound = 55 }
+uses = [{ scope = "dataset", owner = "unbound", message = "Group size is outside the permitted range.", recipe = "group_count" }]
+
+[diagnostics.group_key_order]
+bits = { unbound = 56 }
+uses = [{ scope = "dataset", owner = "unbound", message = "Group keys must be in ascending order." }]
+
+[diagnostics.group_sum_bounds]
+bits = { unbound = 57 }
+uses = [{ scope = "dataset", owner = "unbound", message = "Group total is outside the permitted range." }]
+
+[diagnostics.field_order]
+bits = { field = 35 }
+uses = [{ scope = "schema", owner = "field", message = "Column is out of order." }]
+
+[diagnostics.physical_type]
+bits = { field = 36 }
+uses = [{ scope = "schema", owner = "field", message = "Column has an incompatible physical type.", recipe = "types" }]

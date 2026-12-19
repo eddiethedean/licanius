@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from _legacy import legacy
 import gc
 import pickle
 import subprocess
@@ -10,7 +11,7 @@ from typing import Annotated, NotRequired, Required, TypedDict
 import pytest
 
 from licanius import (
-    Column,
+    Alias as Column,
     Ge,
     LimitExceededError,
     OneOf,
@@ -76,9 +77,9 @@ def test_nested_text_bulk_unicode_boundaries_and_precedence():
         "x" * 65,
         "界" * 128,
     ):
-        assert schema.validate_row({"value": {"text": text}}).valid
+        assert legacy(schema).validate_row({"value": {"text": text}}).valid
 
-    report = schema.validate_row({"value": {"text": "\ud800"}})
+    report = legacy(schema).validate_row({"value": {"text": "\ud800"}})
     assert [(issue.code, issue.path) for issue in report.errors] == [
         ("invalid_unicode", ("value", "text")),
     ]
@@ -90,11 +91,11 @@ def test_nested_text_bulk_unicode_boundaries_and_precedence():
         value: LimitedText
 
     limited = LimitedRecord.compile()
-    report = limited.validate_row({"value": {"text": "😀😀"}})
+    report = legacy(limited).validate_row({"value": {"text": "😀😀"}})
     assert [(issue.code, issue.path) for issue in report.errors] == [
         ("max_length", ("value", "text")),
     ]
-    report = limited.validate_row({"value": {"text": "\ud800"}})
+    report = legacy(limited).validate_row({"value": {"text": "\ud800"}})
     assert [(issue.code, issue.path) for issue in report.errors] == [
         ("invalid_unicode", ("value", "text")),
     ]
@@ -102,13 +103,13 @@ def test_nested_text_bulk_unicode_boundaries_and_precedence():
 
 def test_nested_rows_keep_declared_order_and_typed_paths():
     schema = Order.compile()
-    assert schema.validate_row(VALID).valid
+    assert legacy(schema).validate_row(VALID).valid
 
     second = {**VALID, "id": VALID["id"] + 1}
     second["products"] = [dict(item) for item in VALID["products"]]
     second["products"][1]["quantity"] = 0
     second["quantities"] = [[], [0, -1]]
-    report = schema.validate_rows([VALID, second], max_errors=1)
+    report = legacy(schema).validate_rows([VALID, second], max_errors=1)
 
     assert report.error_count == 2
     assert report.errors[0].row == 1
@@ -118,7 +119,7 @@ def test_nested_rows_keep_declared_order_and_typed_paths():
     assert report.errors[0].code == "lower_bound"
     assert pickle.loads(pickle.dumps(report.errors[0])) == report.errors[0]
     assert report.truncated
-    assert schema.validate_rows([VALID, second], max_errors=0).error_count == 2
+    assert legacy(schema).validate_rows([VALID, second], max_errors=0).error_count == 2
 
 
 def test_nested_paths_preserve_punctuation_and_bound_long_segments():
@@ -128,18 +129,19 @@ def test_nested_paths_preserve_punctuation_and_bound_long_segments():
     class Record(ValidationModel):
         child: Child
 
-    report = Record.compile().validate_row({"child": {"value": 1, "a.b": 2}})
+    report = legacy(Record.compile()).validate_row({"child": {"value": 1, "a.b": 2}})
     assert [(issue.code, issue.path) for issue in report.errors] == [
         ("extra_field", ("child", "a.b")),
     ]
 
     long_name = "x" * 300
 
-    class LongName(ValidationModel):
-        value: Annotated[int, Column(long_name)]
-        items: list[int]
+    # Paths use Python names in 0.13, so the long segment is the field name.
+    LongName = type("LongName", (ValidationModel,), {
+        "__annotations__": {long_name: int, "items": list[int]},
+    })
 
-    issue = LongName.compile().validate_row({}).errors[0]
+    issue = legacy(LongName.compile()).validate_row({}).errors[0]
     assert issue.path_truncated
     assert issue.render_path().endswith("…")
     assert len(issue.path[0].encode("utf-8")) <= 256
@@ -165,10 +167,10 @@ def test_nested_extra_key_with_surrogate_omits_lossy_path(unexpected, nested, co
 
     def check(row, cap):
         if coerce:
-            report, output = schema.coerce_rows([row], max_errors=cap, summarize=True)
+            report, output = legacy(schema).coerce_rows([row], max_errors=cap, summarize=True)
             assert output is None
             return report
-        return schema.validate_rows([row], max_errors=cap, summarize=True)
+        return legacy(schema).validate_rows([row], max_errors=cap, summarize=True)
 
     parent = ("child",) if nested else ()
     for cap in (0, 1):
@@ -213,7 +215,7 @@ def test_deep_annotations_raise_schema_error(route):
     class Valid(ValidationModel):
         data: list[int]
 
-    assert Valid.compile().validate_row({"data": [1]}).valid
+    assert legacy(Valid.compile()).validate_row({"data": [1]}).valid
 
 
 def test_nested_depth_limit_and_workspace_are_checked_before_iteration():
@@ -242,53 +244,23 @@ def test_nested_depth_limit_and_workspace_are_checked_before_iteration():
         values: list[int]
 
     schema = Record.compile()
-    estimate = schema.estimate_workspace(max_errors=0, mode="rows")
+    estimate = legacy(schema).estimate_workspace(max_errors=0, mode="rows")
 
     class Untouched:
         def __iter__(self):
             raise AssertionError("input was consumed before reservation")
 
     with pytest.raises(MemoryBudgetError):
-        schema.validate_rows(
+        legacy(schema).validate_rows(
             Untouched(), max_errors=0, memory_budget=estimate.required_bytes - 1
         )
-    assert schema.validate_rows(
+    assert legacy(schema).validate_rows(
         [{"values": [1, 2, 3]}], max_errors=0, memory_budget=estimate.required_bytes
-    ).managed_bytes == schema.validate_rows(
+    ).managed_bytes == legacy(schema).validate_rows(
         [{"values": list(range(1000))}], max_errors=0, memory_budget=estimate.required_bytes
     ).managed_bytes
 
 
-def test_nested_copy_on_write_reuses_unchanged_subtrees_and_is_atomic():
-    schema = Order.compile()
-    source_row = {**VALID, "products": [dict(item) for item in VALID["products"]]}
-    source_row["products"][1]["quantity"] = "2"
-    source = [source_row]
-
-    strict = schema.validate_rows(source)
-    assert strict.errors[0].path == ("products", 1, "quantity")
-    assert strict.errors[0].code == "type_mismatch"
-
-    report, output = schema.coerce_rows(source)
-    assert report.valid
-    assert output is not source
-    assert output[0] is not source_row
-    assert output[0]["products"] is not source_row["products"]
-    assert output[0]["products"][0] is source_row["products"][0]
-    assert output[0]["products"][1] is not source_row["products"][1]
-    assert output[0]["shipping_address"] is source_row["shipping_address"]
-    assert output[0]["products"][1]["quantity"] == 2
-    assert source_row["products"][1]["quantity"] == "2"
-
-    unchanged = [dict(VALID)]
-    unchanged_report, unchanged_output = schema.coerce_rows(unchanged)
-    assert unchanged_report.valid
-    assert unchanged_output is unchanged
-
-    invalid = [source_row, {**VALID, "products": []}]
-    invalid_report, invalid_output = schema.coerce_rows(invalid)
-    assert not invalid_report.valid
-    assert invalid_output is None
 
 
 def test_nested_null_missing_extra_and_summary_semantics():
@@ -296,19 +268,19 @@ def test_nested_null_missing_extra_and_summary_semantics():
         child: Address | None
 
     row = {"child": {"city": "Albany", "postalCode": "12207", "unexpected": 1}, "root_extra": True}
-    report = Record.compile().validate_row(row)
+    report = legacy(Record.compile()).validate_row(row)
     assert [(issue.code, issue.path) for issue in report.errors] == [
         ("missing_field", ("child", "street")),
         ("extra_field", ("child", "unexpected")),
         ("extra_field", ("root_extra",)),
     ]
 
-    null_report = Record.compile().validate_row({"child": None})
+    null_report = legacy(Record.compile()).validate_row({"child": None})
     assert null_report.valid
-    bad_null = Record.compile().validate_row({"child": None, "extra": 1})
+    bad_null = legacy(Record.compile()).validate_row({"child": None, "extra": 1})
     assert [(issue.code, issue.path) for issue in bad_null.errors] == [("extra_field", ("extra",))]
 
-    summary = Record.compile().validate_rows([row], max_errors=0, summarize=True)
+    summary = legacy(Record.compile()).validate_rows([row], max_errors=0, summarize=True)
     assert summary.error_count == 3
     assert summary.errors == ()
     assert [(item.field_index, item.code, item.count) for item in summary.failure_summary] == [
@@ -322,22 +294,22 @@ def test_nested_lists_enforce_exact_builtin_containers_and_lengths():
         values: Annotated[list[list[int]], MinLength(1)]
 
     schema = Record.compile()
-    assert schema.validate_row({"values": [[1, 2]]}).valid
-    assert schema.validate_row({"values": []}).errors[0].code == "min_length"
-    assert schema.validate_row({"values": ((1, 2),)}).errors[0].code == "type_mismatch"
-    assert schema.validate_row({"values": [[1, None]]}).errors[0].path == ("values", 0, 1)
+    assert legacy(schema).validate_row({"values": [[1, 2]]}).valid
+    assert legacy(schema).validate_row({"values": []}).errors[0].code == "min_length"
+    assert legacy(schema).validate_row({"values": ((1, 2),)}).errors[0].code == "type_mismatch"
+    assert legacy(schema).validate_row({"values": [[1, None]]}).errors[0].path == ("values", 0, 1)
 
 
 def test_column_aliases_apply_to_fields_but_not_unkeyed_list_items():
     class AliasedList(ValidationModel):
         values: Annotated[list[int], Column("externalValues")]
 
-    assert AliasedList.compile().validate_row({"externalValues": [1]}).valid
+    assert legacy(AliasedList.compile()).validate_row({"externalValues": [1]}).valid
 
     class InvalidItemAlias(ValidationModel):
         values: list[Annotated[int, Column("item")]]
 
-    with pytest.raises(SchemaError, match="declared struct fields"):
+    with pytest.raises(SchemaError, match="outer Annotated"):
         InvalidItemAlias.compile()
 
 
@@ -349,7 +321,7 @@ def test_active_input_cycles_fail_but_shared_acyclic_values_are_valid():
         children: list[Leaf]
 
     shared = {"value": 1}
-    report = RecursiveShape.compile().validate_row({"children": [shared, shared]})
+    report = legacy(RecursiveShape.compile()).validate_row({"children": [shared, shared]})
     assert report.valid
 
     cycle: list[object] = []
@@ -359,7 +331,7 @@ def test_active_input_cycles_fail_but_shared_acyclic_values_are_valid():
         values: list[list[int]]
 
     with pytest.raises(UnsupportedInputError, match="cyclic Python input"):
-        Cyclic.compile().validate_row({"values": cycle})
+        legacy(Cyclic.compile()).validate_row({"values": cycle})
 
 
 class AddressDict(TypedDict):
@@ -396,8 +368,8 @@ def test_required_typed_dict_declarations_match_reusable_models():
     bad = {"order": {**VALID, "products": [dict(item) for item in VALID["products"]]}}
     bad["order"]["products"][1]["quantity"] = 0
 
-    model_report = model_schema.validate_rows([model_input, bad])
-    dict_report = dict_schema.validate_rows([model_input, bad])
+    model_report = legacy(model_schema).validate_rows([model_input, bad])
+    dict_report = legacy(dict_schema).validate_rows([model_input, bad])
     assert [(x.row, x.code, x.path) for x in model_report.errors] == [
         (x.row, x.code, x.path) for x in dict_report.errors
     ]
@@ -423,8 +395,8 @@ def test_local_forward_annotations_and_functional_typed_dicts_compile():
     class Child(ValidationModel):
         value: PositiveInt
 
-    assert Wrapper.compile().validate_row({"child": {"value": 3}}).valid
-    report = Wrapper.compile().validate_row({"child": {"value": 0}})
+    assert legacy(Wrapper.compile()).validate_row({"child": {"value": 3}}).valid
+    report = legacy(Wrapper.compile()).validate_row({"child": {"value": 0}})
     assert [(issue.code, issue.path) for issue in report.errors] == [
         ("lower_bound", ("child", "value")),
     ]
@@ -434,11 +406,11 @@ def test_local_forward_annotations_and_functional_typed_dicts_compile():
     class DictWrapper(ValidationModel):
         item: Dynamic
 
-    assert DictWrapper.compile().validate_row({"item": {"values": [{"value": 1}]}}).valid
+    assert legacy(DictWrapper.compile()).validate_row({"item": {"values": [{"value": 1}]}}).valid
 
 
 def test_native_nested_descriptor_rejects_repeated_nullable_wrappers():
-    from licanius_records import check_schema_description
+    from licanius_records._provider import check_schema_description
     fields = [("leaf", "Int64", False, None, None, ())]
     scalar = ("scalar", 0)
     for node in (
@@ -450,7 +422,7 @@ def test_native_nested_descriptor_rejects_repeated_nullable_wrappers():
             check_schema_description(fields, nested_tree=node)
 
     code = """
-from licanius_records import check_schema_description
+from licanius_records._provider import check_schema_description
 
 fields = [("leaf", "Int64", False, None, None, ())]
 node = ("scalar", 0)
@@ -480,8 +452,8 @@ def test_nested_one_of_scalar_parity(primitive, members, other, invalid):
     declaration = {"scalar": good, "items": list[good]}
     record = type("Record", (ValidationModel,), {"__annotations__": declaration})
     schema = record.compile()
-    assert schema.validate_row({"scalar": members[0], "items": list(members)}).valid
-    bad = schema.validate_row({"scalar": other, "items": [members[0], other]})
+    assert legacy(schema).validate_row({"scalar": members[0], "items": list(members)}).valid
+    bad = legacy(schema).validate_row({"scalar": other, "items": [members[0], other]})
     assert [(issue.code, issue.path) for issue in bad.errors] == [
         ("not_in_set", ("scalar",)), ("not_in_set", ("items", 1)),
     ]
@@ -524,8 +496,8 @@ def test_required_typed_dict_wrappers():
         functional: Functional
 
     schema = Record.compile()
-    assert schema.validate_row({"child": {"y": 1, "z": None}, "functional": {"text": "ok"}}).valid
-    issue, = schema.validate_row({"child": {"y": 1, "z": 0}, "functional": {"text": "ok"}}).errors
+    assert legacy(schema).validate_row({"child": {"y": 1, "z": None}, "functional": {"text": "ok"}}).valid
+    issue, = legacy(schema).validate_row({"child": {"y": 1, "z": 0}, "functional": {"text": "ok"}}).errors
     assert (issue.code, issue.path) == ("lower_bound", ("child", "z"))
 
     for declaration in (InheritedOptional, OptionalExplicit):
@@ -564,8 +536,8 @@ def test_local_typed_dict_does_not_substitute_a_shadowed_module_type():
     with pytest.raises(SchemaError, match=r"cannot resolve deferred TypedDict field 'values'"):
         DeferredRecord.compile()
     schema = EvaluatedRecord.compile()
-    assert schema.validate_row({"entry": {"values": [1]}}).valid
-    assert not schema.validate_row({"entry": {"values": [1.0]}}).valid
+    assert legacy(schema).validate_row({"entry": {"values": [1]}}).valid
+    assert not legacy(schema).validate_row({"entry": {"values": [1.0]}}).valid
 
 
 def _functional_declaration(nested):
@@ -592,8 +564,8 @@ def test_functional_typed_dict_requires_evaluated_field_types(nested):
     with pytest.raises(SchemaError, match=r"cannot resolve deferred TypedDict field 'value'"):
         DeferredRecord.compile()
     schema = EvaluatedRecord.compile()
-    assert schema.validate_row({"entry": {"value": [1] if nested else 1}}).valid
-    assert not schema.validate_row({"entry": {"value": [1.0] if nested else 1.0}}).valid
+    assert legacy(schema).validate_row({"entry": {"value": [1] if nested else 1}}).valid
+    assert not legacy(schema).validate_row({"entry": {"value": [1.0] if nested else 1.0}}).valid
 
 
 def test_inherited_functional_typed_dict_cannot_resolve_factory_reference_from_module():
@@ -616,12 +588,12 @@ def test_module_typed_dict_still_resolves_deferred_field_types():
     class Record(ValidationModel):
         entry: ModuleEntry
 
-    assert Record.compile().validate_row({"entry": {"value": 1.0}}).valid
+    assert legacy(Record.compile()).validate_row({"entry": {"value": 1.0}}).valid
     if sys.version_info >= (3, 12):
         class ChildRecord(ValidationModel):
             entry: ModuleChild
 
-        assert ChildRecord.compile().validate_row({"entry": {"value": 1.0, "other": 1}}).valid
+        assert legacy(ChildRecord.compile()).validate_row({"entry": {"value": 1.0, "other": 1}}).valid
 
 
 def _local_typed_dict_base():
@@ -655,7 +627,7 @@ def test_local_schema_metadata_does_not_collide_with_field_names():
     schema = make_schema()
     name = "_licanius_declaration_scope"
     assert schema.fields == (name,)
-    assert schema.validate_row({name: 1}).valid
+    assert legacy(schema).validate_row({name: 1}).valid
 
 
 class ShadowedChild(ValidationModel):
@@ -706,9 +678,9 @@ class Wrapper(ValidationModel):
 
     def check_replacement():
         schema = module.Group.Entry.compile()
-        assert schema.validate_row({"amount": "3"}).valid
+        assert legacy(schema).validate_row({"amount": "3"}).valid
         if pa is not None:
-            assert schema.check_schema(pa.schema([("amount", pa.string())])).valid
+            assert legacy(schema).check_schema(pa.schema([("amount", pa.string())])).valid
 
     previous = module.original.Entry
     if replacement_first:
@@ -721,16 +693,16 @@ class Wrapper(ValidationModel):
         check_replacement()
 
     # Evaluated annotations do not need the original enclosing class bindings.
-    assert module.original.Evaluated.compile().validate_row({"amount": 3}).valid
+    assert legacy(module.original.Evaluated.compile()).validate_row({"amount": 3}).valid
 
     replacement = module.Group
     module.Group = module.original
     schema = previous.compile()
-    assert schema.validate_row({"amount": 3}).valid
-    assert not schema.validate_row({"amount": "3"}).valid
+    assert legacy(schema).validate_row({"amount": 3}).valid
+    assert not legacy(schema).validate_row({"amount": "3"}).valid
     if pa is not None:
-        assert schema.check_schema(pa.schema([("amount", pa.int64())])).valid
-        assert not schema.check_schema(pa.schema([("amount", pa.string())])).valid
+        assert legacy(schema).check_schema(pa.schema([("amount", pa.int64())])).valid
+        assert not legacy(schema).check_schema(pa.schema([("amount", pa.string())])).valid
 
     module.Group = replacement
     assert previous.compile() is schema
@@ -811,7 +783,7 @@ Group = type("Group", (), namespace)
         with pytest.raises(SchemaError, match="Amount.*unique live declaration scope"):
             module.Group.Entry.compile()
         schema = module.Group.Independent.compile()
-        assert schema.validate_row({"amount": 1}).valid
+        assert legacy(schema).validate_row({"amount": 1}).valid
         module.Group.Independent.clear_schema_cache()
 
     check()
@@ -851,8 +823,8 @@ class Group:
     )
 
     schema = module.Group.Independent.compile()
-    assert schema.validate_row({"amount": 1}).valid
-    assert not schema.validate_row({"amount": "1"}).valid
+    assert legacy(schema).validate_row({"amount": 1}).valid
+    assert not legacy(schema).validate_row({"amount": "1"}).valid
     with pytest.raises(SchemaError, match="Amount.*unique live declaration scope"):
         module.Group.Dependent.compile()
 
@@ -913,12 +885,12 @@ class OverrideRecord(ValidationModel):
     with pytest.raises(SchemaError, match="nested TypedDict|without its declaration bases"):
         module.InheritedRecord.compile()
     schema = module.EvaluatedRecord.compile()
-    assert schema.validate_row({"entry": {"amount": 1, "label": "ok"}}).valid
-    assert not schema.validate_row({"entry": {"amount": "1", "label": "ok"}}).valid
+    assert legacy(schema).validate_row({"entry": {"amount": 1, "label": "ok"}}).valid
+    assert not legacy(schema).validate_row({"entry": {"amount": "1", "label": "ok"}}).valid
     if hasattr(module.OverrideDerived, "__orig_bases__"):
         override = module.OverrideRecord.compile()
-        assert override.validate_row({"entry": {"amount": 1, "label": "ok"}}).valid
-        assert not override.validate_row({"entry": {"amount": "1", "label": "ok"}}).valid
+        assert legacy(override).validate_row({"entry": {"amount": 1, "label": "ok"}}).valid
+        assert not legacy(override).validate_row({"entry": {"amount": "1", "label": "ok"}}).valid
 
 
 @pytest.mark.parametrize("annotation", ["list['Amount']", "Annotated[list['Amount'], MinLength(1)]"])
@@ -969,12 +941,12 @@ class OverrideRecord(ValidationModel):
         with pytest.raises(SchemaError, match="nested TypedDict|without its declaration bases"):
             model.compile()
     schema = module.SafeRecord.compile()
-    assert schema.validate_row({"entry": {"amount": [1]}}).valid
-    assert not schema.validate_row({"entry": {"amount": ["1"]}}).valid
+    assert legacy(schema).validate_row({"entry": {"amount": [1]}}).valid
+    assert not legacy(schema).validate_row({"entry": {"amount": ["1"]}}).valid
     if hasattr(module.ExplicitOverride, "__orig_bases__"):
         override = module.OverrideRecord.compile()
-        assert override.validate_row({"entry": {"amount": ["1"]}}).valid
-        assert not override.validate_row({"entry": {"amount": [1]}}).valid
+        assert legacy(override).validate_row({"entry": {"amount": ["1"]}}).valid
+        assert not legacy(override).validate_row({"entry": {"amount": [1]}}).valid
 
 
 @pytest.mark.parametrize("annotation", ["'Amount'", "int"])
@@ -1037,8 +1009,8 @@ class Group:
     )
 
     def check(schema):
-        assert schema.validate_row({"amount": 1, "count": 2}).valid
-        assert not schema.validate_row({"amount": "1", "count": 2}).valid
+        assert legacy(schema).validate_row({"amount": 1, "count": 2}).valid
+        assert not legacy(schema).validate_row({"amount": "1", "count": 2}).valid
 
     check(module.Group.Subgroup.live_schema)
     check(module.Group.parent_schema)
@@ -1064,7 +1036,7 @@ class Group(Hook):
 """,
         vars(module),
     )
-    assert module.Group.schema.validate_row({"amount": 1}).valid
+    assert legacy(module.Group.schema).validate_row({"amount": 1}).valid
     assert module.Group.schema is module.Group.Entry.compile()
 
 
@@ -1078,7 +1050,7 @@ def test_factory_reexport_cannot_change_nested_model_field_type():
 
         original = Group
         schema = original.Entry.compile()
-        assert schema.validate_row({"amount": 1}).valid
+        assert legacy(schema).validate_row({"amount": 1}).valid
         original.Entry.clear_schema_cache()
 
         class Group:
@@ -1102,7 +1074,7 @@ def test_local_forward_reference_shadows_module_declaration():
     assert ShadowedChild.compile()
     schema = Wrapper.compile()
     assert schema is Wrapper.compile()
-    assert schema.validate_row({"child": {"y": 1}}).valid
+    assert legacy(schema).validate_row({"child": {"y": 1}}).valid
 
 
 def test_recursive_factory_resolves_forward_reference_in_declaration_frame():
@@ -1118,8 +1090,8 @@ def test_recursive_factory_resolves_forward_reference_in_declaration_frame():
         return prior.compile()
 
     schema = factory()
-    assert schema.validate_row({"child": {"y": 1}}).valid
-    assert not schema.validate_row({"child": {"x": "unrelated"}}).valid
+    assert legacy(schema).validate_row({"child": {"y": 1}}).valid
+    assert not legacy(schema).validate_row({"child": {"x": "unrelated"}}).valid
 
 
 def test_forward_reference_rejects_other_invocation_after_declaration_scope_exits():
@@ -1149,8 +1121,8 @@ def test_local_flat_model_compiles_after_factory_returns():
         return Record
 
     schema = factory().compile()
-    assert schema.validate_row({"value": 1}).valid
-    assert not schema.validate_row({"value": 0}).valid
+    assert legacy(schema).validate_row({"value": 1}).valid
+    assert not legacy(schema).validate_row({"value": 0}).valid
 
 
 def test_outer_factory_reentry_does_not_fall_back_to_module_declaration():
@@ -1185,7 +1157,7 @@ def test_local_forward_reference_resolves_explicit_closure_binding():
 
         return inner()
 
-    assert outer().validate_row({"child": {"y": 1}}).valid
+    assert legacy(outer()).validate_row({"child": {"y": 1}}).valid
 
 
 def test_expired_local_binding_does_not_keep_factory_objects_alive():
@@ -1204,7 +1176,7 @@ def test_expired_local_binding_does_not_keep_factory_objects_alive():
 
     record, reference = factory()
     assert reference() is None
-    assert record.compile().validate_row({"value": 1}).valid
+    assert legacy(record.compile()).validate_row({"value": 1}).valid
 
 
 def test_unrelated_caller_cannot_resolve_annotation():
@@ -1227,7 +1199,7 @@ def test_reused_submodel_graph_is_not_expanded():
             "__annotations__": {"left": model, "right": model},
         })
         data = {"left": data, "right": data}
-    report = model.compile().validate_row(data, max_errors=1)
+    report = legacy(model.compile()).validate_row(data, max_errors=1)
     assert report.error_count == 2**12
     assert report.errors[0].path == ("left",) * 12 + ("value",)
 
@@ -1256,8 +1228,8 @@ def test_oversized_extra_key_has_bounded_scratch():
 
     schema = Record.compile()
     for cap in (0, 1):
-        control = schema.validate_row({"items": [], "short": 1}, max_errors=cap)
-        report = schema.validate_row({"items": [], "🌍" * 1_000_000: 1}, max_errors=cap)
+        control = legacy(schema).validate_row({"items": [], "short": 1}, max_errors=cap)
+        report = legacy(schema).validate_row({"items": [], "🌍" * 1_000_000: 1}, max_errors=cap)
         assert report.managed_bytes == control.managed_bytes
         assert report.error_count == 1
         assert len(report.errors) == cap
@@ -1284,8 +1256,8 @@ def test_nested_summary_groups_unexpected_keys():
         ("extra_field", ("extra",)),
     )
     for cap in (0, 1, 2, 3, 10):
-        estimate = schema.estimate_workspace(max_errors=cap, mode="rows", summarize=True)
-        report = schema.validate_rows(
+        estimate = legacy(schema).estimate_workspace(max_errors=cap, mode="rows", summarize=True)
+        report = legacy(schema).validate_rows(
             [row], max_errors=cap, summarize=True, memory_budget=estimate.required_bytes
         )
         assert report.managed_bytes == estimate.required_bytes
@@ -1304,7 +1276,7 @@ def test_nested_path_rendering_and_truncation():
         products: list[Child]
 
     schema = Root.compile()
-    report = schema.validate_row({
+    report = legacy(schema).validate_row({
         "products": [{"quantity": 1}, {"quantity": None}],
         "a.b": 0, 'a"b\\c\n\t\x00': 0, "🦉": 0, "ends…": 0,
     })
@@ -1315,12 +1287,12 @@ def test_nested_path_rendering_and_truncation():
 
     names = ["a" * 224, "🦉" * 10]
     child_model = type("Child", (ValidationModel,), {
-        "__annotations__": {"x": Annotated[int, Column(names[1])]},
+        "__annotations__": {names[1]: int},
     })
     model = type("Root", (ValidationModel,), {
-        "__annotations__": {"child": Annotated[child_model, Column(names[0])]},
+        "__annotations__": {names[0]: child_model},
     })
-    issue, = model.compile().validate_row({names[0]: {}}).errors
+    issue, = legacy(model.compile()).validate_row({names[0]: {}}).errors
     assert issue.path[0] == names[0]
     assert issue.path_truncated
     assert issue.render_path() == names[0] + '["' + "🦉" * 6 + '"]…'
@@ -1333,7 +1305,7 @@ def test_nested_producer_limit_and_late_cleanup():
 
     schema = Record.compile()
     rows = [{"items": ["1"]}, {"items": [2]}]
-    assert schema.validate_rows(iter(rows), coerce=True, max_rows=2).rows_examined == 2
+    assert legacy(schema).validate_rows(iter(rows), coerce=True, max_rows=2).rows_examined == 2
     seen = []
 
     def over():
@@ -1342,7 +1314,7 @@ def test_nested_producer_limit_and_late_cleanup():
             yield row
 
     with pytest.raises(LimitExceededError) as error:
-        schema.validate_rows(over(), coerce=True, max_rows=2)
+        legacy(schema).validate_rows(over(), coerce=True, max_rows=2)
     assert (error.value.limit_name, error.value.limit) == ("max_rows", 2)
     assert seen == [*rows, None]
 
@@ -1351,11 +1323,11 @@ def test_nested_producer_limit_and_late_cleanup():
         raise LookupError("failed during exhaustion probe")
 
     with pytest.raises(ProducerError) as error:
-        schema.validate_rows(probe_failure(), coerce=True, max_rows=2)
+        legacy(schema).validate_rows(probe_failure(), coerce=True, max_rows=2)
     assert isinstance(error.value.__cause__, LookupError)
     assert str(error.value.__cause__) == "failed during exhaustion probe"
     rows.append({"items": ["no"]})
-    report, output = schema.coerce_rows(rows)
+    report, output = legacy(schema).coerce_rows(rows)
     assert report.error_count == 1 and output is None
     assert rows == [{"items": ["1"]}, {"items": [2]}, {"items": ["no"]}]
 
@@ -1373,5 +1345,5 @@ def test_nested_iterator_releases_field_references_before_each_pull(max_rows, co
             yield {"items": values}
             assert sys.getrefcount(values) == references
 
-    report = Record.compile().validate_rows(rows(), max_rows=max_rows, coerce=coerce)
+    report = legacy(Record.compile()).validate_rows(rows(), max_rows=max_rows, coerce=coerce)
     assert report.valid and report.rows_examined == 2

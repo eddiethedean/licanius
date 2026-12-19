@@ -23,10 +23,13 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 INTERFACE = "licanius"
+API = "licanius-api"
+INTERFACES = (API, INTERFACE)
 ADAPTERS = ("licanius-records", "licanius-json", "licanius-arrow")
 CRATES = ("licanius-engine", "licanius-core", "licanius-pyo3")
-PROJECTS = (INTERFACE, *ADAPTERS)
-ORDER = (*CRATES, *ADAPTERS, INTERFACE)
+PROJECTS = (*INTERFACES, *ADAPTERS)
+# Publish dependencies first: every adapter and the facade pin licanius-api.
+ORDER = (*CRATES, API, *ADAPTERS, INTERFACE)
 LICENSE_FILES = (
     "LICENSE", "LICENSES/THIRD-PARTY-NOTICES.md",
     *(f"LICENSES/third_party/{path.name}" for path in sorted((ROOT / "LICENSES/third_party").iterdir()) if path.is_file()),
@@ -49,8 +52,13 @@ def require(condition, message):
 
 def check_requirements(project, metadata, version):
     requirements = [Requirement(entry) for entry in metadata.get_all("Requires-Dist", [])]
-    if project in ADAPTERS:
+    if project == API:
         require(not requirements, f"{project} declares an unexpected Python dependency")
+        return
+    if project in ADAPTERS:
+        pins = {canonicalize_name(item.name) + str(item.specifier) for item in requirements}
+        require(len(requirements) == 1 and requirements[0].marker is None and pins == {f"{API}=={version}"},
+                f"{project} must depend only on {API}=={version}")
         return
     base, extras = set(), {"json": set(), "arrow": set()}
     for requirement in requirements:
@@ -62,7 +70,7 @@ def check_requirements(project, metadata, version):
             matched = [extra for extra in extras if requirement.marker.evaluate({"extra": extra})]
             require(len(matched) == 1, f"ambiguous optional requirement {requirement}")
             extras[matched[0]].add(text)
-    require(base == {f"licanius-records=={version}"}, "incorrect required records pin")
+    require(base == {f"{API}=={version}", f"licanius-records=={version}"}, "incorrect required interface pins")
     require(extras["json"] == {f"licanius-json=={version}"}, "incorrect JSON extra")
     require(extras["arrow"] == {f"licanius-arrow=={version}", "pyarrow"}, "incorrect Arrow extra")
 
@@ -70,7 +78,7 @@ def check_requirements(project, metadata, version):
 def check_license_files(names, read, prefix, project):
     for source in LICENSE_FILES:
         destination = f"{prefix}{source}"
-        if destination not in names and source == "LICENSE" and project in ADAPTERS:
+        if destination not in names and source == "LICENSE" and project != INTERFACE:
             destination = f"{prefix}LICENSES/LICENSE"
         require(destination in names, f"{project} is missing {source}")
         actual = read(destination).replace(b"\r\n", b"\n")
@@ -81,7 +89,7 @@ def check_license_files(names, read, prefix, project):
 def wheel_details(path, version):
     project, artifact_version, build, tags = parse_wheel_filename(path.name)
     require(project in PROJECTS and str(artifact_version) == version and not build, f"unexpected wheel identity {path.name}")
-    if project == INTERFACE:
+    if project in INTERFACES:
         require({str(tag) for tag in tags} == {"py3-none-any"}, "interface wheel must be pure Python")
         target = "any"
     else:
@@ -101,7 +109,7 @@ def wheel_details(path, version):
         check_requirements(project, info, version)
         check_license_files(set(names), wheel.read, metadata.removesuffix("METADATA") + "licenses/", project)
         extensions = [name for name in names if name.endswith((".so", ".pyd"))]
-        if project == INTERFACE:
+        if project in INTERFACES:
             require(not extensions, "a native binary leaked into the interface wheel")
         else:
             adapter = project.removeprefix("licanius-")
@@ -133,7 +141,7 @@ def sdist_details(path, version):
         for license_path in info.get_all("License-File", []):
             require(root + license_path in files,
                     f"declared License-File {license_path!r} missing from source archive {path.name}")
-        if project == INTERFACE:
+        if project in INTERFACES:
             check_license_files(set(files), read, root, project)
         else:
             crate_root = root + "crates/" + project + "/"
@@ -189,7 +197,7 @@ def artifact_inventory(directory, targets, *, complete):
                             "sha256": digest(path), "bytes": path.stat().st_size}
     expected = {(project, target) for project in ADAPTERS for target in targets}
     if complete:
-        expected.add((INTERFACE, "any"))
+        expected.update((project, "any") for project in INTERFACES)
         require(sources == set(PROJECTS), f"source distributions differ from {PROJECTS}")
         require(crates == set(CRATES), f"Cargo packages differ from {CRATES}")
     require(wheels == expected, f"wheel matrix differs; missing={sorted(expected - wheels)}, extra={sorted(wheels - expected)}")

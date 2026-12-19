@@ -19,7 +19,7 @@ class Approval(lc.ValidationModel):
 
 
 class Product(lc.ValidationModel):
-    ordered: Annotated[int, lc.Column("qty.ordered")]
+    ordered: Annotated[int, lc.Alias("qty.ordered")]
     shipped: int | None
     price: Annotated[int, lc.Ge(0)]
 
@@ -37,7 +37,7 @@ schema = Order.compile(predicates=(
     lc.ItemPredicate(
         "within_order",
         lc.FieldRef("products"),
-        lc.Compare(lc.FieldRef("shipped"), "<=", lc.FieldRef("qty.ordered")),
+        lc.Compare(lc.FieldRef("shipped"), "<=", lc.FieldRef("ordered")),
         on_null="fail",
     ),
 ))
@@ -55,8 +55,8 @@ expected = [
     (0, ("products", 1, "price"), "lower_bound", None),
 ]
 for report in (
-    schema.validate_rows(rows, max_errors=2),
-    schema.validate_json(json.dumps(rows).encode("utf-8"), max_errors=2),
+    lc.records(rows).validate(schema, options=lc.ValidationOptions(max_errors=2)),
+    lc.json(json.dumps(rows).encode("utf-8")).validate(schema, options=lc.ValidationOptions(max_errors=2)),
 ):
     assert report.error_count == 3 and report.truncated
     assert [(e.row, e.path, e.code, e.rule_id) for e in report.errors] == expected[:2]
@@ -66,7 +66,7 @@ An ordinary field finding has `rule_id=None`. A row predicate finding has `path=
 
 ## Declare paths and expressions
 
-- `FieldRef(*segments)` takes external field names. `FieldRef("qty.ordered")` is one literal name and `FieldRef("approval", "limit")` is a two-segment path.
+- `FieldRef(*segments)` takes Python field names, so a rule does not change when an alias does. `FieldRef("ordered")` names the field read from `"qty.ordered"` and `FieldRef("approval", "limit")` is a two-segment path.
 - A `RowPredicate(rule_id, expression)` resolves each operand from the row root through struct fields. An `ItemPredicate(rule_id, scope, expression)` takes a `FieldRef` from the row root to a standard list of structs. Its expression resolves from the current item. A rule cannot cross a second list boundary, compare different items or lists, or refer back to its parent.
 - `Compare(left, op, right)` takes two field references. Numeric, temporal, duration and decimal operands support `==`, `!=`, `<`, `<=`, `>` and `>=`. Boolean, text, binary and calendar interval operands support `==` and `!=`. An expression can use `AllOf` or `AnyOf` with two or more children, or `Not` with one. For literal bounds use [schema constraints](SCHEMAS.md).
 - Both operands must use the same canonical scalar descriptor. For example, `int` and `Int64` match, while `Int32` and `Int64` differ. Decimal scale and precision, time unit and timezone, and text and binary offset widths must also match. Referenced fields must be unencoded.
@@ -100,14 +100,14 @@ schema = Score.compile(predicates=(
         on_null="fail",
     ),
 ))
-assert schema.validate_row({"score": 4, "floor": 2, "ceiling": 6}).valid
-assert [e.code for e in schema.validate_row({"score": 7, "floor": 2, "ceiling": 6}).errors] == [
+assert lc.record({"score": 4, "floor": 2, "ceiling": 6}).validate(schema).valid
+assert [e.code for e in lc.record({"score": 7, "floor": 2, "ceiling": 6}).validate(schema).errors] == [
     "predicate_failed",
 ]
-assert [e.code for e in schema.validate_row({"score": None, "floor": 2, "ceiling": 6}).errors] == [
+assert [e.code for e in lc.record({"score": None, "floor": 2, "ceiling": 6}).validate(schema).errors] == [
     "predicate_null",
 ]
-assert [e.code for e in schema.validate_row({"floor": 2, "ceiling": 6}).errors] == [
+assert [e.code for e in lc.record({"floor": 2, "ceiling": 6}).validate(schema).errors] == [
     "missing_field",
 ]
 ```
@@ -120,4 +120,85 @@ assert [e.code for e in schema.validate_row({"floor": 2, "ceiling": 6}).errors] 
 | Strict CPU Arrow tables, batches and streams | Compare supported, unencoded operands in matching physical layouts. Nested rules use standard lists of structs. |
 | Explicit Arrow text conversion | Row predicates work on supported flat targets. They compare converted mapped fields and strict unmapped fields. |
 
-The schema's scalar types and input layouts still determine which routes you can use. Adding dataset rules limits validation to strict Arrow `validate_many`. Estimates with the predicate-enabled schema include its managed workspace. [Input matrix](INPUTS.md#supported-inputs-and-types) · [Order example with Arrow](../phases/0.10.md#1-installed-order-workflow) · [Workspace options](RESOURCES.md#workspace-options)
+The schema's scalar types and input layouts still determine which routes you can use. Adding dataset rules limits validation to strict Arrow `lc.arrow(source).validate`. Estimates with the predicate-enabled schema include its managed workspace. [Input matrix](INPUTS.md#supported-inputs-and-types) · [Order example on every reader](#check-the-same-order-on-every-reader) · [Workspace options](RESOURCES.md#workspace-options)
+
+## Check the same order on every reader
+
+This order has a row predicate over a nested struct and an item predicate over an aliased product field. The `FieldRef` uses the Python name `ordered`, while the readers match the `qty.ordered` key and column. Python records, JSON and an Arrow stream report the same findings at every cap.
+
+```python
+import json
+from typing import Annotated
+
+import licanius as lc
+import pyarrow as pa
+
+
+class Approval(lc.ValidationModel):
+    requested: int
+    limit: int
+
+
+class Product(lc.ValidationModel):
+    ordered: Annotated[int, lc.Alias("qty.ordered")]
+    shipped: int
+    price: Annotated[int, lc.Ge(0)]
+
+
+class Order(lc.ValidationModel):
+    approval: Approval
+    products: list[Product]
+
+
+schema = Order.compile(predicates=(
+    lc.RowPredicate("approval_limit", lc.Compare(
+        lc.FieldRef("approval", "requested"), "<=", lc.FieldRef("approval", "limit"),
+    )),
+    lc.ItemPredicate("shipped_within_order", lc.FieldRef("products"), lc.Compare(
+        lc.FieldRef("shipped"), "<=", lc.FieldRef("ordered"),
+    )),
+))
+
+valid = {
+    "approval": {"requested": 5, "limit": 5},
+    "products": [{"qty.ordered": 5, "shipped": 5, "price": 10}],
+}
+late = {
+    "approval": {"requested": 5, "limit": 5},
+    "products": [
+        {"qty.ordered": 2, "shipped": 3, "price": -1},
+        {"qty.ordered": 1, "shipped": 2, "price": 10},
+    ],
+}
+arrow_schema = pa.schema([
+    ("approval", pa.struct([("requested", pa.int64()), ("limit", pa.int64())])),
+    ("products", pa.list_(pa.struct([
+        ("qty.ordered", pa.int64()), ("shipped", pa.int64()), ("price", pa.int64()),
+    ]))),
+])
+
+
+def reports(rows, cap):
+    options = lc.ValidationOptions(max_errors=cap)
+    batches = [pa.RecordBatch.from_pylist([row], schema=arrow_schema) for row in rows]
+    yield lc.records(iter(rows)).validate(schema, options=options)
+    yield lc.json(json.dumps(rows).encode("utf-8")).validate(schema, options=options)
+    yield lc.arrow(pa.RecordBatchReader.from_batches(arrow_schema, batches)).validate(schema, options=options)
+
+
+expected = [
+    (1, ("products", 0), "predicate_failed", "shipped_within_order"),
+    (1, ("products", 0, "price"), "lower_bound", None),
+    (1, ("products", 1), "predicate_failed", "shipped_within_order"),
+]
+for report in reports([valid], 100):
+    assert report.valid and report.rows_examined == 1 and report.error_count == 0
+for cap in (0, 1, 2, 100):
+    for report in reports([valid, late], cap):
+        assert not report.valid and report.rows_examined == 2 and report.error_count == 3
+        assert report.truncated == (cap < 3)
+        assert [(e.row, e.path, e.code, e.rule_id) for e in report.errors] == expected[:cap]
+
+report, output = lc.records([valid, late]).normalize(schema, options=lc.ValidationOptions(max_errors=1))
+assert report.error_count == 3 and output is None
+```

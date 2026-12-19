@@ -11,9 +11,10 @@ from typing import Annotated
 import pyarrow as pa
 import pytest
 
+import licanius as lc
 from licanius import (
     Float64, LimitExceededError, MemoryBudgetError, ProducerError, Range, UInt8, UInt64,
-    ValidationModel,
+    ValidationModel, ValidationOptions,
 )
 
 from stress_oracle import assert_report, periodic_failures
@@ -63,6 +64,21 @@ def stream_slices(row_count):
             return
 
 
+def options(cap, budget=None):
+    if budget is None:
+        return ValidationOptions(max_errors=cap, summarize=True)
+    return ValidationOptions(max_errors=cap, summarize=True, max_workspace_bytes=budget)
+
+
+class Untouched:
+    def __arrow_c_stream__(self, requested_schema=None):
+        pytest.fail("Arrow producer was touched during budget preflight")
+
+
+def estimate_arrow(schema, workers, cap):
+    return lc.arrow(Untouched(), workers=workers).estimate_workspace(schema, options=options(cap))
+
+
 def buffer_hashes(batch):
     return tuple(
         hashlib.sha256(buffer).hexdigest()
@@ -75,18 +91,13 @@ def buffer_hashes(batch):
 @pytest.mark.parametrize(("workers", "cap"), [(1, 0), (4, 100)], ids=["serial-count", "parallel-prefix"])
 def test_hundred_million_arrow_rows_hold_workspace_and_order(workers, cap):
     schema = ArrowRecord.compile()
-    estimate = schema.estimate_workspace(mode="arrow", workers=workers, max_errors=cap, summarize=True)
+    estimate = estimate_arrow(schema, workers, cap)
     pattern = tuple(failures for _, failures in ARROW_CASES)
     batch = make_backing_batch()
     original = buffer_hashes(batch)
-    options = dict(workers=workers, max_errors=cap, summarize=True)
-
-    class Untouched:
-        def __arrow_c_stream__(self):
-            pytest.fail("Arrow producer was touched during budget preflight")
 
     with pytest.raises(MemoryBudgetError) as budget:
-        schema.validate_many(Untouched(), **options, memory_budget=estimate.required_bytes - 1)
+        lc.arrow(Untouched(), workers=workers).validate(schema, options=options(cap, estimate.required_bytes - 1))
     assert budget.value.required_bytes == estimate.required_bytes
 
     for row_count in (1_400_003, 100_000_000):
@@ -95,13 +106,13 @@ def test_hundred_million_arrow_rows_hold_workspace_and_order(workers, cap):
         reader = pa.RecordBatchReader.from_batches(
             batch.schema, (batch.slice(offset, count) for offset, count in slices),
         )
-        report = schema.validate_many(reader, **options, memory_budget=estimate.required_bytes)
+        report = lc.arrow(reader, workers=workers).validate(schema, options=options(cap, estimate.required_bytes))
         assert_report(report, row_count, prefix, summary, estimate)
-        assert report.managed_bytes <= 128 * 1024
-        assert report.requested_workers == workers
-        assert 1 <= report.effective_workers <= workers
+        assert report.workspace.managed_bytes <= 128 * 1024
+        assert report.execution.requested_workers == workers
+        assert 1 <= report.execution.effective_workers <= workers
         if workers > 1 and os.environ.get("LICANIUS_TEST_REQUIRE_PARALLEL") == "1":
-            assert report.effective_workers > 1
+            assert report.execution.effective_workers > 1
     assert buffer_hashes(batch) == original
 
 
@@ -112,8 +123,8 @@ class ArrowId(ValidationModel):
 def verify_stream_recovery(schema, pool, first_pull, track_arrow_stream):
     row_count = 1_100_003
     batch = pa.record_batch([pa.array([7] * row_count, type=pa.uint64(), memory_pool=pool)], names=["id"])
-    estimate = schema.estimate_workspace(mode="arrow", workers=2, max_errors=1, summarize=True)
-    options = dict(workers=2, max_errors=1, summarize=True, memory_budget=estimate.required_bytes)
+    estimate = estimate_arrow(schema, 2, 1)
+    budget = options(1, estimate.required_bytes)
     for mode in ("valid", "limited", "producer_error", "valid"):
         pulls = []
 
@@ -129,15 +140,15 @@ def verify_stream_recovery(schema, pool, first_pull, track_arrow_stream):
         assert not pulls
         if mode == "limited":
             with pytest.raises(LimitExceededError) as caught:
-                schema.validate_many(source, max_batches=1, **options)
+                lc.arrow(source, workers=2, max_batches=1).validate(schema, options=budget)
             assert (caught.value.limit_name, caught.value.limit) == ("max_batches", 1)
             assert pulls == [0, 1]
         elif mode == "producer_error":
             with pytest.raises(ProducerError, match="stress producer failed"):
-                schema.validate_many(source, **options)
+                lc.arrow(source, workers=2).validate(schema, options=budget)
             assert pulls == [0, 1, 2]
         else:
-            report = schema.validate_many(source, **options)
+            report = lc.arrow(source, workers=2).validate(schema, options=budget)
             assert_report(report, 3 * row_count, (), (), estimate)
             assert pulls == [0, 1, 2]
         assert source.stream_releases == 1

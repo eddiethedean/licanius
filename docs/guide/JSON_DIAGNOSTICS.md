@@ -1,6 +1,6 @@
 # JSON diagnostics and limits
 
-`validate_json` and `coerce_json` take exact built-in `bytes` containing one UTF-8 JSON array. A completed scan can produce an invalid `ValidationReport`. A framing, document, or resource error raises and leaves the call without a partial report or normalized result.
+`lc.json(data).validate` and `lc.json(data).normalize` take exact built-in `bytes` containing one UTF-8 JSON array. A completed scan can produce an invalid `ValidationReport`. A framing, document, or resource error raises and leaves the call without a partial report or normalized result.
 
 ## Document errors
 
@@ -32,4 +32,4 @@ A valid non-object array element produces `invalid_row`. An object or array in a
 
 At `max_rows`, the scanner can accept a valid closing bracket and end of input. If another element can begin, it raises the row limit before scanning the rest of that element. An invalid separator, trailing comma, or unexpected end before a value starts remains a document error. The parser checks record bytes first when the same byte crosses another per-element limit. Ignored values still count toward parser limits. Add a caller-side byte limit for the whole document. [Production recipe](PRODUCTION.md#validate-a-bounded-json-file)
 
-For `MemoryBudgetError`, check `required_bytes` and `budget_bytes` and estimate with `json`, `json_coerce`, or `json_output` to match the call. A cap of zero keeps exact issue counts without any retained details. JSON reports have `failure_summary=None`. [Workspace options](RESOURCES.md#workspace-options) · [JSON methods](../API.md#validate_json)
+For `MemoryBudgetError`, check `required_bytes` and `budget_bytes` and estimate with the reader using the call's `operation`, `coerce` and options. A cap of zero keeps exact issue counts without any retained details. JSON reports have `failure_summary=None`. [Workspace options](RESOURCES.md#workspace-options) · [JSON methods](../API.md#validate)

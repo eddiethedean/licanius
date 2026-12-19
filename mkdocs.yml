@@ -95,6 +95,7 @@ nav:
       - Troubleshooting and FAQ: docs/guide/TROUBLESHOOTING.md
   - Reference:
       - Python API: docs/API.md
+      - Reader design: docs/READERS.md
       - JSON diagnostics and limits: docs/guide/JSON_DIAGNOSTICS.md
       - Rust core: docs/guide/RUST.md
   - Evaluate:
@@ -106,6 +107,7 @@ nav:
       - Third-party notices: LICENSES/THIRD-PARTY-NOTICES.md
   - Project:
       - Releases and publication: docs/releases/index.md
+      - 0.13.0 release notes: docs/releases/0.13.0.md
       - 0.12.2 release notes: docs/releases/0.12.2.md
       - 0.12.1 recovery release: docs/releases/0.12.1.md
       - 0.12.0 release review: docs/releases/0.12.0.md
@@ -119,7 +121,6 @@ nav:
       - 0.6.0 release notes: docs/releases/0.6.0.md
       - Changelog: CHANGELOG.md
       - Upgrading: docs/guide/MIGRATIONS.md
-      - Upgrade from 0.3 to 0.4: docs/guide/UPGRADE_04.md
       - Get help: SUPPORT.md
       - Code of Conduct: CODE_OF_CONDUCT.md
       - Security: SECURITY.md
@@ -131,6 +132,23 @@ nav:
           - Documentation: docs/DOCUMENTATION.md
       - Roadmap and engineering proposals:
           - Roadmap: ROADMAP.md
+          - Phase 0.14 columns reader: docs/phases/columns-reader.md
+          - Phase 0.13 implementation plan: docs/phases/0.13.md
+          - Reader API follow-ups:
+              - Application settings: docs/phases/application-settings.md
+              - Advanced format composition: docs/phases/format-composition.md
+              - Standalone formats: docs/phases/standalone-formats.md
+              - Custom decoders: docs/phases/custom-decoders.md
+              - Collection builders: docs/phases/decoder-builders.md
+              - Ordered dataset rules on records and JSON: docs/phases/record-dataset-rules.md
+              - Exact summaries on every reader: docs/phases/exact-summaries.md
+              - JSON Lines reader: docs/phases/ndjson-reader.md
+              - Tuples reader: docs/phases/tuples-reader.md
+              - Objects reader: docs/phases/objects-reader.md
+              - CSV reader: docs/phases/csv-reader.md
+              - Parquet reader: docs/phases/parquet-reader.md
+              - DataFrame sources: docs/phases/dataframe-sources.md
+              - Adapter extensions: docs/phases/adapter-extensions.md
           - Phase 0.12 architecture redesign: docs/ADAPTERS.md
           - Phase 0.12 implementation plan: docs/phases/0.12.md
           - Phase 0.12 migration baseline: docs/phases/0.12-baseline.md
@@ -141,6 +159,7 @@ nav:
           - 0.8.1 Python dictionary performance plan: docs/phases/0.8.1.md
           - Engineering contract and proposals: docs/CONTRACT.md
       - Archive:
+          - Upgrade from 0.3 to 0.4: docs/guide/UPGRADE_04.md
           - Release records:
               - 0.5.1: docs/releases/0.5.1.md
               - 0.5.0: docs/releases/0.5.0.md

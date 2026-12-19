@@ -16,7 +16,7 @@ Build or install the native extension with CPython and install `pytest==9.1.1` i
 
 ~~~powershell
 python -m pytest -q tests/test_phase_06.py tests/test_prepare_docs.py::test_dependency_free_docs
-python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py tests/test_exception_serialization.py tests/test_refactor_compatibility.py tests/test_column_metadata.py tests/test_phase_04_rows.py tests/test_phase_05_rows.py
+python -m pytest -q tests/test_package_smoke.py tests/test_phase_02_rows.py tests/test_phase_13.py tests/test_column_metadata.py tests/test_phase_04_rows.py tests/test_phase_05_rows.py
 ~~~
 
 Tests requiring a producer may skip. The release matrix uses native CPython 3.14 on this target. See the [installed-wheel stress selection](#installed-wheel-stress-tests) for the separate row stress command.
@@ -47,8 +47,9 @@ The coverage table includes design targets. For shipped behavior use the release
 | Failure summaries (0.3) | Exact counts by field/code, count reconciliation at all caps including zero, deterministic worker reduction, bounds/overflow and enabled/disabled cost. |
 | Typed FastAPI integration (unscheduled) | Nested TypedDict static checker, reusable OpenAPI object references and child constraints/required/null/alias parity, invalid request/response, strict-mode identity, explicit nested coercion parity, receiving-layer body limits and real HTTP evidence including nested orders. |
 | [Adapter redesign (0.12)](ADAPTERS.md#migration-and-acceptance-gates) | Provider substitution, Rust engine isolation, typed operations and legacy delegates, capability and report parity, package combinations, missing dependencies, resource and ownership checks, upgrade and partial release rehearsals. |
-| Portable contracts (0.13) | Class, runtime and loaded schema parity, version and budget failures, base and full installations, original shared artifact and hash for 14D. |
-| Node.js and Arrow coverage (0.14–0.18) | Verify the unchanged 0.13 artifact and cross-binding route matrix on installed packages. Carry the independent corpus forward for all new layouts. |
+| [Reader-first API (0.13)](phases/0.13.md) | Check plugin-free declarations, all four session policies, exact open and close counts, inherited scalar settings, ordered-rule and summary support boundaries, embedded JSON in records, native nested Arrow, projection, unsupported preflight and late output failure across installed readers. Retain resolved plans and independent expectations for 14A. |
+| Portable contracts (0.14) | Class, runtime and loaded schema parity, version and budget failures, base and full installations, original shared artifact and hash for 15D. |
+| Node.js and Arrow coverage (0.15–0.19) | Verify the unchanged 0.14 artifact and cross-binding route matrix on installed packages. Carry the independent corpus forward for all new layouts. |
 | Schema evolution (unscheduled) | Directional diffs for supported rule changes and unknown cases, alias equivalence and nested and cross-field changes. Keep producer compatibility, concurrency and cancellation checks in every affected phase. |
 | Basic coercion (0.2) | Strict/default parity, numeric conversion source/target matrix and exact float bits, every primitive type, text grammar and length, integral/lossless numeric conversions, nonfinite/precision/overflow, null/shape rules, exact counts and no mutation, unchanged row/list identity, no returned partial output. |
 | Text optimization (0.6) | Native-width parse/boxing vs oracle parity and error precedence, reordered/untrusted keys, no user callbacks, cache collisions/low-hit bypass/enabled/disabled/insufficient budget, repeated/unique values, checked token equality and float bits, output identity/late failure and measured regression coverage. |

@@ -2,6 +2,10 @@
 """Paired fresh-process review-hardening check (release-profile wheels)."""
 from __future__ import annotations
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 import hashlib
 import json
@@ -39,8 +43,8 @@ def worker(case: str, site: str, repetitions: int) -> dict:
         assert all(a == b and a is not b for a, b in zip(names, keys))
         random.Random(20261201).shuffle(keys)
         rows = [dict.fromkeys(keys, 4) for _ in range(100_000)]
-        estimate = schema.estimate_workspace(mode="rows")
-        call = lambda: schema.validate_rows(rows, memory_budget=estimate.required_bytes)
+        estimate = legacy(schema).estimate_workspace(mode="rows")
+        call = lambda: legacy(schema).validate_rows(rows, memory_budget=estimate.required_bytes)
         def verify(result):
             assert result.valid and result.rows_examined == len(rows)
             assert result.managed_bytes == estimate.required_bytes

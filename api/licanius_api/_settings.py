@@ -1,0 +1,360 @@
+"""Frozen, validated settings dataclasses for readers."""
+
+from __future__ import annotations
+
+import dataclasses
+import sys
+import threading
+import types
+import typing
+from collections.abc import Callable, Mapping
+from typing import Annotated, Any, ClassVar, TypeVar, dataclass_transform, get_args, get_origin
+
+from ._canonical import JsonFormat
+from ._errors import InvalidOptionError, SchemaError
+from ._field import Alias, Field, _Exclude, _Extend
+
+_F = TypeVar("_F", bound=Callable[..., None])
+_CHECK_MARK = "__licanius_settings_check__"
+_VALIDATED = "_licanius_settings_validated"
+_SCALARS = (bool, int, float, str, bytes)
+_PLAN_LOCK = threading.RLock()
+
+
+def settings_check(function: _F) -> _F:
+    """Mark a method as a settings check. It takes only ``self`` and raises ``ValueError``."""
+    if not callable(function):
+        raise TypeError("settings_check decorates a method")
+    setattr(function, _CHECK_MARK, True)
+    return function
+
+
+class _Option:
+    """Private metadata for a built-in option with its own checks and snapshot."""
+
+    __slots__ = ("check",)
+
+    def __init__(self, check: Callable[[str, object], object]):
+        self.check = check
+
+
+class _FieldPlan(typing.NamedTuple):
+    name: str
+    kind: type | None  # exact scalar type, or None for a built-in option
+    optional: bool
+    rules: tuple[object, ...]
+    option: _Option | None
+
+
+class _ClassPlan(typing.NamedTuple):
+    fields: tuple[_FieldPlan, ...]
+    checks: tuple[Callable[[Any], object], ...]
+    native: object  # a prepared scalar checker or None
+
+
+def _unwrap(name: str, annotation: object) -> tuple[type | None, bool, tuple[object, ...], _Option | None]:
+    rules: list[object] = []
+    option: _Option | None = None
+    optional = False
+    while True:
+        origin = get_origin(annotation)
+        if origin is Annotated:
+            args = get_args(annotation)
+            annotation = args[0]
+            for item in args[1:]:
+                if isinstance(item, _Option):
+                    option = item
+                else:
+                    rules.append(item)
+            continue
+        if origin in (typing.Union, types.UnionType):
+            args = get_args(annotation)
+            others = [arg for arg in args if arg is not type(None)]
+            if len(others) != 1 or len(args) != 2:
+                raise TypeError(f"settings field {name!r} supports only T | None unions")
+            optional = True
+            annotation = others[0]
+            continue
+        break
+    if option is not None:
+        return None, optional, tuple(rules), option
+    if annotation not in _SCALARS:
+        raise TypeError(
+            f"settings field {name!r} must be bool, int, float, str, bytes or an optional of these"
+        )
+    return typing.cast(type, annotation), optional, tuple(rules), None
+
+
+def _is_licanius_rule(item: object) -> bool:
+    module = type(item).__module__
+    return module.startswith("licanius_api.")
+
+
+_SUPPORTED_RULES: dict[type, tuple[str, ...]] = {}
+
+
+def _check_rule_support(owner: str, plan: _FieldPlan) -> None:
+    from ._types import (
+        Contains, Email, EndsWith, Eq, ExactByteLength, ExactLength, Ge, Gt, Le, Lt, Max,
+        MaxByteLength, MaxLength, Min, MinByteLength, MinLength, MultipleOf, Ne, NotBlank,
+        OneOf, Range, StartsWith, Url, Uuid,
+    )
+
+    numeric = (Gt, Ge, Lt, Le, Min, Max, Range, Eq, Ne, MultipleOf, OneOf)
+    supported: dict[type, tuple[type, ...]] = {
+        int: numeric, float: numeric, bool: (Eq, Ne, OneOf),
+        str: (MinLength, MaxLength, ExactLength, MinByteLength, MaxByteLength, ExactByteLength,
+              NotBlank, StartsWith, EndsWith, Contains, OneOf, Email, Url, Uuid),
+        bytes: (MinLength, MaxLength, ExactLength, OneOf),
+    }
+    for rule in plan.rules:
+        if not _is_licanius_rule(rule):
+            continue  # Preserve unrelated annotation metadata.
+        if isinstance(rule, (Field, Alias, _Extend, _Exclude)):
+            raise TypeError(f"{owner}.{plan.name}: model declarations do not apply to settings")
+        assert plan.kind is not None
+        if type(rule) not in supported[plan.kind]:
+            raise TypeError(f"{owner}.{plan.name}: {type(rule).__name__} is not supported on {plan.kind.__name__} settings")
+
+
+def _native_checker(cls: type, plans: tuple[_FieldPlan, ...]) -> object:
+    constrained = [plan for plan in plans if plan.kind is not None and any(_is_licanius_rule(r) for r in plan.rules)]
+    if not constrained:
+        return None
+    from ._schema import ValidationModel
+    from ._types import Nullable
+
+    namespace: dict[str, object] = {"__module__": __name__, "__qualname__": f"{cls.__qualname__}.<settings>"}
+    annotations: dict[str, object] = {}
+    for plan in constrained:
+        kind: object = plan.kind
+        metadata = [rule for rule in plan.rules if _is_licanius_rule(rule)]
+        if plan.optional:
+            metadata.append(Nullable())
+        annotations[plan.name] = Annotated[(kind, *metadata)]
+    namespace["__annotations__"] = annotations
+    model = type(f"{cls.__name__}Settings", (ValidationModel,), namespace)
+    try:
+        schema = model.compile()  # type: ignore[attr-defined]
+    except SchemaError as error:
+        raise TypeError(f"{cls.__name__}: unsupported settings constraint: {error}") from error
+    names = tuple(plan.name for plan in constrained)
+    return schema, names
+
+
+def _prepare(cls: type) -> _ClassPlan:
+    plan = cls.__dict__.get("__licanius_settings_plan__")
+    if plan is not None:
+        return typing.cast(_ClassPlan, plan)
+    with _PLAN_LOCK:
+        plan = cls.__dict__.get("__licanius_settings_plan__")
+        if plan is not None:
+            return typing.cast(_ClassPlan, plan)
+        try:
+            hints = typing.get_type_hints(cls, include_extras=True)
+        except Exception as error:
+            raise TypeError(f"could not resolve settings annotations for {cls.__name__}: {error}") from error
+        plans: list[_FieldPlan] = []
+        for item in dataclasses.fields(cls):
+            annotation = hints.get(item.name)
+            if annotation is None or get_origin(annotation) is ClassVar:
+                continue
+            kind, optional, rules, option = _unwrap(item.name, annotation)
+            field_plan = _FieldPlan(item.name, kind, optional, rules, option)
+            if option is None:
+                _check_rule_support(cls.__name__, field_plan)
+            plans.append(field_plan)
+        checks: list[Callable[[Any], object]] = []
+        seen: set[int] = set()
+        for owner in reversed(cls.__mro__):
+            for value in vars(owner).values():
+                function = value.__func__ if isinstance(value, (staticmethod, classmethod)) else value
+                if callable(function) and getattr(function, _CHECK_MARK, False) and id(function) not in seen:
+                    seen.add(id(function))
+                    checks.append(function)
+        native = _native_checker(cls, tuple(plans))
+        plan = _ClassPlan(tuple(plans), tuple(checks), native)
+        type.__setattr__(cls, "__licanius_settings_plan__", plan)
+        return plan
+
+
+def _check_scalar(owner: str, plan: _FieldPlan, value: object) -> None:
+    if value is None:
+        if not plan.optional:
+            raise InvalidOptionError(f"{owner}.{plan.name} must not be None")
+        return
+    if type(value) is not plan.kind:
+        raise InvalidOptionError(f"{owner}.{plan.name} must be an exact {plan.kind.__name__}")  # type: ignore[union-attr]
+
+
+def _run_native(owner: str, checker: object, instance: object) -> None:
+    if checker is None:
+        return
+    schema, names = typing.cast(tuple[object, tuple[str, ...]], checker)
+    row = {name: getattr(instance, name) for name in names}
+    from ._routes import run_settings_row
+
+    code, field = run_settings_row(schema, row)
+    if code is not None:
+        raise InvalidOptionError(f"{owner}.{field} fails {code}")
+
+
+@dataclass_transform(kw_only_default=True, frozen_default=True, field_specifiers=(dataclasses.field,))
+class BaseSettings:
+    """Base for immutable reader settings.
+
+    Each subclass becomes a frozen, keyword-only dataclass. Construction and
+    ``dataclasses.replace()`` check annotations, constraints and
+    ``@settings_check`` methods once.
+    """
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        super().__init_subclass__(**kwargs)
+        namespace = vars(cls)
+        for reserved in ("__init__", "__post_init__"):
+            if reserved in namespace:
+                raise TypeError(f"{cls.__name__} cannot define {reserved}; settings own their constructor")
+        if "__slots__" in namespace:
+            raise TypeError("settings classes keep standard dataclass storage")
+        annotations = cls.__dict__.get("__annotations__", {}) if sys.version_info < (3, 14) else (
+            __import__("annotationlib").get_annotations(cls)
+        )
+        for name, value in namespace.items():
+            if isinstance(value, (Field, _Extend, _Exclude)) or (isinstance(value, type) and issubclass(value, Field)):
+                raise TypeError(
+                    f"{cls.__name__}.{name}: use Annotated[int, lc.Gt(0)] = default instead of a model declaration"
+                )
+        for name, annotation in annotations.items():
+            if annotation is Field or annotation == "lc.Field":
+                raise TypeError(f"{cls.__name__}.{name}: lc.Field applies to validation models, not settings")
+        dataclasses.dataclass(cls, frozen=True, kw_only=True)
+
+    def __post_init__(self) -> None:
+        cls = type(self)
+        if "__licanius_settings_plan__" not in cls.__dict__ and not dataclasses.is_dataclass(cls):
+            raise TypeError("settings must be created through their dataclass constructor")
+        plan = _prepare(cls)
+        owner = cls.__name__
+        for field_plan in plan.fields:
+            value = getattr(self, field_plan.name)
+            if field_plan.option is not None:
+                if value is None and field_plan.optional:
+                    continue
+                object.__setattr__(self, field_plan.name, field_plan.option.check(field_plan.name, value))
+            else:
+                _check_scalar(owner, field_plan, value)
+        _run_native(owner, plan.native, self)
+        for check in plan.checks:
+            try:
+                result = check(self)
+            except ValueError as error:
+                raise InvalidOptionError(f"{owner}: settings check {check.__name__} failed") from error
+            if result is not None:
+                raise TypeError(f"settings check {check.__name__} must return None")
+        object.__setattr__(self, _VALIDATED, True)
+
+
+BaseSettings.__post_init__.__final__ = True  # type: ignore[attr-defined]
+
+
+def require_validated(value: object, expected: type) -> None:
+    """Check a settings value before a reader binds it."""
+    if value is None or not isinstance(value, expected):
+        raise InvalidOptionError(f"reader settings must be a {expected.__name__} instance")
+    if not getattr(value, _VALIDATED, False):
+        raise InvalidOptionError("reader settings bypassed construction validation")
+
+
+# ---------------------------------------------------------------------------
+# Built-in option checks
+
+
+def check_size(name: str, value: object) -> object:
+    if type(value) is not int or not 0 <= value <= sys.maxsize:
+        raise InvalidOptionError(f"{name} must be an exact int between 0 and {sys.maxsize} or None")
+    return value
+
+
+def check_workers(name: str, value: object) -> object:
+    if type(value) is not int or not 1 <= value <= 64:
+        raise InvalidOptionError("workers must be an exact int between 1 and 64")
+    return value
+
+
+def check_bool(name: str, value: object) -> object:
+    if type(value) is not bool:
+        raise InvalidOptionError(f"{name} must be an exact bool")
+    return value
+
+
+def _path_key(name: str, key: object) -> tuple[str, ...]:
+    if type(key) is str and key:
+        return (key,)
+    if type(key) is tuple and key and all(type(part) is str and part for part in key):
+        return key
+    raise InvalidOptionError(f"{name} keys must be Python field names or tuples of names")
+
+
+def check_formats(name: str, value: object) -> object:
+    if not isinstance(value, Mapping):
+        raise InvalidOptionError(f"{name} must be a mapping of field paths to formats or None")
+    snapshot: dict[tuple[str, ...], object] = {}
+    for key, fmt in dict(value).items():
+        path = _path_key(name, key)
+        if path in snapshot:
+            raise InvalidOptionError(f"{name} names {path!r} twice")
+        if fmt is not None and type(fmt) is not JsonFormat:
+            raise InvalidOptionError(f"{name}[{'.'.join(path)!r}] is not a supported format")
+        snapshot[path] = fmt
+    return types.MappingProxyType(snapshot)
+
+
+def check_text_sources(name: str, value: object) -> object:
+    from ._types import LargeUtf8, Utf8
+
+    if not isinstance(value, Mapping) or not value:
+        raise InvalidOptionError("text_sources must be a nonempty mapping of Python field names")
+    # Snapshot the descriptor classes, which the constructor accepts again, so
+    # dataclasses.replace() can pass a configured snapshot back through it.
+    snapshot: dict[str, type] = {}
+    for key, descriptor in dict(value).items():
+        if type(key) is not str or not key:
+            raise InvalidOptionError("text_sources keys must be Python field names")
+        if descriptor is Utf8 or type(descriptor) is Utf8:
+            snapshot[key] = Utf8
+        elif descriptor is LargeUtf8 or type(descriptor) is LargeUtf8:
+            snapshot[key] = LargeUtf8
+        else:
+            raise InvalidOptionError("text_sources values must be lc.String or arrow.LargeUtf8")
+    return types.MappingProxyType(snapshot)
+
+
+Size = Annotated[int, _Option(check_size)]
+Workers = Annotated[int, _Option(check_workers)]
+Flag = Annotated[bool, _Option(check_bool)]
+Formats = Annotated[Mapping[Any, object], _Option(check_formats)]
+TextSources = Annotated[Mapping[str, object], _Option(check_text_sources)]
+
+
+class RecordsSettings(BaseSettings):
+    """Records reader settings: an optional per-pass row ceiling and field formats."""
+
+    max_rows: Size | None = None
+    formats: Formats | None = None
+
+
+class JsonSettings(BaseSettings):
+    """JSON reader settings."""
+
+    max_rows: Size | None = None
+    large_string_cache: Flag = False
+    formats: Formats | None = None
+
+
+class ArrowSettings(BaseSettings):
+    """Arrow reader settings."""
+
+    max_batches: Size | None = None
+    workers: Workers = 1
+    text_sources: TextSources | None = None
+    formats: Formats | None = None

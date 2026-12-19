@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Expanded Phase 0.2.0 comparison: prepared data, separately sampled RSS, matched layouts."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 import contextlib
 import gc
@@ -140,10 +144,10 @@ def prepare(method, workers):
             salary: Annotated[Float64, Range(0.0, 1e9)]
 
         model = Employee.compile()
-        managed = model.estimate_workspace(mode="arrow", max_errors=100).required_bytes
+        managed = legacy(model).estimate_workspace(mode="arrow", max_errors=100).required_bytes
 
         def run(x):
-            r = model.validate_many(x, max_errors=100)
+            r = legacy(model).validate_many(x, max_errors=100)
             return r.valid, r.error_count, managed
 
         return run, lambda x: x

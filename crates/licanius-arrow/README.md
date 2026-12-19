@@ -1,6 +1,6 @@
 # licanius-arrow
 
-Native validation for CPU Arrow tables, record batches, and streams in Licanius. The Arrow extra installs the matching adapter and PyArrow. Use the public `licanius` API to compile a schema and validate a compatible producer.
+Native validation for CPU Arrow tables, record batches, and streams in Licanius. The Arrow extra installs the matching adapter and PyArrow. Use `licanius_arrow.arrow` to read a compatible producer, or subclass `ArrowReader` to supply your own, and derive from `licanius_arrow.Model` for Arrow-only declarations such as `LargeUtf8`, stored decimal widths, dictionaries and run-end encoding.
 
 ```sh
 python -m pip install "licanius[arrow]"
@@ -15,8 +15,15 @@ class Reading(lc.ValidationModel):
     value: int
 
 
-schema = Reading.compile()
-assert schema.arrow.validate(pa.table({"value": [1, 2]})).valid
+assert lc.arrow(pa.table({"value": [1, 2]})).validate(Reading).valid
 ```
 
-For validation with a compatible Arrow C Data or C Stream producer, you can install the matching adapter directly without PyArrow. See the [Arrow guide](https://licanius.readthedocs.io/en/v0.12.2/docs/guide/ARROW/) and [installation options](https://licanius.readthedocs.io/en/v0.12.2/docs/guide/INSTALL/#use-a-direct-arrow-producer).
+For validation with a compatible Arrow C Data or C Stream producer, you can install the matching adapter directly without PyArrow. See the [Arrow guide](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/ARROW/) and [installation options](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/INSTALL/#use-a-direct-arrow-producer).
+
+## Benchmarks
+
+![Bar charts of the median time to count failed cells in a 1,000,000-row Arrow table. With all rows valid, PyArrow compute took 10.1 ms, Polars 11.3 ms, Pandera 17.6 ms, Licanius 19.0 ms and DuckDB 19.6 ms. With 1% of rows invalid, PyArrow took 10.2 ms, Polars 13.6 ms, Licanius 19.6 ms, DuckDB 22.6 ms and Pandera 38.0 ms.](https://raw.githubusercontent.com/eddiethedean/licanius/main/docs/benchmark-graphics/adapter-competitors-arrow.png)
+
+Each engine counts every failed or null cell in the same prepared 1,000,000-row table with five columns: two bounded Int64 columns, a bounded Float64, a non-empty string and a boolean. PyArrow compute, Polars expressions and DuckDB SQL are hand-written counting queries. They return a number only, with no schema check and no row positions. Pandera checks the Polars frame with `lazy=True` and returns a table of every failure. Licanius checks the Arrow schema, counts every failure and retains the first 100 ordered diagnostics with their row and field. The Polars frames were built before timing. Every engine used one thread.
+
+On this workload, the counting-only PyArrow and Polars queries were about twice as fast as Licanius. Licanius was close to DuckDB and Pandera with valid data, and twice as fast as Pandera once 1% of rows failed. The run used the published 0.12.2 wheels on Linux x86_64. [Raw measurements](https://github.com/eddiethedean/licanius/blob/main/docs/benchmark-results/adapter-competitors-linux-x86_64.json) · [How to reproduce](https://github.com/eddiethedean/licanius/blob/main/benchmarks/README.md#adapter-competitor-charts)

@@ -3,6 +3,10 @@
 
 from __future__ import annotations
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from collections import Counter
 import json
@@ -77,11 +81,14 @@ def token_cases(distribution):
 
 def compile_schema(rules, width):
     import licanius as lc
+    import licanius_arrow as lca
 
-    text = lc.LargeUtf8 if width == 64 else lc.Utf8
-    binary = lc.LargeBinary if width == 64 else lc.Binary
+    # 0.13 moved the 64-bit offset layouts to the Arrow adapter's model family.
+    text = lca.LargeUtf8 if width == 64 else lc.Utf8
+    binary = lca.LargeBinary if width == 64 else lc.Binary
+    base = lca.Model if width == 64 else lc.ValidationModel
     annotations = {"text": Annotated[text, *rules], "raw": Annotated[binary, lc.MinLength(1)]}
-    return type("TextBatch", (lc.ValidationModel,), {"__annotations__": annotations}).compile()
+    return type("TextBatch", (base,), {"__annotations__": annotations}).compile()
 
 
 def prepare_text(scenario, engine):
@@ -176,7 +183,7 @@ def prepare_text(scenario, engine):
                 measured["python_output_containers_bytes"] = sys.getsizeof(output) + sum(map(sys.getsizeof, output))
                 return measured
 
-            return lambda: schema.coerce_rows(data, max_errors=cap, summarize=True), verify_output, metadata, None
+            return lambda: legacy(schema).coerce_rows(data, max_errors=cap, summarize=True), verify_output, metadata, None
         if mode == "coerce":
             start = time.perf_counter_ns()
             schema = type("Coercible", (lc.ValidationModel,), {
@@ -188,7 +195,7 @@ def prepare_text(scenario, engine):
             for index, row in enumerate(data):
                 row["number"] = str(index)
             metadata["source_payload_bytes"] += sum(len(row["number"]) for row in data)
-        return lambda: schema.validate_rows(data, max_errors=cap, summarize=True, coerce=mode == "coerce"), verify, metadata, None
+        return lambda: legacy(schema).validate_rows(data, max_errors=cap, summarize=True, coerce=mode == "coerce"), verify, metadata, None
 
     take = pa.array(ids)
     text = pa.array(tokens, type=pa.large_string() if width == 64 else pa.string()).take(take)
@@ -224,7 +231,7 @@ def prepare_text(scenario, engine):
     batches = [batch.slice(start, 165_007) for start in range(0, n, 165_007)] if surface == "chunked" else None
     def call():
         source = pa.RecordBatchReader.from_batches(batch.schema, batches) if batches else batch
-        return schema.validate_many(source, max_errors=cap, summarize=True, workers=workers)
+        return legacy(schema).validate_many(source, max_errors=cap, summarize=True, workers=workers)
     return call, verify, metadata, None
 
 
@@ -252,10 +259,10 @@ def prepare_membership(scenario):
                     prepared_rule_bytes=prepared_rule_bytes(schema))
     if surface == "records":
         data = [{"text": value, "raw": b"x"} for value in values]
-        return lambda: schema.validate_rows(data, summarize=True), verify, metadata, None
+        return lambda: legacy(schema).validate_rows(data, summarize=True), verify, metadata, None
     batch = pa.record_batch([pa.array(values), pa.array([b"x"] * n)], names=["text", "raw"])
     metadata["producer_buffer_bytes"] = batch.get_total_buffer_size()
-    return lambda: schema.validate_many(batch, summarize=True), verify, metadata, None
+    return lambda: legacy(schema).validate_many(batch, summarize=True), verify, metadata, None
 
 
 def prepare_unconstrained_utf8(scenario):
@@ -275,7 +282,7 @@ def prepare_unconstrained_utf8(scenario):
     metadata = dict(rows=rows, requested_workers=workers, source_payload_bytes=rows * value_bytes,
                     producer_buffer_bytes=batch.get_total_buffer_size(),
                     source_offset_bytes=column.buffers()[1].size, source_validity_bytes=0)
-    return lambda: schema.validate_many(batch, workers=workers, max_errors=0), verify, metadata, None
+    return lambda: legacy(schema).validate_many(batch, workers=workers, max_errors=0), verify, metadata, None
 
 
 def prepare(scenario, engine):
@@ -293,7 +300,7 @@ def prepare(scenario, engine):
         def call():
             return compile_schema((lc.OneOf(*members), lc.Pattern(r"token[0-9]{4}", mode="full")), 32)
         def verify(schema):
-            require(schema.validate_row({"text": members[-1], "raw": b"x"}).valid,
+            require(legacy(schema).validate_row({"text": members[-1], "raw": b"x"}).valid,
                     "compiled schema rejected an allowed record")
             return {"prepared_rule_bytes": prepared_rule_bytes(schema)}
         return call, verify, {"rows": 0}, None

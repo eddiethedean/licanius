@@ -1,5 +1,13 @@
 """Measure the refined Phase 0.10 Arrow workload from a prepared batch to a report."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
+try:
+    from benchmarks.benchmark_wheels import prepared_predicate_bytes
+except ImportError:  # Run as a script from the benchmarks directory.
+    from benchmark_wheels import prepared_predicate_bytes
 import argparse
 import json
 import platform
@@ -22,7 +30,7 @@ class Approval(lc.ValidationModel):
 
 
 class Product(lc.ValidationModel):
-    ordered: Annotated[int, lc.Column("qty.ordered")]
+    ordered: Annotated[int, lc.Alias("qty.ordered")]
     shipped: int
     price: Annotated[int, lc.Ge(0)]
 
@@ -116,7 +124,7 @@ def main():
             schema = compile_predicates() if args.engine == "predicates" else Order.compile()
 
             def call():
-                return schema.validate_many(batch, max_errors=args.cap, workers=args.workers)
+                return legacy(schema).validate_many(batch, max_errors=args.cap, workers=args.workers)
         else:
             class FlatOrder(lc.ValidationModel):
                 ordered: int
@@ -127,7 +135,7 @@ def main():
                 records = [{"ordered": 4, "shipped": index % 5} for index in range(args.rows)]
 
                 def call():
-                    return schema.validate_rows(records, max_errors=args.cap)
+                    return legacy(schema).validate_rows(records, max_errors=args.cap)
             elif args.route == "json":
                 records = json.dumps([
                     {"ordered": 4, "shipped": index % 5} for index in range(args.rows)
@@ -135,7 +143,7 @@ def main():
                 source_bytes = len(records)
 
                 def call():
-                    return schema.validate_json(records, max_errors=args.cap)
+                    return legacy(schema).validate_json(records, max_errors=args.cap)
             else:
                 batch = pa.record_batch([
                     pa.array(np.full(args.rows, 4, dtype=np.int64)),
@@ -145,7 +153,7 @@ def main():
                 text_sources = {"shipped": lc.Utf8}
 
                 def call():
-                    return schema.validate_arrow_text(batch, text_sources=text_sources,
+                    return legacy(schema).validate_arrow_text(batch, text_sources=text_sources,
                                                       max_errors=args.cap, workers=args.workers)
 
         def verify(report):
@@ -186,7 +194,7 @@ def main():
     if args.engine != "pyarrow-count":
         result["effective_workers"] = report.effective_workers
         result["managed_bytes"] = report.managed_bytes
-        result["compiled_predicate_bytes"] = getattr(schema._native_schema, "prepared_predicate_bytes", 0)
+        result["compiled_predicate_bytes"] = prepared_predicate_bytes(schema)
         result["reservations"] = dict(report.capacities)
     print(json.dumps(result, sort_keys=True))
 

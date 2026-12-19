@@ -1,3 +1,4 @@
+from _legacy import legacy
 import hashlib
 import html
 import inspect
@@ -33,14 +34,10 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     home = (destination / "README.md").read_text(encoding="utf-8")
     assert "[API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
-    assert "[Reproduction commands](benchmarks/README.md#phase-09-arrow-text-conversion)" in home
-    assert "[0.9.0 measurements and raw data](docs/releases/0.9.0.md#local-benchmark-evidence)" in home
-    assert "[Nested JSON measurements](docs/releases/0.7.0.md#installed-wheel-measurements)" in home
     assert "[Roadmap](ROADMAP.md)" in home
     assert "[Platform matrix](docs/guide/INSTALL.md#tested-compatibility)" in home
     assert "[Coercion guide](docs/guide/COERCION.md)" in home
     assert "[Schema guide](docs/guide/SCHEMAS.md)" in home
-    assert "[model inheritance](#reuse-fields-with-model-inheritance)" in home
     assert "(docs/guide/SCHEMAS.md#share-fields-with-inheritance)" in home
     assert "[Contributing](CONTRIBUTING.md)" in home
     assert "[Python records](docs/guide/ROWS.md)" in home
@@ -61,15 +58,13 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     readme_links = re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", original_readme.decode())
     assert readme_links and all(link.startswith(versioned_docs) for link in readme_links)
     assert f"[Release notes](docs/releases/{version}.md)" in home
-    assert "[Ordered dataset guide](docs/guide/DATASETS.md)" in home
     assert "[Run the benchmark](benchmarks/README.md#phase-011-ordered-arrow-datasets)" in home
-    assert "[Typed predicate guide](docs/guide/PREDICATES.md)" in home
-    assert "[typed predicates](#compare-fields-in-an-order)" in home
-    assert "[Timestamp and Decimal256 ledger example](docs/phases/0.8.md#1-installed-ledger-workflow)" in home
-    assert "[Nested validation](#nested-validation)" in home
-    assert "[Nested models and lists](docs/API.md#nested-models-and-lists-phase-07)" in home
+    assert "[Nested models and lists](docs/API.md#nested-models-and-lists)" in home
     assert "[JSON guide and limits](docs/guide/JSON.md)" in home
-    assert "[Text and binary rules](docs/guide/SCHEMAS.md#text-binary-and-membership)" in home
+    assert "[Validate timestamps and decimals](docs/guide/ARROW.md#validate-timestamps-and-decimals)" in home
+    assert "(docs/guide/DATASETS.md)" in home and "(docs/guide/PREDICATES.md)" in home
+    assert "(docs/guide/SCHEMAS.md#text-binary-and-membership)" in home
+    assert "[Support](SUPPORT.md)" in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
     assert frontmatter["licanius_release"] == documentation_version(ROOT) == version
@@ -84,10 +79,11 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
         assert f"https://github.com/eddiethedean/licanius/releases/tag/v{version}" in publication
         assert f"https://pypi.org/pypi/licanius/{version}/json" in publication
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
+    # Earlier README anchors stay valid on the sections that replaced them.
     for heading, previous_slug in (
-        ("Python records", "quick-start"),
-        ("Arrow tables, batches, and streams", "arrow-tables"),
-        ("Reports and memory", "why-licanius"),
+        ("Read a source", "quick-start"),
+        ('<a name="flat-json"></a>One model, three formats', "arrow-tables"),
+        ("More in the guides", "why-licanius"),
         ("Benchmarks", "performance-and-memory-at-a-glance"),
     ):
         assert f'## <a name="{previous_slug}"></a>{heading}' in home
@@ -95,7 +91,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert home.count('<div class="lc-readme-duplicate" markdown data-search-exclude>') == 1
     assert "[Start with Arrow](docs/guide/QUICKSTART.md#arrow-tables)" in home
     assert "[Start with Python records](docs/guide/QUICKSTART.md#python-records)" in home
-    assert home.index('<a name="arrow-tables"></a>') < home.index('<a name="quick-start"></a>')
+    assert home.index('<a name="quick-start"></a>') < home.index('<a name="arrow-tables"></a>')
     install = home.split("## Install", 1)[1].split("## ", 1)[0]
     assert "native Windows ARM64" in install
     assert "[Python records quickstart](docs/guide/QUICKSTART.md#python-records)" in install
@@ -242,14 +238,12 @@ def test_homepage_code_example_is_executable(capsys):
     "docs/guide/PREDICATES.md",
     "docs/guide/DATASETS.md",
     "docs/guide/PARQUET.md",
-    "docs/guide/UPGRADE_04.md",
     "docs/guide/CSV_RECORDS.md",
     "docs/guide/SCHEMAS.md",
     "docs/guide/ARROW.md",
     "docs/guide/ROWS.md",
     "docs/guide/COERCION.md",
     "docs/guide/RESOURCES.md",
-    "docs/releases/0.7.0.md",
 ])
 def test_user_guide_examples_work_in_isolation(path, capsys, monkeypatch):
     markdown = (ROOT / path).read_text(encoding="utf-8")
@@ -317,11 +311,11 @@ def test_api_reference_examples():
 
 
 def test_benchmark_guide_releases_reports_between_samples(monkeypatch, capsys):
-    import licanius
+    import licanius_api
 
     path = ROOT / "docs/guide/BENCHMARK_PIPELINE.md"
     example, _ = re.findall(r"```python\n(.*?)\n```", path.read_text(encoding="utf-8"), re.S)
-    validate_many = licanius.CompiledSchema.validate_many
+    validate = licanius_api.ArrowReader.validate
     previous_report = None
 
     class TrackedReport:
@@ -331,14 +325,14 @@ def test_benchmark_guide_releases_reports_between_samples(monkeypatch, capsys):
         def __getattr__(self, name):
             return getattr(self.report, name)
 
-    def track_report(schema, *args, **options):
+    def track_report(reader, *args, **options):
         nonlocal previous_report
         assert previous_report is None or previous_report() is None
-        report = TrackedReport(validate_many(schema, *args, **options))
+        report = TrackedReport(validate(reader, *args, **options))
         previous_report = weakref.ref(report)
         return report
 
-    monkeypatch.setattr(licanius.CompiledSchema, "validate_many", track_report)
+    monkeypatch.setattr(licanius_api.ArrowReader, "validate", track_report)
     monkeypatch.setattr(sys, "argv", ["benchmark_arrow.py"])
     exec(compile(example, str(path), "exec"), {"__name__": "__main__"})
     result = json.loads(capsys.readouterr().out)
@@ -366,7 +360,7 @@ def test_csv_recipe_rejects_malformed_input(csv_text, message):
     exec(compile(example, str(guide), "exec"), recipe)
     records = recipe["csv_records"](StringIO(csv_text), ("percent", "active"))
     with pytest.raises(lc.ProducerError) as error:
-        Reading.compile().validate_rows(records, coerce=True)
+        legacy(Reading.compile()).validate_rows(records, coerce=True)
     cause = error.value.__cause__
     assert isinstance(cause, ValueError)
     assert message in str(cause)
@@ -376,50 +370,35 @@ def test_reference_documents_all_public_names_and_report_fields():
     from dataclasses import fields
 
     import licanius
+    import licanius_api
 
     reference = (ROOT / "docs/API.md").read_text(encoding="utf-8")
-    for name in licanius.__all__:
+    for name in licanius_api.__all__:
         assert name in reference, f"Public name missing from API reference: {name}"
-    for cls in (licanius.ValidationReport, licanius.ValidationIssue, licanius.SchemaReport,
-                licanius.SchemaIssue, licanius.WorkspaceEstimate, licanius.FailureCount):
+    for cls in (licanius.WorkspaceEstimate, licanius.FailureCount, licanius.ExecutionStats,
+                licanius.WorkspaceUsage):
         for field in fields(cls):
             assert f"`{field.name}:" in reference, f"Missing field: {cls.__name__}.{field.name}"
-    for name in ("validate_many", "validate_row", "validate_rows", "coerce_rows",
-                 "check_schema", "estimate_workspace", "validate_json", "coerce_json"):
-        method = getattr(licanius.CompiledSchema, name)
+    for cls in (licanius.ValidationReport, licanius.ValidationIssue):
+        for name in cls.__slots__:
+            if not name.startswith("_"):
+                assert f"`{name}:" in reference, f"Missing field: {cls.__name__}.{name}"
+    for name, owner in (("validate", "reader"), ("normalize", "reader"), ("check_support", "reader"),
+                        ("estimate_workspace", "reader"), ("check_schema", "arrow_reader")):
+        method = getattr(licanius.ArrowReader, name)
         assert f"### {name}\n" in reference
         section = reference.split(f"### {name}\n", 1)[1].split("\n##", 1)[0]
-        blocks = re.findall(r"(?:```|~~~)text\n(.*?)(?:```|~~~)", section, re.S)
-        tabs = re.findall(r'^=== "(.*?)"$', section, re.M)
-        if name == "check_schema":
-            assert len(blocks) == 1
-        elif name == "validate_json":
-            assert tabs == ["0.12.2 / 0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0"]
-            assert len(blocks) == 1
-        elif name == "coerce_json":
-            assert tabs == ["0.12.2 / 0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0", "0.6.0"]
-            assert len(blocks) == 2
-            assert "large_string_cache" not in blocks[1]
-        elif name == "estimate_workspace":
-            assert tabs == ["0.12.2 / 0.12.1 / 0.12.0", "0.11.0 / 0.10.0 / 0.9.0", "0.8.0 / 0.7.0", "0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
-            assert len(blocks) == 5
-            assert all("text_sources" not in block for block in blocks[2:])
-            assert all("large_string_cache" not in block for block in blocks[3:])
-            assert "workers=" not in blocks[4]
-            assert "summarize=" not in blocks[4]
-        else:
-            assert tabs == ["0.12.2 / 0.12.1 / 0.12.0 / 0.11.0 / 0.10.0 / 0.9.0 / 0.8.0 / 0.7.0 / 0.6.0 / 0.5.0 / 0.4.0 / 0.3.0", "0.2.0"]
-            assert len(blocks) == 2
-            assert "workers=" not in blocks[1]
-            assert "summarize=" not in blocks[1]
+        blocks = re.findall(r"```text\n(.*?)```", section, re.S)
+        assert len(blocks) == 1, name
         block = blocks[0].strip()
+        assert block.startswith(f"{owner}.{name}("), name
+        signature = block.removeprefix(f"{owner}.").rsplit(" -> ", 1)[0]
         declared = vars(licanius).copy()
-        exec(compile(f"def {block}:\n    pass", f"API signature for {name}", "exec"), declared)
+        exec(compile(f"def {signature}:\n    pass", f"API signature for {name}", "exec"), declared)
         documented = inspect.signature(declared[name])
-        installed = inspect.signature(method, eval_str=True)
+        installed = inspect.signature(method)
         public_parameters = [
             parameter.replace(annotation=inspect.Parameter.empty)
             for parameter in installed.parameters.values() if parameter.name != "self"
         ]
         assert tuple(documented.parameters.values()) == tuple(public_parameters), name
-        assert documented.return_annotation == installed.return_annotation, name

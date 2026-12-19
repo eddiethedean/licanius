@@ -1,5 +1,9 @@
 """Emit a deterministic digest of results from one installed Phase 0.6 wheel."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from hashlib import sha256
 import json
@@ -54,9 +58,9 @@ def main():
         for coerce in (False, True):
             try:
                 if coerce:
-                    report, rows = schema.coerce_json(payload, max_errors=cap)
+                    report, rows = legacy(schema).coerce_json(payload, max_errors=cap)
                 else:
-                    report = schema.validate_json(payload, max_errors=cap)
+                    report = legacy(schema).validate_json(payload, max_errors=cap)
                     rows = None
                 result = [
                     report.rows_examined, report.error_count, report.truncated,

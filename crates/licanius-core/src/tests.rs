@@ -424,3 +424,83 @@ fn fixed_bounded_schema_text_is_utf8_safe_and_marked() {
     assert!(bounded.as_str().len() <= 256);
     assert!(bounded.as_str().is_char_boundary(bounded.as_str().len()));
 }
+
+#[test]
+fn rejected_spellings_are_counted_exactly_at_every_cap() {
+    let mut expected = CompiledSchema::new(vec![
+        field("X", PrimitiveType::UInt64, false, None, None),
+        field("Y", PrimitiveType::UInt64, false, None, None),
+    ])
+    .unwrap();
+    expected
+        .set_rejected_names(vec![("x".into(), 0), ("y".into(), 1)], 2)
+        .unwrap();
+    assert!(
+        expected
+            .clone()
+            .set_rejected_names(vec![("z".into(), 2)], 2)
+            .is_err()
+    );
+    // `x` replaces the missing `X`; `y` is rejected while `Y` is present.
+    let actual = Schema::new(vec![
+        Field::new("y", DataType::UInt64, false),
+        Field::new("x", DataType::UInt64, false),
+        Field::new("Y", DataType::UInt64, false),
+        Field::new("x", DataType::UInt64, false),
+    ]);
+    let budget = SchemaBudget {
+        other_bytes: 0,
+        limit: 1 << 20,
+    };
+    let mut full = Vec::new();
+    for cap in 0..=4 {
+        let report = compare_schema(
+            &expected,
+            &actual,
+            cap,
+            reserve_schema_issues(cap).unwrap(),
+            budget,
+        )
+        .unwrap();
+        assert_eq!(report.issue_count, 3, "cap {cap}");
+        let found: Vec<_> = report
+            .issues
+            .iter()
+            .map(|issue| {
+                (
+                    issue.code,
+                    issue.name.as_str().to_owned(),
+                    issue.declaration_index,
+                    issue.source_index,
+                )
+            })
+            .collect();
+        assert_eq!(found.len(), cap.min(3));
+        if cap >= 3 {
+            full = found;
+        }
+    }
+    assert_eq!(
+        full,
+        vec![
+            (
+                SchemaIssueCode::ForbiddenName,
+                "y".to_owned(),
+                Some(1),
+                Some(0)
+            ),
+            (
+                SchemaIssueCode::ForbiddenName,
+                "x".to_owned(),
+                Some(0),
+                Some(1)
+            ),
+            (
+                SchemaIssueCode::ForbiddenName,
+                "x".to_owned(),
+                Some(0),
+                Some(3)
+            ),
+        ]
+    );
+}

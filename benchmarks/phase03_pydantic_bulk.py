@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Compare reusable Pydantic bulk adapters with published Licanius 0.3.0."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 import gc
 from importlib.metadata import version
@@ -55,7 +59,7 @@ def run_case(engine, scenario):
         schema = build_licanius_model(licanius, with_active=True)
 
         def validate():
-            return schema.validate_rows(rows, max_errors=CAP)
+            return legacy(schema).validate_rows(rows, max_errors=CAP)
     else:
         if engine == "pydantic-model":
             adapter = build_peers()["pydantic_strict_adapter"]

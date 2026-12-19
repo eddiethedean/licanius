@@ -75,36 +75,39 @@ def test_worker_rejects_imports_that_do_not_match_wheel(monkeypatch, tmp_path, w
 def test_dispatch_timing_checks_results_after_the_first_call(monkeypatch, bad_call):
     pytest.importorskip("pyarrow")
     import licanius
+    from benchmarks._legacy_routes import Legacy
 
-    original = licanius.CompiledSchema.validate_many
+    # The harness times the 0.12-shaped calls, which run through 0.13 readers.
+    original = Legacy.validate_many
     calls = 0
 
-    def validate_many(schema, source):
+    def validate_many(self, source, **options):
         nonlocal calls
         calls += 1
-        report = original(schema, source)
+        report = original(self, source, **options)
         return replace(report, rows_examined=0) if calls == bad_call else report
 
-    monkeypatch.setattr(licanius.CompiledSchema, "validate_many", validate_many)
+    monkeypatch.setattr(Legacy, "validate_many", validate_many)
     with pytest.raises(RuntimeError, match="Arrow validation: expected 1 rows, got 0"):
         harness._dispatch_timings(licanius, warmups=1, repetitions=2, calls_per_sample=2)
 
 
 def test_scalar_batch_checks_later_numeric_output(monkeypatch):
     import licanius
+    from benchmarks._legacy_routes import Legacy
 
-    original = licanius.CompiledSchema.coerce_json
+    original = Legacy.coerce_json
     calls = 0
 
-    def coerce_json(schema, source, **options):
+    def coerce_json(self, source, **options):
         nonlocal calls
         calls += 1
-        report, rows = original(schema, source, **options)
+        report, rows = original(self, source, **options)
         if calls == 3:
             rows[1]["wide"] = int(rows[1]["wide"])
         return report, rows
 
-    monkeypatch.setattr(licanius.CompiledSchema, "coerce_json", coerce_json)
+    monkeypatch.setattr(Legacy, "coerce_json", coerce_json)
     with pytest.raises(RuntimeError, match="numeric_json_output, call 3: .*field wide"):
         harness._scalar_batch_timings(licanius, rows=4, warmups=1, repetitions=2)
 

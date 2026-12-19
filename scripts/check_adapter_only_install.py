@@ -1,0 +1,79 @@
+"""Compile and validate a model from one adapter installed without the others.
+
+Run in a fresh environment holding only ``licanius-api`` and the named adapter.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+from typing import Annotated
+
+import licanius_api
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("adapter", choices=("records", "json", "arrow"))
+    adapter = parser.parse_args().adapter
+    others = {"records", "json", "arrow"} - {adapter}
+    for name in (*(f"licanius_{other}" for other in sorted(others)), "licanius", "pyarrow"):
+        if importlib.util.find_spec(name) is not None:
+            raise SystemExit(f"{name} must not be installed for the {adapter}-only check")
+
+    import licanius_api as lc
+
+    class Order(lc.ValidationModel):
+        order_id: int
+        quantity: lc.Field = lc.Int64().where(lc.Gt(0))
+
+    plan = Order.compile()
+    check_settings(lc, adapter)
+    if adapter == "records":
+        import licanius_records
+
+        report = licanius_records.records([{"order_id": 1, "quantity": 0}]).validate(plan)
+    elif adapter == "json":
+        import licanius_json
+
+        report = licanius_json.json(b'[{"order_id":1,"quantity":0}]').validate(plan)
+    else:
+        import licanius_arrow
+
+        reader = licanius_arrow.arrow(None)
+        if not reader.check_support(plan).supported:
+            raise SystemExit("the Arrow adapter rejected a supported model")
+        print(f"{adapter}-only install compiled {plan!r}")
+        return
+    if [(e.row, e.field, e.code) for e in report.errors] != [(0, "quantity", "lower_bound")]:
+        raise SystemExit(f"unexpected {adapter}-only report: {report!r}")
+    print(f"{adapter}-only install validated {plan!r}")
+
+
+def check_settings(lc: object, adapter: str) -> None:
+    """Constrained settings check with this adapter alone (Arrow needs PyArrow)."""
+    base = {"records": "RecordsSettings", "json": "JsonSettings", "arrow": "ArrowSettings"}[adapter]
+
+    class Tuned(getattr(lc, base)):  # type: ignore[misc]
+        batch: Annotated[int, licanius_api.Gt(0)] = 1
+
+    if adapter == "arrow":
+        try:
+            Tuned()
+        except ImportError as error:
+            if "PyArrow" not in str(error):
+                raise
+            return
+        raise SystemExit("constrained Arrow settings checked without PyArrow or another adapter")
+    Tuned(batch=2)
+    try:
+        Tuned(batch=0)
+    except lc.InvalidOptionError as error:  # type: ignore[attr-defined]
+        if "lower_bound" not in str(error):
+            raise
+    else:
+        raise SystemExit(f"{adapter}-only settings accepted a failing constraint")
+
+
+if __name__ == "__main__":
+    main()

@@ -69,9 +69,21 @@ fn workspace_data<'py>(
 #[pymodule]
 fn _json_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(workspace_data, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        licanius_pyo3::checker::check_schema_description,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(licanius_pyo3::wire::failure_data, module)?)?;
     use errors::*;
     module.add_class::<binding::JsonPlan>()?;
+    module.add_function(wrap_pyfunction!(
+        licanius_pyo3::wire::check_validation_wire,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        licanius_pyo3::output::build_output,
+        module
+    )?)?;
     module.add(
         "NativeInvalidOptionError",
         module.py().get_type::<NativeInvalidOptionError>(),

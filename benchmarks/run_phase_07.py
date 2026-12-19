@@ -1,5 +1,9 @@
 """Measure the installed Phase 0.7 candidate on deterministic nested workloads."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 import hashlib
 import importlib.metadata
@@ -577,7 +581,7 @@ def typed_peer(engine):
     return (
         row_adapter.validate_python,
         lambda rows, strict: bulk_adapter.validate_python(rows, strict=strict),
-        lambda payload, strict: bulk_adapter.validate_json(payload, strict=strict),
+        lambda payload, strict: legacy(bulk_adapter).validate_json(payload, strict=strict),
         ValidationError,
         to_row,
     )
@@ -784,25 +788,25 @@ def prepare(case, engine, path, *, large_string_cache=False):
         if engine == "native_arrow":
 
             def call():
-                return schema.validate_many(source, max_errors=cap, workers=1)
+                return legacy(schema).validate_many(source, max_errors=cap, workers=1)
         elif engine == "msgspec_decoded_rows":
             from msgspec.json import decode
 
             def call():
-                return schema.validate_rows(decode(source), max_errors=cap)
+                return legacy(schema).validate_rows(decode(source), max_errors=cap)
         elif engine == "decoded_rows":
 
             def call():
                 if case.workload == "json_coerce":
-                    return schema.validate_rows(json.loads(source), max_errors=cap, coerce=True)
-                return schema.validate_rows(json.loads(source), max_errors=cap)
+                    return legacy(schema).validate_rows(json.loads(source), max_errors=cap, coerce=True)
+                return legacy(schema).validate_rows(json.loads(source), max_errors=cap)
         elif engine == "decoded_output":
 
             def call():
-                return schema.coerce_rows(json.loads(source), max_errors=cap)
+                return legacy(schema).coerce_rows(json.loads(source), max_errors=cap)
         elif case.workload in ACCEPTANCE_WORKLOADS:
             validate = (
-                schema.validate_json if case.workload == "json_accept" else schema.validate_rows
+                legacy(schema).validate_json if case.workload == "json_accept" else legacy(schema).validate_rows
             )
 
             def call():
@@ -811,21 +815,21 @@ def prepare(case, engine, path, *, large_string_cache=False):
             cache_options = {"large_string_cache": True} if large_string_cache else {}
 
             def call():
-                return schema.coerce_json(source, max_errors=cap, **cache_options)
+                return legacy(schema).coerce_json(source, max_errors=cap, **cache_options)
         elif case.workload == "python_output":
 
             def call():
-                return schema.coerce_rows(source, max_errors=cap)
+                return legacy(schema).coerce_rows(source, max_errors=cap)
         elif engine == "native_json":
 
             def call():
                 if case.workload == "json_coerce":
-                    return schema.validate_json(source, max_errors=cap, coerce=True)
-                return schema.validate_json(source, max_errors=cap)
+                    return legacy(schema).validate_json(source, max_errors=cap, coerce=True)
+                return legacy(schema).validate_json(source, max_errors=cap)
         else:
 
             def call():
-                return schema.validate_rows(source, max_errors=cap)
+                return legacy(schema).validate_rows(source, max_errors=cap)
 
     setup_ns = time.perf_counter_ns() - started
     if case.workload in {"flat", "compact"}:
@@ -857,13 +861,13 @@ def preflight():
         (b"[" + valid + b"]", LimitExceededError, {"max_rows": 0}),
     ):
         try:
-            schema.validate_json(payload, **options)
+            legacy(schema).validate_json(payload, **options)
         except error:
             continue
         raise RuntimeError(f"expected {error.__name__} before timing")
     row = order(0, "strings")
     source = [row, order(1, "valid")]
-    report, output = schema.coerce_rows(source)
+    report, output = legacy(schema).coerce_rows(source)
     require(report.valid and output is not None, "copy-on-write preflight")
     require(output[1] is source[1] and output[0] is not row, "unchanged row identity")
     require(

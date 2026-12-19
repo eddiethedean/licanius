@@ -54,9 +54,47 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-041 | implemented in candidate | Validate ordered Arrow datasets with fixed-capacity adjacent and grouped state and exact totals. |
 
 | ADR-042 | accepted planning principle | Require a concrete design or portability benefit for each proposed 0.12 compatibility break. |
-| ADR-043 | accepted for planning | Dedicate 0.12 to the architecture redesign and move portable contracts, Node.js and Arrow coverage to 0.13–0.18. |
+| ADR-043 | superseded by ADR-044 for the schedule after 0.12 | Dedicate 0.12 to the architecture redesign and move portable contracts, Node.js and Arrow coverage to 0.13–0.18. |
+| ADR-044 | accepted for planning | Reserve 0.13 for the breaking reader-first Python API and move subsequent phases to 0.14–0.19. |
+| ADR-045 | accepted for planning | Set the 0.13 package graph, protocol, report invariants, resource defaults and evidence rules. |
+| ADR-046 | accepted for planning | Narrow 0.13 to the reader API, move ordered rules on records and JSON and exact summaries to follow-ups, and adopt exact-key aliases with Python-name output. |
+| ADR-047 | accepted for planning | Ship the columns reader as a required native adapter in 0.14. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-047 — 2026-12-19 — Ship the columns reader in 0.14
+
+- **Context.** Python callers often hold one mapping of column names to equal-length sequences. Without a reader they transpose it into row dicts or build an Arrow table first. The [columns reader plan](phases/columns-reader.md) adds `lc.columns()` as a new native adapter that the facade requires.
+- **Options.** Leave it as an unversioned follow-up, add it to 0.13, or ship it in 0.14 beside portable contracts.
+- **Decision.** The owner chose 0.14. Add `licanius-columns` as a required dependency of `licanius` beside `licanius-api` and `licanius-records`. Unequal column lengths raise `ColumnLengthError` before any cell is read. Column name findings are schema scope. Row indices match records on the transposed rows.
+- **Consequences.** 0.14 gains gate 14D, a new PyPI distribution, eight more native wheels and one more source distribution. Contract loading is checked in a columns-only installation. 0.13 scope is unchanged. Phases 0.15–0.19 keep their numbers.
+- **Evidence.** Planning only. All 0.14 gates remain pending.
+
+### ADR-046 — 2026-12-18 — Narrow phase 0.13 to the reader API
+
+- **Context.** The 0.13 plan made two large engine projects release blockers: ordered dataset rules on records and JSON, and exact summaries on every route with new checkpoint and counter machinery. Neither is needed to ship the reader API. A review also found that `names="auto"` returned mixed key styles and that `Alias` silently widened the keys `Column` accepted.
+- **Options.** Keep the full scope, renumber phases to add a new 0.14, fold the work into portable contracts, or move it to unversioned follow-ups.
+- **Decision.** The owner chose to keep 0.13 focused and allowed breaking changes from 0.12 where they make sense. Move the work to [ordered dataset rules on records and JSON](phases/record-dataset-rules.md) and [exact summaries on every reader](phases/exact-summaries.md) as unversioned follow-ups. In 0.13, keep 0.12.2 ordered-rule and summary support on Arrow and records, return unsupported before acquisition elsewhere and keep `summarize=False`. `lc.Alias` accepts only declared spellings unless `allow_name=True`. `normalize()` takes `names="python"` (default) or `"alias"`. A configured Arrow `text_sources` no longer blocks strict calls. A constrained direct `BaseSettings` subclass binds the first installed adapter helper.
+- **Consequences.** P02 becomes a support-boundary package and P08 drops the counter, checkpoint and SIMD dispatch evidence. Phases 0.14–0.19 keep their numbers. Ordered rules and summaries differ by reader until the follow-ups ship.
+- **Evidence.** Planning only. All 0.13 gates remain pending.
+
+### ADR-045 — 2026-12-18 — Phase 0.13 implementation baseline
+
+- **Context.** ADR-044 selected a breaking reader API. Compatible readers need one model and report identity, a checked adapter contract and bounded behavior on one-pass input.
+- **Options.** Compare separate report wrappers with three checked construction paths, manually synchronized payloads with generated definitions, and shared Python classes in the facade with an independent API package.
+- **Decision.** Adopt the [implementation decisions](phases/0.13.md#implementation-decisions) and [reader contract](READERS.md). Use the pure `licanius-api` package for shared identities. Generate public enums, permitted outcomes, payload types and structural checks from two private specifications. Protocol 2 uses string-tagged native tuples and Python dictionaries. Keep one immutable report and derive its public state from a checked count or reason.
+- **Consequences.** Keep a common strict baseline, document known representation limits and require explicit conversion. Bound normalization input and output independently of managed scratch. Keep summaries opt-in as narrowed by ADR-046. An incompatible adapter fails before acquisition. Update packaging and migration tests together.
+- **Owner.** The maintainer selected tagged tuples and delegated the remaining 0.13 design decisions. These choices apply to planning. Implementation and publication need separate approval.
+- **Evidence.** [Completion evidence](phases/0.13.md#completion-evidence) remains pending. Design examples and isolated experiments do not establish installed-package behavior.
+
+### ADR-044 — 2026-12-18 — Reader-first Python API
+
+- **Context.** The 0.12 adapter split leaves callers choosing among schema methods, accessors and format-specific conversion routes. Resource owners need a clear lifetime for repeated operations.
+- **Options.** Keep the parallel interfaces, add compatibility delegates, or make readers the sole public execution surface in a breaking release.
+- **Decision.** The owner chose [phase 0.13](../ROADMAP.md#0130--reader-first-python-api) for a breaking redesign. Use a single context-managed source hook, reusable and reopenable flags, shared formats, portable base models and opt-in adapter declarations. The [reader design](READERS.md) details the interface to verify. ADR-042 remains scoped to 0.12.
+- **Scope.** Keep strict base rules across readers, immutable scalar reader settings, existing adapter capabilities and embedded JSON in Python records. Track application configuration, additional format combinations, standalone codecs, custom decoders, collection builders and new adapter constraints in [separate future phases](../ROADMAP.md#reader-api-follow-ups).
+- **Consequences.** Supersede the future schedule in ADR-043. Portable contracts move from 13A–13C to 14A–14C, Node.js from 14A–14E to 15A–15E and Arrow coverage from phases 15–18 to 16–19 with letter suffixes preserved. Gate 15D consumes the unchanged 14B export. Final qualification remains unversioned.
+- **Evidence.** The [plan](phases/0.13.md) defines new gates 13A–13E. Implementation approval, gate evidence and release approval are pending.
 
 ### ADR-043 — 2026-12-17 — Architecture before portable contracts
 

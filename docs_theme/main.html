@@ -32,10 +32,9 @@
 <span class="lc-c-key">class</span> <span class="lc-c-type">Order</span>(lc.ValidationModel):
     products: list[Product]
 
-schema = Order.<span class="lc-c-call">compile</span>()
-report = schema.<span class="lc-c-call">validate_json</span>(
+report = lc.<span class="lc-c-call">json</span>(
     b'[{"products":[{"quantity":1},{"quantity":0}]}]',
-)
+).<span class="lc-c-call">validate</span>(Order)
 <span class="lc-c-call">print</span>(report.errors[0].render_path())</code></pre>
           <div class="lc-example__output">
             <span class="lc-example__prompt" aria-hidden="true">↳</span>

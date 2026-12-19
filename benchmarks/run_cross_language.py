@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Compare an installed Licanius wheel with JavaScript validators on prepared records and Arrow."""
 
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -172,7 +176,7 @@ def licanius_worker(args):
     if case.layout == "rows":
         with args.fixture.open(encoding="utf-8") as data:
             records = json.load(data)
-        validate = schema.validate_rows
+        validate = legacy(schema).validate_rows
     else:
         import numpy as np
         import pyarrow as pa
@@ -182,7 +186,7 @@ def licanius_worker(args):
         np.frombuffer(buffer, dtype=np.uint8)[::4096].sum()
         source.seek(0)
         records = pa.ipc.open_stream(source).read_all()
-        validate = schema.validate_many
+        validate = legacy(schema).validate_many
 
     for _ in range(args.warmups):
         validate(records, max_errors=case.cap)

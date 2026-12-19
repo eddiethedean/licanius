@@ -1,4 +1,8 @@
 """Measure installed Phase 0.9 text routes and the inherited release controls."""
+try:
+    from benchmarks._legacy_routes import legacy
+except ImportError:  # Run as a script from the benchmarks directory.
+    from _legacy_routes import legacy
 import argparse
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -17,6 +21,7 @@ from time import perf_counter_ns
 from typing import Annotated
 
 import licanius as lc
+import licanius_arrow as lca
 import numpy as np
 import psutil
 import pyarrow as pa
@@ -40,9 +45,9 @@ class ArraySource:
         return self.batch.__arrow_c_array__()
 
 
-class Ledger(lc.ValidationModel):
+class Ledger(lca.Model):
     posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))]
-    amount: Annotated[Decimal, lc.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
+    amount: Annotated[Decimal, lca.Decimal256(76, 2), lc.MultipleOf(lc.Coefficient(5))]
     day: date
 
 
@@ -142,7 +147,7 @@ def arrow_case(case):
             if buffer is not None:
                 physical_hash.update(memoryview(buffer))
     schema = (NullableOrder if case.null_every else Order).compile()
-    mapping = {"order_id": lc.LargeUtf8 if case.layout == "large-utf8" else lc.Utf8}
+    mapping = {"order_id": lca.LargeUtf8 if case.layout == "large-utf8" else lc.Utf8}
     cap = 0 if case.route in ("count", "peer-count") else 100
 
     def report_check(report):
@@ -168,10 +173,10 @@ def arrow_case(case):
         return managed, output.column(0).get_total_buffer_size(), workers
 
     if case.route in ("report", "count"):
-        operation = lambda: schema.validate_arrow_text(producer, text_sources=mapping, workers=case.workers, max_errors=cap)
+        operation = lambda: legacy(schema).validate_arrow_text(producer, text_sources=mapping, workers=case.workers, max_errors=cap)
         checker = report_check
     elif case.route == "output":
-        operation = lambda: schema.coerce_arrow_text(
+        operation = lambda: legacy(schema).coerce_arrow_text(
             producer, text_sources=mapping, workers=case.workers,
             max_batches=len(batch_sizes), max_output_bytes=output_charge,
         )
@@ -179,7 +184,7 @@ def arrow_case(case):
     elif case.route == "peer-count":
         # Seven ASCII digits are sufficient only for this fixture. Compare
         # exact count against a separate cap-zero licanius call, not cap 100.
-        baseline = schema.validate_arrow_text(producer, text_sources=mapping, max_errors=0)
+        baseline = legacy(schema).validate_arrow_text(producer, text_sources=mapping, max_errors=0)
         report_check(baseline)
         operation = lambda: pc.sum(pc.invert(pc.match_substring_regex(column, "^[0-9]{7}$"))).as_py()
         def checker(count):
@@ -219,7 +224,7 @@ def ledger_case(case):
         def checker(result):
             assert result.valid and result.rows_examined == case.rows
             return result.managed_bytes, 0, result.effective_workers
-        return lambda: schema.validate_many(data), checker, data.nbytes, None, {}
+        return lambda: legacy(schema).validate_many(data), checker, data.nbytes, None, {}
 
     token = "1970-01-01T00:00:00.000000001Z" if submicro else "1970-01-01T00:00:00.000001Z"
     row = {"posted": token, "amount": "1.250", "day": "2000-02-29"}
@@ -234,19 +239,19 @@ def ledger_case(case):
         data = json.dumps([row] * case.rows).encode()
         output_bytes = 0
         if case.route.endswith("output"):
-            operation = lambda: schema.coerce_json(data)
+            operation = lambda: legacy(schema).coerce_json(data)
         else:
-            operation = lambda: schema.validate_json(data, coerce=True)
+            operation = lambda: legacy(schema).validate_json(data, coerce=True)
     else:
         mapping = {key: lc.Utf8 for key in row}
         data = pa.table({key: [value] * case.rows for key, value in row.items()})
         widths = {"posted": 8, "amount": 32, "day": 4}
         output_bytes = case.rows * sum(widths[key] for key in row)
         if case.route.endswith("output"):
-            operation = lambda: schema.coerce_arrow_text(data, text_sources=mapping, max_batches=1,
+            operation = lambda: legacy(schema).coerce_arrow_text(data, text_sources=mapping, max_batches=1,
                                                          max_output_bytes=output_bytes)
         else:
-            operation = lambda: schema.validate_arrow_text(data, text_sources=mapping)
+            operation = lambda: legacy(schema).validate_arrow_text(data, text_sources=mapping)
     host = case.route.startswith("json")
     def checker(result):
         report, output = result if isinstance(result, tuple) else (result, None)
@@ -275,11 +280,11 @@ def control_case(case):
     schema = Order.compile()
     if case.route == "python":
         rows = [{"order_id": str(i)} for i in range(case.rows)]
-        operation = lambda: schema.validate_rows(rows, coerce=True)
+        operation = lambda: legacy(schema).validate_rows(rows, coerce=True)
         size = None
     else:
         payload = ("[" + ",".join('{"order_id":%d}' % i for i in range(case.rows)) + "]").encode()
-        operation = lambda: schema.validate_json(payload)
+        operation = lambda: legacy(schema).validate_json(payload)
         size = len(payload)
     def checker(report):
         assert report.valid and report.rows_examined == case.rows
