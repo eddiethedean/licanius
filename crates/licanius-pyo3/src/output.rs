@@ -338,7 +338,11 @@ impl<'py> Copier {
 /// Copy a private template while consecutive source rows contain the same
 /// single key and value. The caller has already charged the output bound.
 #[allow(unsafe_code)]
-fn copy_prefix(rows: &Bound<'_, PyList>, output: &Bound<'_, PyList>, direct: bool) -> PyResult<usize> {
+fn copy_prefix(
+    rows: &Bound<'_, PyList>,
+    output: &Bound<'_, PyList>,
+    direct: bool,
+) -> PyResult<usize> {
     use pyo3::sync::critical_section::with_critical_section;
     let mut iter = rows.iter();
     let Some(first) = iter.next() else {
@@ -355,7 +359,7 @@ fn copy_prefix(rows: &Bound<'_, PyList>, output: &Bound<'_, PyList>, direct: boo
     // the first differing index so the ordinary copier includes that row.
     let mut count = 1;
     for row in iter {
-        let row = row?.cast_into_exact::<PyDict>()?;
+        let row = row.cast_into_exact::<PyDict>()?;
         let same = with_critical_section(&row, || {
             let mut pos = 0;
             let mut k = std::ptr::null_mut();
