@@ -18,6 +18,8 @@ for case,n in (("normalize_unchanged",4096),("normalize_unchanged",65536),("norm
     def owned():
         report, data=call(src)
         return report,[row.copy() for row in data]
+    class Row:
+        pass
     runs={'public':lambda:call(src),'owned':owned}
  else:
     from licanius_api import _routes as rt,_output as op
@@ -35,8 +37,12 @@ for case,n in (("normalize_unchanged",4096),("normalize_unchanged",65536),("norm
     expected=[{"qty":3} for _ in src]
     build=op._native_build()
     plan=('struct',(('qty','qty',None),))
+    class Row:
+        pass
     runs={'public':lambda:lc.records(src).normalize(s,coerce=True),'kernel':lambda:fn(src),
           'detach':lambda:build(output,plan,2**62,0,decimal.Decimal,False,False,src,147)}
+    if output is src:
+        runs['split']=lambda:build(src,plan,2**62,0,decimal.Decimal,False,False,src,147,Row)
  runs['copy'] = lambda:[x.copy() for x in src]
  runs['map'] = lambda:list(map(dict.copy,src))
  times={key:[] for key in runs}
