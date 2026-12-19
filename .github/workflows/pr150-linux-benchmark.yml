@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4, 5]
+        replicate: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -86,19 +86,20 @@ jobs:
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl
           done
           PYTHONPATH="$d/candidate" python -m pytest -q tests/test_phase_13.py -k 'repeated_flat or large_unchanged or large_single or distinct_signed' --tb=short | tee "$d/evidence/tests.txt"
-      - name: Measure the unchanged, mixed and strict controls
+      - name: Test cache locality for the caller and CPython list release
         run: |
           d="$RUNNER_TEMP"
-          python .github/pr150-bench/compare_allocations.py "$d/evidence/timing.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/timing.txt"
-          for v in previous candidate; do
-            python -I -S .github/pr150-bench/shape.py "$d/$v" wrapper "$v" "$d/evidence/$v-memory.json" | tee -a "$d/evidence/rss.txt"
+          for n in 65536 4096; do
+            for trial in previous default reverse split-8192 split-16384 split-32768 split-65536 front back default reverse; do
+              location="$d/candidate"
+              if [[ "$trial" == previous ]]; then location="$d/previous"; fi
+              ROWS="$n" TRIAL="$trial" python -I -S .github/pr150-bench/shape.py "$location" wrapper "$trial" "$d/evidence/$n-$trial-$RANDOM.json" | tee -a "$d/evidence/$n.txt"
+            done
           done
-          python .github/pr150-bench/owned.py "$d/evidence/owned.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/owned.txt"
-          PYTHONPATH="$d/candidate" python -m pytest tests/test_row_interrupts.py -q --tb=short
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: records-linux-${{ matrix.replicate }}
+          name: locality-${{ matrix.replicate }}
           path: ${{ runner.temp }}/evidence
           if-no-files-found: error
           retention-days: 20
