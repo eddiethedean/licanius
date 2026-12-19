@@ -4,6 +4,9 @@ on:
     branches: [codex/pr150-linux-x86-bench]
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash
 env:
   RUSTUP_TOOLCHAIN: "1.96.0"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -21,6 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 3
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13.18"
@@ -31,7 +35,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/baseline-wheels" "$RUNNER_TEMP/candidate-wheels"
           {
             git rev-parse HEAD
-            git rev-parse HEAD^
+            git rev-parse bb57ffd210cb5f2baff5f2396ed24b8cda22daa0
+            git diff --exit-code bb57ffd210cb5f2baff5f2396ed24b8cda22daa0 HEAD -- api python crates benchmarks
             git rev-parse 'HEAD^{tree}'
             uname -a
             lscpu
