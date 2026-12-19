@@ -120,4 +120,85 @@ assert [e.code for e in lc.record({"floor": 2, "ceiling": 6}).validate(schema).e
 | Strict CPU Arrow tables, batches and streams | Compare supported, unencoded operands in matching physical layouts. Nested rules use standard lists of structs. |
 | Explicit Arrow text conversion | Row predicates work on supported flat targets. They compare converted mapped fields and strict unmapped fields. |
 
-The schema's scalar types and input layouts still determine which routes you can use. Adding dataset rules limits validation to strict Arrow `lc.arrow(source).validate`. Estimates with the predicate-enabled schema include its managed workspace. [Input matrix](INPUTS.md#supported-inputs-and-types) · [Order example with Arrow](../phases/0.10.md#1-installed-order-workflow) · [Workspace options](RESOURCES.md#workspace-options)
+The schema's scalar types and input layouts still determine which routes you can use. Adding dataset rules limits validation to strict Arrow `lc.arrow(source).validate`. Estimates with the predicate-enabled schema include its managed workspace. [Input matrix](INPUTS.md#supported-inputs-and-types) · [Order example on every reader](#check-the-same-order-on-every-reader) · [Workspace options](RESOURCES.md#workspace-options)
+
+## Check the same order on every reader
+
+This order has a row predicate over a nested struct and an item predicate over an aliased product field. The `FieldRef` uses the Python name `ordered`, while the readers match the `qty.ordered` key and column. Python records, JSON and an Arrow stream report the same findings at every cap.
+
+```python
+import json
+from typing import Annotated
+
+import licanius as lc
+import pyarrow as pa
+
+
+class Approval(lc.ValidationModel):
+    requested: int
+    limit: int
+
+
+class Product(lc.ValidationModel):
+    ordered: Annotated[int, lc.Alias("qty.ordered")]
+    shipped: int
+    price: Annotated[int, lc.Ge(0)]
+
+
+class Order(lc.ValidationModel):
+    approval: Approval
+    products: list[Product]
+
+
+schema = Order.compile(predicates=(
+    lc.RowPredicate("approval_limit", lc.Compare(
+        lc.FieldRef("approval", "requested"), "<=", lc.FieldRef("approval", "limit"),
+    )),
+    lc.ItemPredicate("shipped_within_order", lc.FieldRef("products"), lc.Compare(
+        lc.FieldRef("shipped"), "<=", lc.FieldRef("ordered"),
+    )),
+))
+
+valid = {
+    "approval": {"requested": 5, "limit": 5},
+    "products": [{"qty.ordered": 5, "shipped": 5, "price": 10}],
+}
+late = {
+    "approval": {"requested": 5, "limit": 5},
+    "products": [
+        {"qty.ordered": 2, "shipped": 3, "price": -1},
+        {"qty.ordered": 1, "shipped": 2, "price": 10},
+    ],
+}
+arrow_schema = pa.schema([
+    ("approval", pa.struct([("requested", pa.int64()), ("limit", pa.int64())])),
+    ("products", pa.list_(pa.struct([
+        ("qty.ordered", pa.int64()), ("shipped", pa.int64()), ("price", pa.int64()),
+    ]))),
+])
+
+
+def reports(rows, cap):
+    options = lc.ValidationOptions(max_errors=cap)
+    batches = [pa.RecordBatch.from_pylist([row], schema=arrow_schema) for row in rows]
+    yield lc.records(iter(rows)).validate(schema, options=options)
+    yield lc.json(json.dumps(rows).encode("utf-8")).validate(schema, options=options)
+    yield lc.arrow(pa.RecordBatchReader.from_batches(arrow_schema, batches)).validate(schema, options=options)
+
+
+expected = [
+    (1, ("products", 0), "predicate_failed", "shipped_within_order"),
+    (1, ("products", 0, "price"), "lower_bound", None),
+    (1, ("products", 1), "predicate_failed", "shipped_within_order"),
+]
+for report in reports([valid], 100):
+    assert report.valid and report.rows_examined == 1 and report.error_count == 0
+for cap in (0, 1, 2, 100):
+    for report in reports([valid, late], cap):
+        assert not report.valid and report.rows_examined == 2 and report.error_count == 3
+        assert report.truncated == (cap < 3)
+        assert [(e.row, e.path, e.code, e.rule_id) for e in report.errors] == expected[:cap]
+
+report, output = lc.records([valid, late]).normalize(schema, options=lc.ValidationOptions(max_errors=1))
+assert report.error_count == 3 and output is None
+```

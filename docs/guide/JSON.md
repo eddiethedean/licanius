@@ -98,7 +98,7 @@ The source must be exact `bytes`. Strings, byte subclasses, bytearrays, memory v
 
 The parser bounds each record at 1 MiB, each string token at 256 KiB, each number token at 1,024 bytes, nesting at 32 containers, and object members at 4,096 per record, including ignored values. Exceeding a parser ceiling raises `LimitExceededError`. `max_rows` limits inspected array elements. Another value starter beyond the limit raises `LimitExceededError` before the extra value is scanned.
 
-Use `estimate_workspace` for the same native reservation that the call will use:
+Use `estimate_workspace` for the same native reservation that the call will use. This continues the [order example](#validate-and-normalize-an-order-array) and reuses its `schema` and `payload`:
 
 ~~~python
 import licanius as lc
@@ -114,7 +114,7 @@ The managed reservation covers parser scratch, duplicate-key state, field state,
 
 ## Validate before materializing rows
 
-For batches that frequently fail near the end, call `lc.json(payload).validate(Model, coerce=True)` first. This checks conversions and returns the complete report without constructing Python row dictionaries. Call `lc.json(payload).normalize(Model, coerce=True)` only when that report is valid and you need the normalized rows.
+This recipe also reuses `schema` and `payload` from the [order example](#validate-and-normalize-an-order-array). For batches that frequently fail near the end, call `lc.json(payload).validate(Model, coerce=True)` first. This checks conversions and returns the complete report without constructing Python row dictionaries. Call `lc.json(payload).normalize(Model, coerce=True)` only when that report is valid and you need the normalized rows.
 
 ~~~python
 import licanius as lc

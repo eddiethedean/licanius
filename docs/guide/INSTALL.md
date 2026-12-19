@@ -2,7 +2,7 @@
 
 Use standard GIL-enabled CPython. The base installation includes the pure Python interface and native records adapter. The JSON and Arrow extras install the corresponding native adapters. The Arrow extra also installs PyArrow.
 
-These commands target the 0.13.0 candidate: the shared `licanius-api` package, the `licanius` facade and matching adapters. Check the [publication record](../releases/0.13.0.md#publication) for availability on PyPI. If a compatible wheel is unavailable, [build from the source archives](#build-from-source). For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
+These commands install 0.13.0: the shared `licanius-api` package, the `licanius` facade and matching adapters. Keep all Licanius distributions on the same version. [Publication record](../releases/0.13.0.md#publication) If a compatible wheel is unavailable, [build from the source archives](#build-from-source). For an offline or hash-pinned installation, use a [verified wheelhouse](#install-from-a-verified-wheelhouse).
 
 ## Install in a virtual environment
 
@@ -91,7 +91,7 @@ Compatible CPU C Data or C Stream producers can also work. Test the actual produ
 
 Use a fresh virtual environment. Install [rustup](https://rustup.rs/) with Rust 1.96 and a host linker. On macOS use Xcode Command Line Tools. On Linux use your distribution's C toolchain and linker. On Windows use the matching MSVC Build Tools and a Windows SDK. Check `rustc --version` and `cargo --version` before building.
 
-Use the [publication record](../releases/0.13.0.md#publication) to find `licanius-0.13.0.tar.gz` and `licanius_records-0.13.0.tar.gz` and verify their SHA-256 digests. Build the base pair and install it with the same interpreter.
+Use the [publication record](../releases/0.13.0.md#publication) to find `licanius_api-0.13.0.tar.gz`, `licanius-0.13.0.tar.gz` and `licanius_records-0.13.0.tar.gz` and verify their SHA-256 digests. Build the three base packages and install them with the same interpreter.
 
 ~~~bash
 python -m pip wheel --no-deps --wheel-dir wheelhouse licanius_api-0.13.0.tar.gz licanius-0.13.0.tar.gz licanius_records-0.13.0.tar.gz
@@ -103,7 +103,7 @@ Build the matching JSON or Arrow source distribution in the same way when needed
 
 ## Install from a verified wheelhouse
 
-Collect the interface wheel and the records wheel for the destination's platform. Add the optional adapter and producer wheels for your route. Find the digest for each exact Licanius filename through the [publication record](../releases/0.13.0.md#publication). Verify third-party wheels against the checksums for their respective releases. To install the base pair with pip's hash checking, save these lines in `requirements-verified.txt` and replace each placeholder with its verified digest.
+Collect the `licanius-api`, `licanius` and `licanius-records` wheels for the destination's platform. Add the optional adapter and producer wheels for your route. Find the digest for each exact Licanius filename through the [publication record](../releases/0.13.0.md#publication). Verify third-party wheels against the checksums for their respective releases. To install the three base packages with pip's hash checking, save these lines in `requirements-verified.txt` and replace each placeholder with its verified digest.
 
 ~~~text
 licanius-api==0.13.0 --hash=sha256:<verified-api-digest>

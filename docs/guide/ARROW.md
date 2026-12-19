@@ -42,7 +42,53 @@ Licanius compares the original C format before borrowing exact fixed-width buffe
 | Date64, Time64, Timestamp, Duration, MonthDayNanoInterval, Decimal64 | 8 bytes |
 | Decimal128 and Decimal256 | 16 bytes |
 
-Empty buffers may have no value pointer when the declared span is zero. Licanius checks counts, alignment, declared spans and child coverage before import. The producer guarantees accessible backing storage and keeps it stable through release. Unencoded temporal, interval and decimal buffers retain their addresses on import. See the [runnable ledger example](../phases/0.8.md#1-installed-ledger-workflow) and the [producer and fixture matrix](../phases/0.8.md#4-ingestion-and-fixture-handoff).
+Empty buffers may have no value pointer when the declared span is zero. Licanius checks counts, alignment, declared spans and child coverage before import. The producer guarantees accessible backing storage and keeps it stable through release. Unencoded temporal, interval and decimal buffers retain their addresses on import. See the [ledger example](#validate-timestamps-and-decimals) and the [producer and fixture matrix](../phases/0.8.md#4-ingestion-and-fixture-handoff).
+
+## Validate timestamps and decimals
+
+A ledger accepts entries from the Unix epoch onward in five-cent increments. The Arrow reader checks the timestamp and decimal buffers directly, without building a Python `datetime` or `Decimal` per cell. `lc.Decimal(precision=76, scale=2)` matches Arrow Decimal256.
+
+```python
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated
+
+import licanius as lc
+import pyarrow as pa
+
+
+class Entry(lc.ValidationModel):
+    posted: Annotated[datetime, lc.Timestamp("ns", timezone="UTC"), lc.Ge(lc.Ticks(0))]
+    amount: Annotated[Decimal, lc.Decimal(precision=76, scale=2), lc.MultipleOf(lc.Coefficient(5))]
+
+
+def ledger(ticks, amounts):
+    return pa.record_batch(
+        [
+            pa.array(ticks, type=pa.timestamp("ns", tz="UTC")),
+            pa.array([Decimal(v) for v in amounts], type=pa.decimal256(76, 2)),
+        ],
+        names=["posted", "amount"],
+    )
+
+
+good = ledger([0, 1], ["1.25", "-0.05"])
+bad = ledger([0, -1, 1], ["1.25", "0.03", "0.02"])
+assert lc.arrow(bad).check_schema(Entry, bad.schema).valid
+assert lc.arrow(good).validate(Entry).valid
+report = lc.arrow(bad).validate(Entry, options=lc.ValidationOptions(max_errors=2, summarize=True))
+assert (report.rows_examined, report.error_count, report.truncated) == (3, 3, True)
+assert [(e.row, e.field, e.code) for e in report.errors] == [
+    (1, "posted", "lower_bound"),
+    (1, "amount", "not_multiple_of"),
+]
+assert [(s.field, s.code, s.count) for s in report.failure_summary] == [
+    ("posted", "lower_bound", 1),
+    ("amount", "not_multiple_of", 2),
+]
+```
+
+The third finding is `(2, "amount", "not_multiple_of")`. Changing only the source timestamp unit to microseconds gives one `physical_type` issue for `posted`, even for zero rows. [Exact domains](INPUTS.md#supported-inputs-and-types)
 
 ## Nested structs and lists
 
@@ -93,15 +139,64 @@ Typed predicates compare fields over strict Arrow inputs. For a list of structs,
 
 ## Explicit Arrow text conversion
 
-Call `lc.arrow(source, text_sources=...).validate(Model, coerce=True)` for a report, or `lc.arrow(source, text_sources=...).normalize(Model, coerce=True)` for a report and a typed PyArrow table. Both methods require a supported flat, unencoded schema without dataset rules. Pass a `text_sources` dictionary from external field names to `Utf8` or `LargeUtf8`. Each selected column must have the specified offset width. Other fields follow their strict declarations. Use any compatible CPU producer for report-only validation. PyArrow is required for the table.
+Call `lc.arrow(source, text_sources=...).validate(Model, coerce=True)` for a report, or `lc.arrow(source, text_sources=...).normalize(Model, coerce=True)` for a report and a typed PyArrow table. Both methods require a supported flat, unencoded schema without dataset rules. Pass a `text_sources` dictionary from Python field names to `lc.Utf8` or `licanius_arrow.LargeUtf8`. The column itself is matched by the field's alias, if it has one. Each selected column must have the specified offset width. Other fields follow their strict declarations. Use any compatible CPU producer for report-only validation. PyArrow is required for the table.
+
+This order arrives as text. The ID column is named `Order ID` and uses 32-bit offsets, and the quantity uses 64-bit offsets. The output table is keyed by Python field names.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+import licanius_arrow as arrow
+import pyarrow as pa
+
+
+class Order(arrow.Model):
+    order_id: Annotated[lc.UInt64, lc.Alias("Order ID")]
+    quantity: Annotated[lc.UInt16, lc.Ge(1)]
+    expedited: lc.Bool
+
+
+sources = {"order_id": lc.Utf8, "quantity": arrow.LargeUtf8}
+
+
+def batch(ids, quantities):
+    return pa.RecordBatch.from_arrays(
+        [pa.array(ids, type=pa.string()),
+         pa.array(quantities, type=pa.large_string()),
+         pa.array([False, True], type=pa.bool_())],
+        names=["Order ID", "quantity", "expedited"],
+    )
+
+
+good = batch(["9007199254740993", "18446744073709551615"], ["3", "1"])
+reader = lc.arrow(good, text_sources=sources, max_batches=1)
+assert reader.validate(Order, coerce=True).valid
+report, typed = reader.normalize(Order, coerce=True, max_output_bytes=4096)
+assert report.valid
+assert typed.schema.names == ["order_id", "quantity", "expedited"]
+assert typed.schema.types == [pa.uint64(), pa.uint16(), pa.bool_()]
+assert typed.column("order_id").to_pylist() == [9007199254740993, 18446744073709551615]
+assert good.column(0).to_pylist()[0] == "9007199254740993"
+
+late = batch(["bad", "9007199254740995"], ["0", "3"])
+stream = pa.RecordBatchReader.from_batches(good.schema, [good, late])
+options = lc.ValidationOptions(max_errors=1, summarize=True)
+report = lc.arrow(stream, text_sources=sources, max_batches=2).validate(Order, coerce=True, options=options)
+assert report.rows_examined == 4 and report.error_count == 2 and report.truncated
+assert [(e.row, e.field, e.code) for e in report.errors] == [(2, "order_id", "invalid_token")]
+assert [(s.field, s.code, s.count) for s in report.failure_summary] == [
+    ("order_id", "invalid_token", 1), ("quantity", "lower_bound", 1),
+]
+```
 
 For supported flat targets, row predicates compare successfully converted mapped values and strict unmapped values. A failed predicate prevents typed output.
 
-The output call requires integer ceilings for `max_batches` and `max_output_bytes`. A report with findings returns `None` for the table. Converted buffers are owned by the table. A table, chunk, or slice of an unmapped column can keep source storage alive, even after the original table or reader has been dropped. Keep any writable aliases stable until all sharing views are released. [Runnable Arrow order example](../phases/0.9.md#1-installed-order-workflow) · [Supported targets and layouts](../phases/0.9.md#2-public-routes-and-support) · [Output limits](RESOURCES.md#output-limits)
+`max_output_bytes` bounds the returned table and defaults to 256 MiB. `max_batches` has no default limit, so set it for untrusted streams. A report with findings returns `None` for the table. Converted buffers are owned by the table. A table, chunk, or slice of an unmapped column can keep source storage alive, even after the original table or reader has been dropped. Keep any writable aliases stable until all sharing views are released. [Supported targets and layouts](../phases/0.9.md#2-public-routes-and-support) · [Output limits](RESOURCES.md#output-limits)
 
 ## Native partitions
 
-For flat schemas without dataset rules, pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. For `lc.arrow(source).validate` above cap 1,024, partitions can count failures and a call-wide buffer retains the cell detail prefix. The Arrow text methods scan serially above that cap. Flat schemas with row predicates reserve a separate capped buffer for their findings. Typed conversion builds output serially after validation of each batch. A worker request is a ceiling. `report.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.simd_backends` identifies the kernels that actually ran, including the portable fallback.
+For flat schemas without dataset rules, pass `workers` to request up to 64 native partitions per Arrow batch. Each partition scans a contiguous range of logical rows. The default is one worker. Low-work layouts use serial execution. For `lc.arrow(source).validate` above cap 1,024, partitions can count failures and a call-wide buffer retains the cell detail prefix. The Arrow text methods scan serially above that cap. Flat schemas with row predicates reserve a separate capped buffer for their findings. Typed conversion builds output serially after validation of each batch. A worker request is a ceiling. `report.execution.effective_workers` is the maximum planned partition count across the call and is zero for empty input. `report.execution.simd_backends` identifies the kernels that actually ran, including the portable fallback.
 
 ```python
 import licanius as lc
@@ -129,7 +224,7 @@ Nested Arrow scans and scans with dataset rules run serially. They report one ef
 
 ## Text and binary columns
 
-`str` or `Utf8` matches `pa.string()`, and `bytes` or `Binary` matches `pa.binary()`. Use `LargeUtf8` with `pa.large_string()` and `LargeBinary` with `pa.large_binary()`. Match the producer's offset width explicitly.
+`str` or `Utf8` matches `pa.string()`, and `bytes` or `Binary` matches `pa.binary()`. Use `licanius_arrow.LargeUtf8` with `pa.large_string()` and `licanius_arrow.LargeBinary` with `pa.large_binary()`, on a model derived from `licanius_arrow.Model`. Match the producer's offset width explicitly.
 
 ```python
 import licanius as lc

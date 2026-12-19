@@ -14,7 +14,7 @@ This reference covers Licanius 0.13.0. Python records work with the base install
 | Estimate native capacity before validation | [estimate_workspace](#estimate_workspace) |
 | Map external keys to fields | [Aliases](#aliases) |
 
-Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.13.0 candidate notes](releases/0.13.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-013) for changes.
+Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), or [Python record guide](guide/ROWS.md). See the [0.13.0 release notes](releases/0.13.0.md) and [migration guide](guide/MIGRATIONS.md#upgrade-to-013) for changes.
 
 ## Models and descriptors
 
@@ -33,11 +33,15 @@ Start with the [schema guide](guide/SCHEMAS.md), [Arrow guide](guide/ARROW.md), 
 | `Eq(value)`, `Ne(value)`, `MultipleOf(value)` | Exact equality, inequality, and divisibility |
 | `Nullable()`, `Alias(name, *, accept=(), allow_name=False)` | Present-null permission and external source name |
 | `String`, `Struct` | `String` is the reader-era spelling of `Utf8`. `Struct` is the descriptor behind a nested model or `TypedDict` field. |
-| `Dictionary(index_type)`, `RunEndEncoded(run_end_type)` | Require dictionary or run-end encoding for an Arrow scalar field |
+| `Decimal(*, precision, scale)` | Exact decimal on every reader: Decimal128 storage for precision 1–38, Decimal256 for 39–76 |
+| `licanius_arrow.Model` | Base for models that use the Arrow-only declarations below |
+| `licanius_arrow.LargeUtf8`, `licanius_arrow.LargeBinary` | Text and binary with 64-bit Arrow offsets |
+| `licanius_arrow.Decimal32`–`licanius_arrow.Decimal256` | Decimal with an explicit Arrow storage width |
+| `licanius_arrow.Dictionary(index_type)`, `licanius_arrow.RunEndEncoded(run_end_type)` | Require dictionary or run-end encoding for an Arrow scalar field |
 
 Built-in aliases and constraint restrictions are documented under [supported types and constraints](guide/SCHEMAS.md). Model annotations and `Annotated` metadata must be resolvable when compiled. Compilation can raise `SchemaError`; model instantiation is unsupported.
 
-Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
+The `licanius_arrow` names need the Arrow extra and a model derived from `licanius_arrow.Model`. Attach storage markers to scalar fields through `Annotated`. Dictionary keys support the eight explicit integer descriptors. Run ends support `Int16`, `Int32`, and `Int64`. The marker fixes the Arrow storage and structural width. Python record calls use the declared logical scalar directly. See [the encoded Arrow example](guide/ARROW.md#encoded-columns).
 
 ### Model inheritance
 
@@ -61,13 +65,13 @@ Each class caches its own default schema. Clearing a cache leaves related classe
 
 Date declarations accept `datetime.date` or `Date32` for signed days and `Date64` for signed whole-day milliseconds. Times require `Annotated[time, Time32(unit)]` with `s` or `ms`, or `Annotated[time, Time64(unit)]` with `us` or `ns`. Use `Annotated[datetime, Timestamp(unit, timezone=None)]` and `Annotated[timedelta, Duration(unit)]` with any of these four units. Arrow checks exact units and timezone labels. Python times and timestamps require `fold=0`. Python timestamps require either a naive datetime for an absent zone or `datetime.timezone.utc` for the `UTC` label. Other labels are available on Arrow.
 
-Use `Annotated[Decimal, Decimal32(precision, scale)]`, `Decimal64(precision, scale)`, `Decimal128(precision, scale)`, or `Decimal256(precision, scale)` with matching Arrow metadata. The maximum precisions are 9, 18, 38, and 76 respectively. Scale is signed 32-bit. Python `Decimal` values must be finite and match the declared exponent exactly. The validator compares signed coefficients and preserves the original value.
+Use `Annotated[Decimal, lc.Decimal(precision=p, scale=s)]` for a decimal that works on every reader, including a records-only install. It matches Arrow Decimal128 for precision 1–38 and Decimal256 for 39–76. To pin another Arrow storage width, derive the model from `licanius_arrow.Model` and use `licanius_arrow.Decimal32(precision, scale)`, `Decimal64`, `Decimal128` or `Decimal256`. Their maximum precisions are 9, 18, 38, and 76 respectively. Scale is signed 32-bit. Python `Decimal` values must be finite and match the declared exponent exactly. The validator compares signed coefficients and preserves the original value.
 
 Use `Ticks(n)` with temporal constraints and `Coefficient(n)` with decimal constraints. For example, `Ge(Ticks(0))` on a timestamp requires the epoch or later, and `MultipleOf(Coefficient(5))` on a decimal with scale 2 requires five-cent increments. Divisibility applies to durations and fixed-scale decimals.
 
 `YearMonthInterval(months)`, `DayTimeInterval(days, milliseconds)`, and `MonthDayNanoInterval(months, days, nanoseconds)` represent independent signed components. `Eq`, `Ne`, and `OneOf` use the component tuple. Apply integer rules with `Component(name, rule)`, for example `Component("days", Ge(0))`. A read-only `ValidationIssue.component` identifies the first failing component in physical order. Other findings have `component=None`. Component findings retain the interval's path and the summary group for its existing error code.
 
-Arrow `validate` and `check_schema` support these unencoded leaves in flat schemas and in supported nested structs and lists. Strict Python validation requires exact host values. Explicit Python and JSON coercion accept text for [the supported Date32, timestamp and decimal subset](phases/0.9.md#python-and-json-entry-points). Strict JSON returns an unsupported report for schemas containing temporal, interval or decimal fields. See the [ledger example](phases/0.8.md#1-installed-ledger-workflow) and the [exact domain table](phases/0.8.md#2-declarations-and-exact-domains).
+Arrow `validate` and `check_schema` support these unencoded leaves in flat schemas and in supported nested structs and lists. Strict Python validation requires exact host values. Explicit Python and JSON coercion accept text for [the supported Date32, timestamp and decimal subset](phases/0.9.md#python-and-json-entry-points). Strict JSON returns an unsupported report for schemas containing temporal, interval or decimal fields. See the [ledger example](guide/ARROW.md#validate-timestamps-and-decimals) and the [exact domain table](phases/0.8.md#2-declarations-and-exact-domains).
 
 ## Example setup
 
@@ -87,7 +91,7 @@ schema = Reading.compile()
 records = [{"value": 2}, {"value": 0}]
 ```
 
-### Nested models and lists (Phase 0.7)
+### Nested models and lists
 
 Annotate a field with another `ValidationModel` or a required-key `TypedDict` to declare a fixed struct. Use evaluated types in functional `TypedDict` declarations, including nested type arguments. See [declaration scopes](guide/SCHEMAS.md) for deferred annotations. Use `list[T]` for a homogeneous list, including nested lists, nullable items and lists of structs. Reuse the compiled declaration across routes that support its types and storage. Binary leaves work with Python records and Arrow. Strict JSON accepts numeric, Boolean, and text leaves. Explicit JSON coercion also supports the [exact text conversion subset](phases/0.9.md#python-and-json-entry-points).
 
@@ -133,7 +137,7 @@ assert report.valid
 
 In Python, nested objects require exact built-in dictionaries and lists require exact built-in lists. Report-only validation preserves input identity. `normalize` returns fresh rows after successful validation. Nested Arrow uses structs and standard 32-bit-offset lists with unencoded leaves. JSON uses the existing array framing and parser limits. A schema supports up to 4,096 entries across definitions and declaration edges and up to 16 logical container levels. The JSON parser independently limits input to 32 structural levels. Recursive declarations, optional TypedDict keys, container subclasses, alternate Arrow list layouts, and nested Arrow encodings are unsupported.
 
-Ordinary findings follow row, declared field, and list index order. Row and item predicates produce findings before descendants of their scope. Each `ValidationIssue.path` is a tuple of external string names and zero-based integer indices. A null at a nullable parent suppresses descendant field findings; a list length finding does not suppress item findings. See the [nested model contract](CONTRACT.md#nested-models-07) for the full source and failure rules.
+Ordinary findings follow row, declared field, and list index order. Row and item predicates produce findings before descendants of their scope. Each `ValidationIssue.path` is a tuple of Python field names and zero-based integer indices. A null at a nullable parent suppresses descendant field findings; a list length finding does not suppress item findings. See the [nested model contract](CONTRACT.md#nested-models-07) for the full source and failure rules.
 
 `Model.compile()` returns the default cached schema for the class. Pass [typed predicates](#typed-predicates) or [dataset rules](#ordered-dataset-rules) in a nonempty tuple to compile a separate snapshot. It raises `SchemaError` when the declarations cannot be compiled. `Model.clear_schema_cache()` takes no arguments and returns `None`. The next call compiles a new snapshot.
 
@@ -147,7 +151,7 @@ assert lc.record({"value": 2}).validate(schema).valid
 
 ## Typed predicates
 
-Call `Model.compile(predicates=(... ,))` to use immutable predicate declarations. `FieldRef(*segments)` accepts literal external-name path segments. `Compare(left, op, right)` compares fields with matching canonical types. Compose comparisons with `AllOf(*expressions)`, `AnyOf(*expressions)`, or `Not(expression)`.
+Call `Model.compile(predicates=(... ,))` to use immutable predicate declarations. `FieldRef(*segments)` accepts Python field-name path segments, even for aliased fields. `Compare(left, op, right)` compares fields with matching canonical types. Compose comparisons with `AllOf(*expressions)`, `AnyOf(*expressions)`, or `Not(expression)`.
 
 `RowPredicate(rule_id, expression, *, on_null="skip")` checks a record. `ItemPredicate(rule_id, scope, expression, *, on_null="skip")` checks each present struct in the list identified by a `FieldRef` scope. Set `on_null="fail"` to report a final unknown result. The compiled snapshot can be shared across calls. `Model.compile()` continues to use the default schema cache.
 
@@ -159,7 +163,7 @@ Pass `dataset_rules` as an exact tuple of up to 128 declarations, independently 
 
 Use an Arrow reader's `validate` over a CPU Arrow batch, table or stream. Rules apply to the
 producer's logical order across batch boundaries. Use one-segment `FieldRef`
-references with the external Arrow field names. Group declarations take an
+references with Python field names. Group declarations take an
 ordered tuple of one to eight distinct nonnullable keys. See the [type matrix and worked example](guide/DATASETS.md).
 
 | Declaration | Behavior |
@@ -175,9 +179,9 @@ Steps and integer bounds require exact Python integers. For an integer type with
 
 With dataset rules, `check_schema` only verifies metadata. Record, JSON and
 Arrow text validation return an unsupported report before reading the source.
-Normalization returns `(report, None)`. Only the `arrow` workspace mode is
-available. Estimates in other modes raise `UnsupportedOperationError`. Use the
-same cap and summary settings as validation.
+Normalization returns `(report, None)`, and `estimate_workspace` on those
+readers returns the `UnsupportedReason`. On an Arrow reader, use the same cap
+and summary settings as validation.
 The estimate includes fixed state under `dataset_rules`, dataset and cell details
 under `sample_records` and summary counters under `failure_summary` when enabled.
 Execution is serial at every cap. The report preserves the requested worker
@@ -200,7 +204,7 @@ Choose a reader for the source and pass it a model. Every `model` argument accep
 
 The factories return `RecordsReader`, `JsonReader` and `ArrowReader` instances, all derived from `BaseReader`. Subclass a reader to supply a source on each pass through `open_source()`.
 
-The base installation provides `record` and `records`. `json` needs `licanius-json` and `arrow` needs `licanius-arrow`. Factory keywords build the reader's frozen settings: `RecordsSettings`, `JsonSettings` or `ArrowSettings`. Each is a frozen dataclass derived from `BaseSettings`. A reader subclass can declare its own settings class. Mark a settings method with `@settings_check` to check relationships between options; it runs on construction and on `dataclasses.replace`, which produces a modified copy. `formats` maps Python field names to embedded formats. `text_sources` maps Python field names to `Utf8` or `LargeUtf8` descriptors and is used only by coercing Arrow calls.
+The base installation provides `record` and `records`. `json` needs `licanius-json` and `arrow` needs `licanius-arrow`. Factory keywords build the reader's frozen settings: `RecordsSettings`, `JsonSettings` or `ArrowSettings`. Each is a frozen dataclass derived from `BaseSettings`. A reader subclass can declare its own settings class. Mark a settings method with `@settings_check` to check relationships between options; it runs on construction and on `dataclasses.replace`, which produces a modified copy. `formats` maps Python field names to embedded formats. `text_sources` maps Python field names to `lc.Utf8` or `licanius_arrow.LargeUtf8` descriptors and is used only by coercing Arrow calls.
 
 ### validate
 
@@ -241,7 +245,7 @@ reader.normalize(
 
 **Returns** `(report, output)` for a valid scan and `(report, None)` for an invalid or unsupported one. The input is never mutated. Arrow output keeps any shared source buffers alive after the reader closes.
 
-**Raises** The `validate` exceptions, plus `MemoryBudgetError` when the output exceeds `max_output_bytes`. Arrow output needs PyArrow and raises `ImportError` without it.
+**Raises** The `validate` exceptions, plus `LimitExceededError` when the output exceeds `max_output_bytes`. Arrow output needs PyArrow and raises `ImportError` without it.
 
 **Example**
 
@@ -499,7 +503,7 @@ All package-defined exceptions derive from `LicaniusError`. Ordinary invalid val
 
 ## Text and binary
 
-Use `str` or `Utf8` for Arrow UTF-8, and `bytes` or `Binary` for Arrow binary. `LargeUtf8` and `LargeBinary` select signed 64-bit offsets. On Python record paths the types accept exact `str` and `bytes`, respectively. Use the same validation methods and worker settings.
+Use `str` or `Utf8` for Arrow UTF-8, and `bytes` or `Binary` for Arrow binary. `licanius_arrow.LargeUtf8` and `licanius_arrow.LargeBinary` select signed 64-bit offsets on a `licanius_arrow.Model`. On Python record paths the types accept exact `str` and `bytes`, respectively. Use the same validation methods and worker settings.
 
 ```python
 import licanius as lc

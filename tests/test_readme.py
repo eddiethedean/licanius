@@ -11,17 +11,18 @@ def test_readme_python_examples(capsys):
     readme = Path(__file__).resolve().parents[1] / "README.md"
     examples = re.findall(r"```python\n(.*?)\n```", readme.read_text(encoding="utf-8"), re.S)
     expected = (
-        ("1 True\nforbidden_name order_id\n1 lower_bound", False),  # Readers and sessions
-        ("sequence null_not_allowed", False),  # Subclass tightens nullability
+        ("1 type_mismatch\n[{'order_id': 1, 'quantity': 2}, {'order_id': 2, 'quantity': 3}]", False),  # Readers
+        ("1 1 quantity", False),  # Custom records reader
+        ("('account', 'sequence', 'cents')\nsequence null_not_allowed", False),  # Inheritance
         ("2 sequence_step next_event", True),  # Sequence gap between Arrow batches
-        ("", False),  # Typed item predicate over JSON
-        ("", True),  # Nested Python, Arrow, and JSON
-        ("3 1", True),
-        ("", True),  # Explicit Arrow text conversion
-        ("2 True\n1 reading lower_bound", False),
-        ("", False),
-        ("", False),
-        ("2 2", True),
+        ("products[1] predicate_failed within_order", False),  # Typed item predicate over JSON
+        ("\n".join(["products[1].quantity lower_bound"] * 3), True),  # Nested records, JSON and Arrow
+        ("True\n3 1", True),  # Arrow table
+        ("uint64 9007199254740993", True),  # Explicit Arrow text conversion
+        ("2 True\n1 lower_bound\n2", False),  # Python records
+        ("type_mismatch\n[{'order_id': 9007199254740993, 'quantity': 3}]", False),  # JSON
+        ("status not_in_set", False),  # Text and binary
+        ("2 [2, 3]", True),  # Encoded Arrow
     )
     for number, (example, (output, uses_arrow)) in enumerate(zip(examples, expected, strict=True), start=1):
         namespace = {"__name__": "__main__"}

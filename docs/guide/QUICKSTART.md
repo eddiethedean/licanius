@@ -7,11 +7,11 @@ Declare one model and pass it to a reader for each batch. Choose the route that 
 | Python dictionaries | [Python records](#python-records) | `licanius` |
 | Arrow table, batch, or stream | [Arrow tables](#arrow-tables) | `licanius[arrow]` |
 | Ordered Arrow events across batches | [Sequence gaps and group totals](DATASETS.md) | `licanius[arrow]` |
-| Arrow columns stored as UTF-8 or Large UTF-8 | [Explicit Arrow text conversion](../phases/0.9.md#1-installed-order-workflow) | `licanius[arrow]` |
+| Arrow columns stored as UTF-8 or Large UTF-8 | [Explicit Arrow text conversion](ARROW.md#explicit-arrow-text-conversion) | `licanius[arrow]` |
 | UTF-8 bytes containing one array of flat objects | [Flat JSON](#flat-json) | `licanius[json]` |
 | Nested dictionaries and matching JSON | [Nested records](#nested-records) | `licanius[json]` |
 
-[Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md) · [Nested order example](#nested-records) · [Compare fields within a record or list item](PREDICATES.md) · [Timestamp and Decimal256 ledger](../phases/0.8.md#1-installed-ledger-workflow)
+[Install and compatibility](INSTALL.md) · [Supported inputs](INPUTS.md) · [Nested order example](#nested-records) · [Compare fields within a record or list item](PREDICATES.md) · [Timestamp and Decimal256 ledger](ARROW.md#validate-timestamps-and-decimals)
 
 If you already have a compatible CPU Arrow producer, [install the Arrow adapter directly](INSTALL.md#use-a-direct-arrow-producer) to validate without PyArrow. Returning a typed table with `lc.arrow(source, text_sources=...).normalize(Model, coerce=True)` requires PyArrow. [Arrow text options](ARROW.md#explicit-arrow-text-conversion)
 
