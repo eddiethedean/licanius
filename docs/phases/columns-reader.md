@@ -5,9 +5,9 @@ search:
   boost: 0.25
 ---
 
-# Future phase — columns reader
+# Phase 0.14 — columns reader
 
-**Unscheduled proposal.** Part of the [reader API follow-ups](../../ROADMAP.md#reader-api-follow-ups). Version, implementation and release approval are pending. Adding a required dependency to the `licanius` facade changes the [0.13 package graph](../READERS.md#distribution-and-migration). Record that change in an ADR when a version is assigned.
+**Scheduled for [0.14.0](../../ROADMAP.md#0140--portable-validation-contracts) by [ADR-047](../DECISIONS.md#adr-047--2026-12-19--ship-the-columns-reader-in-014).** Implementation and release approval are pending. Adding a required dependency to the `licanius` facade changes the [0.13 package graph](../READERS.md#distribution-and-migration).
 
 **Goal.** Validate and normalize one Python mapping of column names to equal-length sequences of values. `lc.records` reads a list of row dicts. `lc.columns` reads the same data turned on its side, with no transposition by the caller and no PyArrow dependency. The same model gives the same findings on both readers.
 
@@ -112,7 +112,7 @@ Order findings by row, then by field order, then by path, exactly as records doe
 
 Pin every internal dependency to the same release. Ship `py.typed` and license files as the other adapters do. A direct `licanius-columns` install works without the facade or any sibling adapter. Updates:
 
-- `pyproject.toml` adds `licanius-columns==X.Y.Z` to `dependencies`.
+- `pyproject.toml` adds `licanius-columns==0.14.0` to `dependencies`.
 - `Cargo.toml` adds the crate to the workspace members.
 - `scripts/build_adapter_wheels.py` and `scripts/adapter_release.py` add the adapter. The release check requires exactly `licanius-api`, `licanius-records` and `licanius-columns` as the facade's required pins.
 - `scripts/check_adapter_only_install.py` accepts `columns`. It asserts no other adapter, no facade and no PyArrow is installed. It validates `{"order_id": [1], "quantity": [0]}` and expects `[(0, "quantity", "lower_bound")]`, then checks constrained `ColumnsSettings`.
@@ -145,7 +145,7 @@ Compare on the same host and release build. Do not claim speedups for unmatched 
 
 ## Release gates
 
-Repeat [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase) for the release that ships this phase.
+These gates are part of 0.14 as [14D](../../ROADMAP.md#0140--portable-validation-contracts). Apply [U1–U9](../../ROADMAP.md#universal-gates-u1u9-every-phase) to the whole release. A 0.14 contract artifact loads in a columns-only installation the same way it loads in a records-only one.
 
 | Gate | Evidence required |
 |---|---|
