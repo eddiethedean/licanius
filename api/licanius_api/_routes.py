@@ -26,8 +26,8 @@ from . import _providers
 from ._adapter_protocol import ADAPTER_PROTOCOL, AdapterName
 from ._canonical import Canonicalizer, Finding, JsonFormat, dumps_exact, loads_exact
 from ._errors import (
-    InvalidOptionError, JsonDocumentError, LicaniusError, LimitExceededError, MemoryBudgetError, ProducerError,
-    SchemaError, UnsupportedInputError,
+    AdapterProtocolError, InvalidOptionError, JsonDocumentError, LicaniusError, LimitExceededError,
+    MemoryBudgetError, ProducerError, SchemaError, UnsupportedInputError,
 )
 from ._execution import (
     RawData, Translator, check_data, check_metadata, check_unsupported, data_header,
@@ -775,6 +775,15 @@ def prepare_records(
                 return report, None
             if limited:
                 raise limited[0]
+            if type(output) is tuple:
+                # A provider that accepts repeat_limit can return a fully
+                # charged list with the requested keys and independent rows.
+                if (
+                    "repeat_limit" not in coerce_options or len(output) != 1
+                    or type(output[0]) is not list or len(output[0]) != raw.rows
+                ):
+                    raise AdapterProtocolError("invalid materialized records")
+                return report, output[0]
             values = cast(list[object], output)
             # The kernel returns a record it did not change as the caller's own object.
             # Predicate plans traverse a logical tree and can preserve source

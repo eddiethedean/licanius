@@ -286,10 +286,13 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         && config.exact_rows.is_empty()
         && let ([key], [rule]) = (config.field_keys, config.row_rules)
         && !matches!(rule, RowRule::Variable)
-        && dictionary.len() == 1
-        && let Some((name, value)) = dictionary.iter().next()
-        && name.is(key)
-        && value.is_exact_instance_of::<PyString>()
+        && let Some(value) = with_critical_section(dictionary, || {
+            if dictionary.len() != 1 {
+                return None;
+            }
+            let (name, value) = dictionary.iter().next()?;
+            (name.is(key) && value.is_exact_instance_of::<PyString>()).then_some(value)
+        })
     {
         let field = config.schema.field(0).expect("one compiled row field");
         let (code, replacement) =
@@ -299,7 +302,7 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         {
             let changed = PyDict::new(py);
             changed.set_item(
-                name,
+                key.bind(py),
                 output::box_scalar(py, HostConverted::Scalar(replacement))?,
             )?;
             return Ok(RowScanResult {
@@ -599,7 +602,7 @@ pub(super) fn normalize<'py>(
     max_rows: Option<usize>,
     config: RowValidationConfig<'_>,
     repeat_limit: Option<u64>,
-) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
+) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
     let input = RowInput::Many {
         rows: rows.as_any(),
         max_rows,
@@ -704,7 +707,7 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     config: RowValidationConfig<'_>,
     output_source: Option<&Bound<'py, PyList>>,
     repeat_limit: Option<u64>,
-) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
+) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
     let source = input.source();
     let py = source.py();
     let schema = config.schema;
@@ -812,7 +815,9 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         && let Some(rows) =
             licanius_pyo3::output::repeat_flat_record(key.bind(py), &value, row_number, limit)?
     {
-        return Ok((report, Some(rows)));
+        // This path already checked the caller's output ceiling and built
+        // independently owned records with their requested output keys.
+        return Ok((report, Some((rows,).into_pyobject(py)?.unbind().into_any())));
     }
-    Ok((report, output.map(NormalizedRows::finish)))
+    Ok((report, output.map(|rows| rows.finish().into_any())))
 }

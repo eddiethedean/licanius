@@ -1958,6 +1958,36 @@ def test_large_unchanged_records_obey_budgets_and_late_failures(coerce: bool) ->
     ]
 
 
+def test_repeated_flat_normalization_materializes_only_after_exact_budget(monkeypatch) -> None:
+    from licanius_api import _output
+
+    class Line(lc.ValidationModel):
+        quantity: Annotated[lc.Int64, lc.Alias("qty"), lc.Ge(1)]
+
+    schema = Line.compile()
+    row = {"qty": 3}
+    source = [row] * 4096
+    reader = lc.records(source)
+    exact = 64 + len(source) * (8 + 64 + 48 + 3 + 32)
+    with monkeypatch.context() as scope:
+        def other_builder(*_args, **_kwargs):
+            pytest.fail("the provider already materialized the output")
+
+        scope.setattr(_output.Builder, "records", other_builder)
+        report, output = reader.normalize(schema, names="alias", coerce=True, max_output_bytes=exact)
+    assert report.valid and report.rows_examined == len(source)
+    assert output == source and len(set(map(id, output))) == len(source)
+    output[0]["qty"] = 5
+    assert output[1]["qty"] == row["qty"] == 3
+    with pytest.raises(lc.LimitExceededError):
+        reader.normalize(schema, names="alias", coerce=True, max_output_bytes=exact - 1)
+    report, renamed = reader.normalize(schema, names="python", coerce=True)
+    assert report.valid and renamed == [{"quantity": 3}] * len(source)
+    source[-1] = {"qty": "0"}
+    report, output = reader.normalize(schema, names="alias", coerce=True, max_output_bytes=exact - 1)
+    assert output is None and findings(report) == [(4095, "quantity", "lower_bound")]
+
+
 def test_scalar_run_cannot_reuse_a_check_for_an_equal_noncanonical_value() -> None:
     class Line(lc.ValidationModel):
         qty: int

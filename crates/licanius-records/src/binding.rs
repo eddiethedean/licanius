@@ -160,7 +160,7 @@ impl RecordPlan {
         max_rows: Option<usize>,
         summarize: bool,
         repeat_limit: Option<u64>,
-    ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
+    ) -> PyResult<(Py<PyTuple>, Option<Py<PyAny>>)> {
         let request = RowRequest {
             max_errors,
             memory_budget,
@@ -177,9 +177,9 @@ impl RecordPlan {
         })?;
         let config = self.config(request);
         match self.tree() {
-            Some(tree) => {
-                rows::nested::NestedRows(tree).normalize(source, request.max_rows, config)
-            }
+            Some(tree) => rows::nested::NestedRows(tree)
+                .normalize(source, request.max_rows, config)
+                .map(|(report, output)| (report, output.map(Py::into_any))),
             None => rows::normalize(source, request.max_rows, config, repeat_limit),
         }
     }
