@@ -80,6 +80,57 @@ report = reader.validate(Order, coerce=True)
 print(report.error_count, report.errors[0].row, report.errors[0].field)  # 1 1 quantity
 ```
 
+## <a name="reports"></a>Read a report
+
+Every call returns an immutable `ValidationReport`. It holds counts, a bounded sample of issues with their paths, optional grouped counts and the native memory used, but never the cell values themselves.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+
+
+class Order(lc.ValidationModel):
+    order_id: int
+    quantity: Annotated[int, lc.Ge(1)]
+
+
+rows = [
+    {"order_id": 1, "quantity": 0},
+    {"order_id": "2", "quantity": 0},
+    {"order_id": 3, "quantity": 5},
+]
+options = lc.ValidationOptions(max_errors=2, summarize=True)
+report = lc.records(rows).validate(Order, options=options)
+
+print(report.status, report.rows_examined, report.error_count, report.truncated)
+# invalid 3 3 True
+
+for issue in report.errors:
+    print(issue.row, issue.render_path(), issue.code, issue.message)
+# 0 quantity lower_bound Value does not meet the lower bound.
+# 1 order_id type_mismatch Value has the wrong type.
+
+for failure in report.failure_summary:
+    print(failure.field, failure.code, failure.count)
+# order_id type_mismatch 1
+# quantity lower_bound 2
+
+try:
+    report.raise_for_errors()
+except lc.ValidationError as exc:
+    print(exc.report is report)  # True
+```
+
+- **Status.** `status` is `valid`, `invalid` or `unsupported`, and `valid` is its boolean shortcut. `stage` says whether the call stopped at schema checks (`metadata`) or scanned the rows (`data`).
+- **Counts.** `error_count` is the exact number of issues and `rows_examined` the number of rows checked.
+- **Samples.** `errors` keeps the first `max_errors` issues in a fixed order, and `truncated` tells you more were found. Each issue has a `row`, `field`, `path`, `code` and `message`, and `render_path()` prints nested paths such as `products[1].quantity`.
+- **Summaries.** With `summarize=True`, `failure_summary` counts every issue by field and code, including those not kept in `errors`.
+- **Resources.** `workspace` reports the managed native bytes against `max_workspace_bytes`, and `execution` reports the workers and SIMD kernels used.
+- **Errors.** `raise_for_errors()` raises `ValidationError` or `UnsupportedOperationError`, each carrying the report.
+
+[Reports and issues](https://licanius.readthedocs.io/en/v0.13.0/docs/API/#reports-and-issues) · [Memory, limits and diagnostics](https://licanius.readthedocs.io/en/v0.13.0/docs/guide/RESOURCES/)
+
 ## <a name="arrow-tables"></a><a name="flat-json"></a>One model, three formats
 
 Nest models and lists, and check the same model against Python records, JSON and Arrow. Install `licanius[arrow,json]` to run this example.
