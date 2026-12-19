@@ -77,6 +77,10 @@ fn _json_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     use errors::*;
     module.add_class::<binding::JsonPlan>()?;
     module.add_function(wrap_pyfunction!(
+        licanius_pyo3::wire::check_validation_wire,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         licanius_pyo3::output::build_output,
         module
     )?)?;

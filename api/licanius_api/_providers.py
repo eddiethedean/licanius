@@ -173,7 +173,11 @@ class Diagnostics(Protocol):
 
 def _native_diagnostic(name: str) -> Callable[..., str | None] | None:
     # Looking for an acceleration hook never imports or validates a format provider.
-    hook = getattr(modules.get("licanius_records._provider"), name, None)
+    hook = None
+    for provider in ("licanius_records._provider", "licanius_json._provider", "licanius_arrow._provider"):
+        hook = getattr(modules.get(provider), name, None)
+        if hook is not None:
+            break
     if TYPE_CHECKING:
         hook = cast(Callable[..., str | None] | None, hook)
     return hook

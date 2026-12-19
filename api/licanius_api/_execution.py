@@ -24,6 +24,7 @@ COUNT_MAX = (1 << 64) - 1
 FIELD_MAX = (1 << 32) - 1
 
 _CODES: dict[object, DiagnosticCode] = {code.value: code for code in DiagnosticCode}
+_TEMPLATE_LIMIT = 1024
 _UNBOUND_ROW = frozenset({DiagnosticCode.EXTRA_FIELD, DiagnosticCode.INVALID_ROW, DiagnosticCode.INVALID_KEY})
 _PREDICATES = frozenset({DiagnosticCode.PREDICATE_FAILED, DiagnosticCode.PREDICATE_NULL})
 _DATASET_FIELD = frozenset({DiagnosticCode.DATASET_NULL, DiagnosticCode.NOT_MONOTONIC, DiagnosticCode.SEQUENCE_STEP})
@@ -49,11 +50,19 @@ def _text(value: object, limit: int, *, allow_empty: bool = False) -> TypeGuard[
         return False
 
 
+_CODES_SEEN: set[str] = set()
+
+
 def _code(value: object) -> TypeGuard[str]:
-    return (
-        type(value) is str and 0 < len(value) <= 64
-        and value.isascii() and value.replace("_", "a").isalnum()
-    )
+    if type(value) is not str:
+        return False
+    if value in _CODES_SEEN:
+        return True
+    valid = 0 < len(value) <= 64 and value.isascii() and value.replace("_", "a").isalnum()
+    if valid and len(_CODES_SEEN) < 1024:
+        # Validity depends on the text alone, and adapters repeat a few names.
+        _CODES_SEEN.add(value)
+    return valid
 
 
 def _path(value: object) -> TypeGuard[tuple[str | int, ...]]:
@@ -63,11 +72,12 @@ def _path(value: object) -> TypeGuard[tuple[str | int, ...]]:
 
 
 def capacities_ok(value: object) -> TypeGuard[tuple[tuple[str, int], ...]]:
-    return type(value) is tuple and len(value) <= 64 and all(
-        type(item) is tuple and len(item) == 2
-        and _code(item[0]) and _integer(item[1], maxsize)
-        for item in value
-    )
+    if type(value) is not tuple or len(value) > 64:
+        return False
+    for item in value:
+        if type(item) is not tuple or len(item) != 2 or not _code(item[0]) or not _integer(item[1], maxsize):
+            return False
+    return True
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +113,10 @@ def check_data(value: object, cap: int, workers: int) -> RawData:
             if reason is not None:
                 _invalid(str(reason))
         _, rows, count, issues, managed, capacities, effective, backends, summary = value
+        if checker is not None:
+            # The native check covers everything below except the summary.
+            _check_summary(summary, count)
+            return RawData(rows, count, issues, managed, capacities, effective, backends, summary)
     elif type(value) is dict:
         expected = {"kind", "rows_examined", "error_count", "errors", "managed_bytes", "capacities",
                     "effective_workers", "simd_backends", "failure_summary"}
@@ -136,17 +150,22 @@ def check_data(value: object, cap: int, workers: int) -> RawData:
             _invalid("issue code")
         if len(item) >= 6 and item[4] is not None and not _path(item[4]):
             _invalid("issue path")
-    if summary is not None:
-        if type(summary) is not tuple:
-            _invalid("summary")
-        total = 0
-        for bucket in summary:
-            if type(bucket) is not tuple or len(bucket) != 4 or not _integer(bucket[3], COUNT_MAX) or bucket[3] == 0:
-                _invalid("summary bucket")
-            total += bucket[3]
-        if total != count:
-            _invalid("summary count")
+    _check_summary(summary, count)
     return RawData(rows, count, issues, managed, capacities, effective, backends, summary)
+
+
+def _check_summary(summary: object, count: int) -> None:
+    if summary is None:
+        return
+    if type(summary) is not tuple:
+        _invalid("summary")
+    total = 0
+    for bucket in summary:
+        if type(bucket) is not tuple or len(bucket) != 4 or not _integer(bucket[3], COUNT_MAX) or bucket[3] == 0:
+            _invalid("summary bucket")
+        total += bucket[3]
+    if total != count:
+        _invalid("summary count")
 
 
 def check_metadata(value: object, cap: int) -> RawMetadata:
@@ -238,7 +257,7 @@ def _bounded_text(text: str) -> str:
 class Translator:
     """Translate wire names, paths and codes into public issues for one binding."""
 
-    __slots__ = ("root", "mode", "describe", "source_names")
+    __slots__ = ("root", "mode", "describe", "source_names", "_templates")
 
     def __init__(
         self, root: StructBinding, mode: WireMode,
@@ -248,6 +267,8 @@ class Translator:
         self.mode = mode
         self.describe = describe
         self.source_names = source_names or {}
+        # Everything but the row, per distinct wire finding: issues of one rule share it.
+        self._templates: dict[tuple[object, ...], tuple[tuple[object, ...], object]] = {}
 
     def path(self, path: tuple[object, ...]) -> tuple[str | int, ...]:
         struct: StructBinding | None = self.root
@@ -279,6 +300,19 @@ class Translator:
         return None
 
     def issue(self, item: tuple[object, ...], row_offset: int = 0) -> ValidationIssue:
+        key = item[1:]
+        try:
+            template = self._templates.get(key)
+        except TypeError:
+            return self._issue(item, row_offset)
+        if template is None:
+            built = self._issue(item, row_offset)
+            if len(self._templates) < _TEMPLATE_LIMIT:
+                self._templates[key] = built._shared, built._description
+            return built
+        return ValidationIssue._from_shared(template[0], cast(int, item[0]) + row_offset, template[1])
+
+    def _issue(self, item: tuple[object, ...], row_offset: int) -> ValidationIssue:
         row, index, name, code_text = item[:4]
         wire_path = cast("tuple[object, ...] | None", item[4]) if len(item) >= 6 else None
         truncated = bool(item[5]) if len(item) >= 6 else False

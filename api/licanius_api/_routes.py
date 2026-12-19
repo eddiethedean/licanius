@@ -10,6 +10,7 @@ the same native kernels and merge the name findings into one report.
 
 from __future__ import annotations
 
+from functools import cache as _memo
 import json as _json
 import math
 import sys
@@ -143,6 +144,19 @@ def _build_native(
     if not callable(result):
         raise TypeError("invalid adapter preparation result")
     return cast(Callable[..., object], result)
+
+
+def _native_later(
+    schema: CompiledSchema, mode: WireMode, adapter: AdapterName, operation: str,
+    options: Mapping[str, object],
+) -> Callable[[], Callable[..., object]]:
+    """Look up a prepared native operation on first use, then reuse it."""
+    @_memo
+    def get() -> Callable[..., object]:
+        execute = _native(schema, mode, adapter, operation, options)
+        assert not isinstance(execute, _Rejected)
+        return execute
+    return get
 
 
 def _call(execute: Callable[..., object], *args: object) -> object:
@@ -417,10 +431,39 @@ class Prepared:
     estimate: Callable[[], WorkspaceEstimate]
 
 
+_PREPARED_LIMIT = 32
+
+
+def cached_prepare(
+    schema: CompiledSchema, adapter: AdapterName, settings: object, req: Request, single: bool,
+    prepare: Callable[[], Prepared | UnsupportedReason],
+) -> Prepared | UnsupportedReason:
+    """Reuse the operation prepared for equal settings and request on this schema.
+
+    Preparation depends only on the schema, the frozen settings and the request,
+    so a reader called repeatedly skips planning. Unhashable settings are prepared
+    each time. The cache keeps the most recent requests.
+    """
+    key = (adapter, single, type(settings), settings, req)
+    try:
+        hash(key)
+    except TypeError:
+        return prepare()
+    cache = schema._prepared
+    prepared = cache.get(key)
+    if prepared is None:
+        prepared = prepare()
+        if len(cache) >= _PREPARED_LIMIT:
+            cache.pop(next(iter(cache)), None)
+        cache[key] = prepared
+    return cast("Prepared | UnsupportedReason", prepared)
+
+
 def _estimate(
     schema: CompiledSchema, mode: WireMode, adapter: AdapterName, options: dict[str, object],
     workers: int, ordered: bool = False,
 ) -> Callable[[], WorkspaceEstimate]:
+    @_memo
     def estimate() -> WorkspaceEstimate:
         execute = _native(schema, mode, adapter, "estimate_workspace", options)
         if isinstance(execute, _Rejected):
@@ -500,6 +543,11 @@ def prepare_records(
     # the next pull; an exact list needs no pull, and its output is charged
     # exactly once the kernel has found it valid.
     pulling = normalize and req.coerce and not single
+    coerce_now = _native_later(schema, mode, adapter, "coerce", {**coerce_options, "max_errors": req.cap})
+    ceiling = row_limit if growing else max_rows
+    validate_now = _native_later(schema, mode, adapter, "validate", {
+        **validate_options, "max_errors": req.cap, "max_rows": ceiling if streaming else None,
+    })
 
     def run(source: object) -> object:
         charging = pulling and type(source) is not list
@@ -596,9 +644,7 @@ def prepare_records(
                     break
             rows = taken
         if normalize and req.coerce:
-            execute = _native(schema, mode, adapter, "coerce", {**coerce_options, "max_errors": cap})
-            assert not isinstance(execute, _Rejected)
-            result = _call(execute, rows)
+            result = _call(coerce_now(), rows)
             if type(result) is not tuple or len(result) != 2:
                 raise TypeError("invalid normalization result")
             data, output = result
@@ -614,12 +660,8 @@ def prepare_records(
         else:
             # A direct scan lets the native kernel reserve workspace before the
             # first pull and apply the one-extra-pull row ceiling itself.
-            ceiling = row_limit if growing else max_rows
-            options = {**validate_options, "max_errors": cap, "max_rows": ceiling if streaming else None}
-            execute = _native(schema, mode, adapter, "validate", options)
-            assert not isinstance(execute, _Rejected)
             try:
-                result = _call(execute, rows)
+                result = _call(validate_now(), rows)
             except Exception:
                 if failure:
                     raise failure[0] from None
@@ -707,6 +749,8 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
         {"mode": estimate_mode, "max_errors": req.cap, "large_string_cache": cache}, 1,
     )
     translator = Translator(root, mode)
+    validate_now = _native_later(schema, mode, adapter, "validate", {**validate_options, "max_errors": req.cap})
+    produce_now = _native_later(schema, mode, adapter, "coerce", coerce_options) if normalize else None
 
     def run(source: object) -> object:
         if type(source) is not bytes:
@@ -738,11 +782,8 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
                         findings.add(index, canon)
                 data = dumps_exact(rewritten).encode("utf-8")
         cap = req.cap
-        execute = _native(schema, mode, adapter, "validate", {**validate_options, "max_errors": cap})
-        assert not isinstance(execute, _Rejected)
-
         def validated() -> ValidationReport:
-            return _merged_report(op, check_data(_call(execute, data), cap, 1), translator, req, 1, findings)
+            return _merged_report(op, check_data(_call(validate_now(), data), cap, 1), translator, req, 1, findings)
 
         if not normalize:
             return validated()
@@ -751,10 +792,9 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
             report = validated()
             if not report.valid:
                 return report, None
-        produce = _native(schema, mode, adapter, "coerce", coerce_options)
-        assert not isinstance(produce, _Rejected)
+        assert produce_now is not None
         try:
-            result = _call(produce, data)
+            result = _call(produce_now(), data)
         except LimitExceededError as error:
             # Findings take precedence over the output ceiling.
             if error.limit_name == "max_output_bytes" and req.coerce:
@@ -1037,7 +1077,12 @@ def prepare_arrow(
         estimate_options.update(mode="arrow_text_output" if normalize else "arrow_text", text_sources=layouts)
     estimate = _estimate(schema, mode, adapter, estimate_options, workers, ordered)
 
+    shared_translator = Translator(root, mode)
+
     def translator(source_names: dict[str, str] | None = None) -> Translator:
+        # The plain translator keeps its issue templates across calls.
+        if not source_names:
+            return shared_translator
         return Translator(root, mode, source_names=source_names)
 
     aliases = schema._wire(mode).description.annotation_aliases

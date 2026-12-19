@@ -121,22 +121,12 @@ _ISSUE_SLOTS = (
 class ValidationIssue:
     """One retained finding. Every reader returns the same immutable attributes."""
 
-    __slots__ = (*_ISSUE_SLOTS, "_description")
+    # Issues of one rule share everything but the row, so the rest is one tuple
+    # in _ISSUE_SLOTS order with the row left as ``None``.
+    __slots__ = ("_shared", "_row", "_description")
 
-    scope: DiagnosticScope
-    code: DiagnosticCode
-    row: int | None
-    field: str | None
-    field_index: int | None
-    path: tuple[str | int, ...]
-    path_truncated: bool
-    rule_id: str | None
-    component: str | None
-    expected_type: str | None
-    actual_type: str | None
-    source_name: str | None
-    source_index: int | None
-    annotation_alias: str | None
+    _shared: tuple[object, ...]
+    _row: int | None
     _description: object
 
     def __init__(self, *_: object, **__: object) -> None:
@@ -162,24 +152,76 @@ class ValidationIssue:
         annotation_alias: str | None = None,
         description: RuleDescription | None = None,
     ) -> ValidationIssue:
+        shared = (
+            scope, code, None, field, field_index, path, path_truncated, rule_id, component,
+            expected_type, actual_type, source_name, source_index, annotation_alias,
+        )
+        return cls._from_shared(shared, row, description)
+
+    @classmethod
+    def _from_shared(cls, shared: tuple[object, ...], row: int | None, description: object) -> ValidationIssue:
         issue = object.__new__(cls)
         setter = object.__setattr__
-        setter(issue, "scope", scope)
-        setter(issue, "code", code)
-        setter(issue, "row", row)
-        setter(issue, "field", field)
-        setter(issue, "field_index", field_index)
-        setter(issue, "path", path)
-        setter(issue, "path_truncated", path_truncated)
-        setter(issue, "rule_id", rule_id)
-        setter(issue, "component", component)
-        setter(issue, "expected_type", expected_type)
-        setter(issue, "actual_type", actual_type)
-        setter(issue, "source_name", source_name)
-        setter(issue, "source_index", source_index)
-        setter(issue, "annotation_alias", annotation_alias)
+        setter(issue, "_shared", shared)
+        setter(issue, "_row", row)
         setter(issue, "_description", description)
         return issue
+
+    @property
+    def scope(self) -> DiagnosticScope:
+        return cast(DiagnosticScope, self._shared[0])
+
+    @property
+    def code(self) -> DiagnosticCode:
+        return cast(DiagnosticCode, self._shared[1])
+
+    @property
+    def row(self) -> int | None:
+        return self._row
+
+    @property
+    def field(self) -> str | None:
+        return cast("str | None", self._shared[3])
+
+    @property
+    def field_index(self) -> int | None:
+        return cast("int | None", self._shared[4])
+
+    @property
+    def path(self) -> tuple[str | int, ...]:
+        return cast("tuple[str | int, ...]", self._shared[5])
+
+    @property
+    def path_truncated(self) -> bool:
+        return cast(bool, self._shared[6])
+
+    @property
+    def rule_id(self) -> str | None:
+        return cast("str | None", self._shared[7])
+
+    @property
+    def component(self) -> str | None:
+        return cast("str | None", self._shared[8])
+
+    @property
+    def expected_type(self) -> str | None:
+        return cast("str | None", self._shared[9])
+
+    @property
+    def actual_type(self) -> str | None:
+        return cast("str | None", self._shared[10])
+
+    @property
+    def source_name(self) -> str | None:
+        return cast("str | None", self._shared[11])
+
+    @property
+    def source_index(self) -> int | None:
+        return cast("int | None", self._shared[12])
+
+    @property
+    def annotation_alias(self) -> str | None:
+        return cast("str | None", self._shared[13])
 
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError("ValidationIssue instances are immutable")
