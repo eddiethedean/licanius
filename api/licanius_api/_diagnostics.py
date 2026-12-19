@@ -57,7 +57,14 @@ def _display(path: Path, limit: int) -> tuple[str, bool]:
 
 
 def path_fits(path: Path, truncated: bool = False) -> bool:
-    return not _display(path, _PATH_BYTES - (3 if truncated else 0))[1]
+    limit = _PATH_BYTES - (3 if truncated else 0)
+    # Each character renders as at most six bytes, so short paths need no rendering.
+    bound = 0
+    for value in path:
+        bound += len(str(value)) + 2 if type(value) is int else 6 * len(value) + 4  # type: ignore[arg-type]
+        if bound > limit:
+            return not _display(path, limit)[1]
+    return True
 
 
 def render_issue_path(path: Path, truncated: bool) -> str:

@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 COUNT_MAX = (1 << 64) - 1
 FIELD_MAX = (1 << 32) - 1
 
+_CODES: dict[object, DiagnosticCode] = {code.value: code for code in DiagnosticCode}
 _UNBOUND_ROW = frozenset({DiagnosticCode.EXTRA_FIELD, DiagnosticCode.INVALID_ROW, DiagnosticCode.INVALID_KEY})
 _PREDICATES = frozenset({DiagnosticCode.PREDICATE_FAILED, DiagnosticCode.PREDICATE_NULL})
 _DATASET_FIELD = frozenset({DiagnosticCode.DATASET_NULL, DiagnosticCode.NOT_MONOTONIC, DiagnosticCode.SEQUENCE_STEP})
@@ -283,9 +284,8 @@ class Translator:
         truncated = bool(item[5]) if len(item) >= 6 else False
         component = item[6] if len(item) >= 7 else None
         rule_id = item[7] if len(item) == 8 else None
-        try:
-            code = DiagnosticCode(cast(str, code_text))
-        except ValueError:
+        code = _CODES.get(code_text) if type(code_text) is str else None
+        if code is None:
             _invalid(f"unknown diagnostic code {code_text!r}")
         global_row = row + row_offset  # type: ignore[operator]
         if code in _UNBOUND_ROW:

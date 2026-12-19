@@ -65,7 +65,7 @@ def _text_target(node: NodeBinding) -> bool:
 class Builder:
     """Copy validated values into fresh containers named for the selected mode."""
 
-    __slots__ = ("mode", "names", "budget", "_keys", "_text")
+    __slots__ = ("mode", "names", "budget", "_keys", "_text", "_flat")
 
     def __init__(self, mode: WireMode, names: Names, budget: OutputBudget):
         self.mode = mode
@@ -73,6 +73,20 @@ class Builder:
         self.budget = budget
         self._keys: dict[int, tuple[tuple[str, str, NodeBinding], ...]] = {}
         self._text: dict[int, bool] = {}
+        self._flat: dict[int, tuple[tuple[tuple[str, str], ...], int] | None] = {}
+
+    def _flat_plan(self, struct: StructBinding) -> tuple[tuple[tuple[str, str], ...], int] | None:
+        """Key pairs and fixed cost for a struct whose fields are all scalars."""
+        key = id(struct)
+        if key in self._flat:
+            return self._flat[key]
+        plan = self._plan(struct)
+        flat: tuple[tuple[tuple[str, str], ...], int] | None = None
+        if all(node.kind not in ("struct", "list") for _, _, node in plan):
+            fixed = DICT_BASE + sum(DICT_FIELD + len(out_key.encode("utf-8")) for _, out_key, _ in plan)
+            flat = tuple((wire_key, out_key) for wire_key, out_key, _ in plan), fixed
+        self._flat[key] = flat
+        return flat
 
     def _plan(self, struct: StructBinding) -> tuple[tuple[str, str, NodeBinding], ...]:
         plan = self._keys.get(id(struct))
@@ -143,6 +157,9 @@ class Builder:
         return text
 
     def struct(self, value: object, struct: StructBinding) -> dict[str, object]:
+        flat = self._flat_plan(struct)
+        if flat is not None:
+            return self._flat_struct(value, *flat)
         plan = self._plan(struct)
         assert type(value) is dict
         charge = self.budget.charge
@@ -151,6 +168,22 @@ class Builder:
         for wire_key, out_key, node in plan:
             charge(DICT_FIELD + len(out_key.encode("utf-8")))
             output[out_key] = self.value(value[wire_key], node)
+        return output
+
+    def _flat_struct(self, value: object, keys: tuple[tuple[str, str], ...], fixed: int) -> dict[str, object]:
+        # The same charges as struct() and value(), summed and checked once per record.
+        assert type(value) is dict
+        cost = fixed
+        output: dict[str, object] = {}
+        for wire_key, out_key in keys:
+            item = value[wire_key]
+            kind = type(item)
+            if item is None or kind is int or kind is float or kind is bool:
+                cost += SMALL_SCALAR
+            else:
+                cost += scalar_cost(item)
+            output[out_key] = item
+        self.budget.charge(cost)
         return output
 
     def value(self, value: object, node: NodeBinding) -> object:
