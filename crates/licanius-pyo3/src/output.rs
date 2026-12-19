@@ -48,7 +48,21 @@ pub fn repeat_flat_record<'py>(
         return Ok(None);
     }
     let py = value.py();
-    let version = std::env::var("TRIAL").unwrap_or_default();
+    let trial = std::env::var("TRIAL").unwrap_or_default();
+    let (name,step) = trial.split_once('-').unwrap_or((&trial,"0"));
+    let version = name.to_owned();
+    let stride:usize = step.parse().unwrap();
+    let spread=|rows:&Bound<'py,PyList>| -> PyResult<()> {
+        if stride>0 && count>stride {
+            for (i,index) in (stride/2..count).step_by(stride).enumerate(){
+                let other=count-1-i;
+                let saved=rows.get_item(index)?;
+                rows.set_item(index,rows.get_item(other)?)?;
+                rows.set_item(other,saved)?;
+            }
+        }
+        Ok(())
+    };
     let output = if version=="slots" {private_list(py,count)?}else{PyList::empty(py)};
 
     let (template, start) = if count >= SHARED_KEYS_MIN_ROWS {
@@ -80,10 +94,11 @@ pub fn repeat_flat_record<'py>(
             let out = PyList::empty(py);
             copies::extend(&out, &template, if version=="tail" {count-start}else{count}, &version)?;
             if version=="tail"{out.call_method1("extend",(output,))?;}
-            return Ok(Some(out.unbind()))
+            spread(&out)?;return Ok(Some(out.unbind()))
         }
         _=>copies::extend(&output, &template, count-start, &version)?,
     }
+    spread(&output)?;
     Ok(Some(output.unbind()))
 }
 

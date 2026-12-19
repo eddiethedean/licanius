@@ -36,11 +36,13 @@ def time_call():
     res=call(src)
     assert res[1]==src and len(set(map(id,res[1])))==n
     del res
+    resident=lambda:int(Path("/proc/self/statm").read_text().split()[1])*4
+    low=resident()
     warm=[timed() for i in range(25)]
     before=getrusage(RUSAGE_SELF)
     samples=[timed() for i in range(31)]
     after=getrusage(RUSAGE_SELF)
-    return {"ns":samples,"minor":(after.ru_minflt-before.ru_minflt)/31,"system_us":1e6*(after.ru_stime-before.ru_stime)/31}
+    return {"low":low,"end":resident(),"ns":samples,"minor":(after.ru_minflt-before.ru_minflt)/31,"system_us":1e6*(after.ru_stime-before.ru_stime)/31}
 r=time_call()
-print(choice,label,round(median(r['ns'])/1000),round(r['minor']),round(r['system_us']),flush=True)
+print(choice,label,round(median(r['ns'])/1000),round(r['minor']),round(r["system_us"]),r["end"]-r["low"],flush=True)
 Path(sys.argv[4]).write_text(json.dumps(r)+"\n")

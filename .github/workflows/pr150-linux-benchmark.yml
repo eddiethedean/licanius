@@ -90,7 +90,7 @@ jobs:
         run: |
           d="$RUNNER_TEMP"
           for label in wrapper public; do
-            for variation in previous slots extend concat empty tail append sequence; do
+            for variation in previous slots slots-4096 slots-8192 extend extend-1024 extend-4096 extend-8192 extend-12288 extend-16384 empty empty-4096 empty-8192 append-8192; do
               location="$d/candidate"
               if [[ "$variation" == previous ]]; then location="$d/previous"; fi
               TRIAL="$variation" python -I -S .github/pr150-bench/shape.py "$location" "$label" "$variation" "$d/evidence/$label-$variation.json" | tee -a "$d/evidence/strategies.txt"
@@ -99,7 +99,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: layout-${{ matrix.replicate }}
+          name: spread-${{ matrix.replicate }}
           path: ${{ runner.temp }}/evidence
           if-no-files-found: error
           retention-days: 20
