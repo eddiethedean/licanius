@@ -60,6 +60,7 @@ pub(crate) fn estimate_workspace(
 }
 
 pub(super) fn check_schema(
+    compiled: &CompiledSchema,
     nested: &NestedSchema,
     metadata: &Bound<'_, PyAny>,
     request: SchemaRequest,
@@ -77,6 +78,7 @@ pub(super) fn check_schema(
     let actual = RecordSchema::new(&ffi_schema)
         .map_err(|error| map_core_error(py, error, request.memory_budget))?;
     let report = compare_schema(
+        compiled,
         nested,
         &actual,
         reservation,
@@ -190,6 +192,7 @@ fn validate_array(
         .map_err(|error| map_core_error(py, error, request.metadata.memory_budget))?;
     require_schema_match(
         py,
+        compiled,
         nested,
         &actual,
         request.metadata.max_errors,
@@ -254,6 +257,7 @@ fn validate_stream(
         .map_err(|error| map_core_error(py, error, request.metadata.memory_budget))?;
     require_schema_match(
         py,
+        compiled,
         nested,
         &actual,
         request.metadata.max_errors,
@@ -313,13 +317,14 @@ fn validate_stream(
 
 fn require_schema_match(
     py: Python<'_>,
+    compiled: &CompiledSchema,
     nested: &NestedSchema,
     actual: &RecordSchema<'_>,
     cap: usize,
     budget: SchemaBudget,
     issues: Vec<SchemaIssue>,
 ) -> PyResult<()> {
-    let report = compare_schema(nested, actual, issues, cap, py, budget)?;
+    let report = compare_schema(compiled, nested, actual, issues, cap, py, budget)?;
     if report.issue_count == 0 {
         Ok(())
     } else {
@@ -345,6 +350,7 @@ fn reserve_issues(
 }
 
 fn compare_schema(
+    compiled: &CompiledSchema,
     nested: &NestedSchema,
     actual: &RecordSchema<'_>,
     issues: Vec<SchemaIssue>,
@@ -359,6 +365,7 @@ fn compare_schema(
         .map_err(|error| map_core_error(py, error, budget.limit))?;
     let mut report = compare_field_layouts(
         &NestedFields {
+            compiled,
             expected,
             actual,
             nested,
@@ -376,6 +383,7 @@ fn compare_schema(
 }
 
 struct NestedFields<'a, 'schema> {
+    compiled: &'a CompiledSchema,
     nested: &'a NestedSchema,
     expected: &'a Schema,
     actual: &'a RecordSchema<'schema>,
@@ -394,6 +402,10 @@ impl<'schema> SchemaFields<'schema> for NestedFields<'_, 'schema> {
 
     fn expected_index(&self, name: &str) -> Option<usize> {
         self.nested.root_field_index(name)
+    }
+
+    fn rejected_index(&self, name: &str) -> Option<usize> {
+        self.compiled.rejected_index(name)
     }
 
     fn source(&self, index: usize) -> Result<Self::Source, licanius_core::CoreError> {

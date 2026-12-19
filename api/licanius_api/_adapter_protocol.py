@@ -50,6 +50,10 @@ class SchemaDescription:
     dataset_rules: tuple[_DatasetDeclaration, ...]
     names: tuple[str, ...]
     annotation_aliases: tuple[str | None, ...]
+    # Top-level spellings that name a declaration but are rejected for it (a
+    # Python name hidden by an alias), with the declaration's index. Arrow
+    # reports such a column as forbidden_name.
+    rejected_names: tuple[tuple[str, int], ...] = ()
 
     @classmethod
     def from_lowered(

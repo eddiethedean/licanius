@@ -367,29 +367,40 @@ def _merged_report(
     )
 
 
-def _take_rows(source: Iterable[object], limit: int | None) -> list[object]:
-    """Materialize one pass of records, applying the per-pass row ceiling."""
-    if type(source) is list and (limit is None or len(source) <= limit):
-        return source
+def _iter_rows(source: Iterable[object]) -> Iterator[object]:
+    """Pull one pass of records lazily, reporting a failing source as ProducerError."""
     if type(source) is dict or isinstance(source, (str, bytes)):
         raise InvalidOptionError("records source must be an iterable of dicts")
-    rows: list[object] = []
     try:
         iterator = iter(source)
     except TypeError:
         raise InvalidOptionError("records source must be an iterable of dicts") from None
-    while True:
-        try:
-            row = next(iterator)
-        except StopIteration:
-            return rows
-        except (LicaniusError, MemoryError):
-            raise
-        except Exception as error:
-            raise ProducerError("records source raised while producing a row") from error
+
+    def pulls() -> Iterator[object]:
+        while True:
+            try:
+                row = next(iterator)
+            except StopIteration:
+                return
+            except (LicaniusError, MemoryError):
+                raise
+            except Exception as error:
+                raise ProducerError("records source raised while producing a row") from error
+            yield row
+
+    return pulls()
+
+
+def _take_rows(source: Iterable[object], limit: int | None) -> list[object]:
+    """Materialize one pass of records, applying the per-pass row ceiling."""
+    if type(source) is list and (limit is None or len(source) <= limit):
+        return source
+    rows: list[object] = []
+    for row in _iter_rows(source):
         if limit is not None and len(rows) >= limit:
             raise LimitExceededError("max_rows", limit)
         rows.append(row)
+    return rows
 
 
 # ---------------------------------------------------------------------------
@@ -482,8 +493,14 @@ def prepare_records(
     # normalization streams too, building and charging output as rows arrive.
     growing = normalize and not req.coerce and not single
     streaming = (not normalize or growing) and not single
+    # Coercing normalization needs every row in hand for the kernel. A one-pass
+    # source is pulled lazily, charging each record's least output cost before
+    # the next pull; an exact list needs no pull, and its output is charged
+    # exactly once the kernel has found it valid.
+    pulling = normalize and req.coerce and not single
 
     def run(source: object) -> object:
+        charging = pulling and type(source) is not list
         if not streaming:
             # Refuse an insufficient budget before materializing or rewriting rows,
             # as the native kernel does before its first pull on a direct scan.
@@ -492,6 +509,8 @@ def prepare_records(
             rows: Iterable[object] = [source]
         elif streaming:
             rows = cast(Iterable[object], source)
+        elif charging:
+            rows = _iter_rows(cast(Iterable[object], source))
         else:
             rows = _take_rows(cast(Iterable[object], source), row_limit)
         findings: _Findings | None = None
@@ -512,7 +531,7 @@ def prepare_records(
                         tracked.add(index, canon)
                     yield value
 
-            rows = rewrite(rows) if streaming else list(rewrite(rows))
+            rows = rewrite(rows) if streaming or charging else list(rewrite(rows))
         cap = req.cap
         built: list[dict[str, object]] = []
         if growing:
@@ -530,15 +549,34 @@ def prepare_records(
                     if building:
                         try:
                             built.append(builder.record_growth(row, root))
-                        except LimitExceededError as error:
+                        except (LimitExceededError, MemoryError) as error:
                             failure.append(error)
                             raise
-                        except (TypeError, AssertionError, AttributeError):
+                        except Exception:
                             building = False
                             built.clear()
                     yield row
 
             rows = provisional(rows)
+        if charging:
+            least = Builder(mode, req.names, OutputBudget(req.max_output_bytes))
+            least.budget.charge(LIST_BASE)
+            estimating = True
+            taken: list[object] = []
+            for row in rows:
+                if row_limit is not None and len(taken) >= row_limit:
+                    raise LimitExceededError("max_rows", row_limit)
+                if estimating:
+                    try:
+                        least.coerced_growth(row, root)
+                    except (LimitExceededError, MemoryError):
+                        raise
+                    except Exception:
+                        # A record the builder cannot shape is invalid; the
+                        # kernel reports it.
+                        estimating = False
+                taken.append(row)
+            rows = taken
         if normalize and req.coerce:
             execute = _native(schema, mode, adapter, "coerce", {**coerce_options, "max_errors": cap})
             assert not isinstance(execute, _Rejected)
@@ -885,38 +923,6 @@ def _project_arrow(pa: object, table: object, root: StructBinding, mode: WireMod
     return pa.Table.from_arrays(columns, schema=pa.schema(fields))  # type: ignore[attr-defined]
 
 
-def _forbidden_schema_names(
-    root: StructBinding, translator: Translator, issues: list[ValidationIssue], count: int,
-) -> tuple[list[ValidationIssue], int]:
-    """Report a rejected Python-name column as forbidden_name, not extra plus missing."""
-    by_python = {
-        binding.name: binding for binding in root.active
-        if binding.alias is not None and not binding.allow_name
-    }
-    if not by_python:
-        return issues, count
-    rejected: dict[str, ValidationIssue] = {}
-    for issue in issues:
-        if issue.code is DiagnosticCode.EXTRA_FIELD and issue.source_name in by_python:
-            rejected[issue.source_name] = issue
-    if not rejected:
-        return issues, count
-    output: list[ValidationIssue] = []
-    for issue in issues:
-        if issue.code is DiagnosticCode.EXTRA_FIELD and issue.source_name in rejected:
-            binding = by_python[issue.source_name]
-            assert binding.index is not None
-            output.append(translator._make(
-                DiagnosticScope.SCHEMA, DiagnosticCode.FORBIDDEN_NAME, None, binding.name, binding.index,
-                (binding.name,), False, source_name=issue.source_name, source_index=issue.source_index,
-            ))
-        elif issue.code is DiagnosticCode.MISSING_FIELD and issue.field in rejected:
-            count -= 1
-        else:
-            output.append(issue)
-    return output, count
-
-
 def prepare_arrow(
     schema: CompiledSchema, settings: object, req: Request, *, metadata: bool = False,
 ) -> Prepared | UnsupportedReason:
@@ -929,12 +935,12 @@ def prepare_arrow(
     nested_path = _arrow_names_supported(root)
     if nested_path is not None:
         return _reason(adapter, op, "arrow_nested_alias", path=nested_path)
-    # Arrow always validates with native names. A top-level pre-binding maps
-    # accepted spellings to them and reports rejected names at schema scope.
+    # Arrow always validates with native names. The native schema matcher
+    # reports a rejected top-level Python name as forbidden_name for any
+    # source, so a direct binding needs no Python pass. Other bindings map
+    # accepted spellings to native names in Python first.
     mode: WireMode = "direct"
-    # Any top-level alias binds column names in Python first, so accepted and
-    # rejected spellings are resolved at schema binding for every detail cap.
-    rebind = not root.direct_ok or any(binding.alias is not None for binding in root.active)
+    rebind = not root.direct_ok
     workers = cast(int, getattr(settings, "workers", 1))
     max_batches = getattr(settings, "max_batches", None)
     normalize = op is ValidationOperation.NORMALIZE
@@ -1144,12 +1150,9 @@ def prepare_arrow(
             raw_meta = check_metadata(result, req.cap)
             if req.summarize and raw_meta.count != len(raw_meta.issues):
                 raise TypeError("summary for truncated metadata requires a schema pre-check")
-            converted, count = _forbidden_schema_names(
-                root, tr, [tr.schema_issue(item, aliases) for item in raw_meta.issues], raw_meta.count,
-            )
-            issues = tuple(converted)
+            issues = tuple(tr.schema_issue(item, aliases) for item in raw_meta.issues)
             return ValidationReport._metadata(
-                op, count, issues[:req.cap], summarize_issues(tr, issues) if req.summarize else None,
+                op, raw_meta.count, issues[:req.cap], summarize_issues(tr, issues) if req.summarize else None,
                 max_errors=req.cap, summarize=req.summarize, requested_workers=workers,
                 workspace=workspace_usage(raw_meta.managed, raw_meta.capacities, req.budget),
             )
@@ -1195,21 +1198,7 @@ def prepare_arrow(
         failure: list[BaseException] = []
         arrow_schema: object = None
         names: _ArrowBinding | None = None
-        python_binding = rebind
-        if rebind and root.direct_ok and not (normalize and not req.coerce):
-            # Bind names in Python only for a source whose schema PyArrow can read
-            # without importing it. An opaque C producer keeps native binding,
-            # so its structural checks stay native; rejected Python names are
-            # then rewritten from the retained native findings.
-            try:
-                pa_visible = _pyarrow()
-            except ImportError:
-                python_binding = False
-            else:
-                python_binding = isinstance(source, (
-                    pa_visible.Table, pa_visible.RecordBatch, pa_visible.RecordBatchReader,  # type: ignore[attr-defined]
-                ))
-        if python_binding or normalize and not req.coerce:
+        if rebind or normalize and not req.coerce:
             # Check the input-independent workspace before acquiring a batch.
             _check_budget(estimate, req.budget)
             pa = _pyarrow()
