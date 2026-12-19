@@ -392,6 +392,12 @@ These are separate, unnumbered proposals. Assign versions when their plans are a
 - **[Ordered dataset rules on records and JSON](docs/phases/record-dataset-rules.md).** Run `Monotonic`, `SequenceStep` and group rules on records and JSON with the same findings as strict Arrow. Moved out of 0.13 by ADR-046.
 - **[Exact summaries on every reader](docs/phases/exact-summaries.md).** Add exact summaries on JSON and embedded JSON in records, the counter and checkpoint optimizations, and the evidence-based decision on a default-on summary. Moved out of 0.13 by ADR-046.
 - **[Columns reader](docs/phases/columns-reader.md).** Add `lc.columns()` for one mapping of column names to equal-length sequences, shipped as the native `licanius-columns` adapter and required by the `licanius` facade. Match records findings with zero-based row positions.
+- **[JSON Lines reader](docs/phases/ndjson-reader.md).** Add `lc.ndjson()` to the JSON wheel for newline-delimited objects from bytes or one-pass chunks. A malformed line is a row finding, and scratch is bounded by one line.
+- **[Tuples reader](docs/phases/tuples-reader.md).** Add `lc.tuples(rows, header=...)` to the records wheel for positional rows such as DB-API cursors, with arity findings per row.
+- **[Objects reader](docs/phases/objects-reader.md).** Add `lc.objects()` to the records wheel for dataclass, attrs and `NamedTuple` instances, reading declared fields from instance storage without running user code.
+- **[CSV reader](docs/phases/csv-reader.md).** Add the native `licanius-csv` adapter under `licanius[csv]` with RFC 4180 parsing, explicit null tokens and the shared text conversion grammar. Tracks [#86](https://github.com/eddiethedean/licanius/issues/86).
+- **[Parquet reader](docs/phases/parquet-reader.md).** Add `lc.parquet()` to the Arrow package as a thin `ArrowReader` over `pyarrow.parquet`, with footer-only schema checks and decoding limited to model columns.
+- **[DataFrame sources](docs/phases/dataframe-sources.md).** Certify Polars, pandas and DuckDB as `lc.arrow` producers, read immutable frames more than once and document their exported Arrow types.
 - **[Adapter extensions](docs/phases/adapter-extensions.md).** Evaluate additional token, host representation and physical constraints within adapter model families.
 
 ## Planned validation follow-ups
@@ -416,7 +422,7 @@ Define source and physical representations, error paths and counts, managed work
 
 ## Explicitly deferred / research queue
 
-Deferred topics include GPU, persistent validation attestations or trusted statistics skipping, distributed execution, implicit coercion/repair, schema inference, monitoring/dashboards, custom Python callbacks in hot native paths, and comprehensive free-threaded CPython support. New scope needs an ADR, revised phase gate and reproducible evidence.
+Deferred readers: Avro and ORC. Revisit ORC as a thin Arrow reader like [Parquet](docs/phases/parquet-reader.md) once that ships, and Avro when a native decoder or a supported Arrow route exists. Deferred topics include GPU, persistent validation attestations or trusted statistics skipping, distributed execution, implicit coercion/repair, schema inference, monitoring/dashboards, custom Python callbacks in hot native paths, and comprehensive free-threaded CPython support. New scope needs an ADR, revised phase gate and reproducible evidence.
 
 ## Next work
 

@@ -142,6 +142,12 @@ nav:
               - Ordered dataset rules on records and JSON: docs/phases/record-dataset-rules.md
               - Exact summaries on every reader: docs/phases/exact-summaries.md
               - Columns reader: docs/phases/columns-reader.md
+              - JSON Lines reader: docs/phases/ndjson-reader.md
+              - Tuples reader: docs/phases/tuples-reader.md
+              - Objects reader: docs/phases/objects-reader.md
+              - CSV reader: docs/phases/csv-reader.md
+              - Parquet reader: docs/phases/parquet-reader.md
+              - DataFrame sources: docs/phases/dataframe-sources.md
               - Adapter extensions: docs/phases/adapter-extensions.md
           - Phase 0.12 architecture redesign: docs/ADAPTERS.md
           - Phase 0.12 implementation plan: docs/phases/0.12.md
