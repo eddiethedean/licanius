@@ -1915,7 +1915,10 @@ def test_flat_json_signed_integer_rejects_bad_boundaries_after_cap(token: bytes)
 
 
 @pytest.mark.parametrize("coerce", [False, True])
-@pytest.mark.parametrize("size,change", [(8191, 32), (8192, 31), (8193, 32), (8193, 33), (8193, 8192), (8193, None)])
+@pytest.mark.parametrize("size,change", [
+    (1023, None), (1024, None), (8191, 32), (8192, 31), (8193, 32), (8193, 33),
+    (8193, 8192), (8193, None), (12289, None), (65536, None), (65536, 65535), (98305, None),
+])
 def test_large_single_field_output_has_independent_rows_and_preserves_values(
     size: int, change: int | None, coerce: bool,
 ) -> None:

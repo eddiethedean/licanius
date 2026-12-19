@@ -19,7 +19,11 @@ const TEXT_BASE: u64 = 64;
 const SHARED_KEYS_MIN_ROWS: usize = 8192;
 const SHARED_KEYS_INITIAL_ROWS: usize = 32;
 
-/// Materialize a validated uniform prefix after the complete output fits.
+#[cfg(not(Py_GIL_DISABLED))]
+#[allow(unsafe_code)]
+mod copies;
+
+/// Materialize a fully validated uniform list after the complete output fits.
 /// The supplied key and value are independently owned immutable scalars.
 pub fn repeat_flat_record<'py>(
     key: &Bound<'py, PyString>,
@@ -44,7 +48,11 @@ pub fn repeat_flat_record<'py>(
         return Ok(None);
     }
     let py = value.py();
-    let output = private_list(py, count)?;
+    let output = if cfg!(Py_GIL_DISABLED) {
+        private_list(py, count)?
+    } else {
+        PyList::empty(py)
+    };
     let (template, start) = if count >= SHARED_KEYS_MIN_ROWS {
         // Fill a few instances so CPython can settle the size of its shared
         // key layout. Every dictionary goes into the returned list.
@@ -53,7 +61,12 @@ pub fn repeat_flat_record<'py>(
             .call1(("_NormalizedRow", (), PyDict::new(py)))?
             .cast_into_exact::<PyType>()?;
         for index in 0..SHARED_KEYS_INITIAL_ROWS {
-            output.set_item(index, instance_dict(&row_type, key, value)?)?;
+            let row = instance_dict(&row_type, key, value)?;
+            if cfg!(Py_GIL_DISABLED) {
+                output.set_item(index, row)?;
+            } else {
+                output.append(row)?;
+            }
         }
         (
             output
@@ -66,6 +79,12 @@ pub fn repeat_flat_record<'py>(
         template.set_item(key, value)?;
         (template, 0)
     };
+    #[cfg(not(Py_GIL_DISABLED))]
+    {
+        copies::extend(&output, &template, count - start)?;
+        copies::distribute_tail(&output)?;
+    }
+    #[cfg(Py_GIL_DISABLED)]
     for index in start..count {
         if index.is_multiple_of(1024) {
             py.check_signals()?;
