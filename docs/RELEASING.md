@@ -64,7 +64,7 @@ python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry" -
 python scripts/adapter_release.py rehearse dist/manifest.json dist "$registry"
 ```
 
-The legacy tag workflow blocks 0.12 while the coordinated candidate is under review. Separate authorization must identify the exact revision, version and manifest before publication. All U1–U9 gates still apply.
+The legacy tag workflow fails its first check for 0.12 and 0.13 tags, so it builds and publishes nothing. It only knows the earlier single-package layout. Separate authorization must identify the exact revision, version and manifest before publication. All U1–U9 gates still apply.
 
 ## Planned 0.13 reader distribution gates
 

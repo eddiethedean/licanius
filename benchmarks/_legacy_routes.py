@@ -191,8 +191,16 @@ def _flat(schema: Any) -> bool:
 class Legacy:
     """Historical schema-first calls, executed through 0.13 readers."""
 
-    def __init__(self, schema: Any):
+    def __init__(self, schema: Any, *, raw: bool = False):
         self.schema = schema
+        # Benchmarks time the reader call alone and convert its result afterwards.
+        self.raw = raw
+
+    def _report(self, new: lc.ValidationReport) -> Any:
+        return new if self.raw else report_for(self.schema, new)
+
+    def _pair(self, result: tuple[lc.ValidationReport, Any]) -> Any:
+        return result if self.raw else pair_for(self.schema, result)
 
     @property
     def records(self) -> _Records:
@@ -208,39 +216,39 @@ class Legacy:
 
     def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                      coerce: bool = False, summarize: bool = False) -> Report:
-        return report_for(self.schema, lc.record(row).validate(  # type: ignore[arg-type]
+        return self._report(lc.record(row).validate(  # type: ignore[arg-type]
             self.schema, coerce=coerce, options=_options(max_errors, memory_budget, summarize)))
 
     def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                       max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> Report:
-        return report_for(self.schema, lc.records(rows, max_rows=max_rows).validate(  # type: ignore[arg-type]
+        return self._report(lc.records(rows, max_rows=max_rows).validate(  # type: ignore[arg-type]
             self.schema, coerce=coerce, options=_options(max_errors, memory_budget, summarize)))
 
     def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                     max_rows: int | None = None, summarize: bool = False) -> tuple[Report, Any]:
-        return pair_for(self.schema, lc.records(rows, max_rows=max_rows).normalize(
+        return self._pair(lc.records(rows, max_rows=max_rows).normalize(
             self.schema, coerce=True, options=_options(max_errors, memory_budget, summarize),
             names="alias", max_output_bytes=2**62))
 
     def validate_json(self, source: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                       max_rows: int | None = None, coerce: bool = False) -> Report:
-        return report_for(self.schema, lc.json(source, max_rows=max_rows).validate(  # type: ignore[arg-type]
+        return self._report(lc.json(source, max_rows=max_rows).validate(  # type: ignore[arg-type]
             self.schema, coerce=coerce, options=_options(max_errors, memory_budget)))
 
     def coerce_json(self, source: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                     max_rows: int | None = None, large_string_cache: bool = False) -> tuple[Report, Any]:
-        return pair_for(self.schema, lc.json(source, max_rows=max_rows, large_string_cache=large_string_cache).normalize(  # type: ignore[arg-type]
+        return self._pair(lc.json(source, max_rows=max_rows, large_string_cache=large_string_cache).normalize(  # type: ignore[arg-type]
             self.schema, coerce=True, names="alias", options=_options(max_errors, memory_budget), max_output_bytes=2**62))
 
     def validate_many(self, source: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                       max_batches: int | None = None, workers: int = 1, summarize: bool = False) -> Report:
-        return report_for(self.schema, lc.arrow(source, max_batches=max_batches, workers=workers).validate(
+        return self._report(lc.arrow(source, max_batches=max_batches, workers=workers).validate(
             self.schema, options=_options(max_errors, memory_budget, summarize)))
 
     def validate_arrow_text(self, source: object, *, text_sources: Any, max_errors: int = 100,
                             memory_budget: int = _BUDGET, max_batches: int | None = None, workers: int = 1,
                             summarize: bool = False) -> Report:
-        return report_for(self.schema, lc.arrow(source, max_batches=max_batches, workers=workers, text_sources=text_sources).validate(
+        return self._report(lc.arrow(source, max_batches=max_batches, workers=workers, text_sources=text_sources).validate(
             self.schema, coerce=True, options=_options(max_errors, memory_budget, summarize)))
 
     def coerce_arrow_text(self, source: object, *, text_sources: Any, max_output_bytes: int, max_batches: int,
@@ -252,7 +260,7 @@ class Legacy:
         check = routes._check_arrow_output
         routes._check_arrow_output = lambda table, limit: None
         try:
-            return pair_for(self.schema, lc.arrow(source, max_batches=max_batches, workers=workers, text_sources=text_sources).normalize(
+            return self._pair(lc.arrow(source, max_batches=max_batches, workers=workers, text_sources=text_sources).normalize(
                 self.schema, coerce=True, options=_options(max_errors, memory_budget, summarize),
                 names="alias", max_output_bytes=max_output_bytes))
         finally:
@@ -340,5 +348,5 @@ class _Arrow(_Ops):
         return self.legacy.check_schema(metadata, **kw)
 
 
-def legacy(schema: Any) -> Legacy:
-    return Legacy(schema)
+def legacy(schema: Any, *, raw: bool = False) -> Legacy:
+    return Legacy(schema, raw=raw)

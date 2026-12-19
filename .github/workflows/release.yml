@@ -33,8 +33,10 @@ jobs:
       - name: Check release tag and package versions
         run: |
           [[ "$GITHUB_REF_TYPE" == tag ]]
-          if [[ "$GITHUB_REF_NAME" == v0.12.* ]]; then
-            printf '%s\n' 'Use the credential-free CI rehearsal for the 0.12 candidate. Publication requires separate authorization.'
+          # Coordinated releases publish several Python distributions and three crates. This
+          # single-package workflow cannot publish them, so 0.12 and 0.13 tags fail here and nothing is built or published.
+          if [[ "$GITHUB_REF_NAME" == v0.12.* || "$GITHUB_REF_NAME" == v0.13.* ]]; then
+            printf '%s\n' "Use the coordinated release procedure for $GITHUB_REF_NAME. Publication requires separate authorization."
             exit 1
           fi
           python scripts/release_artifacts.py check-tag "$GITHUB_REF_NAME"
