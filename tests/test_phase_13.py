@@ -756,3 +756,41 @@ def test_json_output_limit_stops_before_the_result_is_built() -> None:
         lc.json(b'[{"s":"a"}]').normalize(Text13, max_output_bytes=249)
     report, output = lc.json(b'[{"s":"a"}]').normalize(Text13, max_output_bytes=250)
     assert report.valid and output == [{"s": "a"}]
+
+
+def test_arrow_renamed_columns_keep_non_null_fields() -> None:
+    pa = pytest.importorskip("pyarrow")
+
+    class Order(lc.ValidationModel, extra="ignore"):
+        order_id: Annotated[int, lc.Alias("orderId", accept=("oid",))]
+
+    schema = pa.schema([pa.field("junk", pa.int64()), pa.field("oid", pa.int64(), nullable=False)])
+    table = pa.table({"junk": [0, 0], "oid": [1, 2]}, schema=schema)
+    assert lc.arrow(table).validate(Order).valid
+    assert lc.arrow(_OpaqueStream(table)).validate(Order).valid
+    report, output = lc.arrow(table).normalize(Order)
+    assert report.valid
+    assert output.to_pylist() == [{"order_id": 1}, {"order_id": 2}]
+    assert lc.arrow(table.to_batches()[0]).normalize(Order)[0].valid
+
+
+def test_model_formats_are_checked_when_the_model_compiles() -> None:
+    from licanius_api._canonical import JsonFormat
+
+    class Inner(lc.ValidationModel):
+        a: int
+
+    class Csv(lc.ValidationModel):
+        payload: lc.Field = lc.Struct(Inner).format("csv")
+
+    class Scalar(lc.ValidationModel):
+        count: lc.Field = lc.Int64().format(JsonFormat())
+
+    class Listed(lc.ValidationModel):
+        items: lc.Field = lc.List(lc.Int64()).format(JsonFormat())
+
+    with pytest.raises(lc.SchemaError, match="unsupported format"):
+        lc.records([{"payload": '{"a":1}'}]).validate(Csv)
+    with pytest.raises(lc.SchemaError, match="struct or list target"):
+        lc.records([{"count": "1"}]).validate(Scalar)
+    assert lc.records([{"items": "[1, 2]"}]).validate(Listed).valid

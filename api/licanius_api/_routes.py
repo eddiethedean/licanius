@@ -1268,8 +1268,10 @@ def prepare_arrow(
             def batches() -> Iterator[object]:
                 for batch in reader:  # type: ignore[attr-defined]
                     if names is not None:
+                        # Keep the renamed fields' nullability and metadata so
+                        # each batch matches the schema the reader declares.
                         batch = pa.RecordBatch.from_arrays(  # type: ignore[attr-defined]
-                            [batch.column(index) for index in names.indices], names=names.names,
+                            [batch.column(index) for index in names.indices], schema=arrow_schema,
                         )
                     if retained is not None and output_budget is not None and not limited:
                         # Charge the columns the projected output keeps before retaining them.

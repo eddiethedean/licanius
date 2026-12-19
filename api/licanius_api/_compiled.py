@@ -147,6 +147,8 @@ class _Binder:
             definition = item.definition
             alias = definition.alias
             node = self.node(definition.annotation, depth)
+            if definition.format_set and definition.format is not None:
+                _check_format(item.name, definition.format, node)
             fields.append(FieldBinding(
                 item.name, index if item.active else None, item.active,
                 alias.name if alias else None, alias.accept if alias else (),
@@ -179,6 +181,16 @@ class _Binder:
         binding = _finish(model.__name__, None, fields, "forbid", True)
         self.memo[identity] = binding
         return binding
+
+
+def _check_format(name: str, fmt: object, node: NodeBinding) -> None:
+    """Reject model-declared formats that readers could not apply as declared."""
+    from ._canonical import JsonFormat
+
+    if type(fmt) is not JsonFormat:
+        raise SchemaError(f"field {name!r} declares an unsupported format")
+    if node.kind == "scalar":
+        raise SchemaError(f"field {name!r} declares a format but needs a struct or list target")
 
 
 def model_family(model: type) -> str | None:
