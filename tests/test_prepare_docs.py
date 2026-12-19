@@ -34,14 +34,10 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     home = (destination / "README.md").read_text(encoding="utf-8")
     assert "[API reference](docs/API.md)" in home
     assert "[Benchmarks](docs/BENCHMARKS.md)" in home
-    assert "[Reproduction commands](benchmarks/README.md#phase-09-arrow-text-conversion)" in home
-    assert "[0.9.0 measurements and raw data](docs/releases/0.9.0.md#local-benchmark-evidence)" in home
-    assert "[Nested JSON measurements](docs/releases/0.7.0.md#installed-wheel-measurements)" in home
     assert "[Roadmap](ROADMAP.md)" in home
     assert "[Platform matrix](docs/guide/INSTALL.md#tested-compatibility)" in home
     assert "[Coercion guide](docs/guide/COERCION.md)" in home
     assert "[Schema guide](docs/guide/SCHEMAS.md)" in home
-    assert "[model inheritance](#reuse-fields-with-model-inheritance)" in home
     assert "(docs/guide/SCHEMAS.md#share-fields-with-inheritance)" in home
     assert "[Contributing](CONTRIBUTING.md)" in home
     assert "[Python records](docs/guide/ROWS.md)" in home
@@ -62,15 +58,13 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     readme_links = re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", original_readme.decode())
     assert readme_links and all(link.startswith(versioned_docs) for link in readme_links)
     assert f"[Release notes](docs/releases/{version}.md)" in home
-    assert "[Ordered dataset guide](docs/guide/DATASETS.md)" in home
     assert "[Run the benchmark](benchmarks/README.md#phase-011-ordered-arrow-datasets)" in home
-    assert "[Typed predicate guide](docs/guide/PREDICATES.md)" in home
-    assert "[typed predicates](#compare-fields-in-an-order)" in home
-    assert "[Timestamp and Decimal256 ledger example](docs/guide/ARROW.md#validate-timestamps-and-decimals)" in home
-    assert "[Nested validation](#nested-validation)" in home
     assert "[Nested models and lists](docs/API.md#nested-models-and-lists)" in home
     assert "[JSON guide and limits](docs/guide/JSON.md)" in home
-    assert "[Text and binary rules](docs/guide/SCHEMAS.md#text-binary-and-membership)" in home
+    assert "[Validate timestamps and decimals](docs/guide/ARROW.md#validate-timestamps-and-decimals)" in home
+    assert "(docs/guide/DATASETS.md)" in home and "(docs/guide/PREDICATES.md)" in home
+    assert "(docs/guide/SCHEMAS.md#text-binary-and-membership)" in home
+    assert "[Support](SUPPORT.md)" in home
     frontmatter = json.loads(home.split("---", 2)[1])
     assert frontmatter["hide"] == ["navigation", "toc"]
     assert frontmatter["licanius_release"] == documentation_version(ROOT) == version
@@ -85,10 +79,11 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
         assert f"https://github.com/eddiethedean/licanius/releases/tag/v{version}" in publication
         assert f"https://pypi.org/pypi/licanius/{version}/json" in publication
     assert home.index("## Install") < home.index('<a name="performance-and-memory-at-a-glance"></a>Benchmarks')
+    # Earlier README anchors stay valid on the sections that replaced them.
     for heading, previous_slug in (
-        ("Python records", "quick-start"),
-        ("Arrow tables, batches, and streams", "arrow-tables"),
-        ("Reports and memory", "why-licanius"),
+        ("Read a source", "quick-start"),
+        ('<a name="flat-json"></a>One model, three formats', "arrow-tables"),
+        ("More in the guides", "why-licanius"),
         ("Benchmarks", "performance-and-memory-at-a-glance"),
     ):
         assert f'## <a name="{previous_slug}"></a>{heading}' in home
@@ -96,7 +91,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert home.count('<div class="lc-readme-duplicate" markdown data-search-exclude>') == 1
     assert "[Start with Arrow](docs/guide/QUICKSTART.md#arrow-tables)" in home
     assert "[Start with Python records](docs/guide/QUICKSTART.md#python-records)" in home
-    assert home.index('<a name="arrow-tables"></a>') < home.index('<a name="quick-start"></a>')
+    assert home.index('<a name="quick-start"></a>') < home.index('<a name="arrow-tables"></a>')
     install = home.split("## Install", 1)[1].split("## ", 1)[0]
     assert "native Windows ARM64" in install
     assert "[Python records quickstart](docs/guide/QUICKSTART.md#python-records)" in install

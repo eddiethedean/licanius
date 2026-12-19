@@ -13,16 +13,7 @@ def test_readme_python_examples(capsys):
     expected = (
         ("1 type_mismatch\n[{'order_id': 1, 'quantity': 2}, {'order_id': 2, 'quantity': 3}]", False),  # Readers
         ("1 1 quantity", False),  # Custom records reader
-        ("('account', 'sequence', 'cents')\nsequence null_not_allowed", False),  # Inheritance
-        ("2 sequence_step next_event", True),  # Sequence gap between Arrow batches
-        ("products[1] predicate_failed within_order", False),  # Typed item predicate over JSON
         ("\n".join(["products[1].quantity lower_bound"] * 3), True),  # Nested records, JSON and Arrow
-        ("True\n3 1", True),  # Arrow table
-        ("uint64 9007199254740993", True),  # Explicit Arrow text conversion
-        ("2 True\n1 lower_bound\n2", False),  # Python records
-        ("type_mismatch\n[{'order_id': 9007199254740993, 'quantity': 3}]", False),  # JSON
-        ("status not_in_set", False),  # Text and binary
-        ("2 [2, 3]", True),  # Encoded Arrow
     )
     for number, (example, (output, uses_arrow)) in enumerate(zip(examples, expected, strict=True), start=1):
         namespace = {"__name__": "__main__"}
@@ -39,12 +30,11 @@ def test_adapter_readme_example(adapter):
     exec(compile(example, str(readme), "exec"), {"__name__": "__main__"})
 
 
-def test_readme_arrow_text_benchmark_matches_qualification_evidence():
+def test_arrow_text_benchmark_matches_qualification_evidence():
     import gzip
     import json
 
     root = Path(__file__).resolve().parents[1]
-    readme = (root / "README.md").read_text(encoding="utf-8")
     benchmarks = (root / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
     config = tomllib.loads((root / "docs/site-benchmarks.toml").read_text(encoding="utf-8"))
     with gzip.open(root / config["0.9.0"]["record"], "rt") as handle:
@@ -53,13 +43,9 @@ def test_readme_arrow_text_benchmark_matches_qualification_evidence():
     output = "output-1000000-utf8-valid-unique-1"
     for key in (report, output):
         milliseconds = evidence["metrics"][key]["median_ns"] / 1e6
-        assert f"**{milliseconds:.3f} ms**" in readme
         assert f"**{milliseconds:.3f} ms**" in benchmarks
     capacity, = {trial[report]["managed_bytes"] for trial in evidence["trials"]}
-    assert f"**{capacity:,} managed bytes**" in readme
     assert f"**{capacity:,} managed bytes**" in benchmarks
-    retained, = {trial[output]["retained_arrow_bytes"] for trial in evidence["trials"]}
-    assert f"{retained:,} bytes of converted values" in readme
 
 
 def test_nested_json_candidate_evidence():
