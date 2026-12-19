@@ -1,6 +1,6 @@
 """Private protocol 2 provider for raw UTF-8 JSON documents."""
 
-from functools import cache
+from functools import cache, partial
 
 from . import _json_native as _native
 
@@ -27,6 +27,7 @@ def _plan(schema):
     return _native.JsonPlan(
         schema.fields, schema.storage, scalar if any(scalar) else None, schema.nested_tree,
         list(schema.exact_rules) if any(schema.exact_rules) else None, predicates or None,
+        list(getattr(schema, "rejected_names", ())) or None,
     )
 
 
@@ -41,9 +42,31 @@ def _prepare(schema, options, operation, coerce, get_plan):
     kwargs = dict(options)
     method = getattr(plan, operation)
 
+    # Bind the validation arguments once. The general keyword call
+    # remains available for other operations and option sets.
+    if operation == "validate_json" and kwargs.keys() == {
+        "max_errors", "memory_budget", "max_rows", "coerce",
+    }:
+        max_errors = kwargs["max_errors"]
+        memory_budget = kwargs["memory_budget"]
+        max_rows = kwargs["max_rows"]
+        coerce = kwargs["coerce"]
+
+        def validate(source):
+            try:
+                return method(source, max_errors, memory_budget, max_rows, coerce)
+            except MemoryError:
+                raise
+            except Exception as error:
+                return _failure(error)
+
+        return validate
+
+    invoke = partial(method, **kwargs)
+
     def run(*source):
         try:
-            result = method(*source, **kwargs)
+            result = invoke(*source)
         except MemoryError:
             raise
         except Exception as error:

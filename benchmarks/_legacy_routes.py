@@ -18,7 +18,11 @@ class _Licanius:
     """Import licanius on first use, after a benchmark worker selects its installation."""
 
     def __getattr__(self, name: str) -> Any:
-        return getattr(import_module("licanius"), name)
+        # A worker chooses its installation before the first lookup. Keep
+        # the actual module from then on, as an ordinary import would.
+        global lc
+        lc = import_module("licanius")
+        return getattr(lc, name)
 
 
 lc: Any = _Licanius()
@@ -160,10 +164,6 @@ def schema_report(new: lc.ValidationReport) -> SchemaReport:
     )
 
 
-def _options(max_errors: int, memory_budget: int, summarize: bool = False) -> lc.ValidationOptions:
-    return lc.ValidationOptions(max_workspace_bytes=memory_budget, max_errors=max_errors, summarize=summarize)
-
-
 def _pair(result: tuple[lc.ValidationReport, Any], flat: bool = True,
           fields: tuple[str, ...] = ()) -> tuple[Report, Any]:
     new, output = result
@@ -195,6 +195,19 @@ class Legacy:
         self.schema = schema
         # Benchmarks time the reader call alone and convert its result afterwards.
         self.raw = raw
+        self._defaults = lc.ValidationOptions()
+
+    def _options(
+        self, max_errors: int, memory_budget: int, summarize: bool = False,
+    ) -> lc.ValidationOptions | None:
+        # Use the selected installation's own defaults only on an exact
+        # match. bool and int compare equal, but their contracts differ.
+        defaults = self._defaults
+        if (type(max_errors) is int and max_errors == defaults.max_errors
+                and type(memory_budget) is int and memory_budget == defaults.max_workspace_bytes
+                and summarize is defaults.summarize):
+            return None
+        return lc.ValidationOptions(max_workspace_bytes=memory_budget, max_errors=max_errors, summarize=summarize)
 
     def _report(self, new: lc.ValidationReport) -> Any:
         return new if self.raw else report_for(self.schema, new)
@@ -217,39 +230,39 @@ class Legacy:
     def validate_row(self, row: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                      coerce: bool = False, summarize: bool = False) -> Report:
         return self._report(lc.record(row).validate(  # type: ignore[arg-type]
-            self.schema, coerce=coerce, options=_options(max_errors, memory_budget, summarize)))
+            self.schema, coerce=coerce, options=self._options(max_errors, memory_budget, summarize)))
 
     def validate_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                       max_rows: int | None = None, coerce: bool = False, summarize: bool = False) -> Report:
         return self._report(lc.records(rows, max_rows=max_rows).validate(  # type: ignore[arg-type]
-            self.schema, coerce=coerce, options=_options(max_errors, memory_budget, summarize)))
+            self.schema, coerce=coerce, options=self._options(max_errors, memory_budget, summarize)))
 
     def coerce_rows(self, rows: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                     max_rows: int | None = None, summarize: bool = False) -> tuple[Report, Any]:
         return self._pair(lc.records(rows, max_rows=max_rows).normalize(
-            self.schema, coerce=True, options=_options(max_errors, memory_budget, summarize),
+            self.schema, coerce=True, options=self._options(max_errors, memory_budget, summarize),
             names="alias", max_output_bytes=2**62))
 
     def validate_json(self, source: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                       max_rows: int | None = None, coerce: bool = False) -> Report:
         return self._report(lc.json(source, max_rows=max_rows).validate(  # type: ignore[arg-type]
-            self.schema, coerce=coerce, options=_options(max_errors, memory_budget)))
+            self.schema, coerce=coerce, options=self._options(max_errors, memory_budget)))
 
     def coerce_json(self, source: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                     max_rows: int | None = None, large_string_cache: bool = False) -> tuple[Report, Any]:
         return self._pair(lc.json(source, max_rows=max_rows, large_string_cache=large_string_cache).normalize(  # type: ignore[arg-type]
-            self.schema, coerce=True, names="alias", options=_options(max_errors, memory_budget), max_output_bytes=2**62))
+            self.schema, coerce=True, names="alias", options=self._options(max_errors, memory_budget), max_output_bytes=2**62))
 
     def validate_many(self, source: object, *, max_errors: int = 100, memory_budget: int = _BUDGET,
                       max_batches: int | None = None, workers: int = 1, summarize: bool = False) -> Report:
         return self._report(lc.arrow(source, max_batches=max_batches, workers=workers).validate(
-            self.schema, options=_options(max_errors, memory_budget, summarize)))
+            self.schema, options=self._options(max_errors, memory_budget, summarize)))
 
     def validate_arrow_text(self, source: object, *, text_sources: Any, max_errors: int = 100,
                             memory_budget: int = _BUDGET, max_batches: int | None = None, workers: int = 1,
                             summarize: bool = False) -> Report:
         return self._report(lc.arrow(source, max_batches=max_batches, workers=workers, text_sources=text_sources).validate(
-            self.schema, coerce=True, options=_options(max_errors, memory_budget, summarize)))
+            self.schema, coerce=True, options=self._options(max_errors, memory_budget, summarize)))
 
     def coerce_arrow_text(self, source: object, *, text_sources: Any, max_output_bytes: int, max_batches: int,
                           max_errors: int = 100, memory_budget: int = _BUDGET, workers: int = 1,
@@ -261,13 +274,13 @@ class Legacy:
         routes._check_arrow_output = lambda table, limit: None
         try:
             return self._pair(lc.arrow(source, max_batches=max_batches, workers=workers, text_sources=text_sources).normalize(
-                self.schema, coerce=True, options=_options(max_errors, memory_budget, summarize),
+                self.schema, coerce=True, options=self._options(max_errors, memory_budget, summarize),
                 names="alias", max_output_bytes=max_output_bytes))
         finally:
             routes._check_arrow_output = check
 
     def check_schema(self, metadata: object, *, max_errors: int = 100, memory_budget: int = _BUDGET) -> SchemaReport:
-        new = lc.arrow(None).check_schema(self.schema, metadata, options=_options(max_errors, memory_budget))
+        new = lc.arrow(None).check_schema(self.schema, metadata, options=self._options(max_errors, memory_budget))
         if new.status == "unsupported":
             raise lc.UnsupportedOperationError(new)
         return schema_report(new)

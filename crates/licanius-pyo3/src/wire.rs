@@ -16,13 +16,13 @@ fn capacity(data: &Bound<'_, PyDict>, name: &'static str) -> PyResult<usize> {
     data.get_item(name)?.map_or(Ok(0), |item| item.extract())
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ValidationLayout {
     pub field_capacity: &'static str,
     pub row_capacities: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct ReportCapacities {
     pub report: usize,
     pub fields: usize,
@@ -140,6 +140,36 @@ impl ReportCapacities {
     }
 }
 
+/// One immutable tuple per compiled plan. The key includes every measured
+/// capacity and the layout. No input, issue or per-call report is retained.
+#[derive(Default)]
+pub struct CapacityCache {
+    first: std::sync::OnceLock<(ValidationLayout, ReportCapacities, Py<PyTuple>)>,
+}
+
+impl CapacityCache {
+    fn pack<'py>(
+        &self,
+        py: Python<'py>,
+        layout: ValidationLayout,
+        capacities: &ReportCapacities,
+    ) -> PyResult<Bound<'py, PyTuple>> {
+        if let Some((saved_layout, saved, packed)) = self.first.get() {
+            if *saved_layout == layout && saved == capacities {
+                return Ok(packed.bind(py).clone());
+            }
+            return capacities.pack(py, layout);
+        }
+        // Construct Python objects outside initialization. A competing
+        // first call may win, in which case we still return our own tuple.
+        let packed = capacities.pack(py, layout)?;
+        let _ = self
+            .first
+            .set((layout, *capacities, packed.clone().unbind()));
+        Ok(packed)
+    }
+}
+
 /// Private result tag at slot zero of a protocol 2 data tuple.
 pub const DATA_TAG: &str = "data";
 
@@ -162,21 +192,37 @@ impl ValidationWire {
         issues: Bound<'py, PyList>,
         backends: &[&str],
         summary: Option<Bound<'py, PyList>>,
+        cache: Option<&CapacityCache>,
+    ) -> PyResult<Py<PyTuple>> {
+        self.pack_tuple(issues.as_sequence().to_tuple()?, backends, summary, cache)
+    }
+
+    /// Pack a prefix whose final length was known before building its items.
+    pub fn pack_tuple<'py>(
+        &self,
+        issues: Bound<'py, PyTuple>,
+        backends: &[&str],
+        summary: Option<Bound<'py, PyList>>,
+        cache: Option<&CapacityCache>,
     ) -> PyResult<Py<PyTuple>> {
         let py = issues.py();
+        let capacities = match cache {
+            Some(cache) => cache.pack(py, self.layout, &self.capacities)?,
+            None => self.capacities.pack(py, self.layout)?,
+        };
         // Protocol 2 data layout: the exact tag, then the fields in payloads.toml
         // order. The requested worker ceiling comes from the request.
         let report = (
-            DATA_TAG,
+            pyo3::intern!(py, DATA_TAG),
             self.rows,
             self.count,
-            PyTuple::new(py, issues.iter())?,
+            issues,
             self.managed,
-            self.capacities.pack(py, self.layout)?,
+            capacities,
             self.effective,
             PyTuple::new(py, backends.iter().copied())?,
             summary
-                .map(|items| PyTuple::new(py, items.iter()))
+                .map(|items| items.as_sequence().to_tuple())
                 .transpose()?,
         );
         Ok(report.into_pyobject(py)?.unbind())
@@ -286,6 +332,28 @@ pub fn check_validation_wire(
     cap: u64,
     workers: u64,
 ) -> PyResult<Option<&'static str>> {
+    check_wire(data, cap, workers, &mut false)
+}
+
+/// Classify repeated flat findings during the Arrow wire check. An invalid
+/// payload never supplies a hint, even if only the final header check fails.
+#[pyfunction]
+pub fn check_arrow_wire(
+    data: &Bound<'_, PyTuple>,
+    cap: u64,
+    workers: u64,
+) -> PyResult<(Option<&'static str>, bool)> {
+    let mut repeated = true;
+    let reason = check_wire(data, cap, workers, &mut repeated)?;
+    Ok((reason, reason.is_none() && repeated))
+}
+
+fn check_wire(
+    data: &Bound<'_, PyTuple>,
+    cap: u64,
+    workers: u64,
+    repeated: &mut bool,
+) -> PyResult<Option<&'static str>> {
     if data.len() != DATA_WIDTH {
         return Ok(Some("fields"));
     }
@@ -309,7 +377,7 @@ pub fn check_validation_wire(
     if items.len() as u64 != cap.min(count) {
         return Ok(Some("diagnostic prefix"));
     }
-    if let Some(reason) = check_issue_prefix(&items, rows)? {
+    if let Some(reason) = check_prefix(&items, rows, repeated)? {
         return Ok(Some(reason));
     }
     let capacities = data.get_borrowed_item(5)?;
@@ -361,6 +429,16 @@ pub fn check_issue_prefix(
     issues: &Bound<'_, PyTuple>,
     rows: u64,
 ) -> PyResult<Option<&'static str>> {
+    check_prefix(issues, rows, &mut false)
+}
+
+fn check_prefix(
+    issues: &Bound<'_, PyTuple>,
+    rows: u64,
+    repeated: &mut bool,
+) -> PyResult<Option<&'static str>> {
+    *repeated &= issues.len() > 1;
+    let mut first_index = None;
     let mut previous = 0;
     let mut last_name: Option<Bound<'_, PyAny>> = None;
     let mut last_code: Option<Bound<'_, PyAny>> = None;
@@ -382,10 +460,19 @@ pub fn check_issue_prefix(
         previous = row;
         let field = item.get_borrowed_item(1)?;
         let name = item.get_borrowed_item(2)?;
-        if !field.is_none() && unsigned::<u32>(&field).is_none() {
+        let index = unsigned::<u32>(&field);
+        if !field.is_none() && index.is_none() {
             return Ok(Some("issue coordinates"));
         }
+        // Longer items carry additional coordinates. A change of either
+        // checked string object below also rules out a shared template.
+        if *repeated {
+            *repeated = width == 4
+                && !name.is_none()
+                && index.is_some_and(|i| *first_index.get_or_insert(i) == i);
+        }
         if !name.is_none() && last_name.as_ref().is_none_or(|cached| !cached.is(&*name)) {
+            *repeated &= last_name.is_none();
             if !bounded_text(&name, 256) {
                 return Ok(Some("issue coordinates"));
             }
@@ -393,6 +480,7 @@ pub fn check_issue_prefix(
         }
         let code = item.get_borrowed_item(3)?;
         if last_code.as_ref().is_none_or(|cached| !cached.is(&*code)) {
+            *repeated &= last_code.is_none();
             if !identifier(&code, false) {
                 return Ok(Some("issue coordinates"));
             }

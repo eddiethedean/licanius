@@ -713,7 +713,7 @@ impl NestedRows<'_> {
                 ..Default::default()
             },
         }
-        .pack(errors, &[], summary)
+        .pack(errors, &[], summary, None)
     }
 }
 

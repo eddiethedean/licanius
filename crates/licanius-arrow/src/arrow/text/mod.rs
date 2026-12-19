@@ -339,14 +339,7 @@ pub(crate) fn run(
         None
     };
     Ok((
-        render_validation_report(
-            py,
-            report,
-            schema.fields(),
-            names,
-            schema.predicates(),
-            None,
-        )?,
+        render_validation_report(py, report, schema, names, None, None)?,
         typed,
     ))
 }

@@ -561,5 +561,5 @@ fn render_report(
     if let Some(details) = &mut details {
         details.emit_before(&errors, None, field_name)?;
     }
-    wire.pack(errors, &[], summary)
+    wire.pack(errors, &[], summary, None)
 }

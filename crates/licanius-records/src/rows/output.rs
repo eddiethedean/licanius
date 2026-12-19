@@ -25,7 +25,22 @@ pub(super) fn changed_dictionary<'py>(
             changed.set_item(key.bind(py), box_scalar(py, value)?)?;
         }
         Ok(changed)
-    } else if schema_order && changed_count > field_keys.len() / 2 {
+    } else if !schema_order {
+        // The output builder can keep a bounded flat result without another
+        // field walk. Establish declaration order even for unchanged values.
+        let changed = PyDict::new(py);
+        for (key, conversion) in field_keys.iter().zip(conversions) {
+            let key = key.bind(py);
+            let item = match conversion {
+                Some(value) => box_scalar(py, *value)?,
+                None => dictionary
+                    .get_item(key)?
+                    .ok_or_else(|| internal_error("validated field disappeared"))?,
+            };
+            changed.set_item(key, item)?;
+        }
+        Ok(changed)
+    } else if changed_count > field_keys.len() / 2 {
         // Dense changes: create the final dictionary once after complete
         // validation, retaining the original key objects and order.
         let changed = PyDict::new(py);
@@ -81,6 +96,10 @@ impl<'a, 'py> NormalizedRows<'a, 'py> {
             source,
             output: None,
         }
+    }
+
+    pub(super) fn staging(&self) -> Option<&Bound<'py, PyList>> {
+        self.output.as_ref()
     }
 
     pub(super) fn push(

@@ -2,7 +2,9 @@
 use crate::errors::internal_error;
 use crate::row_engine as licanius_core;
 use licanius_core::{CompiledSchema, ErrorCode, checked_count_add, prefix_has_room};
+use pyo3::ffi;
 use pyo3::prelude::*;
+use pyo3::sync::critical_section::with_critical_section;
 use pyo3::types::{PyAny, PyBytes, PyDict, PyList, PyString, PyTuple};
 use std::collections::HashMap;
 
@@ -108,6 +110,12 @@ impl PreparedSchema {
             .fields()
             .iter()
             .map(|field| field.name.chars().count())
+            .chain(
+                schema
+                    .rejected_names()
+                    .iter()
+                    .map(|(name, _)| name.chars().count()),
+            )
             .max()
             .unwrap_or(0);
 
@@ -156,6 +164,87 @@ fn lookup_compiled_field(schema: &CompiledSchema, name: &str) -> Option<usize> {
     } else {
         schema.field_index(name)
     }
+}
+
+fn emit_fields<const SUMMARY: bool>(
+    py: Python<'_>,
+    config: &RowValidationConfig<'_>,
+    row_number: u64,
+    workspace: &mut RowWorkspace,
+) -> PyResult<()> {
+    if SUMMARY {
+        let summary = workspace
+            .summary
+            .as_mut()
+            .ok_or_else(|| internal_error("row summary was not reserved"))?;
+        for (index, finding) in workspace.codes.iter().enumerate() {
+            if let Some(finding) = finding.get() {
+                summary
+                    .add(Some(index), finding.code, 1)
+                    .map_err(|error| map_core_error(py, error, config.memory_budget))?;
+            }
+        }
+    }
+    if prefix_has_room(workspace.samples.len(), config.max_errors) {
+        for (index, finding) in workspace.codes.iter().enumerate() {
+            if !prefix_has_room(workspace.samples.len(), config.max_errors) {
+                break;
+            }
+            if let Some(finding) = finding.get() {
+                workspace.samples.push(RowIssue {
+                    row: row_number,
+                    field_index: Some(index as u32),
+                    extra_name: None,
+                    finding,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Exact keys in declaration order prove presence, uniqueness and absence
+/// of extras. Stage only the findings until every slot has been checked.
+/// A miss leaves no counters, samples or output to roll back: scan_row
+/// resets the scratch and handles conversions and all other shapes.
+#[inline]
+fn ordered_fields<const COERCE: bool>(
+    config: &RowValidationConfig<'_>,
+    row: &Bound<'_, PyAny>,
+    workspace: &mut RowWorkspace,
+) -> Option<u64> {
+    let dictionary = row.cast_exact::<PyDict>().ok()?;
+    with_critical_section(dictionary, || {
+        if dictionary.len() != config.field_keys.len() {
+            return None;
+        }
+        let mut errors = 0;
+        let mut position = 0;
+        for (index, expected) in config.field_keys.iter().enumerate() {
+            let mut key = std::ptr::null_mut();
+            let mut value = std::ptr::null_mut();
+            // SAFETY: Python is attached and this exact dict is live and
+            // locked. Compare the borrowed key by address only. Take a
+            // strong reference to the value before doing any extraction.
+            if unsafe { ffi::PyDict_Next(dictionary.as_ptr(), &mut position, &mut key, &mut value) }
+                == 0
+                || key != expected.as_ptr()
+            {
+                return None;
+            }
+            // SAFETY: PyDict_Next succeeded, with no intervening Python call
+            // or mutation since it supplied this borrowed reference.
+            let value = unsafe { Bound::from_borrowed_ptr(row.py(), value) };
+            let code = if value.is_none() {
+                (!config.schema.fields()[index].nullable).then_some(ErrorCode::NullNotAllowed)
+            } else {
+                config.row_rules[index].check_prepared::<COERCE>(&value)?
+            };
+            errors += u64::from(code.is_some());
+            workspace.codes[index] = workspace::FieldFinding::new(code.map(Into::into));
+        }
+        Some(errors)
+    })
 }
 
 fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
@@ -257,6 +346,10 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             None
         };
         if let Some(index) = index {
+            // The rejected spelling takes precedence in either input order.
+            if workspace.codes[index].is_forbidden() {
+                continue;
+            }
             schema_order &= position == index;
             let rule = config.row_rules[index];
             let (finding, replacement) = if value.is_none() {
@@ -298,6 +391,23 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
             missing -= 1; // exact string keys in a dict are unique
             invalid += usize::from(finding.is_some());
         } else {
+            if !config.schema.rejected_names().is_empty()
+                && let Ok(string) = key.cast_exact::<PyString>()
+                && let Some(index) = lookup_key(string, config.max_field_name_chars, |name| {
+                    config.schema.rejected_index(name)
+                })?
+            {
+                match workspace.codes[index].get().map(|finding| finding.code) {
+                    Some(ErrorCode::MissingField) => {
+                        missing -= 1;
+                        invalid += 1;
+                    }
+                    None => invalid += 1,
+                    Some(_) => {} // Replace an existing failure for the same field.
+                }
+                workspace.codes[index] = workspace::FieldFinding::FORBIDDEN;
+                continue;
+            }
             let string_key = key.is_exact_instance_of::<PyString>();
             if SUMMARY {
                 let code = if string_key {
@@ -332,33 +442,8 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
         checked_count_add(workspace.counters.error_count, field_errors)
             .and_then(|count| checked_count_add(count, extra_count))
             .ok_or_else(|| NativeCountOverflowError::new_err("validation error count overflow"))?;
-    if SUMMARY && field_errors != 0 {
-        let summary = workspace
-            .summary
-            .as_mut()
-            .ok_or_else(|| internal_error("row summary was not reserved"))?;
-        for (index, finding) in workspace.codes.iter().enumerate() {
-            if let Some(finding) = finding.get() {
-                summary
-                    .add(Some(index), finding.code, 1)
-                    .map_err(|error| map_core_error(py, error, config.memory_budget))?;
-            }
-        }
-    }
-    if field_errors != 0 && prefix_has_room(workspace.samples.len(), config.max_errors) {
-        for (index, finding) in workspace.codes.iter().enumerate() {
-            if !prefix_has_room(workspace.samples.len(), config.max_errors) {
-                break;
-            }
-            if let Some(finding) = finding.get() {
-                workspace.samples.push(RowIssue {
-                    row: row_number,
-                    field_index: Some(index as u32),
-                    extra_name: None,
-                    finding,
-                });
-            }
-        }
+    if field_errors != 0 {
+        emit_fields::<SUMMARY>(py, config, row_number, workspace)?;
     }
     for issue in workspace.extras.drain(..) {
         if !prefix_has_room(workspace.samples.len(), config.max_errors) {
@@ -368,18 +453,19 @@ fn scan_row<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     }
 
     // A row must be fully validated before any output dictionary is allocated.
-    let changed_row = if OUTPUT && build_output && row_valid && changed_count != 0 {
-        Some(changed_dictionary(
-            dictionary,
-            config.field_keys,
-            &workspace.conversions,
-            changed_count,
-            all_keys_identical,
-            schema_order,
-        )?)
-    } else {
-        None
-    };
+    let changed_row =
+        if OUTPUT && build_output && row_valid && (changed_count != 0 || !schema_order) {
+            Some(changed_dictionary(
+                dictionary,
+                config.field_keys,
+                &workspace.conversions,
+                changed_count,
+                all_keys_identical,
+                schema_order,
+            )?)
+        } else {
+            None
+        };
     Ok(RowScanResult {
         valid: row_valid,
         changed_row,
@@ -496,6 +582,87 @@ pub(super) fn normalize<'py>(
     }
 }
 
+/// Consume a run of exact, valid list entries in declaration order. Return
+/// the first row needing diagnostics, conversion or general key lookup to
+/// the caller without advancing the iterator past it a second time.
+fn valid_run<'py>(
+    config: &RowValidationConfig<'_>,
+    source: &mut Bound<'py, pyo3::types::PyIterator>,
+    workspace: &mut RowWorkspace,
+    start: usize,
+    limit: usize,
+    staging: Option<&Bound<'py, PyList>>,
+) -> PyResult<(usize, Option<Bound<'py, PyAny>>)> {
+    let py = source.py();
+    // A single fixed rule can reuse its first two successful immutable
+    // values by identity. Keep strong references only within this run.
+    let mut first: Option<Bound<'_, PyAny>> = None;
+    let mut second: Option<Bound<'_, PyAny>> = None;
+    for index in start..limit {
+        if index.is_multiple_of(1024) {
+            py.check_signals()?;
+        }
+        let Some(row) = source.next().transpose()? else {
+            return Ok((index, None));
+        };
+        let Ok(dict) = row.cast_exact::<PyDict>() else {
+            return Ok((index, Some(row)));
+        };
+        let valid = if let ([key], [rule]) = (config.field_keys, config.row_rules) {
+            with_critical_section(dict, || {
+                if dict.len() != 1 {
+                    return false;
+                }
+                let mut position = 0;
+                let mut name = std::ptr::null_mut();
+                let mut value = std::ptr::null_mut();
+                // SAFETY: Python is attached. The exact dict stays locked
+                // and alive. Neither borrowed pointer escapes the lock.
+                if unsafe { ffi::PyDict_Next(dict.as_ptr(), &mut position, &mut name, &mut value) }
+                    == 0
+                    || name != key.as_ptr()
+                {
+                    return false;
+                }
+                if first.as_ref().is_some_and(|v| v.as_ptr() == value)
+                    || second.as_ref().is_some_and(|v| v.as_ptr() == value)
+                {
+                    return true;
+                }
+                // SAFETY: while this exact dictionary is locked, its entry
+                // keeps the value alive. Prepared rules only read exact
+                // immutable builtins, with no user callbacks. Hold strong
+                // references to the two retained values between rows.
+                let value = unsafe { pyo3::Borrowed::from_ptr(py, value) };
+                let valid = if value.is_none() {
+                    config.schema.fields()[0].nullable
+                } else {
+                    rule.check_prepared::<false>(&value) == Some(None)
+                };
+                if valid && second.is_none() {
+                    if first.is_none() {
+                        first = Some(value.to_owned());
+                    } else {
+                        second = Some(value.to_owned());
+                    }
+                }
+                valid
+            })
+        } else {
+            ordered_fields::<false>(config, &row, workspace) == Some(0)
+        };
+        if !valid {
+            return Ok((index, Some(row)));
+        }
+        // Until a change, the input list itself holds the prefix. Afterwards
+        // the converter needs every row in its staging list, in input order.
+        if let Some(list) = staging {
+            list.append(row)?;
+        }
+    }
+    Ok((limit, None))
+}
+
 fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     input: RowInput<'_, 'py>,
     config: RowValidationConfig<'_>,
@@ -533,33 +700,74 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
 
     let mut output = output_source.map(NormalizedRows::new);
     let mut next = input.open(exact_list)?;
+    // Avoid probing every row of a stream that needs the general path.
+    let mut ordered = config.exact_rows.is_empty();
     let mut row_number = 0usize;
-    while let Some(row) = input.next(&mut next, row_number, exact_list)? {
+    let mut probe_list = ordered && exact_list;
+    loop {
+        let row = if probe_list
+            && let RowInput::Many { max_rows, .. } = input
+            && let Some(iterator) = &mut next
+        {
+            let (index, row) = valid_run(
+                &config,
+                iterator,
+                &mut workspace,
+                row_number,
+                max_rows.unwrap_or(usize::MAX),
+                output.as_ref().and_then(NormalizedRows::staging),
+            )?;
+            // Retry after an isolated conversion, including at row zero.
+            // Two consecutive misses end probing for this pass.
+            probe_list = index == 0 || index > row_number;
+            row_number = index;
+            let Some(row) = row else {
+                break;
+            };
+            row
+        } else if let Some(row) = input.next(&mut next, row_number, exact_list)? {
+            row
+        } else {
+            break;
+        };
         let row_index = u64::try_from(row_number)
             .map_err(|_| NativeCountOverflowError::new_err("row index overflow"))?;
-        let scanned = scan_row::<COERCE, OUTPUT, SUMMARY>(
-            &config,
-            &row,
-            row_index,
-            output.is_some(),
-            &mut workspace,
-        )?;
-        if let Some(normalized) = &mut output {
-            if scanned.valid {
-                normalized.push(&row, scanned.changed_row, row_number)?;
-            } else {
+        if ordered && let Some(errors) = ordered_fields::<COERCE>(&config, &row, &mut workspace) {
+            if errors != 0 {
+                workspace.counters.error_count =
+                    checked_count_add(workspace.counters.error_count, errors).ok_or_else(|| {
+                        NativeCountOverflowError::new_err("validation error count overflow")
+                    })?;
+                emit_fields::<SUMMARY>(py, &config, row_index, &mut workspace)?;
                 output = None;
+            } else if let Some(staging) = output.as_ref().and_then(NormalizedRows::staging) {
+                staging.append(&row)?;
+            }
+        } else {
+            ordered = probe_list;
+            let scanned = scan_row::<COERCE, OUTPUT, SUMMARY>(
+                &config,
+                &row,
+                row_index,
+                output.is_some(),
+                &mut workspace,
+            )?;
+            if let Some(normalized) = &mut output {
+                if scanned.valid {
+                    normalized.push(&row, scanned.changed_row, row_number)?;
+                } else {
+                    output = None;
+                }
             }
         }
-        workspace.counters.rows_examined =
-            checked_count_add(workspace.counters.rows_examined, 1)
-                .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
         row_number = row_number
             .checked_add(1)
             .ok_or_else(|| NativeCountOverflowError::new_err("row count overflow"))?;
         drop(row);
     }
     py.check_signals()?;
+    workspace.counters.rows_examined = u64::try_from(row_number)
+        .map_err(|_| NativeCountOverflowError::new_err("row count overflow"))?;
     let report = render_row_report(py, &workspace, schema, workspace.managed_bytes)?;
     Ok((report, output.map(NormalizedRows::finish)))
 }

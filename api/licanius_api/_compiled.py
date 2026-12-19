@@ -216,8 +216,8 @@ def _finish(
         and not (binding.format_set and binding.format is not None)
         for binding in fields
     ) and all(_node_simple(binding.node, "direct_ok") for binding in fields)
-    # Records and JSON report a rejected Python name as forbidden_name, which
-    # needs the canonical pre-pass whenever a field has an alias.
+    # Keep the canonical lowering for aliased schemas. Only flat kernels
+    # can resolve forbidden Python names directly in records and JSON.
     simple = direct_ok and (typed_dict or all(binding.alias is None for binding in fields)) and all(
         _node_simple(binding.node, "simple") for binding in fields
     )

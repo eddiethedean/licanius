@@ -12,6 +12,8 @@ use std::{collections::HashSet, sync::Arc};
 use crate::declarations::Storage;
 
 pub struct HostSchema {
+    pub report_capacities: crate::wire::CapacityCache,
+    rejected: Vec<(String, usize)>,
     scalar: ScalarSchema,
     storage: Vec<Storage>,
     exact: Vec<Option<Box<ExactRules>>>,
@@ -30,12 +32,43 @@ impl HostSchema {
         predicates: Option<Plan>,
     ) -> Self {
         Self {
+            report_capacities: Default::default(),
+            rejected: Vec::new(),
             scalar,
             storage,
             exact,
             nested,
             predicates,
         }
+    }
+
+    /// Compile rejected Python spellings once. Only unmatched keys need
+    /// this lookup, and no caller-owned strings are retained.
+    pub fn set_rejected_names(
+        &mut self,
+        mut names: Vec<(String, usize)>,
+    ) -> Result<(), &'static str> {
+        names.sort_unstable();
+        if names
+            .iter()
+            .any(|(name, index)| *index >= self.fields().len() || self.field_index(name).is_some())
+            || names.windows(2).any(|pair| pair[0].0 == pair[1].0)
+        {
+            return Err("invalid rejected field name");
+        }
+        self.rejected = names;
+        Ok(())
+    }
+
+    pub fn rejected_index(&self, key: &str) -> Option<usize> {
+        self.rejected
+            .binary_search_by(|(name, _)| name.as_str().cmp(key))
+            .ok()
+            .map(|index| self.rejected[index].1)
+    }
+
+    pub fn rejected_names(&self) -> &[(String, usize)] {
+        &self.rejected
     }
 
     pub fn fields(&self) -> &[FieldSpec] {
@@ -68,6 +101,12 @@ impl HostSchema {
 
     pub fn retained_scalar_rule_bytes(&self) -> usize {
         self.prepared_scalar_bytes()
+            + self.rejected.capacity() * size_of::<(String, usize)>()
+            + self
+                .rejected
+                .iter()
+                .map(|(name, _)| name.capacity())
+                .sum::<usize>()
             + self.exact.capacity() * size_of::<Option<Box<ExactRules>>>()
             + self
                 .exact

@@ -30,16 +30,17 @@ from ._errors import (
     SchemaError, UnsupportedInputError,
 )
 from ._execution import (
-    RawData, Translator, check_data, check_metadata, check_unsupported, raise_failure,
-    workspace_usage,
+    RawData, Translator, check_data, check_metadata, check_unsupported, data_header,
+    prepare_validation_report, raise_failure, workspace_usage,
 )
 from ._generated import DiagnosticCode, DiagnosticScope, ValidationOperation
 from ._output import LIST_BASE, Builder, OutputBudget, arrow_batch_cost, arrow_table_cost
 from ._reports import (
-    DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_OPTIONS, ExecutionStats, FailureCount, UnsupportedReason,
+    DEFAULT_MAX_OUTPUT_BYTES, DEFAULT_OPTIONS, FailureCount, UnsupportedReason,
     ValidationIssue, ValidationOptions, ValidationReport, WorkspaceEstimate,
 )
 from ._schema import CompiledSchema, ValidationModel
+from ._settings import ArrowSettings, JsonSettings, RecordsSettings
 from ._types import LargeUtf8
 
 if TYPE_CHECKING:
@@ -78,12 +79,30 @@ class Request:
         return self.options.summarize
 
 
+_STRICT_VALIDATE = Request(ValidationOperation.VALIDATE, False, DEFAULT_OPTIONS)
+_COERCE_VALIDATE = Request(ValidationOperation.VALIDATE, True, DEFAULT_OPTIONS)
+_STRICT_NORMALIZE = Request(ValidationOperation.NORMALIZE, False, DEFAULT_OPTIONS)
+_COERCE_NORMALIZE = Request(ValidationOperation.NORMALIZE, True, DEFAULT_OPTIONS)
+
+
 def resolve_model(model: object) -> CompiledSchema:
     if type(model) is CompiledSchema:
         return model
     if isinstance(model, type) and issubclass(model, ValidationModel) and model is not ValidationModel:
         return model.compile()
     raise InvalidOptionError("model must be a ValidationModel subclass or a CompiledSchema")
+
+
+def validation_request(coerce: object, options: object) -> Request:
+    """Validation has no output naming or byte limit arguments."""
+    if type(coerce) is bool and (
+        options is None or options is DEFAULT_OPTIONS
+        or (type(options) is ValidationOptions and options.max_errors == DEFAULT_OPTIONS.max_errors
+            and options.max_workspace_bytes == DEFAULT_OPTIONS.max_workspace_bytes
+            and options.summarize is DEFAULT_OPTIONS.summarize)
+    ):
+        return _COERCE_VALIDATE if coerce else _STRICT_VALIDATE
+    return request("validate", coerce, options)
 
 
 def request(
@@ -104,6 +123,13 @@ def request(
         raise InvalidOptionError(f"max_output_bytes must be an exact int between 0 and {sys.maxsize}")
     if options.max_errors >= _U32:
         raise InvalidOptionError("max_errors exceeds the supported u32 field and sample domain")
+    if names == "python" and max_output_bytes == DEFAULT_MAX_OUTPUT_BYTES and (
+        options is DEFAULT_OPTIONS or options == DEFAULT_OPTIONS
+    ):
+        if operation == "validate":
+            return _COERCE_VALIDATE if coerce else _STRICT_VALIDATE
+        if operation == "normalize":
+            return _COERCE_NORMALIZE if coerce else _STRICT_NORMALIZE
     return Request(
         ValidationOperation(operation), coerce, options, cast(Names, names), max_output_bytes,
     )
@@ -161,8 +187,8 @@ def _native_later(
     return get
 
 
-def _call(execute: Callable[..., object], *args: object) -> object:
-    result = execute(*args)
+def _call(execute: Callable[..., object], source: object) -> object:
+    result = execute(source)
     if type(result) is dict:
         raise_failure(result)
     return result
@@ -252,10 +278,25 @@ def _target(root: StructBinding, path: tuple[str, ...]) -> FieldBinding:
     return binding
 
 
-def _mode_for(schema: CompiledSchema, formats: dict[tuple[str, ...], object]) -> WireMode:
-    if formats or not schema._binding.simple:
+def _mode_for(
+    schema: CompiledSchema, formats: dict[tuple[str, ...], object], *, summarize: bool = False,
+) -> WireMode:
+    if formats:
         return "canonical"
-    return "direct"
+    root = schema._binding
+    if root.simple:
+        return "direct"
+    # Flat kernels resolve one external spelling per field. Predicate trees
+    # and summaries still merge rejected names in the canonical route.
+    if root.direct_ok and not schema._predicates and not summarize and all(
+        item.node.kind == "scalar" for item in root.active
+    ):
+        try:
+            schema._wire("direct")
+        except SchemaError:
+            return "canonical"
+        return "direct"
+    return "canonical"
 
 
 # ---------------------------------------------------------------------------
@@ -351,8 +392,8 @@ def _merged_report(
     operation: ValidationOperation, raw: RawData, translator: Translator, request: Request,
     workers: int, findings: _Findings | None,
 ) -> ValidationReport:
-    native = translator.issues(raw.issues)
-    count = raw.count
+    native = translator.issues(raw.issues) if raw.issues else []
+    count = raw.error_count
     summary = translator.summary(raw.summary) if raw.summary is not None else None
     if findings is not None and (findings.total or findings.suppressed_total):
         kept = [
@@ -390,12 +431,14 @@ def _merged_report(
                 )
                 if total > 0
             )
-    errors = tuple(native[:request.cap])
+    errors = tuple(native) if findings is None else tuple(native[:request.cap])
     return ValidationReport._data(
-        operation, raw.rows, count, errors, summary if request.summarize else None,
+        raw.rows, count, errors, summary if request.summarize else None,
         max_errors=request.cap, summarize=request.summarize,
-        execution=ExecutionStats(workers, raw.effective if raw.rows else 0, raw.backends if raw.rows else ()),
-        workspace=workspace_usage(raw.managed, raw.capacities, request.budget),
+        header=data_header(
+            operation, workers, raw.effective if raw.rows else 0, raw.backends if raw.rows else (),
+            raw.managed, raw.capacities, request.budget,
+        ),
     )
 
 
@@ -452,6 +495,15 @@ _PREPARED_LIMIT = 32
 
 def _settings_key(settings: object) -> object:
     """Settings as a hashable value: snapshot mappings compare by their items."""
+    # Avoid hashing a mapping proxy (which raises on some Python versions)
+    # and re-walking the dataclass for the three fixed built-in layouts.
+    if type(settings) is ArrowSettings and settings.formats is None:
+        text = settings.text_sources
+        return settings.max_batches, settings.workers, None if text is None else tuple(text.items())
+    if type(settings) is RecordsSettings and settings.formats is None:
+        return settings.max_rows
+    if type(settings) is JsonSettings and settings.formats is None:
+        return settings.max_rows, settings.large_string_cache
     try:
         hash(settings)
     except TypeError:
@@ -467,25 +519,35 @@ def _settings_key(settings: object) -> object:
     )
 
 
+def _prepare_operation(
+    schema: CompiledSchema, adapter: AdapterName, settings: object, req: Request, single: bool,
+) -> Prepared | UnsupportedReason:
+    if adapter == "records":
+        return prepare_records(schema, settings, req, single=single)
+    if adapter == "json":
+        return prepare_json(schema, settings, req)
+    return prepare_arrow(schema, settings, req)
+
+
 def cached_prepare(
     schema: CompiledSchema, adapter: AdapterName, settings: object, req: Request, single: bool,
-    prepare: Callable[[], Prepared | UnsupportedReason],
+    defaults: object,
 ) -> Prepared | UnsupportedReason:
-    """Reuse the operation prepared for equal settings and request on this schema.
-
-    Preparation depends only on the schema, the frozen settings and the request,
-    so a reader called repeatedly skips planning. Unhashable settings are prepared
-    each time. The cache keeps the most recent requests.
-    """
-    key = (adapter, single, type(settings), _settings_key(settings), req)
-    try:
-        hash(key)
-    except TypeError:
-        return prepare()
+    """Reuse an operation on this schema without creating a closure on cache hits."""
+    key: object
+    if req is _STRICT_VALIDATE and settings is defaults:
+        # Only the built-in immutable defaults use this key. One record
+        # and a source of records have different input contracts.
+        key = "record" if single else adapter
+    else:
+        key = (adapter, single, type(settings), _settings_key(settings), req)
     cache = schema._prepared
-    prepared = cache.get(key)
+    try:
+        prepared = cache.get(key)
+    except TypeError:
+        return _prepare_operation(schema, adapter, settings, req, single)
     if prepared is None:
-        prepared = prepare()
+        prepared = _prepare_operation(schema, adapter, settings, req, single)
         if len(cache) >= _PREPARED_LIMIT:
             cache.pop(next(iter(cache)), None)
         cache[key] = prepared
@@ -501,7 +563,8 @@ def _estimate(
         execute = _native(schema, mode, adapter, "estimate_workspace", options)
         if isinstance(execute, _Rejected):
             return WorkspaceEstimate(None, (), "unknown", workers, 1, ())
-        data = _call(execute)
+        data = execute()
+        raise_failure(data)
         if type(data) is not dict or data.get("kind") != "estimate":
             raise TypeError("invalid workspace estimate")
         label = cast(str, data["estimate"])
@@ -543,7 +606,7 @@ def prepare_records(
     formats = effective_formats(schema._binding, getattr(settings, "formats", None))
     if req.summarize and formats:
         return _reason(adapter, op, "embedded_summary")
-    mode = _mode_for(schema, formats)
+    mode = _mode_for(schema, formats, summarize=req.summarize)
     root = schema._binding
     max_rows = getattr(settings, "max_rows", None)
     normalize = op is ValidationOperation.NORMALIZE
@@ -568,7 +631,8 @@ def prepare_records(
     translator = Translator(root, mode)
     # A scan streams rows, canonical ones included: the kernel reserves
     # workspace before its first pull and applies the row ceiling. Strict
-    # normalization streams too, building and charging output as rows arrive.
+    # normalization charges as rows arrive for one-pass and rewritten
+    # inputs. Exact lists can use the whole-list builder after validation.
     growing = normalize and not req.coerce and not single
     streaming = (not normalize or growing) and not single
     # Coercing normalization needs every row in hand for the kernel. A one-pass
@@ -581,6 +645,17 @@ def prepare_records(
     validate_now = _native_later(schema, mode, adapter, "validate", {
         **validate_options, "max_errors": req.cap, "max_rows": ceiling if streaming else None,
     })
+
+    if streaming and not normalize and not req.summarize and mode != "canonical":
+        direct_report = prepare_validation_report(translator, req.cap, 1, req.budget)
+
+        # The support check already prepared the unbounded row request.
+        scan_rows = check if ceiling is None else validate_now()
+
+        def scan(source: object) -> ValidationReport:
+            return direct_report(_call(scan_rows, source))
+
+        return Prepared(scan, estimate)
 
     def run(source: object) -> object:
         charging = pulling and type(source) is not list
@@ -622,7 +697,13 @@ def prepare_records(
             rows = rewrite(rows) if streaming or charging else list(rewrite(rows))
         cap = req.cap
         built: list[dict[str, object]] = []
-        if growing:
+        # A direct exact list needs no provisional Python generator. Retain
+        # the streaming path for early limits so error precedence is unchanged.
+        batch = (
+            growing and type(rows) is list and row_limit is not None
+            and len(rows) <= row_limit and req.max_output_bytes >= LIST_BASE
+        )
+        if growing and not batch:
             builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes))
             builder.budget.charge(LIST_BASE)
             building = True
@@ -689,7 +770,12 @@ def prepare_records(
                 raise limited[0]
             values = cast(list[object], output)
             # The kernel returns a record it did not change as the caller's own object.
-            sources = cast(list[object], rows) if type(rows) is list and type(values) is list else None
+            # Predicate plans traverse a logical tree and can preserve source
+            # key order. Let the general builder project them in model order.
+            sources = (
+                cast(list[object], rows)
+                if not schema._predicates and type(rows) is list and type(values) is list else None
+            )
         else:
             # A direct scan lets the native kernel reserve workspace before the
             # first pull and apply the one-extra-pull row ceiling itself.
@@ -707,12 +793,15 @@ def prepare_records(
                 return report, None
             if limited:
                 raise limited[0]
-            if growing:
+            if growing and not batch:
                 if not building:
                     raise TypeError("the output builder rejected a record the kernel accepted")
                 return report, built
             values = cast(list[object], rows)
-            sources = None
+            # A validated single field is already in declaration order.
+            # The builder still checks names, flatness and the output bound
+            # before using the same detachment path as unchanged conversions.
+            sources = values if batch and len(root.active) == 1 else None
         builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes), sources=sources)
         if single:
             return report, builder.struct(values[0], root)
@@ -785,6 +874,16 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
     validate_now = _native_later(schema, mode, adapter, "validate", {**validate_options, "max_errors": req.cap})
     produce_now = _native_later(schema, mode, adapter, "coerce", coerce_options) if normalize else None
 
+    if not normalize and mode != "canonical":
+        direct_report = prepare_validation_report(translator, req.cap, 1, req.budget)
+
+        def scan(source: object) -> ValidationReport:
+            if type(source) is not bytes:
+                raise UnsupportedInputError("JSON source must be exact bytes")
+            return direct_report(_call(check, source))
+
+        return Prepared(scan, estimate)
+
     def run(source: object) -> object:
         if type(source) is not bytes:
             raise UnsupportedInputError("JSON source must be exact bytes")
@@ -844,7 +943,7 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
             if not req.coerce:
                 raise TypeError("invalid normalization result")
             return report, None
-        if result[1] is None or produced.count:
+        if result[1] is None or produced.error_count:
             raise TypeError("invalid normalization result")
         # The parser built these records for this call; they need no copy.
         builder = Builder(mode, req.names, OutputBudget(req.max_output_bytes), fresh=True)
@@ -1027,8 +1126,17 @@ def _rename_type(pa: object, data_type: object, node: NodeBinding, names: Names,
 
 def _project_arrow(pa: object, table: object, root: StructBinding, mode: WireMode, names: Names) -> object:
     """Select active columns in model order and name them for the output mode."""
-    by_key = root.wire_names(mode)
     schema = table.schema  # type: ignore[attr-defined]
+    # Native text conversion and in-memory assembly already produce a
+    # fresh table. Keep it when the full projection would be an identity.
+    if schema.metadata is None and len(schema) == len(root.active) and all(
+        binding.node.kind == "scalar"
+        and binding.key(mode) == name
+        and (binding.alias if names == "alias" and binding.alias is not None else binding.name) == name
+        for binding, name in zip(root.active, schema.names)
+    ):
+        return table
+    by_key = root.wire_names(mode)
     positions = {schema.field(index).name: index for index in range(len(schema))}
     columns = []
     fields = []
@@ -1120,6 +1228,17 @@ def prepare_arrow(
     estimate = _estimate(schema, mode, adapter, estimate_options, workers, ordered)
 
     shared_translator = Translator(root, mode)
+    direct_report = None
+    if not (metadata or normalize or rebind):
+        direct_report = prepare_validation_report(
+            shared_translator, req.cap, workers, req.budget, summarize=req.summarize, arrow=True,
+        )
+    # The schema bound may raise the cap for a particular source. Only the
+    # common case with the requested cap has fixed pre-check options.
+    precheck_budget = 1 << 30
+    precheck = _native_later(schema, mode, adapter, "check_schema", {
+        "max_errors": req.cap, "memory_budget": precheck_budget,
+    }) if req.summarize else None
 
     def translator(source_names: dict[str, str] | None = None) -> Translator:
         # The plain translator keeps its issue templates across calls.
@@ -1225,12 +1344,19 @@ def prepare_arrow(
             # also needs every finding, which the schema size bounds.
             wanted = req.cap + len(replaced_all)
             native_cap = min(max(wanted, bound) if req.summarize else wanted, _U32 - 1)
-        check = _native(schema, mode, adapter, "check_schema",
-                        {"max_errors": native_cap, "memory_budget": req.budget if budget is None else budget})
-        assert not isinstance(check, _Rejected)
+        check: Callable[..., object] | _Rejected
+        if precheck is not None and native_cap == req.cap and budget == precheck_budget:
+            check = precheck()
+        else:
+            check = _native(schema, mode, adapter, "check_schema",
+                            {"max_errors": native_cap, "memory_budget": req.budget if budget is None else budget})
+            assert not isinstance(check, _Rejected)
         raw = check_metadata(_call(check, checked), native_cap)
         if req.summarize and raw.count != len(raw.issues):
             raise TypeError("metadata findings exceeded the schema bound")
+        count = raw.count - len(replaced_all) + len(extra) + len(text_issues)
+        if count == 0 and op is not ValidationOperation.CHECK_SCHEMA:
+            return None
         # A replacing finding takes the native missing finding's place, keeping
         # native order. Other binding findings lead, as duplicates do natively.
         replacements: dict[int, list[ValidationIssue]] = {index: [] for index in replaced_all}
@@ -1249,9 +1375,6 @@ def prepare_arrow(
                 merged.extend(replacements[issue.field_index])
             else:
                 merged.append(issue)
-        count = raw.count - len(replaced_all) + len(extra) + len(text_issues)
-        if count == 0 and op is not ValidationOperation.CHECK_SCHEMA:
-            return None
         return ValidationReport._metadata(
             op, count, tuple(merged[:req.cap]), summarize_issues(tr, merged) if req.summarize else None,
             max_errors=req.cap, summarize=req.summarize, requested_workers=workers,
@@ -1289,8 +1412,22 @@ def prepare_arrow(
                 max_errors=req.cap, summarize=req.summarize, requested_workers=workers,
                 workspace=workspace_usage(raw_meta.managed, raw_meta.capacities, req.budget),
             )
+        if direct_report is not None:
+            return direct_report(result)
         raw = check_data(result, req.cap, workers)
         return _merged_report(op, raw, tr, req, workers, None)
+
+    if direct_report is not None and not req.summarize:
+        # The native adapter alone owns acquisition on a direct scan.
+        def scan(source: object) -> ValidationReport:
+            result = _call(execute, source)
+            if type(result) is tuple and len(result) == 2 and type(result[0]) is dict:
+                result = result[0]
+            if type(result) is dict:
+                return data_from(result, shared_translator)
+            return direct_report(result)
+
+        return Prepared(scan, estimate)
 
     def schema_first(
         source: object, source_names: dict[str, str] | None, opened: list[object],
@@ -1313,7 +1450,7 @@ def prepare_arrow(
             arrow_schema = source.schema  # type: ignore[attr-defined]
         # Run the pre-check unbounded, then charge its name lookup on top of the
         # data-pass reservation, as a scan that meets the mismatch would.
-        report = metadata_report(arrow_schema, (), frozenset(), source_names, budget=1 << 30, text=text_layouts)
+        report = metadata_report(arrow_schema, source_names=source_names, budget=precheck_budget, text=text_layouts)
         if report is None or report.valid:
             return None, source
         lookup = dict(report.workspace.categories).get("schema_name_lookup", 0)
@@ -1495,7 +1632,7 @@ def run_settings_row(schema: object, row: dict[str, object]) -> tuple[str | None
         if isinstance(execute, _Rejected):
             raise InvalidOptionError(f"settings constraint is unsupported: {execute.feature}")
         raw = check_data(_call(execute, data), 1, 1)
-        if not raw.count:
+        if not raw.error_count:
             return None, None
         issue = Translator(compiled._binding, "direct").issue(raw.issues[0])
         return issue.code.value, issue.field

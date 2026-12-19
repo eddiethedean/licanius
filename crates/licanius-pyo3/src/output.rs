@@ -3,7 +3,7 @@
 //! This is the native form of the Python `Builder` in `licanius_api._output`. Both
 //! apply the same deterministic cost model, so a ceiling trips at the same record.
 
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::{PyMemoryError, PyTypeError, PyValueError};
 use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
@@ -206,35 +206,39 @@ impl Types {
     #[allow(unsafe_code)]
     fn flat_record_cost(&self, record: &Bound<'_, PyAny>, fields: &[Field<'_>]) -> Option<u64> {
         let record = record.cast_exact::<PyDict>().ok()?;
-        if record.len() != fields.len() {
-            return None;
-        }
-        let mut total = DICT_BASE;
-        let mut position: ffi::Py_ssize_t = 0;
-        for field in fields {
-            let mut key = std::ptr::null_mut();
-            let mut value = std::ptr::null_mut();
-            // SAFETY: `record` is a live exact dict held by the caller and Python is
-            // attached. The borrowed key and value stay valid because nothing below
-            // runs Python code or changes the dict.
-            if unsafe { ffi::PyDict_Next(record.as_ptr(), &mut position, &mut key, &mut value) }
-                == 0
-            {
+        // Strict list normalization can also supply a caller's dictionary.
+        // Keep the dict locked for the entire borrowed traversal.
+        pyo3::sync::critical_section::with_critical_section(record, || {
+            if record.len() != fields.len() {
                 return None;
             }
-            let wire = field.wire.as_ptr();
-            // SAFETY: `key` is a live borrowed object; an exact str compared with an
-            // exact str neither runs Python code nor raises.
-            if key != wire
-                && (unsafe { ffi::Py_TYPE(key) } != self.text
-                    || unsafe { ffi::PyUnicode_Compare(key, wire) } != 0)
-            {
-                return None;
+            let mut total = DICT_BASE;
+            let mut position: ffi::Py_ssize_t = 0;
+            for field in fields {
+                let mut key = std::ptr::null_mut();
+                let mut value = std::ptr::null_mut();
+                // SAFETY: `record` is a live exact dict held by the caller and Python is
+                // attached. The borrowed key and value stay valid because nothing below
+                // runs Python code or changes the dict.
+                if unsafe { ffi::PyDict_Next(record.as_ptr(), &mut position, &mut key, &mut value) }
+                    == 0
+                {
+                    return None;
+                }
+                let wire = field.wire.as_ptr();
+                // SAFETY: `key` is a live borrowed object; an exact str compared with an
+                // exact str neither runs Python code nor raises.
+                if key != wire
+                    && (unsafe { ffi::Py_TYPE(key) } != self.text
+                        || unsafe { ffi::PyUnicode_Compare(key, wire) } != 0)
+                {
+                    return None;
+                }
+                // SAFETY: `value` is a live object borrowed from the dict held above.
+                total += field.cost + unsafe { self.raw_scalar_cost(value) }?;
             }
-            // SAFETY: `value` is a live object borrowed from the dict held above.
-            total += field.cost + unsafe { self.raw_scalar_cost(value) }?;
-        }
-        Some(total)
+            Some(total)
+        })
     }
 }
 
@@ -331,22 +335,124 @@ impl<'py> Copier {
     }
 }
 
-/// Whether any output record is the input record at the same position.
+/// Build a short prefix using independent instance dictionaries. CPython
+/// can share the key layout and size the values array for that layout.
+/// All of these dictionaries become part of the result. Correctness does
+/// not depend on whether the interpreter actually shares keys.
 #[allow(unsafe_code)]
-fn shares_a_record(rows: &Bound<'_, PyList>, sources: &Bound<'_, PyList>) -> bool {
-    if rows.is(sources) || rows.len() != sources.len() {
-        return true;
+fn copy_prefix<'py>(
+    rows: &Bound<'py, PyList>,
+    output: &Bound<'py, PyList>,
+    row_type: &Bound<'py, PyType>,
+) -> PyResult<usize> {
+    use pyo3::sync::critical_section::with_critical_section;
+    // Allow the layout to settle before copying the last dictionary.
+    const INITIAL: usize = 32;
+    let len = rows.len();
+    if len <= INITIAL {
+        return Ok(0);
     }
-    (0..rows.len()).any(|index| {
-        let index = index as ffi::Py_ssize_t;
-        // SAFETY: both are live exact lists held by the caller and the index is in
-        // range for both; PyList_GetItem returns borrowed references and nothing
-        // here runs Python code, so the pointers are only compared.
-        unsafe {
-            ffi::PyList_GetItem(rows.as_ptr(), index)
-                == ffi::PyList_GetItem(sources.as_ptr(), index)
+    let py = rows.py();
+    let mut iter = rows.try_iter()?;
+    for index in 0..INITIAL {
+        let Some(row) = iter.next().transpose()? else {
+            return Ok(index);
+        };
+        let row = row.cast_exact::<PyDict>()?;
+        if row.len() != 1 {
+            return Ok(index);
         }
-    })
+        let Some((key, value)) = row.iter().next() else {
+            return Ok(index);
+        };
+        let item = row_type
+            .call0()?
+            .getattr(pyo3::intern!(py, "__dict__"))?
+            .cast_into_exact::<PyDict>()?;
+        item.set_item(key, value)?;
+        output.set_item(index, item)?;
+    }
+    let template = output.get_item(INITIAL - 1)?.cast_into_exact::<PyDict>()?;
+    let Some((key, value)) = template.iter().next() else {
+        return Ok(INITIAL);
+    };
+    // Only copy the template for identical single-field records. Return
+    // the first differing index so the ordinary copier includes that row.
+    let mut count = INITIAL;
+    for row in iter {
+        let row = row?.cast_into_exact::<PyDict>()?;
+        let same = with_critical_section(&row, || {
+            let mut pos = 0;
+            let mut k = std::ptr::null_mut();
+            let mut v = std::ptr::null_mut();
+            // SAFETY: the exact dict is live and locked. We use the borrowed
+            // pointers only for identity comparisons with live references.
+            row.len() == 1
+                && unsafe { ffi::PyDict_Next(row.as_ptr(), &mut pos, &mut k, &mut v) } != 0
+                && k == key.as_ptr()
+                && v == value.as_ptr()
+        });
+        if !same {
+            break;
+        }
+        count += 1;
+    }
+    for index in INITIAL..count {
+        output.set_item(index, template.copy()?)?;
+    }
+    Ok(count)
+}
+
+/// The flat converter returns either its own list in declaration order or
+/// the input itself. Detach only the dictionaries it passed through. The
+/// full output bound must have been checked before allocating any copies.
+#[allow(unsafe_code)]
+fn detach_records<'py>(
+    rows: &Bound<'py, PyList>,
+    sources: &Bound<'py, PyList>,
+    row_type: Option<&Bound<'py, PyType>>,
+) -> PyResult<Bound<'py, PyList>> {
+    if rows.len() != sources.len() {
+        return Err(PyValueError::new_err(
+            "sources differ in length from the rows",
+        ));
+    }
+    if rows.is(sources) {
+        // A completely unchanged list belongs to the producer, even if empty.
+        let length = rows.len();
+        // SAFETY: the length came from a live Python list and fits Py_ssize_t.
+        // Keep this new list private until every slot is initialized. On any
+        // error Python releases the filled slots and ignores the null slots.
+        let output = unsafe {
+            Bound::from_owned_ptr_or_err(rows.py(), ffi::PyList_New(length as ffi::Py_ssize_t))?
+        }
+        .cast_into::<PyList>()?;
+        let copied = if let Some(row_type) = row_type {
+            copy_prefix(rows, &output, row_type)?
+        } else {
+            0
+        };
+        for index in copied..length {
+            let row = rows.get_item(index)?;
+            output.set_item(index, row.cast_exact::<PyDict>()?.copy()?)?;
+        }
+        return Ok(output);
+    }
+    // A distinct list is fresh staging owned by the converter. Replace
+    // references in that list only. Never mutate an input dictionary.
+    for index in 0..rows.len() {
+        let i = index as ffi::Py_ssize_t;
+        // SAFETY: both lists are held with Python attached. Only compare the
+        // borrowed pointers, without invoking Python between reads.
+        let shared = unsafe {
+            ffi::PyList_GetItem(rows.as_ptr(), i) == ffi::PyList_GetItem(sources.as_ptr(), i)
+        };
+        if shared {
+            let copy = rows.get_item(index)?.cast_into_exact::<PyDict>()?.copy()?;
+            rows.set_item(index, copy)?;
+        }
+    }
+    Ok(rows.clone())
 }
 
 /// Copy one record (`single`) or a list of records under `limit` bytes, starting from `used`.
@@ -362,9 +468,13 @@ fn shares_a_record(rows: &Bound<'_, PyList>, sources: &Bound<'_, PyList>) -> boo
 /// ceiling, fresh records are kept without visiting their values and the bound
 /// is charged. Otherwise each value is charged exactly.
 ///
+/// `row_type` is a fresh empty class provided only for large unchanged
+/// single-field batches. Its instance dictionaries can share keys after
+/// the full output reservation fits.
+///
 /// Returns `(output, used)`, or `None` when the ceiling is crossed.
 #[pyfunction]
-#[pyo3(signature = (values, plan, limit, used, decimal, single, copy=true, sources=None, bound=None))]
+#[pyo3(signature = (values, plan, limit, used, decimal, single, copy=true, sources=None, bound=None, row_type=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn build_output<'py>(
     values: &Bound<'py, PyAny>,
@@ -376,6 +486,7 @@ pub fn build_output<'py>(
     copy: bool,
     sources: Option<&Bound<'py, PyList>>,
     bound: Option<u64>,
+    row_type: Option<&Bound<'py, PyType>>,
 ) -> PyResult<Option<(Bound<'py, PyAny>, u64)>> {
     if !copy
         && !single
@@ -390,9 +501,12 @@ pub fn build_output<'py>(
             .and_then(|all| all.checked_add(used));
         if let Some(most) = most
             && most <= limit
-            && !sources.is_some_and(|sources| shares_a_record(rows, sources))
         {
-            return Ok(Some((values.clone(), most)));
+            let output = match sources {
+                Some(original) => detach_records(rows, original, row_type)?.into_any(),
+                None => values.clone(),
+            };
+            return Ok(Some((output, most)));
         }
     }
     let node = parse(plan, 0)?;
@@ -414,42 +528,35 @@ pub fn build_output<'py>(
             copier
                 .budget
                 .charge(LIST_BASE + LIST_ITEM * rows.len() as u64)?;
-            if !copier.copy {
-                if sources.is_some_and(|sources| sources.len() != rows.len()) {
-                    return Err(
-                        PyValueError::new_err("sources differ in length from the rows").into(),
-                    );
-                }
-                // A new list: the kernel can return the caller's own list.
-                let mut output = Vec::with_capacity(rows.len());
-                let mut originals = sources.map(|sources| sources.iter());
-                let flat = fields
-                    .iter()
-                    .all(|field| matches!(field.node, Node::Scalar));
-                for row in rows.iter() {
-                    // A record the kernel passed through unchanged is the caller's own: copy it.
-                    let shared = match originals.as_mut().and_then(Iterator::next) {
-                        Some(original) => original.is(&row),
-                        None => false,
-                    };
-                    if flat
-                        && !shared
-                        && let Some(cost) = copier.types.flat_record_cost(&row, fields)
-                    {
-                        copier.budget.charge(cost)?;
-                        output.push(row.cast_into_exact::<PyDict>().map_err(PyErr::from)?);
-                        continue;
-                    }
-                    copier.copy = shared;
-                    let kept = copier.structure(&row, fields);
-                    copier.copy = false;
-                    output.push(kept?);
-                }
-                return Ok(PyList::new(values.py(), output)?.into_any());
+            let copy_all = copier.copy;
+            if !copy_all && sources.is_some_and(|sources| sources.len() != rows.len()) {
+                return Err(PyValueError::new_err("sources differ in length from the rows").into());
             }
-            let mut output = Vec::with_capacity(rows.len());
+            let mut originals = sources.map(|sources| sources.iter());
+            let flat = fields.iter().all(|field| {
+                matches!(field.node, Node::Scalar) && (!copy_all || field.wire.is(&field.out))
+            });
+            // The list slots were charged above. Reserve the output references
+            // fallibly, then charge each dictionary before allocating it.
+            let mut output = Vec::new();
+            output
+                .try_reserve_exact(rows.len())
+                .map_err(|_| PyMemoryError::new_err("could not reserve normalized output"))?;
             for row in rows.iter() {
-                output.push(copier.structure(&row, fields)?);
+                // Strict normalization owns no input records. A converter
+                // can also pass through individual caller-owned records.
+                copier.copy = copy_all
+                    || originals
+                        .as_mut()
+                        .and_then(Iterator::next)
+                        .is_some_and(|original| original.is(&row));
+                if flat && let Some(cost) = copier.types.flat_record_cost(&row, fields) {
+                    copier.budget.charge(cost)?;
+                    let record = row.cast_into_exact::<PyDict>().map_err(PyErr::from)?;
+                    output.push(if copier.copy { record.copy()? } else { record });
+                } else {
+                    output.push(copier.structure(&row, fields)?);
+                }
             }
             Ok(PyList::new(values.py(), output)?.into_any())
         })()

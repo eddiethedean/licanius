@@ -36,6 +36,9 @@ pub(super) struct FieldFinding(u8);
 impl FieldFinding {
     const CODE_BITS: u8 = 5;
     const CODE_MASK: u8 = (1 << Self::CODE_BITS) - 1;
+    // A flat field never has a predicate or a component on a name error.
+    // Reserve an otherwise unused slot without widening every field.
+    pub(super) const FORBIDDEN: Self = Self(u8::MAX);
     const MISSING: Self = Self(ErrorCode::MissingField as u8);
 
     pub(super) fn new(finding: Option<Finding>) -> Self {
@@ -50,7 +53,14 @@ impl FieldFinding {
         }))
     }
 
+    pub(super) fn is_forbidden(self) -> bool {
+        self.0 == Self::FORBIDDEN.0
+    }
+
     pub(super) fn get(self) -> Option<Finding> {
+        if self.is_forbidden() {
+            return Some(ErrorCode::ForbiddenName.into());
+        }
         ErrorCode::from_tag(self.0 & Self::CODE_MASK).map(|code| Finding {
             code,
             component: Component::from_tag(self.0 >> Self::CODE_BITS),
@@ -393,5 +403,5 @@ pub(super) fn render_row_report(
             ..Default::default()
         },
     }
-    .pack(errors, &[], summary)
+    .pack(errors, &[], summary, Some(&schema.report_capacities))
 }

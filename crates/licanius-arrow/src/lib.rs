@@ -46,6 +46,10 @@ fn _arrow_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         licanius_pyo3::output::build_output,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        licanius_pyo3::wire::check_arrow_wire,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(require_pyarrow, module)?)?;
     module.add_function(wrap_pyfunction!(workspace_data, module)?)?;
     module.add_function(wrap_pyfunction!(

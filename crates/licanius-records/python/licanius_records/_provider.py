@@ -1,6 +1,6 @@
 """Private protocol 2 provider for exact Python records."""
 
-from functools import cache
+from functools import cache, partial
 
 from . import _records_native as _native
 
@@ -30,6 +30,7 @@ def _plan(schema, interval_types):
     return _native.RecordPlan(
         schema.fields, schema.storage, scalar if any(scalar) else None, schema.nested_tree,
         list(schema.exact_rules) if any(schema.exact_rules) else None, predicates or None, interval_types,
+        list(getattr(schema, "rejected_names", ())) or None,
     )
 
 
@@ -44,9 +45,32 @@ def _prepare(schema, options, name, get_plan):
     kwargs = dict(options)
     method = getattr(plan, name)
 
+    # Bind the validation arguments once. The general keyword call
+    # remains available for other operations and option sets.
+    if name == "validate_rows" and kwargs.keys() == {
+        "max_errors", "memory_budget", "max_rows", "coerce", "summarize",
+    }:
+        max_errors = kwargs["max_errors"]
+        memory_budget = kwargs["memory_budget"]
+        max_rows = kwargs["max_rows"]
+        coerce = kwargs["coerce"]
+        summarize = kwargs["summarize"]
+
+        def validate(source):
+            try:
+                return method(source, max_errors, memory_budget, max_rows, coerce, summarize)
+            except MemoryError:
+                raise
+            except Exception as error:
+                return _failure(error)
+
+        return validate
+
+    invoke = partial(method, **kwargs)
+
     def run(*source):
         try:
-            result = method(*source, **kwargs)
+            result = invoke(*source)
         except MemoryError:
             raise
         except Exception as error:
