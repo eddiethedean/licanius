@@ -57,6 +57,8 @@ def homepage_benchmark(root: Path, release_version: str) -> dict | None:
         return arrow_text_benchmark(release_version, selection, evidence)
     if selection["kind"] == "python_ledger":
         return python_ledger_benchmark(release_version, selection, evidence)
+    if selection["kind"] == "reader_comparison":
+        return reader_comparison_benchmark(release_version, selection, evidence)
     if selection["kind"] != "flat_json":
         raise ValueError(f"Unknown homepage benchmark kind: {selection['kind']}")
     if evidence["distribution_manifest"]["version"] != release_version:
@@ -87,6 +89,32 @@ def homepage_benchmark(root: Path, release_version: str) -> dict | None:
             f"Both strict paths scanned {primary['rows']:,} prepared orders, "
             f"counted {findings:,} issues, and retained {retained:,} details at cap "
             f"{primary['max_errors']:,}. Process RSS is reported separately."
+        ),
+        "evidence": selection["release_section"],
+    }
+
+
+def reader_comparison_benchmark(release_version: str, selection: dict, evidence: dict) -> dict:
+    cards = []
+    for route, label in (("records", "Python records"), ("json", "JSON"), ("arrow", "Arrow")):
+        times = []
+        for replicate in evidence["replicates"]:
+            matched = replicate["matched"]
+            if not any(wheel["filename"] == f"licanius-{release_version}-py3-none-any.whl"
+                       for wheel in matched["candidate_wheels"]):
+                raise ValueError("Homepage reader benchmark requires matching candidate wheels")
+            case, = (case for case in matched["cases"] if (case["route"], case["case"]) == (route, "sparse"))
+            for run in case["runs"]["candidate"]:
+                if (run["rows"], run["error_count"], len(run["prefix"])) != (1_000_000, 244, 100):
+                    raise ValueError("Homepage reader benchmark workload or findings differ")
+            times.append(case["warm_medians_ns"]["candidate"] / 1e6)
+        cards.append({"label": f"Validate 1M {label} rows", "value": f"{min(times):.3f}–{max(times):.3f} ms"})
+    return {
+        "title": f"{release_version} reader benchmarks",
+        "cards": cards,
+        "context": (
+            f"Installed candidate wheels on {selection['host']}. Each scan counted 244 findings "
+            "and retained the first 100. Latency ranges show the two warm medians."
         ),
         "evidence": selection["release_section"],
     }

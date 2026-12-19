@@ -39,3 +39,9 @@ kind = "ordered_arrow"
 record = "docs/benchmark-results/phase-0.11.0-qualification-macos-arm64.json"
 release_section = "docs/releases/0.11.0/#benchmark-evidence"
 host = "macOS ARM64"
+
+["0.13.0"]
+kind = "reader_comparison"
+record = "docs/releases/0.13.0-pr150-linux-x86_64.json.gz"
+release_section = "docs/releases/0.13.0/#linux-x86_64-benchmarks"
+host = "two GitHub-hosted Linux x86-64 runners"

@@ -179,7 +179,7 @@ Paths use Python field names and zero-based list indices. [Python records](https
 
 ## <a name="performance-and-memory-at-a-glance"></a>Benchmarks
 
-The 0.13.0 candidate stayed within the 15% investigation threshold on all 29 standard cases on two Linux x86-64 runners. The separate unchanged-record normalization control was slower than the 0.12.2 call that reused input dictionaries. [Benchmarks](https://licanius.readthedocs.io/en/v0.13.0/docs/BENCHMARKS/) · [Workloads and measurements](https://licanius.readthedocs.io/en/v0.13.0/docs/releases/0.13.0/#linux-x86_64-benchmarks)
+The 0.13.0 candidate stayed within the 15% investigation threshold on all 29 standard cases on two Linux x86-64 runners. The separate unchanged-record normalization control was slower than the 0.12.2 call that reused input dictionaries. [Benchmarks](https://licanius.readthedocs.io/en/v0.13.0/docs/BENCHMARKS/) · [Workloads and measurements](https://licanius.readthedocs.io/en/v0.13.0/docs/releases/0.13.0/#linux-x86_64-benchmarks) · [Run the benchmark](https://licanius.readthedocs.io/en/v0.13.0/benchmarks/#phase-013-reader-comparison)
 
 ## Compatibility
 
