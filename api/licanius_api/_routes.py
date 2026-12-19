@@ -618,8 +618,15 @@ def prepare_records(
     check = _native(schema, mode, adapter, "validate", validate_options)
     if isinstance(check, _Rejected):
         return _reason(adapter, op, check.feature, check.path, check.rule_id)
-    coerce_options = {"max_errors": req.cap, "memory_budget": req.budget, "max_rows": None, "summarize": req.summarize}
+    coerce_options: dict[str, object] = {
+        "max_errors": req.cap, "memory_budget": req.budget, "max_rows": None, "summarize": req.summarize,
+    }
     if normalize and req.coerce:
+        if not single and mode == "direct" and len(root.active) == 1 and _providers._records_repeat_output():
+            binding = root.active[0]
+            name = binding.alias if req.names == "alias" and binding.alias is not None else binding.name
+            if binding.node.kind == "scalar" and binding.key(mode) == name:
+                coerce_options["repeat_limit"] = req.max_output_bytes
         coerce = _native(schema, mode, adapter, "coerce", coerce_options)
         if isinstance(coerce, _Rejected):
             return _reason(adapter, op, coerce.feature, coerce.path, coerce.rule_id)

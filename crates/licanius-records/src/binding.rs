@@ -34,6 +34,9 @@ struct RowRequest {
 
 #[pymethods]
 impl RecordPlan {
+    #[classattr]
+    const SUPPORTS_REPEAT_OUTPUT: bool = true;
+
     #[new]
     #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None, interval_types=None, rejected_names=None))]
     #[allow(clippy::too_many_arguments)]
@@ -148,7 +151,7 @@ impl RecordPlan {
         )
     }
 
-    #[pyo3(signature = (rows, *, max_errors=100, memory_budget=67_108_864, max_rows=None, summarize=false))]
+    #[pyo3(signature = (rows, *, max_errors=100, memory_budget=67_108_864, max_rows=None, summarize=false, repeat_limit=None))]
     fn coerce_rows(
         &self,
         rows: &Bound<'_, PyAny>,
@@ -156,6 +159,7 @@ impl RecordPlan {
         memory_budget: usize,
         max_rows: Option<usize>,
         summarize: bool,
+        repeat_limit: Option<u64>,
     ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
         let request = RowRequest {
             max_errors,
@@ -176,7 +180,7 @@ impl RecordPlan {
             Some(tree) => {
                 rows::nested::NestedRows(tree).normalize(source, request.max_rows, config)
             }
-            None => rows::normalize(source, request.max_rows, config),
+            None => rows::normalize(source, request.max_rows, config, repeat_limit),
         }
     }
 

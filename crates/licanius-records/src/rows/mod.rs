@@ -586,10 +586,10 @@ pub(super) fn validate<'py>(
     coerce: bool,
 ) -> PyResult<Py<PyTuple>> {
     let (report, _) = match (coerce, config.summarize) {
-        (false, false) => run::<false, false, false>(input, config, None),
-        (true, false) => run::<true, false, false>(input, config, None),
-        (false, true) => run::<false, false, true>(input, config, None),
-        (true, true) => run::<true, false, true>(input, config, None),
+        (false, false) => run::<false, false, false>(input, config, None, None),
+        (true, false) => run::<true, false, false>(input, config, None, None),
+        (false, true) => run::<false, false, true>(input, config, None, None),
+        (true, true) => run::<true, false, true>(input, config, None, None),
     }?;
     Ok(report)
 }
@@ -598,15 +598,16 @@ pub(super) fn normalize<'py>(
     rows: &Bound<'py, PyList>,
     max_rows: Option<usize>,
     config: RowValidationConfig<'_>,
+    repeat_limit: Option<u64>,
 ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
     let input = RowInput::Many {
         rows: rows.as_any(),
         max_rows,
     };
     if config.summarize {
-        run::<true, true, true>(input, config, Some(rows))
+        run::<true, true, true>(input, config, Some(rows), repeat_limit)
     } else {
-        run::<true, true, false>(input, config, Some(rows))
+        run::<true, true, false>(input, config, Some(rows), repeat_limit)
     }
 }
 
@@ -620,6 +621,7 @@ fn valid_run<'py>(
     start: usize,
     limit: usize,
     staging: Option<&Bound<'py, PyList>>,
+    uniform: &mut Option<Bound<'py, PyAny>>,
 ) -> PyResult<(usize, Option<Bound<'py, PyAny>>)> {
     let py = source.py();
     // A single fixed rule can reuse its first two successful immutable
@@ -631,6 +633,9 @@ fn valid_run<'py>(
             py.check_signals()?;
         }
         let Some(row) = source.next().transpose()? else {
+            if start == 0 && second.is_none() {
+                *uniform = first;
+            }
             return Ok((index, None));
         };
         let Ok(dict) = row.cast_exact::<PyDict>() else {
@@ -688,6 +693,9 @@ fn valid_run<'py>(
             list.append(row)?;
         }
     }
+    if start == 0 && second.is_none() {
+        *uniform = first;
+    }
     Ok((limit, None))
 }
 
@@ -695,6 +703,7 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     input: RowInput<'_, 'py>,
     config: RowValidationConfig<'_>,
     output_source: Option<&Bound<'py, PyList>>,
+    repeat_limit: Option<u64>,
 ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
     let source = input.source();
     let py = source.py();
@@ -732,6 +741,7 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     let mut ordered = config.exact_rows.is_empty();
     let mut row_number = 0usize;
     let mut probe_list = ordered && exact_list;
+    let mut uniform = None;
     loop {
         let row = if probe_list
             && let RowInput::Many { max_rows, .. } = input
@@ -744,6 +754,7 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
                 row_number,
                 max_rows.unwrap_or(usize::MAX),
                 output.as_ref().and_then(NormalizedRows::staging),
+                &mut uniform,
             )?;
             // Retry after an isolated conversion, including at row zero.
             // Two consecutive misses end probing for this pass.
@@ -797,5 +808,11 @@ fn run<'py, const COERCE: bool, const OUTPUT: bool, const SUMMARY: bool>(
     workspace.counters.rows_examined = u64::try_from(row_number)
         .map_err(|_| NativeCountOverflowError::new_err("row count overflow"))?;
     let report = render_row_report(py, &workspace, schema, workspace.managed_bytes)?;
+    if let (Some(limit), Some(value), [key]) = (repeat_limit, uniform, config.field_keys)
+        && let Some(rows) =
+            licanius_pyo3::output::repeat_flat_record(key.bind(py), &value, row_number, limit)?
+    {
+        return Ok((report, Some(rows)));
+    }
     Ok((report, output.map(NormalizedRows::finish)))
 }

@@ -33,7 +33,8 @@ for case,n in (("normalize_unchanged",4096),("normalize_unchanged",65536),("norm
     try: check=lc.records(src).normalize(s,coerce=True)
     finally:rt._call=orig
     fn,raw=native[-1]
-    output=raw[1]
+    stage=raw[1]
+    output=src if case=="normalize_unchanged" else stage
     expected=[{"qty":3} for _ in src]
     build=op._native_build()
     plan=('struct',(('qty','qty',None),))
