@@ -17,6 +17,7 @@ pub enum SchemaIssueCode {
     ExtraField,
     FieldOrder,
     PhysicalType,
+    ForbiddenName,
 }
 
 impl SchemaIssueCode {
@@ -27,6 +28,7 @@ impl SchemaIssueCode {
             Self::ExtraField => "extra_field",
             Self::FieldOrder => "field_order",
             Self::PhysicalType => "physical_type",
+            Self::ForbiddenName => "forbidden_name",
         }
     }
 }
@@ -82,6 +84,18 @@ impl SchemaDiagnostics {
         if self.issues.len() < self.cap {
             self.issues.push(issue());
         }
+        Ok(())
+    }
+
+    fn full(&self) -> bool {
+        self.issues.len() >= self.cap
+    }
+
+    fn add_count(&mut self, count: usize) -> Result<(), CoreError> {
+        self.count = self
+            .count
+            .checked_add(count as u64)
+            .ok_or(CoreError::CountOverflow("schema issue count overflow"))?;
         Ok(())
     }
 
@@ -374,6 +388,11 @@ pub trait SchemaFields<'a> {
     fn expected_len(&self) -> usize;
     fn expected_name(&self, index: usize) -> &str;
     fn expected_index(&self, name: &str) -> Option<usize>;
+    /// The declaration a rejected spelling names, such as a Python name hidden
+    /// by an alias. Such a column is reported as `forbidden_name`.
+    fn rejected_index(&self, _name: &str) -> Option<usize> {
+        None
+    }
     fn source(&self, index: usize) -> Result<Self::Source, CoreError>;
     fn source_name(&self, field: Self::Source) -> Result<&'a str, CoreError>;
     fn matches(&self, index: usize, field: Self::Source) -> Result<bool, CoreError>;
@@ -402,6 +421,10 @@ impl<'a, F: Fn(usize) -> Result<SourceField<'a>, CoreError>> SchemaFields<'a>
 
     fn expected_index(&self, name: &str) -> Option<usize> {
         self.expected.field_index(name)
+    }
+
+    fn rejected_index(&self, name: &str) -> Option<usize> {
+        self.expected.rejected_index(name)
     }
 
     fn source(&self, index: usize) -> Result<Self::Source, CoreError> {
@@ -520,6 +543,8 @@ enum SourceMatch {
     FirstOfDuplicates,
     Duplicate,
     Declared(usize),
+    /// A rejected spelling of the declaration, reported as forbidden_name.
+    Rejected(usize),
 }
 
 struct SourcePosition<'a> {
@@ -531,6 +556,12 @@ struct SourcePosition<'a> {
 #[derive(Clone, Copy)]
 enum DeclarationMatch {
     Missing,
+    /// Missing, but named by rejected spellings: their forbidden_name findings
+    /// take the place of the missing finding, starting at source `first`.
+    Rejected {
+        first: usize,
+        count: usize,
+    },
     Repeated,
     Unique {
         source_index: usize,
@@ -546,6 +577,17 @@ fn name_workspace_bytes(source: usize, declared: usize) -> Result<usize, CoreErr
             source_bytes.checked_add(declaration_bytes)
         })
         .ok_or(CoreError::WorkspaceOverflow)
+}
+
+fn forbidden_issue(pos: &SourcePosition<'_>, declaration_index: usize) -> SchemaIssue {
+    SchemaIssue {
+        code: SchemaIssueCode::ForbiddenName,
+        name: BoundedText::new(pos.name),
+        declaration_index: Some(declaration_index as u32),
+        source_index: Some(pos.index as u32),
+        expected_type: None,
+        actual_type: None,
+    }
 }
 
 fn compare_schema_names<'a>(
@@ -582,6 +624,16 @@ fn compare_schema_names<'a>(
             continue;
         };
         let declared = fields.expected_index(first.name);
+        if declared.is_none()
+            && let Some(index) = fields.rejected_index(first.name)
+        {
+            // Every occurrence of a rejected spelling is reported by itself.
+            first.matches = SourceMatch::Rejected(index);
+            for pos in rest {
+                pos.matches = SourceMatch::Rejected(index);
+            }
+            continue;
+        }
         if rest.is_empty() {
             if let Some(index) = declared {
                 first.matches = SourceMatch::Declared(index);
@@ -600,36 +652,74 @@ fn compare_schema_names<'a>(
     positions.sort_unstable_by_key(|pos| pos.index);
     let mut source_rank = 0;
     for pos in &positions {
-        match pos.matches {
-            SourceMatch::Duplicate => diagnostics.add(|| SchemaIssue {
+        if let SourceMatch::Declared(index) = pos.matches {
+            declarations[index] = DeclarationMatch::Unique {
+                source_index: pos.index,
+                source_rank,
+            };
+            source_rank += 1;
+        }
+    }
+    // A rejected spelling of a declaration that is otherwise present leads,
+    // in source order. One whose declaration is absent replaces its missing
+    // finding below, so the count never depends on the retained sample.
+    for pos in &positions {
+        let SourceMatch::Rejected(index) = pos.matches else {
+            continue;
+        };
+        match &mut declarations[index] {
+            matched @ DeclarationMatch::Missing => {
+                *matched = DeclarationMatch::Rejected {
+                    first: pos.index,
+                    count: 1,
+                };
+            }
+            DeclarationMatch::Rejected { count, .. } => *count += 1,
+            DeclarationMatch::Repeated | DeclarationMatch::Unique { .. } => {
+                diagnostics.add(|| forbidden_issue(pos, index))?;
+            }
+        }
+    }
+    for pos in &positions {
+        if matches!(pos.matches, SourceMatch::Duplicate) {
+            diagnostics.add(|| SchemaIssue {
                 code: SchemaIssueCode::DuplicateField,
                 name: BoundedText::new(pos.name),
                 declaration_index: None,
                 source_index: Some(pos.index as u32),
                 expected_type: None,
                 actual_type: None,
-            })?,
-            SourceMatch::Declared(index) => {
-                declarations[index] = DeclarationMatch::Unique {
-                    source_index: pos.index,
-                    source_rank,
-                };
-                source_rank += 1;
-            }
-            SourceMatch::Extra | SourceMatch::FirstOfDuplicates => {}
+            })?;
         }
     }
 
     for (declaration_index, matched) in declarations.iter().enumerate() {
-        if matches!(matched, DeclarationMatch::Missing) {
-            diagnostics.add(|| SchemaIssue {
+        match *matched {
+            DeclarationMatch::Missing => diagnostics.add(|| SchemaIssue {
                 code: SchemaIssueCode::MissingField,
                 name: BoundedText::new(fields.expected_name(declaration_index)),
                 declaration_index: Some(declaration_index as u32),
                 source_index: None,
                 expected_type: Some(fields.describe_expected(declaration_index)),
                 actual_type: None,
-            })?;
+            })?,
+            DeclarationMatch::Rejected { first, count } => {
+                // Occurrences share one spelling; scan only while the sample
+                // has room, and count the rest directly.
+                let mut remaining = count;
+                for pos in &positions[first..] {
+                    if remaining == 0 || diagnostics.full() {
+                        break;
+                    }
+                    if matches!(pos.matches, SourceMatch::Rejected(index) if index == declaration_index)
+                    {
+                        diagnostics.add(|| forbidden_issue(pos, declaration_index))?;
+                        remaining -= 1;
+                    }
+                }
+                diagnostics.add_count(remaining)?;
+            }
+            DeclarationMatch::Repeated | DeclarationMatch::Unique { .. } => {}
         }
     }
     for pos in &positions {

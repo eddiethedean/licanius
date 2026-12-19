@@ -302,7 +302,7 @@ pub(super) fn check_schema(
     request: SchemaRequest,
 ) -> PyResult<Py<PyDict>> {
     if let Some(nested) = nested {
-        return nested::check_schema(nested, metadata, request);
+        return nested::check_schema(schema, nested, metadata, request);
     }
     let py = metadata.py();
     let SchemaRequest {

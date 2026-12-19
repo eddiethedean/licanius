@@ -54,16 +54,25 @@ def scalar_cost(value: object) -> int:
     return TEMPORAL  # Interval values and other exact temporal representations.
 
 
+def _text_target(node: NodeBinding) -> bool:
+    """Whether a scalar position is declared as plain ``str`` or ``bytes``."""
+    from ._compiled import _strip
+
+    primitive, _ = _strip(node.annotation)
+    return primitive is str or primitive is bytes
+
+
 class Builder:
     """Copy validated values into fresh containers named for the selected mode."""
 
-    __slots__ = ("mode", "names", "budget", "_keys")
+    __slots__ = ("mode", "names", "budget", "_keys", "_text")
 
     def __init__(self, mode: WireMode, names: Names, budget: OutputBudget):
         self.mode = mode
         self.names = names
         self.budget = budget
         self._keys: dict[int, tuple[tuple[str, str, NodeBinding], ...]] = {}
+        self._text: dict[int, bool] = {}
 
     def _plan(self, struct: StructBinding) -> tuple[tuple[str, str, NodeBinding], ...]:
         plan = self._keys.get(id(struct))
@@ -88,6 +97,50 @@ class Builder:
         built = self.struct(row, root)
         self.budget.charge(LIST_ITEM)
         return built
+
+    def coerced_growth(self, row: object, root: StructBinding) -> None:
+        """Charge the least one coerced record of a growing list can cost.
+
+        Coercion changes scalars only. Structure, keys and lists cost what the
+        output will. A text or binary target keeps an exact ``str`` or
+        ``bytes``, and other inputs keep their cost class, so those are exact.
+        Text bound for another target becomes a number, temporal or decimal,
+        charged at the smallest of those. The output built after the pass is
+        charged exactly.
+        """
+        self._least_struct(row, root)
+        self.budget.charge(LIST_ITEM)
+
+    def _least_struct(self, value: object, struct: StructBinding) -> None:
+        plan = self._plan(struct)
+        assert type(value) is dict
+        charge = self.budget.charge
+        charge(DICT_BASE)
+        for wire_key, out_key, node in plan:
+            charge(DICT_FIELD + len(out_key.encode("utf-8")))
+            self._least_value(value[wire_key], node)
+
+    def _least_value(self, value: object, node: NodeBinding) -> None:
+        if value is None:
+            self.budget.charge(SMALL_SCALAR)
+        elif node.kind == "struct" and node.struct is not None:
+            self._least_struct(value, node.struct)
+        elif node.kind == "list" and node.item is not None:
+            assert type(value) is list
+            self.budget.charge(LIST_BASE + LIST_ITEM * len(value))
+            item = node.item
+            for element in value:
+                self._least_value(element, item)
+        elif type(value) is str and not self._text_target(node):
+            self.budget.charge(SMALL_SCALAR)
+        else:
+            self.budget.charge(scalar_cost(value))
+
+    def _text_target(self, node: NodeBinding) -> bool:
+        text = self._text.get(id(node))
+        if text is None:
+            text = self._text[id(node)] = _text_target(node)
+        return text
 
     def struct(self, value: object, struct: StructBinding) -> dict[str, object]:
         plan = self._plan(struct)

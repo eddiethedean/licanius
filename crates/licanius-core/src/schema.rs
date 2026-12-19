@@ -154,6 +154,8 @@ pub struct CompiledSchema {
     exact_rules: Vec<Option<Box<ExactRules>>>,
     predicates: Option<Box<crate::predicate::Plan>>,
     dataset: Option<Box<crate::dataset::Plan>>,
+    /// Rejected top-level spellings, sorted by name, with their declaration.
+    rejected_names: Vec<(Box<str>, usize)>,
 }
 
 impl CompiledSchema {
@@ -205,6 +207,7 @@ impl CompiledSchema {
             exact_rules: Vec::new(),
             predicates: None,
             dataset: None,
+            rejected_names: Vec::new(),
         })
     }
 
@@ -266,6 +269,42 @@ impl CompiledSchema {
 
     pub fn field_index(&self, name: &str) -> Option<usize> {
         self.scalar.field_index(name)
+    }
+
+    /// Record top-level column spellings that name a declaration but are not
+    /// accepted for it, such as a Python name hidden by an alias. Schema
+    /// comparison reports such a column as `forbidden_name` in place of an
+    /// extra column and a missing declaration. `declarations` is the number
+    /// of top-level declarations the indices refer to; the caller ensures no
+    /// rejected spelling is also an accepted name.
+    #[doc(hidden)]
+    pub fn set_rejected_names(
+        &mut self,
+        mut names: Vec<(Box<str>, usize)>,
+        declarations: usize,
+    ) -> Result<(), String> {
+        names.sort_unstable();
+        for pair in names.windows(2) {
+            if pair[0].0 == pair[1].0 {
+                return Err("rejected field names must be unique".to_string());
+            }
+        }
+        for (_, index) in &names {
+            if *index >= declarations {
+                return Err("rejected field name refers to an unknown declaration".to_string());
+            }
+        }
+        self.rejected_names = names;
+        Ok(())
+    }
+
+    /// The declaration a rejected top-level spelling names, if any.
+    #[doc(hidden)]
+    pub fn rejected_index(&self, name: &str) -> Option<usize> {
+        self.rejected_names
+            .binary_search_by(|(candidate, _)| (**candidate).cmp(name))
+            .ok()
+            .map(|position| self.rejected_names[position].1)
     }
 
     /// Attach exact scalar plans to otherwise inert field slots. The existing

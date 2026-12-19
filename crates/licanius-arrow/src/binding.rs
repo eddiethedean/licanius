@@ -31,7 +31,7 @@ pub struct ArrowPlan {
 impl ArrowPlan {
     #[new]
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None, dataset_rules=None))]
+    #[pyo3(signature = (fields, storage=None, scalar_rules=None, nested_tree=None, exact_rules=None, predicates=None, dataset_rules=None, rejected_names=None))]
     fn new(
         py: Python<'_>,
         fields: Vec<NativeFieldDeclaration>,
@@ -41,6 +41,7 @@ impl ArrowPlan {
         exact_rules: Option<&Bound<'_, PyList>>,
         predicates: Option<Vec<NativePredicate<'_>>>,
         dataset_rules: Option<Vec<NativeDatasetRule<'_>>>,
+        rejected_names: Option<Vec<(String, usize)>>,
     ) -> PyResult<Self> {
         let (schema, nested, python_keys) = schema::prepare(
             py,
@@ -51,6 +52,7 @@ impl ArrowPlan {
             exact_rules,
             predicates,
             dataset_rules,
+            rejected_names,
         )?;
         Ok(Self {
             schema,

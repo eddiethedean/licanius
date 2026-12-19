@@ -16,7 +16,7 @@ def _plan(schema):
     return _native.ArrowPlan(
         schema.fields, schema.storage, scalar if any(scalar) else None, schema.nested_tree,
         list(schema.exact_rules) if any(schema.exact_rules) else None, predicates or None,
-        list(schema.dataset_rules) or None,
+        list(schema.dataset_rules) or None, list(getattr(schema, "rejected_names", ())) or None,
     )
 
 

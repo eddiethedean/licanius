@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING, Literal
 
 from ._errors import SchemaError
@@ -107,11 +108,21 @@ def _lower(
 
     wired_predicates = translate_predicates(binding, predicates, mode)
     rules = translate_dataset_rules(binding, dataset_rules, mode)
-    return compile_model(
+    description = compile_model(
         model, _WireFields(ValidationModel, resolver, binder, mode),
         lower_predicates(wired_predicates) if wired_predicates else None,  # type: ignore[arg-type]
         lower_dataset_rules(rules) if rules else None,  # type: ignore[arg-type]
     )
+    if mode != "direct":
+        return description
+    # Direct keys are aliases; a top-level Python name hidden by an alias is
+    # rejected natively, so its count never depends on retained findings.
+    keys = {item.key(mode) for item in binding.active}
+    rejected = tuple(
+        (item.name, index) for index, item in enumerate(binding.active)
+        if item.alias is not None and not item.allow_name and item.name not in keys
+    )
+    return dataclasses.replace(description, rejected_names=rejected) if rejected else description
 
 
 class ValidationModel:

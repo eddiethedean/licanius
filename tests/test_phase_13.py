@@ -417,11 +417,29 @@ class Two(lc.ValidationModel):
     y: int | None
 
 
+class _OpaqueStream:
+    """An Arrow C stream producer that PyArrow does not recognize as its own."""
+
+    def __init__(self, table):
+        self.table = table
+
+    def __arrow_c_stream__(self, requested_schema=None):
+        return self.table.__arrow_c_stream__(requested_schema)
+
+
+@pytest.mark.parametrize("opaque", [False, True])
 @pytest.mark.parametrize("cap", [0, 1, 2, 5])
-def test_arrow_rejected_python_name_is_exact_at_every_cap(cap) -> None:
+def test_arrow_rejected_python_name_is_exact_at_every_cap(cap, opaque) -> None:
     pa = pytest.importorskip("pyarrow")
-    options = lc.ValidationOptions(max_errors=cap, summarize=True)
-    report = lc.arrow(pa.table({"x": [1]})).validate(Two, options=options)
+    table = pa.table({"x": [1]})
+    for summarize in (False, True):
+        options = lc.ValidationOptions(max_errors=cap, summarize=summarize)
+        report = lc.arrow(_OpaqueStream(table) if opaque else table).validate(Two, options=options)
+        assert report.error_count == 2
+        assert [(e.field, e.code) for e in report.errors] == [
+            ("x", "forbidden_name"), ("y", "missing_field"),
+        ][:cap]
+    report = lc.arrow(_OpaqueStream(table) if opaque else table).validate(Two, options=options)
     expected = [("x", "forbidden_name"), ("y", "missing_field")]
     assert report.error_count == 2
     assert [(e.field, e.code) for e in report.errors] == expected[:cap]
@@ -547,3 +565,36 @@ def test_records_output_ceiling_stops_the_pass_before_another_pull() -> None:
     assert report.valid and output == [{"x": 1}]
     report, output = lc.records(iter([{"x": "a"}, {"x": 2}])).normalize(One)
     assert output is None and report.error_count == 1
+
+
+def test_records_coerced_output_ceiling_stops_the_pass_before_another_pull() -> None:
+    class One(lc.ValidationModel):
+        x: int
+
+    class Text(lc.ValidationModel):
+        s: str
+
+    def rows(row):
+        yield row
+        raise RuntimeError("second pull")
+
+    # Text converted to a number costs what the number does; kept text is exact.
+    for model, row, cost in ((One, {"x": 1}, 217), (One, {"x": "1"}, 217), (Text, {"s": "abc"}, 252)):
+        with pytest.raises(lc.LimitExceededError):
+            lc.records(rows(row)).normalize(model, coerce=True, max_output_bytes=cost - 1)
+        with pytest.raises(lc.ProducerError):
+            lc.records(rows(row)).normalize(model, coerce=True, max_output_bytes=cost)
+        report, output = lc.records([row]).normalize(model, coerce=True, max_output_bytes=cost)
+        assert report.valid and len(output) == 1
+    # A record the builder cannot shape is left to the kernel to report.
+    report, output = lc.records(iter([{"y": 1}, {"x": "2"}])).normalize(One, coerce=True)
+    assert output is None and report.error_count >= 1
+
+
+def test_records_strict_normalization_reports_a_missing_key() -> None:
+    class Pair(lc.ValidationModel):
+        x: int
+        y: int | None
+
+    report, output = lc.records(iter([{"x": 1}, {"x": 2, "y": 3}])).normalize(Pair)
+    assert output is None and [e.code for e in report.errors] == ["missing_field"]
