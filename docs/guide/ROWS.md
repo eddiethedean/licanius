@@ -26,11 +26,37 @@ Nested object fields accept exact built-in dictionaries. Declared lists accept e
 
 Cycle detection runs when entering a declared dictionary or list. Reentering the same object on the current path raises `UnsupportedInputError` even at `max_errors=0`. A self-referencing list checked against `list[list[int]]` raises when validation enters the inner list. Against `list[int]` it produces a `type_mismatch` at item zero. Shared containers without a cycle are checked at each occurrence.
 
-A nested issue's `path` contains external keys and zero-based list indices. For example, `("lineItems", 1, "quantity")` renders as `lineItems[1].quantity`. When summaries are enabled, declared descendant issues are grouped by their top-level field. Extra keys and invalid keys are grouped under `None` by code at every depth.
+A nested issue's `path` contains Python field names and zero-based list indices, even when a field has an alias. For example, `("line_items", 1, "quantity")` renders as `line_items[1].quantity`. When summaries are enabled, declared descendant issues are grouped by their top-level field. Extra keys and invalid keys are grouped under `None` by code at every depth.
 
 Use [nested model or TypedDict declarations](SCHEMAS.md#nested-models-and-lists) for reusable object shapes. Report-only calls preserve the original dictionaries and lists. [Normalize nested records](COERCION.md#output-and-memory) when you need converted values.
 
 Reuse a predicate-enabled schema with `lc.record(row).validate`, `lc.records(rows).validate`, or `lc.records(rows).normalize`. A row or item predicate finding precedes findings for its scope’s fields. [Typed predicates](PREDICATES.md)
+
+## JSON embedded in a field
+
+Some sources store a nested value as a JSON string inside a record. Install the [JSON extra](INSTALL.md#raw-json) and pass `formats` to decode that field before validation. Key `formats` by Python field name. `summarize=True` is unsupported on a call with an embedded format.
+
+```python
+import licanius as lc
+import licanius_json
+
+
+class Item(lc.ValidationModel):
+    sku: str
+    quantity: int
+
+
+class Order(lc.ValidationModel):
+    order_id: int
+    items: list[Item]
+
+
+rows = [{"order_id": 1, "items": '[{"sku": "bolt", "quantity": 2}]'}]
+reader = lc.records(rows, formats={"items": licanius_json.JsonFormat()})
+report, normalized = reader.normalize(Order)
+assert report.valid
+assert normalized == [{"order_id": 1, "items": [{"sku": "bolt", "quantity": 2}]}]
+```
 
 ## Shape and ordering
 

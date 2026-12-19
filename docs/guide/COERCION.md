@@ -56,12 +56,10 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated
 
-from licanius_arrow import Decimal64, Model as ValidationModel
 
-
-class Invoice(ValidationModel):
+class Invoice(lc.ValidationModel):
     issued: date
-    amount: Annotated[Decimal, Decimal64(12, 2)]
+    amount: Annotated[Decimal, lc.Decimal(precision=12, scale=2)]
 
 
 schema = Invoice.compile()
@@ -72,6 +70,8 @@ assert normalized == [{"issued": date(2024, 2, 29), "amount": Decimal("1.20")}]
 assert normalized[0]["amount"].as_tuple().exponent == -2
 assert lc.json(b'[{"issued":"2024-02-29","amount":"1.2"}]').normalize(schema, coerce=True)[1] == normalized
 ```
+
+The last line needs the JSON extra. `lc.Decimal` works with the base install. Use `licanius_arrow.Decimal32`–`Decimal256` on a `licanius_arrow.Model` only when you need to pin the Arrow storage width.
 
 ## Output and memory
 

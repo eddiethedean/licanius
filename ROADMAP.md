@@ -279,7 +279,7 @@ The [0.12 implementation plan](docs/phases/0.12.md) breaks the [architecture red
 
 > **User story** As a Python developer, I want to pass one model to any compatible reader, wrap my own source with a context manager and request normalized output explicitly.
 
-The [implementation baseline](docs/phases/0.13.md#implementation-decisions) defines the [breaking API](docs/READERS.md). [ADR-045](docs/DECISIONS.md#adr-045--2026-12-18--phase-013-implementation-baseline) records the design decisions. Implementation and [evidence](docs/phases/0.13.md#completion-evidence) remain pending. Make the reader the public adapter. Accept a model class or an optional compiled snapshot. Support base models everywhere and expose adapter-specific types through explicit imports. Remove the old execution entry points without a compatibility period.
+The [implementation baseline](docs/phases/0.13.md#implementation-decisions) defines the [breaking API](docs/READERS.md). [ADR-045](docs/DECISIONS.md#adr-045--2026-12-18--phase-013-implementation-baseline) records the design decisions. The reader-first API shipped in [0.13.0](docs/releases/0.13.0.md). The phase record tracks [gate evidence](docs/phases/0.13.md#completion-evidence). Make the reader the public adapter. Accept a model class or an optional compiled snapshot. Support base models everywhere and expose adapter-specific types through explicit imports. Remove the old execution entry points without a compatibility period.
 
 - **13A — declarations and typing.** Verify mixed declarations, parameterized constraints, adapter boundaries, inheritance, exclusions and per-model extra policies against independent schema expectations and plugin-free typing examples. Check [reader settings](docs/READERS.md#reader-settings) for frozen construction, scalar constraints, inherited validation and replacement.
 - **13B — lifecycle.** Prove exactly-once cleanup, lazy instance state and repeated operation semantics for all four reusable and reopenable combinations, including custom readers.
@@ -419,4 +419,4 @@ Deferred topics include GPU, persistent validation attestations or trusted stati
 
 ## Next work
 
-The next planned phase is [0.13.0](#0130--reader-first-python-api). After implementation approval, start with [P01, the support matrix and baseline](docs/phases/0.13.md#p01--baseline-and-support-matrix). Implementation and release approval are separate decisions.
+[0.13.0](docs/releases/0.13.0.md) shipped the reader-first Python API. The next planned phase is [0.14.0](#0140--portable-validation-contracts). Implementation and release approval are separate decisions.

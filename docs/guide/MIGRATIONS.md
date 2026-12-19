@@ -20,7 +20,13 @@ Pin the installed version and compare reports on representative input before cha
 
 ## Upgrade to 0.13
 
-0.13 replaces the schema-first calls with readers. Choose a reader for the source and pass it a model or a compiled schema. Each call returns one `ValidationReport`. [Reader design](../READERS.md) · [0.13.0 candidate notes](../releases/0.13.0.md)
+0.13 replaces the schema-first calls with readers. Choose a reader for the source and pass it a model or a compiled schema. Each call returns one `ValidationReport`. The old methods are removed without a compatibility period. [Reader design](../READERS.md) · [0.13.0 release notes](../releases/0.13.0.md)
+
+Upgrade every Licanius distribution together. 0.13 adds the pure `licanius-api` package, which the facade and every adapter pin exactly. Regenerate your lockfile after installing.
+
+```bash
+python -m pip install --only-binary=:all: "licanius[arrow,json]==0.13.0"
+```
 
 | 0.12 call | 0.13 call |
 |---|---|
@@ -47,7 +53,22 @@ Review these behavior changes before switching:
 - Normalized records are always fresh containers. 0.12 copy-on-write output could share unchanged dicts and lists with the input.
 - Extra keys report `extra_field` at row scope with `source_name`. `report.workspace.managed_bytes` replaces `report.managed_bytes`, and `report.execution` holds worker and SIMD details.
 - With multiple bases, the winning field declaration follows normal Python MRO. In 0.12 the first direct base that exposed a field supplied it, even when a later base overrode it.
-- Records and JSON return an unsupported report for ordered dataset rules. JSON returns one for `summarize=True`.
+- Records and JSON return an unsupported report for ordered dataset rules. JSON and calls with an embedded `formats` decoder return one for `summarize=True`.
+- `normalize()` output is bounded by `max_output_bytes`, which defaults to `lc.DEFAULT_MAX_OUTPUT_BYTES` (256 MiB). A larger result raises `LimitExceededError` instead of returning. Pass a higher limit if your 0.12 pipeline normalized larger batches. [Output limits](RESOURCES.md#output-limits)
+- On records and JSON, models with aliases, alternative spellings, ignored extras, exclusions or embedded formats run a Python pre-pass before native validation. Expect lower throughput on those models than on 0.12 and benchmark before switching a hot path.
+- Arrow-only declarations need a model derived from `licanius_arrow.Model`. For a decimal that works on every reader, use `lc.Decimal(precision=p, scale=s)` instead of `lc.Decimal128(p, s)`.
+
+```python
+from typing import Annotated
+
+import licanius as lc
+import licanius_arrow as arrow
+
+
+class Reading(arrow.Model):
+    label: arrow.LargeUtf8
+    zone: Annotated[lc.UInt8, arrow.Dictionary(lc.Int16)]
+```
 
 ```python
 from typing import Annotated

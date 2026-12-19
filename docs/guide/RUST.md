@@ -6,7 +6,7 @@
 
 ## Validate one Arrow batch
 
-Use Rust 1.96 or newer. For a standalone project that uses 0.13.0, add these dependencies to `Cargo.toml` once the crate is available. The example pins matching Arrow versions so the batch types are shared with the core crate.
+Use Rust 1.96 or newer. For a standalone project that uses 0.13.0, add these dependencies to `Cargo.toml`. The example pins matching Arrow versions so the batch types are shared with the core crate.
 
 ```toml
 [dependencies]

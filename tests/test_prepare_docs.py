@@ -66,9 +66,9 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     assert "[Run the benchmark](benchmarks/README.md#phase-011-ordered-arrow-datasets)" in home
     assert "[Typed predicate guide](docs/guide/PREDICATES.md)" in home
     assert "[typed predicates](#compare-fields-in-an-order)" in home
-    assert "[Timestamp and Decimal256 ledger example](docs/phases/0.8.md#1-installed-ledger-workflow)" in home
+    assert "[Timestamp and Decimal256 ledger example](docs/guide/ARROW.md#validate-timestamps-and-decimals)" in home
     assert "[Nested validation](#nested-validation)" in home
-    assert "[Nested models and lists](docs/API.md#nested-models-and-lists-phase-07)" in home
+    assert "[Nested models and lists](docs/API.md#nested-models-and-lists)" in home
     assert "[JSON guide and limits](docs/guide/JSON.md)" in home
     assert "[Text and binary rules](docs/guide/SCHEMAS.md#text-binary-and-membership)" in home
     frontmatter = json.loads(home.split("---", 2)[1])

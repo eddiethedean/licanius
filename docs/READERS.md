@@ -7,8 +7,8 @@ search:
 
 # Phase 0.13 reader-first Python API
 
-**Design baseline for 0.13.0.** The [phase plan](phases/0.13.md) defines the evidence required to ship it.
-The [0.12.2 API](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/API.md) is the comparison baseline. Examples here target the planned release. See the [implementation decisions](phases/0.13.md#implementation-decisions) for the selected defaults and evidence gates. These APIs have not shipped.
+**Reader design for 0.13.0.** The [phase plan](phases/0.13.md) defines the evidence required to ship it.
+The [0.12.2 API](https://github.com/eddiethedean/licanius/blob/v0.12.2/docs/API.md) is the comparison baseline. The reader API shipped in [0.13.0](releases/0.13.0.md). The [API reference](API.md) describes the shipped surface. Sections that name a follow-up phase remain proposals. See the [implementation decisions](phases/0.13.md#implementation-decisions) for the selected defaults and evidence gates.
 
 ## Start with the data
 

@@ -72,7 +72,7 @@ The first two findings both belong to global row 2. Seeing account 8 closes acco
 | `GroupCount` | One to eight distinct nonnullable keys | Count every row in a verified group, including rows with unrelated findings. |
 | `GroupSum` | Integers or Decimal32/64/128/256 | Compare the exact final sum. Negative terms can cancel earlier excesses. |
 
-Use an exact tuple of up to 128 dataset declarations. Each `FieldRef` names one top-level, unencoded scalar by its external name. For a column aliased to `account.id`, write `lc.FieldRef("account.id")`. Nested and encoded siblings retain their usual validation. Other supported [predicates](PREDICATES.md) can run alongside dataset rules. Give each rule a unique ID across all scopes.
+Use an exact tuple of up to 128 dataset declarations. Each `FieldRef` names one top-level, unencoded scalar by its Python field name. For `account: Annotated[lc.UInt64, lc.Alias("account.id")]`, write `lc.FieldRef("account")`; the reader still matches the `account.id` column. Nested and encoded siblings retain their usual validation. Other supported [predicates](PREDICATES.md) can run alongside dataset rules. Give each rule a unique ID across all scopes.
 
 Both group rules require an inclusive `lower`, `upper`, or both. Set both to the same value for equality. For decimal sums use integer coefficients at the field's scale. On a scale-2 column, `upper=lc.Coefficient(1250)` means 12.50. A group's bound can exceed the precision of one cell.
 
