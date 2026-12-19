@@ -36,6 +36,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/baseline-wheels" "$RUNNER_TEMP/candidate-wheels"
           {
             git rev-parse HEAD
+            git rev-parse 36327a253d4b8f7c814795a2f32c5d057ae96e8a
+            git diff --exit-code 36327a253d4b8f7c814795a2f32c5d057ae96e8a HEAD -- Cargo.lock api python crates benchmarks tests
             git rev-parse 'HEAD^{tree}'
             uname -a
             lscpu
@@ -47,30 +49,11 @@ jobs:
           python -m pip install -r requirements-build.txt -r requirements-test.txt ziglang==0.15.2 patchelf==0.17.2.4 psutil==7.2.1 numpy==2.3.5
           rustc -Vv >> "$RUNNER_TEMP/evidence/environment.txt"
           python -m pip freeze > "$RUNNER_TEMP/evidence/requirements.txt"
-      - name: Build the revised records native wheel
+      - name: Build portable candidate wheels
         run: |
-          python - "$RUNNER_TEMP/candidate-wheels" <<'PY'
-          from scripts.build_adapter_wheels import ROOT, license_bundle
-          import subprocess, sys
-          crate = ROOT / "crates/licanius-records"
-          with license_bundle(crate):
-              subprocess.run([sys.executable, "-m", "maturin", "build", "--locked", "--release",
-                              "--zig", "--target", "x86_64-unknown-linux-gnu", "--compatibility",
-                              "manylinux_2_17", "--out", sys.argv[1]], cwd=crate, check=True)
-          PY
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 50541667481
-          name: release-distributions
-          path: ${{ runner.temp }}/pr
-      - name: Verify the published wheels and prepare the three builds
+          python scripts/build_adapter_wheels.py --target x86_64-unknown-linux-gnu --compatibility manylinux_2_17 --record-provenance --out "$RUNNER_TEMP/candidate-wheels"
+      - name: Verify baseline hashes and install both wheel sets
         run: |
-          d="$RUNNER_TEMP"
-          python scripts/build_adapter_wheels.py --interface-only --out "$d/candidate-wheels"
-          sha256sum "$d"/candidate-wheels/*.whl > "$d/evidence/wheels.txt"
-          cp "$d/pr/manifest.json" "$d/evidence/previous-manifest.json"
-          python -m pip install --no-index --target "$d/previous" --find-links "$d/pr" licanius==0.13.0
           python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/baseline-wheels" licanius==0.12.2 licanius-records==0.12.2 licanius-json==0.12.2 licanius-arrow==0.12.2
           python - <<'PY'
           from pathlib import Path
@@ -83,23 +66,57 @@ jobs:
           assert actual == {item["filename"]: item["sha256"] for item in baseline}, actual
           PY
           for build in baseline candidate; do
-            python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl
+            python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5
           done
-          PYTHONPATH="$d/candidate" python -m pytest -q tests/test_phase_13.py -k 'repeated_flat or large_unchanged or large_single or distinct_signed' --tb=short | tee "$d/evidence/tests.txt"
-      - name: Test cache locality for the caller and CPython list release
+      - name: Verify installed candidate
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/candidate" python -m pytest -q tests/test_phase_13.py tests/test_phase_12_records.py tests/test_row_interrupts.py tests/test_phase_12_arrow.py tests/test_refactor_compatibility_harness.py | tee "$RUNNER_TEMP/evidence/tests.txt"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50541667481
+          name: release-distributions
+          path: ${{ runner.temp }}/previous-artifact
+      - name: Compare three builds for normalization and wide Arrow text
         run: |
           d="$RUNNER_TEMP"
-          for n in 65536 4096; do
-            for trial in previous default reverse split-8192 split-16384 split-32768 split-65536 front back default reverse; do
-              location="$d/candidate"
-              if [[ "$trial" == previous ]]; then location="$d/previous"; fi
-              ROWS="$n" TRIAL="$trial" python -I -S .github/pr150-bench/shape.py "$location" wrapper "$trial" "$d/evidence/$n-$trial-$RANDOM.json" | tee -a "$d/evidence/$n.txt"
+          python -m pip install --no-index --target "$d/previous" --find-links "$d/previous-artifact" licanius==0.13.0 licanius-records==0.13.0 licanius-json==0.13.0 licanius-arrow==0.13.0
+          python -m pip install --no-deps --target "$d/previous" pyarrow==23.0.1 numpy==2.3.5
+          cp "$d/previous-artifact/manifest.json" "$d/evidence/previous-manifest.json"
+          python .github/pr150-bench/paired-records.py "$d/evidence/normalization-pairs.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/normalization-pairs.txt"
+          python .github/pr150-bench/owned.py "$d/evidence/owned.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/owned.txt"
+          for v in previous candidate; do
+            python -I -S .github/pr150-bench/shape.py "$d/$v" wrapper "$v" "$d/evidence/$v-memory.json" | tee -a "$d/evidence/normalization-rss.txt"
+          done
+      - name: Save the normalization measurements
+        uses: actions/upload-artifact@v4
+        with:
+          name: normalization-${{ matrix.replicate }}
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: error
+          retention-days: 30
+      - name: Run the 29-case suite and separate RSS sweep
+        run: |
+          cpu=$(lscpu | awk -F ': *' '$1 == "Model name" { print $2; exit }')
+          python benchmarks/run_phase_12.py --baseline "$RUNNER_TEMP/baseline" --candidate "$RUNNER_TEMP/candidate" --baseline-wheels "$RUNNER_TEMP/baseline-wheels" --candidate-wheels "$RUNNER_TEMP/candidate-wheels" --out "$RUNNER_TEMP/evidence/matched.json" --processes 5 --warmups 7 --cpu-model "$cpu"
+      - name: Run paired controls for empty, single, valid and dense calls
+        run: |
+          python .github/pr150-bench/run_controls.py "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/evidence/controls.json" | tee "$RUNNER_TEMP/evidence/controls.txt"
+      - name: Run alias and normalization controls
+        run: |
+          for control in records:alias json:alias records:normalize_mixed records:normalize_unchanged; do
+            route="${control%:*}"
+            case="${control#*:}"
+            for rows in 4096 65536; do
+              python benchmarks/run_phase_12.py --baseline "$RUNNER_TEMP/baseline" --candidate "$RUNNER_TEMP/candidate" --baseline-wheels "$RUNNER_TEMP/baseline-wheels" --candidate-wheels "$RUNNER_TEMP/candidate-wheels" --out "$RUNNER_TEMP/evidence/$route-$case-$rows.json" --route "$route" --case "$case" --rows "$rows" --processes 5 --warmups 7
             done
           done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: locality-${{ matrix.replicate }}
-          path: ${{ runner.temp }}/evidence
+          name: pr150-linux-x86-64-${{ matrix.replicate }}
+          path: |
+            ${{ runner.temp }}/evidence/
+            ${{ runner.temp }}/candidate-wheels/
           if-no-files-found: error
-          retention-days: 20
+          retention-days: 30
