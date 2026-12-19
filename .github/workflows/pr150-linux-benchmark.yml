@@ -36,8 +36,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/baseline-wheels" "$RUNNER_TEMP/candidate-wheels"
           {
             git rev-parse HEAD
-            git rev-parse 98a93fba2b55c793f1b1a13d41f1c020b4c68f49
-            git diff --exit-code 98a93fba2b55c793f1b1a13d41f1c020b4c68f49 HEAD -- Cargo.lock api python crates benchmarks tests
+            git rev-parse adc6eeaa80045903975c2f2f4c0fc5c312473002
+            git diff --exit-code adc6eeaa80045903975c2f2f4c0fc5c312473002 HEAD -- Cargo.lock api python crates benchmarks tests
             git rev-parse 'HEAD^{tree}'
             uname -a
             lscpu
@@ -85,6 +85,13 @@ jobs:
           cp "$d/previous-artifact/manifest.json" "$d/evidence/previous-manifest.json"
           python .github/pr150-bench/paired-records.py "$d/evidence/normalization-pairs.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/normalization-pairs.txt"
           python .github/pr150-bench/owned.py "$d/evidence/owned.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/owned.txt"
+      - name: Save the normalization measurements
+        uses: actions/upload-artifact@v4
+        with:
+          name: normalization-${{ matrix.replicate }}
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: error
+          retention-days: 30
       - name: Run the 29-case suite and separate RSS sweep
         run: |
           cpu=$(lscpu | awk -F ': *' '$1 == "Model name" { print $2; exit }')
