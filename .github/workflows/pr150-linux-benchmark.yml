@@ -86,15 +86,20 @@ jobs:
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl
           done
           PYTHONPATH="$d/candidate" python -m pytest -q tests/test_phase_13.py -k 'repeated_flat or large_unchanged or large_single or distinct_signed' --tb=short | tee "$d/evidence/tests.txt"
-      - name: Measure the unchanged, mixed and strict controls
+      - name: Compare list fill strategies
         run: |
           d="$RUNNER_TEMP"
-          python .github/pr150-bench/compare_allocations.py "$d/evidence/timing.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/timing.txt"
-          python .github/pr150-bench/owned.py "$d/evidence/owned.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/owned.txt"
+          for label in wrapper public; do
+            for variation in previous slots extend concat empty tail append sequence; do
+              location="$d/candidate"
+              if [[ "$variation" == previous ]]; then location="$d/previous"; fi
+              TRIAL="$variation" python -I -S .github/pr150-bench/shape.py "$location" "$label" "$variation" "$d/evidence/$label-$variation.json" | tee -a "$d/evidence/strategies.txt"
+            done
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: records-linux-${{ matrix.replicate }}
+          name: layout-${{ matrix.replicate }}
           path: ${{ runner.temp }}/evidence
           if-no-files-found: error
           retention-days: 20

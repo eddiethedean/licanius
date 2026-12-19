@@ -77,7 +77,7 @@ fn iterator_type(py: Python<'_>) -> PyResult<&Bound<'_, PyType>> {
 pub(super) fn extend(
     output: &Bound<'_, PyList>,
     template: &Bound<'_, PyDict>,
-    count: usize,
+    count: usize, version:&str,
 ) -> PyResult<()> {
     let py = output.py();
     let ty = iterator_type(py)?;
@@ -95,7 +95,12 @@ pub(super) fn extend(
         (*state).template = template.as_ptr();
         (*state).remaining = remaining;
     }
-    let result = output.call_method1(pyo3::intern!(py, "extend"), (&iter,));
+    let result=if version=="sequence"{
+        let list = unsafe { Bound::from_owned_ptr_or_err(py,ffi::PySequence_List(iter.as_ptr()))? };
+        output.call_method1("extend", (list,))
+    }else if version=="concat" || version=="empty" {
+        unsafe {Bound::from_owned_ptr_or_err(py,ffi::PySequence_InPlaceConcat(output.as_ptr(),iter.as_ptr()))}
+    }else{output.call_method1(pyo3::intern!(py,"extend"),(&iter,))};
     // SAFETY: iter still owns the payload and the GIL is held.
     unsafe {
         (*state).remaining = 0;
