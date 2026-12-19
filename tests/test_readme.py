@@ -13,6 +13,19 @@ def test_readme_python_examples(capsys):
     expected = (
         ("1 type_mismatch\n[{'order_id': 1, 'quantity': 2}, {'order_id': 2, 'quantity': 3}]", False),  # Readers
         ("1 1 quantity", False),  # Custom records reader
+        (
+            "\n".join(
+                [
+                    "invalid 3 3 True",
+                    "0 quantity lower_bound Value does not meet the lower bound.",
+                    "1 order_id type_mismatch Value has the wrong type.",
+                    "order_id type_mismatch 1",
+                    "quantity lower_bound 2",
+                    "True",
+                ]
+            ),
+            False,
+        ),  # Reports
         ("\n".join(["products[1].quantity lower_bound"] * 3), True),  # Nested records, JSON and Arrow
     )
     for number, (example, (output, uses_arrow)) in enumerate(zip(examples, expected, strict=True), start=1):
