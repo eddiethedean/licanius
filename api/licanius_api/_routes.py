@@ -450,6 +450,23 @@ class Prepared:
 _PREPARED_LIMIT = 32
 
 
+def _settings_key(settings: object) -> object:
+    """Settings as a hashable value: snapshot mappings compare by their items."""
+    try:
+        hash(settings)
+    except TypeError:
+        pass
+    else:
+        return settings
+    values = getattr(settings, "__dict__", None)
+    if type(values) is not dict:
+        return settings
+    return tuple(
+        (name, (MappingProxyType, tuple(value.items())) if type(value) is MappingProxyType else value)
+        for name, value in values.items()
+    )
+
+
 def cached_prepare(
     schema: CompiledSchema, adapter: AdapterName, settings: object, req: Request, single: bool,
     prepare: Callable[[], Prepared | UnsupportedReason],
@@ -460,7 +477,7 @@ def cached_prepare(
     so a reader called repeatedly skips planning. Unhashable settings are prepared
     each time. The cache keeps the most recent requests.
     """
-    key = (adapter, single, type(settings), settings, req)
+    key = (adapter, single, type(settings), _settings_key(settings), req)
     try:
         hash(key)
     except TypeError:
