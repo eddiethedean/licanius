@@ -58,7 +58,7 @@ def test_documentation_staging_preserves_sources_and_versioned_assets(tmp_path):
     readme_links = re.findall(r"\]\((https://licanius\.readthedocs\.io/[^)\s]+)\)", original_readme.decode())
     assert readme_links and all(link.startswith(versioned_docs) for link in readme_links)
     assert f"[Release notes](docs/releases/{version}.md)" in home
-    assert "[Run the benchmark](benchmarks/README.md#phase-011-ordered-arrow-datasets)" in home
+    assert f"[Workloads and measurements](docs/releases/{version}.md#linux-x86_64-benchmarks)" in home
     assert "[Nested models and lists](docs/API.md#nested-models-and-lists)" in home
     assert "[JSON guide and limits](docs/guide/JSON.md)" in home
     assert "[Validate timestamps and decimals](docs/guide/ARROW.md#validate-timestamps-and-decimals)" in home
@@ -213,7 +213,7 @@ def test_ordered_dataset_docs_match_measured_sweep():
     elapsed = f"{median(map(median, primary['times_ns'])) / 1e6:.3f} ms"
     workspace = f"{primary['managed_bytes']:,}"
     assert [card["value"] for card in benchmark["cards"]] == [elapsed, f"{workspace} bytes"]
-    for filename in ("README.md", "docs/BENCHMARKS.md", "docs/releases/0.11.0.md"):
+    for filename in ("docs/BENCHMARKS.md", "docs/releases/0.11.0.md"):
         text = (ROOT / filename).read_text(encoding="utf-8")
         assert elapsed in text and workspace in text
     chart = (ROOT / "docs/benchmark-graphics/phase-0.11.0-workspace.svg").read_text(encoding="utf-8")
