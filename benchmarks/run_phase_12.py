@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Compare the installed split candidate with the published 0.11 wheel."""
+"""Compare an installed candidate with a published baseline on matched workloads.
+
+The baseline may be a 0.11 or 0.12 wheel with schema-first methods. A 0.13 or later
+installation runs the same calls through its readers and is timed on the reader call alone.
+"""
 
 
 try:
-    from benchmarks._legacy_routes import legacy
+    from benchmarks._legacy_routes import legacy, pair_for, report_for
 except ImportError:  # Run as a script from the benchmarks directory.
-    from _legacy_routes import legacy
+    from _legacy_routes import legacy, pair_for, report_for
 import argparse
 import hashlib
 import json
@@ -173,13 +177,23 @@ def worker(args):
     started = perf_counter_ns()
     schema = model.compile(**declarations)
     compile_ns = perf_counter_ns() - started
-    call = getattr(schema, method)
+    if hasattr(schema, method):
+        # Schema-first releases before 0.13.
+        api = schema
+        call = getattr(schema, method)
+        convert = lambda result: result
+    else:
+        # Readers: time the public reader call and convert its report outside the timing.
+        api = legacy(schema)
+        call = getattr(legacy(schema, raw=True), method)
+        convert = (lambda result: pair_for(schema, result)) if output else (lambda result: report_for(schema, result))
     expected_prefix = expected[:CAP]
 
     output_bytes = None
 
     def verify(result):
         nonlocal output_bytes
+        result = convert(result)
         report, data = result if output else (result, None)
         require(report.rows_examined == count and report.error_count == len(expected), "scan counts differ")
         require(report.valid == (not expected) and report.truncated == (len(expected) > CAP), "scan status differs")
@@ -206,7 +220,7 @@ def worker(args):
     first, report = timed()
     prewarm = [timed()[0] for _ in range(PREWARM_CALLS)] if args.warmups else []
     warm = [timed()[0] for _ in range(args.warmups)]
-    plan = legacy(schema).estimate_workspace(mode=estimate_mode, max_errors=CAP, **estimate_options)
+    plan = api.estimate_workspace(mode=estimate_mode, max_errors=CAP, **estimate_options)
     require(report.managed_bytes == plan.required_bytes, "workspace estimate differs from execution")
     verify(call(source_for_call(), max_errors=CAP, memory_budget=plan.required_bytes, **options))
     try:
@@ -216,7 +230,7 @@ def worker(args):
     else:
         raise RuntimeError("one-byte-short budget was admitted")
     try:
-        legacy(schema).estimate_workspace(mode=estimate_mode, max_errors=sys.maxsize, **estimate_options)
+        api.estimate_workspace(mode=estimate_mode, max_errors=sys.maxsize, **estimate_options)
     except lc.InvalidOptionError:
         pass
     else:
