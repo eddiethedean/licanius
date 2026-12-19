@@ -2008,6 +2008,19 @@ def test_repeated_flat_normalization_materializes_only_after_exact_budget(monkey
     assert output is None and findings(report) == [(4095, "quantity", "lower_bound")]
 
 
+def test_exact_list_run_preserves_first_miss_and_tail_rows() -> None:
+    class Line(lc.ValidationModel):
+        qty: Annotated[lc.Int64, lc.Ge(1)]
+
+    rows = [{"qty": 3} for _ in range(1024)]
+    rows.extend(({"qty": "4"}, {"qty": 0}, {"qty": 1, "extra": 2}, {"qty": 2}))
+    for source in (rows, iter(rows)):
+        report, output = lc.records(source).normalize(Line, coerce=True)
+        assert output is None and report.error_count == 2
+        assert report.rows_examined == len(rows)
+        assert findings(report) == [(1025, "qty", "lower_bound"), (1026, None, "extra_field")]
+
+
 def test_scalar_run_cannot_reuse_a_check_for_an_equal_noncanonical_value() -> None:
     class Line(lc.ValidationModel):
         qty: int

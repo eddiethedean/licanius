@@ -643,88 +643,15 @@ impl<'a, 'py> ListNext<'a, 'py> {
         let item = unsafe { next(self.iterator.as_ptr()) };
         if item.is_null() {
             return match PyErr::take(py) {
-                Some(error) => Err(error),
-                None => Ok(None),
+                Some(error) if !error.is_instance_of::<pyo3::exceptions::PyStopIteration>(py) => {
+                    Err(error)
+                }
+                _ => Ok(None),
             };
         }
         // SAFETY: The iterator returned a non-null owned Python reference.
         Ok(Some(unsafe { Bound::from_owned_ptr(py, item) }))
     }
-}
-
-/// Validate an exact list against a prepared scalar rule. A repeated value
-/// still requires checking the whole dictionary and the key on every row.
-fn single_field_run<'py>(
-    config: &RowValidationConfig<'_>,
-    iterator: &mut Bound<'py, pyo3::types::PyIterator>,
-    start: usize,
-    limit: usize,
-    uniform: &mut Option<Bound<'py, PyAny>>,
-) -> PyResult<(usize, Option<Bound<'py, PyAny>>)> {
-    let py = iterator.py();
-    let key = config.field_keys[0].as_ptr();
-    let rule = config.row_rules[0];
-    let nullable = config.schema.fields()[0].nullable;
-    let mut iterator = ListNext::new(iterator);
-    let mut first: Option<Bound<'_, PyAny>> = None;
-    let mut second: Option<Bound<'_, PyAny>> = None;
-    let mut index = start;
-    while index < limit {
-        if index.is_multiple_of(1024) {
-            py.check_signals()?;
-        }
-        let Some(row) = iterator.next()? else {
-            break;
-        };
-        let Ok(dict) = row.cast_exact::<PyDict>() else {
-            return Ok((index, Some(row)));
-        };
-        let valid = with_critical_section(dict, || {
-            if dict.len() != 1 {
-                return false;
-            }
-            let mut position = 0;
-            let mut name = std::ptr::null_mut();
-            let mut value = std::ptr::null_mut();
-            // SAFETY: The exact dictionary is live and locked. The borrowed
-            // pointers remain valid through this check without Python calls
-            // that could mutate the dictionary.
-            if unsafe { ffi::PyDict_Next(dict.as_ptr(), &mut position, &mut name, &mut value) } == 0
-                || name != key
-            {
-                return false;
-            }
-            if first.as_ref().is_some_and(|v| v.as_ptr() == value)
-                || second.as_ref().is_some_and(|v| v.as_ptr() == value)
-            {
-                return true;
-            }
-            // SAFETY: The dictionary owns the value and stays locked while
-            // the prepared rule inspects exact immutable scalars.
-            let value = unsafe { pyo3::Borrowed::from_ptr(py, value) };
-            let valid = if value.is_none() {
-                nullable
-            } else {
-                rule.check_prepared::<false>(&value) == Some(None)
-            };
-            if valid && second.is_none() {
-                if first.is_none() {
-                    first = Some(value.to_owned());
-                } else {
-                    second = Some(value.to_owned());
-                }
-            }
-            valid
-        });
-        if !valid {
-            return Ok((index, Some(row)));
-        }
-        index += 1;
-    }
-    if start == 0 && second.is_none() {
-        *uniform = first;
-    }
-    Ok((index, None))
 }
 
 /// Consume a run of exact, valid list entries in declaration order. Return
@@ -739,10 +666,12 @@ fn valid_run<'py>(
     staging: Option<&Bound<'py, PyList>>,
     uniform: &mut Option<Bound<'py, PyAny>>,
 ) -> PyResult<(usize, Option<Bound<'py, PyAny>>)> {
-    if staging.is_none() && config.field_keys.len() == 1 {
-        return single_field_run(config, source, start, limit, uniform);
-    }
     let py = source.py();
+    let mut source = ListNext::new(source);
+    let single = match (config.field_keys, config.row_rules) {
+        ([key], [rule]) => Some((key.as_ptr(), *rule, config.schema.fields()[0].nullable)),
+        _ => None,
+    };
     // A single fixed rule can reuse its first two successful immutable
     // values by identity. Keep strong references only within this run.
     let mut first: Option<Bound<'_, PyAny>> = None;
@@ -751,7 +680,7 @@ fn valid_run<'py>(
         if index.is_multiple_of(1024) {
             py.check_signals()?;
         }
-        let Some(row) = source.next().transpose()? else {
+        let Some(row) = source.next()? else {
             if start == 0 && second.is_none() {
                 *uniform = first;
             }
@@ -760,7 +689,7 @@ fn valid_run<'py>(
         let Ok(dict) = row.cast_exact::<PyDict>() else {
             return Ok((index, Some(row)));
         };
-        let valid = if let ([key], [rule]) = (config.field_keys, config.row_rules) {
+        let valid = if let Some((key, rule, nullable)) = single {
             with_critical_section(dict, || {
                 if dict.len() != 1 {
                     return false;
@@ -772,7 +701,7 @@ fn valid_run<'py>(
                 // and alive. Neither borrowed pointer escapes the lock.
                 if unsafe { ffi::PyDict_Next(dict.as_ptr(), &mut position, &mut name, &mut value) }
                     == 0
-                    || name != key.as_ptr()
+                    || name != key
                 {
                     return false;
                 }
@@ -787,7 +716,7 @@ fn valid_run<'py>(
                 // references to the two retained values between rows.
                 let value = unsafe { pyo3::Borrowed::from_ptr(py, value) };
                 let valid = if value.is_none() {
-                    config.schema.fields()[0].nullable
+                    nullable
                 } else {
                     rule.check_prepared::<false>(&value) == Some(None)
                 };
