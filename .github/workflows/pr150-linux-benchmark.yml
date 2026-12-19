@@ -36,8 +36,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/baseline-wheels" "$RUNNER_TEMP/candidate-wheels"
           {
             git rev-parse HEAD
-            git rev-parse ffb841cf84562fb3b4d434ea4a9c4eea032c8031
-            git diff --exit-code ffb841cf84562fb3b4d434ea4a9c4eea032c8031 HEAD -- api python crates benchmarks
+            git rev-parse fc1b8ff575d0bb9fd9fd4af8644f30a175f69677
+            git diff --exit-code fc1b8ff575d0bb9fd9fd4af8644f30a175f69677 HEAD -- api python crates benchmarks
             git rev-parse 'HEAD^{tree}'
             uname -a
             lscpu
