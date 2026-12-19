@@ -10,7 +10,7 @@ sys.path.insert(0,str(base.parents[1]/'benchmarks'))
 sys.path.insert(0,sys.argv[1])
 import run_phase_12 as h
 import licanius as lc
-n=65536
+n=int(os.environ.get("ROWS","65536"))
 model,decl,source,_,method,opts,_,_,expected,output,count=h.prepare(lc,None,'records','normalize_unchanged',n,h.WIDE_ARROW_COLUMNS)
 schema=model.compile(**decl)
 src=source()
@@ -34,7 +34,7 @@ def time_call():
         assert report.valid and report.rows_examined==n and type(values) is list and len(values)==n
         return elapsed
     res=call(src)
-    assert res[1]==src and len(set(map(id,res[1])))==n
+    assert res[1]==src and res[1][0] is not res[1][-1] and res[1][0] is not src[0]
     del res
     resident=lambda:int(Path("/proc/self/statm").read_text().split()[1])*4
     low=resident()

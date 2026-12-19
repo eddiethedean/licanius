@@ -85,21 +85,23 @@ jobs:
           for build in baseline candidate; do
             python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl
           done
-          PYTHONPATH="$d/candidate" python -m pytest -q tests/test_phase_13.py -k 'repeated_flat or large_unchanged or large_single or distinct_signed' --tb=short | tee "$d/evidence/tests.txt"
+          SIZE=32 PYTHONPATH="$d/candidate" python -m pytest -q tests/test_phase_13.py -k 'repeated_flat or large_unchanged or large_single or distinct_signed' --tb=short | tee "$d/evidence/tests.txt"
       - name: Compare list fill strategies
         run: |
           d="$RUNNER_TEMP"
-          for label in wrapper public; do
-            for variation in previous slots slots-4096 slots-8192 extend extend-1024 extend-4096 extend-8192 extend-12288 extend-16384 empty empty-4096 empty-8192 append-8192; do
+          for n in 65536 4096; do
+            for k in previous.32 concat-12288.32 concat-12288.30 concat-12288.29 concat-12288.28 concat-12288.27 concat-12288.26 concat-12288.23 concat-12288.20 concat-12288.18 second-12288.32 second-12288.28 concat-12288.0 concat-8192.32 concat-4096.32 concat-16384.32; do
+              variation="${k%.*}"
+              layout="${k#*.}"
               location="$d/candidate"
               if [[ "$variation" == previous ]]; then location="$d/previous"; fi
-              TRIAL="$variation" python -I -S .github/pr150-bench/shape.py "$location" "$label" "$variation" "$d/evidence/$label-$variation.json" | tee -a "$d/evidence/strategies.txt"
+              ROWS="$n" SIZE="$layout" TRIAL="$variation" python -I -S .github/pr150-bench/shape.py "$location" wrapper "$k" "$d/evidence/$n-$k.json" | tee -a "$d/evidence/$n.txt"
             done
           done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: spread-${{ matrix.replicate }}
+          name: template-${{ matrix.replicate }}
           path: ${{ runner.temp }}/evidence
           if-no-files-found: error
           retention-days: 20

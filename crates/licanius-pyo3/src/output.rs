@@ -65,28 +65,30 @@ pub fn repeat_flat_record<'py>(
     };
     let output = if version=="slots" {private_list(py,count)?}else{PyList::empty(py)};
 
-    let (template, start) = if count >= SHARED_KEYS_MIN_ROWS {
+    let initial = std::env::var("SIZE").unwrap().parse::<usize>().unwrap();
+    let (template, start) = if initial>0 {
         // Fill a few instances so CPython can settle the size of its shared
         // key layout. Every dictionary goes into the returned list.
         let row_type = py
             .get_type::<PyType>()
             .call1(("_NormalizedRow", (), PyDict::new(py)))?
             .cast_into_exact::<PyType>()?;
-        for _index in 0..SHARED_KEYS_INITIAL_ROWS {
+        for _index in 0..initial {
             let row = instance_dict(&row_type, key, value)?;
             if version == "slots" { output.set_item(_index,row)?; } else {output.append(row)?;}
         }
         (
             output
-                .get_item(SHARED_KEYS_INITIAL_ROWS - 1)?
+                .get_item(initial - 1)?
                 .cast_into_exact::<PyDict>()?,
-            SHARED_KEYS_INITIAL_ROWS,
+            initial,
         )
     } else {
         let template = PyDict::new(py);
         template.set_item(key, value)?;
         (template, 0)
     };
+    let template = if version=="second" { template.copy()? } else { template };
     match version.as_str() {
         "append" => for i in start..count { if i%1024==0 {py.check_signals()?;} output.append(template.copy()?)?; },
         "slots" => for i in start..count { if i%1024==0 {py.check_signals()?;} output.set_item(i,template.copy()?)?; },
