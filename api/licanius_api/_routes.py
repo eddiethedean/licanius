@@ -11,12 +11,14 @@ the same native kernels and merge the name findings into one report.
 from __future__ import annotations
 
 from functools import cache as _memo
+from functools import lru_cache
 import json as _json
 import math
 import sys
 from importlib import import_module
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import repeat
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -183,6 +185,20 @@ def _reason(adapter: str, operation: ValidationOperation, feature: str,
 
 def effective_formats(root: StructBinding, overrides: Mapping[tuple[str, ...], object] | None) -> dict[tuple[str, ...], object]:
     """Merge reader overrides with model defaults, keyed by Python paths."""
+    if not overrides:
+        return dict(_model_formats(root))
+    return _merged_formats(root, overrides)
+
+
+@lru_cache(maxsize=64)
+def _model_formats(root: StructBinding) -> Mapping[tuple[str, ...], object]:
+    """The formats a model declares; bindings are immutable, so one walk serves every call."""
+    return MappingProxyType(_merged_formats(root, None))
+
+
+def _merged_formats(
+    root: StructBinding, overrides: Mapping[tuple[str, ...], object] | None,
+) -> dict[tuple[str, ...], object]:
     formats: dict[tuple[str, ...], object] = {}
 
     def walk(struct: StructBinding, prefix: tuple[str, ...], depth: int) -> None:
@@ -335,7 +351,7 @@ def _merged_report(
     operation: ValidationOperation, raw: RawData, translator: Translator, request: Request,
     workers: int, findings: _Findings | None,
 ) -> ValidationReport:
-    native = [translator.issue(item) for item in raw.issues]
+    native = translator.issues(raw.issues)
     count = raw.count
     summary = translator.summary(raw.summary) if raw.summary is not None else None
     if findings is not None and (findings.total or findings.suppressed_total):
@@ -832,6 +848,14 @@ def _pyarrow() -> object:
     return pyarrow
 
 
+@lru_cache(maxsize=64)
+def _active_keys(root: StructBinding, mode: WireMode) -> tuple[frozenset[str], tuple[str, ...], tuple[str, ...]]:
+    """Active Python names, then the active names and their keys in field order."""
+    names = tuple(binding.name for binding in root.active)
+    return frozenset(names), names, tuple(binding.key(mode) for binding in root.active)
+
+
+@lru_cache(maxsize=64)
 def _arrow_names_supported(root: StructBinding) -> tuple[str | int, ...] | None:
     """Return the first nested path that needs canonical renaming, if any."""
     def nested(struct: StructBinding, path: tuple[str | int, ...]) -> tuple[str | int, ...] | None:
@@ -1036,17 +1060,18 @@ def prepare_arrow(
     if req.coerce:
         if not text:
             raise InvalidOptionError("coerce=True on an Arrow reader requires text_sources")
-        selected = []
-        for name in text:
-            binding = root.by_name.get(name)
-            if binding is None or not binding.active:
-                raise InvalidOptionError("unknown text source field")
-        for binding in root.active:
-            descriptor = text.get(binding.name)
-            if descriptor is not None:
-                # Settings snapshot the descriptor classes; the adapter takes layout names.
-                selected.append((binding.key(mode), "LargeUtf8" if descriptor is LargeUtf8 else "Utf8"))
-        layouts = tuple(selected)
+        names, ordered_names, ordered_keys = _active_keys(root, mode)
+        if not names.issuperset(text):
+            raise InvalidOptionError("unknown text source field")
+        # Settings snapshot the descriptor classes; the adapter takes layout
+        # names, in field order. Wide schemas name thousands of columns.
+        descriptors = list(map(text.get, ordered_names))
+        keys: Iterable[str] = ordered_keys
+        if None in descriptors:
+            keys = [key for key, descriptor in zip(ordered_keys, descriptors) if descriptor is not None]
+            descriptors = [descriptor for descriptor in descriptors if descriptor is not None]
+        large = {LargeUtf8: "LargeUtf8"}
+        layouts = tuple(zip(keys, map(large.get, descriptors, repeat("Utf8"))))
     ordered = bool(schema._dataset_rules)
     common = {"max_errors": req.cap, "memory_budget": req.budget}
     if metadata:

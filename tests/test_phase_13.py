@@ -873,3 +873,88 @@ def test_native_output_copier_matches_the_python_cost_model(monkeypatch: pytest.
                 with pytest.raises(lc.LimitExceededError):
                     build(names, total - 1, native, single)
     assert native_output["items"][1] == {"Label": "ünï", "weight": 2.5}  # type: ignore[index]
+
+
+def test_bounded_output_skips_values_only_when_the_bound_fits() -> None:
+    import decimal
+
+    import licanius_records._provider as provider
+    from licanius_api import _output
+
+    class Inner(lc.ValidationModel):
+        when: lc.Date32
+        amount: float | None
+
+    class Bounded(lc.ValidationModel):
+        qty: Annotated[lc.Int64, lc.Ge(1)]
+        inner: Inner | None
+
+    class Grows(lc.ValidationModel):
+        qty: int
+        note: str
+
+    def builder(limit: int, *, fresh: bool = False, sources: list[object] | None = None) -> _output.Builder:
+        return _output.Builder("direct", "python", _output.OutputBudget(limit), fresh=fresh, sources=sources)
+
+    bounded = Bounded.compile()._binding
+    grows = Grows.compile()._binding
+    per_record = builder(0)._bound(bounded)
+    assert per_record is not None
+    assert builder(0)._bound(grows) is None
+
+    import datetime as dt
+
+    rows: list[object] = [{"qty": 3, "inner": {"when": dt.date(2026, 1, 2), "amount": None}}, {"qty": 4, "inner": None}]
+    most = _output.LIST_BASE + len(rows) * (_output.LIST_ITEM + per_record)
+    exact = builder(2**62)
+    exact_output = exact.records([dict(row) for row in rows], bounded)  # type: ignore[call-overload]
+    assert exact.budget.used < most
+
+    # Fresh records are kept as they are when every record's bound fits.
+    fresh_rows = [dict(row) for row in rows]  # type: ignore[call-overload]
+    kept = builder(most, fresh=True)
+    assert kept.records(fresh_rows, bounded) is fresh_rows
+    assert kept.budget.used == most
+    # Under the bound, each value is charged exactly, so the exact total still fits.
+    tight = builder(exact.budget.used, fresh=True)
+    assert tight.records([dict(row) for row in rows], bounded) == exact_output  # type: ignore[call-overload]
+    assert tight.budget.used == exact.budget.used
+    with pytest.raises(lc.LimitExceededError):
+        builder(exact.budget.used - 1, fresh=True).records([dict(row) for row in rows], bounded)  # type: ignore[call-overload]
+
+    # A record that is its own source is copied even when the bound fits.
+    flat_rows: list[object] = [{"qty": 1, "inner": None}, {"qty": 2, "inner": None}]
+    output = [{"qty": 1, "inner": None}, flat_rows[1]]
+    built = builder(2**62, sources=flat_rows).records(output, bounded)
+    assert built == flat_rows and built is not output
+    assert all(row is not source for row, source in zip(built, flat_rows))
+    # The native hook takes the bound only when asked.
+    assert provider.build_output(
+        output, ("struct", (("qty", "qty", None), ("inner", "inner", None))), 2**62, 0, decimal.Decimal, False,
+        False, None, None,
+    ) is not None
+
+
+def test_flat_output_charges_surrogate_text_like_python(monkeypatch: pytest.MonkeyPatch) -> None:
+    import licanius_records._provider  # noqa: F401
+    from licanius_api import _output
+
+    class Flat(lc.ValidationModel):
+        qty: int
+        note: str
+
+    root = Flat.compile()._binding
+    rows: list[object] = [{"qty": 1, "note": "a\ud800"}, {"qty": 2, "note": "ü"}, {"note": "keys out of order", "qty": 3}]
+
+    def used(native: bool) -> int:
+        if not native:
+            monkeypatch.setattr(_output, "_native_build", lambda: None)
+        try:
+            builder = _output.Builder("direct", "python", _output.OutputBudget(2**62), fresh=True)
+            output = builder.records([dict(row) for row in rows], root)  # type: ignore[call-overload]
+            assert [list(row) for row in output] == [["qty", "note"]] * 3
+            return builder.budget.used
+        finally:
+            monkeypatch.undo()
+
+    assert used(True) == used(False)

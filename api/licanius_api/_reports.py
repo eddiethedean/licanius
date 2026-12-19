@@ -160,20 +160,15 @@ class ValidationIssue:
 
     @classmethod
     def _from_shared(cls, shared: tuple[object, ...], row: int | None, description: object) -> ValidationIssue:
-        issue = object.__new__(cls)
-        setter = object.__setattr__
-        setter(issue, "_shared", shared)
-        setter(issue, "_row", row)
-        setter(issue, "_description", description)
-        return issue
+        return _new_issue(shared, row, description)
 
     @property
     def scope(self) -> DiagnosticScope:
-        return cast(DiagnosticScope, self._shared[0])
+        return self._shared[0]  # type: ignore[return-value]
 
     @property
     def code(self) -> DiagnosticCode:
-        return cast(DiagnosticCode, self._shared[1])
+        return self._shared[1]  # type: ignore[return-value]
 
     @property
     def row(self) -> int | None:
@@ -181,47 +176,47 @@ class ValidationIssue:
 
     @property
     def field(self) -> str | None:
-        return cast("str | None", self._shared[3])
+        return self._shared[3]  # type: ignore[return-value]
 
     @property
     def field_index(self) -> int | None:
-        return cast("int | None", self._shared[4])
+        return self._shared[4]  # type: ignore[return-value]
 
     @property
     def path(self) -> tuple[str | int, ...]:
-        return cast("tuple[str | int, ...]", self._shared[5])
+        return self._shared[5]  # type: ignore[return-value]
 
     @property
     def path_truncated(self) -> bool:
-        return cast(bool, self._shared[6])
+        return self._shared[6]  # type: ignore[return-value]
 
     @property
     def rule_id(self) -> str | None:
-        return cast("str | None", self._shared[7])
+        return self._shared[7]  # type: ignore[return-value]
 
     @property
     def component(self) -> str | None:
-        return cast("str | None", self._shared[8])
+        return self._shared[8]  # type: ignore[return-value]
 
     @property
     def expected_type(self) -> str | None:
-        return cast("str | None", self._shared[9])
+        return self._shared[9]  # type: ignore[return-value]
 
     @property
     def actual_type(self) -> str | None:
-        return cast("str | None", self._shared[10])
+        return self._shared[10]  # type: ignore[return-value]
 
     @property
     def source_name(self) -> str | None:
-        return cast("str | None", self._shared[11])
+        return self._shared[11]  # type: ignore[return-value]
 
     @property
     def source_index(self) -> int | None:
-        return cast("int | None", self._shared[12])
+        return self._shared[12]  # type: ignore[return-value]
 
     @property
     def annotation_alias(self) -> str | None:
-        return cast("str | None", self._shared[13])
+        return self._shared[13]  # type: ignore[return-value]
 
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError("ValidationIssue instances are immutable")
@@ -267,6 +262,24 @@ class ValidationIssue:
         from ._messages import issue_text
 
         return issue_text(self)
+
+
+_SLOTS = vars(ValidationIssue)
+_SHARED = _SLOTS["_shared"].__set__
+_ROW = _SLOTS["_row"].__set__
+_DESCRIPTION = _SLOTS["_description"].__set__
+del _SLOTS
+
+
+def _new_issue(
+    shared: tuple[object, ...], row: int | None, description: object, _new: object = object.__new__,
+) -> ValidationIssue:
+    """Build one issue from a shared template; issue lists build many."""
+    issue: ValidationIssue = _new(ValidationIssue)  # type: ignore[operator]
+    _SHARED(issue, shared)
+    _ROW(issue, row)
+    _DESCRIPTION(issue, description)
+    return issue
 
 
 def _restore_issue(values: tuple[object, ...], description: object) -> ValidationIssue:
@@ -522,7 +535,7 @@ def _check_sample(
     if type(errors) is not tuple or len(errors) != min(count, cap):
         _protocol("retained issues must equal min(error_count, max_errors)")
     for issue in errors:
-        if type(issue) is not ValidationIssue or SCOPE_STAGES[issue.scope] is not stage:
+        if type(issue) is not ValidationIssue or SCOPE_STAGES[issue._shared[0]] is not stage:  # type: ignore[index]
             _protocol("retained issue scope does not match the report stage")
 
 

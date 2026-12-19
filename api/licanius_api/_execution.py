@@ -12,11 +12,14 @@ from ._errors import (
     LimitExceededError, MemoryBudgetError, ProducerError, SchemaError, UnsupportedInputError,
 )
 from ._generated import DIAGNOSTIC_USES, DiagnosticCode, DiagnosticScope, ValidationOperation
+from ._reports import _new_issue
 from ._reports import (
     ExecutionStats, FailureCount, UnsupportedReason, ValidationIssue, ValidationReport, WorkspaceUsage,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from ._compiled import StructBinding, WireMode
     from ._messages import RuleDescription
 
@@ -310,7 +313,23 @@ class Translator:
             if len(self._templates) < _TEMPLATE_LIMIT:
                 self._templates[key] = built._shared, built._description
             return built
-        return ValidationIssue._from_shared(template[0], cast(int, item[0]) + row_offset, template[1])
+        return _new_issue(template[0], item[0] + row_offset, template[1])  # type: ignore[operator]
+
+    def issues(self, items: Iterable[tuple[object, ...]]) -> list[ValidationIssue]:
+        """Translate a whole diagnostic prefix; the same as ``issue`` per item."""
+        templates = self._templates
+        output: list[ValidationIssue] = []
+        append = output.append
+        for item in items:
+            try:
+                template = templates.get(item[1:])
+            except TypeError:
+                template = None
+            if template is None:
+                append(self.issue(item))
+            else:
+                append(_new_issue(template[0], item[0], template[1]))  # type: ignore[arg-type]
+        return output
 
     def _issue(self, item: tuple[object, ...], row_offset: int) -> ValidationIssue:
         row, index, name, code_text = item[:4]
@@ -433,7 +452,7 @@ def data_report(
     operation: ValidationOperation, raw: RawData, translator: Translator, *, cap: int,
     summarize: bool, workers: int, limit: int,
 ) -> ValidationReport:
-    issues = tuple(translator.issue(item) for item in raw.issues)
+    issues = tuple(translator.issues(raw.issues))
     summary = translator.summary(raw.summary) if raw.summary is not None else None
     if summarize and summary is None:
         _invalid("summary missing")

@@ -4,6 +4,7 @@
 //! apply the same deterministic cost model, so a ceiling trips at the same record.
 
 use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
 
@@ -112,35 +113,139 @@ fn text_bytes(value: &Bound<'_, PyString>) -> PyResult<u64> {
     }
 }
 
-fn scalar_cost(value: &Bound<'_, PyAny>, decimal: &Bound<'_, PyType>) -> PyResult<u64> {
-    if value.is_none()
-        || value.is_exact_instance_of::<PyBool>()
-        || value.is_exact_instance_of::<PyInt>()
-        || value.is_exact_instance_of::<PyFloat>()
-    {
-        return Ok(SMALL_SCALAR);
-    }
-    if let Ok(text) = value.cast_exact::<PyString>() {
-        return Ok(TEXT_BASE + text_bytes(text)?);
-    }
-    if let Ok(data) = value.cast_exact::<PyBytes>() {
-        return Ok(TEXT_BASE + data.as_bytes().len() as u64);
-    }
-    if value.get_type().is(decimal) {
-        return Ok(DECIMAL);
-    }
-    // Dates, times, durations, intervals and other exact temporal values.
-    Ok(TEMPORAL)
+/// The exact types the cost model names, compared by identity.
+struct Types {
+    int: *mut ffi::PyTypeObject,
+    float: *mut ffi::PyTypeObject,
+    boolean: *mut ffi::PyTypeObject,
+    text: *mut ffi::PyTypeObject,
+    bytes: *mut ffi::PyTypeObject,
+    decimal: *mut ffi::PyTypeObject,
 }
 
-struct Copier<'a, 'py> {
+impl Types {
+    fn new(py: Python<'_>, decimal: &Bound<'_, PyType>) -> Self {
+        Self {
+            int: py.get_type::<PyInt>().as_type_ptr(),
+            float: py.get_type::<PyFloat>().as_type_ptr(),
+            boolean: py.get_type::<PyBool>().as_type_ptr(),
+            text: py.get_type::<PyString>().as_type_ptr(),
+            bytes: py.get_type::<PyBytes>().as_type_ptr(),
+            decimal: decimal.as_type_ptr(),
+        }
+    }
+
+    fn scalar_cost(&self, value: &Bound<'_, PyAny>) -> PyResult<u64> {
+        if value.is_none() {
+            return Ok(SMALL_SCALAR);
+        }
+        let kind = value.get_type_ptr();
+        if kind == self.int || kind == self.float || kind == self.boolean {
+            return Ok(SMALL_SCALAR);
+        }
+        if kind == self.text {
+            return Ok(TEXT_BASE + text_bytes(value.cast_exact::<PyString>()?)?);
+        }
+        if kind == self.bytes {
+            return Ok(TEXT_BASE + value.cast_exact::<PyBytes>()?.as_bytes().len() as u64);
+        }
+        if kind == self.decimal {
+            return Ok(DECIMAL);
+        }
+        // Dates, times, durations, intervals and other exact temporal values.
+        Ok(TEMPORAL)
+    }
+}
+
+impl Types {
+    /// The cost of a borrowed scalar, or `None` for text without a UTF-8 form.
+    ///
+    /// # Safety
+    ///
+    /// `value` must be a live object, Python must be attached, and the caller
+    /// must hold a reference that keeps it alive for the call.
+    #[allow(unsafe_code)]
+    unsafe fn raw_scalar_cost(&self, value: *mut ffi::PyObject) -> Option<u64> {
+        // SAFETY: the caller guarantees a live object; reading its type is always valid.
+        let kind = unsafe { ffi::Py_TYPE(value) };
+        // SAFETY: Py_None returns the immortal None singleton without side effects.
+        if value == unsafe { ffi::Py_None() }
+            || kind == self.int
+            || kind == self.float
+            || kind == self.boolean
+        {
+            return Some(SMALL_SCALAR);
+        }
+        if kind == self.text {
+            let mut size: ffi::Py_ssize_t = 0;
+            // SAFETY: an exact str; the call caches and returns its UTF-8 form, or
+            // fails with UnicodeEncodeError for lone surrogates.
+            if unsafe { ffi::PyUnicode_AsUTF8AndSize(value, &mut size) }.is_null() {
+                // SAFETY: Python is attached and the error was just raised by this call.
+                unsafe { ffi::PyErr_Clear() };
+                return None;
+            }
+            return Some(TEXT_BASE + size as u64);
+        }
+        if kind == self.bytes {
+            // SAFETY: an exact bytes object; its size never fails.
+            return Some(TEXT_BASE + unsafe { ffi::PyBytes_Size(value) } as u64);
+        }
+        if kind == self.decimal {
+            return Some(DECIMAL);
+        }
+        Some(TEMPORAL)
+    }
+
+    /// The whole charge of a record of scalars keyed exactly as `fields`, in order.
+    ///
+    /// `None` sends the record through the general path, which reports the
+    /// reason or charges what this one cannot, such as text with lone surrogates.
+    /// The charges are all positive, so one charge of the total crosses the
+    /// ceiling exactly when the per-value charges would.
+    #[allow(unsafe_code)]
+    fn flat_record_cost(&self, record: &Bound<'_, PyAny>, fields: &[Field<'_>]) -> Option<u64> {
+        let record = record.cast_exact::<PyDict>().ok()?;
+        if record.len() != fields.len() {
+            return None;
+        }
+        let mut total = DICT_BASE;
+        let mut position: ffi::Py_ssize_t = 0;
+        for field in fields {
+            let mut key = std::ptr::null_mut();
+            let mut value = std::ptr::null_mut();
+            // SAFETY: `record` is a live exact dict held by the caller and Python is
+            // attached. The borrowed key and value stay valid because nothing below
+            // runs Python code or changes the dict.
+            if unsafe { ffi::PyDict_Next(record.as_ptr(), &mut position, &mut key, &mut value) }
+                == 0
+            {
+                return None;
+            }
+            let wire = field.wire.as_ptr();
+            // SAFETY: `key` is a live borrowed object; an exact str compared with an
+            // exact str neither runs Python code nor raises.
+            if key != wire
+                && (unsafe { ffi::Py_TYPE(key) } != self.text
+                    || unsafe { ffi::PyUnicode_Compare(key, wire) } != 0)
+            {
+                return None;
+            }
+            // SAFETY: `value` is a live object borrowed from the dict held above.
+            total += field.cost + unsafe { self.raw_scalar_cost(value) }?;
+        }
+        Some(total)
+    }
+}
+
+struct Copier {
     budget: Budget,
-    decimal: &'a Bound<'py, PyType>,
+    types: Types,
     /// False when the values are already fresh and keyed for output: charge them only.
     copy: bool,
 }
 
-impl<'py> Copier<'_, 'py> {
+impl<'py> Copier {
     fn value(
         &mut self,
         value: &Bound<'py, PyAny>,
@@ -174,7 +279,7 @@ impl<'py> Copier<'_, 'py> {
                 Ok(output.into_any())
             }
             Node::Scalar => {
-                self.budget.charge(scalar_cost(value, self.decimal)?)?;
+                self.budget.charge(self.types.scalar_cost(value)?)?;
                 Ok(value.clone())
             }
         }
@@ -199,6 +304,11 @@ impl<'py> Copier<'_, 'py> {
                     break;
                 }
                 self.budget.charge(field.cost)?;
+                if let Node::Scalar = field.node {
+                    // A kept scalar is the record's own value.
+                    self.budget.charge(self.types.scalar_cost(&item)?)?;
+                    continue;
+                }
                 let kept = self.value(&item, &field.node)?;
                 if !kept.is(&item) {
                     record.set_item(&key, kept)?;
@@ -221,6 +331,24 @@ impl<'py> Copier<'_, 'py> {
     }
 }
 
+/// Whether any output record is the input record at the same position.
+#[allow(unsafe_code)]
+fn shares_a_record(rows: &Bound<'_, PyList>, sources: &Bound<'_, PyList>) -> bool {
+    if rows.is(sources) || rows.len() != sources.len() {
+        return true;
+    }
+    (0..rows.len()).any(|index| {
+        let index = index as ffi::Py_ssize_t;
+        // SAFETY: both are live exact lists held by the caller and the index is in
+        // range for both; PyList_GetItem returns borrowed references and nothing
+        // here runs Python code, so the pointers are only compared.
+        unsafe {
+            ffi::PyList_GetItem(rows.as_ptr(), index)
+                == ffi::PyList_GetItem(sources.as_ptr(), index)
+        }
+    })
+}
+
 /// Copy one record (`single`) or a list of records under `limit` bytes, starting from `used`.
 ///
 /// With `copy=False` the caller owns fresh values whose keys already match the
@@ -228,9 +356,15 @@ impl<'py> Copier<'_, 'py> {
 /// record with other keys is still copied. `sources` names the input records
 /// for a flat plan: an output record that is its own input record is copied.
 ///
+/// `bound` is the most one record can cost under this plan, given by the caller
+/// only when every value position holds a validated scalar of a type that costs
+/// at most a fixed amount. When the bound for every record fits under the
+/// ceiling, fresh records are kept without visiting their values and the bound
+/// is charged. Otherwise each value is charged exactly.
+///
 /// Returns `(output, used)`, or `None` when the ceiling is crossed.
 #[pyfunction]
-#[pyo3(signature = (values, plan, limit, used, decimal, single, copy=true, sources=None))]
+#[pyo3(signature = (values, plan, limit, used, decimal, single, copy=true, sources=None, bound=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn build_output<'py>(
     values: &Bound<'py, PyAny>,
@@ -241,14 +375,33 @@ pub fn build_output<'py>(
     single: bool,
     copy: bool,
     sources: Option<&Bound<'py, PyList>>,
+    bound: Option<u64>,
 ) -> PyResult<Option<(Bound<'py, PyAny>, u64)>> {
+    if !copy
+        && !single
+        && let Some(bound) = bound
+        && let Ok(rows) = values.cast_exact::<PyList>()
+    {
+        let count = rows.len() as u64;
+        let most = bound
+            .checked_add(LIST_ITEM)
+            .and_then(|each| each.checked_mul(count))
+            .and_then(|all| all.checked_add(LIST_BASE))
+            .and_then(|all| all.checked_add(used));
+        if let Some(most) = most
+            && most <= limit
+            && !sources.is_some_and(|sources| shares_a_record(rows, sources))
+        {
+            return Ok(Some((values.clone(), most)));
+        }
+    }
     let node = parse(plan, 0)?;
     let Node::Struct(fields) = &node else {
         return Err(PyValueError::new_err("output plan root must be a struct"));
     };
     let mut copier = Copier {
         budget: Budget { limit, used },
-        decimal,
+        types: Types::new(values.py(), decimal),
         copy,
     };
     let built = if single {
@@ -268,26 +421,37 @@ pub fn build_output<'py>(
                     );
                 }
                 // A new list: the kernel can return the caller's own list.
-                let output = PyList::empty(values.py());
+                let mut output = Vec::with_capacity(rows.len());
                 let mut originals = sources.map(|sources| sources.iter());
+                let flat = fields
+                    .iter()
+                    .all(|field| matches!(field.node, Node::Scalar));
                 for row in rows.iter() {
                     // A record the kernel passed through unchanged is the caller's own: copy it.
                     let shared = match originals.as_mut().and_then(Iterator::next) {
                         Some(original) => original.is(&row),
                         None => false,
                     };
+                    if flat
+                        && !shared
+                        && let Some(cost) = copier.types.flat_record_cost(&row, fields)
+                    {
+                        copier.budget.charge(cost)?;
+                        output.push(row.cast_into_exact::<PyDict>().map_err(PyErr::from)?);
+                        continue;
+                    }
                     copier.copy = shared;
                     let kept = copier.structure(&row, fields);
                     copier.copy = false;
-                    output.append(kept?)?;
+                    output.push(kept?);
                 }
-                return Ok(output.into_any());
+                return Ok(PyList::new(values.py(), output)?.into_any());
             }
-            let output = PyList::empty(values.py());
+            let mut output = Vec::with_capacity(rows.len());
             for row in rows.iter() {
-                output.append(copier.structure(&row, fields)?)?;
+                output.push(copier.structure(&row, fields)?);
             }
-            Ok(output.into_any())
+            Ok(PyList::new(values.py(), output)?.into_any())
         })()
     };
     match built {
