@@ -300,6 +300,7 @@ Save and reuse a compiled validation schema across deployments. Build on the res
 - **14A — artifact parity and loading limits.** Use installed artifacts to verify round trips of compiled declarations, exact type parameters, accepted inputs, exact counts and capped findings. Exercise the library loader directly with encoded and nested schemas in scope, malformed or unsupported artifacts, byte and depth limits, and exact-fit and one-byte-short workspace budgets. Verify checked allocation during parsing and compilation and failure without a partial schema. Load the same supported artifact in records-only and full installations. Distinguish unknown declarations at load time from an installed adapter lacking a capability at execution. Report loading and validation costs separately.
 - **14B — shared fixture.** Export the [shared-order-model artifact](docs/CONTRACT.md#portable-contracts-014) using the installed 0.14 release. Retain the exact bytes and hash, exporter version, Arrow fixtures and independent expected results for 15D. Apply U1–U9.
 - **14C — runtime compiler parity and limits.** Verify equivalent class, runtime and loaded scalar declarations agree on acceptance, exact counts, capped order and managed validation reservations. Exercise checked compile-time allocation through the direct compiler with exact-fit and one-byte-short workspace budgets, as in 14A for artifact loading. Verify that budget failure returns no partial plan and that a retry with sufficient workspace succeeds. Check repeated plan reuse and rejection of duplicate names, invalid or unsupported descriptors and oversized metadata before source access.
+- **14D — columns reader.** Ship `lc.columns()` for one mapping of column names to equal-length sequences as the native `licanius-columns` adapter, required by the `licanius` facade. Meet gates C1–C6 of the [columns reader plan](docs/phases/columns-reader.md), including transposition parity with records and a columns-only install. [ADR-047](docs/DECISIONS.md#adr-047--2026-12-19--ship-the-columns-reader-in-014)
 
 ## 0.15.0 — Node.js Arrow validation
 
@@ -391,6 +392,12 @@ These are separate, unnumbered proposals. Assign versions when their plans are a
 - **[Collection builders for custom decoders](docs/phases/decoder-builders.md).** After evaluating custom decoders and their limits, compare nested packet parsing with and without optional list and dictionary builders. Verify shared sibling limits, duplicate rejection before dispatch, snapshot ownership, typed results and failure cleanup. Measure the added cost against ordinary Python collections. This work is independent of 0.13.
 - **[Ordered dataset rules on records and JSON](docs/phases/record-dataset-rules.md).** Run `Monotonic`, `SequenceStep` and group rules on records and JSON with the same findings as strict Arrow. Moved out of 0.13 by ADR-046.
 - **[Exact summaries on every reader](docs/phases/exact-summaries.md).** Add exact summaries on JSON and embedded JSON in records, the counter and checkpoint optimizations, and the evidence-based decision on a default-on summary. Moved out of 0.13 by ADR-046.
+- **[JSON Lines reader](docs/phases/ndjson-reader.md).** Add `lc.ndjson()` to the JSON wheel for newline-delimited objects from bytes or one-pass chunks. A malformed line is a row finding, and scratch is bounded by one line.
+- **[Tuples reader](docs/phases/tuples-reader.md).** Add `lc.tuples(rows, header=...)` to the records wheel for positional rows such as DB-API cursors, with arity findings per row.
+- **[Objects reader](docs/phases/objects-reader.md).** Add `lc.objects()` to the records wheel for dataclass, attrs and `NamedTuple` instances, reading declared fields from instance storage without running user code.
+- **[CSV reader](docs/phases/csv-reader.md).** Add the native `licanius-csv` adapter under `licanius[csv]` with RFC 4180 parsing, explicit null tokens and the shared text conversion grammar. Tracks [#86](https://github.com/eddiethedean/licanius/issues/86).
+- **[Parquet reader](docs/phases/parquet-reader.md).** Add `lc.parquet()` to the Arrow package as a thin `ArrowReader` over `pyarrow.parquet`, with footer-only schema checks and decoding limited to model columns.
+- **[DataFrame sources](docs/phases/dataframe-sources.md).** Certify Polars, pandas and DuckDB as `lc.arrow` producers, read immutable frames more than once and document their exported Arrow types.
 - **[Adapter extensions](docs/phases/adapter-extensions.md).** Evaluate additional token, host representation and physical constraints within adapter model families.
 
 ## Planned validation follow-ups
@@ -415,7 +422,7 @@ Define source and physical representations, error paths and counts, managed work
 
 ## Explicitly deferred / research queue
 
-Deferred topics include GPU, persistent validation attestations or trusted statistics skipping, distributed execution, implicit coercion/repair, schema inference, monitoring/dashboards, custom Python callbacks in hot native paths, and comprehensive free-threaded CPython support. New scope needs an ADR, revised phase gate and reproducible evidence.
+Deferred readers: Avro and ORC. Revisit ORC as a thin Arrow reader like [Parquet](docs/phases/parquet-reader.md) once that ships, and Avro when a native decoder or a supported Arrow route exists. Deferred topics include GPU, persistent validation attestations or trusted statistics skipping, distributed execution, implicit coercion/repair, schema inference, monitoring/dashboards, custom Python callbacks in hot native paths, and comprehensive free-threaded CPython support. New scope needs an ADR, revised phase gate and reproducible evidence.
 
 ## Next work
 

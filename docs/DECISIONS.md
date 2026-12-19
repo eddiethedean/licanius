@@ -58,8 +58,17 @@ Accepted here means an initial design direction, not a claim of implemented beha
 | ADR-044 | accepted for planning | Reserve 0.13 for the breaking reader-first Python API and move subsequent phases to 0.14–0.19. |
 | ADR-045 | accepted for planning | Set the 0.13 package graph, protocol, report invariants, resource defaults and evidence rules. |
 | ADR-046 | accepted for planning | Narrow 0.13 to the reader API, move ordered rules on records and JSON and exact summaries to follow-ups, and adopt exact-key aliases with Python-name output. |
+| ADR-047 | accepted for planning | Ship the columns reader as a required native adapter in 0.14. |
 
 The project license and 0.1 Windows ARM64 support boundary are decided. The PyPI publishing secret and protected tag creation settings have been verified under ADR-026; the `v0.2.0` tag workflow published successfully and exact artifacts were independently verified. Deferred decisions remain gates only at their target phase.
+
+### ADR-047 — 2026-12-19 — Ship the columns reader in 0.14
+
+- **Context.** Python callers often hold one mapping of column names to equal-length sequences. Without a reader they transpose it into row dicts or build an Arrow table first. The [columns reader plan](phases/columns-reader.md) adds `lc.columns()` as a new native adapter that the facade requires.
+- **Options.** Leave it as an unversioned follow-up, add it to 0.13, or ship it in 0.14 beside portable contracts.
+- **Decision.** The owner chose 0.14. Add `licanius-columns` as a required dependency of `licanius` beside `licanius-api` and `licanius-records`. Unequal column lengths raise `ColumnLengthError` before any cell is read. Column name findings are schema scope. Row indices match records on the transposed rows.
+- **Consequences.** 0.14 gains gate 14D, a new PyPI distribution, eight more native wheels and one more source distribution. Contract loading is checked in a columns-only installation. 0.13 scope is unchanged. Phases 0.15–0.19 keep their numbers.
+- **Evidence.** Planning only. All 0.14 gates remain pending.
 
 ### ADR-046 — 2026-12-18 — Narrow phase 0.13 to the reader API
 
