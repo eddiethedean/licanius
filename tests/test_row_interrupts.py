@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from licanius import UInt64, ValidationModel
+from licanius import UInt64, ValidationModel, records
 
 
 class Event(ValidationModel):
@@ -25,6 +25,51 @@ def test_native_row_scan_observes_keyboard_interrupt(coerce_output):
         capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(not hasattr(signal, "ITIMER_VIRTUAL"), reason="requires a POSIX CPU timer")
+def test_interrupt_during_unchanged_output_releases_every_copy():
+    result = subprocess.run(
+        [sys.executable, __file__, "unchanged"], capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def interrupt_unchanged_output():
+    class Line(ValidationModel):
+        qty: int
+
+    schema = Line.compile()
+    qty = int("1125899906842641")
+    source = {"qty": qty}
+    count = 1_000_000
+    reader = records([source] * count)
+    original = sys.getrefcount(qty)
+    copied = []
+
+    def interrupt(_signum, _frame):
+        # Wait until the validated value is held by output dictionaries.
+        # The scan itself holds only a constant number of references.
+        extra = sys.getrefcount(qty) - original
+        if 64 < extra < count:
+            signal.setitimer(signal.ITIMER_VIRTUAL, 0)
+            copied.append(extra)
+            raise KeyboardInterrupt
+
+    handler = signal.signal(signal.SIGVTALRM, interrupt)
+    try:
+        signal.setitimer(signal.ITIMER_VIRTUAL, 0.001, 0.001)
+        reader.normalize(schema, coerce=True)
+    except KeyboardInterrupt:
+        pass
+    else:
+        raise AssertionError("output materialization did not observe the interrupt")
+    finally:
+        signal.setitimer(signal.ITIMER_VIRTUAL, 0)
+        signal.signal(signal.SIGVTALRM, handler)
+    assert copied and sys.getrefcount(qty) == original
+    assert source == {"qty": qty}
+    assert reader.validate(schema).valid
 
 
 def run_interrupt_check(coerce_output):
@@ -76,4 +121,7 @@ def run_interrupt_check(coerce_output):
 
 
 if __name__ == "__main__":
-    run_interrupt_check(coerce_output=sys.argv[1] == "output")
+    if sys.argv[1] == "unchanged":
+        interrupt_unchanged_output()
+    else:
+        run_interrupt_check(coerce_output=sys.argv[1] == "output")

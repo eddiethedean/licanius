@@ -77,7 +77,7 @@ fn iterator_type(py: Python<'_>) -> PyResult<&Bound<'_, PyType>> {
 pub(super) fn extend(
     output: &Bound<'_, PyList>,
     template: &Bound<'_, PyDict>,
-    count: usize, version:&str,
+    count: usize,
 ) -> PyResult<()> {
     let py = output.py();
     let ty = iterator_type(py)?;
@@ -95,20 +95,41 @@ pub(super) fn extend(
         (*state).template = template.as_ptr();
         (*state).remaining = remaining;
     }
-    let result=if version=="sequence"{
-        let list = unsafe { Bound::from_owned_ptr_or_err(py,ffi::PySequence_List(iter.as_ptr()))? };
-        output.call_method1("extend", (list,))
-    }else if version=="concat" || version=="empty" {
-        unsafe {Bound::from_owned_ptr_or_err(py,ffi::PySequence_InPlaceConcat(output.as_ptr(),iter.as_ptr()))}
-    }else{output.call_method1(pyo3::intern!(py,"extend"),(&iter,))};
-    // SAFETY: iter still owns the payload and the GIL is held.
+    // SAFETY: both arguments are held for the entire call. An exact list
+    // consumes the iterator synchronously and returns a new reference to
+    // itself. This keeps the partially built result private on failure.
+    let result = unsafe { ffi::PySequence_InPlaceConcat(output.as_ptr(), iter.as_ptr()) };
+    // SAFETY: iter still owns the payload and the GIL is held. Disarm it
+    // before converting a pending exception or handing the list back.
     unsafe {
         (*state).remaining = 0;
         (*state).template = ptr::null_mut();
+        Bound::from_owned_ptr_or_err(py, result)?;
     }
-    result?;
     if output.len() != expected {
         return Err(internal_error("incomplete normalized record list"));
+    }
+    Ok(())
+}
+
+/// CPython releases list items back to front. If the first dictionaries
+/// freed all came from the same allocation block, later calls can repeatedly
+/// fault in fresh pages. Put a few evenly spaced copies at the tail. Only
+/// uniform rows with identical key and value objects are interchangeable.
+/// No references survive the call and correctness is allocator independent.
+pub(super) fn distribute_tail(rows: &Bound<'_, PyList>) -> PyResult<()> {
+    const BLOCK: usize = 12 * 1024;
+    const MAX_SWAPS: usize = 8;
+    let n = rows.len();
+    if n <= BLOCK {
+        return Ok(());
+    }
+    let stride = BLOCK.max(n.div_ceil(MAX_SWAPS));
+    for (offset, index) in (stride / 2..n).step_by(stride).enumerate() {
+        let other = n - 1 - offset;
+        let saved = rows.get_item(index)?;
+        rows.set_item(index, rows.get_item(other)?)?;
+        rows.set_item(other, saved)?;
     }
     Ok(())
 }

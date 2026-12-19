@@ -17,14 +17,14 @@ result = {"platform": platform.platform(), "python": sys.version, "cases": {}}
 orders = list(permutations(sites))
 orders = [order for i, order in enumerate(orders)
           if len(sites) <= 3 or i % 2 == 0]
-for case, sizes in (("normalize_unchanged", (4096, 65536)), ("normalize_mixed", (4096,)),
+for case, sizes in (("normalize_unchanged", (65536, 4096)), ("normalize_mixed", (4096,)),
                     ("valid", (4096,)), ("dense", (4096,))):
     for size in sizes:
         measurements = {site: [] for site in sites}
         result["cases"][f"{case}.{size}"] = measurements
         for order in orders:
             for key in order:
-                measurements[key].append(bench.measure(sites[key], "records", case, size, 19))
+                measurements[key].append(bench.measure(sites[key], "records", case, size, 31))
             destination.write_text(json.dumps(result, indent=2) + "\n")
         old, prev = [list(map(lambda row: median(row["warm_ns"]), measurements[k])) for k in ("baseline","previous")]
         for key, runs in measurements.items():

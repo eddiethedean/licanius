@@ -23,7 +23,7 @@ const SHARED_KEYS_INITIAL_ROWS: usize = 32;
 #[allow(unsafe_code)]
 mod copies;
 
-/// Materialize a validated uniform prefix after the complete output fits.
+/// Materialize a fully validated uniform list after the complete output fits.
 /// The supplied key and value are independently owned immutable scalars.
 pub fn repeat_flat_record<'py>(
     key: &Bound<'py, PyString>,
@@ -48,59 +48,49 @@ pub fn repeat_flat_record<'py>(
         return Ok(None);
     }
     let py = value.py();
-    let trial = std::env::var("TRIAL").unwrap_or_default();
-    let (name,step) = trial.split_once('-').unwrap_or((&trial,"0"));
-    let version = name.to_owned();
-    let stride:usize = step.parse().unwrap();
-    let spread=|rows:&Bound<'py,PyList>| -> PyResult<()> {
-        if stride>0 && count>stride {
-            for (i,index) in (stride/2..count).step_by(stride).enumerate(){
-                let other=count-1-i;
-                let saved=rows.get_item(index)?;
-                rows.set_item(index,rows.get_item(other)?)?;
-                rows.set_item(other,saved)?;
-            }
-        }
-        Ok(())
+    let output = if cfg!(Py_GIL_DISABLED) {
+        private_list(py, count)?
+    } else {
+        PyList::empty(py)
     };
-    let output = if version=="slots" {private_list(py,count)?}else{PyList::empty(py)};
-
-    let initial = std::env::var("SIZE").unwrap().parse::<usize>().unwrap();
-    let (template, start) = if initial>0 {
+    let (template, start) = if count >= SHARED_KEYS_MIN_ROWS {
         // Fill a few instances so CPython can settle the size of its shared
         // key layout. Every dictionary goes into the returned list.
         let row_type = py
             .get_type::<PyType>()
             .call1(("_NormalizedRow", (), PyDict::new(py)))?
             .cast_into_exact::<PyType>()?;
-        for _index in 0..initial {
+        for index in 0..SHARED_KEYS_INITIAL_ROWS {
             let row = instance_dict(&row_type, key, value)?;
-            if version == "slots" { output.set_item(_index,row)?; } else {output.append(row)?;}
+            if cfg!(Py_GIL_DISABLED) {
+                output.set_item(index, row)?;
+            } else {
+                output.append(row)?;
+            }
         }
         (
             output
-                .get_item(initial - 1)?
+                .get_item(SHARED_KEYS_INITIAL_ROWS - 1)?
                 .cast_into_exact::<PyDict>()?,
-            initial,
+            SHARED_KEYS_INITIAL_ROWS,
         )
     } else {
         let template = PyDict::new(py);
         template.set_item(key, value)?;
         (template, 0)
     };
-    let template = if version=="second" { template.copy()? } else { template };
-    match version.as_str() {
-        "append" => for i in start..count { if i%1024==0 {py.check_signals()?;} output.append(template.copy()?)?; },
-        "slots" => for i in start..count { if i%1024==0 {py.check_signals()?;} output.set_item(i,template.copy()?)?; },
-        "sequence"|"tail"|"empty" => {
-            let out = PyList::empty(py);
-            copies::extend(&out, &template, if version=="tail" {count-start}else{count}, &version)?;
-            if version=="tail"{out.call_method1("extend",(output,))?;}
-            spread(&out)?;return Ok(Some(out.unbind()))
-        }
-        _=>copies::extend(&output, &template, count-start, &version)?,
+    #[cfg(not(Py_GIL_DISABLED))]
+    {
+        copies::extend(&output, &template, count - start)?;
+        copies::distribute_tail(&output)?;
     }
-    spread(&output)?;
+    #[cfg(Py_GIL_DISABLED)]
+    for index in start..count {
+        if index.is_multiple_of(1024) {
+            py.check_signals()?;
+        }
+        output.set_item(index, template.copy()?)?;
+    }
     Ok(Some(output.unbind()))
 }
 
