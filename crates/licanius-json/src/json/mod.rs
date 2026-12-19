@@ -94,6 +94,8 @@ pub(super) struct JsonOptions {
     pub(super) max_rows: Option<usize>,
     pub(super) coerce: bool,
     pub(super) output: bool,
+    /// Ceiling on the least accounted output, checked as the output grows.
+    pub(super) max_output_bytes: Option<usize>,
     pub(super) large_string_cache: bool,
 }
 
@@ -180,7 +182,7 @@ pub(super) fn validate(
     }
     let mut output = options
         .output
-        .then(|| output::JsonOutputBuilder::new(py, plan.output_capacity))
+        .then(|| output::JsonOutputBuilder::new(py, plan.output_capacity, options.max_output_bytes))
         .transpose()
         .map_err(|_| memory_budget_error(py, required, options.memory_budget))?;
     let output_bytes = output
@@ -307,11 +309,13 @@ fn normalize_nested<const SLOTS: usize>(
             py,
             &declaration.python_names,
             output::NestedOutputCache::<SLOTS>::new(),
+            output::OutputCharge::new(options.max_output_bytes),
         ),
         coerce: options.coerce,
         max_rows: options.max_rows,
         output: Some(PyList::empty(py)),
     };
+    scanner.builder.start();
     let result = scanner.scan();
     let output = scanner.output.map(Bound::unbind);
     result.map_err(|error| map_scan_error(py, error, signal, options.memory_budget, |err| err))?;

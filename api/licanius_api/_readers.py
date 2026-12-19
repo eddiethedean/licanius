@@ -116,7 +116,7 @@ class BaseReader(Generic[SourceT, OutputT]):
                 return True
             return state.passes > 0 and not self.reusable
 
-    def _acquire(self, state: _State, managed: bool) -> None:
+    def _acquire(self, state: _State, managed: bool, start_pass: bool = False) -> None:
         self._bound_settings()
         with state.lock:
             if state.phase != "closed":
@@ -138,12 +138,26 @@ class BaseReader(Generic[SourceT, OutputT]):
             state.poisoned = False
             state.opened = True
             state.managed = managed
-            state.phase = "open"
+            # An automatic pass claims the reader as it opens, so no other
+            # caller can start a pass on a source this call will close.
+            if start_pass:
+                state.passes = 1
+                state.phase = "busy"
+            else:
+                state.phase = "open"
 
-    def _release(self, state: _State, exc: tuple[Any, Any, Any] = (None, None, None)) -> bool | None:
+    def _release(
+        self, state: _State, exc: tuple[Any, Any, Any] = (None, None, None), *, claimed: bool = False,
+    ) -> bool | None:
+        """Close the source once. ``claimed`` means the caller already moved the reader to closing."""
         with state.lock:
+            if not claimed:
+                if state.phase in ("closed", "closing"):
+                    return None
+                if state.phase != "open":
+                    raise ReaderStateError("the reader is busy")
+                state.phase = "closing"
             manager = state.manager
-            state.phase = "closing"
         try:
             if manager is not None:
                 return manager.__exit__(*exc)
@@ -162,7 +176,7 @@ class BaseReader(Generic[SourceT, OutputT]):
     def close(self) -> None:
         state = _state(self)
         with state.lock:
-            if state.phase == "closed":
+            if state.phase in ("closed", "closing"):
                 return
             if state.phase != "open":
                 raise ReaderStateError("the reader is busy")
@@ -194,9 +208,9 @@ class BaseReader(Generic[SourceT, OutputT]):
         with state.lock:
             phase = state.phase
         if phase == "closed":
-            self._acquire(state, False)
+            self._acquire(state, False, start_pass=True)
             automatic = True
-        try:
+        else:
             with state.lock:
                 if state.phase == "busy":
                     raise ReaderStateError("overlapping operations on one reader")
@@ -208,32 +222,41 @@ class BaseReader(Generic[SourceT, OutputT]):
                     raise ReaderExhaustedError("the reader's single pass is spent")
                 state.passes += 1
                 state.phase = "busy"
-                source = state.source
-            try:
-                return run(self._pass_source(source))
-            except LicaniusError as error:
-                if isinstance(error, _ProducerErrors):
-                    with state.lock:
-                        state.poisoned = True
-                raise
-            except BaseException:
+        source = state.source
+        try:
+            return run(self._pass_source(source))
+        except LicaniusError as error:
+            if isinstance(error, _ProducerErrors):
                 with state.lock:
                     state.poisoned = True
-                raise
-            finally:
-                with state.lock:
-                    if state.phase == "busy":
-                        state.phase = "open"
-        except BaseException as error:
             if automatic:
-                try:
-                    self._release(state, (type(error), error, error.__traceback__))
-                except BaseException as cleanup:
-                    raise cleanup from error
+                self._finish_automatic(state, error)
+            raise
+        except BaseException as error:
+            with state.lock:
+                state.poisoned = True
+            if automatic:
+                self._finish_automatic(state, error)
             raise
         finally:
-            if automatic and state.phase != "closed":
-                self._release(state)
+            with state.lock:
+                if state.phase == "busy":
+                    # An automatic pass goes straight to closing, so another
+                    # caller never sees an open reader it is about to close.
+                    state.phase = "closing" if automatic else "open"
+            if automatic and state.phase == "closing":
+                self._release(state, claimed=True)
+
+    def _finish_automatic(self, state: _State, error: BaseException) -> None:
+        """Close an automatically opened source with the pass's exception."""
+        with state.lock:
+            if state.phase != "busy":
+                return
+            state.phase = "closing"
+        try:
+            self._release(state, (type(error), error, error.__traceback__), claimed=True)
+        except BaseException as cleanup:
+            raise cleanup from error
 
     def _pass_source(self, source: object) -> object:
         return source

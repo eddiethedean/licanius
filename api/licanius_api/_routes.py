@@ -10,6 +10,8 @@ the same native kernels and merge the name findings into one report.
 
 from __future__ import annotations
 
+import json as _json
+import math
 import sys
 from importlib import import_module
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -515,6 +517,11 @@ def prepare_records(
             rows = _take_rows(cast(Iterable[object], source), row_limit)
         findings: _Findings | None = None
         failure: list[BaseException] = []
+        # The output limit, once crossed. Findings in the records read so far
+        # take precedence: a list is validated in full, and a one-pass source
+        # stops at the record that crossed the limit.
+        limited: list[LimitExceededError] = []
+        pullable = type(source) is not list
         if mode == "canonical":
             canon = Canonicalizer(root, formats)
             findings = _Findings(req.cap)
@@ -549,13 +556,19 @@ def prepare_records(
                     if building:
                         try:
                             built.append(builder.record_growth(row, root))
-                        except (LimitExceededError, MemoryError) as error:
+                        except LimitExceededError as error:
+                            limited.append(error)
+                            building = False
+                            built.clear()
+                        except MemoryError as error:
                             failure.append(error)
                             raise
                         except Exception:
                             building = False
                             built.clear()
                     yield row
+                    if limited and pullable:
+                        return
 
             rows = provisional(rows)
         if charging:
@@ -569,13 +582,18 @@ def prepare_records(
                 if estimating:
                     try:
                         least.coerced_growth(row, root)
-                    except (LimitExceededError, MemoryError):
+                    except LimitExceededError as error:
+                        limited.append(error)
+                        estimating = False
+                    except MemoryError:
                         raise
                     except Exception:
                         # A record the builder cannot shape is invalid; the
                         # kernel reports it.
                         estimating = False
                 taken.append(row)
+                if limited:
+                    break
             rows = taken
         if normalize and req.coerce:
             execute = _native(schema, mode, adapter, "coerce", {**coerce_options, "max_errors": cap})
@@ -588,6 +606,8 @@ def prepare_records(
             report = _merged_report(op, raw, translator, req, 1, findings)
             if not report.valid:
                 return report, None
+            if limited:
+                raise limited[0]
             values = cast(list[object], output)
         else:
             # A direct scan lets the native kernel reserve workspace before the
@@ -608,6 +628,8 @@ def prepare_records(
                 return report
             if not report.valid:
                 return report, None
+            if limited:
+                raise limited[0]
             if growing:
                 if not building:
                     raise TypeError("the output builder rejected a record the kernel accepted")
@@ -665,7 +687,10 @@ def prepare_json(schema: CompiledSchema, settings: object, req: Request) -> Prep
     nested = schema._wire(mode).description.nested_tree is not None
     cache = bool(getattr(settings, "large_string_cache", False)) and nested and normalize
     validate_options = {"max_errors": req.cap, "memory_budget": req.budget, "max_rows": row_limit, "coerce": req.coerce}
-    coerce_options = {"max_errors": req.cap, "memory_budget": req.budget, "max_rows": row_limit, "large_string_cache": cache}
+    # The kernel checks the least output it builds against the ceiling, so a
+    # large result stops before it is complete; the copy below is exact.
+    coerce_options = {"max_errors": req.cap, "memory_budget": req.budget, "max_rows": row_limit,
+                      "large_string_cache": cache, "max_output_bytes": req.max_output_bytes}
     check = _native(schema, mode, adapter, "validate", validate_options)
     if isinstance(check, _Rejected):
         return _reason(adapter, op, check.feature, check.path, check.rule_id)
@@ -1198,6 +1223,8 @@ def prepare_arrow(
         failure: list[BaseException] = []
         arrow_schema: object = None
         names: _ArrowBinding | None = None
+        limited: list[LimitExceededError] = []
+        original = source
         if rebind or normalize and not req.coerce:
             # Check the input-independent workspace before acquiring a batch.
             _check_budget(estimate, req.budget)
@@ -1214,9 +1241,12 @@ def prepare_arrow(
                     renamed = renamed_schema(pa, arrow_schema, bound_names)
                     report = metadata_report(renamed, extra, replaced, bound_names.source_names, text=text_layouts)
                     return (report, None) if normalize else report
-                if any(arrow_schema.field(index).name != name  # type: ignore[attr-defined]
-                       for index, name in zip(bound_names.indices, bound_names.names)):
-                    # Accepted spellings are renamed to native names batch by batch.
+                if len(bound_names.indices) != len(arrow_schema) or any(  # type: ignore[arg-type]
+                    arrow_schema.field(index).name != name  # type: ignore[attr-defined]
+                    for index, name in zip(bound_names.indices, bound_names.names)
+                ):
+                    # Accepted spellings are renamed to native names, and ignored
+                    # or excluded columns dropped, batch by batch.
                     names = bound_names
                     source_names = names.source_names
                     tr = translator(source_names)
@@ -1230,13 +1260,18 @@ def prepare_arrow(
                 positions = {arrow_schema.field(index).name: index for index in range(len(arrow_schema))}  # type: ignore[arg-type, attr-defined]
                 charged = [positions[key] for key in (b.key(mode) for b in root.active) if key in positions]
 
+            # In-memory tables are validated in full once the output limit is
+            # crossed, so findings take precedence; a stream stops at the batch
+            # that crossed it.
+            pullable = not isinstance(original, (pa.Table, pa.RecordBatch))  # type: ignore[attr-defined]
+
             def batches() -> Iterator[object]:
                 for batch in reader:  # type: ignore[attr-defined]
                     if names is not None:
                         batch = pa.RecordBatch.from_arrays(  # type: ignore[attr-defined]
                             [batch.column(index) for index in names.indices], names=names.names,
                         )
-                    if retained is not None and output_budget is not None:
+                    if retained is not None and output_budget is not None and not limited:
                         # Charge the columns the projected output keeps before retaining them.
                         try:
                             output_budget.charge(arrow_batch_cost(pa.RecordBatch.from_arrays(  # type: ignore[attr-defined]
@@ -1244,10 +1279,13 @@ def prepare_arrow(
                                 names=[batch.schema.field(index).name for index in charged],
                             )))
                         except LimitExceededError as error:
-                            failure.append(error)
-                            raise
-                        retained.append(batch)
+                            limited.append(error)
+                            retained.clear()
+                        else:
+                            retained.append(batch)
                     yield batch
+                    if limited and pullable:
+                        return
 
             if names is not None or retained is not None:
                 source = pa.RecordBatchReader.from_batches(arrow_schema, batches())  # type: ignore[attr-defined]
@@ -1281,6 +1319,8 @@ def prepare_arrow(
             return report
         if not report.valid:
             return report, None
+        if limited:
+            raise limited[0]
         assert retained is not None
         pa = _pyarrow()
         table = pa.Table.from_batches(retained, schema=arrow_schema)  # type: ignore[attr-defined]
@@ -1312,16 +1352,77 @@ def unsupported_result(req: Request, reason: UnsupportedReason, workers: int = 1
 _ = SchemaError
 
 
-def run_settings_row(schema: object, provider: object, row: dict[str, object]) -> tuple[str | None, str | None]:
-    """Check one settings row with the native scalar rules; return the first failure."""
-    del provider
+def run_settings_row(schema: object, row: dict[str, object]) -> tuple[str | None, str | None]:
+    """Check one settings row with the native scalar rules; return the first failure.
+
+    Settings work with any one adapter installed: records checks the row
+    directly, Arrow checks a one-row table when PyArrow is present, and JSON
+    checks its encoding. Values JSON cannot carry fall through to the others.
+    """
     compiled = cast(CompiledSchema, schema)
-    execute = _native(compiled, "direct", "records", "validate_one",
-                      {"max_errors": 1, "memory_budget": 1 << 20, "coerce": False, "summarize": False})
-    if isinstance(execute, _Rejected):
-        raise InvalidOptionError(f"settings constraint is unsupported: {execute.feature}")
-    raw = check_data(_call(execute, row), 1, 1)
-    if not raw.count:
-        return None, None
-    issue = Translator(compiled._binding, "direct").issue(raw.issues[0])
-    return issue.code.value, issue.field
+    missing: ImportError | None = None
+    adapters: tuple[AdapterName, ...] = ("records", "arrow", "json")
+    for adapter in adapters:
+        try:
+            _providers.adapter_for(adapter)
+            data = _settings_source(adapter, compiled, row)
+        except ImportError as error:
+            missing = missing or error
+            continue
+        if data is None:
+            continue
+        if isinstance(data, tuple):
+            return data
+        operation = "validate_one" if adapter == "records" else "validate"
+        options: dict[str, object] = {"max_errors": 1, "memory_budget": 1 << 26}
+        if adapter == "records":
+            options.update(coerce=False, summarize=False)
+        elif adapter == "arrow":
+            options.update(max_batches=None, workers=1, summarize=False)
+        else:
+            options.update(max_rows=None, coerce=False)
+        execute = _native(compiled, "direct", adapter, operation, options)
+        if isinstance(execute, _Rejected):
+            raise InvalidOptionError(f"settings constraint is unsupported: {execute.feature}")
+        raw = check_data(_call(execute, data), 1, 1)
+        if not raw.count:
+            return None, None
+        issue = Translator(compiled._binding, "direct").issue(raw.issues[0])
+        return issue.code.value, issue.field
+    raise ImportError(
+        "checking these settings constraints needs licanius-records, PyArrow with "
+        "licanius-arrow, or licanius-json for values JSON can carry"
+    ) from missing
+
+
+def _settings_source(adapter: str, compiled: CompiledSchema, row: dict[str, object]) -> object:
+    """Encode one settings row for an adapter, or None when it cannot carry it.
+
+    A tuple is a failure found while encoding, reported as the kernel would.
+    """
+    if adapter == "records":
+        return row
+    for name, value in row.items():
+        # Records reports these before any rule; other sources cannot carry them.
+        if type(value) is float and not math.isfinite(value):
+            return ("non_finite", name)
+        if type(value) is str:
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                return ("invalid_unicode", name)
+    if adapter == "arrow":
+        pa = import_module("pyarrow")
+        types = {"Int64": pa.int64(), "Float64": pa.float64(), "Utf8": pa.string(), "Bool": pa.bool_(),
+                 "Binary": pa.binary()}
+        columns = {}
+        for declaration in compiled._wire("direct").description.fields:
+            name, primitive = declaration[0], declaration[1]
+            kind = types.get(primitive)
+            if kind is None:
+                return None
+            columns[name] = pa.array([row[name]], type=kind)
+        return pa.table(columns)
+    if any(type(value) is bytes for value in row.values()):
+        return None
+    return _json.dumps([row], ensure_ascii=True, allow_nan=False).encode("ascii")

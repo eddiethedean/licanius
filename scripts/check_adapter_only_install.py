@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+from typing import Annotated
+
+import licanius_api
 
 
 def main() -> None:
@@ -25,6 +28,7 @@ def main() -> None:
         quantity: lc.Field = lc.Int64().where(lc.Gt(0))
 
     plan = Order.compile()
+    check_settings(lc, adapter)
     if adapter == "records":
         import licanius_records
 
@@ -44,6 +48,31 @@ def main() -> None:
     if [(e.row, e.field, e.code) for e in report.errors] != [(0, "quantity", "lower_bound")]:
         raise SystemExit(f"unexpected {adapter}-only report: {report!r}")
     print(f"{adapter}-only install validated {plan!r}")
+
+
+def check_settings(lc: object, adapter: str) -> None:
+    """Constrained settings check with this adapter alone (Arrow needs PyArrow)."""
+    base = {"records": "RecordsSettings", "json": "JsonSettings", "arrow": "ArrowSettings"}[adapter]
+
+    class Tuned(getattr(lc, base)):  # type: ignore[misc]
+        batch: Annotated[int, licanius_api.Gt(0)] = 1
+
+    if adapter == "arrow":
+        try:
+            Tuned()
+        except ImportError as error:
+            if "PyArrow" not in str(error):
+                raise
+            return
+        raise SystemExit("constrained Arrow settings checked without PyArrow or another adapter")
+    Tuned(batch=2)
+    try:
+        Tuned(batch=0)
+    except lc.InvalidOptionError as error:  # type: ignore[attr-defined]
+        if "lower_bound" not in str(error):
+            raise
+    else:
+        raise SystemExit(f"{adapter}-only settings accepted a failing constraint")
 
 
 if __name__ == "__main__":

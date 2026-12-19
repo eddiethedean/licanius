@@ -127,12 +127,14 @@ impl JsonPlan {
                 coerce,
                 output: false,
                 large_string_cache: false,
+                max_output_bytes: None,
             },
         )
         .map(|(report, _)| report)
     }
 
-    #[pyo3(signature = (source, *, max_errors=100, memory_budget=67_108_864, max_rows=None, large_string_cache=false))]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (source, *, max_errors=100, memory_budget=67_108_864, max_rows=None, large_string_cache=false, max_output_bytes=None))]
     fn coerce_json(
         &self,
         source: &Bound<'_, PyAny>,
@@ -140,6 +142,7 @@ impl JsonPlan {
         memory_budget: usize,
         max_rows: Option<usize>,
         large_string_cache: bool,
+        max_output_bytes: Option<usize>,
     ) -> PyResult<(Py<PyTuple>, Option<Py<PyList>>)> {
         validate_count(max_errors)?;
         if large_string_cache && !self.has_nested_schema {
@@ -157,6 +160,7 @@ impl JsonPlan {
                 coerce: true,
                 output: true,
                 large_string_cache,
+                max_output_bytes,
             },
         )
     }
