@@ -1,4 +1,4 @@
-name: PR 150 Linux x86-64 performance
+name: PR 150 Linux x86-64 paired follow-up
 on:
   push:
     branches: [codex/pr150-linux-x86-bench]
@@ -9,14 +9,12 @@ defaults:
   run:
     shell: bash
 env:
-  RUSTUP_TOOLCHAIN: "1.96.0"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
-  PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
 jobs:
   benchmark:
     name: Linux x86-64 replicate ${{ matrix.replicate }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -25,85 +23,58 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13.18"
           architecture: x64
-      - name: Record environment and install build dependencies
-        run: |
-          test "$(uname -m)" = x86_64
-          mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/baseline-wheels" "$RUNNER_TEMP/candidate-wheels"
-          {
-            git rev-parse HEAD
-            git rev-parse ca1a8656f090d1c95f993024543a76b0c763f5e9
-            git diff --exit-code ca1a8656f090d1c95f993024543a76b0c763f5e9 HEAD -- api python crates benchmarks
-            git rev-parse 'HEAD^{tree}'
-            uname -a
-            lscpu
-            cat /etc/os-release
-            python --version
-            printf 'Runner image %s version %s\n' "$ImageOS" "$ImageVersion"
-          } > "$RUNNER_TEMP/evidence/environment.txt"
-          rustup toolchain install 1.96.0 --profile minimal --target x86_64-unknown-linux-gnu
-          python -m pip install -r requirements-build.txt -r requirements-test.txt ziglang==0.15.2 patchelf==0.17.2.4 psutil==7.2.1 numpy==2.3.5
-          rustc -Vv >> "$RUNNER_TEMP/evidence/environment.txt"
-          python -m pip freeze > "$RUNNER_TEMP/evidence/requirements.txt"
-      - name: Build portable candidate wheels
-        run: |
-          python scripts/build_adapter_wheels.py --target x86_64-unknown-linux-gnu --compatibility manylinux_2_17 --record-provenance --out "$RUNNER_TEMP/candidate-wheels"
-      - name: Verify baseline hashes and install both wheel sets
-        run: |
-          python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/baseline-wheels" licanius==0.12.2 licanius-records==0.12.2 licanius-json==0.12.2 licanius-arrow==0.12.2
-          python - <<'PY'
-          from pathlib import Path
-          import gzip, hashlib, json, os
-          evidence = next(Path("docs/releases").glob("0.13.0-linux-x86_64-benchmarks.json.gz"))
-          with gzip.open(evidence) as file:
-              baseline = json.load(file)["matched"]["baseline_wheels"]
-          directory = Path(os.environ["RUNNER_TEMP"]) / "baseline-wheels"
-          actual = {wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in directory.glob("*.whl")}
-          assert actual == {item["filename"]: item["sha256"] for item in baseline}, actual
-          PY
-          for build in baseline candidate; do
-            python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5
-          done
-      - name: Verify installed candidate
-        run: |
-          PYTHONPATH="$RUNNER_TEMP/candidate" python -m pytest -q tests/test_phase_13.py tests/test_phase_12_arrow.py tests/test_refactor_compatibility_harness.py | tee "$RUNNER_TEMP/evidence/tests.txt"
-      - name: Run the 29-case suite and separate RSS sweep
-        run: |
-          cpu=$(lscpu | awk -F ': *' '$1 == "Model name" { print $2; exit }')
-          python benchmarks/run_phase_12.py --baseline "$RUNNER_TEMP/baseline" --candidate "$RUNNER_TEMP/candidate" --baseline-wheels "$RUNNER_TEMP/baseline-wheels" --candidate-wheels "$RUNNER_TEMP/candidate-wheels" --out "$RUNNER_TEMP/evidence/matched.json" --processes 5 --warmups 7 --cpu-model "$cpu"
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: 50530354122
           name: pr150-linux-x86-64-1
           path: ${{ runner.temp }}/previous-artifact
-      - name: Compare three builds for normalization and wide Arrow text
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50533068634
+          name: pr150-linux-x86-64-${{ matrix.replicate }}
+          path: ${{ runner.temp }}/candidate-artifact
+      - name: Verify wheel identity and install the three builds
+        run: |
+          test "$(uname -m)" = x86_64
+          d="$RUNNER_TEMP"
+          mkdir -p "$d/evidence" "$d/baseline-wheels"
+          { uname -a; lscpu; python --version; } > "$d/evidence/environment.txt"
+          python -m pip install psutil==7.2.1
+          python -m pip download --no-deps --only-binary=:all: --dest "$d/baseline-wheels" licanius==0.12.2 licanius-records==0.12.2 licanius-json==0.12.2 licanius-arrow==0.12.2
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"])
+          for build in ("baseline", "previous", "candidate"):
+              artifact = root / ("previous-artifact" if build == "previous" else "candidate-artifact")
+              evidence = json.loads((artifact / "evidence/matched.json").read_text())
+              wheels = root / "baseline-wheels" if build == "baseline" else artifact / "candidate-wheels"
+              key = "baseline_wheels" if build == "baseline" else "candidate_wheels"
+              assert {wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in wheels.glob("*.whl")} == {
+                  wheel["filename"]: wheel["sha256"] for wheel in evidence[key]
+              }
+          PY
+          python -m pip install --no-deps --target "$d/baseline" "$d/baseline-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5
+          for build in previous candidate; do
+            python -m pip install --no-deps --target "$d/$build" "$d/$build-artifact/candidate-wheels"/*.whl pyarrow==23.0.1 numpy==2.3.5
+          done
+      - name: Run paired controls on the tested wheels
         run: |
           d="$RUNNER_TEMP"
-          python -m pip install --no-deps --target "$d/previous" "$d/previous-artifact/candidate-wheels"/*.whl
           python .github/pr150-bench/paired-records.py "$d/evidence/normalization-pairs.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/normalization-pairs.txt"
-      - name: Run paired controls for empty, single, valid and dense calls
-        run: |
-          python .github/pr150-bench/run_controls.py "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/evidence/controls.json" | tee "$RUNNER_TEMP/evidence/controls.txt"
-      - name: Run alias and normalization controls
-        run: |
-          for control in records:alias json:alias records:normalize_mixed records:normalize_unchanged; do
-            route="${control%:*}"
-            case="${control#*:}"
-            for rows in 4096 65536; do
-              python benchmarks/run_phase_12.py --baseline "$RUNNER_TEMP/baseline" --candidate "$RUNNER_TEMP/candidate" --baseline-wheels "$RUNNER_TEMP/baseline-wheels" --candidate-wheels "$RUNNER_TEMP/candidate-wheels" --out "$RUNNER_TEMP/evidence/$route-$case-$rows.json" --route "$route" --case "$case" --rows "$rows" --processes 5 --warmups 7
-            done
+          for build in baseline candidate; do
+            python -I -S .github/pr150-bench/profile_records.py "$PWD" "$d/$build" > "$d/evidence/$build-ownership-profile.json"
           done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pr150-linux-x86-64-${{ matrix.replicate }}
-          path: |
-            ${{ runner.temp }}/evidence/
-            ${{ runner.temp }}/candidate-wheels/
+          name: pr150-linux-x86-64-followup-${{ matrix.replicate }}
+          path: ${{ runner.temp }}/evidence/
           if-no-files-found: error
           retention-days: 30
