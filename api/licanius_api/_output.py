@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as _dt
 import decimal as _decimal
 from collections.abc import Callable
+from functools import cache
 from sys import modules
 from typing import TYPE_CHECKING, Literal, cast
 
@@ -57,7 +58,17 @@ def scalar_cost(value: object) -> int:
 
 
 _NativePlan = tuple[object, ...] | None
-_NativeBuild = Callable[[object, object, int, int, type, bool, bool, "list[object] | None"], "tuple[object, int] | None"]
+_NativeBuild = Callable[
+    [object, object, int, int, type, bool, bool, "list[object] | None", "int | None"], "tuple[object, int] | None",
+]
+
+# Declared scalar types whose validated values are numbers, booleans, decimals
+# or temporal values, none of which costs more than ``DECIMAL``. Only exact
+# ``str`` and ``bytes`` values grow with their contents.
+_BOUNDED_PYTHON = (int, float, bool, _decimal.Decimal, _dt.date, _dt.datetime, _dt.time, _dt.timedelta)
+_BOUNDED_DECLARED = (
+    "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64", "Bool",
+)
 
 
 def _native_build() -> _NativeBuild | None:
@@ -69,6 +80,19 @@ def _native_build() -> _NativeBuild | None:
     return None
 
 
+@cache
+def _bounded_kinds() -> tuple[object, ...]:
+    from . import _exact, _types
+
+    declared = tuple(getattr(_types, name) for name in _BOUNDED_DECLARED)
+    return _BOUNDED_PYTHON + declared + (_exact.Date32, _exact.Date64)
+
+
+def _bounded(primitive: object) -> bool:
+    # Identity, since annotations need not be hashable.
+    return any(primitive is kind for kind in _bounded_kinds())
+
+
 def _text_target(node: NodeBinding) -> bool:
     """Whether a scalar position is declared as plain ``str`` or ``bytes``."""
     from ._compiled import _strip
@@ -77,10 +101,34 @@ def _text_target(node: NodeBinding) -> bool:
     return primitive is str or primitive is bytes
 
 
+class _Shapes:
+    """Derived output shapes, keyed by the immutable binding objects themselves.
+
+    Holding the bindings keeps their identities from being reused while cached.
+    """
+
+    __slots__ = ("keys", "text", "flat", "native", "identity", "bounds")
+
+    def __init__(self) -> None:
+        self.keys: dict[StructBinding, tuple[tuple[str, str, NodeBinding], ...]] = {}
+        self.text: dict[NodeBinding, bool] = {}
+        self.flat: dict[StructBinding, tuple[tuple[tuple[str, str], ...], int] | None] = {}
+        self.native: dict[StructBinding, tuple[object, ...]] = {}
+        self.identity: dict[StructBinding, bool] = {}
+        self.bounds: dict[StructBinding, int | None] = {}
+
+
+# Started afresh once this many structs are cached for one mode and naming.
+_SHAPE_LIMIT = 4096
+_SHAPES: dict[tuple[str, str], _Shapes] = {}
+
+
 class Builder:
     """Copy validated values into fresh containers named for the selected mode."""
 
-    __slots__ = ("mode", "names", "budget", "fresh", "sources", "_keys", "_text", "_flat", "_native", "_identity")
+    __slots__ = (
+        "mode", "names", "budget", "fresh", "sources", "_keys", "_text", "_flat", "_native", "_identity", "_bounds",
+    )
 
     def __init__(
         self, mode: WireMode, names: Names, budget: OutputBudget, *,
@@ -93,15 +141,44 @@ class Builder:
         self.fresh = fresh
         # The records given to a kernel that returns unchanged flat records as they came.
         self.sources = sources
-        self._keys: dict[int, tuple[tuple[str, str, NodeBinding], ...]] = {}
-        self._text: dict[int, bool] = {}
-        self._flat: dict[int, tuple[tuple[tuple[str, str], ...], int] | None] = {}
-        self._native: dict[int, tuple[object, ...]] = {}
-        self._identity: dict[int, bool] = {}
+        # Shapes depend only on the bindings, mode and names, so calls share them.
+        shapes = _SHAPES.get((mode, names))
+        if shapes is None or len(shapes.keys) > _SHAPE_LIMIT:
+            shapes = _SHAPES[mode, names] = _Shapes()
+        self._keys = shapes.keys
+        self._text = shapes.text
+        self._flat = shapes.flat
+        self._native = shapes.native
+        self._identity = shapes.identity
+        self._bounds = shapes.bounds
+
+    def _bound(self, struct: StructBinding) -> int | None:
+        """The most one validated record can cost, when no position can grow."""
+        key = struct
+        if key in self._bounds:
+            return self._bounds[key]
+        from ._compiled import _strip
+
+        # A struct that contains itself has no bound.
+        self._bounds[key] = None
+        bound = DICT_BASE
+        for _, out_key, node in self._plan(struct):
+            if node.kind == "struct" and node.struct is not None:
+                nested = self._bound(node.struct)
+                if nested is None:
+                    return None
+                cost = max(nested, SMALL_SCALAR)
+            elif node.kind == "scalar" and _bounded(_strip(node.annotation)[0]):
+                cost = DECIMAL
+            else:
+                return None
+            bound += DICT_FIELD + len(out_key.encode("utf-8")) + cost
+        self._bounds[key] = bound
+        return bound
 
     def _keeps_keys(self, struct: StructBinding) -> bool:
         """Whether every nested record is keyed for output exactly as it arrives."""
-        same = self._identity.get(id(struct))
+        same = self._identity.get(struct)
         if same is None:
             same = True
             for wire_key, out_key, node in self._plan(struct):
@@ -112,16 +189,16 @@ class Builder:
                 ):
                     same = False
                     break
-            self._identity[id(struct)] = same
+            self._identity[struct] = same
         return same
 
     def _native_plan(self, struct: StructBinding) -> tuple[object, ...]:
-        plan = self._native.get(id(struct))
+        plan = self._native.get(struct)
         if plan is None:
             plan = ("struct", tuple(
                 (wire_key, out_key, self._native_node(node)) for wire_key, out_key, node in self._plan(struct)
             ))
-            self._native[id(struct)] = plan
+            self._native[struct] = plan
         return plan
 
     def _native_node(self, node: NodeBinding) -> _NativePlan:
@@ -145,6 +222,7 @@ class Builder:
                 copy, sources = False, self.sources
         result = build(
             value, self._native_plan(root), budget.limit, budget.used, _decimal.Decimal, single, copy, sources,
+            None if copy else self._bound(root),
         )
         if result is None:
             raise LimitExceededError("max_output_bytes", budget.limit)
@@ -153,7 +231,7 @@ class Builder:
 
     def _flat_plan(self, struct: StructBinding) -> tuple[tuple[tuple[str, str], ...], int] | None:
         """Key pairs and fixed cost for a struct whose fields are all scalars."""
-        key = id(struct)
+        key = struct
         if key in self._flat:
             return self._flat[key]
         plan = self._plan(struct)
@@ -165,7 +243,7 @@ class Builder:
         return flat
 
     def _plan(self, struct: StructBinding) -> tuple[tuple[str, str, NodeBinding], ...]:
-        plan = self._keys.get(id(struct))
+        plan = self._keys.get(struct)
         if plan is None:
             plan = tuple(
                 (
@@ -175,7 +253,7 @@ class Builder:
                 )
                 for binding in struct.active
             )
-            self._keys[id(struct)] = plan
+            self._keys[struct] = plan
         return plan
 
     def records(self, rows: list[object], root: StructBinding) -> list[dict[str, object]]:
@@ -231,9 +309,9 @@ class Builder:
             self.budget.charge(scalar_cost(value))
 
     def _text_target(self, node: NodeBinding) -> bool:
-        text = self._text.get(id(node))
+        text = self._text.get(node)
         if text is None:
-            text = self._text[id(node)] = _text_target(node)
+            text = self._text[node] = _text_target(node)
         return text
 
     def struct(self, value: object, struct: StructBinding) -> dict[str, object]:
