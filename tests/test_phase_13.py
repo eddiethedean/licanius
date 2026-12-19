@@ -598,3 +598,161 @@ def test_records_strict_normalization_reports_a_missing_key() -> None:
 
     report, output = lc.records(iter([{"x": 1}, {"x": 2, "y": 3}])).normalize(Pair)
     assert output is None and [e.code for e in report.errors] == ["missing_field"]
+
+
+def test_reader_is_not_closed_under_a_running_pass() -> None:
+    import threading
+
+    started, finish = threading.Event(), threading.Event()
+    log: list[str] = []
+
+    def rows():
+        started.set()
+        assert finish.wait(5)
+        yield {"order_id": 1, "quantity": 1}
+
+    @dataclasses.dataclass(frozen=True, slots=True)
+    class Blocking(records.RecordsReader):
+        reusable = True
+        reopenable = True
+
+        @contextmanager
+        def open_source(self):
+            log.append("acquire")
+            try:
+                yield rows()
+            finally:
+                log.append("release")
+
+    for manual in ("open", "with", None):
+        log.clear()
+        started.clear()
+        finish.clear()
+        reader = Blocking()
+        if manual == "open":
+            reader.open()
+        elif manual == "with":
+            reader.__enter__()
+        results: list[object] = []
+        worker = threading.Thread(target=lambda: results.append(reader.validate(Order)))
+        worker.start()
+        assert started.wait(5)
+        if manual == "open":
+            with pytest.raises(lc.ReaderStateError, match="busy"):
+                reader.close()
+        elif manual == "with":
+            with pytest.raises(lc.ReaderStateError, match="busy"):
+                reader.__exit__(None, None, None)
+        else:
+            # A second automatic call finds the reader claimed and leaves it alone.
+            with pytest.raises(lc.ReaderStateError):
+                reader.validate(Order)
+        assert log == ["acquire"]
+        finish.set()
+        worker.join(5)
+        assert results and results[0].valid
+        if manual == "with":
+            reader.__exit__(None, None, None)
+        reader.close()
+        reader.close()
+        assert log == ["acquire", "release"] and not reader.is_open
+
+
+def test_arrow_ignored_columns_are_dropped_without_renames() -> None:
+    pa = pytest.importorskip("pyarrow")
+
+    class Loose(lc.ValidationModel, extra="ignore"):
+        id: int
+
+    table = pa.table({"id": [1], "junk": [2]})
+    assert lc.arrow(table).validate(Loose).valid
+    assert lc.arrow(_OpaqueStream(table)).validate(Loose).valid
+    report, output = lc.arrow(table).normalize(Loose)
+    assert report.valid and output.column_names == ["id"]
+    assert lc.arrow(None).check_schema(Loose, table.schema).valid
+
+
+def test_settings_constraints_run_without_the_records_adapter(monkeypatch) -> None:
+    from licanius_api import _providers
+
+    class Tuned(lc.JsonSettings):
+        batch: Annotated[int, lc.Gt(0)] = 1
+        label: Annotated[str, lc.MaxLength(3)] = "a"
+        ratio: Annotated[float, lc.Gt(0)] | None = None
+
+    adapter_for = _providers.adapter_for
+    for missing in ({"records"}, {"records", "arrow"}):
+        def only(name, missing=missing):
+            if name in missing:
+                raise ImportError(name)
+            return adapter_for(name)
+
+        monkeypatch.setattr(_providers, "adapter_for", only)
+        assert Tuned(batch=2, ratio=None).batch == 2
+        for kwargs, code in (
+            ({"batch": 0}, "lower_bound"), ({"label": "abcd"}, "max_length"),
+            ({"ratio": float("nan")}, "non_finite"), ({"label": "\ud800"}, "invalid_unicode"),
+        ):
+            with pytest.raises(lc.InvalidOptionError, match=code):
+                Tuned(**kwargs)
+
+
+def test_validation_findings_take_precedence_over_the_output_limit() -> None:
+    pa = pytest.importorskip("pyarrow")
+
+    class Short(lc.ValidationModel):
+        s: Annotated[str, lc.MaxLength(10)]
+
+    big = {"s": "a" * 100_000}
+
+    def rows(*items):
+        yield from items
+        raise RuntimeError("pulled past the record that crossed the limit")
+
+    for coerce in (False, True):
+        for source in ([big], [{"s": "short"}, big], rows(big)):
+            report, output = lc.records(source).normalize(Short, coerce=coerce, max_output_bytes=10_000)
+            assert output is None and [e.code for e in report.errors] == ["max_length"]
+        with pytest.raises(lc.LimitExceededError):
+            lc.records(rows({"s": "a" * 20_000})).normalize(Text13, coerce=coerce, max_output_bytes=10_000)
+    table = pa.table({"s": ["a" * 100_000]})
+    assert lc.arrow(table).normalize(Short, max_output_bytes=10_000)[0].status == "invalid"
+
+    def batches():
+        yield table.to_batches()[0]
+        raise RuntimeError("pulled past the batch that crossed the limit")
+
+    stream = pa.RecordBatchReader.from_batches(table.schema, batches())
+    assert lc.arrow(stream).normalize(Short, max_output_bytes=10_000)[0].status == "invalid"
+
+
+class Text13(lc.ValidationModel):
+    s: str
+
+
+def test_json_output_limit_stops_before_the_result_is_built() -> None:
+    import json as json_module
+    import tracemalloc
+
+    class Item(lc.ValidationModel):
+        v: int
+
+    class Nested(lc.ValidationModel):
+        s: str
+        items: list[Item]
+
+    for model, row in ((Text13, {"s": "a" * 1000}), (Nested, {"s": "a" * 1000, "items": [{"v": 1}] * 3})):
+        document = json_module.dumps([row] * 5000).encode()
+        tracemalloc.start()
+        try:
+            with pytest.raises(lc.LimitExceededError):
+                lc.json(document).normalize(model, max_output_bytes=100_000)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        # The full result would hold about 5 MB of text.
+        assert peak < 2_000_000
+    with pytest.raises(lc.LimitExceededError):
+        lc.json(b'[{"s":"a"}]').normalize(Text13, max_output_bytes=249)
+    report, output = lc.json(b'[{"s":"a"}]').normalize(Text13, max_output_bytes=250)
+    assert report.valid and output == [{"s": "a"}]

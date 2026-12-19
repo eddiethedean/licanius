@@ -192,12 +192,9 @@ def _run_native(owner: str, checker: object, instance: object) -> None:
         return
     schema, names = typing.cast(tuple[object, tuple[str, ...]], checker)
     row = {name: getattr(instance, name) for name in names}
-    from . import _providers
-
-    provider = _providers.adapter_for("records")
     from ._routes import run_settings_row
 
-    code, field = run_settings_row(schema, provider, row)
+    code, field = run_settings_row(schema, row)
     if code is not None:
         raise InvalidOptionError(f"{owner}.{field} fails {code}")
 
