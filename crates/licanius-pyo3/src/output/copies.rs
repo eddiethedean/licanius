@@ -28,13 +28,11 @@ unsafe extern "C" fn next(object: *mut ffi::PyObject) -> *mut ffi::PyObject {
     // extension. Both a signal failure and a failed copy return null with
     // the Python error intact. A successful copy transfers a new reference.
     unsafe {
-        if (*state).remaining == 0 {
+        let remaining = (*state).remaining;
+        if remaining & 1023 == 0 && (remaining == 0 || ffi::PyErr_CheckSignals() != 0) {
             return ptr::null_mut();
         }
         (*state).remaining -= 1;
-        if (*state).remaining & 1023 == 0 && ffi::PyErr_CheckSignals() != 0 {
-            return ptr::null_mut();
-        }
         ffi::PyDict_Copy((*state).template)
     }
 }

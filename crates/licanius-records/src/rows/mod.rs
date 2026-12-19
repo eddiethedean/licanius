@@ -620,6 +620,57 @@ enum SingleField<'py> {
     Other,
 }
 
+/// Return the borrowed value while the caller holds the dictionary lock.
+/// Only pointer comparisons are allowed before taking a strong reference
+/// or reading an exact integer without invoking Python.
+#[inline]
+fn single_value(dict: &Bound<'_, PyDict>, key: *mut ffi::PyObject) -> Option<*mut ffi::PyObject> {
+    if dict.len() != 1 {
+        return None;
+    }
+    let mut position = 0;
+    let mut name = std::ptr::null_mut();
+    let mut value = std::ptr::null_mut();
+    // SAFETY: The exact dictionary is live and locked. The key is checked
+    // by identity without hashing, equality callbacks or mutation.
+    let found = unsafe { ffi::PyDict_Next(dict.as_ptr(), &mut position, &mut name, &mut value) };
+    (found != 0 && name == key).then_some(value)
+}
+
+/// Consume a run with the same single field and the same checked value.
+/// Leave the first nonmatching row to the ordinary single-field scan.
+#[cfg(not(Py_GIL_DISABLED))]
+fn matching_end(
+    source: &Bound<'_, PyList>,
+    start: usize,
+    limit: usize,
+    key: *mut ffi::PyObject,
+    checked: &Bound<'_, PyAny>,
+) -> PyResult<usize> {
+    let py = source.py();
+    for index in start..limit {
+        if index.is_multiple_of(1024) {
+            py.check_signals()?;
+        }
+        // SAFETY: This exact list and the checked scalar stay alive under
+        // the GIL. Nothing allocates or runs Python between the borrowed
+        // lookup and the identity checks on an exact dictionary.
+        let row = unsafe {
+            pyo3::Borrowed::from_ptr_or_err(
+                py,
+                ffi::PyList_GetItem(source.as_ptr(), index as isize),
+            )?
+        };
+        let Ok(dict) = row.cast_exact::<PyDict>() else {
+            return Ok(index);
+        };
+        if single_value(&dict, key) != Some(checked.as_ptr()) {
+            return Ok(index);
+        }
+    }
+    Ok(limit)
+}
+
 /// Scan an exact list by index. The cursor always points at the first
 /// unconsumed row, including when a conversion or a diagnostic ends the run.
 fn valid_run<'py>(
@@ -640,7 +691,10 @@ fn valid_run<'py>(
     // Keep at most two checked immutable values alive for identity comparisons.
     let mut first: Option<Bound<'_, PyAny>> = None;
     let mut second: Option<Bound<'_, PyAny>> = None;
-    for index in start..limit {
+    let mut cursor = start;
+    while cursor < limit {
+        let index = cursor;
+        cursor += 1;
         if index.is_multiple_of(1024) {
             py.check_signals()?;
         }
@@ -672,19 +726,9 @@ fn valid_run<'py>(
             return Ok((index, Some(row.to_owned())));
         };
         let field = with_critical_section(&dict, || {
-            if dict.len() != 1 {
+            let Some(value) = single_value(&dict, key) else {
                 return SingleField::Other;
-            }
-            let mut position = 0;
-            let mut name = std::ptr::null_mut();
-            let mut value = std::ptr::null_mut();
-            // SAFETY: Python is attached, and the exact dict is live and
-            // locked. Compare the key and cached values by identity only.
-            if unsafe { ffi::PyDict_Next(dict.as_ptr(), &mut position, &mut name, &mut value) } == 0
-                || name != key
-            {
-                return SingleField::Other;
-            }
+            };
             if first.as_ref().is_some_and(|v| v.as_ptr() == value)
                 || second.as_ref().is_some_and(|v| v.as_ptr() == value)
             {
@@ -727,6 +771,10 @@ fn valid_run<'py>(
                     return Ok((index, Some(row)));
                 }
                 if first.is_none() {
+                    #[cfg(not(Py_GIL_DISABLED))]
+                    if start == 0 && staging.is_none() && limit >= 1024 {
+                        cursor = matching_end(source, cursor, limit, key, &value)?;
+                    }
                     first = Some(value);
                 } else if second.is_none() {
                     second = Some(value);
