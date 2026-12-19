@@ -6,9 +6,13 @@ installation runs the same calls through its readers and is timed on the reader 
 """
 
 
+import sys
+from pathlib import Path
+
 try:
     from benchmarks._legacy_routes import legacy, pair_for, report_for
-except ImportError:  # Run as a script from the benchmarks directory.
+except ImportError:  # Run as a script; isolated workers omit the script directory.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from _legacy_routes import legacy, pair_for, report_for
 import argparse
 import hashlib
@@ -221,7 +225,12 @@ def worker(args):
     prewarm = [timed()[0] for _ in range(PREWARM_CALLS)] if args.warmups else []
     warm = [timed()[0] for _ in range(args.warmups)]
     plan = api.estimate_workspace(mode=estimate_mode, max_errors=CAP, **estimate_options)
-    require(report.managed_bytes == plan.required_bytes, "workspace estimate differs from execution")
+    reserved = {plan.required_bytes}
+    if api is not schema and output and expected:
+        # A 0.13 normalization that finds an issue stops after its validation pass.
+        check_mode = {"rows_output": "rows_coerce", "json_output": "json_coerce", "arrow_text_output": "arrow_text"}
+        reserved.add(api.estimate_workspace(mode=check_mode[estimate_mode], max_errors=CAP, **estimate_options).required_bytes)
+    require(report.managed_bytes in reserved, "workspace estimate differs from execution")
     verify(call(source_for_call(), max_errors=CAP, memory_budget=plan.required_bytes, **options))
     try:
         call(source_for_call(), max_errors=CAP, memory_budget=plan.required_bytes - 1, **options)
