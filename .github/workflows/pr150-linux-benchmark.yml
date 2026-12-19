@@ -8,9 +8,6 @@ permissions:
 defaults:
   run:
     shell: bash
-defaults:
-  run:
-    shell: bash
 env:
   RUSTUP_TOOLCHAIN: "1.96.0"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -29,7 +26,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          fetch-depth: 3
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13.18"
@@ -40,8 +36,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/baseline-wheels" "$RUNNER_TEMP/candidate-wheels"
           {
             git rev-parse HEAD
-            git rev-parse bb57ffd210cb5f2baff5f2396ed24b8cda22daa0
-            git diff --exit-code bb57ffd210cb5f2baff5f2396ed24b8cda22daa0 HEAD -- api python crates benchmarks
+            git rev-parse ffb841cf84562fb3b4d434ea4a9c4eea032c8031
+            git diff --exit-code ffb841cf84562fb3b4d434ea4a9c4eea032c8031 HEAD -- api python crates benchmarks
             git rev-parse 'HEAD^{tree}'
             uname -a
             lscpu
