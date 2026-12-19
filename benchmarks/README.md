@@ -6,6 +6,21 @@ From the repository root, create a fresh output directory in the shell that will
 benchmark_run=$(mktemp -d "${TMPDIR:-/tmp}/licanius-bench.XXXXXXXX")
 ```
 
+## Adapter competitor charts
+
+`run_adapter_competitors.py` compares each adapter with its closest Python peers on one shared five-field workload. The records adapter runs against Pydantic, msgspec and fastjsonschema on 100,000 dictionaries. The JSON adapter runs against the same three on one 100,000-record document, with orjson decoding for fastjsonschema. The Arrow adapter runs against PyArrow compute, Polars expressions, DuckDB SQL and Pandera's Polars backend on a 1,000,000-row table. Each engine counts every failed cell in a valid scenario and in a scenario where 1% of rows break one field. Every measured count is checked against the generator's count.
+
+Input preparation and validator compilation happen before timing. Each engine runs in its own fresh process with one thread, and the default is three processes with two warm-ups and five measured calls each. The charts in the adapter READMEs use the [published 0.12.2 wheels on Linux x86_64](../docs/benchmark-results/adapter-competitors-linux-x86_64.json).
+
+```bash
+python -m pip install --only-binary=:all: "licanius[arrow,json]==0.12.2" "pyarrow==23.0.1" \
+  pydantic msgspec fastjsonschema orjson polars duckdb pandera matplotlib
+python benchmarks/run_adapter_competitors.py --output "$benchmark_run/adapter-competitors.json"
+python benchmarks/plot_adapter_competitors.py "$benchmark_run/adapter-competitors.json" "$benchmark_run/charts"
+```
+
+Use `--adapter json`, `--engine msgspec` or `--rows 10000` for a smaller run.
+
 ## JavaScript and TypeScript comparison
 
 `run_cross_language.py` uses a release-profile Licanius wheel, Node.js 22 or newer, and the benchmark-only npm lockfile. Run from the repository root with the Python dependencies in `requirements-dev.txt` installed.
