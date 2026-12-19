@@ -30,14 +30,12 @@ jobs:
         with:
           python-version: "3.13.18"
           architecture: x64
-      - name: Record the host and install the measurement dependency
+      - name: Record environment and install build dependencies
         run: |
           test "$(uname -m)" = x86_64
           mkdir -p "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/baseline-wheels" "$RUNNER_TEMP/candidate-wheels"
           {
             git rev-parse HEAD
-            git rev-parse adc6eeaa80045903975c2f2f4c0fc5c312473002
-            git diff --exit-code adc6eeaa80045903975c2f2f4c0fc5c312473002 HEAD -- Cargo.lock api python crates benchmarks tests
             git rev-parse 'HEAD^{tree}'
             uname -a
             lscpu
@@ -45,30 +43,58 @@ jobs:
             python --version
             printf 'Runner image %s version %s\n' "$ImageOS" "$ImageVersion"
           } > "$RUNNER_TEMP/evidence/environment.txt"
-          python -m pip install psutil==7.2.1
+          rustup toolchain install 1.96.0 --profile minimal --target x86_64-unknown-linux-gnu
+          python -m pip install -r requirements-build.txt -r requirements-test.txt ziglang==0.15.2 patchelf==0.17.2.4 psutil==7.2.1 numpy==2.3.5
+          rustc -Vv >> "$RUNNER_TEMP/evidence/environment.txt"
+          python -m pip freeze > "$RUNNER_TEMP/evidence/requirements.txt"
+      - name: Build the revised records native wheel
+        run: |
+          python - "$RUNNER_TEMP/candidate-wheels" <<'PY'
+          from scripts.build_adapter_wheels import ROOT, license_bundle
+          import subprocess, sys
+          crate = ROOT / "crates/licanius-records"
+          with license_bundle(crate):
+              subprocess.run([sys.executable, "-m", "maturin", "build", "--locked", "--release",
+                              "--zig", "--target", "x86_64-unknown-linux-gnu", "--compatibility",
+                              "manylinux_2_17", "--out", sys.argv[1]], cwd=crate, check=True)
+          PY
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: 50541667481
           name: release-distributions
-          path: ${{ runner.temp }}/release
-      - name: Compare output assembly using the stable Python ABI
+          path: ${{ runner.temp }}/pr
+      - name: Verify the published wheels and prepare the three builds
         run: |
           d="$RUNNER_TEMP"
-          python -m pip install --target "$d/candidate" --no-index --find-links "$d/release" licanius==0.13.0
-          python -m pip install --only-binary=:all: --target "$d/baseline" licanius==0.12.2
-          cd .github/pr150-bench
-          gcc -O3 -fPIC -shared $(python3-config --includes) -o order.abi3.so order.c
-          for n in 65536 4096; do
-            for style in normal reverse; do
-              dest="$d/evidence/$n-$style"
-              python -I -S worker.py "$d/candidate" "$n" "$style" "$dest.json" | tee "$dest.txt"
-            done
+          cp "$d"/pr/*-py3-none-any.whl "$d/candidate-wheels/"
+          sha256sum "$d"/candidate-wheels/*.whl > "$d/evidence/wheels.txt"
+          cp "$d/pr/manifest.json" "$d/evidence/previous-manifest.json"
+          python -m pip install --no-index --target "$d/previous" --find-links "$d/pr" licanius==0.13.0
+          python -m pip download --no-deps --only-binary=:all: --dest "$RUNNER_TEMP/baseline-wheels" licanius==0.12.2 licanius-records==0.12.2 licanius-json==0.12.2 licanius-arrow==0.12.2
+          python - <<'PY'
+          from pathlib import Path
+          import gzip, hashlib, json, os
+          evidence = next(Path("docs/releases").glob("0.13.0-linux-x86_64-benchmarks.json.gz"))
+          with gzip.open(evidence) as file:
+              baseline = json.load(file)["matched"]["baseline_wheels"]
+          directory = Path(os.environ["RUNNER_TEMP"]) / "baseline-wheels"
+          actual = {wheel.name: hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in directory.glob("*.whl")}
+          assert actual == {item["filename"]: item["sha256"] for item in baseline}, actual
+          PY
+          for build in baseline candidate; do
+            python -m pip install --no-deps --target "$RUNNER_TEMP/$build" "$RUNNER_TEMP/$build-wheels"/*.whl
           done
+          PYTHONPATH="$d/candidate" python -m pytest -q tests/test_phase_13.py -k 'repeated_flat or large_unchanged or large_single or distinct_signed' --tb=short | tee "$d/evidence/tests.txt"
+      - name: Measure the unchanged, mixed and strict controls
+        run: |
+          d="$RUNNER_TEMP"
+          python .github/pr150-bench/compare_allocations.py "$d/evidence/timing.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/timing.txt"
+          python .github/pr150-bench/owned.py "$d/evidence/owned.json" "$d/baseline" "$d/previous" "$d/candidate" | tee "$d/evidence/owned.txt"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bulk-${{ matrix.replicate }}
-          path: ${{ runner.temp }}/evidence/
+          name: records-linux-${{ matrix.replicate }}
+          path: ${{ runner.temp }}/evidence
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 20

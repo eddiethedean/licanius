@@ -368,6 +368,7 @@ version = "0.13.0"
 dependencies = [
  "licanius-engine",
  "pyo3",
+ "pyo3-build-config",
 ]
 
 [[package]]
