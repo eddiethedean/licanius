@@ -615,7 +615,7 @@ pub(super) fn normalize<'py>(
 }
 
 enum SingleField<'py> {
-    Cached,
+    Valid,
     Check(Bound<'py, PyAny>),
     Other,
 }
@@ -636,6 +636,7 @@ fn valid_run<'py>(
         ([key], [rule]) => Some((key.as_ptr(), *rule, config.schema.fields()[0].nullable)),
         _ => None,
     };
+    let signed = single.and_then(|(_, rule, _)| rule.signed_bounds());
     // Keep at most two checked immutable values alive for identity comparisons.
     let mut first: Option<Bound<'_, PyAny>> = None;
     let mut second: Option<Bound<'_, PyAny>> = None;
@@ -659,8 +660,8 @@ fn valid_run<'py>(
         let row = owned.as_borrowed();
         #[cfg(not(Py_GIL_DISABLED))]
         // SAFETY: The GIL protects this exact list. Until the borrow ends
-        // we only inspect exact types, compare pointers and take strong
-        // references. No extraction, signal check or callback may intervene.
+        // we only inspect exact types, read exact ints and take strong
+        // references. No allocation, signal check or callback may intervene.
         let row = unsafe {
             pyo3::Borrowed::from_ptr_or_err(
                 py,
@@ -687,14 +688,29 @@ fn valid_run<'py>(
             if first.as_ref().is_some_and(|v| v.as_ptr() == value)
                 || second.as_ref().is_some_and(|v| v.as_ptr() == value)
             {
-                return SingleField::Cached;
+                return SingleField::Valid;
+            }
+            if second.is_some()
+                && let Some((lo, hi)) = signed
+                // SAFETY: the locked dictionary keeps this entry alive.
+                && unsafe { ffi::PyLong_CheckExact(value) } != 0
+            {
+                let mut overflow = 0;
+                // SAFETY: the entry is still locked and an exact int, so
+                // __index__ cannot run. Overflow sets a flag without raising.
+                let n = unsafe { ffi::PyLong_AsLongLongAndOverflow(value, &mut overflow) };
+                return if overflow == 0 && (lo..=hi).contains(&n) {
+                    SingleField::Valid
+                } else {
+                    SingleField::Other
+                };
             }
             // SAFETY: The dictionary still owns this entry. Acquire a
             // strong reference before the lock is released.
             SingleField::Check(unsafe { Bound::from_borrowed_ptr(py, value) })
         });
         match field {
-            SingleField::Cached => {
+            SingleField::Valid => {
                 if let Some(list) = staging {
                     list.append(row.to_owned())?;
                 }
