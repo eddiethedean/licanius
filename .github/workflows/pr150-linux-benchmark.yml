@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [1, 2, 3, 4]
+        replicate: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,7 +67,7 @@ jobs:
       - name: Verify the published wheels and prepare the three builds
         run: |
           d="$RUNNER_TEMP"
-          cp "$d"/pr/*-py3-none-any.whl "$d/candidate-wheels/"
+          python scripts/build_adapter_wheels.py --interface-only --out "$d/candidate-wheels"
           sha256sum "$d"/candidate-wheels/*.whl > "$d/evidence/wheels.txt"
           cp "$d/pr/manifest.json" "$d/evidence/previous-manifest.json"
           python -m pip install --no-index --target "$d/previous" --find-links "$d/pr" licanius==0.13.0

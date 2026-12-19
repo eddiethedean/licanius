@@ -539,6 +539,8 @@ def cached_prepare(
         # Only the built-in immutable defaults use this key. One record
         # and a source of records have different input contracts.
         key = "record" if single else adapter
+    elif settings is defaults and req.options is DEFAULT_OPTIONS:
+        key = (adapter, single, req.operation, req.coerce, req.names, req.max_output_bytes)
     else:
         key = (adapter, single, type(settings), _settings_key(settings), req)
     cache = schema._prepared
